@@ -28,6 +28,7 @@ OUTSIDE_READS = {
     '.autopilot/config': 'in-process tests read the repository config of the folder they run in '
                          '(`timing.autopilot_config` through the git root)',
     'scripts/run_tests.py': 'the runner of the sets; test_run_tests imports it',
+    'scripts/validate_plugins.py': 'test_validate_plugins imports it; the old-name scan reads it',
 }
 
 # The files that the old name must not appear in. `docs/` is not here: the epic and the plans

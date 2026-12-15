@@ -142,13 +142,13 @@ Rules for every task:
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run `python3 scripts/run_tests.py --all` once (the CI command; on a developer machine it takes long) with `AUTOPILOT_CONFIG`, `AGROUTER_CONFIG_DIR` and `RALPHEX_CONFIG_DIR` set into a `mktemp -d` folder; every set passes
-- [ ] run the audit of Task 3 again, with the config variables set into a `mktemp -d` folder: no read of a file that this repository lacks, except the reads that a test makes on purpose to check an absent file (the notes of Task 3)
-- [ ] `grep -rI "cc-stuff" cli plugin tests scripts .github .claude-plugin .agents README.md AGENTS.md` finds nothing (the test builds the word in two parts). Do not search `docs/`: the epic and the plans name `cc-stuff` on purpose.
-- [ ] run `git status`: nothing unwanted (no `__pycache__`, no `.ralphex/scripts` write from a test, no state folder in the repository); check that `~/.local/state/autopilot` and `~/.config` did not change in the run
-- [ ] record each side finding as one file in `docs/backlog/`; fix only a small one that is inside this scope
-- [ ] list each outside read (the `OUTSIDE_READS` table) in the description of the pull request
+- [x] run `python3 scripts/validate_plugins.py` (done: the plugin `autopilot` with 5 skills passes for both hosts)
+- [x] run `python3 scripts/run_tests.py --all` once (the CI command; on a developer machine it takes long) with `AUTOPILOT_CONFIG`, `AGROUTER_CONFIG_DIR` and `RALPHEX_CONFIG_DIR` set into a `mktemp -d` folder; every set passes (done: 890 tests in 93 files, 0 failed runs, 1 skipped on purpose (only Windows blocks the removal of an open file); the run also had its own `AUTOPILOT_STATE_DIR` and `AUTOPILOT_MIRROR_FENCE` folders)
+- [x] run the audit of Task 3 again, with the config variables set into a `mktemp -d` folder: no read of a file that this repository lacks, except the reads that a test makes on purpose to check an absent file (the notes of Task 3) (done: the `--all` set ran under the audit hook, 890 tests pass, 22 paths logged. The only missing paths are `no-plugin/plugin.json` and `no-plugin/SKILL.md`, the on-purpose reads of `test_autopilot_changes`. The audit found one file that `OUTSIDE_READS` lacked, `scripts/validate_plugins.py`; it is added)
+- [x] `grep -rI "cc-stuff" cli plugin tests scripts .github .claude-plugin .agents README.md AGENTS.md` finds nothing (the test builds the word in two parts). Do not search `docs/`: the epic and the plans name `cc-stuff` on purpose. (done: no match, exit code 1)
+- [x] run `git status`: nothing unwanted (no `__pycache__`, no `.ralphex/scripts` write from a test, no state folder in the repository); check that `~/.local/state/autopilot` and `~/.config` did not change in the run (done: `git status` shows only the files of this task; `.ralphex/scripts` holds only the tracked `codex-agrouter.sh`. `~/.config` is unchanged. In `~/.local/state/autopilot` no file was added or removed; only the live flows and the session of this run changed (lease renewals, the question q4 of the epic flow that waits for the user, the log of this session), so the tests did not cause them)
+- [x] record each side finding as one file in `docs/backlog/`; fix only a small one that is inside this scope (done: one item, `20261216-autopilot-tests-read-the-repository-config.md`, for the reads of `.autopilot/config` of the checkout; the missing `scripts/validate_plugins.py` entry of `OUTSIDE_READS` was small and is fixed)
+- [x] list each outside read (the `OUTSIDE_READS` table) in the description of the pull request (done as far as possible now: the pull request does not exist yet, so the list is in the commit message of this task; copy it into the description when the pull request opens)
 
 ### Task 7: Update documentation
 
