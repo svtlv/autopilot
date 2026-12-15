@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_NAME = 'autopilot'
 PLUGIN_SOURCE = './plugin'
 REPOSITORY = 'https://github.com/svtlv/autopilot'
+# The hook events that the plugin needs: hook.sh handles both.
+HOOK_EVENTS = ('UserPromptSubmit', 'Stop')
 # The manifest fields that the two hosts must share.
 SHARED_FIELDS = ('name', 'version', 'description', 'author', 'homepage', 'repository', 'license',
                  'keywords')
@@ -52,7 +54,8 @@ def registry_source(host, item):
         return source
     check(isinstance(source, dict) and source.get('source') == 'local',
           f'codex marketplace: source of {item.get("name")} is not local')
-    policy = item.get('policy') or {}
+    policy = item.get('policy')
+    check(isinstance(policy, dict), 'codex marketplace: policy is not an object')
     check(policy.get('installation') == 'AVAILABLE', 'codex marketplace: installation is not AVAILABLE')
     check(policy.get('authentication') == 'ON_INSTALL', 'codex marketplace: authentication is not ON_INSTALL')
     check(item.get('category'), 'codex marketplace: category is missing')
@@ -103,6 +106,17 @@ def validate_manifests(root):
     return plugin, codex
 
 
+def has_description(frontmatter):
+    """True when the front matter lines hold a `description:` key with text (also a block scalar)."""
+    for number, line in enumerate(frontmatter):
+        if line.startswith('description:'):
+            value = line[len('description:'):].strip()
+            if value in ('>', '|', '>-', '|-', '>+', '|+'):
+                return any(l.strip() for l in frontmatter[number + 1:number + 2])
+            return bool(value)
+    return False
+
+
 def validate_skills(plugin, codex):
     skills = contained_path(plugin, codex.get('skills'))
     skill_files = sorted(skills.glob('*/SKILL.md'))
@@ -110,10 +124,12 @@ def validate_skills(plugin, codex):
     for skill in skill_files:
         text = skill.read_text(encoding='utf-8')
         check(text.startswith('---\n'), f'{skill}: no front matter')
-        frontmatter = text.split('---', 2)[1]
-        check(f'\nname: {skill.parent.name}\n' in frontmatter,
+        lines = text.split('\n')[1:]
+        check('---' in lines, f'{skill}: front matter has no closing ---')
+        frontmatter = lines[:lines.index('---')]
+        check(f'name: {skill.parent.name}' in frontmatter,
               f'{skill}: name must equal the folder {skill.parent.name}')
-        check('\ndescription:' in frontmatter, f'{skill}: description is missing')
+        check(has_description(frontmatter), f'{skill}: description is missing or empty')
     return len(skill_files)
 
 
@@ -123,11 +139,16 @@ def validate_hooks(plugin, codex):
     data = read_json(hooks)
     events = data.get('hooks') if isinstance(data, dict) else None
     check(isinstance(events, dict) and events, f'{hooks}: no hooks')
-    for event in events.values():
+    for name in HOOK_EVENTS:
+        check(name in events, f'{hooks}: the event {name} is missing')
+    for name, event in events.items():
         check(isinstance(event, list), f'{hooks}: an event is not a list')
         for group in event:
             check(isinstance(group, dict) and isinstance(group.get('hooks'), list),
                   f'{hooks}: a hook group has no hooks list')
+        if name in HOOK_EVENTS:
+            check(any(group['hooks'] for group in event), f'{hooks}: the event {name} has no hook command')
+        for group in event:
             for hook in group['hooks']:
                 check(isinstance(hook, dict) and hook.get('type') == 'command'
                       and isinstance(hook.get('command'), str), f'{hooks}: a hook is not a command')

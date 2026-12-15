@@ -59,6 +59,11 @@ def set_hooks(value):
     return lambda tree: edit(tree, HOOKS, lambda data: data.update(hooks=value))
 
 
+def set_both_events(groups):
+    """Give both required events the same groups, so a test reaches the check of the group."""
+    return set_hooks({'UserPromptSubmit': groups, 'Stop': groups})
+
+
 def write_text(name, text):
     return lambda tree: (tree / name).write_text(text, encoding='utf-8')
 
@@ -125,12 +130,24 @@ BROKEN = (
     ('a skill has no description', set_skill_text('---\nname: autopilot-run\n---\nText\n'),
      'description is missing'),
     ('the hooks are empty', set_hooks({}), 'no hooks'),
-    ('an event is not a list', set_hooks({'Stop': {}}), 'not a list'),
-    ('a hook group has no hooks list', set_hooks({'Stop': [{}]}), 'no hooks list'),
-    ('a hook has no command', set_hooks({'Stop': [{'hooks': [{'type': 'command'}]}]}),
+    ('a required hook event is missing', set_hooks({'Stop': [{'hooks': [{'type': 'command', 'command': 'x'}]}]}),
+     'event UserPromptSubmit is missing'),
+    ('a required hook event has no command', set_hooks({
+        'UserPromptSubmit': [{'hooks': [{'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh" prompt'}]}],
+        'Stop': []}), 'event Stop has no hook command'),
+    ('the Codex policy is not an object',
+     lambda tree: edit(tree, CODEX_REGISTRY, lambda d: d['plugins'][0].update(policy='AVAILABLE')),
+     'policy is not an object'),
+    ('a skill has an empty description', set_skill_text('---\nname: autopilot-run\ndescription:   \n---\nText\n'),
+     'description is missing or empty'),
+    ('a skill has no closing front matter line', set_skill_text('---\nname: autopilot-run\ndescription: Text\n'),
+     'no closing ---'),
+    ('an event is not a list', set_hooks({'UserPromptSubmit': {}, 'Stop': {}}), 'not a list'),
+    ('a hook group has no hooks list', set_both_events([{}]), 'no hooks list'),
+    ('a hook has no command', set_both_events([{'hooks': [{'type': 'command'}]}]),
      'not a command'),
     ('a hook is not a command type',
-     set_hooks({'Stop': [{'hooks': [{'type': 'prompt', 'command': 'x'}]}]}), 'not a command'),
+     set_both_events([{'hooks': [{'type': 'prompt', 'command': 'x'}]}]), 'not a command'),
     ('a hook does not use the plugin root variable',
      set_hook_command('bash hooks/hook.sh prompt'), 'must use ${CLAUDE_PLUGIN_ROOT}'),
     ('a hook names a missing file',
