@@ -11,7 +11,7 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Import the code and the tests, and run CI on three systems | none | queued | — | — | — |
+| 1 | Import the code and the tests, and run CI on three systems | none | done | `docs/plans/20261215-import-the-code-and-the-tests-and-run-ci.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-1-import-the-code-and-the-tests-and-run-ci` | [#1](https://github.com/svtlv/autopilot/pull/1) |
 | 2 | Agent context: AGENTS.md, CLAUDE.md and the doc settings | 1 | queued | — | — | — |
 | 3 | Move the open backlog items and add the Go rewrite item | 1 | queued | — | — | — |
 | 4 | Remove the worker-path code | 2 | queued | — | — | — |
