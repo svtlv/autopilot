@@ -166,9 +166,9 @@ Line numbers stay: the imported code is the same commit.
 
 ### Task 6: Update documentation
 
-- [ ] `AGENTS.md`: no change expected (the `docs/backlog/` line of the layout stays true); change it only if the check shows a false line
-- [ ] `plugin/README.md` and `README.md`: no change expected; check that they name no backlog count
-- [ ] the epic file: no edit by hand (the driver keeps the story table); the answer to question 3 stays in this plan
+- [x] `AGENTS.md`: no change expected (the `docs/backlog/` line of the layout stays true); change it only if the check shows a false line (checked: no change)
+- [x] `plugin/README.md` and `README.md`: no change expected; check that they name no backlog count (checked: no count; the named items resolve or belong to a later story)
+- [x] the epic file: no edit by hand (the driver keeps the story table); the answer to question 3 stays in this plan
 
 ## Post-Completion
 
