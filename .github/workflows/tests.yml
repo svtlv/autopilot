@@ -1,0 +1,39 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75  # A file that hangs fails after 20 minutes, also in each of its two retries.
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Put the temporary files on the fast disk of Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: mkdir -p /d/t && printf 'TEMP=D:\\t\nTMP=D:\\t\n' >> "$GITHUB_ENV"
+      - name: Validate plugins
+        run: python scripts/validate_plugins.py
+      - name: Run all tests
+        run: python scripts/run_tests.py --all --retries 2
