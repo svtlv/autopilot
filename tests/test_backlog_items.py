@@ -155,6 +155,35 @@ class RealBacklog(unittest.TestCase):
                 self.assertEqual(cat_file('-e', f'{commit}:{target}').returncode, 0)
 
 
+class QuotaItem(unittest.TestCase):
+    """The quota item keeps the Autopilot work open and points to the Agrouter side."""
+    NAME = '20261206-agrouter-prompt-free-quota-command.md'
+    AGROUTER = 'https://github.com/svtlv/agrouter/'
+
+    def setUp(self):
+        self.text = (BACKLOG / self.NAME).read_text(encoding='utf-8')
+
+    def test_it_links_both_agrouter_urls(self):
+        self.assertIn(self.AGROUTER + 'tree/master/docs/backlog)', self.text)
+        self.assertIn(self.AGROUTER + 'blob/master/docs/backlog/'
+                      'claude-usage-probe-not-reported-on-some-plans.md', self.text)
+
+    def test_it_names_the_new_step_and_its_document(self):
+        self.assertEqual(backlog.parse_item(BACKLOG / self.NAME)['where'], 'cli/autopilot_driver/quota.py')
+        self.assertIn('plugin/skills/autopilot/references/limits.md', self.text)
+
+    def test_the_dependency_section_has_no_open_checkbox(self):
+        head = '## Dependency (svtlv/agrouter)'
+        self.assertIn(head, self.text)
+        section = self.text.split(head, 1)[1].split('\n## ', 1)[0]
+        self.assertNotIn('- [ ]', section)
+        self.assertIn('- `agrouter quota', section)
+
+    def test_the_autopilot_criteria_stay_open(self):
+        section = self.text.split('## Acceptance criteria', 1)[1].split('\n## ', 1)[0]
+        self.assertEqual(section.count('- [ ]'), 2)
+
+
 class Helpers(unittest.TestCase):
     """The checks find a fault in a folder of their own."""
 

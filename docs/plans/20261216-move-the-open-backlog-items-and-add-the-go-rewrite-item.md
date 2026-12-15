@@ -112,13 +112,13 @@ Line numbers stay: the imported code is the same commit.
 - Create: `docs/backlog/20261206-agrouter-prompt-free-quota-command.md`
 - Modify: `tests/test_backlog_items.py`
 
-- [ ] copy the item from 05cea83 with the rewrites of Task 1
-- [ ] add `where: cli/autopilot_driver/quota.py` to the front matter
-- [ ] criterion 4 (the new step): paths become `cli/autopilot_driver/quota.py` and `plugin/skills/autopilot/references/limits.md`; "the epic" becomes a link to the completed design `20261206-autopilot-limit-recovery.md`, pinned to 05cea83; criterion 5 (the tests) stays
-- [ ] criteria 1 to 3 are Agrouter work: move them to a new section `## Dependency (svtlv/agrouter)` as plain bullets (no checkbox). The section says: the `agrouter quota` command is an item of `svtlv/agrouter` that does not exist yet; this item stays open here until that command ships; the new step needs only the command and the `readiness` object. Keep the open criteria here as the Autopilot work (the step and its tests)
-- [ ] link the Agrouter side as GitHub URLs: the folder `https://github.com/svtlv/agrouter/tree/master/docs/backlog` (the place of the new item) and `https://github.com/svtlv/agrouter/blob/master/docs/backlog/claude-usage-probe-not-reported-on-some-plans.md`; keep the relative link to `20261206-autopilot-multi-project-account-limits.md`
-- [ ] test: the quota item holds both Agrouter URLs, names `cli/autopilot_driver/quota.py` and `plugin/skills/autopilot/references/limits.md`, and its Dependency section has no `- [ ]`
-- [ ] run `python3 -m unittest tests.test_backlog_items tests.test_autopilot_release` - must pass before task 3
+- [x] copy the item from 05cea83 with the rewrites of Task 1
+- [x] add `where: cli/autopilot_driver/quota.py` to the front matter
+- [x] criterion 4 (the new step): paths become `cli/autopilot_driver/quota.py` and `plugin/skills/autopilot/references/limits.md`; "the epic" becomes a link to the completed design `20261206-autopilot-limit-recovery.md`, pinned to 05cea83; criterion 5 (the tests) stays
+- [x] criteria 1 to 3 are Agrouter work: move them to a new section `## Dependency (svtlv/agrouter)` as plain bullets (no checkbox). The section says: the `agrouter quota` command is an item of `svtlv/agrouter` that does not exist yet; this item stays open here until that command ships; the new step needs only the command and the `readiness` object. Keep the open criteria here as the Autopilot work (the step and its tests)
+- [x] link the Agrouter side as GitHub URLs: the folder `https://github.com/svtlv/agrouter/tree/master/docs/backlog` (the place of the new item) and `https://github.com/svtlv/agrouter/blob/master/docs/backlog/claude-usage-probe-not-reported-on-some-plans.md`; keep the relative link to `20261206-autopilot-multi-project-account-limits.md`
+- [x] test: the quota item holds both Agrouter URLs, names `cli/autopilot_driver/quota.py` and `plugin/skills/autopilot/references/limits.md`, and its Dependency section has no `- [ ]`
+- [x] run `python3 -m unittest tests.test_backlog_items tests.test_autopilot_release` - must pass before task 3 (also ran the import test and the pin test; the provisional README index got the quota line)
 
 ### Task 3: The Go rewrite item
 
