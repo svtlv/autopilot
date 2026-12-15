@@ -1,10 +1,16 @@
 """AGENTS.md names only paths that exist, and holds the rules of the plan runner."""
 from pathlib import Path
 import re
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+from autopilot_driver import docsconfig  # noqa: E402
 TOP_FOLDERS = ('cli/', 'plugin/', 'tests/', 'scripts/', 'docs/', '.github/',
                '.agents/', '.claude-plugin/', '.ralphex/', '.autopilot/')
 BARE_SUFFIXES = ('.py', '.md', '.sh')
@@ -125,6 +131,18 @@ class ClaudeMd(unittest.TestCase):
     def test_the_layout_tree_names_it(self):
         text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
         self.assertIn('CLAUDE.md', tree_paths(text))
+
+
+class DocSettings(unittest.TestCase):
+    def test_the_runner_config_passes_agents_md(self):
+        text = (ROOT / '.ralphex/config').read_text(encoding='utf-8')
+        line = next(l for l in text.splitlines() if l.startswith('claude_args'))
+        self.assertIn('AGENTS.md', docsconfig.claude_docs(line.split('=', 1)[1].strip()))
+
+    def test_the_codex_wrapper_names_agents_md(self):
+        text = (ROOT / '.ralphex/scripts/codex-agrouter.sh').read_text(encoding='utf-8')
+        docs = re.search(r'^docs=\(\n(.*?)\n\)', text, re.M | re.S).group(1)
+        self.assertIn("'AGENTS.md'", docs)
 
 
 if __name__ == '__main__':

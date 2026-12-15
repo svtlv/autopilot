@@ -22,7 +22,7 @@ claude_command = agrouter
 # --output-format stream-json: output JSON events for progress tracking
 # --verbose: enable detailed logging
 # routed through agrouter: options before "--" are agrouter's, the rest go to claude. --doc feeds agrouter's project-complexity stage only (never passed to claude); keep this list in sync when a doc is added or renamed.
-claude_args = exec claude --doc=README.md -- --dangerously-skip-permissions --output-format stream-json --verbose
+claude_args = exec claude --doc=README.md --doc=AGENTS.md -- --dangerously-skip-permissions --output-format stream-json --verbose
 
 # plan_model: model to use for interactive plan creation
 # syntax: model[:effort] where model is fable/opus/sonnet/haiku (or a full model ID like

@@ -21,6 +21,8 @@ VERSION = '2.2.1'
 OUTSIDE_READS = {
     'AGENTS.md': 'test_autopilot_layout, test_helper_script_layout and test_run_tests read its rules',
     'CLAUDE.md': 'test_agents_md reads it',
+    '.ralphex/config': 'test_agents_md reads the --doc arguments of claude_args',
+    '.ralphex/scripts/codex-agrouter.sh': 'test_agents_md reads the docs array of the wrapper',
     'README.md': 'test_autopilot_release reads the plugin row and section',
     '.claude-plugin/marketplace.json': 'test_autopilot_release reads the Claude registry',
     '.agents/plugins/marketplace.json': 'test_autopilot_release reads the Codex registry',
