@@ -80,10 +80,10 @@ Rules for every task:
 
 ### Task 4: Verify acceptance criteria
 
-- [ ] check the done criteria: `CLAUDE.md` includes `AGENTS.md`; `.ralphex/config` and the wrapper pass `AGENTS.md`; the path check passes
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run the unit run once: `python3 scripts/run_tests.py` (do not run `--all` or `--integration`; CI runs them on the pull request)
-- [ ] run `git status`: nothing unwanted, and `~/.local/state/autopilot` and `~/.config` did not change in this story
+- [x] check the done criteria: `CLAUDE.md` includes `AGENTS.md`; `.ralphex/config` and the wrapper pass `AGENTS.md`; the path check passes
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run the unit run once: `python3 scripts/run_tests.py` (do not run `--all` or `--integration`; CI runs them on the pull request)
+- [x] run `git status`: nothing unwanted, and `~/.local/state/autopilot` and `~/.config` did not change in this story
 
 ### Task 5: Update documentation
 
