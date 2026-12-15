@@ -184,6 +184,21 @@ class QuotaItem(unittest.TestCase):
         self.assertEqual(section.count('- [ ]'), 2)
 
 
+class GoRewriteItem(unittest.TestCase):
+    """The Go rewrite item exists, is set and names the changes that the rewrite causes."""
+    NAME = '20261216-autopilot-rewrite-in-go.md'
+
+    def test_it_has_worth_and_priority_and_no_where(self):
+        item = backlog.parse_item(BACKLOG / self.NAME)
+        self.assertEqual((item['worth'], item['priority']), ('later', 'P3'))
+        self.assertFalse(item.get('where'))
+
+    def test_it_names_the_release_and_install_changes(self):
+        text = (BACKLOG / self.NAME).read_text(encoding='utf-8')
+        for name in ('GoReleaser', 'checksums.txt', 'install.sh', 'install-windows.ps1'):
+            self.assertIn(name, text)
+
+
 class Helpers(unittest.TestCase):
     """The checks find a fault in a folder of their own."""
 

@@ -126,9 +126,9 @@ Line numbers stay: the imported code is the same commit.
 - Create: `docs/backlog/20261216-autopilot-rewrite-in-go.md`
 - Modify: `tests/test_backlog_items.py`
 
-- [ ] front matter: `worth: later`, `added: 2026-12-16`, `finding_key: autopilot-rewrite-in-go`, `priority: P3` (no `where`: it touches the whole tree)
-- [ ] Evidence: CLI 1.0.0 stays Python with the standard library (epic decision log); the sister repositories `svtlv/agrouter` and `svtlv/ralphex` are Go and release with GoReleaser; the epic notes this item back. Link the epic by relative link
-- [ ] acceptance criteria (none starts the work). They name the changes that the rewrite causes:
+- [x] front matter: `worth: later`, `added: 2026-12-16`, `finding_key: autopilot-rewrite-in-go`, `priority: P3` (no `where`: it touches the whole tree)
+- [x] Evidence: CLI 1.0.0 stays Python with the standard library (epic decision log); the sister repositories `svtlv/agrouter` and `svtlv/ralphex` are Go and release with GoReleaser; the epic notes this item back. Link the epic by relative link
+- [x] acceptance criteria (none starts the work). They name the changes that the rewrite causes:
   - Archives: one archive for each OS and CPU (`linux`, `darwin`, `windows` with `amd64` and `arm64`) instead of one for each OS; a binary replaces the launcher, `autopilot.cmd` and `lib/`
   - Release: GoReleaser replaces `scripts/build_release.py` and the `gh` steps of `.github/workflows/release.yml`; the tag checks, the tests, `checksums.txt`, the notes and the cask pull request stay; the dry run and the permission test follow
   - Cask: one URL and checksum for each CPU; the Python formula dependency goes
@@ -136,9 +136,9 @@ Line numbers stay: the imported code is the same commit.
   - Plugin and hooks: `hook.sh` looks for `autopilot.exe` and not `autopilot.cmd`; the range of accepted CLI versions stays the same data file
   - Upgrade: a Python install is replaced by the binary at the same path; the 2.2.1 fixture and the state files stay readable
   - Repository: `.python-version`, the `Python 3.9+` rule and the standard-library rule leave `AGENTS.md`; CI gets Go build and test jobs; the Python tests become Go tests or run as a conformance suite
-- [ ] Related work: the epic (relative link), and a note that story 11 and story 12 of the epic build the Python archives and scripts that this item replaces
-- [ ] test: the item exists, has `worth` and `priority` set, and names `GoReleaser`, `checksums.txt`, `install.sh` and `install-windows.ps1`
-- [ ] run `python3 -m unittest tests.test_backlog_items` - must pass before task 4
+- [x] Related work: the epic (relative link), and a note that story 11 and story 12 of the epic build the Python archives and scripts that this item replaces
+- [x] test: the item exists, has `worth` and `priority` set, and names `GoReleaser`, `checksums.txt`, `install.sh` and `install-windows.ps1`
+- [x] run `python3 -m unittest tests.test_backlog_items` - must pass before task 4 (a provisional index line for the Go item stands in until Task 4)
 
 ### Task 4: Rebuild the index
 
