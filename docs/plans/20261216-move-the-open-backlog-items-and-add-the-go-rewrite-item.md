@@ -146,13 +146,13 @@ Line numbers stay: the imported code is the same commit.
 - Modify: `docs/backlog/README.md`
 - Modify: `tests/test_backlog_items.py`
 
-- [ ] start from the intro text of the present README (it matches `BACKLOG_README` of the driver) and keep the three headings of the driver: `## Actionable (`worth: yes`)`, `## Later (`worth: later`)`, `## Not worth doing now (`worth: no`)`
-- [ ] the present README and the source README use a numbered list (`1. [title](file) (P#).`), and `tests/test_autopilot_release.py` requires numbers that count from 1 with no gap. Keep the numbered list: renumber all lines from 1 in the final order, and convert the existing `1.` line of the story 1 item into the same form at its place. Do not use bullets. Check that the release test passes
-- [ ] list each item as `N. [title](file) (P#).` (N counts from 1 with no gap, across the sections in the order of the file) in the order of the source README. Keep the one-line note of the source under an item (rewrite the links in it). Drop the source lines of the extract item, the five fixed items and the three items that stay. The source group headings (`First`, `Next`, ...) go; the order stays
-- [ ] put each item in the section of its own `worth` (the front matter decides if the source README disagrees). The items that the source README does not list (`20261216-autopilot-tests-read-the-repository-config.md` and the Go item) go at the end of `Later`
-- [ ] keep a short section `## Existing plans` with the three completed designs and plans of the source as pinned GitHub URLs and the PR links; drop the line about the base branch of `cc-stuff`
-- [ ] tests: each item file has exactly one README link, in the section of its `worth`; the README holds no link to a missing file (the release test checks that too)
-- [ ] run `python3 -m unittest tests.test_backlog_items tests.test_autopilot_release tests.test_autopilot_import` - must pass before task 5
+- [x] start from the intro text of the present README (it matches `BACKLOG_README` of the driver) and keep the three headings of the driver: `## Actionable (`worth: yes`)`, `## Later (`worth: later`)`, `## Not worth doing now (`worth: no`)`
+- [x] the present README and the source README use a numbered list (`1. [title](file) (P#).`), and `tests/test_autopilot_release.py` requires numbers that count from 1 with no gap. Keep the numbered list: renumber all lines from 1 in the final order, and convert the existing `1.` line of the story 1 item into the same form at its place. Do not use bullets. Check that the release test passes
+- [x] list each item as `N. [title](file) (P#).` (N counts from 1 with no gap, across the sections in the order of the file) in the order of the source README. Keep the one-line note of the source under an item (rewrite the links in it). Drop the source lines of the extract item, the five fixed items and the three items that stay. The source group headings (`First`, `Next`, ...) go; the order stays
+- [x] put each item in the section of its own `worth` (the front matter decides if the source README disagrees). The items that the source README does not list (`20261216-autopilot-tests-read-the-repository-config.md` and the Go item) go at the end of `Later`
+- [x] keep a short section `## Existing plans` with the three completed designs and plans of the source as pinned GitHub URLs and the PR links; drop the line about the base branch of `cc-stuff`
+- [x] tests: each item file has exactly one README link, in the section of its `worth`; the README holds no link to a missing file (the release test checks that too)
+- [x] run `python3 -m unittest tests.test_backlog_items tests.test_autopilot_release tests.test_autopilot_import` - must pass before task 5
 
 ### Task 5: Verify acceptance criteria
 

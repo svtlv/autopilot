@@ -109,6 +109,38 @@ def pinned_links(folder):
     return found
 
 
+def readme_sections(folder):
+    """{heading: [file names linked by a numbered line]} and the list of the line numbers."""
+    sections, numbers, heading = {}, [], None
+    for line in (Path(folder) / backlog.README).read_text(encoding='utf-8').splitlines():
+        if line.startswith('## '):
+            heading = line
+            sections[heading] = []
+        m = re.match(r'^(\d+)\. \[.+?\]\((\d{8}-[^)\s]+\.md)\)', line)
+        if m and heading:
+            numbers.append(int(m.group(1)))
+            sections[heading].append(m.group(2))
+    return sections, numbers
+
+
+def index_errors(folder):
+    """One text for each item without exactly one README line in the section of its worth, and
+    for each README heading of the driver that is missing or out of place."""
+    sections, numbers = readme_sections(folder)
+    errors = []
+    if list(sections)[:3] != list(backlog.BACKLOG_HEADINGS.values()):
+        errors.append('the three headings of the driver are missing or out of order')
+    if numbers != list(range(1, len(numbers) + 1)):
+        errors.append('the numbers do not count from 1 with no gap')
+    for path in item_files(folder):
+        worth = backlog.parse_item(path).get('worth')
+        lines = {h: s.count(path.name) for h, s in sections.items() if path.name in s}
+        want = backlog.BACKLOG_HEADINGS.get(worth)
+        if lines != {want: 1}:
+            errors.append(f'{path.name}: lines {lines}, want one under {want}')
+    return errors
+
+
 class RealBacklog(unittest.TestCase):
     def test_each_item_has_valid_front_matter(self):
         self.assertEqual(front_matter_errors(BACKLOG), [])
@@ -130,6 +162,9 @@ class RealBacklog(unittest.TestCase):
         for name in NOT_MOVED:
             with self.subTest(item=name):
                 self.assertFalse((BACKLOG / name).exists())
+
+    def test_the_index_lists_each_item_once_in_the_section_of_its_worth(self):
+        self.assertEqual(index_errors(BACKLOG), [])
 
     def test_each_link_to_the_source_repository_holds_the_pinned_commit(self):
         for name, commit, target in pinned_links(BACKLOG):
@@ -252,6 +287,21 @@ class Helpers(unittest.TestCase):
         self.write('20261216-c.md', self.item(key='c', extra='where: here.py, a note\n'))
         self.write('20261216-d.md', self.item(key='d', extra='where: https://x.test/gone.py#L3\n'))
         self.assertEqual(missing_where(self.folder, self.folder), [('20261216-b.md', 'gone.py:3')])
+
+    def test_the_index_check_finds_a_wrong_section_a_missing_line_and_a_gap(self):
+        self.write('20261216-a.md', self.item(worth='yes'))
+        self.write('20261216-b.md', self.item(key='b-key', worth='later'))
+        self.write('20261216-c.md', self.item(key='c-key', worth='later'))
+        heads = backlog.BACKLOG_HEADINGS
+        self.write(backlog.README, '# Backlog navigation\n\n' + heads['yes'] + '\n\n'
+                   '1. [A](20261216-a.md) (P3).\n2. [B](20261216-b.md) (P3).\n\n'
+                   + heads['later'] + '\n\n4. [C](20261216-c.md) (P3).\n\n' + heads['no'] + '\n')
+        errors = index_errors(self.folder)
+        self.assertEqual(len(errors), 2)
+        self.assertIn('the numbers do not count from 1 with no gap', errors)
+        self.assertTrue(errors[1].startswith('20261216-b.md:'))
+        self.write(backlog.README, '# Backlog navigation\n')
+        self.assertEqual(len(index_errors(self.folder)), 5)
 
     def test_a_pinned_link_gives_its_commit_and_path(self):
         url = f'https://github.com/svtlv/{SOURCE_NAME}/blob/{PIN}abc/docs/plans/x.md'
