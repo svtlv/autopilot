@@ -22,7 +22,7 @@ a killed conductor loses no work.
 No chat restarts a worker: `flow recover` reports a lost session and a dead
 conductor, and the watchdog starts the conductor again.
 
-`AP` is `python3 <autopilot-skill-dir>/scripts/autopilot.py`
+`AP` is `python3 <autopilot-skill-dir>/../../../cli/autopilot.py`
 (`driver.md`). The terms: an epic is a design document, a story is one
 step of the epic and one plan, and a task is one `### Task N:` section of
 a plan (`docs-layout.md`).

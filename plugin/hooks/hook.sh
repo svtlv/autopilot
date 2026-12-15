@@ -18,7 +18,8 @@ done
 [ -n "$py" ] || exit 0
 
 root=${PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-"$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"}}
-script="$root/skills/autopilot/scripts/autopilot.py"
+# the driver is in `cli/`, next to the plugin folder (this works in a checkout only: story 8)
+script="$root/../cli/autopilot.py"
 [ -f "$script" ] || exit 0
 
 "$py" "$script" hook "${1:-prompt}" 2>/dev/null || true

@@ -30,7 +30,7 @@ import sys
 import urllib.parse
 from typing import NamedTuple
 
-from . import common, ini, notify
+from . import bridge, common, ini, notify
 
 
 class Event(NamedTuple):
@@ -78,7 +78,7 @@ MEANINGS = {
 }
 
 # the skill text of an event with `skill`, under the plugin root
-SKILL_TEXT = ('skills', 'autopilot-design', 'references', 'decision-model.md')
+SKILL_TEXT = bridge.DECISION_MODEL
 ROOT_VARS = ('PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT')  # the plugin root, before the file location
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
@@ -162,9 +162,9 @@ def command_line(words):
 
 def plugin_roots():
     """The folders that can be the plugin root, in order: PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT, then
-    the folder of the driver files (`common.SCRIPT`: `<root>/skills/autopilot/scripts/`)."""
+    the plugin folder next to the driver (`bridge.PLUGIN`)."""
     roots = [Path(os.environ[name]) for name in ROOT_VARS if os.environ.get(name)]
-    return roots + [common.SCRIPT.resolve().parents[3]]
+    return roots + [bridge.PLUGIN]
 
 
 def skill_path():

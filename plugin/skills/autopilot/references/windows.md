@@ -3,7 +3,7 @@
 Use native Windows Python 3.9+ and Git. The driver is the same Python file
 on every platform; Git Bash and WSL are not required. Use PowerShell
 commands below when the host shell is PowerShell. Replace `<driver>` with
-the absolute path to this skill's `scripts/autopilot.py`.
+the absolute path to `cli/autopilot.py`, which is `../../../cli/autopilot.py` from this skill.
 
 ```powershell
 py -3 "<driver>" doctor --json

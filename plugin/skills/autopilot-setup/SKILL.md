@@ -38,7 +38,7 @@ Resolve from the directory holding this `SKILL.md`:
 
 | Item | Path |
 |---|---|
-| Driver | `../autopilot/scripts/autopilot.py` (`AP` below = `python3 <path>`, `py -3` on Windows) |
+| Driver | `../../../cli/autopilot.py` (`AP` below = `python3 <path>`, `py -3` on Windows) |
 | Tool list and tool table (Stages 1 and 3) | `references/tool-check.md` |
 | Classifier and key (Stages 2, 4 and 5) | `references/classifier-key.md` |
 | Install commands (Stage 3) | `references/install.md` |

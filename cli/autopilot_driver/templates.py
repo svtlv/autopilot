@@ -7,8 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import common, configfile
-from .common import command_kwargs, die, emit, ROUTER, SCRIPT, state_root
+from . import bridge, common, configfile
+from .common import command_kwargs, die, emit, ROUTER, state_root
 from .findcli import find_cli
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
                   ini_set, is_private, key_as_read, lock_repo, redact)
@@ -287,7 +287,7 @@ def cmd_install_wrapper(args):
 
 
 def write_wrapper(args):
-    assets = SCRIPT.parents[2] / 'autopilot-setup' / 'assets'
+    assets = bridge.plugin_file(bridge.ASSETS)
     for name in list(args.docs) + list(args.doc_dirs):
         if LINE_BREAK.search(name):
             die(f'a name with a line break is not allowed: {name!r}')

@@ -21,7 +21,7 @@ Resolve paths from the directory holding this `SKILL.md`:
 
 | Item | Path |
 |---|---|
-| Driver | `../autopilot/scripts/autopilot.py` |
+| Driver | `../../../cli/autopilot.py` |
 | Driver reference | `../autopilot/references/driver.md` |
 | Monitoring guide | `../autopilot/references/monitoring.md` |
 | Setup gate | `../autopilot/references/preflight.md` |

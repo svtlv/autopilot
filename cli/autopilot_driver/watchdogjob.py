@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import common, hostenv, jobs
+from . import bridge, common, hostenv, jobs
 
 SWITCH = 'AUTOPILOT_WATCHDOG'  # test only: any value switches the watchdog off
 LABEL_PREFIX = 'autopilot-watchdog-'
@@ -178,8 +178,8 @@ def console_python():
 
 def plugin_version():
     """The version in the manifest of this plugin; None for a driver with no manifest."""
-    for folder in ('.claude-plugin', '.codex-plugin'):
-        manifest = common.read_json(common.SCRIPT.parents[3] / folder / 'plugin.json')
+    for folder in bridge.MANIFEST_FOLDERS:
+        manifest = common.read_json(bridge.manifest_path(folder))
         if isinstance(manifest, dict) and manifest.get('version'):
             return str(manifest['version'])
     return None

@@ -273,7 +273,7 @@ the file with `git rm` in the fixing commit.
 
 Agents run commands without a terminal and cannot keep a process open
 between calls, while the runner asks questions in a terminal picker and runs
-for hours. A small Python driver (`skills/autopilot/scripts/autopilot.py`,
+for hours. A small Python driver (`cli/autopilot.py`,
 standard library only) sits between them:
 
 ```
@@ -606,7 +606,7 @@ files: the same command reads them when you run it again.
 
 ### Driver Commands
 
-`AP` is `python3 skills/autopilot/scripts/autopilot.py`. Version 2 adds
+`AP` is `python3 cli/autopilot.py` (from the repository root). Version 2 adds
 these commands to the v1 set (`plan`, `run`, `next`, `answer`, `publish`,
 `report`, ...); [driver.md](skills/autopilot/references/driver.md) has
 every flag.
@@ -647,13 +647,13 @@ it. See "Which Account Is Limited" in
 
 ### Code Layout
 
-`scripts/autopilot.py` is a thin entry file. The code lives in the package
+`cli/autopilot.py` is a thin entry file. The code lives in the package
 `cli/autopilot_driver/` beside it, in modules of 600 lines or fewer
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 
 | Modules | Concern |
 |---|---|
-| `common`, `readers`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
+| `common`, `bridge`, `readers`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the paths from the driver to the plugin files (`bridge`: for the move only, in a checkout); the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
 | `templates`, `configfile`, `docsconfig`, `updates`, `capabilities`, `doctor` | setup: config templates, atomic writes of config files, routing docs and the wrapper (`set-docs`, `upgrade-wrapper`), tool versions, host capabilities, `doctor` |
 | `setupcli`, `userconfig`, `classifier`, `notify`, `findcli`, `toolcheck`, `tools`, `gate`, `setupcheck`, `routecheck` | the setup commands: the global configs, the classifier key lines, ralphex notifications, the runner lookup, the tool checks, the gate for new work, the final check and its paid router decision |
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |

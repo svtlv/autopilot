@@ -16,8 +16,8 @@ import re
 import shutil
 import sys
 
-from . import common, configvalid, templaterecord, templates
-from .common import die, emit, ROUTER, SCRIPT
+from . import bridge, common, configvalid, templaterecord, templates
+from .common import die, emit, ROUTER
 from .findcli import find_cli
 from .ini import cli_config_paths, router_config_paths
 from .timing import autopilot_config_paths, global_autopilot_config
@@ -28,9 +28,9 @@ CHECKED = ('ralphex', 'agrouter')  # the tools whose own load can prove a value 
 REQUIRED = ('removed', 'invalid')
 ANSWERS = ('applied', 'keep')
 NOTHING = {'value': None, 'text': ''}
-MANIFEST = SCRIPT.parents[3] / '.claude-plugin/plugin.json'  # it names the autopilot version
+MANIFEST = bridge.manifest_path(bridge.CLAUDE)  # it names the autopilot version
 # the same version for a host that gets only the skill folders, with no plugin manifest (hosts.md)
-SKILL = SCRIPT.parents[1] / 'SKILL.md'
+SKILL = bridge.plugin_file(bridge.SKILL)
 SKILL_VERSION = re.compile(r'(?m)^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$')
 
 

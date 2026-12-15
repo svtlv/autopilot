@@ -1,6 +1,6 @@
 # Driver Reference
 
-`scripts/autopilot.py` (in the `autopilot` skill directory) wraps the plan
+`cli/autopilot.py` (in the repository root, next to `plugin/`) wraps the plan
 runner CLI (`ralphex.windows` or `ralphex`, found on `PATH`; override with
 `AUTOPILOT_CLI`). It needs Python 3.9+ and only the standard library.
 When it fails with a Python error (for example a `SyntaxError` or a missing
@@ -36,7 +36,7 @@ agent ──► autopilot.py plan|run ──► detached supervisor ──► ru
 **Note:** the agent never holds the CLI open. The supervisor keeps it alive
 between tool calls; the agent watches with `next` and replies with `answer`.
 
-Invoke it as `python3 <autopilot-skill-dir>/scripts/autopilot.py <command>`
+Invoke it as `python3 <autopilot-skill-dir>/../../../cli/autopilot.py <command>`
 (`py -3` on Windows when `python3` is missing). Every command prints one JSON
 object, except `config-show` and plain `doctor`. Errors print
 `{"error": "..."}` and exit 1.
@@ -2762,7 +2762,7 @@ the batch commits the plan path as in an epic.
 
 ## Code Layout
 
-`scripts/autopilot.py` is the entry file only: it puts its folder on
+`cli/autopilot.py` is the entry file only: it puts its folder on
 `sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims
 and the hook start this file (`common.SCRIPT`), never a package module.
 
@@ -2832,6 +2832,7 @@ autopilot.py
         sleepguard · templaterecord · watchdogjob · conductlaunch
         jobs · launchlog
         account
+        bridge
         common
         procinfo
         hostenv · netwait · patterns · readers
@@ -2844,6 +2845,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | Module (in `cli/autopilot_driver/`) | Concern |
 |---|---|
 | `common.py` | constants, `SCRIPT`, JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
+| `bridge.py` | the paths from the driver in `cli/` to the files of the plugin in `plugin/` (`PLUGIN`, `manifest_path`, `plugin_file`, and the paths of `SKILL`, `DECISION_MODEL` and `ASSETS`), which `watchdogjob`, `configchanges`, `decidejob` and `templates` read instead of counting folders up from `common.SCRIPT`; imports only `common`. It works in a checkout only; stories 7 and 8 delete it |
 | `readers.py` | the tolerant readers of the state files (`read_json`, `read_jsonl`); `common` keeps their names |
 | `mirror.py` | the state mirror in `<git common dir>/autopilot-mirror/`: the copy of each flow and session write (also the subfolders of `NESTED`: `decisions/<id>/` and `changes/<id>/`, and the numbered files of `NUMBERED`: `plan-explain-<n>.md`), and the restore of lost records; it registers its functions in the hooks of `common` |
 | `journal.py` | the step journals of the multi-step operations (`begin`, `Journal.step`, `finish`, `op_lock`, `open_ops`, `crash_points`) and the wait for an orphan child (`wait_orphans`): see Kill Safety |

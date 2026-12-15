@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import cli, common, jobs, watchdog, watchdogjob  # noqa: E402
+from autopilot_driver import bridge, cli, common, jobs, watchdog, watchdogjob  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 
 SYSTEMS = ('darwin', 'linux', 'windows', 'other')
@@ -256,8 +256,7 @@ class Manifest(unittest.TestCase):
 
     def test_either_manifest_gives_it(self):
         folder = guards.temp_folder(self)
-        script = folder / 'skills/autopilot/scripts/autopilot.py'
-        with mock.patch.object(common, 'SCRIPT', script):
+        with mock.patch.object(bridge, 'PLUGIN', folder):  # the plugin folder of this test
             self.assertIsNone(watchdogjob.plugin_version())
             for name, manifest, expected in (
                     ('.codex-plugin', {'version': '1.2.3'}, '1.2.3'),

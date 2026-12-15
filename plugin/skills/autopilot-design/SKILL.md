@@ -61,7 +61,7 @@ Resolve paths from the directory holding this `SKILL.md`:
 |---|---|
 | Epic format, story rules and svtlv conversion | `references/design-format.md` |
 | Decision-model mode | `references/decision-model.md` |
-| Driver | `../autopilot/scripts/autopilot.py` |
+| Driver | `../../../cli/autopilot.py` |
 | Driver reference | `../autopilot/references/driver.md` |
 | Watch, relay, design review, change requests | `../autopilot/references/orchestrator.md` |
 | Response times | `../autopilot/references/response-times.md` |
