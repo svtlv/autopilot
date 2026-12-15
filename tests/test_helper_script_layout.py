@@ -18,9 +18,8 @@ class HelperScriptLayout(unittest.TestCase):
         self.text = section('Large Helper Scripts')
         self.rows = ROW_RE.findall(self.text)
 
-    def test_table_names_both_packages(self):
-        self.assertEqual(sorted(package for _, package in self.rows),
-                         ['autopilot_driver', 'partner_agents'])
+    def test_table_names_the_driver_package(self):
+        self.assertEqual(self.rows, [('cli/autopilot.py', 'autopilot_driver')])
 
     def test_each_entry_is_thin_and_calls_its_package(self):
         for entry, package in self.rows:

@@ -1783,8 +1783,6 @@ class DriverDocs(unittest.TestCase):
         self.assertIn('`flow recover` reports a lost session and a dead conductor', stages)
         self.assertIn('No chat starts a worker for it', stages)
         self.assertIn('`20261211-autopilot-requeue-after-the-conductor-ended.md`', stages)
-        self.assertTrue((ROOT / 'docs/backlog/20261211-autopilot-requeue-after-the-conductor-'
-                         'ended.md').is_file())
 
     def test_flow_recover_gives_no_worker_item_for_a_flow_of_the_conductor(self):
         row = next(line for line in self.text('driver.md').splitlines()

@@ -1,0 +1,100 @@
+"""The imported Autopilot snapshot: the files outside `cli/`, `plugin/` and `tests/` that the tests
+read exist, no imported file names the old repository, and one version covers the plugin."""
+import json
+from pathlib import Path
+import re
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / 'plugin'
+VERSION = '2.2.1'
+
+# The files and folders outside `cli/`, `plugin/` and `tests/` that a test needs, each with the reason.
+# The pull request of the story lists this table. The audit of the story (an audit hook on `open`,
+# `os.listdir`, `os.scandir` and `glob.glob` over the whole run, plus a search of `ROOT` for the
+# checks of `stat`) found each entry. A test that checks that a file is absent (for example
+# `no-plugin/plugin.json`) is not a dependency and has no entry.
+OUTSIDE_READS = {
+    'AGENTS.md': 'test_autopilot_layout, test_helper_script_layout and test_run_tests read its rules',
+    'README.md': 'test_autopilot_release reads the plugin row and section',
+    '.claude-plugin/marketplace.json': 'test_autopilot_release reads the Claude registry',
+    '.agents/plugins/marketplace.json': 'test_autopilot_release reads the Codex registry',
+    '.github/workflows/tests.yml': 'test_run_tests reads the CI command; this module reads the systems',
+    'docs/backlog/README.md': 'test_autopilot_release reads the index of the backlog',
+    '.autopilot/config': 'in-process tests read the repository config of the folder they run in '
+                         '(`timing.autopilot_config` through the git root)',
+    'scripts/run_tests.py': 'the runner of the sets; test_run_tests imports it',
+}
+
+# The files that the old name must not appear in. `docs/` is not here: the epic and the plans
+# name the old repository on purpose.
+OLD_NAME = 'cc' + '-stuff'
+SCANNED = ('cli', 'plugin', 'tests', 'scripts', '.github', '.claude-plugin/marketplace.json',
+           '.agents/plugins/marketplace.json', 'README.md', 'AGENTS.md')
+VERSION_RE = re.compile(r'^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$', re.M)
+
+
+def scanned_files():
+    for name in SCANNED:
+        path = ROOT / name
+        found = sorted(path.rglob('*')) if path.is_dir() else [path]
+        for item in found:
+            if item.is_file() and '__pycache__' not in item.parts:
+                yield item
+
+
+class OutsideReads(unittest.TestCase):
+    def test_each_file_that_the_tests_need_exists(self):
+        for name in OUTSIDE_READS:
+            with self.subTest(path=name):
+                self.assertTrue((ROOT / name).is_file(), name)
+
+    def test_the_backlog_folder_has_its_index(self):
+        self.assertTrue((ROOT / 'docs/backlog').is_dir())
+
+
+class NoOldName(unittest.TestCase):
+    def test_the_scan_covers_the_four_folders_and_the_files(self):
+        found = {p.relative_to(ROOT).as_posix() for p in scanned_files()}
+        for name in ('cli/autopilot.py', 'plugin/README.md', 'tests/test_autopilot_import.py',
+                     'scripts/run_tests.py', '.github/workflows/tests.yml',
+                     '.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json',
+                     'README.md', 'AGENTS.md'):
+            with self.subTest(path=name):
+                self.assertIn(name, found)
+
+    def test_no_imported_file_names_the_old_repository(self):
+        for path in scanned_files():
+            try:
+                text = path.read_text(encoding='utf-8')
+            except UnicodeDecodeError:
+                continue  # a binary file
+            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+                self.assertNotIn(OLD_NAME, text)
+
+
+class OneVersion(unittest.TestCase):
+    def test_both_manifests_have_the_version(self):
+        for host in ('claude', 'codex'):
+            with self.subTest(host=host):
+                manifest = json.loads(
+                    (PLUGIN / f'.{host}-plugin/plugin.json').read_text(encoding='utf-8'))
+                self.assertEqual(manifest['version'], VERSION)
+
+    def test_every_skill_has_the_version(self):
+        skills = sorted((PLUGIN / 'skills').glob('*/SKILL.md'))
+        self.assertEqual(len(skills), 5)
+        for skill in skills:
+            with self.subTest(skill=skill.parent.name):
+                head = skill.read_text(encoding='utf-8').split('---', 2)[1]
+                found = VERSION_RE.search(head)
+                self.assertIsNotNone(found, 'no metadata.version')
+                self.assertEqual(found.group(1), VERSION)
+
+
+if __name__ == '__main__':
+    unittest.main()
