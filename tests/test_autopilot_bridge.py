@@ -232,6 +232,31 @@ class DriverPath(FlowCase):
         self.assertEqual((listed['count'], [f['flow'] for f in listed['flows']]), (1, [flow]))
 
 
+def working_bash():
+    """A bash that runs a script, or None. On Windows, `bash` on PATH can be the WSL launcher
+    (System32), which fails with no distribution: use the bash of Git for Windows first."""
+    found = []
+    if os.name == 'nt':
+        git = shutil.which('git')
+        if git:
+            root = Path(git).resolve().parent.parent
+            found += [str(root / 'bin' / 'bash.exe'), str(root / 'usr' / 'bin' / 'bash.exe')]
+    found.append(shutil.which('bash'))
+    for candidate in found:
+        if not candidate or not Path(candidate).is_file():
+            continue
+        try:
+            probe = subprocess.run([candidate, '-c', 'echo ok'], capture_output=True, text=True,
+                                   encoding='utf-8', errors='replace', timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if probe.returncode == 0 and probe.stdout.strip() == 'ok':
+            return candidate
+    return None
+
+
+BASH = working_bash()
+
 FAKE_DRIVER = '''\
 import json, sys
 from pathlib import Path
@@ -242,12 +267,12 @@ print('fake driver ran')
 '''
 
 
-@unittest.skipUnless(shutil.which('bash'), 'bash is missing')
+@unittest.skipUnless(BASH, 'no working bash')
 class Hook(FlowCase):
     """`hooks/hook.sh` starts the driver in `cli/`."""
 
     def bash(self, script, *args, stdin='', cwd=None, **env):
-        return subprocess.run(['bash', Path(script).as_posix(), *args], input=stdin, cwd=cwd,
+        return subprocess.run([BASH, Path(script).as_posix(), *args], input=stdin, cwd=cwd,
                               env=self.env(**env), capture_output=True, text=True,
                               encoding='utf-8', timeout=60)
 
