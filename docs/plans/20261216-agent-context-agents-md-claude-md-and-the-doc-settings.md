@@ -87,9 +87,9 @@ Rules for every task:
 
 ### Task 5: Update documentation
 
-- [ ] update `README.md` only if it lists the files of the root folder (add `CLAUDE.md`); otherwise leave it
-- [ ] update the part of `AGENTS.md` that names the files and checks of this story (the layout tree and "Running the Tests" list `tests/test_agents_md.py` and its check); keep the section titles that other tests read
-- [ ] run `python3 -m unittest tests.test_agents_md` again after the edit
+- [x] update `README.md` only if it lists the files of the root folder (add `CLAUDE.md`); otherwise leave it (skipped - README does not list root files)
+- [x] update the part of `AGENTS.md` that names the files and checks of this story (the layout tree and "Running the Tests" list `tests/test_agents_md.py` and its check); keep the section titles that other tests read
+- [x] run `python3 -m unittest tests.test_agents_md` again after the edit
 
 ## Post-Completion
 
