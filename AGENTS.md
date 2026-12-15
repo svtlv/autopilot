@@ -27,6 +27,7 @@ autopilot/
 ├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
+├── CLAUDE.md               # Includes AGENTS.md
 └── README.md               # Overview
 ```
 

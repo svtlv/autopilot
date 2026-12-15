@@ -115,5 +115,17 @@ class Sections(unittest.TestCase):
         self.assertNotIn('partner', self.text)
 
 
+class ClaudeMd(unittest.TestCase):
+    def test_it_only_includes_agents_md(self):
+        text = (ROOT / 'CLAUDE.md').read_text(encoding='utf-8')
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        self.assertIn('@AGENTS.md', lines)
+        self.assertEqual([line for line in lines if not line.startswith('#')], ['@AGENTS.md'])
+
+    def test_the_layout_tree_names_it(self):
+        text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        self.assertIn('CLAUDE.md', tree_paths(text))
+
+
 if __name__ == '__main__':
     unittest.main()

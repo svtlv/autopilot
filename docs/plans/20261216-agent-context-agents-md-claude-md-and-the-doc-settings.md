@@ -60,11 +60,11 @@ Rules for every task:
 - Create: `CLAUDE.md`
 - Modify: `AGENTS.md`, `tests/test_agents_md.py`, `tests/test_autopilot_import.py`
 
-- [ ] create `CLAUDE.md` with the title `# Shared repository instructions` and the line `@AGENTS.md`
-- [ ] add `CLAUDE.md` to the layout tree of `AGENTS.md` (`# Includes AGENTS.md`), now that the file exists
-- [ ] add `CLAUDE.md` to `SCANNED` and to `OUTSIDE_READS` in `tests/test_autopilot_import.py` (reason: `test_agents_md` reads it)
-- [ ] write tests: in `tests/test_agents_md.py`, `CLAUDE.md` exists and holds the line `@AGENTS.md`; it holds no other rule text (it only includes `AGENTS.md`)
-- [ ] run `python3 -m unittest tests.test_agents_md tests.test_autopilot_import`
+- [x] create `CLAUDE.md` with the title `# Shared repository instructions` and the line `@AGENTS.md`
+- [x] add `CLAUDE.md` to the layout tree of `AGENTS.md` (`# Includes AGENTS.md`), now that the file exists
+- [x] add `CLAUDE.md` to `SCANNED` and to `OUTSIDE_READS` in `tests/test_autopilot_import.py` (reason: `test_agents_md` reads it)
+- [x] write tests: in `tests/test_agents_md.py`, `CLAUDE.md` exists and holds the line `@AGENTS.md`; it holds no other rule text (it only includes `AGENTS.md`)
+- [x] run `python3 -m unittest tests.test_agents_md tests.test_autopilot_import`
 
 ### Task 3: Pass AGENTS.md to the runner and to the Codex wrapper
 
