@@ -301,7 +301,7 @@ class Helpers(unittest.TestCase):
         self.assertIn('the numbers do not count from 1 with no gap', errors)
         self.assertTrue(errors[1].startswith('20261216-b.md:'))
         self.write(backlog.README, '# Backlog navigation\n')
-        self.assertEqual(len(index_errors(self.folder)), 5)
+        self.assertEqual(len(index_errors(self.folder)), 4)  # the headings and each of 3 items
 
     def test_a_pinned_link_gives_its_commit_and_path(self):
         url = f'https://github.com/svtlv/{SOURCE_NAME}/blob/{PIN}abc/docs/plans/x.md'
