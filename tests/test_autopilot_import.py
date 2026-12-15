@@ -77,6 +77,48 @@ class NoOldName(unittest.TestCase):
                 self.assertNotIn(OLD_NAME, text)
 
 
+class Workflow(unittest.TestCase):
+    """CI runs the checks on three systems. The file is read as text: the standard library has no
+    YAML parser."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (ROOT / '.github/workflows/tests.yml').read_text(encoding='utf-8')
+
+    def test_the_matrix_has_the_three_systems(self):
+        found = re.search(r'^\s+os: \[([^\]]*)\]$', self.text, re.M)
+        self.assertIsNotNone(found, 'no os matrix')
+        self.assertEqual({name.strip() for name in found.group(1).split(',')},
+                         {'ubuntu-latest', 'windows-latest', 'macos-latest'})
+        self.assertIn('runs-on: ${{ matrix.os }}', self.text)
+
+    def test_each_system_runs_the_two_commands(self):
+        # One job runs on each system, so the two steps are in it once each, in this order.
+        validate = 'run: python scripts/validate_plugins.py\n'
+        run_all = 'run: python scripts/run_tests.py --all --retries 2\n'
+        self.assertEqual(self.text.count(validate), 1)
+        self.assertEqual(self.text.count(run_all), 1)
+        self.assertLess(self.text.index(validate), self.text.index(run_all))
+
+    def test_the_permissions_are_read_only(self):
+        found = re.search(r'^permissions:\n((?:[ ]+.*\n)+)', self.text, re.M)
+        self.assertIsNotNone(found, 'no top-level permissions')
+        self.assertEqual([line.strip() for line in found.group(1).splitlines()],
+                         ['contents: read'])
+        self.assertNotRegex(self.text, r'(?m)^\s+\w[\w-]*: write$')
+
+    def test_the_python_version_comes_from_the_version_file(self):
+        self.assertIn('python-version-file: .python-version', self.text)
+        self.assertTrue((ROOT / '.python-version').is_file())
+
+    def test_the_temporary_files_of_windows_move_to_the_fast_disk(self):
+        self.assertIn("if: runner.os == 'Windows'", self.text)
+        self.assertIn('TEMP=D:', self.text)
+
+    def test_the_workflow_runs_on_push_to_master_and_on_each_pull_request(self):
+        self.assertRegex(self.text, r'(?m)^on:\n  push:\n    branches: \[master\]\n  pull_request:\n')
+
+
 class OneVersion(unittest.TestCase):
     def test_both_manifests_have_the_version(self):
         for host in ('claude', 'codex'):

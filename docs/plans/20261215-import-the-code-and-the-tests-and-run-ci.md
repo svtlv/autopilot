@@ -135,10 +135,10 @@ Rules for every task:
 **Files:**
 - Modify: `.github/workflows/tests.yml` (created in Task 3), `tests/test_autopilot_import.py`
 
-- [ ] check the workflow that Task 3 created from the workflow of the source; it keeps the jobs: matrix `ubuntu-latest`, `windows-latest`, `macos-latest`, `python-version-file: .python-version`, read-only permissions, the fast temp folder on Windows, the steps `python scripts/validate_plugins.py` and `python scripts/run_tests.py --all --retries 2` (the exact line that `test_run_tests` checks)
-- [ ] change only names that mention `cc-stuff`
-- [ ] extend `tests/test_autopilot_import.py`: parse the workflow as text and check the three systems, the two commands and the read-only permissions
-- [ ] run `tests.test_run_tests` and `tests.test_autopilot_import`
+- [x] check the workflow that Task 3 created from the workflow of the source; it keeps the jobs: matrix `ubuntu-latest`, `windows-latest`, `macos-latest`, `python-version-file: .python-version`, read-only permissions, the fast temp folder on Windows, the steps `python scripts/validate_plugins.py` and `python scripts/run_tests.py --all --retries 2` (the exact line that `test_run_tests` checks) (done: the file is equal to the source at 05cea83)
+- [x] change only names that mention `cc-stuff` (done: the workflow names none, so it has no change)
+- [x] extend `tests/test_autopilot_import.py`: parse the workflow as text and check the three systems, the two commands and the read-only permissions
+- [x] run `tests.test_run_tests` and `tests.test_autopilot_import` (done: 38 tests pass; `validate_plugins.py` passes)
 
 ### Task 6: Verify acceptance criteria
 
