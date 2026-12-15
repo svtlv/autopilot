@@ -80,6 +80,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 43. [Tell apart accounts that log in with a token or an API key](20261206-autopilot-account-record-token-logins.md) (P3).
 44. [Stop the runner gracefully when SIGINT is ignored by the parent shell](20261206-autopilot-stop-with-ignored-sigint.md) (P3).
 45. [Detect a new Codex login in the same `CODEX_HOME`](20261207-autopilot-codex-login-same-home.md) (P3).
+    First decide if autopilot may read the account id from `auth.json`.
 46. [Settle an account switch after a resume of its half-started session](20261207-autopilot-switch-failed-not-settled.md) (P3).
 47. [Limit the restarts of a lost session by a worker](20261207-autopilot-worker-restart-has-no-budget.md) (P3).
 48. [Simplify the agent rule and the setup lines of doctor](20261208-autopilot-simplify-setup-checks.md) (P3).
@@ -95,10 +96,14 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 58. [Keep the wake-up of a limited runner on a separate account](20261208-autopilot-wake-up-separate-runner-account.md) (P3).
 59. [Do not read a heading such as `## Tasks` as a task in the wrong format](20261209-autopilot-plan-check-plural-headings.md) (P3).
 60. [Name the test files that read a changed file](20261209-run-tests-files-that-read-a-changed-file.md) (P3).
+    A test of a file text fails one or more tasks late, because a task runs only the tests of its modules.
 61. [Publish a failed or stopped SIMPLE run as a draft from the driver](20261211-autopilot-simple-draft-of-failed-run.md) (P3).
+    The conductor publishes a done run only, so the user must run `AP publish` for the commits of such a run.
 62. [Hand the plan over safely when a run by hand starts during a revision](20261211-autopilot-run-by-hand-during-a-revision.md) (P2).
+    The runner can read a plan with half of a revision, because the model stops only after the run starts.
 63. [Rewrite the Autopilot CLI in Go](20261216-autopilot-rewrite-in-go.md) (P3).
 64. [Stop the tests from reading `.autopilot/config` of the checkout](20261216-autopilot-tests-read-the-repository-config.md) (P3).
+    A value that someone commits there changes the result of many tests.
 
 ## Not worth doing now (`worth: no`)
 
