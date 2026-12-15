@@ -123,12 +123,12 @@ Rules for every task:
 - Modify: `scripts/validate_plugins.py`
 - Create: `tests/test_validate_plugins.py`
 
-- [ ] check: both marketplace files exist, have the same name, list exactly one plugin `autopilot` with source `./plugin` inside the root (Claude: string; Codex: `local`, policy `AVAILABLE`/`ON_INSTALL`, a category)
-- [ ] check: both manifests exist, share `name`, `version` (three numbers), `description`, `author`, `homepage`, `repository`, `license`, `keywords`; both `name` fields equal `autopilot`; `repository` is `https://github.com/svtlv/autopilot`; `homepage` equals it or starts with it followed by `/` (a plain prefix check also accepts `svtlv/autopilot-other`); the Codex manifest `skills` and `hooks` paths resolve inside `plugin/`
-- [ ] check: each skill has a `SKILL.md` with `name` equal to its folder and a `description`; each hook command uses `${CLAUDE_PLUGIN_ROOT}` and names a file in `plugin/`
-- [ ] keep `validate(root=ROOT)` returning a count; `main` prints it
-- [ ] `tests/test_validate_plugins.py`: the real repository passes; in a `mktemp -d` copy of the small tree, each of these fails: a `cc-stuff` repository field, different names of the marketplaces, a wrong source path, a second plugin, a missing manifest, a differing version, a manifest name other than `autopilot`, a homepage of another repository such as `https://github.com/svtlv/autopilot-other`
-- [ ] run `python3 scripts/validate_plugins.py` and `tests.test_validate_plugins`
+- [x] check: both marketplace files exist, have the same name, list exactly one plugin `autopilot` with source `./plugin` inside the root (Claude: string; Codex: `local`, policy `AVAILABLE`/`ON_INSTALL`, a category) (done)
+- [x] check: both manifests exist, share `name`, `version` (three numbers), `description`, `author`, `homepage`, `repository`, `license`, `keywords`; both `name` fields equal `autopilot`; `repository` is `https://github.com/svtlv/autopilot`; `homepage` equals it or starts with it followed by `/` (a plain prefix check also accepts `svtlv/autopilot-other`); the Codex manifest `skills` and `hooks` paths resolve inside `plugin/` (done)
+- [x] check: each skill has a `SKILL.md` with `name` equal to its folder and a `description`; each hook command uses `${CLAUDE_PLUGIN_ROOT}` and names a file in `plugin/` (done)
+- [x] keep `validate(root=ROOT)` returning a count; `main` prints it (done: `validate` returns the number of skills and raises `Invalid` on a broken rule; `main(root)` prints the count, or the message on stderr with exit code 1)
+- [x] `tests/test_validate_plugins.py`: the real repository passes; in a `mktemp -d` copy of the small tree, each of these fails: a `cc-stuff` repository field, different names of the marketplaces, a wrong source path, a second plugin, a missing manifest, a differing version, a manifest name other than `autopilot`, a homepage of another repository such as `https://github.com/svtlv/autopilot-other` (done: 7 tests; 19 broken copies, each checked against its own message)
+- [x] run `python3 scripts/validate_plugins.py` and `tests.test_validate_plugins` (done: 5 skills validated; 42 tests of the four related files pass)
 
 ### Task 5: CI on three systems
 

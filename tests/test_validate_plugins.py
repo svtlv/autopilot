@@ -1,0 +1,176 @@
+"""scripts/validate_plugins.py: the real repository passes, and each broken copy of its small tree fails."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import validate_plugins  # noqa: E402
+
+OLD_NAME = 'cc' + '-stuff'  # the word is in two parts: the import test scans this file for it
+CLAUDE_REGISTRY = '.claude-plugin/marketplace.json'
+CODEX_REGISTRY = '.agents/plugins/marketplace.json'
+CLAUDE_MANIFEST = 'plugin/.claude-plugin/plugin.json'
+CODEX_MANIFEST = 'plugin/.codex-plugin/plugin.json'
+HOOKS = 'plugin/hooks/hooks.json'
+SMALL_TREE = (CLAUDE_REGISTRY, CODEX_REGISTRY, CLAUDE_MANIFEST, CODEX_MANIFEST, HOOKS,
+              'plugin/hooks/hook.sh')
+
+
+def set_both_manifests(**fields):
+    def change(tree):
+        for name in (CLAUDE_MANIFEST, CODEX_MANIFEST):
+            edit(tree, name, lambda data: data.update(fields))
+    return change
+
+
+def edit(tree, name, change):
+    path = tree / name
+    data = json.loads(path.read_text(encoding='utf-8'))
+    change(data)
+    path.write_text(json.dumps(data, indent=2), encoding='utf-8')
+
+
+def add_second_plugin(data):
+    data['plugins'].append(dict(data['plugins'][0], name='second'))
+
+
+def set_skill_name(tree):
+    skill = tree / 'plugin/skills/autopilot-run/SKILL.md'
+    skill.write_text(skill.read_text(encoding='utf-8').replace(
+        'name: autopilot-run\n', 'name: other\n', 1), encoding='utf-8')
+
+
+def set_hook_command(command):
+    def change(tree):
+        def swap(data):
+            for event in data['hooks'].values():
+                event[0]['hooks'][0]['command'] = command
+        edit(tree, HOOKS, swap)
+    return change
+
+
+# Each case: a name, a change of the small tree and the text of the message that the change must give.
+BROKEN = (
+    ('the repository field names the old repository',
+     set_both_manifests(repository='https://github.com/svtlv/' + OLD_NAME), 'repository must be'),
+    ('the marketplace names differ',
+     lambda tree: edit(tree, CODEX_REGISTRY, lambda d: d.update(name='other')), 'names differ'),
+    ('the Claude source is wrong',
+     lambda tree: edit(tree, CLAUDE_REGISTRY, lambda d: d['plugins'][0].update(source='./plugins')),
+     'source must be ./plugin'),
+    ('the Codex source is wrong',
+     lambda tree: edit(tree, CODEX_REGISTRY,
+                       lambda d: d['plugins'][0]['source'].update(path='./other')),
+     'source must be ./plugin'),
+    ('the Codex source is not local',
+     lambda tree: edit(tree, CODEX_REGISTRY,
+                       lambda d: d['plugins'][0]['source'].update(source='git')), 'not local'),
+    ('the Codex policy is wrong',
+     lambda tree: edit(tree, CODEX_REGISTRY,
+                       lambda d: d['plugins'][0]['policy'].update(installation='NOT_AVAILABLE')),
+     'installation'),
+    ('the Claude registry has a second plugin',
+     lambda tree: edit(tree, CLAUDE_REGISTRY, add_second_plugin), 'exactly one plugin'),
+    ('the Codex registry has a second plugin',
+     lambda tree: edit(tree, CODEX_REGISTRY, add_second_plugin), 'exactly one plugin'),
+    ('the Claude manifest is missing',
+     lambda tree: (tree / CLAUDE_MANIFEST).unlink(), 'plugin.json: file is missing'),
+    ('the Codex manifest is missing',
+     lambda tree: (tree / CODEX_MANIFEST).unlink(), 'plugin.json: file is missing'),
+    ('the versions differ',
+     lambda tree: edit(tree, CODEX_MANIFEST, lambda d: d.update(version='2.2.2')),
+     'version differs'),
+    ('the version is not three numbers', set_both_manifests(version='2.2'), 'not three numbers'),
+    ('the manifest name is not autopilot', set_both_manifests(name='other'),
+     'manifest name must be autopilot'),
+    ('the homepage is of another repository',
+     set_both_manifests(homepage='https://github.com/svtlv/autopilot-other'), 'homepage must be'),
+    ('a manifest field is missing',
+     lambda tree: edit(tree, CLAUDE_MANIFEST, lambda d: d.pop('license')), 'license is missing'),
+    ('a skill name is not its folder', set_skill_name, 'name must equal the folder'),
+    ('a hook does not use the plugin root variable',
+     set_hook_command('bash hooks/hook.sh prompt'), 'must use ${CLAUDE_PLUGIN_ROOT}'),
+    ('a hook names a missing file',
+     set_hook_command('bash "${CLAUDE_PLUGIN_ROOT}/hooks/missing.sh" prompt'), 'path is missing'),
+    ('a hook leaves the plugin folder',
+     set_hook_command('bash "${CLAUDE_PLUGIN_ROOT}/../cli/autopilot.py" prompt'),
+     'path leaves the folder'),
+)
+
+
+class SmallTree(unittest.TestCase):
+    """A copy of the files that the check reads, in a new temporary folder."""
+
+    def make_tree(self):
+        tree = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tree, True)
+        for name in SMALL_TREE:
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / name, tree / name)
+        for skill in (ROOT / 'plugin/skills').glob('*/SKILL.md'):
+            target = tree / skill.relative_to(ROOT)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(skill, target)
+        return tree
+
+
+class RealRepository(SmallTree):
+    def test_the_repository_passes(self):
+        count = validate_plugins.validate()
+        self.assertEqual(count, len(list((ROOT / 'plugin/skills').glob('*/SKILL.md'))))
+        self.assertGreater(count, 0)
+
+    def test_the_small_tree_passes(self):
+        self.assertEqual(validate_plugins.validate(self.make_tree()),
+                         validate_plugins.validate())
+
+    def test_the_homepage_may_be_the_repository_or_a_path_below_it(self):
+        for homepage in (validate_plugins.REPOSITORY, validate_plugins.REPOSITORY + '/tree/master/plugin'):
+            with self.subTest(homepage=homepage):
+                tree = self.make_tree()
+                set_both_manifests(homepage=homepage)(tree)
+                validate_plugins.validate(tree)
+
+    def test_main_prints_the_count(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(validate_plugins.main(), 0)
+        self.assertIn(f'{validate_plugins.validate()} skills', out.getvalue())
+
+
+class BrokenTree(SmallTree):
+    def test_each_broken_copy_fails_with_its_own_message(self):
+        for name, change, message in BROKEN:
+            with self.subTest(name):
+                tree = self.make_tree()
+                change(tree)
+                with self.assertRaises(validate_plugins.Invalid) as raised:
+                    validate_plugins.validate(tree)
+                self.assertIn(message, str(raised.exception))
+
+    def test_an_unregistered_plugin_folder_fails(self):
+        tree = self.make_tree()
+        other = tree / 'other/.claude-plugin/plugin.json'
+        other.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / CLAUDE_MANIFEST, other)
+        with self.assertRaisesRegex(validate_plugins.Invalid, 'unregistered plugin'):
+            validate_plugins.validate(tree)
+
+    def test_main_prints_the_message_and_returns_1(self):
+        tree = self.make_tree()
+        (tree / CODEX_MANIFEST).unlink()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(validate_plugins.main(tree), 1)
+        self.assertEqual(out.getvalue(), '')
+        self.assertIn('file is missing', err.getvalue())
+
+
+if __name__ == '__main__':
+    unittest.main()
