@@ -156,13 +156,13 @@ Line numbers stay: the imported code is the same commit.
 
 ### Task 5: Verify acceptance criteria
 
-- [ ] count: `ls docs/backlog/20*.md | wc -l` gives 64 (62 moved, the Go item, the item of story 1); list the 62 by the table of the Overview
-- [ ] run a link check outside the test too: every relative link in `docs/backlog/*.md` resolves (`broken_links` of the test on the real folder is empty)
-- [ ] `grep` the code, the plugin, the tests and the scripts for `docs/backlog/20...md` names; each name resolves, or it is one of the five items that stories 4, 5, 6 and 8 fix (a reference such as the docstring in `cli/autopilot_driver/timing.py` goes away with that story; do not change it here). Expected non-matches: the fake names `20261206-cache-item.md` and `20261201-item.md` in `tests/test_autopilot_kill.py` are fixtures, not references; skip them. Record any other dangling reference as one backlog file, or fix it if it is one line
-- [ ] check the quota item links to both Agrouter URLs, and that the Go item has `worth` and `priority`
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run the unit run once: `python3 scripts/run_tests.py` (all pass)
-- [ ] no linter exists in this repository; run `python3 -m py_compile tests/test_backlog_items.py` and keep Python 3.9 syntax in it
+- [x] count: `ls docs/backlog/20*.md | wc -l` gives 64 (62 moved, the Go item, the item of story 1); list the 62 by the table of the Overview
+- [x] run a link check outside the test too: every relative link in `docs/backlog/*.md` resolves (`broken_links` of the test on the real folder is empty)
+- [x] `grep` the code, the plugin, the tests and the scripts for `docs/backlog/20...md` names; each name resolves, or it is one of the five items that stories 4, 5, 6 and 8 fix (a reference such as the docstring in `cli/autopilot_driver/timing.py` goes away with that story; do not change it here). Expected non-matches: the fake names `20261206-cache-item.md` and `20261201-item.md` in `tests/test_autopilot_kill.py` are fixtures, not references; skip them. Record any other dangling reference as one backlog file, or fix it if it is one line
+- [x] check the quota item links to both Agrouter URLs, and that the Go item has `worth` and `priority`
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run the unit run once: `python3 scripts/run_tests.py` (all pass)
+- [x] no linter exists in this repository; run `python3 -m py_compile tests/test_backlog_items.py` and keep Python 3.9 syntax in it
 
 ### Task 6: Update documentation
 
