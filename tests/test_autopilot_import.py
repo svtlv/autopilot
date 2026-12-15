@@ -67,7 +67,7 @@ class NoOldName(unittest.TestCase):
         for name in ('cli/autopilot.py', 'plugin/README.md', 'tests/test_autopilot_import.py',
                      'scripts/run_tests.py', '.github/workflows/tests.yml',
                      '.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json',
-                     'README.md', 'AGENTS.md'):
+                     'README.md', 'AGENTS.md', 'CLAUDE.md'):
             with self.subTest(path=name):
                 self.assertIn(name, found)
 

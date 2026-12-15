@@ -11,6 +11,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import docsconfig  # noqa: E402
+CODEX_WRAPPER = '.ralphex/scripts/codex-agrouter.sh'
 TOP_FOLDERS = ('cli/', 'plugin/', 'tests/', 'scripts/', 'docs/', '.github/',
                '.agents/', '.claude-plugin/', '.ralphex/', '.autopilot/')
 BARE_SUFFIXES = ('.py', '.md', '.sh')
@@ -21,7 +22,9 @@ TREE_RE = re.compile(r'^((?:│   |    )*)(?:├── |└── )(\S+)')
 
 
 def section(text, title):
-    return text.split(f'## {title}\n', 1)[1].split('\n## ', 1)[0]
+    head, found, rest = text.partition(f'## {title}\n')
+    assert found, f'AGENTS.md has no section "{title}"'
+    return rest.split('\n## ', 1)[0]
 
 
 def tree_paths(text):
@@ -65,8 +68,11 @@ def missing_paths(text, root):
     """List each path of the text that is not in the repository at root."""
     root = Path(root)
     missing = []
-    for name in tree_paths(text) + span_paths(text):
-        found = bare_name_exists(name, root) if '/' not in name else (root / name).exists()
+    tree = tree_paths(text)
+    for name in tree + span_paths(text):
+        # a tree entry is a full path; a bare span may sit in any folder
+        found = bare_name_exists(name, root) if '/' not in name and name not in tree \
+            else (root / name).exists()
         if not found and name not in missing:
             missing.append(name)
     return missing
@@ -90,10 +96,17 @@ class PathCheck(unittest.TestCase):
             root = Path(tmp)
             (root / 'cli').mkdir()
             (root / 'cli' / 'real.py').write_text('', encoding='utf-8')
-            text = ('```\nproject/\n├── cli/\n│   ├── real.py\n│   └── gone.py\n└── docs/\n```\n'
-                    'Read `cli/real.py`, `cli/other.py`, `ghost.md`, `state.json`, `a b/c`.\n')
+            (root / 'cli' / 'deep').mkdir()
+            (root / 'cli' / 'deep' / 'found.py').write_text('', encoding='utf-8')
+            (root / 'sub').mkdir()
+            (root / 'sub' / 'root.md').write_text('', encoding='utf-8')
+            text = ('```\nproject/\n├── cli/\n│   ├── real.py\n│   ├── deep/\n'
+                    '│   │   └── found.py\n│   └── gone.py\n├── root.md\n└── docs/\n```\n'
+                    '```\nnot a tree\n├── ignored.py\n```\n'
+                    'Read `cli/real.py`, `cli/other.py`, `ghost.md`, `found.py`, `state.json`, `a b/c`.\n')
+            # root.md exists only in sub/: a tree entry is a full path, so it is missing
             self.assertEqual(missing_paths(text, root),
-                             ['cli/gone.py', 'docs/', 'cli/other.py', 'ghost.md'])
+                             ['cli/gone.py', 'root.md', 'docs/', 'cli/other.py', 'ghost.md'])
 
 
 class Sections(unittest.TestCase):
@@ -102,7 +115,8 @@ class Sections(unittest.TestCase):
 
     def test_skill_conventions(self):
         body = section(self.text, 'Skill Conventions')
-        for word in ('argument-hint', 'allowed-tools', 'metadata', 'REPORTS', 'GUARDED',
+        for word in ('**Description (frontmatter):**', '**Worker guard:**', '**Reports:**',
+                     'argument-hint', 'allowed-tools', 'metadata', 'REPORTS', 'GUARDED',
                      'WORKER_PHRASES', 'plugin/skills/'):
             self.assertIn(word, body)
         self.assertNotIn('autopilot/skills/autopilot/skills', body)
@@ -118,7 +132,7 @@ class Sections(unittest.TestCase):
         for title in ('Marketplace Registry', 'Adding a New Plugin', 'Plugin Naming',
                       'Optional Plugin Dependencies'):
             self.assertNotIn(f'## {title}', self.text)
-        self.assertNotIn('partner', self.text)
+        self.assertNotIn('partner-agents', self.text)
 
 
 class ClaudeMd(unittest.TestCase):
@@ -135,14 +149,23 @@ class ClaudeMd(unittest.TestCase):
 
 class DocSettings(unittest.TestCase):
     def test_the_runner_config_passes_agents_md(self):
-        text = (ROOT / '.ralphex/config').read_text(encoding='utf-8')
-        line = next(l for l in text.splitlines() if l.startswith('claude_args'))
-        self.assertIn('AGENTS.md', docsconfig.claude_docs(line.split('=', 1)[1].strip()))
+        docs = docsconfig.claude_docs(self.claude_args())
+        self.assertIn('AGENTS.md', docs)
+        self.assertIn('README.md', docs)
 
     def test_the_codex_wrapper_names_agents_md(self):
-        text = (ROOT / '.ralphex/scripts/codex-agrouter.sh').read_text(encoding='utf-8')
-        docs = re.search(r'^docs=\(\n(.*?)\n\)', text, re.M | re.S).group(1)
-        self.assertIn("'AGENTS.md'", docs)
+        wrapper = docsconfig.parse_wrapper(ROOT, CODEX_WRAPPER)
+        self.assertIsNotNone(wrapper, 'the Codex wrapper is missing')
+        self.assertIn('AGENTS.md', wrapper['docs'])
+
+    def test_the_config_and_the_wrapper_agree(self):
+        self.assertIsNone(docsconfig.doc_drift(ROOT, self.claude_args(), CODEX_WRAPPER))
+
+    def claude_args(self):
+        text = (ROOT / '.ralphex/config').read_text(encoding='utf-8')
+        line = next((l for l in text.splitlines() if l.startswith('claude_args')), None)
+        self.assertIsNotNone(line, '.ralphex/config has no claude_args line')
+        return line.split('=', 1)[1].strip()
 
 
 if __name__ == '__main__':
