@@ -842,6 +842,36 @@ as it was.
 
 ## Install
 
+**Status:** the marketplace install does not work yet. A marketplace install
+takes only `plugin/`, and the driver is in `cli/`. Until story 8 of the move
+epic, use a checkout (see "Install from a checkout").
+
+The driver and the plugin sit in one repository. A small module, `bridge`
+(`cli/autopilot_driver/bridge.py`), gives the driver the paths of the plugin
+files (the manifests, `SKILL.md`, the decision model and the wrapper assets).
+It works only in a checkout, where `cli/` and `plugin/` are side by side. Story
+7 removes it from the driver. Story 8 removes it from the plugin, when the
+plugin calls an installed CLI.
+
+### Install from a checkout
+
+Clone the repository, then load the plugin from the clone.
+
+Claude Code:
+
+```bash
+git clone https://github.com/svtlv/autopilot
+cd autopilot
+claude --plugin-dir ./plugin
+```
+
+The skills and the hook find the driver at `../cli/autopilot.py`, relative to
+`plugin/`. Do not move `plugin/` away from `cli/`.
+
+### Install from the marketplace (not yet available)
+
+These commands work after story 8. Do not use them before.
+
 Claude Code:
 
 ```bash
@@ -855,6 +885,8 @@ Codex:
 codex plugin marketplace add svtlv/autopilot
 codex plugin add autopilot@svtlv-autopilot
 ```
+
+### Update
 
 To update to a new version, update the marketplace first, then the plugin.
 
@@ -878,7 +910,8 @@ version from the upgraded marketplace.
 To start a flow after the install, use the commands of the [Skills](#skills)
 table.
 
-Local development: `claude --plugin-dir ./autopilot`.
+Local development: `claude --plugin-dir ./plugin`, in a checkout of the
+repository.
 
 Autopilot works in any terminal and in any agent host. Orca is optional: it
 only adds one more way to wake an idle chat.

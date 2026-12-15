@@ -2766,6 +2766,16 @@ the batch commits the plan path as in an epic.
 `sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims
 and the hook start this file (`common.SCRIPT`), never a package module.
 
+The driver (`cli/`) and the plugin (`plugin/`) are two folders of one
+repository. The module `bridge` is the one place that names the paths from the
+driver into `plugin/`: the manifests, `SKILL.md`, the decision model and the
+wrapper assets. The plugin finds the driver at `../../../cli/autopilot.py` from
+a skill folder, and at `../cli/autopilot.py` from `hooks/hook.sh`. This works
+only in a checkout, where the two folders are side by side. A marketplace
+install takes only `plugin/`, so it has no driver. Story 7 of the move epic
+removes `bridge` from the driver, and story 8 removes the path to `cli/` from
+the plugin.
+
 ```
 autopilot.py
   └─► cli
