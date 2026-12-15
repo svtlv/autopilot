@@ -888,6 +888,9 @@ codex plugin add autopilot@svtlv-autopilot
 
 ### Update
 
+In a checkout, update with `git pull`. The marketplace commands below work
+after story 8.
+
 To update to a new version, update the marketplace first, then the plugin.
 
 Claude Code:
@@ -917,9 +920,11 @@ Autopilot works in any terminal and in any agent host. Orca is optional: it
 only adds one more way to wake an idle chat.
 
 Any other agent host that loads `SKILL.md` skills (Gemini CLI, OpenCode,
-Cursor, Copilot, ...): copy or symlink the five directories in
+Cursor, Copilot, ...): link the five directories in
 `plugin/skills/` side by side into the host's skills directory (they
-reference each other with `../`). Describe the task to the host, for example,
+reference each other with `../`). Keep the clone: the skills find the driver at
+`../../../cli/autopilot.py`, so a copy outside the checkout loses it until
+story 8. Describe the task to the host, for example,
 "Use Autopilot to add caching." The host can use any installed skill that
 explains and summarizes a file.
 

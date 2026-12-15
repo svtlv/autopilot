@@ -55,6 +55,18 @@ def set_hook_command(command):
     return change
 
 
+def set_hooks(value):
+    return lambda tree: edit(tree, HOOKS, lambda data: data.update(hooks=value))
+
+
+def write_text(name, text):
+    return lambda tree: (tree / name).write_text(text, encoding='utf-8')
+
+
+def set_skill_text(text):
+    return lambda tree: (tree / 'plugin/skills/autopilot-run/SKILL.md').write_text(text, encoding='utf-8')
+
+
 # Each case: a name, a change of the small tree and the text of the message that the change must give.
 BROKEN = (
     ('the repository field names the old repository',
@@ -94,6 +106,31 @@ BROKEN = (
     ('a manifest field is missing',
      lambda tree: edit(tree, CLAUDE_MANIFEST, lambda d: d.pop('license')), 'license is missing'),
     ('a skill name is not its folder', set_skill_name, 'name must equal the folder'),
+    ('a registry is not valid JSON', write_text(CLAUDE_REGISTRY, '{'), 'not valid JSON'),
+    ('a registry is a list', write_text(CODEX_REGISTRY, '[]'), 'not an object'),
+    ('the marketplace name is missing',
+     lambda tree: [edit(tree, name, lambda d: d.pop('name')) for name in (CLAUDE_REGISTRY, CODEX_REGISTRY)],
+     'name is missing'),
+    ('the Claude source is not a string',
+     lambda tree: edit(tree, CLAUDE_REGISTRY, lambda d: d['plugins'][0].update(source={})),
+     'not a string'),
+    ('the Codex authentication is wrong',
+     lambda tree: edit(tree, CODEX_REGISTRY,
+                       lambda d: d['plugins'][0]['policy'].update(authentication='NONE')),
+     'authentication'),
+    ('the Codex category is missing',
+     lambda tree: edit(tree, CODEX_REGISTRY, lambda d: d['plugins'][0].pop('category')),
+     'category is missing'),
+    ('a skill has no front matter', set_skill_text('name: autopilot-run\n'), 'no front matter'),
+    ('a skill has no description', set_skill_text('---\nname: autopilot-run\n---\nText\n'),
+     'description is missing'),
+    ('the hooks are empty', set_hooks({}), 'no hooks'),
+    ('an event is not a list', set_hooks({'Stop': {}}), 'not a list'),
+    ('a hook group has no hooks list', set_hooks({'Stop': [{}]}), 'no hooks list'),
+    ('a hook has no command', set_hooks({'Stop': [{'hooks': [{'type': 'command'}]}]}),
+     'not a command'),
+    ('a hook is not a command type',
+     set_hooks({'Stop': [{'hooks': [{'type': 'prompt', 'command': 'x'}]}]}), 'not a command'),
     ('a hook does not use the plugin root variable',
      set_hook_command('bash hooks/hook.sh prompt'), 'must use ${CLAUDE_PLUGIN_ROOT}'),
     ('a hook names a missing file',
@@ -153,6 +190,13 @@ class BrokenTree(SmallTree):
                 with self.assertRaises(validate_plugins.Invalid) as raised:
                     validate_plugins.validate(tree)
                 self.assertIn(message, str(raised.exception))
+
+    def test_a_plugin_with_no_skills_fails(self):
+        tree = self.make_tree()
+        shutil.rmtree(tree / 'plugin/skills')
+        (tree / 'plugin/skills').mkdir()
+        with self.assertRaisesRegex(validate_plugins.Invalid, 'no skills'):
+            validate_plugins.validate(tree)
 
     def test_an_unregistered_plugin_folder_fails(self):
         tree = self.make_tree()

@@ -11,6 +11,8 @@ A CLI that takes a coding task from idea to pull request, and recovers from cras
 
 Takes a task from description to a pull request with the [ralphex](https://github.com/svtlv/ralphex) plan runner and the [agrouter](https://github.com/svtlv/agrouter) model router, with you in the loop. The chat starts a flow and watches it: the conductor of the driver runs each step in the background with no subagent. The driver is in [`cli/`](./cli/) and the plugin with its skills is in [`plugin/`](./plugin/).
 
+The marketplace install is not yet available. Use a checkout: see [Install](./plugin/README.md#install).
+
 **Claude Code:** `/autopilot:autopilot [task | plan file]`, `/autopilot:autopilot-design [task]`, `/autopilot:autopilot-plan [task]`, `/autopilot:autopilot-run <plan file>`, `/autopilot:autopilot-setup`
 
 **Codex:** `$autopilot`, `$autopilot-design`, `$autopilot-plan`, `$autopilot-run`, `$autopilot-setup`

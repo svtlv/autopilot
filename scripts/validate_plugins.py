@@ -62,6 +62,7 @@ def registry_source(host, item):
 def validate_marketplaces(root):
     registries = {'claude': read_json(root / '.claude-plugin/marketplace.json'),
                   'codex': read_json(root / '.agents/plugins/marketplace.json')}
+    check(all(isinstance(r, dict) for r in registries.values()), 'marketplace: the file is not an object')
     check(registries['claude'].get('name') == registries['codex'].get('name'),
           'marketplace names differ')
     check(registries['claude'].get('name'), 'marketplace name is missing')
@@ -87,6 +88,7 @@ def validate_manifests(root):
     check(packaged <= {plugin}, f'unregistered plugin: {sorted(str(p) for p in packaged - {plugin})}')
     claude = read_json(plugin / '.claude-plugin/plugin.json')
     codex = read_json(plugin / '.codex-plugin/plugin.json')
+    check(isinstance(claude, dict) and isinstance(codex, dict), 'manifests: a file is not an object')
     for key in SHARED_FIELDS:
         check(key in claude and key in codex, f'manifests: {key} is missing')
         check(claude[key] == codex[key], f'manifests: {key} differs')
@@ -118,13 +120,18 @@ def validate_skills(plugin, codex):
 def validate_hooks(plugin, codex):
     hooks = contained_path(plugin, codex.get('hooks'))
     check(hooks == (plugin / 'hooks/hooks.json').resolve(), f'{hooks}: not hooks/hooks.json')
-    events = read_json(hooks).get('hooks')
+    data = read_json(hooks)
+    events = data.get('hooks') if isinstance(data, dict) else None
     check(isinstance(events, dict) and events, f'{hooks}: no hooks')
     for event in events.values():
+        check(isinstance(event, list), f'{hooks}: an event is not a list')
         for group in event:
+            check(isinstance(group, dict) and isinstance(group.get('hooks'), list),
+                  f'{hooks}: a hook group has no hooks list')
             for hook in group['hooks']:
+                check(isinstance(hook, dict) and hook.get('type') == 'command'
+                      and isinstance(hook.get('command'), str), f'{hooks}: a hook is not a command')
                 command = hook['command']
-                check(hook['type'] == 'command', f'{command}: hook is not a command')
                 found = re.search(r'\$\{CLAUDE_PLUGIN_ROOT\}/([^"\s]+)', command)
                 check(found, f'{command}: hook must use ${{CLAUDE_PLUGIN_ROOT}}')
                 script = contained_path(plugin, './' + found.group(1))
