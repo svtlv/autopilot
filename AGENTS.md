@@ -34,6 +34,24 @@ Keep epics out of `docs/plans/`: the plan runner reads every file there as a pla
 
 `cli/autopilot_driver/bridge.py` holds the paths from the driver into `plugin/`. It works only in a checkout, where `cli/` and `plugin/` are side by side.
 
+## Skill Conventions
+
+These rules apply to all skills in `plugin/skills/`:
+
+- **Description (frontmatter):** Use third person with specific trigger phrases: `"This skill should be used when the user asks to 'create X', 'fix Y'..."`.
+- **Body:** Write in the imperative or infinitive form (`To do X, run Y`). Never use the second person (`You should...`).
+- **Length:** Keep `SKILL.md` lean (1,500–2,000 words). Move detailed reference material to `references/` files.
+- **Progressive disclosure:** `SKILL.md` covers the workflow. The `references/` files hold detailed API docs, patterns and examples.
+- **User-invoked skills:** Include `argument-hint` and `allowed-tools` for Claude slash commands. Codex uses `$skill-name` and its available tools. Keep shared instructions usable without the Skill or AskUserQuestion tool of Claude. Store version information under `metadata`.
+- **Reports:** Link each report for the user to "Reports for the User" in `plugin/skills/autopilot/references/report.md`. Add a new report to that table and to `REPORTS` in `tests/test_autopilot_layout.py`.
+- **Worker guard:** Add each new `.md` under `plugin/skills/` to `GUARDED` in `tests/test_autopilot_layout.py`. No guarded doc names the old worker path (`WORKER_PHRASES` there): the conductor runs each step.
+- **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
+
+## Plan Rules
+
+- A test uses its own new folder from `mktemp -d` (in Python: `tempfile.mkdtemp`). It never deletes or writes the autopilot state folder, a flow file or another worktree. A shell command that runs the driver also runs in a new `mktemp -d` folder, with the isolation variables of "Autopilot Test Isolation".
+- Fix a small issue inside the scope of the plan now. Record any other real issue as one file in `docs/backlog/` (format in `docs/backlog/README.md`) with one index line in `docs/backlog/README.md`, and do not fix it.
+
 ## Python Version
 
 `.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
