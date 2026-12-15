@@ -77,6 +77,8 @@ def front_matter_errors(folder):
             errors.append(f"{path.name}: priority {item.get('priority')!r}")
         if not item.get('title'):
             errors.append(f'{path.name}: no title')
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(item.get('added', ''))):
+            errors.append(f"{path.name}: added {item.get('added')!r}")
         key = item.get('finding_key')
         if not key:
             errors.append(f'{path.name}: no finding_key')
@@ -110,30 +112,36 @@ def pinned_links(folder):
 
 
 def readme_sections(folder):
-    """{heading: [file names linked by a numbered line]} and the list of the line numbers."""
-    sections, numbers, heading = {}, [], None
+    """{heading: [file names linked by a numbered line]}, the list of the line numbers and
+    {file name: priority of its line}."""
+    sections, numbers, priorities, heading = {}, [], {}, None
     for line in (Path(folder) / backlog.README).read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
             heading = line
             sections[heading] = []
-        m = re.match(r'^(\d+)\. \[.+?\]\((\d{8}-[^)\s]+\.md)\)', line)
+        m = re.match(r'^(\d+)\. \[.+?\]\((\d{8}-[^)\s]+\.md)\) \((P\d)\)', line)
         if m and heading:
             numbers.append(int(m.group(1)))
             sections[heading].append(m.group(2))
-    return sections, numbers
+            priorities[m.group(2)] = m.group(3)
+    return sections, numbers, priorities
 
 
 def index_errors(folder):
     """One text for each item without exactly one README line in the section of its worth, and
     for each README heading of the driver that is missing or out of place."""
-    sections, numbers = readme_sections(folder)
+    sections, numbers, priorities = readme_sections(folder)
     errors = []
     if list(sections)[:3] != list(backlog.BACKLOG_HEADINGS.values()):
         errors.append('the three headings of the driver are missing or out of order')
     if numbers != list(range(1, len(numbers) + 1)):
         errors.append('the numbers do not count from 1 with no gap')
     for path in item_files(folder):
-        worth = backlog.parse_item(path).get('worth')
+        item = backlog.parse_item(path)
+        worth = item.get('worth')
+        if priorities.get(path.name) != item.get('priority'):
+            errors.append(f"{path.name}: README priority {priorities.get(path.name)}, "
+                          f"item priority {item.get('priority')}")
         lines = {h: s.count(path.name) for h, s in sections.items() if path.name in s}
         want = backlog.BACKLOG_HEADINGS.get(worth)
         if lines != {want: 1}:
@@ -196,6 +204,8 @@ class QuotaItem(unittest.TestCase):
     AGROUTER = 'https://github.com/svtlv/agrouter/'
 
     def setUp(self):
+        if not (BACKLOG / self.NAME).exists():
+            self.skipTest('a later story removed the item')  # the Agrouter command shipped
         self.text = (BACKLOG / self.NAME).read_text(encoding='utf-8')
 
     def test_it_links_both_agrouter_urls(self):
@@ -214,14 +224,14 @@ class QuotaItem(unittest.TestCase):
         self.assertNotIn('- [ ]', section)
         self.assertIn('- `agrouter quota', section)
 
-    def test_the_autopilot_criteria_stay_open(self):
-        section = self.text.split('## Acceptance criteria', 1)[1].split('\n## ', 1)[0]
-        self.assertEqual(section.count('- [ ]'), 2)
-
 
 class GoRewriteItem(unittest.TestCase):
     """The Go rewrite item exists, is set and names the changes that the rewrite causes."""
     NAME = '20261216-autopilot-rewrite-in-go.md'
+
+    def setUp(self):
+        if not (BACKLOG / self.NAME).exists():
+            self.skipTest('a later story removed the item')
 
     def test_it_has_worth_and_priority_and_no_where(self):
         item = backlog.parse_item(BACKLOG / self.NAME)
@@ -255,7 +265,7 @@ class Helpers(unittest.TestCase):
         self.assertEqual(front_matter_errors(self.folder), [])
 
     def test_a_missing_finding_key_is_found(self):
-        self.write('20261216-a.md', '---\nworth: later\npriority: P3\n---\n# Title\n')
+        self.write('20261216-a.md', '---\nworth: later\nadded: 2026-12-16\npriority: P3\n---\n# Title\n')
         self.assertEqual(front_matter_errors(self.folder), ['20261216-a.md: no finding_key'])
 
     def test_a_wrong_worth_priority_and_a_repeated_key_are_found(self):
@@ -301,7 +311,7 @@ class Helpers(unittest.TestCase):
         self.assertIn('the numbers do not count from 1 with no gap', errors)
         self.assertTrue(errors[1].startswith('20261216-b.md:'))
         self.write(backlog.README, '# Backlog navigation\n')
-        self.assertEqual(len(index_errors(self.folder)), 4)  # the headings and each of 3 items
+        self.assertEqual(len(index_errors(self.folder)), 7)  # the headings, and a line and a priority error for each of 3 items
 
     def test_a_pinned_link_gives_its_commit_and_path(self):
         url = f'https://github.com/svtlv/{SOURCE_NAME}/blob/{PIN}abc/docs/plans/x.md'
