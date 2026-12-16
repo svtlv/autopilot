@@ -255,6 +255,16 @@ def others_can_read(path):
         return False
 
 
+def holds_secret(path):
+    """True when the router config `path` has a secret key with a value. A file that cannot be
+    read as a config (a pipe, a device, a large file) holds none: it never stops a report."""
+    try:
+        return any(is_secret_key(key) and unquote(value).strip()
+                   for _, key, value in ini_active(read_config(path)))
+    except (OSError, ValueError):
+        return False
+
+
 def readable_secret_files(repo):
     """The configs with a secret that other users of this computer can read; [] on Windows.
 
@@ -263,9 +273,8 @@ def readable_secret_files(repo):
     """
     if common.WINDOWS:
         return []
-    found = [path for path in router_config_paths(repo) if others_can_read(path) and any(
-        is_secret_key(key) and unquote(value).strip()
-        for _, key, value in ini_active(read_config(path)))]
+    found = [path for path in router_config_paths(repo)
+             if others_can_read(path) and holds_secret(path)]
     runner = cli_config_paths(repo)[0]
     if others_can_read(runner) and any(
             value and is_secret_key(key) for key, value in notify.values(runner).items()):
@@ -298,8 +307,11 @@ def key_items(repo, routed, env=None):
     state = classifier.state(repo, env)
     if state['key_set']:
         return []
-    section = classifier.section_of(state['provider'])
-    return [item('classifier_key', f"the classifier API key of {state['provider']} is not set",
+    # a provider name of the repository file is untrusted text: only a known one goes into a line
+    provider = state['provider'] if state['provider'] in classifier.PROVIDERS \
+        else classifier.PROVIDERS[0]
+    section = classifier.section_of(provider)
+    return [item('classifier_key', f'the classifier API key of {provider} is not set',
                  f'set api_key in [{section}] of {router_config_paths(repo)[0]}, or set '
                  f'{classifier.KEY_ENV}; a repository with no router needs no key')]
 
@@ -405,6 +417,16 @@ def change_items(repo, routed, cli_args=()):
     return required, optional
 
 
+def router_file_items(repo, routed):
+    """`key_items` and `router_place_items`, with a router config that cannot be read (a pipe, a
+    device, a large file) as one open item and not as a stop. The text holds no error text."""
+    try:
+        return key_items(repo, routed) + router_place_items(repo, routed)
+    except (OSError, ValueError):
+        return [item('classifier_key', 'an Agrouter config cannot be read',
+                     'correct or replace the file that is not a regular config of normal size')]
+
+
 def required_items(repo, executor=None, cli_args=(), routed=None):
     """The open required items of the local checks; [] means that new work can start.
 
@@ -416,7 +438,7 @@ def required_items(repo, executor=None, cli_args=(), routed=None):
     cfg['executor'] = executor = executor or cfg.get('executor') or 'claude'
     routed = router_needed(repo, cfg) if routed is None else routed
     return (tool_items(routed) + agent_items(repo, cfg, executor, cli_args)
-            + key_items(repo, routed) + router_place_items(repo, routed)
+            + router_file_items(repo, routed)
             + config_items(repo, cfg, routed)
             + notification_items(repo, cli_args) + change_items(repo, routed, cli_args)[0])
 

@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import (capabilities, cli, common, gate, ini, setupcmd,  # noqa: E402
-                              setupdeps, setupmodels, templates, timing, tools)
+from autopilot_driver import (capabilities, cli, common, gate, gitpath, ini,  # noqa: E402
+                              setupcmd, setupdeps, setupmodels, setupwrite, templates, timing, toolcheck,
+                              tools, updates)
 
 TOOLS = ('ralphex.windows', 'agrouter', 'git', 'gh', 'claude', 'codex')
 GOOD = 'ralphex v1.7.0-windows.8'
@@ -145,6 +146,13 @@ class RalphexCapability(SetupCase):
                 self.assertIsNone(state['fix'])
                 self.assertEqual(state['session_resume'], 'yes')
 
+    def test_a_version_that_cannot_be_read_is_not_ok(self):
+        state = self.ralphex('ralphex dev-build')
+        self.assertIsNone(state['plan_review'])
+        self.assertEqual(state['session_resume'], 'unknown')
+        self.assertFalse(state['ok'])
+        self.assertTrue(state['fix'])
+
     def test_the_design_command_is_advice_only(self):
         with mock.patch.dict(os.environ, {'AUTOPILOT_DESIGN': '0'}):
             state = self.ralphex('ralphex v1.7.0-windows.6')
@@ -159,6 +167,133 @@ class RalphexCapability(SetupCase):
         self.assertEqual(result['ralphex']['fix'], self.fix_of('ralphex.windows'))
         self.assertIn('ralphex', self.names(result))
         self.assertFalse(result['ok'])
+
+
+class RepoOnlyTool(SetupCase):
+    def test_a_tool_that_is_only_in_the_repository_never_counts_or_starts(self):
+        row = {'found': True, 'path': None, 'starts': None, 'fits': None, 'install': 'fix'}
+        self.assertFalse(setupdeps.tool_ok(row))
+        with mock.patch.object(updates, 'tool_info') as info:
+            state = setupdeps.ralphex_state(str(self.repo), {}, 'claude', row)
+        info.assert_not_called()
+        self.assertFalse(state['ok'])
+
+    def test_a_runner_in_a_folder_of_the_repository_is_not_found(self):
+        self.remove('ralphex.windows')
+        marker = self.repo / 'ran'
+        script = self.repo / f'ralphex.windows{EXE}'
+        script.write_text(f'#!/bin/sh\ntouch {marker}\necho "{GOOD}"\n', encoding='utf-8')
+        script.chmod(0o755)
+        os.environ['PATH'] = os.pathsep.join([str(self.repo), str(self.bin)])
+        state = self.check()['ralphex']
+        self.assertFalse(state['ok'])
+        self.assertIsNone(state['path'])
+        self.assertFalse(marker.exists())
+
+
+@unittest.skipIf(os.name == 'nt', 'the fake programs are scripts with a shebang')
+class SafeTemplates(SetupCase):
+    """A template run starts the program of the safe lookup, never a file of the repository."""
+
+    def planted(self):
+        """A router in a folder of the repository, in front of the safe one on PATH."""
+        folder = self.repo / 'tools'
+        folder.mkdir()
+        self.marker = self.repo / 'ran'
+        script = folder / 'agrouter'
+        script.write_text(f'#!/bin/sh\ntouch {self.marker}\n', encoding='utf-8')
+        script.chmod(0o755)
+        os.environ['PATH'] = os.pathsep.join([str(folder), str(self.bin)])
+        patch = mock.patch.object(common, 'git_root', return_value=str(self.repo))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_router_template_skips_a_router_in_the_repository(self):
+        self.planted()
+        safe = self.bin / 'agrouter'
+        safe.write_text(
+            f'#!{sys.executable}\nimport os\nd = os.environ["AGROUTER_CONFIG_DIR"]\n'
+            'os.makedirs(d)\nopen(d + "/config", "w").write("# safe template\\n")\n',
+            encoding='utf-8')
+        safe.chmod(0o755)
+        self.assertEqual(templates.router_template(), '# safe template\n')
+        self.assertFalse(self.marker.exists())
+
+    def test_a_router_only_in_the_repository_is_not_installed(self):
+        self.planted()
+        self.remove('agrouter')
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            templates.router_template()
+        self.assertFalse(self.marker.exists())
+
+    def test_the_runner_template_skips_a_runner_in_the_repository(self):
+        self.planted()
+        runner = self.repo / 'tools/ralphex.windows'
+        runner.write_text(f'#!/bin/sh\ntouch {self.marker}\n', encoding='utf-8')
+        runner.chmod(0o755)
+        self.remove('ralphex.windows')
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()), \
+                self.assertRaises(SystemExit):
+            templates.runner_template()
+        self.assertFalse(self.marker.exists())
+
+
+class GitLookup(SetupCase):
+    """The repository discovery starts no `git` of the checkout and none of a relative PATH folder."""
+
+    def fake_git(self, folder, marker):
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f'git{EXE}'
+        path.write_text(f'#!/bin/sh\necho started > {marker}\necho {folder}\n', encoding='utf-8')
+        path.chmod(0o755)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX launcher text')
+    def test_a_git_in_the_checkout_or_in_a_relative_folder_never_starts(self):
+        marker = self.tmp / 'started'
+        (self.repo / '.git').mkdir()
+        self.fake_git(self.repo / 'bin', marker)
+        self.fake_git(self.repo / 'rel', marker)
+        os.chdir(self.repo)
+        for entry in (str(self.repo / 'bin'), 'rel', '', '.'):
+            with self.subTest(entry=entry), mock.patch.dict(os.environ, {'PATH': entry}):
+                self.assertIsNone(common.git_root())
+                self.assertFalse(marker.exists())
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX launcher text')
+    def test_a_git_outside_the_checkout_starts(self):
+        marker = self.tmp / 'started'
+        (self.repo / '.git').mkdir()
+        self.fake_git(self.tmp / 'tools', marker)
+        os.chdir(self.repo)
+        with mock.patch.dict(os.environ, {'PATH': os.pathsep.join(
+                [str(self.repo / 'bin'), str(self.tmp / 'tools')])}):
+            self.assertEqual(common.git_root(), str(self.tmp / 'tools'))
+        self.assertTrue(marker.exists())
+
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX link and launcher text')
+    def test_a_link_in_the_checkout_to_a_git_outside_never_starts(self):
+        marker = self.tmp / 'started'
+        (self.repo / '.git').mkdir()
+        self.fake_git(self.tmp / 'tools', marker)
+        (self.repo / 'bin').mkdir()
+        (self.repo / 'bin/git').symlink_to(self.tmp / 'tools/git')
+        os.chdir(self.repo)
+        with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin')}):
+            self.assertIsNone(common.git_root())
+        self.assertFalse(marker.exists())
+
+    def test_a_git_in_the_checkout_with_another_letter_case_never_starts(self):
+        if not Path(str(self.repo).swapcase()).exists():
+            self.skipTest('the file system tells letter cases apart')
+        marker = self.tmp / 'started'
+        (self.repo / '.git').mkdir()
+        self.fake_git(self.repo / 'bin', marker)
+        os.chdir(self.repo)
+        with mock.patch.dict(os.environ, {'PATH': str(self.repo / 'bin').swapcase()}):
+            self.assertIsNone(common.git_root())
+        self.assertFalse(marker.exists())
 
 
 class Tools(SetupCase):
@@ -188,6 +323,50 @@ class Tools(SetupCase):
     def test_a_missing_agent_is_an_open_item(self):
         self.remove('claude', 'codex')
         self.assertIn('agent', self.names(self.check(models='fixed')))
+
+    def test_a_codex_below_its_minimum_makes_the_check_not_ready(self):
+        self.fixed_repo()
+        self.program('codex', 'codex-cli 0.100.0')
+        result = self.check(executor='codex', models='fixed')
+        self.assertFalse(result['ok'])
+        self.assertIn('agent', self.names(result))
+        self.assertNotEqual(result['case'], 'ready')
+
+    def test_a_tool_that_gives_no_answer_makes_the_check_not_ready(self):
+        self.fixed_repo()
+        with mock.patch.object(toolcheck, 'run_version', return_value=(None, '', '')):
+            result = self.check(executor='claude', models='fixed')
+        self.assertFalse(self.row(result, 'git')['ok'])
+        self.assertIn('git', self.names(result))
+        self.assertFalse(result['ok'])
+
+    def test_a_broken_claude_is_no_item_when_codex_can_take_over(self):
+        self.fixed_repo()
+        self.program('claude', 'claude 1.0.0')
+        self.program('codex', 'codex-cli 0.200.0')
+        self.assertNotIn('agent', self.names(self.check(executor='claude', models='fixed')))
+
+
+    def test_an_agrouter_only_in_the_repository_is_an_open_item(self):
+        self.remove('agrouter')
+        self.program('agrouter', 'agrouter 1.0.0')
+        self.fixed_repo()
+        shutil.move(str(self.bin / f'agrouter{EXE}'), str(self.repo / f'agrouter{EXE}'))
+        os.environ['PATH'] = os.pathsep.join([str(self.repo), str(self.bin)])
+        result = self.check(executor='claude', models='agrouter')
+        self.assertIn('agrouter', self.names(result))
+        self.assertFalse(result['ok'])
+
+    def test_a_codex_that_cannot_write_is_no_fallback_for_a_broken_claude(self):
+        self.repo_config('.ralphex/config', 'claude_command = claude\ncodex_sandbox = read-only\n')
+        self.repo_config('.autopilot/config')
+        self.program('codex', 'codex-cli 0.200.0')
+        broken = self.bin / f'claude{EXE}'
+        broken.write_text('@exit /b 1\n' if os.name == 'nt' else '#!/bin/sh\nexit 1\n',
+                          encoding='utf-8')
+        result = self.check(executor='claude', models='fixed')
+        self.assertIn('agent', self.names(result))
+        self.assertFalse(result['ok'])
 
 
 class Choices(SetupCase):
@@ -265,6 +444,101 @@ class Choices(SetupCase):
         result = self.check(executor='claude')
         self.assertTrue(any('plan_model' in text for text in result['model_problems']))
         self.assertEqual(result['case'], 'problems')
+
+    def test_an_agrouter_that_does_not_start_is_an_open_item_of_choice_one(self):
+        self.routed_repo()
+        self.assertTrue(self.check(models='agrouter')['ok'])
+        path = self.bin / f'agrouter{EXE}'
+        path.write_text('@exit /b 1\n' if os.name == 'nt' else '#!/bin/sh\nexit 1\n',
+                        encoding='utf-8')
+        result = self.check(models='agrouter')
+        self.assertFalse(result['ok'])
+        self.assertIn('agrouter', self.names(result))
+        self.assertNotEqual(result['case'], 'ready')
+        self.assertTrue(self.check(models='fixed')['ok'])
+
+    def test_an_unknown_provider_of_the_repository_never_goes_into_the_fix_command(self):
+        self.routed_repo()
+        (self.tmp / 'agrouter/config').unlink()
+        evil = 'x`; touch pwned #'
+        self.write(self.repo / '.agrouter/config', HEADS['.agrouter/config']
+                   + f'[agrouter]\nclassifier_provider = {evil}\n')
+        result = self.check(models='agrouter')
+        agrouter = next(c for c in result['choices'] if c['name'] == 'agrouter')
+        rows = [row for row in result['items'] + agrouter['missing']
+                if row['item'] == 'classifier_key']
+        self.assertEqual(len(rows), 2)
+        for row in rows:
+            self.assertNotIn('pwned', json.dumps(row))
+        self.assertNotIn('--provider', agrouter['missing'][0]['fix'])
+        self.assertIn('autopilot classifier`', agrouter['missing'][0]['fix'])
+
+    def test_a_config_with_only_model_pins_is_a_fixed_choice(self):
+        self.write(self.repo / '.ralphex/config', HEADS['.ralphex/config']
+                   + 'plan_model = opus:high\n')
+        self.assertEqual(setupdeps.present_choice(str(self.repo)), 'fixed')
+        self.write(self.repo / '.ralphex/config', HEADS['.ralphex/config'] + 'plan_model =\n')
+        self.assertIsNone(setupdeps.present_choice(str(self.repo)))
+
+    @unittest.skipIf(os.name == 'nt', 'a named pipe')
+    def test_a_config_that_links_to_a_pipe_never_blocks_the_choice(self):
+        pipe = self.tmp / 'pipe'
+        os.mkfifo(pipe)
+        (self.repo / '.ralphex').mkdir()
+        (self.repo / '.ralphex/config').symlink_to(pipe)
+        self.assertIsNone(setupdeps.present_choice(str(self.repo)))
+
+    def test_a_custom_executor_command_needs_no_standard_cli(self):
+        self.write(self.repo / '.ralphex/config', HEADS['.ralphex/config']
+                   + f'claude_command = {self.bin / "mine"}\n')
+        self.program('mine', 'mine 1.0.0')
+        self.remove('claude', 'codex')
+        result = self.check(executor='claude', models='fixed')
+        self.assertNotIn('agent', self.names(result))
+
+    def test_a_custom_codex_command_is_a_valid_fallback_for_a_missing_claude(self):
+        self.write(self.repo / '.ralphex/config', HEADS['.ralphex/config']
+                   + f'codex_command = {self.bin / "mine"}\n')
+        self.program('mine', 'mine 1.0.0')
+        self.remove('claude', 'codex')
+        result = self.check(executor='claude', models='fixed')
+        self.assertNotIn('agent', self.names(result))
+
+    @unittest.skipIf(os.name == 'nt', 'a named pipe')
+    def test_an_agrouter_config_that_is_a_pipe_never_stops_the_check_of_both_choices(self):
+        pipe = self.tmp / 'agrouter/config'
+        pipe.parent.mkdir()
+        os.mkfifo(pipe)
+        self.fixed_repo()
+        result = self.check(models='fixed')
+        rows = {row['name']: row for row in result['choices']}
+        self.assertTrue(rows['fixed']['ready'])
+        self.assertFalse(rows['agrouter']['ready'])
+        self.assertIn('classifier_key', [m['item'] for m in rows['agrouter']['missing']])
+
+    @unittest.skipIf(os.name == 'nt', 'a named pipe')
+    def test_an_agrouter_config_that_is_a_pipe_never_stops_the_check_for_codex_or_routed(self):
+        pipe = self.tmp / 'agrouter/config'
+        pipe.parent.mkdir()
+        os.mkfifo(pipe)
+        self.fixed_repo()
+        codex = self.check(executor='codex', models='fixed')
+        self.assertTrue(codex['choices'])
+        routed = self.check(executor='claude', models='agrouter')
+        self.assertIn('classifier_key', self.names(routed))
+        code, text = self.run_command('setup', 'check', '--models', 'agrouter', '--json')
+        self.assertEqual(code, 0)
+        json.loads(text)
+
+    def test_a_custom_codex_command_outside_a_repository_never_stops_the_check(self):
+        cfg = {'codex_command': str(self.bin / 'mine')}
+        self.assertIsNone(capabilities.parse_wrapper(None, cfg['codex_command']))
+        self.assertTrue(capabilities.custom_command(None, cfg, 'codex'))
+        self.program('mine', 'mine 1.0.0')
+        self.remove('claude', 'codex')
+        with mock.patch.object(gate, 'effective_config', return_value=dict(cfg)):
+            result = setupdeps.check(None, executor='claude', models='fixed')
+        self.assertNotIn('agent', self.names(result))
 
     def test_the_key_never_appears_in_an_output(self):
         self.routed_repo()
@@ -402,7 +676,10 @@ class WriteRepo(RepoCase):
         self.assertEqual((code, result['ok'], result['error']), (2, False, 'models_needed'))
         self.assertIn('--models agrouter', result['text'])
         self.assertIn('--models fixed', result['text'])
-        self.assertEqual(list(self.repo.iterdir()), [])
+        # the fake `git` of this case names a bogus common folder, so only the lock may be there
+        for name in ('.ralphex', '.autopilot', '.agrouter'):
+            self.assertFalse((self.repo / name / 'config').exists())
+            self.assertFalse((self.repo / name / 'scripts').exists())
 
     def test_the_other_choice_needs_replace(self):
         self.repo_command('--executor', 'claude', '--models', 'fixed')
@@ -434,6 +711,30 @@ class WriteRepo(RepoCase):
         self.assertNotIn(KEY, text)
         self.assertEqual(path.read_text(), f'api_key = {KEY}\n')
         self.assertFalse((self.repo / '.autopilot/config').exists())
+
+    def test_a_refused_merge_of_a_later_file_leaves_every_file_unchanged(self):
+        ralphex = self.write(self.repo / '.ralphex/config', 'claude_command = claude\n')
+        autopilot = self.write(self.repo / '.autopilot/config', f'api_key = {KEY}\n')
+        with mock.patch.object(templates, 'in_repository', return_value=True):
+            code, text = self.run_command('setup', 'repo', '--executor', 'claude',
+                                          '--models', 'fixed', '--json')
+        self.assertEqual(code, 1)
+        self.assertNotIn(KEY, text)
+        self.assertEqual(ralphex.read_text(), 'claude_command = claude\n')
+        self.assertEqual(autopilot.read_text(), f'api_key = {KEY}\n')
+
+    def test_replace_rewrites_a_quoted_decision_model_of_the_autopilot_config(self):
+        self.write(self.repo / '.ralphex/config', HEADS['.ralphex/config'] + 'claude_command = claude\n')
+        self.write(self.repo / '.autopilot/config',
+                   HEADS['.autopilot/config'] + '[decision]\nclaude_model = "old:low"\n')
+        want = setupmodels.for_executor('claude')['decision']
+        self.repo_command('--executor', 'claude', '--models', 'fixed', '--replace')
+        self.assertEqual(self.active('.autopilot/config')[('decision', 'claude_model')], want)
+        # the same text, quoted, is not the requested value for a reader that keeps quotes
+        self.write(self.repo / '.autopilot/config',
+                   HEADS['.autopilot/config'] + f'[decision]\nclaude_model = "{want}"\n')
+        self.repo_command('--executor', 'claude', '--models', 'fixed', '--replace')
+        self.assertEqual(self.active('.autopilot/config')[('decision', 'claude_model')], want)
 
     def test_a_folder_that_is_not_a_repository_is_refused(self):
         with mock.patch.object(common, 'git_root', return_value=None), \
@@ -469,6 +770,25 @@ class WriteRepo(RepoCase):
         after = [(self.repo / name).read_text() for name in ('.ralphex/config', '.autopilot/config')]
         self.assertEqual(after, before)
 
+    def test_the_executor_refusal_never_shows_an_unknown_value(self):
+        self.write(self.repo / '.ralphex/config', f'executor = {KEY}\n')
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual((code, result['error']), (2, 'executor_exists'))
+        self.assertNotIn(KEY, result['text'])
+
+    @unittest.skipIf(os.name == 'nt', 'a named pipe')
+    def test_a_config_link_to_a_pipe_in_the_repository_is_refused_and_never_blocks(self):
+        import signal
+        pipe = self.repo / 'pipe'
+        os.mkfifo(pipe)
+        (self.repo / '.autopilot').mkdir()
+        (self.repo / '.autopilot/config').symlink_to(pipe)
+        signal.alarm(20)  # a blocked read fails the test instead of hanging the run
+        self.addCleanup(signal.alarm, 0)
+        code, _ = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertNotEqual(code, 0)
+        self.assertFalse((self.repo / '.ralphex/config').exists())
+
     def test_replace_rewrites_the_decision_model_of_the_claude_executor(self):
         self.repo_command('--executor', 'claude', '--models', 'fixed')
         path = self.repo / '.autopilot/config'
@@ -478,6 +798,79 @@ class WriteRepo(RepoCase):
         self.repo_command('--executor', 'claude', '--replace')
         self.assertEqual(self.active('.autopilot/config')[('decision', 'claude_model')],
                          setupmodels.for_executor('claude')['decision'])
+
+    def test_a_quoted_executor_counts_as_the_executor(self):
+        self.write(self.repo / '.ralphex/config', 'claude_command = claude\nexecutor = "codex"\n')
+        code, result = self.repo_command('--executor', 'codex', '--models', 'fixed')
+        self.assertEqual((code, result['ok']), (0, True))
+
+    def test_a_default_section_and_a_colon_key_are_replaced_in_place(self):
+        self.write(self.repo / '.ralphex/config',
+                   'claude_command: claude\n[DEFAULT]\nexecutor: claude\n')
+        self.assertEqual(setupdeps.present_choice(str(self.repo)), 'fixed')
+        code, result = self.repo_command('--executor', 'codex', '--models', 'fixed', '--replace')
+        self.assertEqual((code, result['ok']), (0, True))
+        self.assertEqual(gate.effective_config(self.repo)['executor'], 'codex')
+        text = (self.repo / '.ralphex/config').read_text(encoding='utf-8')
+        self.assertNotIn('executor: claude', text)
+        self.assertEqual(text.count('claude_command'), 1)
+
+    def test_a_link_out_of_the_repository_is_never_written(self):
+        target = self.write(self.tmp / 'global-config', '# global\n')
+        (self.repo / '.autopilot').mkdir()
+        try:
+            (self.repo / '.autopilot/config').symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest('no symbolic links here')
+        code, _ = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertNotEqual(code, 0)
+        self.assertEqual(target.read_text(encoding='utf-8'), '# global\n')
+        # the link is found before the first write: no file of the other configs is left behind
+        self.assertFalse((self.repo / '.ralphex/config').exists())
+
+    def test_a_repeated_decision_section_is_replaced_where_it_is_read(self):
+        self.write(self.repo / '.ralphex/config', 'claude_command = claude\n')
+        self.write(self.repo / '.autopilot/config', '[decision]\nclaude_model = old:low\n'
+                   '[timeouts]\n[decision]\nclaude_model = later:low\n')
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed', '--replace')
+        self.assertEqual((code, result['ok']), (0, True))
+        wanted = setupmodels.for_executor('claude')['decision']
+        self.assertEqual(timing.autopilot_config('decision', str(self.repo))['claude_model'], wanted)
+        self.assertEqual(result['values']['[decision] claude_model'], wanted)
+
+    def test_a_merge_keeps_a_colon_key_and_a_default_section_key(self):
+        self.write(self.repo / '.ralphex/config',
+                   'claude_command: claude\n[DEFAULT]\nwait_on_limit: 37m\nplan_model = "opus"\n')
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual((code, result['ok']), (0, True))
+        cfg = gate.effective_config(self.repo)
+        self.assertEqual(cfg['wait_on_limit'], '37m')
+        self.assertEqual(ini.unquote(cfg['plan_model']), 'opus')
+        text = (self.repo / '.ralphex/config').read_text(encoding='utf-8')
+        self.assertNotIn('[DEFAULT]', text)
+
+    def test_the_checks_and_the_write_run_under_one_lock(self):
+        calls = []
+
+        @contextlib.contextmanager
+        def lock(repo):
+            calls.append('lock')
+            yield
+            calls.append('unlock')
+
+        def watch(name, real):
+            def run(*args, **kwargs):
+                calls.append(name)
+                return real(*args, **kwargs)
+            return run
+        with mock.patch.object(setupwrite, 'config_lock', lock), \
+                mock.patch.object(setupwrite, 'choice_for', watch('choice', setupwrite.choice_for)), \
+                mock.patch.object(setupwrite, 'check_executor',
+                                  watch('executor', setupwrite.check_executor)), \
+                mock.patch.object(setupwrite, 'written_values',
+                                  watch('values', setupwrite.written_values)):
+            code, _ = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual((code, calls), (0, ['lock', 'choice', 'executor', 'values', 'unlock']))
 
     def test_a_template_only_config_has_made_no_choice(self):
         self.write(self.repo / '.ralphex/config', '# claude_command = claude\n')
@@ -528,6 +921,13 @@ class RoutedRepo(RepoCase):
 
     def routed(self, executor='claude', *extra):
         return self.repo_command('--executor', executor, '--models', 'agrouter', *extra)
+
+    def test_an_unknown_provider_in_the_repository_file_is_never_printed(self):
+        self.set_key()
+        self.repo_config('.agrouter/config', f'[agrouter]\nclassifier_provider = {KEY}\n')
+        code, result = self.routed('claude')
+        self.assertNotIn(KEY, json.dumps(result))
+        self.assertEqual(result['classifier'], setupwrite.DEFAULT_PROVIDER)
 
     def test_replace_switches_the_routed_executor_from_codex_to_claude(self):
         self.routed('codex')
@@ -706,6 +1106,18 @@ class RoutedRepo(RepoCase):
         self.assertIn('kept', {row['state'] for row in result['files']
                                if row['path'].startswith('.ralphex/scripts/')})
 
+    def test_a_partial_wrapper_pair_is_completed_by_the_next_run(self):
+        pair = ['codex-agrouter.cmd', 'codex-agrouter.py']
+        mine = self.write(self.repo / '.ralphex/scripts' / pair[0], '@rem mine\n')
+        with mock.patch.object(templates, 'wrapper_names', return_value=pair):
+            code, result = self.routed()
+        self.assertEqual(code, 0)
+        self.assertEqual(mine.read_text(), '@rem mine\n')
+        states = {row['path']: row['state'] for row in result['files']}
+        self.assertEqual((states['.ralphex/scripts/' + pair[0]],
+                          states['.ralphex/scripts/' + pair[1]]), ('kept', 'created'))
+        self.assertTrue((self.repo / '.ralphex/scripts' / pair[1]).is_file())
+
     def test_a_routed_repository_with_no_models_option_stays_routed(self):
         self.routed()
         code, result = self.repo_command('--executor', 'claude')
@@ -775,6 +1187,24 @@ class Guide(RepoCase):
                 self.assertEqual(code, 0)
                 self.assertEqual(self.snapshot(), {})
                 self.assertIn('Nothing is written', out)
+
+    def test_a_gap_found_by_the_confirmed_write_does_not_end_with_the_next_step(self):
+        missing = [{'item': 'classifier_key', 'fix': 'set the key'}]
+        real = setupwrite.write_repo
+
+        def with_gap(*args, **kwargs):
+            return {**real(*args, **kwargs), 'missing': missing}
+        with mock.patch.object(setupwrite, 'write_repo', side_effect=with_gap):
+            code, out, err = self.guide('claude', '1', 'yes')
+        self.assertIn('the choice is not ready', out + err)
+        self.assertNotIn('Next: autopilot flow start', out + err)
+
+    def test_a_chosen_executor_that_is_not_installed_does_not_end_with_the_next_step(self):
+        self.remove('codex')
+        code, out, err = self.guide('codex', '2', 'yes')
+        self.assertEqual(code, 1)
+        self.assertIn('not ready', out)
+        self.assertNotIn('Next: autopilot flow start', out + err)
 
     def test_the_default_executor_is_claude(self):
         self.guide('', '2', 'yes')
@@ -847,6 +1277,27 @@ class Guide(RepoCase):
                     self.assertRaises(SystemExit) as raised:
                 args.fn(args)
         self.assertEqual(raised.exception.code, 2)
+
+
+class GitLookup(SetupCase):
+    def test_on_windows_a_git_file_in_the_current_folder_never_starts(self):
+        folder = self.tmp / 'here'
+        folder.mkdir()
+        for name in ('git', 'git.cmd'):
+            (folder / name).write_text('x', encoding='utf-8')
+            (folder / name).chmod(0o755)
+        os.chdir(folder)
+        with mock.patch.dict(os.environ, {'PATH': str(folder), 'PATHEXT': '.cmd'}), \
+                mock.patch.object(gitpath, 'WINDOWS', True), \
+                mock.patch.object(gitpath.os.path, 'splitdrive', lambda p: ('C:', p)):
+            self.assertIsNone(gitpath.trusted_git(str(folder)))
+            # another absolute folder with Git still passes
+            other = self.tmp / 'other'
+            other.mkdir()
+            (other / 'git.cmd').write_text('x', encoding='utf-8')
+            (other / 'git.cmd').chmod(0o755)
+            os.environ['PATH'] = os.pathsep.join([str(folder), str(other)])
+            self.assertEqual(gitpath.trusted_git(str(folder)), str(other / 'git.cmd'))
 
 
 if __name__ == '__main__':

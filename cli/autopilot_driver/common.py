@@ -13,6 +13,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import gitpath
 from .patterns import (  # noqa: F401
     TS_RE, is_generated_wrapper, wrapper_version, WRAPPER_MARKER, WRAPPER_VERSION)
 from .procinfo import (  # noqa: F401
@@ -24,7 +25,6 @@ try:
     import fcntl
 except ImportError:  # Windows
     fcntl = None
-
 
 WINDOWS = os.name == 'nt'
 
@@ -309,8 +309,13 @@ def command_kwargs(argv):
     return {'args': argv}
 
 
+def run_git(option, cwd=None):
+    git = gitpath.trusted_git(cwd)  # `git rev-parse <option>`; no trusted Git gives (None, '')
+    return run_quiet([git, 'rev-parse', option], cwd=cwd) if git else (None, '')
+
+
 def git_root(start=None):
-    code, out = run_quiet(['git', 'rev-parse', '--show-toplevel'], cwd=start)
+    code, out = run_git('--show-toplevel', start)
     return str(Path(out).resolve()) if code == 0 and out else None
 
 
@@ -326,15 +331,11 @@ def writable(path):
 
 
 def git_common_dir(cwd=None):
-    """The absolute common Git folder of the checkout, or None outside a repository.
-
-    It is the same folder for the main checkout and every linked worktree, unlike
-    --absolute-git-dir, which names the worktree's own folder below .git/worktrees/.
-    """
-    code, out = run_quiet(['git', 'rev-parse', '--git-common-dir'], cwd=cwd)
-    if code != 0 or not out:
-        return None
-    return (Path(cwd or Path.cwd()) / out.splitlines()[-1].strip()).resolve()
+    """The absolute common Git folder of the checkout (the same for every linked worktree), or
+    None outside a repository."""
+    code, out = run_git('--git-common-dir', cwd)
+    return (Path(cwd or Path.cwd()) / out.splitlines()[-1].strip()).resolve() \
+        if code == 0 and out else None
 
 
 def state_root():

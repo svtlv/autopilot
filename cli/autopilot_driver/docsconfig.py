@@ -123,8 +123,10 @@ def shell_words(block):
 
 def parse_wrapper(repo, codex_command):
     """What the Codex wrapper feeds the router: docs, folders, and who wrote it."""
-    wrapper = Path(repo) / codex_command if codex_command else None
-    if not wrapper or not wrapper.is_file():
+    if not repo or not codex_command:  # outside a repository there is no wrapper to read
+        return None
+    wrapper = Path(repo) / codex_command
+    if not wrapper.is_file():
         return None
     text = wrapper.read_text(encoding='utf-8', errors='replace')
     versions = [wrapper_version(text)]

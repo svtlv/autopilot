@@ -9,10 +9,10 @@ key: `classifier.state` gives a boolean.
 import os
 from concurrent.futures import ThreadPoolExecutor
 
-from . import capabilities, classifier, gate, resumematch, setupmodels, timing, tools, updates
+from . import (capabilities, classifier, gate, resumematch, setupmodels, timing, toolcheck, tools,
+               updates)
 from .common import CLI_NAMES, ROUTER
-from .findcli import find_cli
-from .ini import cli_config_paths, ini_active, router_config_paths
+from .ini import cli_config_paths, ralphex_items, read_config, router_config_paths, unquote
 
 # the commands of Ralphex that setup needs. A key of the first list that fails makes
 # `ralphex.ok` false (the upgrade command goes into `ralphex.fix`); the second list is advice
@@ -23,6 +23,8 @@ RALPHEX_ADVICE = ('design',)
 TOOL_NAMES = (('ralphex', CLI_NAMES[0]), ('git', 'git'), ('gh', 'gh'), ('claude', 'claude'),
               ('codex', 'codex'))
 CHOICE_KEYS = ('claude_command', 'codex_command', 'executor')
+# an active model key also marks a choice: a file with only `plan_model = opus:high` is a fixed one
+MODEL_KEYS = (*setupmodels.PHASE_KEYS, 'codex_model', 'codex_reasoning_effort')
 
 
 def present_choice(repo):
@@ -32,8 +34,14 @@ def present_choice(repo):
     """
     if not repo or not cli_config_paths(repo)[-1].exists():
         return None
-    text = cli_config_paths(repo)[-1].read_text(encoding='utf-8', errors='replace')
-    if not any(key in CHOICE_KEYS for _, key, _ in ini_active(text)):
+    try:  # the bounded reader: a link to a pipe or a device never blocks the command
+        text = read_config(cli_config_paths(repo)[-1])
+    except (OSError, ValueError):
+        return None
+    # ralphex reads `key: value` and a [DEFAULT] section too
+    if not any(item[2] is None and (item[3] in CHOICE_KEYS or item[3] in MODEL_KEYS and
+                                    unquote(item[4] or '').strip())
+               for item in ralphex_items(text)):
         return None
     return 'agrouter' if gate.router_needed(repo) else 'fixed'
 
@@ -59,39 +67,79 @@ def tool_rows(repo, executor, models):
 
 
 def tool_ok(row):
-    return bool(row['found']) and row['starts'] is not False and row['fits'] is not False
+    """True for a tool that the safe lookup found, that starts and that fits. A check with no
+    answer (a timeout) is no. A tool that is only in the repository or the current folder has no
+    path: it never counts and never starts."""
+    return bool(row['path']) and row['starts'] is True and row['fits'] is not False
+
+
+def probe_items(repo, cfg, rows, items, executor, routed):
+    """The items for a needed tool that the safe lookup cannot use or that fails its probe.
+
+    The gate looks a file up with `shutil.which` only. The check uses the safe lookup and also
+    starts the file, so a tool that is only in the repository, that does not start, that times
+    out or that is older than its minimum is open, and `ok` is false. Codex takes over for a
+    Claude that does not work only when the Codex fallback itself can run.
+    """
+    wanted = {'git': 'git', 'agent': executor, 'agrouter': 'agrouter' if routed else None}
+    out = []
+    for item_name, tool in wanted.items():
+        row = rows.get(tool)
+        if not row or tool_ok(row) or any(i['item'] == item_name for i in items):
+            continue
+        if item_name == 'agent' and capabilities.custom_command(repo, cfg, executor):
+            continue  # the gate accepted the command of the user: the standard CLI is not used
+        # the Codex fallback runs the standard CLI that works, or the command of the user
+        if item_name == 'agent' and executor == 'claude' and \
+                (tool_ok(rows['codex']) or capabilities.custom_command(repo, cfg, 'codex')) and \
+                capabilities.executor_state(repo, cfg, 'codex', (True, None),
+                                            fallback=True)[0] is not False:
+            continue  # Codex takes over for a Claude that does not work
+        why = ('only a file of the repository or the current folder was found'
+               if not row['path'] else 'its version does not fit' if row['fits'] is False else
+               'it does not start' if row['starts'] is False else 'its check gave no answer')
+        out.append(gate.item(item_name, f'{tool} does not work: {why}',
+                             row['install'] or gate.SETUP))
+    return out
 
 
 def public_row(name, row):
     ok = tool_ok(row)
-    return {'name': name, 'found': bool(row['found']), 'version': row['version'],
+    return {'name': name, 'found': bool(row['path']), 'version': row['version'],
             'required': row['required'], 'ok': ok, 'fix': None if ok else row['install']}
 
 
 def ralphex_state(repo, cfg, executor, row):
     """{path, version, plan_review, design, session_resume, review_resume, ok, fix}."""
-    cli = find_cli()
-    found = bool(cli) and tool_ok(row)
-    version = updates.tool_info(cli)['version'] if cli else None
+    found = tool_ok(row)
+    cli = row['path'] if found else None  # the file of the safe lookup, never a file of the repository
+    # the version runs get the PATH of the check: no folder that the lookup skips
+    env = toolcheck.child_env(tools.machine(repo, os.environ)) if found else None
+    version = updates.tool_info(cli, env)['version'] if cli else None
     state = {
         'path': row['path'], 'version': version,
-        'plan_review': capabilities.runner_has_plan_review(cli) if found else None,
-        'design': capabilities.runner_has_design(cli) if found else None,
+        'plan_review': capabilities.runner_has_plan_review(cli, env) if found else None,
+        'design': capabilities.runner_has_design(cli, env) if found else None,
         'session_resume': resumematch.session_resume(updates.runner_version(version))
         if found else 'unknown',
     }
     state['review_resume'] = capabilities.review_resume(
         updates.runner_version(version), cfg, executor, repo)['resumes'] if found else None
-    failed = [key for key in RALPHEX_REQUIRED if state[key] in (False, 'no')]
+    # a required command that is not positive fails: an unreadable version gives no proof
+    failed = [key for key in RALPHEX_REQUIRED if state[key] not in (True, 'yes')]
     state['ok'] = found and not failed
     state['fix'] = None if state['ok'] else row['install']
     return state
 
 
 def key_fix(provider):
-    """The existing key step. It never reads, asks for or prints a key."""
-    return (f'run `autopilot classifier --provider {provider}`, then set the key on the line '
-            'that it names')
+    """The existing key step. It never reads, asks for or prints a key.
+
+    A provider that is not one of `classifier.PROVIDERS` comes from repository text: it never
+    goes into the command.
+    """
+    option = f' --provider {provider}' if provider in classifier.PROVIDERS else ''
+    return (f'run `autopilot classifier{option}`, then set the key on the line that it names')
 
 
 def router_row(repo):
@@ -106,11 +154,18 @@ def router_missing(repo, row=None, provider=None):
     The key row appears only when no key is set (a boolean from `classifier.state`). provider:
     the one that a write selects and no file names yet.
     """
-    state = classifier.state(repo, provider_arg=provider)
     missing = []
     row = row or router_row(repo)
     if not tool_ok(row):
         missing.append({'item': ROUTER, 'fix': row['install'] or row['note'] or row['link']})
+    try:
+        state = classifier.state(repo, provider_arg=provider)
+    except (OSError, ValueError) as error:  # a config that is a pipe, too large or not readable
+        # one bad file must not stop the report of both choices: it is an open item of choice 1
+        missing.append({'item': 'classifier_key',
+                        'fix': f'an Agrouter config cannot be read ({error}): correct or '
+                               'replace that file'})
+        return missing
     if not state['key_set']:
         missing.append({'item': 'classifier_key', 'fix': key_fix(state['provider'])})
     return missing
@@ -134,6 +189,17 @@ def config_rows(repo, cfg, routed):
                      'state': 'present' if path.exists() else 'missing'} for path in user]
 
 
+def catalog_of(repo, executor):
+    """The router model catalog for the Codex checks, or None. A config that cannot be read
+    (a pipe, too large) gives no catalog: it never stops the report."""
+    if executor != 'codex':
+        return None
+    try:
+        return capabilities.router_catalog(repo)[0]
+    except (OSError, ValueError):
+        return None
+
+
 def check(repo, executor=None, models=None):
     """The `setup check` object of "The Setup Command List" in driver.md.
 
@@ -148,8 +214,8 @@ def check(repo, executor=None, models=None):
     rows = tool_rows(repo, executor, models)
     ralphex = ralphex_state(repo, cfg, executor, rows['ralphex'])
     items = gate.required_items(repo, executor, routed=routed)
-    problems = capabilities.spec_problems(
-        executor, cfg, capabilities.router_catalog(repo)[0] if executor == 'codex' else None)
+    items += probe_items(repo, cfg, rows, items, executor, routed)
+    problems = capabilities.spec_problems(executor, cfg, catalog_of(repo, executor))
     configs = config_rows(repo, cfg, routed)
     partial = any(row['state'] == 'partial' for row in configs)
     # what does not stop new work: the issues that the doctor report also counts

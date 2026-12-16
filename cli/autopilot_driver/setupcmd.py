@@ -221,6 +221,19 @@ def guide(repo):
           'create it with `autopilot setup user --init`)')
     if not written['ok']:
         raise GuideEnd('The written model values have a problem: see above.', 1)
+    if written['missing']:  # the confirmed write found a gap that the first check did not show
+        raise GuideEnd('The configs are written, but the choice is not ready. Fix the missing '
+                       'items above (or use fixed models), then run `autopilot flow start '
+                       '--task "<your task>"`.')
+    final = setupdeps.check(repo, executor, models)  # the first check had no chosen executor
+    if not final['ok']:
+        print('The chosen setup is not ready:')
+        for entry in final['items']:
+            print(f"  open {entry['text']}: {entry['fix']}")
+        if not final['ralphex']['ok']:
+            print(f"  open ralphex: {final['ralphex']['fix'] or 'see `autopilot setup check`'}")
+        raise GuideEnd('The configs are written. Fix the open items above, then run `autopilot '
+                       'setup check` and `autopilot flow start --task "<your task>"`.', 1)
     raise GuideEnd('Next: autopilot flow start --task "<your task>"')
 
 

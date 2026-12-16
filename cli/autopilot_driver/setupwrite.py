@@ -19,12 +19,14 @@ the configs of the choice:
 The write holds `ini.config_lock`, uses `configfile.write_atomic` and puts a comment line above
 each key that setup sets. No function here reads, asks for or prints a key.
 """
+import os
 from pathlib import Path
 
 from . import (capabilities, common, configfile, docsconfig, gate, setupdeps, setupmodels,
                templates, timing)
 from . import classifier as router_classifier
-from .ini import cli_config_paths, config_lock, ini_active, ini_set
+from .ini import (cli_config_paths, config_lines, config_lock, ini_items, ini_set, ralphex_items,
+                  read_config, setting_spans, unquote)
 
 COMMENT = 'set by `autopilot setup` (fixed models)'
 ROUTED_COMMENT = 'set by `autopilot setup` (agrouter)'
@@ -93,11 +95,18 @@ def check_executor(repo, executor, replace):
     path = cli_config_paths(repo)[-1]
     if replace or not path.exists():
         return
-    active = {key: value for sec, key, value in ini_active(path.read_text(
-        encoding='utf-8', errors='replace')) if not sec}
-    present = active.get('executor')
+    # as ralphex reads it: `key: value`, quotes and a [DEFAULT] section count, the last line wins
+    try:  # the bounded reader: a link to a pipe or a device never blocks the command
+        text = read_config(path)
+    except (OSError, ValueError) as error:
+        common.die(f'{path} cannot be read as a config file: {error}')
+    values = [unquote(value).strip() for _, _, sec, key, value in ralphex_items(text)
+              if sec is None and key == 'executor']
+    present = values[-1] if values else None
     if present and present != executor:
-        raise Refusal('executor_exists', f'this repository already uses the executor "{present}"; '
+        # the value is repository text: only a name of a known executor is shown, never another
+        shown = f'the executor "{present}"' if present in EXECUTOR_KEYS else 'another executor'
+        raise Refusal('executor_exists', f'this repository already uses {shown}; '
                       f'pass --replace to change it to "{executor}"')
 
 
@@ -111,22 +120,43 @@ def fixed_keys(executor):
     return {'ralphex': ralphex, 'autopilot': {f'{executor}_model': row['decision']}}
 
 
-def apply_keys(path, keys, replace, comment=COMMENT, force=()):
+def replace_lines(text, spans, line, comment):
+    """text with the last setting of `spans` (all its lines) replaced by `line`, and the comment
+    lines above it unless they are there already."""
+    lines = config_lines(text)
+    start, end, _ = spans[-1]
+    notes = [f'# {c}'.rstrip() for c in comment.splitlines()] if comment else []
+    if lines[max(0, start - len(notes)):start] == notes:
+        notes = []
+    lines[start:end] = [*notes, line]
+    return '\n'.join(lines)
+
+
+def apply_keys(path, keys, replace, comment=COMMENT, force=(), tool=None):
     """Set `keys`, a list of `(section, key, value)`, in the file `path`.
 
     A key with an active value stays, unless `replace` is set and the key is in REPLACE_KEYS, or
-    the key is in `force`. A key that has the value already is not written again. Return True
-    when the text changed.
+    the key is in `force`. A key that has the value already is not written again. The runner
+    file (tool `ralphex`) is read as ralphex reads it: `key: value`, a quoted value and a
+    [DEFAULT] section count, and the line that holds the setting is replaced in place. Return
+    True when the text changed.
     """
     text = path.read_text(encoding='utf-8')
     before = text
-    active = {(sec or None, key): value for sec, key, value in ini_active(text)}
+    items = ralphex_items if tool == 'ralphex' else ini_items
     for section, key, value in keys:
-        current = active.get((section, key))
+        spans = setting_spans(text, section, key, items)
+        # ralphex reads a quoted value as its text; the autopilot and router readers keep the
+        # quotes, so a quoted value there is not the requested one
+        current = (unquote(spans[-1][2]) if tool == 'ralphex' else spans[-1][2]).strip() \
+            if spans else None
         replaces = (replace and key in REPLACE_KEYS) or key in force
-        if (section, key) in active and (current == value or (current and not replaces)):
+        if spans and (current == value or (current and not replaces)):
             continue
-        text = ini_set(text, key, value, section, comment)
+        if spans:  # in place: ini_set would edit the first section of a repeated one
+            text = replace_lines(text, spans, f'{key} = {value}'.rstrip(), comment)
+        else:
+            text = ini_set(text, key, value, section, comment)
     if text != before:
         configfile.write_atomic(path, text)
     return text != before
@@ -136,6 +166,38 @@ def triples(section, keys):
     return [(section, key, value) for key, value in keys.items()]
 
 
+def stay_inside(repo, path):
+    """Stop when `path`, with its links followed, is not inside the repository.
+
+    The repository text is untrusted: a link in it could send a write to a file of the user. The
+    atomic write follows a link, so the check comes first.
+    """
+    root, real = (os.path.normcase(os.path.realpath(p)) for p in (repo, path))
+    try:
+        inside = os.path.commonpath([root, real]) == root
+    except ValueError:  # another drive
+        inside = False
+    if not inside:
+        common.die(f'{path} links to a file outside the repository: setup writes no file there. '
+                   'Replace the link with a plain file, or edit the target by hand.')
+
+
+def check_destinations(repo, models):
+    """Stop before the first write when a file of the choice links to a file outside the
+    repository, or when the merge of a partial file would refuse it (a secret in a committed
+    file): a refusal later would leave a partial setup."""
+    tools = ['ralphex', 'autopilot'] + (['agrouter'] if models == 'agrouter' else [])
+    for tool in tools:
+        path = Path(repo) / templates.CONFIG_DEST[tool]
+        stay_inside(repo, path)
+        refusal = templates.merge_would_refuse(path, tool) if path.exists() else None
+        if refusal:  # a secret of a partial file: the merge refuses it, after an earlier write
+            common.die(refusal)
+    if models == 'agrouter':
+        for name in templates.wrapper_names(False):
+            stay_inside(repo, Path(repo) / '.ralphex/scripts' / name)
+
+
 def write_file(repo, tool, keys, replace, comment=COMMENT, extra=None, force=()):
     """Make or merge one file of the repository and set `keys`. Return `(path, state)`.
 
@@ -143,13 +205,14 @@ def write_file(repo, tool, keys, replace, comment=COMMENT, extra=None, force=())
     entries (the values that come from the template).
     """
     path = Path(repo) / templates.CONFIG_DEST[tool]
+    stay_inside(repo, path)
     try:
         made = templates.write_config_file(path, tool, merge=True)
     except templates.ConfigRefused as error:
         common.die(str(error))
     if extra:
         keys = keys + extra(path.read_text(encoding='utf-8'))
-    changed = apply_keys(path, keys, replace, comment, force)
+    changed = apply_keys(path, keys, replace, comment, force, tool)
     state = 'created' if made['created'] and not made.get('merged') and not made.get('backup') \
         else 'updated' if made['created'] or changed else 'kept'
     return templates.CONFIG_DEST[tool], state
@@ -165,13 +228,8 @@ def written_values(repo, executor):
 
 def write_fixed(repo, executor, replace):
     keys = fixed_keys(executor)
-    try:
-        with config_lock(repo):
-            files = [write_file(repo, 'ralphex', triples(None, keys['ralphex']), replace),
-                     write_file(repo, 'autopilot', triples('decision', keys['autopilot']),
-                                replace)]
-    except common.LockTimeout as error:
-        common.die(str(error))
+    files = [write_file(repo, 'ralphex', triples(None, keys['ralphex']), replace),
+             write_file(repo, 'autopilot', triples('decision', keys['autopilot']), replace)]
     values, problems = written_values(repo, executor)
     decision = timing.autopilot_config('decision', repo).get(f'{executor}_model', '')
     values[f'[decision] {executor}_model'] = decision
@@ -200,17 +258,20 @@ def limit_patterns(text):
 
 
 def write_wrapper(repo, docs):
-    """The wrapper files of the repository: `(rows, codex_command)`. Existing files stay."""
+    """The wrapper files of the repository: `(rows, codex_command)`. Existing files stay.
+
+    A retry after a partial install (one file of the Windows pair) writes the missing file only.
+    """
     names = templates.wrapper_names(False)
     scripts = Path(repo) / '.ralphex/scripts'
-    command = f'.ralphex/scripts/{names[0]}'
-    if all((scripts / name).exists() for name in names):
-        return [(f'.ralphex/scripts/{name}', 'kept') for name in names], command
+    for name in names:
+        stay_inside(repo, scripts / name)
     try:
-        made = templates.install_wrapper_at(repo, docs, [])
+        made = templates.install_wrapper_at(repo, docs, [], missing_only=True)
     except templates.WrapperRefused as error:
         common.die(str(error))
-    return [(path, 'created') for path in made['files']], made['codex_command']
+    rows = [(path, 'created' if path in made['written'] else 'kept') for path in made['files']]
+    return rows, made['codex_command']
 
 
 def router_keys(provider, docs):
@@ -225,27 +286,26 @@ def write_routed(repo, executor, classifier, replace):
     """The routed files. Return `(files, values, problems, missing, provider)`."""
     docs = routing_docs(repo)
     provider = classifier or router_classifier.state(repo)['repo_provider'] or DEFAULT_PROVIDER
+    if provider not in router_classifier.PROVIDERS:
+        # the name of the repository file is untrusted text (a key may sit in it): never print it
+        provider = DEFAULT_PROVIDER
     row = setupdeps.router_row(repo)
     router_path = Path(repo) / templates.CONFIG_DEST['agrouter']
     pending = templates.config_state(router_path, 'agrouter') != 'full' \
         and not setupdeps.tool_ok(row)
-    try:
-        with config_lock(repo):
-            wrapper, command = write_wrapper(repo, docs)
-            ralphex = dict(ROUTED_KEYS, codex_command=command,
-                           claude_args=docsconfig.with_docs(ROUTED_CLAUDE_ARGS, docs),
-                           **EXECUTOR_KEYS[executor])
-            files = [write_file(repo, 'ralphex', triples(None, ralphex), replace, ROUTED_COMMENT,
-                                extra=limit_patterns),
-                     write_file(repo, 'autopilot', [], replace, ROUTED_COMMENT), *wrapper]
-            if pending:
-                files.append((templates.CONFIG_DEST['agrouter'], 'pending'))
-            else:
-                files.append(write_file(repo, 'agrouter', router_keys(provider, docs), replace,
-                                        ROUTED_COMMENT,
-                                        force=('classifier_provider',) if classifier else ()))
-    except common.LockTimeout as error:
-        common.die(str(error))
+    wrapper, command = write_wrapper(repo, docs)
+    ralphex = dict(ROUTED_KEYS, codex_command=command,
+                   claude_args=docsconfig.with_docs(ROUTED_CLAUDE_ARGS, docs),
+                   **EXECUTOR_KEYS[executor])
+    files = [write_file(repo, 'ralphex', triples(None, ralphex), replace, ROUTED_COMMENT,
+                        extra=limit_patterns),
+             write_file(repo, 'autopilot', [], replace, ROUTED_COMMENT), *wrapper]
+    if pending:
+        files.append((templates.CONFIG_DEST['agrouter'], 'pending'))
+    else:
+        files.append(write_file(repo, 'agrouter', router_keys(provider, docs), replace,
+                                ROUTED_COMMENT,
+                                force=('classifier_provider',) if classifier else ()))
     values, problems = written_values(repo, executor)
     return files, values, problems, setupdeps.router_missing(repo, row, provider), provider
 
@@ -258,8 +318,20 @@ def write_repo(repo, executor, models=None, classifier=None, replace=False):
     """
     if not repo or not Path(repo).is_dir():
         common.die('setup repo needs a Git repository: run it inside one (git init)')
+    try:
+        # one lock from the first check to the end of the write: a second command cannot change
+        # the choice or the executor between the checks and the write
+        with config_lock(repo):
+            return write_locked(repo, executor, models, classifier, replace)
+    except common.LockTimeout as error:
+        common.die(str(error))
+
+
+def write_locked(repo, executor, models, classifier, replace):
+    """The body of `write_repo`; the caller holds `config_lock`."""
     models = choice_for(repo, models, replace)
     check_executor(repo, executor, replace)
+    check_destinations(repo, models)
     missing, alternative, provider = [], None, None
     if models == 'agrouter':
         files, values, problems, missing, provider = write_routed(repo, executor, classifier,
