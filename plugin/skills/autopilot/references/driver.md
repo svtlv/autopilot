@@ -1493,9 +1493,26 @@ starts for a state folder that is gone removes its job and ends.
 after it. On Windows the watchdog removes its task at that end. The next
 session start makes it again.
 
-A session start repairs the job when its Python or its driver is gone, or when
-the plugin is newer. The older watchdog ends first; its supervisors continue.
-An error of a start never fails the session start: `doctor` shows it.
+A session start repairs the job (`watchdogjob.outdated`) when its Python or its
+driver is gone, when the 2.2.1 plugin wrote it, or when the CLI is newer. The
+older watchdog ends first; its supervisors continue. An error of a start never
+fails the session start: `doctor` shows it.
+
+**The job record.** A chat can still run the 2.2.1 plugin on the same state
+folder. That plugin replaces a job with a `version` lower than its own, and CLI
+1.0.0 is lower. So the record has two versions:
+
+| Key of `job.json` | Holds |
+|---|---|
+| `python`, `driver` | The Python and the entry file that the job runs |
+| `version` | Always `2.2.1` (`watchdogjob.LEGACY_VERSION`), the last version of the old plugin line. Only the 2.2.1 plugin compares it, and it keeps the job |
+| `cli` | The version of the CLI that wrote the job. A job with no `cli` is one of the 2.2.1 plugin. The CLI replaces it, and also a job with a lower `cli` |
+| `method` | How the watchdog was started: `launchd`, `systemd`, `schtasks` or `detached` |
+| `refused` | Why a `detached` watchdog has no job, else null |
+
+**Note:** a 2.2.1 chat that starts a dead watchdog again writes the record with
+no `cli`. The next start of the CLI then replaces the job once more. This is no
+loop, because it needs a dead watchdog.
 
 | File in the state folder | Holds |
 |---|---|
@@ -1504,7 +1521,7 @@ An error of a start never fails the session start: `doctor` shows it.
 | `watchdog/run.lock` | the watchdog that runs: a second one ends at once |
 | `watchdog/state.json` | the last check, for `watchdog status`; `sessions` also lists each flow that a wake pass looks after, under its flow id, and each conductor of the conductor pass, under `conductor <flow>` |
 | `watchdog/watchdog.log` | JSON lines: the start, the end and each action once (over 1 MB it becomes `watchdog.log.1`) |
-| `watchdog/job.json` | how the watchdog was started: Python, driver, CLI version, method |
+| `watchdog/job.json` | how the watchdog was started ("The job record"): `python`, `driver`, `version`, `cli`, `method`, `refused` |
 | `watchdog/env.json` | `PATH`, `HOME`, `SHELL`, `LANG`, `AUTOPILOT_STATE_DIR`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` for the job: no secret |
 | `watchdog/install.lock` | held by `watchdog ensure`, by `watchdog stop` and at the idle end on Windows |
 | `watchdog/errors.json` | the errors of the starts, each one once |

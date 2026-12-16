@@ -455,7 +455,7 @@ starts the watchdog when none runs.
 | You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
-| The plugin is updated | The next session start replaces the older watchdog. The runs continue. |
+| The CLI is updated | The next session start replaces the older watchdog, also one of the 2.2.1 plugin. The runs continue. |
 | The watchdog does not have a login variable of the run, or has another value | It starts nothing. You get one wake line or notification. |
 
 A user job does not have the variables of your shell. The driver records the
