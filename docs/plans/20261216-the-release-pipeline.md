@@ -102,11 +102,11 @@ Add the build and release pipeline of the CLI. `scripts/build_release.py` builds
 
 ### Task 5: Verify acceptance criteria
 
-- [ ] run the unit run (`python3 scripts/run_tests.py`); the Homebrew test skips on this machine
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run `python3 scripts/build_release.py build --out <mkdtemp folder>` then `smoke` on that folder; check the file list by hand
-- [ ] check that no file of this plan names the old repository (the import test covers `scripts/` and `.github/`)
-- [ ] confirm the unit run did not write `Casks/`, the state folder or the real home
+- [x] run the unit run (`python3 scripts/run_tests.py`); the Homebrew test skips on this machine
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run `python3 scripts/build_release.py build --out <mkdtemp folder>` then `smoke` on that folder; check the file list by hand
+- [x] check that no file of this plan names the old repository (the import test covers `scripts/` and `.github/`)
+- [x] confirm the unit run did not write `Casks/`, the state folder or the real home
 
 ### Task 6: Update documentation
 
