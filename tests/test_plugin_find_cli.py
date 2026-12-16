@@ -41,6 +41,11 @@ RANGE = '>=1.0.0,<2.0.0'
 WINDOWS_HOST = {'system': 'win32', 'pathext': ('.exe', '.cmd')}
 
 
+def same_case(path):
+    """The path to compare. Windows ignores the case: the finder adds `.CMD` from PATHEXT."""
+    return os.path.normcase(str(path))
+
+
 def fake_cli(folder, version='autopilot 1.2.3', version_exit=0, hang=False, exit_code=0,
              record=None, name=None):
     """Write a fake `autopilot` into folder. `--version` prints the version line. Any other call
@@ -275,7 +280,8 @@ class Commands(TreeCase):
     def test_where_prints_the_path_of_a_cli_inside_the_range(self):
         cli = fake_cli(self.bin)
         done = self.finder('where', folders=[self.bin])
-        self.assertEqual((done.returncode, done.stdout.strip(), done.stderr), (0, str(cli), ''))
+        self.assertEqual((done.returncode, same_case(done.stdout.strip()), done.stderr),
+                         (0, same_case(cli), ''))
 
     def test_where_without_a_cli_gives_the_install_message(self):
         done = self.finder('where', folders=[self.other])
@@ -303,7 +309,7 @@ class Commands(TreeCase):
         fake_cli(self.bin, version='autopilot 0.9.2')
         done = self.finder('where', folders=[self.bin])
         self.assertEqual((done.returncode, done.stdout), (4, ''))
-        for text in ('0.9.2', RANGE, 'upgrade'):
+        for text in ('0.9.2', RANGE, 'Upgrade the CLI'):
             self.assertIn(text, done.stderr)
 
     def test_where_with_a_cli_above_the_range_says_to_update_the_plugin(self):
@@ -359,6 +365,7 @@ class Commands(TreeCase):
         self.assert_silent(self.finder('run', 'hook', 'stop', folders=[self.bin]))
         self.assertFalse(Path(self.record + '.args').exists())
 
+    @unittest.skipUnless(POSIX, 'Windows does not remove the current folder of a process')
     def test_where_runs_from_a_deleted_current_folder(self):
         cli = fake_cli(self.bin)
         gone = self.folder('gone')
@@ -367,7 +374,8 @@ class Commands(TreeCase):
                 'sys.exit(subprocess.call([sys.executable, sys.argv[2], "where"]))')
         done = subprocess.run([sys.executable, '-c', code, str(gone), str(FINDER)], env=env,
                               capture_output=True, text=True, timeout=60)
-        self.assertEqual((done.returncode, done.stdout.strip(), done.stderr), (0, str(cli), ''))
+        self.assertEqual((done.returncode, same_case(done.stdout.strip()), done.stderr),
+                         (0, same_case(cli), ''))
 
     def test_the_run_of_version_has_no_path_folder_that_the_lookup_skips(self):
         host = find_cli.Host(system='linux', folders=[str(self.bin), str(self.repo / 'tools'), 'rel'],
@@ -424,7 +432,8 @@ class Commands(TreeCase):
     def test_a_cli_in_the_install_folder_is_found_when_path_has_none(self):
         cli = fake_cli(self.home / '.local/bin', name='autopilot')
         done = self.finder('where', folders=[self.other])
-        self.assertEqual((done.returncode, done.stdout.strip()), (0, str(cli)))
+        self.assertEqual((done.returncode, same_case(done.stdout.strip())),
+                         (0, same_case(cli)))
 
     def test_the_cli_of_the_checkout_is_inside_the_range_of_the_file(self):
         done = subprocess.run([sys.executable, str(ROOT / 'cli/autopilot.py'), '--version'],

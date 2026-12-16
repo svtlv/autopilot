@@ -33,7 +33,8 @@ import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the
 ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import common, flows  # noqa: E402
-from test_plugin_find_cli import NAME, POSIX, base_folders, fake_cli, marker_cli  # noqa: E402
+from test_plugin_find_cli import (  # noqa: E402
+    NAME, POSIX, base_folders, fake_cli, marker_cli, same_case)
 
 PLUGIN = ROOT / 'plugin'
 HOOK = PLUGIN / 'hooks/hook.sh'
@@ -490,8 +491,8 @@ class SkillsCallTheCli(TempCase):
         for name in self.SKILL_NAMES:
             with self.subTest(skill=name):
                 done = self.where(root / 'skills' / name, [self.bin])
-                self.assertEqual((done.returncode, done.stdout.strip(), done.stderr),
-                                 (0, str(fake), ''))
+                self.assertEqual((done.returncode, same_case(done.stdout.strip()), done.stderr),
+                                 (0, same_case(fake), ''))
 
     def test_without_a_cli_each_skill_gets_the_install_message_and_exit_3(self):
         root = self.installed_copy()
@@ -526,7 +527,7 @@ class SkillsCallTheCli(TempCase):
         done = self.where(PLUGIN / 'skills/autopilot', [self.bin])
         self.assertEqual((done.returncode, done.stderr), (0, ''))
         ap = done.stdout.strip()
-        self.assertEqual(ap, str(fake))
+        self.assertEqual(same_case(ap), same_case(fake))
         record = self.tmp / 'record.args'
         seen = {}
         for name in self.SKILL_NAMES:
