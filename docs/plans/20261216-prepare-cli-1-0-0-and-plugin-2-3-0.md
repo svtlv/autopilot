@@ -402,11 +402,11 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 - Modify: `AGENTS.md` (section "Release Pipeline", the "Owner steps" bullet and a new subsection)
 - Modify: `tests/test_agents_md.py`
 
-- [ ] Write the steps in order: allow Actions to open pull requests; protect the `v*` tags; merge the story pull requests so that `master` holds 1.0.0; push `v1.0.0`; wait for the release job and merge the cask pull request (start its CI by hand); merge the `cc-stuff` pull request that Task 16 describes.
-- [ ] Write the steps of a later CLI release (version bump, tag) and a later plugin release: bump the plugin version in both manifests and the skills, merge to `master`, and no tag. A change of the plugin that needs a new CLI command merges only after that CLI release and raises the minimum in `cli-versions.json`.
-- [ ] Update the layout line that says story 14 copies the upgrade document.
-- [ ] Write a test that the section names each step and the commands, and that `missing_paths` is empty.
-- [ ] Run `tests.test_agents_md`.
+- [x] Write the steps in order: allow Actions to open pull requests; protect the `v*` tags; merge the story pull requests so that `master` holds 1.0.0; push `v1.0.0`; wait for the release job and merge the cask pull request (start its CI by hand); merge the `cc-stuff` pull request that Task 16 describes. (Done: the new subsection "Release Steps of the Owner" in the "Release Pipeline" of `AGENTS.md`, with 10 numbered steps of the first release (Actions permission, tag ruleset, merge, `check-tag`, tag push, jobs, release files, cask pull request with a CI start by hand, `cc-stuff` pull request, install check by hand). The old "Owner steps" bullet points to it.)
+- [x] Write the steps of a later CLI release (version bump, tag) and a later plugin release: bump the plugin version in both manifests and the skills, merge to `master`, and no tag. A change of the plugin that needs a new CLI command merges only after that CLI release and raises the minimum in `cli-versions.json`. (Done: the lists "A later CLI release" (version rule, notes, new major range, steps 4 to 8, pre-release tag, no change in `cc-stuff`) and "A later plugin release" (both manifests, `metadata.version`, table of `README.md`, no tag, minimum raised only after the CLI release).)
+- [x] Update the layout line that says story 14 copies the upgrade document. (Done: the layout line and the notes bullet say that the notes of 1.0.0 hold a copy of the upgrade document.)
+- [x] Write a test that the section names each step and the commands, and that `missing_paths` is empty. (Done: class `OwnerReleaseSteps` in `tests/test_agents_md.py`, 8 tests: the three lists, the order of the 10 steps, the cask and the two entries, the tag against `build_release.check_tag`, the later releases, the commands, `missing_paths` empty, the old text gone. A swapped order, a missing subsection and a changed plugin rule each make a test fail.)
+- [x] Run `tests.test_agents_md`. (Done: 46 tests pass. Also ran `test_upgrade_doc`, `test_release_notes`, `test_release_versions`, `test_release_workflow`, `test_plugin_contract`, `test_backlog_items`, `test_helper_script_layout`, `test_build_release`, `test_install_scripts` and `scripts/validate_plugins.py`. All pass.)
 
 ### Task 18: End-to-end test of the archive, the setup and a terminal flow
 

@@ -30,7 +30,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   ├── plans/              # Plans for the plan runner
-│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; story 14 copies them into the release notes
+│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; the notes of 1.0.0 (`docs/releases/v1.0.0.md`) hold a copy of them
 ├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 │   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
@@ -120,11 +120,42 @@ The driver started as one file and grew into a package beside a thin entry point
 - The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
 - A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
 - The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
-- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. Story 14 copies `docs/upgrade-from-2.2.1.md` into the notes of 1.0.0, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. The notes of 1.0.0 hold a copy of `docs/upgrade-from-2.2.1.md`, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
 - The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
 - The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
-- Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- Owner steps: see "Release Steps of the Owner" below. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
+
+### Release Steps of the Owner
+
+The owner does these steps in this order. No story and no agent does them.
+
+The first release (CLI 1.0.0 and plugin 2.3.0):
+
+1. Settings, Actions, General: allow GitHub Actions to create pull requests. The job `publish` needs this to open the cask pull request.
+2. Settings, Rules: add a tag ruleset for `v*` with the rules "restrict updates" and "restrict deletions".
+3. Merge the story pull requests, so that `master` holds `data/VERSION` 1.0.0, the plugin 2.3.0, `docs/releases/v1.0.0.md` and `docs/upgrade-from-2.2.1.md`. CI must pass on `master`.
+4. Run `python3 scripts/build_release.py check-tag v1.0.0` in a clean checkout of `master`. It must pass.
+5. Push the tag from the head of `master`: `git tag v1.0.0` and `git push origin v1.0.0`. Never move or delete a pushed tag.
+6. Wait for the jobs `check`, `test`, `build`, `smoke`, `homebrew` and `publish`. A failed job can run again: `publish` resumes from the release and the branch that exist.
+7. Find the release `v1.0.0`: three archives, `checksums.txt` and the notes of `docs/releases/v1.0.0.md` with the generated notes.
+8. The job `publish` opens the pull request `homebrew-1.0.0` with `Casks/autopilot.rb`. Start its CI by hand (close and reopen the pull request), then merge it. Never edit the cask by hand.
+9. Open the pull request of `svtlv/cc-stuff` with the two entries of `docs/releases/v1.0.0.md` (the Claude entry and the Codex entry, with no `ref`, `version` or `sha`). In the same pull request, remove the old local `./autopilot` entries and the Autopilot files of `cc-stuff`. Merge it.
+10. Run `claude plugin install autopilot@svtlv-cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` by hand once, and record the result.
+
+A later CLI release:
+
+1. Set the new version in `cli/autopilot_driver/data/VERSION`: a patch for a fix, a minor for a new command or option, a major for a removed or changed command, option or output field that a released plugin uses.
+2. Write `docs/releases/<tag>.md` with the changes that matter to a user. The workflow adds generated notes.
+3. A new major version also needs a new range in `plugin/scripts/cli-versions.json`, with `tests/test_plugin_find_cli.py`, and a new plugin release.
+4. Merge to `master` with CI green. Then do steps 4 to 8 of the first release with the new tag (`v` plus the `VERSION` line). A tag with a suffix (`v1.1.0-rc1`) makes a pre-release and opens no cask pull request.
+5. The marketplaces follow `master`, so a CLI release needs no change in `cc-stuff`.
+
+A later plugin release:
+
+1. Raise the plugin version in `plugin/.claude-plugin/plugin.json`, in `plugin/.codex-plugin/plugin.json`, in `metadata.version` of each `SKILL.md` and in the table of `README.md`. A pull request that changes `plugin/` always raises it: Claude Code reads only a new version. `tests/test_release_versions.py` and `scripts/validate_plugins.py` check that all of them agree.
+2. Merge to `master`. This is the release: it has no tag and no change in `cc-stuff`, and a marketplace entry never holds a `version`, `sha` or `ref`.
+3. A change of the plugin that needs a new CLI command merges only after that CLI release. The same pull request raises the minimum in `plugin/scripts/cli-versions.json`.
 
 ### Install Scripts
 

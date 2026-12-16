@@ -1,4 +1,6 @@
 """AGENTS.md names only paths that exist, and holds the rules of the plan runner."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import re
@@ -15,6 +17,8 @@ import test_upgrade_doc as upgrade_doc  # noqa: E402  (its scanner of `autopilot
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
+sys.path.insert(0, str(ROOT / 'scripts'))
+import build_release  # noqa: E402  (the owner steps run its `check-tag`)
 from autopilot_driver import cli, docsconfig, ini, tools  # noqa: E402
 # set-docs writes the .cmd wrapper on Windows, so both are valid
 CODEX_WRAPPERS = ('.ralphex/scripts/codex-agrouter.sh', '.ralphex/scripts/codex-agrouter.cmd')
@@ -445,6 +449,123 @@ class InstallGuide(unittest.TestCase):
 
     def test_orca_stays_optional(self):
         self.assertIn('Orca is optional', self.plugin_text)
+
+
+def owner_steps(text):
+    """The text of the subsection "Release Steps of the Owner", split by its three lists."""
+    body = text.partition('### Release Steps of the Owner\n')[2].split('\n### ', 1)[0].split('\n## ', 1)[0]
+    first, _, rest = body.partition('The first release')
+    cli_part = rest.partition('A later CLI release:')
+    plugin_part = cli_part[2].partition('A later plugin release:')
+    return {'all': body, 'first': cli_part[0], 'cli': plugin_part[0], 'plugin': plugin_part[2]}
+
+
+class OwnerReleaseSteps(unittest.TestCase):
+    """AGENTS.md lists the steps of the owner for the first release and for each later release."""
+
+    def setUp(self):
+        self.text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        self.steps = owner_steps(self.text)
+
+    def test_the_subsection_has_its_three_lists(self):
+        for key in ('first', 'cli', 'plugin'):
+            with self.subTest(list=key):
+                self.assertTrue(self.steps[key].strip(), key)
+        self.assertIn('No story and no agent does them', self.steps['all'])
+
+    def test_the_first_release_names_each_step_in_order(self):
+        marks = ('create pull requests', '`v*`', 'restrict updates', 'restrict deletions',
+                 'Merge the story pull requests', 'check-tag v1.0.0`', 'git tag v1.0.0',
+                 'git push origin v1.0.0', '`check`, `test`, `build`, `smoke`, `homebrew` and `publish`',
+                 '`homebrew-1.0.0`', 'Start its CI by hand', 'merge it',
+                 'svtlv/cc-stuff', 'docs/releases/v1.0.0.md', 'claude plugin install autopilot@svtlv-cc-stuff',
+                 'codex plugin add autopilot@svtlv-cc-stuff')
+        text, last = self.steps['first'], -1
+        for mark in marks:
+            with self.subTest(step=mark):
+                at = text.find(mark, last + 1)  # a later step may name a path again
+                self.assertGreater(at, last, f'"{mark}" is missing or out of order')
+                last = at
+        numbers = re.findall(r'^(\d+)\. ', text, re.M)
+        self.assertEqual(numbers, [str(i) for i in range(1, len(numbers) + 1)])
+        self.assertEqual(len(numbers), 10)
+
+    def test_the_first_release_names_the_cask_and_the_two_entries(self):
+        text = self.steps['first']
+        for word in ('`Casks/autopilot.rb`', 'Never edit the cask by hand', 'the Claude entry and the Codex entry',
+                     'no `ref`, `version` or `sha`', 'old local `./autopilot` entries',
+                     'the Autopilot files of `cc-stuff`', 'Never move or delete a pushed tag'):
+            with self.subTest(word=word):
+                self.assertIn(word, text)
+
+    def test_the_tag_and_the_versions_of_the_steps_are_the_real_ones(self):
+        version = build_release.read_version()
+        self.assertEqual(version, '1.0.0')
+        self.assertIn(f'v{version}', self.steps['first'])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(build_release.main(['check-tag', f'v{version}']), 0)
+        self.assertIn(f'valid for version {version}', out.getvalue())
+        self.assertTrue((ROOT / 'docs/releases' / f'v{version}.md').is_file())
+        self.assertIn('plugin 2.3.0', self.steps['first'])
+        manifest = json.loads((ROOT / 'plugin/.claude-plugin/plugin.json').read_text(encoding='utf-8'))
+        self.assertEqual(manifest['version'], '2.3.0')
+
+    def test_a_later_cli_release_names_the_version_the_notes_and_the_tag(self):
+        text = self.steps['cli']
+        for word in ('`cli/autopilot_driver/data/VERSION`', 'a patch for a fix', 'a minor for a new command or option',
+                     'a major for a removed or changed command', '`docs/releases/<tag>.md`',
+                     '`plugin/scripts/cli-versions.json`', '`tests/test_plugin_find_cli.py`',
+                     'steps 4 to 8 of the first release', '`v1.1.0-rc1`', 'no cask pull request',
+                     'needs no change in `cc-stuff`'):
+            with self.subTest(word=word):
+                self.assertIn(word, text)
+
+    def test_a_later_plugin_release_has_no_tag_and_raises_the_minimum_after_the_cli(self):
+        text = self.steps['plugin']
+        for word in ('`plugin/.claude-plugin/plugin.json`', '`plugin/.codex-plugin/plugin.json`',
+                     '`metadata.version`', 'table of `README.md`', 'always raises it',
+                     '`tests/test_release_versions.py`', '`scripts/validate_plugins.py`',
+                     'has no tag and no change in `cc-stuff`', 'never holds a `version`, `sha` or `ref`',
+                     'only after that CLI release', 'raises the minimum in `plugin/scripts/cli-versions.json`'):
+            with self.subTest(word=word):
+                self.assertIn(word, text)
+
+    def test_the_commands_of_the_steps_are_real(self):
+        used = tools_commands(self.steps['all'])
+        for command in ('git tag', 'git push', 'claude plugin', 'codex plugin'):
+            with self.subTest(used=command):
+                self.assertIn(command, used)
+        # the plugin commands equal those of the install guide of README.md
+        guide = (ROOT / 'README.md').read_text(encoding='utf-8')
+        for command in ('claude plugin install autopilot@svtlv-cc-stuff',
+                        'codex plugin add autopilot@svtlv-cc-stuff'):
+            with self.subTest(command=command):
+                self.assertIn(command, guide)
+                self.assertIn(command, self.steps['first'])
+
+    def test_every_path_of_the_steps_exists(self):
+        self.assertIn('plugin/scripts/cli-versions.json', span_paths(self.steps['all']))
+        self.assertEqual(missing_paths(self.steps['all'], ROOT), [])
+        self.assertEqual(missing_paths(self.text, ROOT), [])
+
+    def test_the_old_story_14_text_is_gone(self):
+        self.assertNotIn('story 14 copies', self.text.lower())
+        self.assertIn('hold a copy of them', self.text)
+        release = section(self.text, 'Release Pipeline')
+        self.assertNotIn('Story 14', release)
+        self.assertIn('"Release Steps of the Owner"', release)
+        self.assertIn('No story and no agent pushes a tag or makes a release.', release)
+
+
+def tools_commands(text):
+    """The first two words of each backtick span that is a `git`, `claude` or `codex` command."""
+    found = set()
+    for span in SPAN_RE.findall(text):
+        words = span.split()
+        if len(words) > 1 and words[0] in ('git', 'claude', 'codex'):
+            found.add(' '.join(words[:2]))
+    return found
 
 
 def upgrade_doc_anchors(text):
