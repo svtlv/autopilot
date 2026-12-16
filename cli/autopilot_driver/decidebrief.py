@@ -7,8 +7,9 @@ is made of the real work of the event, in the same blocks for every event:
     Ids                 the subject of the event
     Event text          the text of the caller, in one line, cut to EVENT_CHARS
     Story section       the story text of the epic (`design.step_brief`), cut to STORY_CHARS;
-                        the flow task for an event with no story, and for the virtual story of a
-                        SIMPLE flow (`simplestory`) the flow task and the title of its plan
+                        the flow task for an event with no story and for the virtual story `epic`
+                        (`epicstory`), and for the virtual story of a SIMPLE flow (`simplestory`)
+                        the flow task and the title of its plan
     Stage               the stage and step of the conductor, and the stage of the story
     Done                the state of each story, and the done and open tasks of its plan
     Changes asked ...   the change requests of the user (`changes.block`), newest first, at most
@@ -28,7 +29,8 @@ import stat
 from pathlib import Path
 
 from . import (
-    changes, common, conductrec, decidejob, design, designstart, flows, plancheck, simplestory)
+    changes, common, conductrec, decidejob, design, designstart, epicstory, flows, plancheck,
+    simplestory)
 
 TOTAL_CHARS = 8000   # the whole brief
 EVENT_CHARS = 2000   # the event text
@@ -69,9 +71,9 @@ def worktree_of(info, sid):
 
 def story_raw(flow, info, sid):
     """The story section as written: the epic file, else the copy of the accepted epic that the
-    flow saved. A flow event with no story gets the flow task, and the virtual story the flow task
-    with the title of its plan. None when there is no text."""
-    if not sid:
+    flow saved. A flow event with no story, and the story `epic`, get the flow task, and the virtual
+    story of a SIMPLE flow the flow task with the title of its plan. None when there is no text."""
+    if not sid or epicstory.is_epic(sid):
         return info.get('task')
     if simplestory.is_virtual(info, sid):
         return task_and_title(info)
@@ -85,7 +87,7 @@ def story_lines(flow, info, sid):
     """The story section of an epic with its source lines (for the secret check), else the text
     of `story_raw`. The one-line brief of `story_raw` joins the lines, so a line that sets a key
     would no longer start a line."""
-    if not sid:
+    if not sid or epicstory.is_epic(sid):
         return info.get('task')
     if simplestory.is_virtual(info, sid):  # each one starts its own line
         return '\n'.join(filter(None, (info.get('task'), plan_title(info))))
@@ -136,7 +138,7 @@ def stage_text(info, record, sid):
     stage = (record or {}).get('stage') or info.get('stage') or 'unknown'
     step = (record or {}).get('step')
     text = f'flow stage {stage}' + (f', step {step}' if step else '')
-    if sid and sid in ((record or {}).get('stories') or {}):
+    if sid and sid in ((record or {}).get('stories') or {}) and not epicstory.is_epic(sid):
         text += f", story {sid} stage {conductrec.story(record, sid)['stage']}"
     return text
 
@@ -220,7 +222,8 @@ def compose(rec, info, event_text):
     known = sorted(set(decidejob.known_secrets(rec.get('folder')))
                    | set(decidejob.known_secrets(info.get('repo'))))
     story = story_raw(flow, info, sid)
-    label = 'Story section' if sid and not simplestory.is_virtual(info, sid) else 'Flow task'
+    label = 'Story section' if sid and not simplestory.is_virtual(info, sid) \
+        and not epicstory.is_epic(sid) else 'Flow task'
     # the lines of the raw texts first: the secret-line check reads one line at a time, and the
     # blocks below are in one line each (the story of an epic is one line already: `story_lines` has its source lines)
     raw = '\n'.join([decidejob.bounded(str(event_text or '')),

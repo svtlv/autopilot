@@ -29,7 +29,7 @@ archived copy of the run comes before the file of the repository.
                between that record and the close of the flow leaves the state `active`. So the
                watchdog still restarts the conductor, which closes the flow
 
-Layer: it imports only `common`, `flows`, `layout` and `uncommitted`. `conductrec`,
+Layer: it imports only `common`, `epicstory`, `flows`, `layout` and `uncommitted`. `conductrec`,
 `conductor`, `flowcmd`, `decide`, `decidecheck`, `decidebrief`, `changes`, `changeapply`,
 `changerun`, `changeresume`, `conductprompt`, `conductfail`, `conductheal`, `conductstory`,
 `conductsimple`, `simpledecide` and `simpleexplain` import it, so it imports none of them. It reads
@@ -37,7 +37,7 @@ the conductor record as saved for the same reason.
 """
 from pathlib import Path
 
-from . import common, flows, layout
+from . import common, epicstory, flows, layout
 from .uncommitted import with_other_date
 
 SIMPLE_ID = 'simple'  # the story id of a SIMPLE flow in conductor.json
@@ -102,7 +102,10 @@ def idle_reason(info):
 # the words of the virtual story ----------------------------------------------------------------
 
 def name_of(sid):
-    """The story sid in a text for the user: `story 3`, or `the flow` for the virtual story."""
+    """The story sid in a text for the user: `story 3`, `the flow` for the virtual story of a SIMPLE
+    flow, or `the epic` for the virtual story `epic` (`epicstory`)."""
+    if epicstory.is_epic(sid):
+        return 'the epic'
     return 'the flow' if sid == SIMPLE_ID else f'story {sid}'
 
 

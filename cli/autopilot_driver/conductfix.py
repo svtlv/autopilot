@@ -48,14 +48,20 @@ Rules:
   with no merge took away stops its model: it would commit in the worktree of the new work.
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
+- The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
+  same `ATTEMPTS`, the same checks of the real state (`decidecheck`) and the same limit question.
+  Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
+  to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
+  decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
+  question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `decidejob`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
+`decidebudget`, `decidecheck`, `decidejob`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
 function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    decidejob, flows, questions)
+    decidejob, epicstory, flows, questions)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 ATTEMPTS = 2                   # the decisions of one cycle
@@ -105,7 +111,7 @@ def settled(flow, sid, story, why, stop=False):
     ref in the record counts too. stop: stop a model that still runs; then False only when the
     stop failed (the next call tries again), and a check of its fix is not waited for."""
     done = True
-    url = (story['ci'] or {}).get('url')
+    url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
         last = (entry_of(story, event)['refs'] or [None])[-1]
         ref = conductprompt.newest_decision(
@@ -126,10 +132,57 @@ def settled(flow, sid, story, why, stop=False):
     return done
 
 
+def request_of(flow, sid, story):
+    """The pull request that the `ci-failed` decisions of story sid name: the request of its CI
+    record, or for the epic the final one of flow.json."""
+    if epicstory.is_epic(sid):
+        return epicstory.pr_of(flows.load_flow(flow))
+    return (story['ci'] or {}).get('url')
+
+
+def epic_text(event, flow, facts, attempt, answer=None):
+    """The event text of a fix attempt of the epic: its model works in the epic worktree and pushes
+    the integration branch, with a normal push. It never rebases, never forces a push and never
+    writes to the base (the consent of the epic covers the merge of the base into the branch)."""
+    short = conductprompt.short
+    branch, base, worktree = facts.get('branch'), facts.get('base'), facts.get('worktree')
+    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for the epic of flow {flow}.']
+    if event == CI:
+        checks = facts.get('checks') or {}
+        count = f" ({checks['failed']} of {checks.get('total')} checks)" \
+            if checks.get('failed') else ''
+        lines += [f"The checks of the final pull request {facts['pr']} failed{count}.",
+                  f'Find the cause, fix it in the epic worktree {worktree} (branch {branch}), run '
+                  'the tests and commit.']
+    else:
+        files = facts.get('conflicts') or []
+        lines += [f"The final pull request {facts['pr']} conflicts with its base branch {base}."
+                  if facts.get('pr') else f'The base branch {base} cannot merge into {branch}.']
+        if files:
+            lines += [f'The conflict files ({len(files)}):',
+                      *(f'- {short(f)}' for f in files[:MAX_FILES])]
+            if len(files) > MAX_FILES:
+                lines.append(f'- and {len(files) - MAX_FILES} more')
+        lines.append(f'Work in the epic worktree {worktree} (branch {branch}). A merge of the base '
+                     'can be open there: resolve it. Else fetch the base '
+                     f"(git fetch {facts.get('remote')} {base}) and merge it (git merge "
+                     'FETCH_HEAD). Resolve each file, run the tests and commit the merge.')
+    lines.append(f"Push the branch with a normal push (git push {facts.get('remote')} {branch}). "
+                 f'Never rebase, never force a push, and never write to the base branch {base}.')
+    if answer:
+        question, chosen = (short(t) for t in answer)
+        lines += [f'The last decision asked: {question}', f'The answer: {chosen}',
+                  'Apply this answer.']
+    return '\n'.join(lines)
+
+
 def event_text(event, flow, sid, facts, attempt, answer=None):
     """The event text of the job of one attempt. facts: `session` (the published run), then `pr`
     and `checks` ({failed, total}) for CI, or `branch`, `worktree` (of the integration branch) and
-    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt."""
+    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. The epic has its
+    own text (`epic_text`)."""
+    if epicstory.is_epic(sid):
+        return epic_text(event, flow, facts, attempt, answer)
     short = conductprompt.short
     lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for story {sid} of flow {flow}.']
     if event == CI:
@@ -200,7 +253,9 @@ def checked(flow, sid, story):
         rec = {}
     if rec.get('sha'):
         return rec['sha'], rec.get('checked_pr')
-    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    info = flows.load_flow(flow) or {}
+    step = epicstory.step_of(info) if epicstory.is_epic(sid) else \
+        (info.get('steps') or {}).get(sid) or {}
     return step.get('published_sha'), step.get('pr')
 
 

@@ -381,6 +381,29 @@ asks one question (step 6) and takes no side of a conflict without a check.
 8. When no solution and no question can help, run `git merge --abort` and
    write `gave-up`.
 
+## The Epic as the Subject
+
+The final pull request of an epic can fail its checks, or conflict with its
+base branch. The job of `ci-failed` or `merge-conflict` has then the story
+`epic`: it is no story of the epic file. The model runs in the worktree of the
+integration branch `epic/<slug>`. The event text names the worktree, the branch,
+the remote and the base. The steps of the two events above hold, with these
+changes:
+
+- Work in the epic worktree only, and commit on `epic/<slug>`.
+- `ci-failed`: fix the cause, run the tests, commit and push the branch with a
+  normal push. Do not run `AP publish`, and do not wait for the new checks.
+- `merge-conflict`: a merge of the base can be open in the worktree: resolve
+  it. Else run `git fetch <remote> <base>` and `git merge FETCH_HEAD`. Resolve
+  each file, run the tests, commit the merge and push the branch.
+- Never rebase. Never force a push. Never write to the base branch. Never
+  merge the final pull request: only the user does that.
+- The driver checks the real state. `ci-failed` is `fixed` when the checks of
+  the pushed head pass. `merge-conflict` is `fixed` when no merge is open, the
+  base is in the branch and the remote has the commit of the branch.
+- A question of the epic has no timer. Only a stop answer of the user stops
+  the flow.
+
 ## Event `plan-change`
 
 The user asked for a change of a story. The run of the story is stopped after

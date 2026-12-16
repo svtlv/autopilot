@@ -31,7 +31,8 @@ Rules:
   read of the result opens a regular file only (no link, no FIFO) and reads at most
   `RESULT_BYTES + 1`.
 - The model runs in the folder of the event (`folder_of`): the repository of the subject session,
-  else the worktree of the story, else the flow repository; the first that is a Git root.
+  else the worktree of the story (for the story `epic`: the epic worktree, `epicstory`), else the
+  flow repository; the first that is a Git root.
 - A start launches a reserved session id that the record holds first, so a rerun after a kill starts
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
   folder, a missing skill text (`no-skill`) and the budget of the story (`MAX_STORY_STARTS`) settle
@@ -63,7 +64,7 @@ from pathlib import Path
 
 from . import (
     ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
-    decidelegacy, decideroute, flows, guard, questions, sessions, simplestory)
+    decidelegacy, decideroute, epicstory, flows, guard, questions, sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -167,7 +168,8 @@ def folder_of(flow, subject, info=None):
     meta = decidecheck.session_files(subject.get('session'))[0]
     if meta.get('flow') == flow:
         candidates.append(meta.get('repo'))
-    candidates.append(simplestory.worktree_of(info, subject.get('story')))
+    candidates.append(epicstory.worktree_of(info) if epicstory.is_epic(subject.get('story'))
+                      else simplestory.worktree_of(info, subject.get('story')))
     candidates.append(info.get('repo'))
     return next(filter(None, map(git_root_of, candidates)), None)
 
@@ -542,7 +544,7 @@ def settle(rec, outcome, problem=None):
 def question_text(rec):
     """The fixed text of the driver question: the ids only, never model or repository text."""
     sid = rec.get('story')  # the ref names the flow, so the virtual story needs no name
-    story = f', story {sid}' if sid and sid != simplestory.SIMPLE_ID else ''
+    story = epicstory.words(sid) if sid and sid != simplestory.SIMPLE_ID else ''
     return (f"The decision model found no answer for decision {rec['ref']} "
             f"(event {rec['event']}{story}). Stop the story, or try the decision again?")
 

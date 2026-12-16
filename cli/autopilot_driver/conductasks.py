@@ -4,9 +4,9 @@ and the question text. They hold ids and fixed words only, never repository text
 `conductend` uses them for a story (`ASKS`, `ask_text`) and for the epic step (`EPIC_ASKS`,
 `epic_text`), and keeps the same names for its callers and tests.
 
-Layer: it imports `conductfix`. Only `conductend` imports it.
+Layer: it imports `conductfix` and `epicstory`. Only `conductend` imports it.
 """
-from . import conductfix
+from . import conductfix, epicstory
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -31,8 +31,20 @@ EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
 }
 
 
+def epic_fix_text(why, flow):
+    """The fixed text of the limit question of the fix cycle of the epic (`epicstory`): the flow id
+    only. Its only options are `Stop the flow` and `Try again`, and it has no timer."""
+    text = {CI: f'The checks of the final pull request of the epic of flow {flow} failed, and no '
+                'fix attempt is left.',
+            MERGE: f'The final pull request of the epic of flow {flow} has a conflict with its '
+                   'base, and no fix attempt is left.'}[why]
+    return f'{text} Stop the flow, or try again?'
+
+
 def ask_text(why, flow, sid, result=None):
     """The fixed text of a driver question of a story: ids and the result class only."""
+    if epicstory.is_epic(sid) and why in (CI, MERGE):
+        return epic_fix_text(why, flow)
     text = {
         'publish': f'The conductor of flow {flow} could not publish story {sid}.',
         'merge': f'The conductor of flow {flow} could not merge story {sid}.',

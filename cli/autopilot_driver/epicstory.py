@@ -1,0 +1,125 @@
+"""The virtual story `epic` (Story 14, Part B): the final pull request as the subject of a fix cycle.
+
+The conductor fixes the failed checks and the merge conflict of a story with the decisions
+`ci-failed` and `merge-conflict` (`conductfix`). The final pull request of an epic needs the same
+two fixes, and no story of `steps` holds them. So the epic is one more story with the fixed id
+`EPIC_ID`:
+
+    conductor.json   stories['epic']: its record, with the `fix` cycle of each event
+    flow.json        no entry in `steps`: a path that reads `steps` handles this id
+
+The helpers below give such a path one answer for a story of `steps` and for the epic:
+
+    is_epic        sid is the id of the epic
+    worktree_of    the folder of the epic: the integration worktree (`epic.worktree`)
+    head_of        the commit of `epic/<slug>` in that worktree
+    step_of        the epic in the form of a step of `flow.json`: the worktree, the request (`pr`),
+                   the commit that the checks must belong to (`published_sha`: the head of the
+                   branch), and no `conflicts` (the host and the worktree hold the conflict)
+    pr_of          the final pull request, or None
+    subject        the subject of a decision of the event: `ci-failed` has the story and the request,
+                   `merge-conflict` the story
+    facts          what the event text of a decision names: the request, the branch, its worktree, the
+                   remote and the base, with the failed checks or the conflict files of the caller
+    words          the words of a text for the user: `, the epic`, or `, story <id>`
+    fixed          the check of a `merge-conflict` fix of the epic (below)
+
+The fix of a conflict of the epic is a merge of the base into `epic/<slug>` in the epic worktree
+(never a rebase, never a force push, never a write to the base). `fixed` says it is done when:
+
+    the worktree has no open merge  ──►  the base on the remote is in `epic/<slug>`  ──►  the
+    remote branch has the commit of the local branch (the model pushed)
+
+Note: each step reads the real state and changes none of it, except the fetch of the base into the
+repository (the commit of the base must be there for the ancestor check). A lost network is
+`lookup` (no result yet), never a wrong fix.
+
+Layer: it imports `common`, `flows` and `remotes`. `simplestory` and `decidecheck` import it.
+"""
+from pathlib import Path
+
+from . import common, flows, remotes
+
+EPIC_ID = 'epic'  # the story id of the final pull request in conductor.json
+
+
+def is_epic(sid):
+    """True when sid is the id of the epic story."""
+    return sid is not None and str(sid) == EPIC_ID
+
+
+def worktree_of(info):
+    """The integration worktree of the epic of this flow.json, or None."""
+    return ((info or {}).get('epic') or {}).get('worktree') or None
+
+
+def pr_of(info):
+    """The final pull request of the epic of this flow.json, or None."""
+    return ((info or {}).get('epic') or {}).get('pr') or None
+
+
+def git(info, *argv, timeout=60):
+    """(exit code, output) of git in the epic worktree; (None, '') when it is no folder."""
+    wt = worktree_of(info)
+    if not wt or not Path(wt).is_dir():
+        return None, ''
+    return common.run_quiet(['git', *argv], cwd=wt, timeout=timeout)
+
+
+def head_of(info):
+    """The commit of the integration branch in its worktree, or None."""
+    branch = ((info or {}).get('epic') or {}).get('branch')
+    code, out = git(info, 'rev-parse', f'refs/heads/{branch}') if branch else (None, '')
+    return out.strip() or None if code == 0 else None
+
+
+def step_of(info):
+    """The epic of this flow.json in the form of a step ({} fields are None): see the top."""
+    epic = (info or {}).get('epic') or {}
+    return {'title': epic.get('title'), 'worktree': worktree_of(info), 'branch': epic.get('branch'),
+            'state': 'done' if (info or {}).get('state') == flows.DONE else 'running',
+            'pr': pr_of(info), 'published_sha': head_of(info), 'merged_sha': None,
+            'conflicts': None}
+
+
+def subject(event, info):
+    """The subject of a decision of the event for the epic: the story, and for `ci-failed` also the
+    final pull request. The same value for each attempt, so a start finds its decision again."""
+    return {'story': EPIC_ID, **({'pr': pr_of(info)} if event == 'ci-failed' else {})}
+
+
+def facts(info, checks=None, conflicts=None):
+    """The facts of the event text (`conductfix.event_text`): ids and names of the flow only.
+    checks: {failed, total} of the failed checks; conflicts: the conflict files."""
+    epic = (info or {}).get('epic') or {}
+    return {'pr': pr_of(info), 'branch': epic.get('branch'), 'worktree': worktree_of(info),
+            'remote': epic.get('remote'), 'base': (info or {}).get('base_branch') or epic.get('base'),
+            'checks': checks, 'conflicts': conflicts}
+
+
+def words(sid):
+    """The words that name story sid after a comma in a text for the user."""
+    return ', the epic' if is_epic(sid) else f', story {sid}'
+
+
+def fixed(info):
+    """(ok, reason class) of a `merge-conflict` fix of the epic: see the top. The classes are those
+    of `decidecheck`: `no-merge` (a merge is open, the base is not in the branch, the branch is not
+    pushed) and `lookup` (the remote cannot be read: no result yet)."""
+    epic = (info or {}).get('epic') or {}
+    branch, remote = epic.get('branch'), epic.get('remote')
+    base = (info or {}).get('base_branch') or epic.get('base')
+    wt = worktree_of(info)
+    if not (wt and branch and remote and base and Path(wt).is_dir()):
+        return False, 'no-merge'
+    if git(info, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')[0] == 0:
+        return False, 'no-merge'  # the merge of the base is still open
+    tip = remotes.remote_sha(wt, remote, base)
+    if tip is None or (tip and remotes.fetch_pushed(wt, remote, base)[0] != 0):
+        return False, 'lookup'  # no network: the base is not read yet
+    if not tip or git(info, 'merge-base', '--is-ancestor', tip, f'refs/heads/{branch}')[0] != 0:
+        return False, 'no-merge'
+    there, local = remotes.remote_sha(wt, remote, branch), head_of(info)
+    if there is None:
+        return False, 'lookup'
+    return (True, None) if local and there == local else (False, 'no-merge')
