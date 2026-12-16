@@ -6,6 +6,8 @@ decisions of no story (the design stage and the flow) form one more group with t
 
     story_of(rec, info)         the `story` of the record, else the story of the session of its
                                 subject, else None (the group of no story)
+    session_story(flow, sid, info)  the story of the session sid of the flow, else None
+    session_has_start(flow, sid)    `starts_left` for the story of that session
     story_starts(flow, story)   the starts of that story, of every decision; the flow loads once
     starts_left(flow, story)    True while the count is below the limit
     has_start(rec, info)        `starts_left` for the story of one record
@@ -22,17 +24,20 @@ from . import common, decidecheck, decidejob, flows, simplestory
 FOLDER_RE = re.compile(r'd[0-9]+')  # the folder of one decision in `<flow dir>/decisions/`
 
 
+def session_story(flow, sid, info):
+    """The story that the session sid of the flow counts for, or None (the group of no story, also
+    a session of another flow). info: the flow.json of the flow (a SIMPLE flow gives the virtual
+    story to a session with no step)."""
+    meta = decidecheck.session_files(sid)[0]
+    return simplestory.story_of(info, meta) if meta and meta.get('flow') == flow else None
+
+
 def story_of(rec, info):
-    """The story that a decision record counts for, or None for a decision of no story. info: the
-    flow.json of the flow (a SIMPLE flow gives the virtual story to a session with no step)."""
+    """The story that a decision record counts for, or None for a decision of no story."""
     story = rec.get('story')
     if story:
         return str(story)
-    sid = (rec.get('subject') or {}).get('session')
-    meta = decidecheck.session_files(sid)[0]
-    if meta and meta.get('flow') == rec.get('flow'):
-        return simplestory.story_of(info, meta)
-    return None
+    return session_story(rec.get('flow'), (rec.get('subject') or {}).get('session'), info)
 
 
 def story_starts(flow, story):
@@ -57,3 +62,9 @@ def has_start(rec, info=None):
     has it."""
     info = (flows.load_flow(rec['flow']) or {}) if info is None else info
     return starts_left(rec['flow'], story_of(rec, info))
+
+
+def session_has_start(flow, sid):
+    """`starts_left` for the story of the session sid: the conductor asks it before it starts a
+    decision for a prompt of that session."""
+    return starts_left(flow, session_story(flow, sid, flows.load_flow(flow) or {}))

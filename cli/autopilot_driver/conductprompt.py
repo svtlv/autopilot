@@ -32,6 +32,14 @@ While a decision runs, the prompt holds no safety deadline: the conductor posts 
 `AP extend --never` (`hold`). Else the supervisor would answer it with the fallback after 3 x the
 runtime wait, while the decision can run 1200 s per start with one retry.
 
+A story whose decision starts are spent (`decidebudget.session_has_start`: Story 14) gets no model
+for a new prompt. A review prompt takes the answer of `conductanswer.no_start` (the findings
+question `All findings`, the reviewer pick its default), a plan draft keeps its queue question with
+`accept` (`ask_draft`), and each other prompt gets one queue question with the safe answer as its
+recommendation (`ask_run`, never a stop answer). A review prompt whose decision gave up with no
+start left takes the same way, with no driver question (`out_of_starts`); a rule of the user comes
+first.
+
 A draft that has an open change request of the user (`draft_changes`) gets no queue question: the
 router answers it `revise` in this pass or in the next one. The job of a question prompt names
 the open changes (`event_text`), and they stay open.
@@ -50,8 +58,12 @@ The conductor modules (`conductor`, `conductstory`, `conductfail`) share the hel
 module: `note`, `error_of`, `problem_of` and `driver_question` (the driver question of the
 conductor, asked once: an open one with the same text is reused).
 
-Layer: it imports `answers`, `capabilities`, `changes`, `common`, `conductrec`, `conductrules`,
-`decide`, `flows`, `gate`, `patterns`, `questions`, `simplestory`, `supervisor/` and `watch`.
+The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer` and
+`answer_of` live in `conductanswer`; the other modules call them here.
+
+Layer: it imports `answers`, `capabilities`, `changes`, `common`, `conductanswer`, `conductrec`,
+`conductrules`, `decide`, `decidebudget`, `flows`, `gate`, `patterns`, `questions`, `simplestory`,
+`supervisor/` and `watch`.
 """
 import contextlib
 import hashlib
@@ -59,11 +71,11 @@ import json
 from typing import NamedTuple, Optional
 
 from . import (
-    answers, capabilities, changes, common, conductrec, conductrules, decide, decidejob, flows, gate,
-    questions, simplestory)
+    answers, capabilities, changes, common, conductanswer, conductrec, conductrules, decide,
+    decidebudget, decidejob, flows, gate, questions, simplestory)
 from .patterns import PLAN_CONTINUE_Q, START_STORY_Q
 from .supervisor.prompts import fallback_answer
-from .watch import answer_lock, answer_pending
+from .watch import answer_lock
 
 
 class Kind(NamedTuple):
@@ -90,16 +102,20 @@ STOPS = ('stop the story', 'stop the flow')  # the answers to a model question t
 DEFAULT = 'default'             # the handled value of a prompt that took the Story 3 default
 RULE = 'rule'                   # the handled value of a prompt that a rule of the user answered
 STOP_REASON = DESIGN.stop_reason
-LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 UNHOLD_LOCK_S = 30              # `unhold` runs once, as the conductor exits: it waits longer
 UNHOLD_S = 300                  # the safety deadline of a held prompt of a stopping flow
-TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 ERROR_CHARS = 300               # the characters of the error of a failed start in a note
 DRIVER_KEY = 'recovery'         # the decision key of a driver question of the conductor
 CHANGES_NOTE = ('The driver gives these changes to the work after this prompt. Take an answer that '
                 'fits them.')
 RUN_REASON = ('the run of the story waits on a prompt of the runner; the conductor takes no '
               'decision on a run, and the recommendation is the safe answer')
+# the helpers of conductanswer, which the other modules call here
+LOCK_WAIT_S, NO_START = conductanswer.LOCK_WAIT_S, conductanswer.NO_START
+session_folder, short, remember = (
+    conductanswer.session_folder, conductanswer.short, conductanswer.remember)
+logged, prompt_state = conductanswer.logged, conductanswer.prompt_state
+take_answer, answer_of = conductanswer.take_answer, conductanswer.answer_of
 
 
 def handled_key(sid, waiting):
@@ -130,28 +146,6 @@ def kind_of(waiting, kind=DESIGN):
     if waiting.get('kind') == 'draft':
         return 'draft'
     return 'decision'
-
-
-def session_folder(sid):
-    return common.state_root() / 'sessions' / str(sid)
-
-
-def short(text):
-    return common.one_line(text)[:TEXT_CHARS]
-
-
-def remember(flow, rec, key, value):
-    """Write value for key in `handled` of the record, and in rec (the caller's copy)."""
-    with conductrec.edit(flow) as saved:
-        saved['handled'][key] = value
-    if isinstance(rec, dict):
-        rec.setdefault('handled', {})[key] = value
-
-
-def logged(flow, **match):
-    """True when the flow log has an entry with each key of match."""
-    return any(all(entry.get(k) == v for k, v in match.items())
-               for entry in common.read_jsonl(common.flow_dir(flow) / 'decisions.jsonl'))
 
 
 def note(flow, text, reason=None, **extra):
@@ -193,16 +187,6 @@ def driver_question(flow, text, options, reason, about='', recommend=1):
                         kind='choice' if recommend else 'question', recommend=recommend)['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
-
-
-def prompt_state(sdir, waiting):
-    """`open`, `pending` (an answer sits in the inbox) or `closed` for the prompt in the session
-    now. Hold the answer lock."""
-    st = common.read_json(sdir / 'state.json', {}) or {}
-    now_waiting = st.get('waiting') or {}
-    if st.get('status') != 'waiting' or now_waiting.get('id') != waiting.get('id'):
-        return 'closed', now_waiting
-    return ('pending' if answer_pending(sdir, st) else 'open'), now_waiting
 
 
 def hold(sid, waiting):
@@ -252,20 +236,21 @@ def unhold(flow, sid, rec, kind=DESIGN):
 
 def handle(flow, sid, waiting, rec, kind=DESIGN):
     """Handle the open prompt `waiting` of the session sid of this kind; a dict says what it did
-    (`did`: quiet, login, supervisor, default, rule, draft, change, closed, busy, handled,
-    decision, answered, asked, gave-up, retry or stop). `stop` asks the caller to run its stop
-    path."""
+    (`did`: quiet, login, supervisor, default, rule, no-start, draft, change, closed, busy,
+    handled, decision, answered, asked, gave-up, retry or stop). `stop` asks the caller to run its
+    stop path."""
     if decide.flow_quiet(flow):
         return {'did': 'quiet'}
     key = handled_key(sid, waiting)
     value = ((rec or {}).get('handled') or {}).get(key)
+    ref = value if decide.REF_RE.fullmatch(str(value)) else None  # the decision of this prompt
     what = kind_of(waiting, kind)
     if what in ('login', 'supervisor'):
         return {'did': what, 'key': key}
-    if what == 'decision' or (what == 'draft' and decide.REF_RE.fullmatch(str(value))):
-        return decision(flow, sid, waiting, rec, key, value, kind)
-    if what == 'review' and value != RULE:
-        return review(flow, sid, waiting, rec, key, value, kind)
+    if (what == 'decision' and (ref or not value)) or (what == 'draft' and ref):
+        return decision(flow, sid, waiting, rec, key, ref, kind)
+    if what == 'review' and (ref or not value):  # not a rule, an answer of no start or a qid
+        return review(flow, sid, waiting, rec, key, ref, kind)
     if value:
         return {'did': 'handled', 'key': key, 'value': value}
     if what == 'default':
@@ -291,35 +276,17 @@ def review_tools(sid):
 def review(flow, sid, waiting, rec, key, ref, kind):
     """A review pick or a findings question of a plan session: a rule of the user answers it
     with no model (logged `by autopilot` with the rule as the reason), else a decision of the
-    event `review-choice` does. A decision that a kill left with no record goes on."""
+    event `review-choice` does. A decision that a kill left with no record goes on. With no start
+left for the story, no decision starts: `no_start` answers, else `decision` asks the queue."""
     if ref is None and find_decision(flow, sid, waiting, kind=kind) is None:
         answer = conductrules.review_answer(flow, waiting, *review_tools(sid))
         if answer:
             return take_answer(flow, sid, waiting, rec, key, answer, RULE)
+        if not decidebudget.session_has_start(flow, sid):
+            out = conductanswer.no_start(flow, sid, waiting, rec, key)
+            if out:
+                return out
     return decision(flow, sid, waiting, rec, key, ref, kind)
-
-
-def take_answer(flow, sid, waiting, rec, key, answer, value):
-    """Post answer, (send, summary, reason), to the open prompt at once: the Story 3 default of
-    a review pick or a findings question (value `default`), or the answer of a rule of the user
-    (value `rule`). The log has it once, `by autopilot`; did is the value."""
-    send, summary, reason = answer
-    sdir = session_folder(sid)
-    try:
-        with answer_lock(sdir, wait=LOCK_WAIT_S):
-            state, _ = prompt_state(sdir, waiting)
-            if state == 'open':
-                answers.post_answer(sdir, waiting, send, summary, 'autopilot', reason)
-    except common.LockTimeout:
-        return {'did': 'busy', 'key': key}
-    if state == 'closed':  # answered before: by this pass before a kill, or by another one
-        return {'did': 'closed', 'key': key}
-    entry = {'session': sid, 'prompt': waiting.get('id'), 'kind': 'decision', 'by': 'autopilot'}
-    if not logged(flow, **entry):
-        common.log_decision(common.flow_dir(flow), text=short(
-            f'{answers.describe_prompt(waiting)} → {summary}'), reason=reason, **entry)
-    remember(flow, rec, key, value)
-    return {'did': value, 'key': key, 'answer': summary}
 
 
 def open_changes(flow, sid, kind=DESIGN):
@@ -361,26 +328,28 @@ def ask_draft(flow, sid, waiting, rec, key, kind=DESIGN):
     return {'did': 'draft', 'key': key, 'qid': q['qid']}
 
 
-def ask_run(flow, sid, waiting, rec):
+def ask_run(flow, sid, waiting, rec, reason=RUN_REASON):
     """Add the queue question of the open prompt of a run session (policy key `runtime`): the
     epic gives a run prompt no decision event, and the conductor takes no decision on it. The
-    recommendation is the safe answer of the supervisor (`fallback_answer`: the first option,
-    `no`, `accept`); a text prompt has none. A login prompt waits for the user. `handled` keeps
-    the qid, and `questions.add` gives one question for each session prompt, also after a
-    kill."""
+    recommendation is the safe answer of the supervisor (`fallback_answer`: the default of a review
+    prompt, the first option, `no`, `accept`); a text prompt has none. A login prompt waits for the
+    user. `handled` keeps the qid, and `questions.add` gives one question for each session prompt,
+    also after a kill. reason: why this question has no model (a prompt with no start left)."""
     if decide.flow_quiet(flow):  # right before: questions.add reopens a done flow
         return {'did': 'quiet'}
     key = handled_key(sid, waiting)
     if waiting.get('login'):
         return {'did': 'login', 'key': key}
     value = ((rec or {}).get('handled') or {}).get(key)
-    if value:
+    if value and not decide.REF_RE.fullmatch(str(value)):  # a decision that gave up: ask now
         return {'did': 'handled', 'key': key, 'value': value}
-    recommend = (common.YESNO.index('no') + 1 if waiting.get('kind') == 'yesno' else 1) \
-        if fallback_answer(waiting) else None
+    safe, options = fallback_answer(waiting), waiting.get('options') or []
+    recommend = None if not safe else (
+        common.YESNO.index('no') + 1 if waiting.get('kind') == 'yesno'
+        else options.index(safe[1]) + 1 if safe[1] in options else 1)
     try:
         q = questions.add(flow, SENDER, short(answers.describe_prompt(waiting))
-                          or f'The run session {sid} waits on a prompt', RUN_REASON, 'runtime',
+                          or f'The run session {sid} waits on a prompt', reason, 'runtime',
                           recommend=recommend, session=sid, prompt=waiting.get('id'))
     except questions.QuestionError:  # the prompt closed before the add
         return {'did': 'closed', 'key': key}
@@ -461,13 +430,26 @@ def start(flow, sid, waiting, kind=DESIGN):
 
 
 def decision(flow, sid, waiting, rec, key, ref, kind=DESIGN):
-    """The decision of a question prompt: find or start it, then follow it."""
+    """The decision of a question prompt: find or start it, then follow it. With no decision and no
+    start left for the story, none starts: `ask_no_start`."""
     if ref is None:
-        ref = find_decision(flow, sid, waiting, kind=kind) or start(flow, sid, waiting, kind)
+        ref = find_decision(flow, sid, waiting, kind=kind)
+        if ref is None and not decidebudget.session_has_start(flow, sid):
+            return ask_no_start(flow, sid, waiting, rec, key, kind)
+        ref = ref or start(flow, sid, waiting, kind)
         if ref is None:
             return {'did': 'quiet', 'key': key}
         remember(flow, rec, key, ref)
     return follow(flow, sid, waiting, rec, key, ref, kind)
+
+
+def ask_no_start(flow, sid, waiting, rec, key, kind=DESIGN):
+    """The queue question of a prompt that no model can answer, since no decision start is left for
+    its story: a draft keeps its question with `accept` (`ask_draft`), each other prompt gets one
+    with the safe answer as its recommendation (`ask_run`). It never recommends a stop answer."""
+    if waiting.get('kind') == 'draft':
+        return ask_draft(flow, sid, waiting, rec, key, kind)
+    return ask_run(flow, sid, waiting, rec, conductanswer.no_start_reason(flow, sid))
 
 
 def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
@@ -506,9 +488,13 @@ def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
     """A decision that gave up: wait for the answer to its driver question, then start one new
     decision (`Try the decision again`) or give the caller `stop` (`Stop the story`, or no
     driver question that can be answered). The new ref goes into the record in one write, so a
-    restart never starts a third decision."""
+    restart never starts a third decision. A review prompt with no start left for its story takes
+    `out_of_starts` first: the cause is the budget of the story, or a retry that ran out of starts,
+    and `decide.ask` added no driver question."""
     qid = view.get('driver_question')
     q = find_question(flow, qid)
+    if kind_of(waiting, kind) == 'review' and not decidebudget.session_has_start(flow, sid):
+        return out_of_starts(flow, sid, waiting, rec, key, q, kind)
     if q is not None and flows.unanswered(q):
         return {'did': 'gave-up', 'key': key, 'ref': view['ref'], 'qid': qid}
     if chosen(q) != RETRY:
@@ -527,20 +513,14 @@ def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
     return {'did': 'retry', 'key': key, 'ref': newer, 'old': view['ref']}
 
 
-def answer_of(sid, prompt_id):
-    """(question, answer summary, reason) of a prompt from the timeline of its session: its
-    `waiting` event and the first answer event after it. None for each one that is not there."""
-    question = summary = reason = None
-    asked = False
-    for event in common.read_jsonl(session_folder(sid) / 'events.jsonl'):
-        if not asked:
-            prompt = event.get('prompt') or {}
-            if event.get('kind') == 'waiting' and str(prompt.get('id')) == str(prompt_id):
-                question, asked = answers.describe_prompt(prompt), True
-        elif event.get('kind') in ('answered', 'auto-answered'):
-            summary, reason = event.get('summary'), event.get('reason')
-            break
-    return question, summary, reason
+def out_of_starts(flow, sid, waiting, rec, key, q, kind=DESIGN):
+    """A review prompt whose decision gave up while no start is left for its story: cancel the open
+    driver question q (an older version asked it), then take the answer of `no_start`, else the
+    queue question of `ask_no_start`. The prompt never gets the action `stop`."""
+    if q is not None and flows.unanswered(q):
+        questions.cancel(flow, 'no decision start is left for the story', qid=q['qid'])
+    return conductanswer.no_start(flow, sid, waiting, rec, key) \
+        or ask_no_start(flow, sid, waiting, rec, key, kind)
 
 
 def log_trivial(flow, view):
@@ -550,7 +530,7 @@ def log_trivial(flow, view):
     if logged(flow, decision=ref, trivial=True):
         return
     sid, prompt_id = subject.get('session'), subject.get('prompt')
-    question, summary, why = answer_of(sid, prompt_id)
+    question, summary, why, _ = answer_of(sid, prompt_id)
     question = short(question) or f'prompt {prompt_id} of session {sid}'
     summary = short(summary or view.get('summary')) or 'answered'
     why = short(why or view.get('summary')) or 'the decision model answered it'

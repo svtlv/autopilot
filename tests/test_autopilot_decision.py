@@ -382,6 +382,31 @@ class StoryBudget(DecisionCase):
             self.assertEqual(decidebudget.story_starts(self.flow, '2'), 4)
         self.assertEqual(load.call_count, 1)
 
+    def test_a_review_choice_with_no_start_left_gets_no_driver_question(self):
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        self.assert_gave_up(self.begin('review-choice', subject=self.subject('2')), 'budget',
+                            asked=False)  # the conductor answers that prompt itself
+        self.assert_gave_up(self.begin('plan-prompt', subject=self.subject('2')), 'budget')
+
+    def test_a_review_choice_with_starts_left_keeps_its_driver_question(self):
+        rec = self.begin('review-choice', subject=self.subject('2'))
+        self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        rec = self.advance(rec)
+        self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        self.assert_gave_up(self.advance(rec), 'gave-up')
+
+    def test_the_story_of_a_session_and_its_starts(self):
+        other = '20261216-100000-run-0002'
+        self.make_session(self.flow, self.SESSION, step='2')
+        self.make_session(self.flow, other, step='3')
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        info = flows.load_flow(self.flow)
+        self.assertEqual([decidebudget.session_story(self.flow, sid, info)
+                          for sid in (self.SESSION, other, 'no-such-session')], ['2', '3', None])
+        self.assertEqual([decidebudget.session_has_start(self.flow, sid)
+                          for sid in (self.SESSION, other)], [False, True])
+        self.assertIsNone(decidebudget.session_story('other-flow', self.SESSION, info))
+
     def test_the_retry_limit_of_an_event_is_still_two(self):
         self.assertEqual(decidejob.MAX_STARTS, 2)
         rec = self.begin(subject=self.subject('2'))

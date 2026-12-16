@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import common, conductrules  # noqa: E402
 from autopilot_driver.patterns import (  # noqa: E402
-    REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
+    REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q, REVIEW_SAME,
+    REVIEW_SKIP)
 
 FLOW = 'flow-20261210-050000-abcd'
 PICK = [REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP]
@@ -75,6 +76,45 @@ class ReviewAnswer(TempCase):
                 self.log(f'rule: reviewer {name}')
                 got = self.answer(pick(), executor=executor, external_tool=tool)
                 self.assertEqual(got, (send, option, f'the rule of the user: rule: reviewer {name}'))
+
+
+class NoStartAnswer(unittest.TestCase):
+    """no_start_answer: the answer of a plan review prompt when no decision start is left."""
+
+    WHY = 'no decision start is left for story 2'
+
+    def findings(self, options=(REVIEW_ALL, REVIEW_NONE), noun=None):
+        review = {'step': 'apply', 'round': 1, 'default': {'answer': '1', 'reason': 'x'}}
+        if noun:
+            review['noun'] = noun
+        return {'id': 8, 'kind': 'question', 'question': REVIEW_APPLY_Q, 'options': list(options),
+                'review': review}
+
+    def test_the_findings_question_takes_all_findings(self):
+        send, summary, reason = conductrules.no_start_answer(self.findings(), self.WHY)
+        self.assertEqual((send, summary, reason), (REVIEW_ALL + '\n', REVIEW_ALL, self.WHY))
+
+    def test_the_reviewer_pick_takes_its_default_with_the_fixed_reason(self):
+        for default in (REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP):
+            with self.subTest(default=default):
+                got = conductrules.no_start_answer(pick(default=default, reason='text of the pick'),
+                                                   self.WHY)
+                self.assertEqual((got[1], got[2]), (default, self.WHY))
+
+    def test_a_prompt_that_does_not_offer_the_answer_gets_none(self):
+        no_default = pick()
+        del no_default['review']['default']
+        cases = {'no all-findings option': self.findings(options=(REVIEW_NONE,)),
+                 'a pick with no default': no_default,
+                 'a default that is not offered': pick(options=[REVIEW_SAME], default=REVIEW_SKIP),
+                 'a design review': self.findings(noun='design'),
+                 'a design pick': pick(noun='design'),
+                 'a draft': {'id': 1, 'kind': 'draft', 'question': 'q', 'actions': ['accept']},
+                 'another question': {'id': 2, 'kind': 'choice', 'question': 'Which?',
+                                      'options': ['a', 'b']}}
+        for name, waiting in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(conductrules.no_start_answer(waiting, self.WHY))
 
 
 if __name__ == '__main__':

@@ -20,13 +20,17 @@ question) from the rules, in the form of `supervisor.prompts.fallback_answer`: (
 reason). It answers only with an option that the prompt offers, else it gives None, and the
 caller starts a `review-choice` decision.
 
+`no_start_answer` gives the answer of the same two prompts when no decision start is left for the
+story (Story 14): the findings question takes `All findings`, the reviewer pick takes its default.
+A rule of the user comes first. With no such answer the caller asks the queue.
+
 Layer: it imports `answers`, `common` and `patterns`.
 """
 import collections
 import re
 
 from . import answers, common
-from .patterns import REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_SAME, REVIEW_SKIP
+from .patterns import REVIEW_ALL, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_SAME, REVIEW_SKIP
 
 SKIP_REVIEW, SKIP_PLAN_REVIEW, REVIEWER = 'skip-review', 'skip-plan-review', 'reviewer'
 SWITCHES = {None: True, 'on': True, 'off': False}  # the arguments of a skip rule
@@ -129,3 +133,18 @@ def review_answer(flow, waiting, executor='claude', external_tool='codex'):
                       f"the rule of the user: {named.text}; {default.get('reason')}")
     return choose(waiting, option_of(named.value, executor, external_tool),
                   f'the rule of the user: {named.text}')
+
+
+def no_start_answer(waiting, reason):
+    """(send, summary, reason) of a plan review prompt that the driver answers with no model, since
+    no decision start is left for its story, or None when the prompt offers no such answer: the
+    findings question takes `All findings` (`apply`), the reviewer pick takes the default of the
+    prompt (`pick`). A design review prompt gets no answer here."""
+    review = waiting.get('review') or {}
+    if waiting.get('kind') not in ('question', 'choice') or review.get('noun') == 'design':
+        return None
+    if review.get('step') == 'apply':
+        return choose(waiting, REVIEW_ALL, reason)
+    if review.get('step') == 'pick':
+        return choose(waiting, (review.get('default') or {}).get('answer'), reason)
+    return None

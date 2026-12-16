@@ -40,6 +40,8 @@ Rules:
   the record, else the story of the session of its subject (`story_of`). The decisions of no story
   (the design stage, the flow) form one more group. A new path that starts a decision checks
   `starts_left` first.
+- A `review-choice` decision that gave up while no start is left for its story gets no driver
+  question: the conductor answers the prompt itself (`conductprompt.out_of_starts`).
 - The model summary goes to the flow log only (by `decision-model`). The driver question has fixed
   text with ids only. `wake.deliver` gets one line only: the `⚠` line of a failed route
   (`decideroute.announce`; fixed text, the flow id, the event kind, the fail class).
@@ -556,11 +558,12 @@ def asked_before(rec):
 
 def ask(rec):
     """Cancel the open questions of the model, add the one driver question of a decision that
-    gave up, then settle it."""
+    gave up (none for a `review-choice` with no start left), then settle it."""
     drop_questions(rec, 'the decision model gave up')
     qid = asked_before(rec)
     if qid is None and not decidejob.draft_review(rec['event'], rec['subject']) \
             and rec.get('problem') not in decidecheck.NO_QUESTION \
+            and not (rec['event'] == 'review-choice' and not decidebudget.has_start(rec)) \
             and not flow_quiet(rec['flow']):  # right before: questions.add reopens
         try:
             qid = questions.add(rec['flow'], DRIVER, question_text(rec),
