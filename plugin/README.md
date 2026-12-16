@@ -648,6 +648,10 @@ it. See "Which Account Is Limited" in
 `cli/autopilot.py` is a thin entry file. The code lives in the package
 `cli/autopilot_driver/` beside it, in modules of 600 lines or fewer
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
+The launchers `cli/autopilot` (POSIX) and `cli/autopilot.cmd` (Windows) find
+Python 3.9 or newer and run the entry file; `autopilot --version` prints the
+version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
+version of the plugin. The CLI runs from a copy of `cli/` alone.
 
 | Modules | Concern |
 |---|---|

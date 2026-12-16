@@ -150,10 +150,10 @@ Settled in this plan:
 
 ### Task 8: Update documentation
 
-- [ ] `plugin/skills/autopilot/references/driver.md`: Code Layout (each new module, `resources` and `guide`, in the diagram and in the table at its import level, as `AGENTS.md` requires; no `bridge`; the layout test checks them against the imports), the Commands table (`--version`, `guide`), the section on the job text (the text is in `job.md`), the launcher and the two constants
-- [ ] `plugin/README.md`: the module table and the data files (the text about the bridge and the plugin-next-to-the-driver path for the driver)
-- [ ] `AGENTS.md`: the Repository Layout (`cli/autopilot`, `cli/autopilot.cmd`, `cli/autopilot_driver/data/`), the paragraph on `bridge.py`, and the rule on the entry file versus the launcher
-- [ ] list each recorded backlog item in `docs/backlog/README.md`
+- [x] `plugin/skills/autopilot/references/driver.md`: Code Layout (each new module, `resources` and `guide`, in the diagram and in the table at its import level, as `AGENTS.md` requires; no `bridge`; the layout test checks them against the imports), the Commands table (`--version`, `guide`), the section on the job text (the text is in `job.md`), the launcher and the two constants (done: the modules, the commands and the job text came with Tasks 1 to 3; this task adds the launchers and the table of `SCRIPT` and `LAUNCHER` to "Code Layout", and `LAUNCHER` to the `common.py` row)
+- [x] `plugin/README.md`: the module table and the data files (the text about the bridge and the plugin-next-to-the-driver path for the driver) (done: the module table and the data-file text were already right; this task adds the launchers and `--version` to its Code Layout)
+- [x] `AGENTS.md`: the Repository Layout (`cli/autopilot`, `cli/autopilot.cmd`, `cli/autopilot_driver/data/`), the paragraph on `bridge.py`, and the rule on the entry file versus the launcher (done: the layout lists both launchers and `VERSION`; the paragraph on `bridge.py` was already gone; a new rule in "Large Helper Scripts" says that a process starts the `.py` entry file and a launcher is only for the user and for text)
+- [x] list each recorded backlog item in `docs/backlog/README.md` (done: the one item of this story, `20261216-autopilot-user-agent-names-the-skill.md`, is index line 68; a check found no file of `docs/backlog/` that the index leaves out)
 
 ## Post-Completion
 - Story 8 removes the plugin-side path tests (`tests/test_autopilot_plugin_path.py`) and the `AP` rows with the driver path.

@@ -2759,8 +2759,30 @@ the batch commits the plan path as in an epic.
 ## Code Layout
 
 `cli/autopilot.py` is the entry file only: it puts its folder on
-`sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims
-and the hook start this file (`common.SCRIPT`), never a package module.
+`sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims,
+the conductor, the watchdog job and the decision-model command line start this
+file with `sys.executable` (`common.SCRIPT`), never a package module and never
+a launcher.
+
+The launchers `cli/autopilot` (POSIX shell, mode 100755 in the Git index, LF)
+and `cli/autopilot.cmd` (Windows, CRLF) are for the user and for the hook text.
+Each resolves its own real path through each link, finds Python 3.9 or newer
+(`python3`, `python`, and `py -3` on Windows), and runs the entry file by its
+real path: `lib/autopilot.py` beside the launcher when that exists (the archive
+layout), else `autopilot.py` beside it (a checkout). A launcher has no override
+variable. With no Python 3.9 or newer it prints an install hint and exits 1.
+`common.LAUNCHER` is the launcher of the same layout (`autopilot.cmd` on
+Windows, else `autopilot`; `common.launcher_of` finds it from the entry file).
+Two constants, two uses:
+
+| Constant | Use |
+|---|---|
+| `common.SCRIPT` | the `.py` entry file of each process start, with `sys.executable` (or `console_python()`) in the same function |
+| `common.LAUNCHER` | text only: `hooks.AP` and the commands that the driver prints for the user. Never in an argument list or a call of `subprocess` |
+
+`tests/test_autopilot_launcher.py` guards this with an explicit list of the
+call sites of each constant (module and function). A new use needs a new entry
+with its reason.
 
 The driver (`cli/`) and the plugin (`plugin/`) are two folders of one
 repository. The driver reads no file of `plugin/`: the decision model, the design
@@ -2849,7 +2871,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 
 | Module (in `cli/autopilot_driver/`) | Concern |
 |---|---|
-| `common.py` | constants, `SCRIPT`, JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
+| `common.py` | constants, `SCRIPT` and `LAUNCHER` (the entry file and its launcher, see "Code Layout"), JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
 | `resources.py` | the data files that the CLI carries in `cli/autopilot_driver/data/` (`DATA`, `read_text`, `asset`, `cli_version`): the decision model, the design format, the wrapper templates and the `VERSION` file. The driver reads no file of `plugin/`; imports nothing from the package |
 | `guide.py` | `guide [topic]`: the long texts of the CLI (`TOPICS`: `decision-model` and `design-format`, the data files of `resources`). With no topic it lists them; an unknown topic prints the list on stderr and exits 2. It is the one place that prints a data text for a user or for a plugin document; imports only `resources` |
 | `readers.py` | the tolerant readers of the state files (`read_json`, `read_jsonl`); `common` keeps their names |
