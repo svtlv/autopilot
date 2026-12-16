@@ -32,7 +32,7 @@ OUTSIDE_READS = {
     '.github/workflows/tests.yml': 'test_run_tests reads the CI command; this module reads the systems',
     '.github/workflows/release.yml': 'test_release_workflow reads the permissions and the jobs',
     'docs/backlog/README.md': 'test_autopilot_release reads the index of the backlog',
-    'docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md':
+    'docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md':
         'test_backlog_items reads each item of `docs/backlog/*.md`; two items link to this epic',
     '.autopilot/config': 'in-process tests read the repository config of the folder they run in '
                          '(`timing.autopilot_config` through the git root)',
