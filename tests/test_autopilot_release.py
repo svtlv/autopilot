@@ -248,8 +248,6 @@ class BodyDescribesTheDriver(unittest.TestCase):
         for number, line in enumerate(readme_parts()['rest'], 1):
             if line.startswith(LEGACY_ROWS):
                 continue
-            if line.startswith(RECOVER_ROW):
-                line = line.replace('`new-worker`', '')
             with self.subTest(line=number, text=line[:60]):
                 self.assertIsNone(WORKER_RE.search(line), line)
 
@@ -268,10 +266,11 @@ class BodyDescribesTheDriver(unittest.TestCase):
                 self.assertIn('No flow needs', row)
                 self.assertIn(BACKLOG_WORKER_CODE, row)
 
-    def test_the_recover_row_keeps_the_action_only_for_a_flow_with_no_conductor(self):
+    def test_the_recover_row_names_the_actions_of_the_chat_only(self):
         row = next(line for line in readme_parts()['rest'] if line.startswith(RECOVER_ROW))
-        self.assertEqual(row.count('`new-worker`'), 1)
-        self.assertIn('`new-worker` only for a flow with no conductor record', row)
+        self.assertNotIn('new-worker', row)
+        for action in ('finish-op', 'watch', 'resume', 'continue', 'blocked'):
+            self.assertIn(f'`{action}`', row)
 
     def test_the_driver_commands_name_the_conductor_and_the_new_command_groups(self):
         rows = [line for line in readme_parts()['rest'] if line.startswith('| `')]

@@ -30,7 +30,7 @@ follows the question.
 ## After a Kill
 
 A kill (a closed terminal, a reboot, a power loss) can stop a driver
-command, a supervisor, a worker or the chat. The state on disk stays, so
+command, a supervisor, the conductor or the chat. The state on disk stays, so
 the work continues at the exact step.
 
 ```

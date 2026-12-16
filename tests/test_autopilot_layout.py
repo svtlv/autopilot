@@ -510,14 +510,12 @@ class RouteAgentDocs(unittest.TestCase):
 
 
 # what each item of `flow recover` can ask for; recover.py and recovertext.py write these words
-RECOVER_ACTIONS = ('finish-op', 'watch', 'resume', 'continue', 'new-worker', 'blocked')
-# the actions of the old worker path only (`driver_steps = off`, backlog item
-# 20261211-autopilot-remove-the-worker-path-code.md): no reference documents them
-WORKER_ACTIONS = ('new-worker',)
+RECOVER_ACTIONS = ('finish-op', 'watch', 'resume', 'continue', 'blocked')
 # the texts of `flow recover` that a chat meets with the conductor (Story 14), and where the code
 # writes each one
 RECOVER_WORDS = {'run here': 'recovertext.py', 'nothing to recover': 'recovertext.py',
-                 'its conductor runs it': 'recover.py', 'its conductor stopped': 'recover.py'}
+                 'its conductor runs it': 'recover.py', 'its conductor stopped': 'recover.py',
+                 'no conductor runs it': 'recover.py'}
 # the texts for a chat worker of the old path: the orchestrator names none of them
 WORKER_WORDS = ('start worker', 'lives: send it this brief', 'was silent since the account change',
                 'start no new worker', 'flow release')
@@ -578,10 +576,7 @@ class RecoveryDocs(unittest.TestCase):
         for action in RECOVER_ACTIONS:
             with self.subTest(action=action):
                 self.assertIn(f"'{action}'", code)
-                if action in WORKER_ACTIONS:
-                    self.assertNotIn(f'`{action}`', body)
-                else:
-                    self.assertIn(f'`{action}`', body)
+                self.assertIn(f'`{action}`', body)
         table = self.section('recovery.md', '## Flows, Workers and Conflicts')
         for problem in ('The chat ends while the flow runs', '`LOST session`',
                         '`NO WORKER` or `QUIET WORKER`'):
@@ -603,16 +598,7 @@ class RecoveryDocs(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f'`{key}`', driver)
 
-    def test_the_brief_names_no_reference_and_no_agent(self):
-        # the brief of the old worker path keeps its facts; its reference file is gone (Story 14)
-        from autopilot_driver import recoverbrief
-        source = inspect.getsource(recoverbrief)
-        names = re.findall(r"\('([a-z ]+)', ", inspect.getsource(recoverbrief.brief))
-        self.assertIn('open questions', names)
-        self.assertNotIn('agent type', names)
-        for words in ('references/', 'agent_type', 'autopilot:'):
-            with self.subTest(words=words):
-                self.assertNotIn(words, source)
+    def test_monitoring_resumes_a_run_or_a_plan_session(self):
         body = self.section('monitoring.md', '### A Lost Supervisor')
         self.assertIn('`AP resume <session>` takes a run or a plan session', body)
 
