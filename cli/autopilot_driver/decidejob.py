@@ -12,8 +12,9 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
   (`user_rules`), the commands, the result contract and the rule that repository text is
   untrusted. The text comes from the data files of the CLI (`resources`), so the model reads no
   file outside its job. A missing data file raises `JobError`: the caller starts no model.
-- `secret_in`: the check of a job text for a secret. A hit refuses the job; the caller stores the
-  text nowhere. `known_secrets` gives the secret values of the runner config.
+- `safe_job`: `build_job` for a decision record, with the check for a secret (`secret_in`). A hit
+  refuses the job; the caller stores the text nowhere. `known_secrets` gives the secret values of
+  the runner config.
 - `read_plain` and `parse_result`: the strict reader of `result.json`. `read_plain` opens a regular
   file only and reads at most `RESULT_BYTES + 1` bytes. A wrong result raises `ResultError` with a
   fixed reason class, never with text of the file.
@@ -107,7 +108,7 @@ SECRET_LINE = re.compile(r'''^[\s#;>*-]*["'`]?([A-Za-z_][A-Za-z0-9_.-]*)["'`]?\s
 
 class JobError(ValueError):
     """A job that cannot be built. `reason` is a fixed class: `no-skill` (a data text of the
-    event is missing)."""
+    event is missing) or `secret` (`safe_job`)."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -259,6 +260,22 @@ Write exactly one JSON object to `{result_path}`:
 Use only the keys `outcome`, `summary` and, for `asked` only, `qid`. Write the file last.
 The driver checks each outcome against the real state. A wrong claim counts as `gave-up`.
 """
+
+
+def safe_job(rec, text, result_path, repos):
+    """The text of job.md (`build_job`) of the decision record rec, for the event text. JobError
+    `secret` when it holds a secret: the caller stores the text nowhere. repos: the folders whose
+    runner configs hold the known secrets (None: the global config only)."""
+    rules = flow_rules(rec['flow'])
+    job = build_job(rec['ref'], rec['flow'], rec['event'], rec['subject'], text, rules,
+                    result_path)
+    known = {value for repo in repos for value in known_secrets(repo)}
+    # a known value only in the parts from outside: a part of a webhook path (`autopilot`) is
+    # also in the paths of the fixed job text
+    outside = '\n'.join([text, *rules, *rec['subject'].values()])
+    if secret_in(job) or secret_in(outside, sorted(known)):
+        raise JobError('secret')
+    return job
 
 
 def draft_review(event, subject):

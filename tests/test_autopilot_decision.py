@@ -21,8 +21,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cli, common, control, decide, decidelaunch, flows, sessions, supervisor, uncommitted,
-    watchdog)
+    cli, common, control, decide, decidecommand, decidejob, decidelaunch, decidelegacy, flows,
+    sessions, supervisor, uncommitted, watchdog)
+import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 
@@ -192,7 +193,7 @@ class DecisionCase(DecideCase):
         self.programs = {'claude': '/opt/fake/bin/claude', 'codex': '/opt/fake/bin/codex'}
         for target, name, value in (
                 (sessions, 'launch_reserved', self.launch),
-                (decide, 'find_program', lambda name, repo: self.programs.get(name))):
+                (decidecommand, 'find_program', lambda name, repo: self.programs.get(name))):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -302,6 +303,147 @@ class Advance(DecisionCase):
         self.end(rec)
         rec = self.advance(rec)
         self.assertEqual(rec['starts'][0]['problem'], 'unreadable')
+
+
+class LegacyJob(DecisionCase):
+    """decide.legacy_repair: a job of 2.2.1 that names a plugin which is gone. The whole repair
+    with real processes is in test_autopilot_upgrade_decision."""
+
+    def old_text(self):
+        """The job file of the 2.2.1 fixture; the old plugin is in a folder that does not exist."""
+        flow, did = legacy_state.manifest()['decision'].split('.')
+        path = legacy_state.FIXTURE / 'state/flows' / flow / 'decisions' / did / 'job.md'
+        values = {token: str(Path(self.tmp.name) / token.strip('@')) for token in
+                  legacy_state.TOKENS}
+        return legacy_state.fill(path.read_text(encoding='utf-8'), values)
+
+    def legacy(self, starts=(), **kw):
+        """A decision whose last session is lost and whose job has the 2.2.1 form. starts: the
+        problems of its earlier starts."""
+        rec = self.begin(**kw)
+        stored = decide.read_record(self.flow, rec['id'])
+        raw = self.old_text().encode('utf-8')
+        Path(rec['job']).write_bytes(raw)
+        sha = legacy_state.sha256(raw)
+        [begun] = stored['starts']
+        decide.save(dict(stored, job_sha=sha, starts=[
+            *(dict(begun, session=f'old-{n}', end=1, problem=p) for n, p in enumerate(starts)),
+            dict(begun, job_sha=sha)]))
+        self.state_of(rec, pid=dead_pid())
+        self.launch.calls.clear()
+        return rec
+
+    def state_of(self, rec, **fields):
+        """Change state.json of the session that the test started."""
+        path = self.folder(rec['session']) / 'state.json'
+        common.write_json(path, dict(common.read_json(path), **fields))
+
+    def problems(self, rec):
+        return [s['problem'] for s in rec['starts']]
+
+    def test_the_repair_is_no_failed_start(self):
+        rec = self.advance(self.legacy(starts=['no-result']))
+        self.assertEqual((rec['state'], self.problems(rec)),
+                         ('running', ['no-result', 'legacy-job', None]))
+        self.assertEqual((len(self.launch.calls), decide.counted_starts(rec)), (1, 2))
+        self.end(rec)
+        rec = self.advance(rec)  # the one new start fails
+        self.assertEqual(self.problems(rec), ['no-result', 'legacy-job', 'no-result'])
+        self.assert_gave_up(rec, 'no-result')
+
+    def test_a_decision_with_one_start_keeps_its_retry(self):
+        rec = self.advance(self.legacy())
+        self.end(rec)
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], self.problems(rec)),
+                         ('running', ['legacy-job', 'no-result', None]))
+
+    def test_the_flow_budget_counts_each_start(self):
+        rec = self.legacy()
+        with mock.patch.object(decidejob, 'MAX_FLOW_STARTS', 1):
+            rec = self.advance(rec)
+        self.assertEqual((self.launch.calls, self.problems(rec)), ([], ['legacy-job']))
+        self.assert_gave_up(rec, 'budget')
+
+    def test_a_kill_in_the_repair_is_finished_by_the_next_call(self):
+        for name, owner in (('rewrite_job', decidelegacy), ('after_end', decide)):
+            with self.subTest(before=name):
+                rec = self.legacy()
+                with mock.patch.object(owner, name, side_effect=KeyboardInterrupt), \
+                        self.assertRaises(KeyboardInterrupt):
+                    self.advance(rec)
+                self.assertEqual(self.launch.calls, [])
+                rec = self.advance(rec)
+                self.assertEqual((rec['state'], self.problems(rec)),
+                                 ('running', ['legacy-job', None]))
+                self.assertEqual(len(self.launch.calls), 1)
+                self.assertNotIn('OLD_PLUGIN', Path(rec['job']).read_text(encoding='utf-8'))
+
+    def test_a_kill_after_the_end_of_the_old_session(self):
+        rec = self.legacy()
+        with mock.patch.object(decide, 'save', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.advance(rec)
+        self.assertEqual(common.read_json(self.folder(rec['session']) / 'state.json')['status'],
+                         'stopped')
+        self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
+
+    def test_a_job_that_cannot_be_written_gives_up(self):
+        rec = self.legacy()
+        with mock.patch.object(decidelegacy.common, 'atomic_write', side_effect=OSError):
+            self.assertEqual(decidelegacy.rewrite_job(rec, ()), (None, 'legacy-job'))
+        with mock.patch.object(decidelegacy, 'rewrite_job', return_value=(None, 'legacy-job')):
+            rec = self.advance(rec)
+        self.assertEqual(self.launch.calls, [])
+        self.assert_gave_up(rec, 'legacy-job')
+
+    def test_a_live_model_stays(self):
+        rec = self.legacy()
+        for fields in ({'pid': os.getpid()}, {'pid': None, 'status': 'starting'}):
+            with self.subTest(fields=fields):
+                self.state_of(rec, **fields)
+                self.assertFalse(decide.legacy_due(decide.read_record(self.flow, rec['id'])))
+        self.state_of(rec, status='failed', pid=dead_pid())  # it ended with no result
+        self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
+
+    def test_a_stop_of_the_user_stays(self):
+        rec = self.legacy()
+        self.state_of(rec, status='stopped', last_error='stopped by user')
+        self.assert_gave_up(self.advance(rec), 'session-stopped')
+        self.assertEqual(self.launch.calls, [])
+
+    def test_a_result_that_the_old_model_left_is_read(self):
+        rec = self.legacy(event='design-format', subject={'file': 'docs/designs/x.md'})
+        self.end(rec, result={'outcome': 'fixed', 'summary': 'done'})
+        with mock.patch.object(decide.decidecheck, 'check', return_value=(True, None)):
+            rec = self.advance(rec)
+        self.assertEqual((rec['state'], rec['outcome'], self.problems(rec)),
+                         ('settled', 'fixed', [None]))
+
+    def test_a_session_that_another_command_moves_stays(self):
+        rec = self.legacy()
+        lock = self.folder(rec['session']) / 'ops' / 'resume.lock'
+        with common.file_lock(lock):
+            found = self.advance(rec)
+        self.assertEqual((found['state'], self.problems(found)), ('lost', [None]))
+        with common.file_lock(decide.folder(self.flow, rec['id']) / 'decision.lock'):
+            decide.repair_flow(self.flow)  # no wait and no error
+        self.assertEqual(self.launch.calls, [])
+        decide.repair_flow(self.flow)
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_an_error_never_leaves_repair_flow(self):
+        self.legacy()
+        with mock.patch.object(decide, 'legacy_repair', side_effect=RuntimeError):
+            decide.repair_flow(self.flow)
+        decide.repair_flow('no-such-flow')
+        self.assertEqual(self.launch.calls, [])
+
+    def test_an_event_text_with_an_old_job_is_no_old_job(self):
+        rec = self.begin(text=self.old_text())
+        self.assertIn('## The Skill Text', Path(rec['job']).read_text(encoding='utf-8'))
+        self.assertFalse(decidelegacy.stale(rec))
+        self.assertTrue(decidelegacy.stale(self.legacy()))
 
 
 PR = 'https://github.com/o/r/pull/7'

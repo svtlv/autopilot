@@ -112,6 +112,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `flows.claim` is only called with no step now, and an old flow can still show a chat worker as `working`.
 68. [Rename the `autopilot-skill` User-Agent of the release lookup](20261216-autopilot-user-agent-names-the-skill.md) (P3).
     The CLI runs with no plugin, so the name of a skill is not true for the program that sends it.
+69. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
+    Homebrew removes the folder of the old version, and the job holds the full path of the driver.
 
 ## Not worth doing now (`worth: no`)
 

@@ -1,6 +1,10 @@
 """The `flow recover` command and its plain text (`recover_text`): a block of lines for each item
 of `recover.plan`, which finds what to do.
+
+Before the plan, the command makes the one write of `flow recover`: a decision model of 2.2.1 whose
+job names a gone plugin path gets a new `job.md` and starts again (`decide.repair_flow`).
 """
+from . import decide
 from .common import die, emit
 from .flows import FlowError
 from .recover import plan
@@ -26,6 +30,7 @@ def recover_text(out):
 
 def cmd_flow_recover(args):
     """flow recover: one action for each lost session and operation of a flow."""
+    decide.repair_flow(args.flow)  # first: a repaired decision needs no item
     try:
         out = plan(args.flow)
     except FlowError as exc:

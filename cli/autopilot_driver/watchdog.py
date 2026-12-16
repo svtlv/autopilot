@@ -35,8 +35,8 @@ import time
 import traceback
 
 from . import (
-    account, chataccount, common, conductwatch, decidelaunch, guard, hostenv, idlewake, termlease,
-    wakeplan, watchdogjob)
+    account, chataccount, common, conductwatch, decidelaunch, decidelegacy, guard, hostenv,
+    idlewake, termlease, wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
 from .flows import load_flow, QUIET_STATES, step_id, STOP_STATES
@@ -98,9 +98,7 @@ def decide(s, everyone, t):
         return Decision(SKIP, 'no supervisor registered it', False)
     if s.guard.get('refused'):
         return Decision(SKIP, f"its restart was refused: {s.guard['refused']}", False)
-    if decidelaunch.is_decide(s.meta) and s.meta.get('restore_from'):
-        return Decision(SKIP, 'a decision model restarts once', False)
-    reason = not_allowed(s, everyone, resuming)
+    reason = decidelegacy.no_restart(s.meta) or not_allowed(s, everyone, resuming)
     if reason:
         return Decision(SKIP, reason, False)
     problem = guard.folder_problem(s.meta, s.guard)

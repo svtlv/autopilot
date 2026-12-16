@@ -321,8 +321,10 @@ status, a stop, another model) follows "Mid-Run Requests" in `control.md`.
 ## Recover the Flow
 
 `AP flow recover --flow <flow>` reads the state and changes nothing, so it
-is always safe. A part of the flow that its conductor runs gets no item. A
-lost conductor gives one item for the flow: the command that starts it again.
+is always safe. One exception: a decision model whose job names a gone
+plugin path gets a new `job.md` and starts again. A part of the flow that
+its conductor runs gets no item. A lost conductor gives one item for the
+flow: the command that starts it again.
 
 ```
 LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>

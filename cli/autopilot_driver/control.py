@@ -270,6 +270,22 @@ def end_lost(sdir, why):
         write_json(sdir / 'state.json', dict(st, status='stopped', last_error=why, ended=now()))
 
 
+def end_replaced(session, why):
+    """End the lost session that a new start replaces, and the runner that its supervisor left, as
+    a resume does. FlowError or LockTimeout, and no change, when another command moves the session
+    now, a newer session goes on for it, or it is not clear which process is its runner."""
+    sdir = state_root() / 'sessions' / session
+    meta = read_json(sdir / 'session.json')
+    if not isinstance(meta, dict):  # it never started
+        return
+    with common.file_lock(sdir / guard.MOVE_LOCK, wait=0, stale=0), \
+            common.file_lock(journal.ops_dir(sdir=sdir) / 'resume.lock', wait=0, stale=0):
+        if guard.newest(session) != session:
+            raise FlowError(f'{session} was resumed')
+        stop_orphan_runner(sdir, decidelaunch.orphan_view(meta))
+        end_lost(sdir, why)
+
+
 def resumed_as(old, begun=None):
     """The start result of the active or finished (done) session that resumed session old
     already, else None. A resume of a resume counts: one session can be resumed more than once,

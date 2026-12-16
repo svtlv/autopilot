@@ -27,13 +27,9 @@ Rules:
   before each `launch_reserved` call and each `questions.add` call: a quiet flow then settles
   `gave-up` with no launch and no question. The window that stays is the time inside
   `launch_supervisor`; the flow lock of the launch covers it.
-- The rights are the ones of a ralphex agent, never wider (open question 17): for Claude only the
-  permission flags of the effective `claude_args` (`claude_rights`), for Codex `--sandbox <work>` of
-  `capabilities.sandbox_modes`. A read-only Codex sandbox cannot write the result: the start fails
-  with the reason class `sandbox`. Both hosts get `--add-dir <decision folder>/out`: with narrow
-  rights only that folder, so the model cannot write `decision.json` or `job.md`. Wide rights
-  (skipped permissions, a sandbox with full access) do not give this guard. The read of the result
-  opens a regular file only (no link, no FIFO) and reads at most `RESULT_BYTES + 1`.
+- The command and its rights, never wider than those of a ralphex agent, are in `decidecommand`. The
+  read of the result opens a regular file only (no link, no FIFO) and reads at most
+  `RESULT_BYTES + 1`.
 - The model runs in the folder of the event (`folder_of`): the repository of the subject session,
   else the worktree of the story, else the flow repository; the first that is a Git root.
 - A start launches a reserved session id that the record holds first, so a rerun after a kill starts
@@ -43,8 +39,13 @@ Rules:
 - The model summary goes to the flow log only (by `decision-model`). The driver question has fixed
   text with ids only. `wake.deliver` gets one line only: the `⚠` line of a failed route
   (`decideroute.announce`; fixed text, the flow id, the event kind, the fail class).
+- A job of 2.2.1 that names a file of the old plugin, which is gone, gets a new `job.md` and a new
+  start (`legacy_repair`): in `step`, so in each `advance`, and in `flow recover` (`repair_flow`).
+  The start that it replaces has the problem `legacy-job`. It is no failed model start, so
+  `counted_starts` leaves it out. The flow budget counts it.
 - Each start is routed (Story 9) in `new_start` (`decideroute.route_start`), and the command gets
-  the flags of the route (`command_for`). The route is in the saved start record before any launch.
+  the flags of the route (`decidecommand.command_for`). The route is in the saved start record
+  before any launch.
 """
 import contextlib
 import hashlib
@@ -55,9 +56,8 @@ import re
 from pathlib import Path
 
 from . import (
-    capabilities, ciwait, common, decidecheck, decidejob, decidelaunch, decideroute, docsconfig,
-    flows, gate, guard, hostenv, questions, routing, sessions, simplestory)
-from .timing import load_policy
+    ciwait, common, control, decidecheck, decidecommand, decidejob, decidelaunch, decidelegacy,
+    decideroute, flows, guard, questions, sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -69,9 +69,6 @@ NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'budget', 'j
 SUBJECT_KEYS = ('session', 'prompt', 'file', 'story', 'pr', 'review')
 REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>d[0-9]+)')
 ID_RE = re.compile(r'd([0-9]+)')
-SKIP_FLAG = '--dangerously-skip-permissions'
-SKIP_RE = re.compile(r'(?<!\S)--dangerously-skip-permissions(?!\S)')
-MODE_RE = re.compile(r'''(?<!\S)--permission-mode(?:=|\s+)(["']?)([A-Za-z]+)\1(?!\S)''')
 DETAIL_CHARS = 300
 OUT_DIR = decidelaunch.OUT_DIR  # the folder of a decision that the model may write: result.json
 
@@ -119,9 +116,9 @@ def save(rec):
     common.write_json(folder(rec['flow'], rec['id']) / 'decision.json', rec)
 
 
-def record_lock(flow, did):
-    """The lock of one decision: one start or advance at a time."""
-    return common.file_lock(folder(flow, did) / 'decision.lock')
+def record_lock(flow, did, **how):
+    """The lock of one decision: one start, advance or repair at a time (how: `file_lock`)."""
+    return common.file_lock(folder(flow, did) / 'decision.lock', **how)
 
 
 def log(rec, **entry):
@@ -190,65 +187,18 @@ def in_folder(path):
         os.chdir(old)
 
 
-def claude_rights(claude_args):
-    """The permission flags of an effective claude_args: `--dangerously-skip-permissions` and
-    `--permission-mode <value>`, nothing else. The `--doc` values of agrouter's part (before
-    ' -- ') never count; a value with no separator is read whole."""
-    head, tail = docsconfig.router_split(claude_args)
-    text = f'{docsconfig.DOC_ARG_RE.sub(" ", head)} {tail or ""}'
-    rights = [SKIP_FLAG] if SKIP_RE.search(text) else []
-    modes = MODE_RE.findall(text)
-    return rights + (['--permission-mode', modes[-1][1]] if modes else [])
-
-
-def find_program(name, repo):
-    """The file of name on the PATH of a clean environment, or None (`routing.find_program`)."""
-    return routing.find_program(name, repo)
-
-
-def executor_of(workdir):
-    """The executor that the next start in workdir uses (the same read as `command_for`)."""
-    return gate.effective_config(workdir, ()).get('executor') or 'claude'
-
-
-def command_for(workdir, job_path, result_dir, route=None):
-    """(command keys of the session, None) or (None, reason class) for a model in workdir.
-
-    The prompt goes before `--add-dir`: `claude --add-dir` takes a list and would read a later
-    prompt as a folder. For Codex the options end with `--` and the prompt comes last.
-
-    route (`decideroute.route_start`) adds the flags of its model and effort (`hostenv.model_args`),
-    after the rights. A route of another host adds nothing: the host decides.
-    """
-    cfg = gate.effective_config(workdir, ())
-    executor = cfg.get('executor') or 'claude'
-    headless = hostenv.headless_of(executor)
-    program = find_program(headless[0], workdir) if headless else None
-    if not program:
-        return None, 'no-cli'
-    prompt = decidejob.prompt_for(job_path)
-    routed = route and route.get('host') == executor
-    flags = hostenv.model_args(executor, route.get('model'), route.get('effort')) if routed else []
-    if executor == 'codex':
-        work = capabilities.sandbox_modes(cfg)[1]
-        if work is None:  # read-only: the model cannot write result.json
-            return None, 'sandbox'
-        rights = ['--sandbox', work]
-        argv = [program, *headless[1:], *rights, '--add-dir', str(result_dir), *flags, '--',
-                prompt]
-    else:
-        rights = claude_rights(cfg.get('claude_args'))
-        argv = [program, *headless[1:], prompt, *rights, '--add-dir', str(result_dir), *flags]
-    return {'argv': argv, 'cli_args': rights, 'executor': executor,
-            'runner_command': headless[0], 'policy': load_policy()}, None
-
-
 def flow_starts(flow):
     """The decision starts of the flow so far, of every decision."""
     root = decisions_dir(flow)
     records = (common.read_json(d / 'decision.json', {}) for d in root.iterdir()
                if ID_RE.fullmatch(d.name)) if root.is_dir() else ()
     return sum(len(r.get('starts') or []) for r in records if isinstance(r, dict))
+
+
+def counted_starts(rec):
+    """The starts of the decision that count against `MAX_STARTS`: not the ones that
+    `legacy_repair` replaced."""
+    return sum(s.get('problem') != decidelegacy.PROBLEM for s in rec['starts'])
 
 
 def new_record(flow, event, subject, timeout):
@@ -298,24 +248,16 @@ def first_start(rec, text, info):
     if workdir is None:
         return failed_start(rec, 'no-folder')
     job_path = Path(rec['job'])
-    rules = decidejob.flow_rules(flow)
     out = result_file(flow, rec['id'])
     try:
-        job = decidejob.build_job(rec['ref'], flow, rec['event'], rec['subject'], text or '',
-                                  rules, str(out))
-    except decidejob.JobError as exc:  # no job without its rules: `no-skill`
+        raw = decidejob.safe_job(rec, text or '', str(out),
+                                 (workdir, info.get('repo'))).encode('utf-8')
+    except decidejob.JobError as exc:  # `no-skill`, or `secret`: the text is stored nowhere
         return failed_start(rec, exc.reason)
-    known = set(decidejob.known_secrets(workdir)) | set(decidejob.known_secrets(info.get('repo')))
-    # a known value only in the parts from outside: a part of a webhook path (`autopilot`) is
-    # also in the paths of the fixed job text
-    outside = '\n'.join([text or '', *rules, *rec['subject'].values()])
-    if decidejob.secret_in(job) or decidejob.secret_in(outside, sorted(known)):
-        return failed_start(rec, 'secret')  # the text is stored nowhere
-    raw = job.encode('utf-8')
     common.atomic_write(job_path, raw)
     decideroute.save_event(rec, text)  # after the secret check: a retry composes its brief from it
     common.make_dirs(out.parent)
-    command, problem = command_for(workdir, job_path, out.parent)
+    command, problem = decidecommand.command_for(workdir, job_path, out.parent)
     rec.update(job_sha=hashlib.sha256(raw).hexdigest(), folder=workdir, command=command)
     rec['file_sha'] = decidecheck.file_sha(rec)  # plan-change: the plan before the model
     if problem:
@@ -347,9 +289,9 @@ def new_start(rec):
     """
     info = flows.load_flow(rec['flow']) or {}
     # the executor of the config now, not the one of the last start: a retry may have changed it
-    route = decideroute.route_start(rec, info, executor_of(rec['folder']))
-    command, problem = command_for(rec['folder'], Path(rec['job']),
-                                   result_file(rec['flow'], rec['id']).parent, route)
+    route = decideroute.route_start(rec, info, decidecommand.executor_of(rec['folder']))
+    command, problem = decidecommand.command_for(
+        rec['folder'], Path(rec['job']), result_file(rec['flow'], rec['id']).parent, route)
     if problem:
         return failed_start(rec, problem)
     sid = sessions.new_session_id(decidelaunch.KIND)
@@ -360,7 +302,7 @@ def new_start(rec):
     save(rec)  # first: a rerun after a kill launches this id and no second session
     log(rec, kind='note', by='autopilot',
         text=f"started decision {rec['ref']} ({rec['event']}) as session {sid}",
-        reason=f"start {len(rec['starts'])} of {decidejob.MAX_STARTS}")
+        reason=f"start {counted_starts(rec)} of {decidejob.MAX_STARTS}")
     decideroute.announce(rec, begun, info)
     launch(rec)
 
@@ -421,7 +363,7 @@ def advance(ref):
 
 def step(rec):
     state = rec.get('state')
-    if state == 'settled':
+    if state == 'settled' or legacy_repair(rec):
         return None
     if state == 'asking':  # a kill came between the settle and the question
         return ask(rec)
@@ -442,6 +384,59 @@ def step(rec):
     rec.update(state='lost' if lost else 'running', fix=f'AP resume {sid}' if lost else None)
     save(rec)
     return None
+
+
+def legacy_due(rec):
+    """True when the last start of the open decision rec is over and has a job of 2.2.1 that names
+    a gone file (`decidelegacy`), or a kill stopped its repair. It writes nothing."""
+    begun = (rec.get('starts') or [{}])[-1]
+    marked = begun.get('problem') == decidelegacy.PROBLEM
+    if not begun or rec.get('state') in ('settled', 'asking') \
+            or not (marked or decidelegacy.stale(rec)) or flow_quiet(rec['flow']):
+        return False
+    sid = begun.get('session')
+    return marked or decidelegacy.replaceable(rec, *session_files(sid and guard.newest(sid)))
+
+
+def legacy_repair(rec):
+    """Start a decision of 2.2.1 again when `legacy_due`: end its lost session, mark its start,
+    write the new job, then go on as after a failed start (`after_end`: the flow budget, the new
+    start). The caller holds `record_lock`. True when it did the step of the decision."""
+    if not legacy_due(rec):
+        return False
+    begun = rec['starts'][-1]
+    if begun.get('problem') != decidelegacy.PROBLEM:
+        try:
+            if begun.get('session'):
+                control.end_replaced(guard.newest(begun['session']), decidelegacy.ENDED)
+        except (flows.FlowError, common.LockTimeout):  # another command moves it now
+            return False
+        begun.update(problem=decidelegacy.PROBLEM, end=begun.get('end') or common.now())
+        rec['fix'] = None
+        save(rec)  # before the new job: after a kill the mark says that the repair is open
+        log(rec, kind='note', by='autopilot', reason=decidelegacy.PROBLEM,
+            text=f"decision {rec['ref']} gets a new job: the old one names a plugin that is gone")
+    info = flows.load_flow(rec['flow']) or {}
+    sha, problem = decidelegacy.rewrite_job(rec, (rec['folder'], info.get('repo')))
+    if problem:
+        settle(rec, 'gave-up', problem)
+    else:
+        rec['job_sha'] = sha
+        after_end(rec, decidelegacy.PROBLEM)
+    return True
+
+
+def repair_flow(flow):
+    """`legacy_repair` for each decision of the flow, before `flow recover` reads it. No error
+    leaves it, and with no such decision it writes nothing. A busy lock: its owner repairs it."""
+    if flow_quiet(flow):  # also an unknown flow: the caller gives the error
+        return
+    root = decisions_dir(flow)
+    for did in sorted(d.name for d in root.iterdir()) if root.is_dir() else ():
+        with contextlib.suppress(Exception, SystemExit):
+            if ID_RE.fullmatch(did) and legacy_due(read_record(flow, did)):
+                with record_lock(flow, did, wait=0, stale=0):
+                    legacy_repair(read_record(flow, did))
 
 
 def read_result(rec):
@@ -499,7 +494,7 @@ def after_end(rec, problem):
     the flow and its budget allow it, else the decision settles `gave-up`."""
     begun = rec['starts'][-1]
     begun['problem'] = problem
-    if problem in NO_RETRY or len(rec['starts']) >= decidejob.MAX_STARTS:
+    if problem in NO_RETRY or counted_starts(rec) >= decidejob.MAX_STARTS:
         return settle(rec, 'gave-up', problem)
     if flow_quiet(rec['flow']):
         return settle(rec, 'gave-up', problem)
