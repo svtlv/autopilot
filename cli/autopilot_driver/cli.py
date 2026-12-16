@@ -63,7 +63,7 @@ def cmd_publish_flow(args):
 
 def build_parser(description=None):
     """The parser of every command; description is the help text of autopilot.py."""
-    p = argparse.ArgumentParser(prog='autopilot.py', description=description,
+    p = argparse.ArgumentParser(prog='autopilot', description=description,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--version', action='version',
                    version=f'autopilot {resources.cli_version() or "unknown"}',

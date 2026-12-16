@@ -88,7 +88,7 @@ def start_simple_run(flow, plan, run_args=(), cli_args=()):
     worktree; here the process gets its folder back, also after a refusal: the conductor reads the
     repository of the flow in its later passes. What the command printed goes to stdout."""
     out, here = io.StringIO(), os.getcwd()
-    parser = argparse.ArgumentParser(prog='autopilot.py')
+    parser = argparse.ArgumentParser(prog='autopilot')
     add_parser(parser.add_subparsers(dest='cmd', required=True))
     try:
         with contextlib.redirect_stdout(out):

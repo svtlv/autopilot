@@ -208,7 +208,7 @@ class AccountHook(Clocked):
             patcher = unittest.mock.patch.object(acctswitch, name)
             self.addCleanup(patcher.stop)
             setattr(self, name, patcher.start())
-        self.ap_command = f'python3 "{common.SCRIPT}"'
+        self.ap_command = f'"{common.LAUNCHER}"'
 
     def tearDown(self):
         for call in (self.stop_supervisor, self.resume):  # a hook never moves a session

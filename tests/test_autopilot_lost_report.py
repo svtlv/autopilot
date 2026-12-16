@@ -24,7 +24,7 @@ from test_autopilot_guard import FLOW, LOST, NEW, OLD  # noqa: E402
 LIVE = watchdogs.LIVE
 WROTE = 1_700_000_000.0
 STAMP = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(WROTE))
-AP = f'python3 "{common.SCRIPT}"'
+AP = f'"{common.LAUNCHER}"'
 LIMIT_RE = r"LIMIT claude You've hit your limit · resets \d\d:\d\d \(in 30 min\)"
 
 

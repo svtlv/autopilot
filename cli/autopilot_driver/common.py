@@ -27,7 +27,19 @@ except ImportError:  # Windows
 
 
 WINDOWS = os.name == 'nt'
+
+
+def launcher_of(entry, windows=WINDOWS):
+    """The launcher of the entry file `entry` (`autopilot.cmd` on Windows, else `autopilot`): beside
+    `autopilot.py` in a checkout, one folder above `lib/autopilot.py` in the archive."""
+    entry = Path(entry)
+    folder = entry.parent.parent if entry.parent.name == 'lib' else entry.parent
+    return folder / ('autopilot.cmd' if windows else 'autopilot')
+
+
+# SCRIPT: the Python entry file, started with sys.executable. LAUNCHER: only a text names it.
 SCRIPT = Path(__file__).resolve().parent.parent / 'autopilot.py'
+LAUNCHER = launcher_of(SCRIPT)
 CLI_NAMES = ('ralphex.windows', 'ralphex')
 ROUTER = 'agrouter'
 SETUP_HINT = 'run `autopilot setup-check` and install each item that it lists'

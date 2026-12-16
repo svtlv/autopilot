@@ -1,0 +1,32 @@
+#!/bin/sh
+# Launcher of the autopilot CLI. It finds Python 3.9 or newer and runs the entry file by its own
+# real path (the entry file finds the driver beside it). It has no override variable.
+self=$0
+# follow each link of the launcher to the real file (a portable loop: each system has readlink)
+while [ -h "$self" ]; do
+    dir=$(cd "$(dirname "$self")" && pwd -P)
+    link=$(readlink "$self")
+    case $link in
+        /*) self=$link ;;
+        *) self=$dir/$link ;;
+    esac
+done
+here=$(cd "$(dirname "$self")" && pwd -P)
+# the archive keeps the driver in lib/, a checkout keeps it beside the launcher
+if [ -f "$here/lib/autopilot.py" ]; then
+    entry=$here/lib/autopilot.py
+else
+    entry=$here/autopilot.py
+fi
+check='import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)'
+for python in python3 python; do
+    if command -v "$python" >/dev/null 2>&1 && "$python" -c "$check" >/dev/null 2>&1; then
+        exec "$python" "$entry" "$@"
+    fi
+done
+# the Python launcher of Windows, for a shell on Windows
+if command -v py >/dev/null 2>&1 && py -3 -c "$check" >/dev/null 2>&1; then
+    exec py -3 "$entry" "$@"
+fi
+echo "autopilot needs Python 3.9 or newer. Install it from https://www.python.org/downloads/ and run autopilot again." >&2
+exit 1

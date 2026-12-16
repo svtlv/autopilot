@@ -218,7 +218,7 @@ class Hook(FlowCase):
         self.assertIn(f'autopilot simple flow {flow} (add caching) is at stage plan '
                       '(active worker(s) plan-1); no chat is watching it', text['additionalContext'])
         self.assertIn('flow next --flow <flow>', text['additionalContext'])
-        self.assertIn(str(common.SCRIPT), text['additionalContext'])  # the driver in `cli/`
+        self.assertIn(str(common.LAUNCHER), text['additionalContext'])  # the launcher in `cli/`
         self.assertEqual(json.loads(direct.stdout), json.loads(hooked.stdout))
 
 

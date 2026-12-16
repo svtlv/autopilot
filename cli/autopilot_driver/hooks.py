@@ -8,14 +8,14 @@ import time
 from pathlib import Path
 
 from . import account, acctswitch, chataccount, common, switchreport, watchdog
-from .common import one_line, read_json, SCRIPT, state_root
+from .common import LAUNCHER, one_line, read_json, state_root
 from .sessions import in_repo
 from .watch import (
     limit_line, recent_sessions, short_text, TO_POST, unreported_end, watch_status)
 from .flows import DONE, FlowError, load_flow, step_id, watcher_state
 from .flowwatch import CURSOR, flow_activity, flow_list
 
-AP = f'python3 "{SCRIPT}"'
+AP = f'"{LAUNCHER}"'
 
 
 def iso_epoch(text):
