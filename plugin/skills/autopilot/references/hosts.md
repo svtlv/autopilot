@@ -18,7 +18,7 @@ are optional. The driver uses the same Python implementation on all platforms.
 
 | Capability | Why | When missing |
 |---|---|---|
-| Shell commands (Claude Code: `Bash`) | Every step calls the driver (`python3`, `git`, the runner) | The skills cannot work; say so and stop. |
+| Shell commands (Claude Code: `Bash`) | Every step calls the installed CLI (`autopilot`), `git` and the runner | The skills cannot work; say so and stop. |
 | Long-lived processes with network | The driver's supervisor outlives the command that starts it; models need the network; the setup checks log in to the agents and the Git remote | Run autopilot commands with full access (outside the sandbox, or with the host's escalation/approval), also `doctor`, `setup-check` and the build commands of setup. `doctor` adds a `setup_incomplete` item when the shell has no network. |
 | Reading and writing files (Claude Code: `Read`, `Write`, `Edit`, `Glob`, `Grep`) | Sibling skills and references are loaded by path; plans, epics and configs are written | Shell commands do it |
 
@@ -43,7 +43,7 @@ a nested `claude` or `codex` never believes it runs inside the host.
 | Orca chat session (`ORCA_AGENT_SESSION_ID` and the `orca` command), only in a flow | The same line goes to the chat with `orca agent send` | Desktop notification. Every other terminal and Codex need no Orca |
 | Scheduled prompts (Claude Code: `CronCreate`, and `CronDelete` to end one) | The wake-up of a limited flow ("Waking a Limited Chat"). Also the optional chat wake cron when the tab cannot be typed into: it wakes an idle chat (`control.md`) | Typed wake line, notification |
 | User job manager of the system (launchd, `systemd --user`, Task Scheduler) | Keeps the watchdog alive, which restarts a lost supervisor with no chat and no tool of the host, the same in every host (`control.md`). It starts the watchdog again after a kill and at the login | A detached watchdog process: no restart after a kill and no start at the login |
-| Plugin hooks (`UserPromptSubmit`, `Stop`: Claude Code, Codex after trust) | Tell a chat about unwatched runs; keep the owner chat watching | `AP watch-status` at the start of any autopilot skill |
+| Plugin hooks (`UserPromptSubmit`, `Stop`, `SessionStart`: Claude Code, Codex after trust) | Tell a chat about unwatched runs; keep the owner chat watching | `AP watch-status` at the start of any autopilot skill |
 | Chat id in the environment (Claude Code: `CLAUDE_CODE_SESSION_ID`; Codex: `CODEX_THREAD_ID`) | Tells the owner chat from another chat; the hooks and `flow next` then see a change of its account | A flow or session with no owner counts every `flow next` and `next` call as its chat. With no hooks, the account check is the start of the next `flow next` or `next` ("Check the Account First" in `limits.md`). To continue the work of a chat with an id in a host without one, log in to the new account, then run `AP stop <session>` and `AP resume <session>` |
 | Loading an Autopilot skill by name (Claude Code: the Skill tool, Codex: `$name`) | Setup and other steps that call an Autopilot skill | Follow the linked instructions for that skill |
 | Selecting an external skill from a plain-language request | Reports and other external tasks | Follow the applicable Autopilot reference |
@@ -314,7 +314,7 @@ To give a host more than that, add these parts. Change no other code:
 | One row | `HOSTS` in `cli/autopilot_driver/hostenv.py` | The name in `doctor`, the owner chat, the sandbox facts and a clean environment for the runner |
 | The tools of the host | The tables of this file, each with its fallback | The chat uses these tools |
 | The form of its commands | "Naming the Commands" | Next steps that the user can type |
-| The hooks, when the host has them | Its plugin files: call `autopilot.py hook prompt`, `hook stop` and `hook session-start` with JSON on stdin (`session_id`, `cwd`) | The chat hears about unwatched work |
+| The hooks, when the host has them | Its plugin files: call `hooks/hook.sh prompt`, `hook.sh stop` and `hook.sh session-start` with JSON on stdin (`session_id`, `cwd`). The script runs `autopilot hook <event>` through the finder | The chat hears about unwatched work |
 
 One row has these fields. Only the first two are necessary:
 

@@ -38,7 +38,8 @@ order:
 
 ```
 notice ─► cat the output ─► other tool calls (checks, answers) ─► start AP next
-       ─► last message: the update lines in one text block ─► end the turn
+       ─► last message: the update lines in one text block, then 1 to 3
+          plain sentences, then a question ─► end the turn
 ```
 **Note:** the update lines come last, after every tool call. No tool call
 comes after them, not even a check that the watcher holds the run.
@@ -146,12 +147,15 @@ the same way, so a run's chat is a clean timeline.
 Never rewrite an update line into a sentence. Never shorten it or drop
 its model, effort, `how`, steps or `Plan:`/`Done:` line. The Output
 Language rules do not apply to these lines: they are driver output, like
-an error message. Add no text around the block, except a reply to the
-user or a decision. Post the lines also when the same wake runs other
-commands, in the last message ("The Last Message Stays"). The `Stop` hook
-checks this: a line that is not in the last message blocks the end of the
-turn once ("Hooks" in `control.md`). Do not paraphrase `activity`, add "still working"
-lines or post the task list again. A sample run:
+an error message. Put nothing above the block. Add 1 to 3 short plain
+sentences below it: what the lines mean, what comes next, and whether a
+question is open. A reply to the user or a decision goes below the block
+too. A question stays last. Post the lines also when the same wake runs other
+commands, in the last message ("The Last Message Stays"). The `Stop` hook checks this: a
+line that is not in the last message, or that is in it but outside a `text`
+block, blocks the end of the turn once ("Hooks" in `control.md`). Do not
+paraphrase `activity`, add "still working" lines or post the task list
+again. A sample run:
 
 ```
 ▶ Task 1/13 started: Data model and schema migration · claude-opus-5-5 (xhigh) · chosen by agrouter · steps 0/67
@@ -288,12 +292,13 @@ above stays the same:
 | `PROMPT <kind> (id N)` | `QUESTION <qid> (from <worker>, Story 3: UserService, <kind>)`: relay it ("Relay a Question" in `orchestrator.md`) |
 | `FAILED`, `LOST` | `LOST`, `QUIET WORKER`: run `AP flow recover --flow <flow>` ("Recover the Flow" in `orchestrator.md`) |
 | `ACCOUNT CHANGED` with a `next:` line | `ACCOUNT CHANGED` with one line for each session ("After an Account Change" in `orchestrator.md`) |
-| — | `Story 3: UserService: planning → running`, `FLOW stopping → stopped` |
-| — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each as one line ("Change Requests" in `orchestrator.md`) |
+| — | `Story 3: UserService: planning → running` goes in the block. `FLOW stopping → stopped` stays outside it |
+| — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each in the block, with the other update lines ("Change Requests" in `orchestrator.md`) |
 | — | `LIMIT`, `LONG LIMIT`, `WAKE`: the wake-up at a limit reset ("The Wake Path" in `orchestrator.md`) |
 
 `flow next` holds routine lines for up to 30 minutes ("Grouped Updates" in
-`driver.md`). Post the tagged lines as they are, with their tag. The `next`
+`driver.md`). Post the tagged lines as they are, with their tag, in one block
+("Watch the Flow" in `orchestrator.md`). The `next`
 text of a story session names the story too: `session <id> · Story 3:
 UserService · run · running` and `[Story 3: UserService] ...` lines. Only the
 orchestrator writes to the user.

@@ -19,6 +19,23 @@ repository that builds Go code needs Go: that is a repository tool
 their start. Upgrade when the installed version is older or missing. Show
 the command and get a yes before running any installer.
 
+## Autopilot CLI
+
+The plugin calls the installed `autopilot` command, from `github.com/svtlv/autopilot`. The
+finder (`find_cli.py where`) prints the install or upgrade commands for the system when the
+CLI is missing or below the range of the plugin ("When the Driver Cannot Start" in
+`tool-check.md`). Show them, get a yes and run them as the tool rows below.
+
+| Platform | Install | Upgrade |
+|---|---|---|
+| macOS (Homebrew) | `brew tap svtlv/autopilot https://github.com/svtlv/autopilot.git` then `brew install --cask autopilot` | `brew update && brew upgrade --cask autopilot` |
+| Linux / macOS without a package manager | `curl -fsSL https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install.sh \| sh` (installs to `~/.local/bin`) | rerun the installer |
+| Windows (PowerShell script) | `irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 \| iex` (installs to `%LOCALAPPDATA%\Programs\autopilot`). Use `pwsh`, else `powershell.exe` without `PSModulePath` ("Windows PowerShell Commands") | rerun the installer |
+
+The finder searches the `PATH` folders, then `~/.local/bin` and `%LOCALAPPDATA%\Programs\autopilot`.
+It never runs a file of the repository. A CLI above the range needs a newer plugin: update the
+plugin, not the CLI.
+
 ## Choosing the Method
 
 | `via` of the copy first on `PATH` | Action |

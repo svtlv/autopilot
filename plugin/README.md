@@ -273,15 +273,15 @@ the file with `git rm` in the fixing commit.
 
 Agents run commands without a terminal and cannot keep a process open
 between calls, while the runner asks questions in a terminal picker and runs
-for hours. A small Python driver (`cli/autopilot.py`,
+for hours. A small Python driver (the installed `autopilot` command,
 standard library only) sits between them:
 
 ```
-agent ──► autopilot.py plan|run ──► detached supervisor ──► runner CLI
-  ▲                                   │  stdin pipe, fzf/editor shims
-  │                                   ▼
-  └──── autopilot.py next ◄──── state.json + output.log
-  └──── autopilot.py answer ───► inbox ───► supervisor ───► runner stdin
+agent ──► autopilot plan|run ──► detached supervisor ──► runner CLI
+  ▲                                │  stdin pipe, fzf/editor shims
+  │                                ▼
+  └──── autopilot next ◄──── state.json + output.log
+  └──── autopilot answer ───► inbox ───► supervisor ───► runner stdin
 ```
 **Note:** planning and the run both go through this path, so agrouter
 picks the model for plan creation as well as for tasks and reviews (unless
@@ -574,15 +574,22 @@ open, each reply of the chat ends with an "Open question" block.
 
 ### Hooks
 
-The plugin ships `UserPromptSubmit` and `Stop` hooks (`hooks/hooks.json`,
-the schema Claude Code and Codex share). They print nothing unless a run in
+The plugin ships `UserPromptSubmit`, `Stop` and `SessionStart` hooks (`hooks/hooks.json`,
+the schema Claude Code and Codex share). Each runs `hooks/hook.sh <event>`, which starts
+`scripts/find_cli.py run hook <event>`: the finder runs `autopilot hook <event>` from the
+installed CLI. With no CLI, or a CLI outside the range of `scripts/cli-versions.json`, a hook
+prints nothing. The `SessionStart` hook (`session-start`) gives the same notice as the prompt
+hook when a session starts, so a new chat hears about unwatched work before you write.
+Claude Code and Codex both have this event, with the same input. The hooks print nothing unless a run in
 the repository has no chat watching it, lost its supervisor and needs a
 resume, or ended without a report. Then they
 tell the chat, and keep the chat that started the run from ending its turn
-without a watcher. The `Stop` hook also holds that chat back once when an
+without a watcher. The `Stop` hook also holds that chat back once in two cases. An
 update line (with the model, effort and who chose them) that `AP next` gave
 it is not in the last message of the turn: only that message stays in the
-chat history. For an active flow, both hooks direct the chat to `AP flow
+chat history. Or the line is present but outside the one `text` block that
+`AP flow next` marks between two marker lines (see "Update Formats" in
+[monitoring.md](skills/autopilot/references/monitoring.md)). For an active flow, both hooks direct the chat to `AP flow
 next --flow <flow>`, also before any runner session exists (in triage or
 at the epic), so a new chat can continue the flow. Codex runs them after
 you trust them in its hook review. Hosts without hooks still get the typed
@@ -606,7 +613,7 @@ files: the same command reads them when you run it again.
 
 ### Driver Commands
 
-`AP` is `python3 cli/autopilot.py` (from the repository root). Version 2 adds
+`AP` is the installed `autopilot` command (the skills find it with `scripts/find_cli.py where`). Version 2 adds
 these commands to the v1 set (`plan`, `run`, `next`, `answer`, `publish`,
 `report`, ...); [driver.md](skills/autopilot/references/driver.md) has
 every flag.
@@ -645,10 +652,10 @@ it. See "Which Account Is Limited" in
 
 ### Code Layout
 
-`cli/autopilot.py` is a thin entry file. The code lives in the package
+The entry file of the CLI is a thin file. The code lives in the package
 `cli/autopilot_driver/` beside it, in modules of 600 lines or fewer
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
-The launchers `cli/autopilot` (POSIX) and `cli/autopilot.cmd` (Windows) find
+The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
 version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
@@ -662,7 +669,7 @@ The CLI runs from a copy of `cli/` alone.
 | `setupcli`, `userconfig`, `classifier`, `notify`, `findcli`, `toolcheck`, `tools`, `gate`, `setupcheck`, `routecheck` | the setup commands: the global configs, the classifier key lines, ralphex notifications, the runner lookup, the tool checks, the gate for new work, the final check and its paid router decision |
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |
 | `plancheck`, `sessions`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `readiness`, `control`, `resumematch` | plans and runs: `check-plan`, session start and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the reasons for a draft, stop and resume, the checks of the session resume |
-| `events`, `watch`, `answers`, `delivery`, `wake`, `hooks`, `report`, `routerlog` | watching: update lines, `next`, answers, the delivery of a queue answer, wake lines, hooks, the final report, agrouter log lines per session |
+| `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, agrouter log lines per session |
 | `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductprompt`, `conductstory`, `conductend`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `conductfix`, `conductfail`, `conductheal`, `conductlaunch`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the prompts of the design session and of a story plan session that the conductor handles, the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan |
 | `account`, `chataccount`, `quota`, `quotadisk` | the account record of a session, a limit episode and the chat of a flow, and `quota-probe` (see "Which Account Is Limited" in [limits.md](skills/autopilot/references/limits.md)) |
 | `acctswitch`, `switchreport`, `sessioncarry` | the account switch: move the sessions to the new account of the chat, the `ACCOUNT CHANGED` text, and the copy of the conversation files in `resume` |
@@ -839,23 +846,46 @@ as it was.
 
 | Need | For |
 |---|---|
-| Python 3.9+, git | the driver |
+| Python 3.9+, git | the finder and the driver |
+| the installed `autopilot` CLI, in the range that `scripts/cli-versions.json` names | the skills and the hooks call it; `scripts/find_cli.py` finds it and checks its version |
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
 | `agrouter` (v1.0.0+ recommended) + classifier key | model routing (optional: runs work with fixed models too); v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
 
 ## Install
 
-**Status:** the marketplace install does not work yet. A marketplace install
-takes only `plugin/`, and the driver is in `cli/`. Until story 8 of the move
-epic, use a checkout (see "Install from a checkout").
+**Status:** the plugin installs from the marketplace of this repository, and it
+needs the installed `autopilot` CLI. A marketplace install takes only
+`plugin/`, so the plugin never holds the CLI. The release of the CLI (the
+Homebrew cask and the install scripts) is not published yet: until it is, the
+install commands that the finder prints do not work.
 
 The driver and the plugin sit in one repository. The driver reads no file of
 `plugin/`: its data files (the decision model, the design format, the wrapper
 templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and the
-module `resources` reads them. The plugin still finds the driver in `cli/`, next
-to `plugin/`, in a checkout. Story 8 removes that path, when the plugin calls an
-installed CLI.
+module `resources` reads them. The plugin reads no file of `cli/`: it calls the
+installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against
+the range of `plugin/scripts/cli-versions.json`. It never runs a file of the checkout.
+
+### The CLI That the Plugin Needs
+
+The plugin accepts the CLI versions in the range of `plugin/scripts/cli-versions.json`
+(now `>=1.0.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
+`python3 <skill-dir>/../../scripts/find_cli.py where` once (`py -3` on Windows). The
+finder checks `autopilot --version` against the range and then prints the absolute path of
+the CLI, which the skill uses as `AP`. When the CLI is not usable, the finder prints a message
+and the skill shows it to you:
+
+| State | Exit of `where` | Message |
+|---|---|---|
+| CLI found, in the range | 0 | none: the path is on stdout |
+| no CLI | 3 | the install message: Homebrew cask on macOS, the install script on Linux and macOS, the PowerShell install script on Windows |
+| CLI below the range | 4 | the upgrade message, with the installed and the accepted version |
+| CLI above the range | 5 | the plugin needs a newer version: update the plugin (see [Update](#update)) |
+| the CLI does not answer `--version` | 6 | run that command in a terminal to see the error |
+
+A hook runs `find_cli.py run hook <event>` and fails open: with no CLI, or a CLI outside the
+range, it prints nothing and exits 0, so a missing CLI never blocks the chat.
 
 ### Install from a checkout
 
@@ -869,12 +899,15 @@ cd autopilot
 claude --plugin-dir ./plugin
 ```
 
-The skills and the hook find the driver at `../cli/autopilot.py`, relative to
-`plugin/`. Do not move `plugin/` away from `cli/`.
+The skills and the hooks call the installed `autopilot` command, which the finder
+(`plugin/scripts/find_cli.py`) finds. They need no file of `cli/`, so a checkout needs the
+installed CLI too.
 
-### Install from the marketplace (not yet available)
+### Install from the marketplace
 
-These commands work after story 8. Do not use them before.
+Install the CLI first (see "The CLI That the Plugin Needs"), then the plugin. Add only one
+marketplace of autopilot. The marketplace of this repository is `svtlv-autopilot`; it is not
+the old marketplace of the plugin.
 
 Claude Code:
 
@@ -892,8 +925,8 @@ codex plugin add autopilot@svtlv-autopilot
 
 ### Update
 
-In a checkout, update with `git pull`. The marketplace commands below work
-after story 8.
+In a checkout, update with `git pull`. A new plugin version can need a newer CLI: when
+`find_cli.py where` exits with 4, upgrade the CLI. When it exits with 5, update the plugin.
 
 To update to a new version, update the marketplace first, then the plugin.
 
@@ -926,9 +959,8 @@ only adds one more way to wake an idle chat.
 Any other agent host that loads `SKILL.md` skills (Gemini CLI, OpenCode,
 Cursor, Copilot, ...): link the five directories in
 `plugin/skills/` side by side into the host's skills directory (they
-reference each other with `../`). Keep the clone: the skills find the driver at
-`../../../cli/autopilot.py`, so a copy outside the checkout loses it until
-story 8. Describe the task to the host, for example,
+reference each other with `../`). Keep `plugin/scripts/` beside `plugin/skills/`: each skill
+finds the installed `autopilot` command with `../../scripts/find_cli.py`. Describe the task to the host, for example,
 "Use Autopilot to add caching." The host can use any installed skill that
 explains and summarizes a file.
 

@@ -14,7 +14,8 @@ autopilot/
 ├── plugin/
 │   ├── .claude-plugin/plugin.json  # Claude Code manifest
 │   ├── .codex-plugin/plugin.json   # Codex manifest, skills: "./skills/"
-│   ├── hooks/              # hook.sh and hooks.json
+│   ├── hooks/              # hook.sh and hooks.json (UserPromptSubmit, Stop and SessionStart)
+│   ├── scripts/            # find_cli.py (the finder) and cli-versions.json (the CLI versions that the plugin accepts)
 │   ├── skills/             # The five skills; references/ hold the documents
 │   └── README.md           # Plugin documentation
 ├── .claude-plugin/
@@ -40,6 +41,8 @@ Keep epics out of `docs/plans/`: the plan runner reads every file there as a pla
 
 The driver reads no file of `plugin/`. Its data files (the decision model, the design format, the wrapper templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and `cli/autopilot_driver/resources.py` reads them.
 
+The plugin reads no file of `cli/` and runs no file of the checkout. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against the range in `plugin/scripts/cli-versions.json`. A marketplace install takes only `plugin/`.
+
 ## Skill Conventions
 
 These rules apply to all skills in `plugin/skills/`:
@@ -51,6 +54,8 @@ These rules apply to all skills in `plugin/skills/`:
 - **User-invoked skills:** Include `argument-hint` and `allowed-tools` for Claude slash commands. Codex uses `$skill-name` and its available tools. Keep shared instructions usable without the Skill or AskUserQuestion tool of Claude. Store version information under `metadata`.
 - **Reports:** Link each report for the user to "Reports for the User" in `plugin/skills/autopilot/references/report.md`. Add a new report to that table and to `REPORTS` in `tests/test_autopilot_layout.py`.
 - **Worker guard:** Add each new `.md` under `plugin/skills/` to `GUARDED` in `tests/test_autopilot_layout.py`. No guarded doc names the old worker path (`WORKER_PHRASES` there): the conductor runs each step.
+- **CLI calls:** A skill finds the CLI only through the finder: it runs `find_cli.py where` once, from the active skill folder, and then runs the printed absolute path as `AP`. No skill or document of `plugin/` names `cli/autopilot.py` or any other `python3 <path>` form. A hook runs only the path of the finder (`find_cli.py run hook <event>`). Read the accepted CLI versions only through the finder.
+- **Contract:** Each CLI command or option that a document of `plugin/` uses has an entry in `CONTRACT` of `tests/test_plugin_contract.py`. Add the entry in the same change as the document. The test fails on a use with no entry and on an entry with no use.
 - **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
 
 ## Plan Rules
@@ -65,6 +70,8 @@ These rules apply to all skills in `plugin/skills/`:
 ## Path Portability
 
 Never hardcode absolute paths inside hook commands or MCP server configs. Hook commands may use `${CLAUDE_PLUGIN_ROOT}` (also supplied by Codex for compatibility). Scripts should accept `${PLUGIN_ROOT}` first and fall back to `${CLAUDE_PLUGIN_ROOT}` or their own file location. Skill shell commands must resolve helpers from the active skill path because these environment variables are not guaranteed outside hooks. Codex hooks require trust review in the host before running.
+
+The finder is the one place that finds the CLI. `hook.sh` only finds a Python and starts `plugin/scripts/find_cli.py run hook <event>`: the shell never sees the path of the CLI. The finder follows the lookup rules of `toolcheck.lookup`: it searches the absolute `PATH` folders and the install folders, and it skips a relative or empty `PATH` entry, a folder in the repository, a link into the repository and, on Windows, the current folder. It never runs a file of the checkout. It uses the standard library only and runs on Python 3.9 (`tests/test_autopilot_layout.py` parses it as 3.9). `plugin/scripts/cli-versions.json` is the one file that holds the accepted range of CLI versions. Change it only with the finder tests (`tests/test_plugin_find_cli.py`), and only when the plugin works with the new range.
 
 ## Large Helper Scripts
 
@@ -165,4 +172,4 @@ python3 scripts/validate_plugins.py
 python3 scripts/run_tests.py   # the unit run; --all is the CI command
 ```
 
-In a checkout, the plugin finds the driver at `../cli/autopilot.py`. A marketplace install takes only `plugin/`, so it has no driver yet. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).
+In a checkout, the plugin reads no file of `cli/`. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds, so install the CLI first. A marketplace install takes only `plugin/` and needs the same CLI. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).

@@ -59,7 +59,7 @@ Resolve paths from the directory holding this `SKILL.md`:
 
 | Item | Path |
 |---|---|
-| Driver | `../../../cli/autopilot.py` |
+| CLI finder | `../../scripts/find_cli.py` |
 | Driver reference | `../autopilot/references/driver.md` |
 | Watch, relay, design review, change requests | `../autopilot/references/orchestrator.md` |
 | Response times | `../autopilot/references/response-times.md` |
@@ -72,12 +72,15 @@ The driver carries two long texts. `AP guide design-format` prints the epic form
 story rules and the svtlv conversion. `AP guide decision-model` prints the rules of the
 decision-model mode. Neither is a file of this plugin.
 
-Below, `AP` means `python3 <absolute driver path>` (`py -3` on Windows
-if `python3` is missing), with the `env` line of the flow
-(`AUTOPILOT_STATE_DIR=<absolute state root>`) in front. If the
-`autopilot` directory is missing, stop and say that this skill needs the
-whole `autopilot` plugin installed.
-When the driver fails with a Python error (for example a `SyntaxError`
+Below, `AP` means the installed `autopilot` command, with the `env` line of the flow
+(`AUTOPILOT_STATE_DIR=<absolute state root>`) in front. Before the first call, run
+`python3 <skill-dir>/../../scripts/find_cli.py where` once, with `<skill-dir>` the folder of
+this `SKILL.md` (`py -3` on Windows if `python3` is missing). On exit code 0, `AP` is the
+absolute path that it prints (quote it): run that path directly, and do not run the finder
+again. On any other exit code, show the message that the finder printed on stderr, and stop.
+If the `autopilot` directory is missing, stop and say that this skill needs the whole
+`autopilot` plugin installed.
+When the CLI fails with a Python error (for example a `SyntaxError`
 or a missing standard-library name), tell the user to update Python to the
 latest stable version.
 

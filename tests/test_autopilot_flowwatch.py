@@ -18,7 +18,8 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autopilot_driver import (  # noqa: E402
-    account, acctswitch, common, conductrec, flows, flowwatch, hooks, questions, watch)
+    account, acctswitch, common, conductrec, flows, flowtext, flowwatch, hooks, questions,
+    switchreport, updateblock, watch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -128,12 +129,16 @@ class FlowText(unittest.TestCase):
             '(2 running, 3 failed) · waiting for you: flow-1.q1 (worker story-2) · 2 more open '
             'question(s)',
             'FLOW active → stopping',
+            updateblock.OPEN_MARK,
+            '```text',
             '[Story 2: Api · run] task 1 done',
             'Story 3: Web: running → failed (tests fail)',
             'Story 4: new → planning',
             '• flow-1.q2 is stale, nothing sent: the session ended',
             f'⏩ Run it? → yes ({NOT_ASKED})',
             '⏱ flow-1.q4 no reply in 10 min: took "SQLite"',
+            '```',
+            updateblock.CLOSE_MARK,
             '! flow-1.q4: the epic was not accepted: the file changed',
             'LOST session s-lost (Story 2: Api · run): running but its supervisor exited · log: '
             '/x/output.log · run AP flow recover --flow flow-1',
@@ -154,6 +159,95 @@ class FlowText(unittest.TestCase):
             'Which one?',
             '  1. a',
             '----- end of text -----'])
+
+
+SWITCH = {'old': 'a@x.test', 'new': 'b@x.test', 'stage': 'run', 'story': '2', 'sessions': [
+    {'session': 's-run', 'outcome': 'moved', 'text': 'continues as s-run-2', 'step': '2',
+     'kind': 'run', 'at': 'run', 'user_step': None}]}
+
+
+def progress_report(**more):
+    """A `flow next` report with every kind of progress line and two action lines."""
+    return dict({
+        'flow': 'flow-1', 'kind': 'complex', 'stage': 'steps', 'state': 'active', 'switches': [SWITCH],
+        'updates': ['[Story 2: Api · run] ▶ task 1 done\n   Plan: x\n   Done: y'],
+        'steps_changed': [{'step': '3', 'from': 'queued', 'to': 'planning', 'title': 'Web'}],
+        'closed': [{'qid': 'flow-1.q4', 'state': 'answered', 'question': 'Store?',
+                    'answer': {'waited_min': 9.6, 'summary': 'SQLite'}}],
+        'lost': [{'session': 's-lost', 'kind': 'run', 'step': '2', 'status': 'running',
+                  'log': '/x/output.log'}],
+        'steps': {'2': {'title': 'Api'}, '3': {'title': 'Web'}}}, **more)
+
+
+class UpdateBlock(unittest.TestCase):
+    """The progress lines of `flow next` are one fenced block; the action lines stay outside."""
+
+    def block_of(self, text):
+        lines = text.splitlines()
+        first, last = lines.index(updateblock.OPEN_MARK), lines.index(updateblock.CLOSE_MARK)
+        self.assertEqual(lines.count(updateblock.OPEN_MARK), 1)
+        return lines[:first], lines[first + 1:last], lines[last + 1:]
+
+    def test_the_progress_lines_are_in_one_block_and_the_action_lines_are_not(self):
+        out = progress_report()
+        before, block, after = self.block_of(flowwatch.flow_text(out))
+        self.assertEqual((block[0], block[-1]), ('```text', '```'))
+        body = '\n'.join(block)
+        for line in ('ACCOUNT CHANGED: a@x.test → b@x.test · stage run · Story 2',
+                     '[Story 2: Api · run] ▶ task 1 done', '   Plan: x', '   Done: y',
+                     'Story 3: Web: queued → planning', '⏱ flow-1.q4 no reply in 10 min: '
+                     'took "SQLite"'):
+            self.assertIn(line, body)
+        outside = '\n'.join([*before, *after])
+        self.assertNotIn('ACCOUNT CHANGED', outside)
+        self.assertNotIn('⏱', outside)
+        self.assertNotIn('Story 3', outside)
+        self.assertNotIn('LOST', body)
+        self.assertTrue(any(line.startswith('LOST session s-lost') for line in after))
+        self.assertTrue(any(line.startswith('next: run AP flow next') for line in after))
+
+    def test_the_lines_to_check_are_the_first_lines_the_head_of_a_switch_and_the_rest(self):
+        shown, check = flowtext.progress_lines(progress_report())
+        self.assertEqual(check, [
+            switchreport.head_line(SWITCH), '[Story 2: Api · run] ▶ task 1 done',
+            'Story 3: Web: queued → planning', '⏱ flow-1.q4 no reply in 10 min: took "SQLite"'])
+        self.assertEqual(shown[0], switchreport.head_line(SWITCH))
+        self.assertIn('   Done: y', shown[-3].splitlines())  # the full update, in the print order
+        self.assertEqual(shown[-1], check[-1])
+
+    def test_the_text_does_not_change_the_report_and_the_json_keeps_its_fields(self):
+        out = progress_report()
+        before = json.dumps(out, sort_keys=True)
+        flowwatch.flow_text(out)
+        self.assertEqual(json.dumps(out, sort_keys=True), before)
+        self.assertEqual(out['updates'], ['[Story 2: Api · run] ▶ task 1 done\n   Plan: x\n   Done: y'])
+
+    def test_the_scanner_reads_the_fenced_blocks_of_a_message(self):
+        for text, bodies in (
+                ('a\n```text\nx\ny\n```\nb', ['x\ny']),
+                ('~~~\nx\n~~~', ['x']),
+                ('```text\nx\n```\ntext\n````\ny\n````', ['x', 'y']),
+                ('````text\n```\nx\n```\n````', ['```\nx\n```']),  # a shorter fence is text
+                ('```text\nx\n~~~\ny\n```', ['x\n~~~\ny']),  # another character is text
+                ('   ```text\nx\n   ```  ', ['x']),  # an indent of up to 3 spaces
+                ('    ```text\nx\n    ```', []),  # 4 spaces: a code line, no fence
+                ('```text\nx\n```z', ['x\n```z']),  # a closing fence has no text after it
+                ('```text\nnever closed\nmore', ['never closed\nmore']),
+                ('``` a`b\nx', []),  # a backtick in the info string of a backtick fence
+                ('no block at all', []), ('', []), (None, [])):
+            with self.subTest(text=text):
+                self.assertEqual(updateblock.fenced_bodies(text), bodies)
+
+    def test_a_line_with_backticks_gets_a_longer_fence_and_no_line_no_block(self):
+        text = flowwatch.flow_text(progress_report(
+            switches=[], steps_changed=[], closed=[], lost=[],
+            updates=['[plan] ran `x` and ```y```']))
+        self.assertIn('````text', text.splitlines())
+        self.assertEqual(updateblock.fenced_bodies(text), ['[plan] ran `x` and ```y```'])
+        quiet = flowwatch.flow_text(progress_report(
+            switches=[], updates=[], steps_changed=[], closed=[], heartbeat=True))
+        self.assertNotIn(updateblock.OPEN_MARK, quiet)
+        self.assertIn('NO NEWS', quiet)
 
 
 class FlowNext(Clocked):
@@ -177,6 +271,85 @@ class FlowNext(Clocked):
         self.assertEqual(common.read_json(folder / 'seen.json'), cursor)
         out = self.next()
         self.assertEqual((out['question']['qid'], out['question']['reminder']), (qid, True))
+
+
+class ChatPosts(Clocked):
+    """`flow next` stores the progress lines that the Stop hook looks for in the last message."""
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(os.chdir, os.getcwd())  # a hook changes the folder
+        self.to_post = self.state / 'flows' / self.flow / watch.TO_POST
+
+    def stop(self, message):
+        """The Stop hook of the owner chat, given its last message; None when it lets it end."""
+        common.write_json(common.flow_dir(self.flow) / 'watcher.json', {'pid': os.getpid()})
+        data = {'session_id': 'chat-1', 'cwd': str(self.repo)}
+        if message is not None:  # a host that gives no message and no transcript
+            data['last_assistant_message'] = message
+        out = io.StringIO()
+        with unittest.mock.patch.object(sys, 'stdin', io.StringIO(json.dumps(data))), \
+                unittest.mock.patch.object(hooks, 'time'), contextlib.redirect_stdout(out):
+            hooks.cmd_hook(types.SimpleNamespace(event='stop'))
+        return json.loads(out.getvalue()) if out.getvalue().strip() else None
+
+    def given(self, **more):
+        """The lines that a flow next return with every kind of progress line gives the chat."""
+        shown, check = flowtext.progress_lines(progress_report(**more))
+        watch.note_to_post(common.flow_dir(self.flow), check)
+        return shown, check
+
+    def test_flow_next_stores_a_story_line_and_the_hook_takes_it_in_a_block(self):
+        with flows.edit_flow(self.flow) as info:
+            info['steps'] = {'1': {'state': 'queued', 'title': 'Api'}}
+        self.next()
+        self.assertFalse(self.to_post.exists())  # a story that appears queued is no news
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1']['state'] = 'planning'
+        out = self.next()
+        line = 'Story 1: Api: queued → planning'
+        self.assertEqual(out['steps_changed'][0]['to'], 'planning')
+        self.assertIn(f'```text\n{line}\n```', flowwatch.flow_text(out))
+        self.assertEqual(common.read_json(self.to_post)['lines'], [line])
+        self.assertIsNone(self.stop('\n'.join(updateblock.block_lines([line])) + '\nIt started.'))
+        self.assertFalse(self.to_post.exists())
+
+    def test_every_kind_of_line_in_the_block_passes_also_in_two_blocks(self):
+        shown, check = self.given()
+        self.assertEqual(len(check), 4)  # a switch, an update, a story line, a ⏱ line
+        message = '\n'.join(updateblock.block_lines(shown)) + '\n\nThe run moved on.'
+        self.assertIsNone(self.stop(message))
+        self.given()
+        two = (['```text', *shown[:2], '```', 'It moved.', '```text', *shown[2:], '```'])
+        self.assertIsNone(self.stop('\n'.join(two)))
+
+    def test_a_closed_line_outside_a_block_stops_the_chat_once(self):
+        shown, check = self.given()
+        closed = check[-1]
+        self.assertTrue(closed.startswith('⏱'))
+        loose = '\n'.join(['```text', *shown[:-1], '```', f'Note: {closed}'])
+        out = self.stop(loose)
+        self.assertEqual(out['decision'], 'block')
+        self.assertIn('not inside a code block', out['reason'])
+        self.assertIn(closed, out['reason'])
+        self.assertNotIn('not in the last message', out['reason'])
+        self.assertNotIn('Story 3', out['reason'])  # the lines in the block are no problem
+        self.assertFalse(self.to_post.exists())
+        self.assertIsNone(self.stop(loose))  # checked once: never a loop
+
+    def test_a_missing_line_stops_the_chat_once(self):
+        shown, check = self.given()
+        message = '\n'.join(updateblock.block_lines(shown[1:]))  # no ACCOUNT CHANGED line
+        out = self.stop(message)
+        self.assertIn('not in the last message', out['reason'])
+        self.assertIn(check[0], out['reason'])
+        self.assertNotIn('not inside a code block', out['reason'])
+        self.assertIsNone(self.stop(message))
+
+    def test_a_host_with_no_way_to_see_the_chat_fails_open(self):
+        self.given()
+        self.assertIsNone(self.stop(None))
+        self.assertTrue(self.to_post.exists())  # it is not checked: the next stop may check it
 
 
 class LostConductor(Clocked):

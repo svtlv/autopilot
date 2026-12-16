@@ -13,8 +13,21 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_NAME = 'autopilot'
 PLUGIN_SOURCE = './plugin'
 REPOSITORY = 'https://github.com/svtlv/autopilot'
-# The hook events that the plugin needs: hook.sh handles both.
-HOOK_EVENTS = ('UserPromptSubmit', 'Stop')
+# The hook events that the plugin needs: hook.sh handles all three, for both hosts.
+HOOK_EVENTS = ('UserPromptSubmit', 'Stop', 'SessionStart')
+# The word of the old marketplace, in two parts: the import test scans this file for it.
+OLD_MARKETPLACE = 'cc' + '-stuff'
+# The fields of a marketplace entry that would pin a version of the plugin: the host reads `master`.
+PINNING_FIELDS = ('version', 'sha', 'ref')
+# The ways to name the driver in a file of the plugin: the entry file, the launchers, the folder of
+# the checkout and the old placeholders. The plugin calls the installed command through the finder.
+DRIVER_NAMES = (re.compile(r'(?<![\w-])autopilot\.py\b'),
+                re.compile(r'\bcli/autopilot(?![\w])'),
+                re.compile(r'\.\./cli\b'),
+                re.compile(r'<driver>|driver path', re.I))
+TEXT_SUFFIXES = ('.md', '.sh', '.py', '.json', '.cmd')
+RANGE_FILE = 'scripts/cli-versions.json'
+CLAUSE_RE = re.compile(r'(>=|<=|==|>|<)\s*(\d+(?:\.\d+){0,2})')
 # The manifest fields that the two hosts must share.
 SHARED_FIELDS = ('name', 'version', 'description', 'author', 'homepage', 'repository', 'license',
                  'keywords')
@@ -68,7 +81,9 @@ def validate_marketplaces(root):
     check(all(isinstance(r, dict) for r in registries.values()), 'marketplace: the file is not an object')
     check(registries['claude'].get('name') == registries['codex'].get('name'),
           'marketplace names differ')
-    check(registries['claude'].get('name'), 'marketplace name is missing')
+    name = registries['claude'].get('name')
+    check(name, 'marketplace name is missing')
+    check(name != OLD_MARKETPLACE, 'marketplace name is the name of the old marketplace')
     for host, registry in registries.items():
         plugins = registry.get('plugins')
         check(isinstance(plugins, list) and len(plugins) == 1,
@@ -81,6 +96,11 @@ def validate_marketplaces(root):
         check(source == PLUGIN_SOURCE,
               f'{host} marketplace: source must be {PLUGIN_SOURCE}, not {source!r}')
         contained_path(root, source)
+        # The entry and its source never pin a version: the host reads the plugin from `master`.
+        for where in (item, item.get('source')):
+            if isinstance(where, dict):
+                pinned = [key for key in PINNING_FIELDS if key in where]
+                check(not pinned, f'{host} marketplace: the entry must not set {", ".join(pinned)}')
 
 
 def validate_manifests(root):
@@ -159,6 +179,37 @@ def validate_hooks(plugin, codex):
                 check(script.is_file(), f'{script}: hook file is missing')
 
 
+def version_of(text):
+    return tuple(int(part) for part in text.split('.'))
+
+
+def validate_range(plugin):
+    """The file of the CLI versions that the plugin accepts: one range, a lower bound below the upper."""
+    data = read_json(plugin / RANGE_FILE)
+    text = data.get('cli') if isinstance(data, dict) else None
+    check(isinstance(text, str), f'{RANGE_FILE}: needs {{"cli": ">=X.Y.Z,<X.Y.Z"}}')
+    clauses = [CLAUSE_RE.fullmatch(part.strip()) for part in text.split(',')]
+    check(all(clauses), f'{RANGE_FILE}: {text!r} is not a range such as ">=1.0.0,<2.0.0"')
+    low = [version_of(m[2]) for m in clauses if m[1] in ('>=', '>')]
+    high = [version_of(m[2]) for m in clauses if m[1] in ('<=', '<')]
+    check(len(clauses) == 2 and len(low) == 1 and len(high) == 1,
+          f'{RANGE_FILE}: {text!r} needs one lower bound and one upper bound')
+    check(low[0] < high[0], f'{RANGE_FILE}: the lower bound of {text!r} is not below the upper bound')
+
+
+def validate_no_driver_path(plugin):
+    """No text file of the plugin names the driver of the checkout."""
+    for path in sorted(plugin.rglob('*')):
+        if not path.is_file() or path.suffix not in TEXT_SUFFIXES or '__pycache__' in path.parts:
+            continue
+        text = path.read_text(encoding='utf-8')
+        for pattern in DRIVER_NAMES:
+            found = pattern.search(text)
+            if found:
+                raise Invalid(f'{path}: names a driver path ({found.group(0)!r}); '
+                              'the plugin calls the installed autopilot command through the finder')
+
+
 def validate(root=ROOT):
     """Check the plugin below `root` and return the number of skills. Raise `Invalid` on a broken rule."""
     root = Path(root)
@@ -166,6 +217,8 @@ def validate(root=ROOT):
     plugin, codex = validate_manifests(root)
     count = validate_skills(plugin, codex)
     validate_hooks(plugin, codex)
+    validate_range(plugin)
+    validate_no_driver_path(plugin)
     return count
 
 
