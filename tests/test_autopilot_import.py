@@ -28,6 +28,8 @@ OUTSIDE_READS = {
     '.agents/plugins/marketplace.json': 'test_autopilot_release reads the Codex registry',
     '.github/workflows/tests.yml': 'test_run_tests reads the CI command; this module reads the systems',
     'docs/backlog/README.md': 'test_autopilot_release reads the index of the backlog',
+    'docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md':
+        'test_backlog_items reads each item of `docs/backlog/*.md`; two items link to this epic',
     '.autopilot/config': 'in-process tests read the repository config of the folder they run in '
                          '(`timing.autopilot_config` through the git root)',
     'scripts/run_tests.py': 'the runner of the sets; test_run_tests imports it',

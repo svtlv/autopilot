@@ -13,8 +13,8 @@
 |---|---|---|---|---|---|---|
 | 1 | Import the code and the tests, and run CI on three systems | none | done | `docs/plans/20261215-import-the-code-and-the-tests-and-run-ci.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-1-import-the-code-and-the-tests-and-run-ci` | [#1](https://github.com/svtlv/autopilot/pull/1) |
 | 2 | Agent context: AGENTS.md, CLAUDE.md and the doc settings | 1 | done | `docs/plans/20261216-agent-context-agents-md-claude-md-and-the-doc-settings.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-2-agent-context-agents-md-claude-md-and-th` | [#2](https://github.com/svtlv/autopilot/pull/2) |
-| 3 | Move the open backlog items and add the Go rewrite item | 1 | running | `docs/plans/20261216-move-the-open-backlog-items-and-add-the-go-rewrite-item.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-3-move-the-open-backlog-items-and-add-the` | [#3](https://github.com/svtlv/autopilot/pull/3) |
-| 4 | Remove the worker-path code | 2 | queued | — | — | — |
+| 3 | Move the open backlog items and add the Go rewrite item | 1 | done | `docs/plans/20261216-move-the-open-backlog-items-and-add-the-go-rewrite-item.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-3-move-the-open-backlog-items-and-add-the` | [#3](https://github.com/svtlv/autopilot/pull/3) |
+| 4 | Remove the worker-path code | 2 | running | `docs/plans/20261216-remove-the-worker-path-code.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-4-remove-the-worker-path-code` | — |
 | 5 | Isolate the older tests and use one lock stale name | 4 | queued | — | — | — |
 | 6 | Restart a lost conductor in flow recover | 4 | queued | — | — | — |
 | 7 | Make the CLI run on its own | 5, 6 | queued | — | — | — |
