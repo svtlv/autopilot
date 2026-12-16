@@ -18,7 +18,8 @@ checks, the merge state and the head commit, in one call) and gives one verdict:
 Note: the host runs no checks for a request that has a conflict, so a `none` proves nothing then.
 A `none` counts as "no checks" only with the merge state `clean` (`ciwait.advance` with `strict`),
 and only NO_CHECKS_S after the start of the record. `ready` needs the state `clean` also for a
-`passed`: a merge state that is still `unknown` is read again one POLL_S later.
+`passed`: a merge state that is still `unknown` is read again one POLL_S later, and each such lookup
+counts as one with no answer: after MAX_ERRORS of them the verdict is `user` (`unknown`).
 
 The record is the CI record of `conductci` ({url, t, checks, sha}); the caller keeps the `ci` of
 the verdict (the whole wait: a conductor that starts again goes on with it). A record of another
@@ -36,6 +37,14 @@ from . import ciwait, common, conductci, netwait
 READY, CONFLICT, FAILED, WAIT, USER = 'ready', 'conflict', 'failed', 'wait', 'user'
 FINAL_USER = ('closed', 'manual', 'unknown')  # results that only the user can end
 NEEDS_CLEAN = ('passed', 'none')  # results that count only with the merge state `clean`
+
+
+def sync_due(synced, head, now):
+    """True when the base is to go into the epic branch again: no sync is known, the branch has
+    another head than the one that was synced (a fix was pushed), or POLL_S passed since the sync.
+    synced: {head, t} of the last sync that ended with the base in the branch, or None."""
+    synced = synced or {}
+    return not head or synced.get('head') != head or now - (synced.get('t') or 0) >= ciwait.POLL_S
 
 
 def verdict(kind, why, ci, detail=''):
@@ -67,6 +76,12 @@ def look(record, url, folder, sha):
     checks = ciwait.advance(record, seen, common.now(), network, strict=True)
     if seen and seen.get('merge'):
         checks['merge'] = seen['merge']  # also while the checks run: a conflict needs no result
+    if checks.get('result') in NEEDS_CLEAN and checks.get('merge') not in ('clean', 'conflict'):
+        # `reopen` drops this result at the next pass, so the lookup counts as one with no answer:
+        # a host that never computes the merge state ends at the user, as for a `none`
+        checks['errors'] = ((record.get('checks') or {}).get('errors') or 0) + bool(network)
+        if checks['errors'] >= ciwait.MAX_ERRORS:
+            checks['result'] = 'unknown'
     return {**record, 'checks': checks}, why or ('offline' if seen is None and not network else '')
 
 

@@ -217,6 +217,11 @@ class EndCase(fail_tests.FailCase):
     def stage(self, sid='1'):
         return self.story(sid)['stage']
 
+    def epic_fields(self):
+        """The record field `epic` with no `synced` (the time of the last sync of the base)."""
+        return {key: value for key, value in (self.record()['epic'] or {}).items()
+                if key != 'synced'}
+
     def ran(self, sid='1'):
         """Story sid with a done run: the stage `ran`; its run session."""
         run = self.to_run(sid)
@@ -633,13 +638,12 @@ class Kills(EndCase):
         live = self.session('20261210-230000-run-live', 'run', '3', self.repo)
         self.step()
         self.killed_after(steps, 'publish_epic')
-        self.assertEqual((self.stage(), self.record()['epic']), ('ended', None))
+        self.assertEqual((self.stage(), self.epic_fields()), ('ended', {'pr': None, 'ask': None}))  # no pr, no question
         self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
         self.assertIsNone(self.step())  # the request is open: only the end of the flow is left
         self.end(live)
         self.assertEqual(self.step(), {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual((len(self.epics), self.record()['epic']),
-                         (1, {'pr': EPIC_PR, 'ask': None}))
+        self.assertEqual((len(self.epics), self.epic_fields()), (1, {'pr': EPIC_PR, 'ask': None}))
 
 
 class NewerRun(EndCase):

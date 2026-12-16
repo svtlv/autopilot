@@ -88,6 +88,19 @@ class Epicready(unittest.TestCase):
         self.answer.write_text(fake.answer(fake.run_check('SUCCESS')))
         self.assertEqual(epicready.read(URL, None, SHA, later)['kind'], 'ready')
 
+    def test_a_passed_result_that_the_host_never_pairs_with_a_merge_state_ends_at_the_user(self):
+        answer = fake.answer(fake.run_check('SUCCESS'), merge='unknown')
+        out = self.read(answer)
+        self.assertEqual((out['kind'], out['ci']['checks']['errors']), ('wait', 1))
+        # each lookup counts, though the next pass drops the result: no wait with no end
+        out = self.read(answer, record=self.record(errors=ciwait.MAX_ERRORS - 2))
+        self.assertEqual((out['kind'], out['ci']['checks']['errors']), ('wait', 9))
+        out = self.read(answer, record=self.record(errors=ciwait.MAX_ERRORS - 1))
+        self.assertEqual((out['kind'], out['why']), ('user', 'unknown'))
+        # a clean state at the end of the wait resets the count
+        out = self.read(fake.answer(fake.run_check('SUCCESS')), record=self.record(errors=9))
+        self.assertEqual((out['kind'], out['ci']['checks']['errors']), ('ready', 0))
+
     def test_a_none_while_the_merge_state_is_unknown_is_no_result(self):
         out = self.read(fake.answer(merge='unknown'))
         self.assertEqual((out['kind'], out['ci']['checks']['errors']), ('wait', 1))

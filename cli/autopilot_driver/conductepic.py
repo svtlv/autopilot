@@ -2,7 +2,8 @@
 (Story 12, and Story 14 Part B).
 
 `conductstory` calls `epic` when every story ended. The flow is `done` only when the final pull
-request can merge into the base as it is now. Each pass of the gate reads the state again:
+request can merge into the base as it is now. Each pass of the gate reads the state again (the remote
+only once for each `ciwait.POLL_S`, or at a new head of the branch: `epicready.sync_due`):
 
     every story done ──► keep_open ──► sync: the base into epic/<slug>, pushed
                                            │ conflict ──► fix cycle `merge-conflict` (epic)
@@ -30,7 +31,7 @@ Rules:
   ended with `FIXED` is renewed (`conductend.renewed`), so the next event starts a new cycle.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network.
-- The questions of the epic step are in the record field `epic` ({pr, ask}). They have no timer,
+- The questions of the epic step are in the record field `epic` ({pr, ask, synced}). They have no timer,
   except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply that is no
   option counts as `Try again`. `Try again` renews the cycles and the CI record.
 - A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
@@ -71,7 +72,6 @@ CONFLICT_FIXED = epicstage.text(epicstage.CONFLICT)
 CHECKS_FIXED = epicstage.text(epicstage.CHECKS)
 READY = epicstage.text(epicstage.READY)
 WAITING = epicstage.text(epicstage.WAITING)
-FINAL_CHECKS = epicstage.text(epicstage.FINAL)
 
 note = conductprompt.note
 
@@ -227,6 +227,9 @@ def base(conductor, info):
     conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
     asks the question `epic-publish`."""
     flow = conductor.flow
+    if not epicready.sync_due(epic_record(flow).get('synced'), epicstory.head_of(info),
+                              common.now()):
+        return GO  # the gate runs in each pass: the remote is read once for each POLL_S
     try:
         got = epicsync.sync(flow, info)
     except conductpush.REFUSALS as exc:
@@ -242,6 +245,9 @@ def base(conductor, info):
     if got['merged']:
         stage(flow, epicstage.BASE, f"{info['epic'].get('branch')}: {got['head']}",
               ref=got['head'])
+    with conductrec.edit(flow) as rec:  # no change of the state: only the time of this sync
+        rec['epic'] = {'pr': None, 'ask': None, **(rec.get('epic') or {}),
+                       'synced': {'head': got['head'], 't': common.now()}}
     return GO
 
 

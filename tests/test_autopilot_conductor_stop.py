@@ -224,5 +224,29 @@ class EndTimer(end_tests.EndCase):
         self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
 
 
+class TypedStop(unittest.TestCase):
+    """A reply that the user types: a stop word stops, any other free text is `Try again`."""
+
+    def question(self, summary, by='user', recommend=None):
+        return {'state': 'answered', 'recommend': recommend, 'options': ['Try again', 'Stop the flow'],
+                'answer': {'by': by, 'summary': summary}}
+
+    def test_a_typed_stop_word_is_no_free_text_and_other_text_is(self):
+        for word in ('stop', ' Stop the flow ', 'STOP HERE', 'stop the story'):
+            with self.subTest(word=word):
+                self.assertTrue(conductanswer.is_stop(word))
+                self.assertFalse(conductanswer.free_text(self.question(word), word))
+        for text in ('please look at the logs', 'stopping later'):
+            with self.subTest(text=text):
+                self.assertFalse(conductanswer.is_stop(text))
+                self.assertTrue(conductanswer.free_text(self.question(text), text))
+
+    def test_a_typed_reply_counts_only_for_the_user_on_a_question_with_no_timer(self):
+        text = 'check again'
+        self.assertFalse(conductanswer.free_text(self.question(text, by='auto'), text))
+        self.assertFalse(conductanswer.free_text(self.question(text, recommend=1), text))
+        self.assertFalse(conductanswer.free_text(self.question('Try again'), 'Try again'))
+
+
 if __name__ == '__main__':
     unittest.main()

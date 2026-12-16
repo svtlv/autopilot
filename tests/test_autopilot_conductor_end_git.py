@@ -390,7 +390,8 @@ class Scenario(EndGitCase):
             self.assertIn(f"| {sid} | {step['title']} | done | {step['pr']} | "
                           f"{step['merged_sha'][:12]} |", body)
         epic = self.flow_json(self.flow)['epic']
-        self.assertEqual(self.record()['epic'], {'pr': epic['pr'], 'ask': None})
+        saved = {k: v for k, v in self.record()['epic'].items() if k != 'synced'}
+        self.assertEqual(saved, {'pr': epic['pr'], 'ask': None})
         self.assertEqual(flows.flow_questions(self.flow), [])
         self.assert_flow_done()
 

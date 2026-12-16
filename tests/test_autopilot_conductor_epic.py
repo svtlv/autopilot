@@ -191,6 +191,26 @@ class Base(GateCase):
         self.is_done(self.settle())
         self.assertEqual(self.merge_commits(), 1)
 
+    def test_the_base_is_read_once_for_each_poll_while_the_checks_run(self):
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        with mock.patch.object(ciwait, 'POLL_S', 3600), \
+                mock.patch.object(epicsync, 'sync', wraps=REAL_SYNC) as sync:
+            self.go(6)
+            self.assertEqual(sync.call_count, 1)  # the passes in between read no remote
+            self.assertEqual(self.record()['epic']['synced']['head'], self.git.head())
+            # the base moves, but the poll is not due and the head is the same: no sync yet
+            self.git.move_base({'base.txt': 'x\n'})
+            self.assertIsNone(self.step())
+            self.assertEqual(sync.call_count, 1)
+        with mock.patch.object(ciwait, 'POLL_S', 0), \
+                mock.patch.object(epicsync, 'sync', wraps=REAL_SYNC) as sync:
+            self.assertIsNone(self.step())  # a poll is due: the base comes in
+            self.assertEqual((sync.call_count, self.merge_commits()), (1, 1))
+        with mock.patch.object(ciwait, 'POLL_S', 3600), \
+                mock.patch.object(epicsync, 'sync', wraps=REAL_SYNC) as sync:
+            self.go(3)
+            self.assertEqual(sync.call_count, 0)  # the head is the one that was synced
+
     def test_a_passed_result_of_the_old_head_does_not_count_for_the_new_head(self):
         self.head_checks(run_check('SUCCESS'))
         self.go(1)
