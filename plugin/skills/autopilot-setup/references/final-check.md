@@ -132,6 +132,9 @@ build check:
 
 ## Fix and Check Again
 
+`items` of `AP setup check --json` lists the open required items with their
+`fix`: use it to see what still blocks a choice.
+
 | Item of a problem | Fix |
 |---|---|
 | `ralphex`, `agrouter`, `git`, `python`, `agent:*`, `repo_tool:*`, `gh`, `glab` | Stage 3 (`tool-check.md`) |
@@ -145,7 +148,7 @@ build check:
 
 Show the `fix` of each item, and ask before a change. After the fixes, run
 the check again. Repeat until each required item is ready. A required item
-has no skip. The user can change the setup instead ("No router", or a
+has no skip. The user can change the setup instead (choice 2, or a
 correction of the tool list), and then the check runs again.
 
 An optional problem does not block. A read-only remote is one: runs keep

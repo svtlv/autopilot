@@ -24,6 +24,10 @@ also for the implement choice, ask where it applies:
 | This repository, committed (Recommended) | `.autopilot/config` |
 | Only this user, every repository | `~/.config/autopilot/config` |
 
+For the user file, run `AP setup user --json`: it shows the path and the
+layers of the config. When the file is missing, `AP setup user --init
+--json` writes the commented template. It never overwrites a file.
+
 ```
 AP config-set .autopilot/config decide --section timeouts --value 2h
 ```

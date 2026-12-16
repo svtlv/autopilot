@@ -209,7 +209,8 @@ RUN_COMMANDS = {
     ('config-init',), ('config-set',), ('config-unset',), ('config-changes',), ('layout',),
     ('place',), ('policy',), ('catalog',), ('plan-rev',), ('list',), ('log',), ('watch-status',),
     ('check-plan',), ('recommend',), ('tools',), ('doctor',), ('guide',), ('hook',), ('timer',),
-    ('ask-timer',), ('extend',), ('set-docs',)}
+    ('ask-timer',), ('extend',), ('set-docs',), ('setup', 'check'), ('setup', 'models'),
+    ('setup', 'repo'), ('setup', 'user')}
 
 # the names of a hook output: the host reads them (the SessionStart and UserPromptSubmit schema),
 # no skill does
@@ -351,6 +352,20 @@ CONTRACT = {
     ('run',): parse(f'{LIVE}: starts the plan runner',
                     ['--flow', '--max-restarts', '--new-worktree', '--plan', '--step']),
     ('set-docs',): run(['--doc-dirs', '--docs'], **{'': ['ok']}),
+    ('setup', 'check'): run(['--json', '--models'], **{'': [
+        'ok', 'case', 'executor', 'models', 'choices', 'choices[].name', 'choices[].label',
+        'choices[].needs', 'choices[].ready', 'choices[].missing', 'tools', 'tools[].name',
+        'tools[].ok', 'tools[].fix', 'ralphex', 'ralphex.ok', 'ralphex.fix', 'configs', 'items',
+        'model_problems']}),
+    ('setup', 'models'): run(['--json'], **{'': [
+        'choices', 'choices[].name', 'choices[].label', 'choices[].needs', 'executors']}),
+    ('setup', 'repo'): run(['--classifier', '--executor', '--json', '--models', '--replace'],
+                           **{'': ['ok', 'executor', 'models', 'classifier', 'changed', 'files',
+                                   'files[].path', 'files[].state', 'values', 'missing',
+                                   'alternative', 'note']}),
+    ('setup', 'user'): run(['--init', '--json'], **{'': [
+        'ok', 'path', 'exists', 'created', 'layers', 'layers[].path', 'layers[].scope',
+        'layers[].exists']}),
     ('setup-check',): parse(f'{LIVE}: `--routing` calls a model and costs money',
                             ['--repo-tools', '--routing']),
     ('skip-review',): parse(f'{LIVE}: stops the external review of a live session'),
@@ -408,6 +423,7 @@ class Scene:
         self.plan = repo / 'docs/plans/20261216-contract.md'
         self.cfg = tmp / 'cfg/ralphex.conf'
         self.evidence = tmp / 'evidence.md'
+        self.setup_repo = tmp / 'setup-repo'  # a new Git repository for the `setup` steps
 
 
 def ap_step(path, variant, argv, **extra):
@@ -470,6 +486,14 @@ STEPS = [
     ap_step(('ask-timer',), 'wait', lambda s: ['ask-timer', 'wait', '--id', 'contract-1', '--max',
                                                '1']),
     ap_step(('set-docs',), '', lambda s: ['set-docs', '--docs', 'README.md']),
+    ap_step(('setup', 'check'), '', lambda s: ['setup', 'check', '--json', '--models', 'fixed'],
+            cwd=lambda s: s.setup_repo),
+    ap_step(('setup', 'models'), '', lambda s: ['setup', 'models', '--json']),
+    ap_step(('setup', 'repo'), '', lambda s: [
+        'setup', 'repo', '--executor', 'claude', '--models', 'fixed', '--json'],
+            cwd=lambda s: s.setup_repo, before=lambda test, s: test.runner_template(s)),
+    ap_step(('setup', 'user'), '', lambda s: ['setup', 'user', '--json'],
+            cwd=lambda s: s.setup_repo),
     ap_step(('watch-status',), '', lambda s: ['watch-status', s.session],
             before=lambda test, s: test.waiting_session(s, 1)),
     ap_step(('list',), '', lambda s: ['list']),
@@ -864,6 +888,33 @@ class EachRunEntryRuns(Sandbox):
         scene.hooked = flows.start_flow('simple', 'cache the lists', str(scene.repo))['flow']
         flows.claim(scene.hooked, 'plan-1', 'plan')
 
+    def runner_template(self, scene):
+        """The placeholder of the plan runner writes the config template into the folder that
+        `--dump-defaults` names (`setup repo` makes the full file from it) and prints the logged-in
+        answer for anything else."""
+        template = scene.tmp / 'ralphex-template.config'
+        shutil.copyfile(ROOT / 'tests/fixtures/ralphex-template.config', template)
+        for name in ('ralphex.windows', 'ralphex'):
+            if os.name == 'nt':
+                body = (f'@if "%1"=="--dump-defaults" (mkdir "%2" & copy "{template}" "%2\\config") '
+                        f'else (echo {LOGGED_IN})\r\n').encode()
+                (self.bin / f'{name}.cmd').write_bytes(body)
+            else:
+                body = (f"#!/bin/sh\nif [ \"$1\" = --dump-defaults ]; then mkdir -p \"$2\"; "
+                        f"cp '{template}' \"$2/config\"; else echo '{LOGGED_IN}'; fi\n").encode()
+                (self.bin / name).write_bytes(body)
+                (self.bin / name).chmod(0o755)
+
+    def enter(self, folder):
+        """Go into a new Git repository of the test (made once): a `setup` step writes its configs
+        there, never into the repository of the other steps."""
+        folder = Path(folder)
+        if not folder.exists():
+            folder.mkdir()
+            subprocess.run(['git', 'init', '-q', '-b', 'main'], cwd=folder, check=True,
+                           capture_output=True)
+        os.chdir(folder)
+
     def remember(self, step, scene, data):
         """What a later step needs from the output of this one."""
         if step['path'] == ('flow', 'start'):
@@ -878,6 +929,8 @@ class EachRunEntryRuns(Sandbox):
             with self.subTest(step=name):
                 if step.get('before'):
                     step['before'](self, scene)
+                if step.get('cwd'):
+                    self.enter(step['cwd'](scene))
                 argv = step['argv'](scene)
                 stdin = ''
                 if step.get('stdin'):
@@ -901,6 +954,7 @@ class EachRunEntryRuns(Sandbox):
                         self.assertTrue(has_field(data, field), f'{field} is not in {out[:500]}')
                     self.remember(step, scene, data)
                 seen.add((step['path'], step['variant']))
+                os.chdir(self.repo)
                 if step['path'] == ('flow', 'start'):
                     self.assertTrue(data['env'].startswith('AUTOPILOT_STATE_DIR='))
                     self.assertEqual(Path(data['state_root']).resolve(), scene.state.resolve())

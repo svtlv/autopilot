@@ -17,11 +17,51 @@ read the repository ─► tool list ─► check (AP tools) ─► tool table �
 Setup repeats the check until each required tool is ready. `AP` is the driver
 ("Paths" in `SKILL.md`).
 
+## Reading the Check Result
+
+`AP setup check --json` gives the first result (Stage 1). Read `models` (the
+present choice, or null for a new repository), `choices[].missing`, `items`,
+`ralphex.fix` and each `tools[].fix`. Act on the case:
+
+- Nothing that works changes without a pick. On the `new` path, skip a
+  stage that `doctor` shows as done, and show a current value as "keep".
+- "Start" goes to Stage 7. "Update something" is Reconfigure Mode; with no
+  `.ralphex/config`, offer the stages.
+- "Fix them" does the stage of each problem. A required item has no skip;
+  an optional one has. "Fix them" and "update something" end with Stage 7.
+- For `router_place:<key>` items, follow "The Place of Each Setting" in
+  `classifier-key.md`.
+- For `config:<id>` items, follow `config-updates.md`: with "Fix them", and
+  before the question of the `ready` case.
+
+Show the state in one table (item, installed, latest, action): each tool of
+`tool_check`, `router_config` (provider, `key_set`), `repo_configs`,
+`cli_config.doc_drift`, and `cli.review_resume` and `cli.session_resume` as
+information only. Below it, show each `warnings` and `notes` line. Offer an
+upgrade when `cli.plan_review`, `cli.design` (an epic needs it) or
+`router.field_sources` is false. When `latest` is null (offline), say so and
+continue with the installed versions.
+
+For ralphex.windows and agrouter, follow `install.md` for the platform
+(`doctor.os`): it names the native way and how to upgrade a copy (`via`,
+`other_copies`). Offer each upgrade. Never use `go install` for these two.
+After an upgrade, ask about the changed settings (`config-updates.md`). When
+a command is still not found after the install, fix `PATH` as `install.md`
+describes.
+
+## An Unusable Agent
+
+When `claude` or `codex` is unusable, explain `reviews.<cli>.reason` and
+offer installation or login, or continue with the usable CLI and skip the
+unavailable model's reviews. For Codex work, read `reviews.codex_executor`
+instead. Offer to disable a missing or unwanted CLI for routing in Stage 4
+(choice 1 only).
+
 ## The Tool Groups
 
 | Group | Tools | When missing |
 |---|---|---|
-| `autopilot` | `ralphex.windows`, `agrouter` (not after "No router"), Git, Python 3.9+ | Required: install it |
+| `autopilot` | `ralphex.windows`, `agrouter` (only with choice 1), Git, Python 3.9+ | Required: install it |
 | `agents` | `claude` or `codex` with a login; `gh` or `glab` with a login, for the remote | One usable agent is required. The second one, `gh` and `glab` are optional |
 | `repository` | what the build, the tests and the linters of this repository use, with the version that it asks for | Required: without it, the runs cannot build or test |
 
@@ -128,8 +168,8 @@ A required item has no skip. After a skip of an optional item, do not ask
 about it again in this conversation.
 
 The user can correct the list: remove a wrong entry, add a tool or change a
-version. Then run the check again. "No router" in `repo-config.md` removes
-the need for agrouter. Nothing is ever skipped silently.
+version. Then run the check again. Choice 2 ("Fixed models" in `repo-config.md`)
+removes the need for agrouter. Nothing is ever skipped silently.
 
 ## Install
 

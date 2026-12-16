@@ -21,7 +21,7 @@ config, applies to every repository), `default` (built in).
 
 | # | Property | Now | From |
 |---|---|---|---|
-| 1 | Executor | Claude setup (external Codex review) | default |
+| 1 | Executor and model choice | Claude setup (external Codex review) · choice 1, Agrouter | default |
 | 2 | Phase models | plan `opus:high` fixed · design `:` routed · task `:` routed · review `:` routed | global · local · local · local |
 | 3 | Codex model / effort | routed / routed | local |
 | 4 | Routing docs | 12 in `claude_args`; wrapper: AGENTS.md, README.md + docs/architecture/ (hand-written) | local |
@@ -41,8 +41,8 @@ List `issues` above the table with the recommended fix (for example doc
 drift → property 4). For a missing repository config ("this repository
 has no router config" or "no autopilot config"), recommend writing it
 (`doctor` asks for a router config only when the repository uses the router):
-`AP config-init --tool agrouter|autopilot`, then the keys of write steps 4–5
-in `repo-config.md`. For a partial one ("is partial"), recommend
+`AP setup repo --executor <present> --models <present choice>`: it makes the
+missing files and keeps every value. For a partial one ("is partial"), recommend
 `AP config-init --tool <tool> --merge`: it keeps every current value and
 its comments, and backs up the old file. A missing
 `[agrouter] classifier_provider` or a wrong Codex quota
@@ -67,15 +67,15 @@ current value as the first option ("keep").
 
 | # | Change | How |
 |---|---|---|
-| 1 | Executor | Apply the other recipe from `config-recipes.md`: `executor`, `codex_sandbox` (`danger-full-access` for the Codex executor, `read-only` for review), `pass_claude_md`, all four phase keys (`plan_model`, `design_model`, `task_model`, `review_model`: `:` or the new executor's models, since the old ones no longer fit), for the Codex executor `codex_model` and `codex_reasoning_effort` (empty when routed, as the recipe writes them), the wrapper when it is missing (`AP install-wrapper`), and the Codex checks. Keep the Claude keys either way. |
+| 1 | Executor | `AP setup repo --executor <new> --models <present choice> --replace --json` (add `--classifier <present>` for choice 1). It rewrites the model keys, the command keys and the executor keys only: `executor`, `codex_sandbox`, `pass_claude_md`, all four phase keys (`:` for choice 1, or the models of the new executor for choice 2) and, for the Codex executor, `codex_model` and `codex_reasoning_effort`. It writes the wrapper for choice 1 when it is missing; for a wrapper by hand use `AP install-wrapper`. Then run the Codex checks. Keep the Claude keys either way. |
 | 2 | Phase models | Per phase (`plan_model`, `design_model`, `task_model`, `review_model`): routed `:`, pinned model `opus:`, fixed `opus:high` (models from `AP catalog` for the executor's CLI), or **inherit global** (`AP config-unset .ralphex/config <key>`). Warn when inheriting would bring in the other executor's model (`spec_problems`). Under the Codex executor, `:` keeps `codex_model` and `codex_reasoning_effort`: the runner starts from them and only overrides the half a spec names. So when the user picks routed and either key has a value (any source, see property 3), say it still pins every routed phase and offer to write both empty locally (`--value ""`), as the recipe does. |
 | 3 | Codex model / effort | Empty (routed) or a catalog value: `AP config-set .ralphex/config codex_model --value ...`. Empty must be written locally (`--value ""`) to override a global value; unsetting falls back to it. A value here applies to every phase whose spec leaves that half empty. |
 | 4 | Routing docs | Ask the full new list (files and folders), then `AP set-docs --docs <files> --doc-dirs <folders>`: rewrites the `--doc` part of `claude_args` (everything after ` -- ` stays) and regenerates an autopilot wrapper. A hand-written wrapper is left alone; offer `--replace-wrapper` after showing its current content, or edit its docs list by hand with the user's consent. |
-| 5 | Router on/off | Off ("No router"): the direct recipe. `claude_command = claude`, `claude_args = --dangerously-skip-permissions --output-format stream-json --verbose`, `codex_command = codex`, and fixed models in `plan_model`, `task_model` and `review_model` (routing specs mean nothing without the router; `design_model` falls back to `plan_model` without the router, so it needs no fixed model; unset a local `design_model` that holds `:`, and check a global one); commands and models in "No Router" of `repo-config.md`. Neither agrouter nor the key is needed then. The router's CLI switches (property 9) no longer apply: the CLIs run directly. On: agrouter, the classifier and the key first (Setup Stages 2, 3 and 5), then the recipe's `claude_command`/`claude_args`, the wrapper and `.agrouter/config`. |
+| 5 | Model choice | "Change the Choice" below. Choice 2 (fixed models) needs neither agrouter nor the key, and the router's CLI switches (property 9) no longer apply: the CLIs run directly. Choice 1 needs agrouter, the classifier and the key first (Setup Stages 2, 3 and 5). |
 | 6 | External code review | `external_review_tool` = `codex`, `none` or `custom` (+ `custom_review_script`); `codex_sandbox = read-only` for review. Not available with the Codex executor. Show `reviews.code_review` first; when Codex is configured but not usable, offer to fix it or set `none`. |
 | 7 | Limits and timeouts | `wait_on_limit` (`15m`, or unset to inherit), `idle_timeout`, `session_timeout`; warn that `idle_timeout` must exceed the router timeout plus time to first output. |
 | 8 | Long-context routing | Set the four "Long Context" keys of `config-recipes.md` in `.agrouter/config` (`AP config-set .agrouter/config long_context --section classifier.typesafe --value true`, and the same for `request_tokens`, `bytes_per_token` and `[agrouter] timeout`). They are the default for a repository with routing docs and the TypeSafe classifier; unset them (`config-unset`) only when the user asks. The OpenAI classifier has no long-context flag. Never an API key there. |
-| 9 | CLIs for routing | Disable: `[cli.<name>] enabled = false` in `.agrouter/config`. Re-enable: unset the local key when only this repository disabled it; when the global router config disables it (`router_local.disabled_clis` lists it, the local file does not), write `enabled = true` locally, since unsetting falls back to the global `false`. Keep the executor's CLI enabled when it is routed. These switches affect routed calls only; a CLI run directly (No router) ignores them. |
+| 9 | CLIs for routing | Disable: `[cli.<name>] enabled = false` in `.agrouter/config`. Re-enable: unset the local key when only this repository disabled it; when the global router config disables it (`router_local.disabled_clis` lists it, the local file does not), write `enabled = true` locally, since unsetting falls back to the global `false`. Keep the executor's CLI enabled when it is routed. These switches affect routed calls only; a CLI run directly (choice 2) ignores them. |
 | 10 | Classifier and key | `classifier-key.md`: keep the provider, change its key or change the provider. It asks before a change of `.agrouter/config`, and Setup Stage 5 waits for the key. |
 | 11 | Response times | Setup Stage 4b, `response-times-setup.md` (this repository's `.autopilot/config`, or the user's global file). It starts with "Ask before each implementation" (default) or "Implement without asking" (`decide = 0`). Read the current choice from `AP policy`: a `decide` timeout of 0 implements without asking. |
 | 12 | Tool versions | Setup Stage 3. After an upgrade, `config-updates.md`. |
@@ -86,6 +86,22 @@ current value as the first option ("keep").
 Write with `--comment` explaining each new value, as the first setup did.
 Do not touch keys of properties the user did not pick, even when they look
 odd; mention them instead.
+
+### Change the Choice
+
+The repository keeps its present choice (`models` of `AP setup check --json`).
+A change needs a yes, and the question names both choices:
+
+- 1. Agrouter chooses the model for each step (Recommended)
+- 2. Fixed models, no Agrouter and no key
+
+Run `AP setup repo --executor <present> --models <other> --replace --json`.
+`--replace` is the only way to change the choice: without it the command
+refuses with `choice_exists`. It rewrites the model keys, the command keys
+and the executor keys. A `.agrouter/config` and a wrapper that exist stay in
+place. For choice 1, add `--classifier <answer>` and follow `missing` and
+`alternative` ("Write the Files" in `repo-config.md`). Setup never asks for
+a key in the chat.
 
 ## 4. Review, Verify, Commit
 

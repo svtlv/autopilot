@@ -2127,6 +2127,56 @@ class FinderDocs(unittest.TestCase):
         self.assertIn('`find_cli.py where`', section)
 
 
+class SetupSkillDocs(unittest.TestCase):
+    """The setup skill uses the `setup` commands, in a lean `SKILL.md` (Story 9, task 8)."""
+    SKILL = SKILLS / 'autopilot-setup/SKILL.md'
+    SETUP_RE = re.compile(r'(?<![\w/.$-])AP setup ([a-z]+)\b')
+    # a line that tells the user to give a key to the chat (a line with "never" or "not" is a rule)
+    KEY_TO_CHAT_RE = re.compile(
+        r'\b(give|send|paste|type|share|post|write)\b[^.\n`]{0,40}\bkey\b[^.\n`]{0,30}'
+        r'\b(to|in|into) the (chat|conversation)\b', re.I)
+
+    def skill_docs(self):
+        return sorted((SKILLS / 'autopilot-setup').glob('**/*.md'))
+
+    def test_skill_md_is_lean(self):
+        words = len(self.SKILL.read_text(encoding='utf-8').split())
+        self.assertTrue(1500 <= words <= 2000, f'SKILL.md has {words} words: keep 1,500 to 2,000')
+
+    def test_the_setup_words_of_the_plugin_are_the_subcommands_of_the_parser(self):
+        parser = build_parser()
+        group = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+        inner = next(a for a in group.choices['setup']._actions
+                     if isinstance(a, argparse._SubParsersAction))
+        found = {m[1] for path in (ROOT / 'plugin').rglob('*.md')
+                 for m in self.SETUP_RE.finditer(path.read_text(encoding='utf-8'))}
+        self.assertEqual(found, set(inner.choices))
+        skill = self.SKILL.read_text(encoding='utf-8')
+        for word in ('setup check --json', 'setup models --json', 'setup repo --executor'):
+            self.assertIn(f'AP {word}', skill)
+
+    def test_no_skill_document_calls_agrouter_advanced_or_opt_in(self):
+        for path in self.skill_docs():
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                if re.search(r'agrouter', line, re.I):
+                    with self.subTest(file=path.name, line=number):
+                        self.assertIsNone(re.search(r'\badvanced\b|opt[- ]in', line, re.I), line)
+
+    def test_no_skill_document_asks_for_a_key_in_the_chat(self):
+        self.assertTrue(self.KEY_TO_CHAT_RE.search('Paste your key into the chat.'))
+        for path in self.skill_docs():
+            for number, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
+                if self.KEY_TO_CHAT_RE.search(line) and not re.search(r'\b(never|not|no)\b', line, re.I):
+                    self.fail(f'{path.name}:{number}: {line}')
+
+    def test_the_skills_show_one_codex_model_name(self):
+        for path in sorted(SKILLS.glob('**/*.md')):
+            with self.subTest(file=path.relative_to(SKILLS).as_posix()):
+                self.assertNotIn('gpt-6.1-sol', path.read_text(encoding='utf-8'))
+        recipes = (SKILLS / 'autopilot-setup/references/config-recipes.md').read_text(encoding='utf-8')
+        self.assertIn('gpt-6.2-sol:high', recipes)
+
+
 class BacklogLinks(unittest.TestCase):
     """Every relative link in the backlog points to a file."""
     BACKLOG = ROOT / 'docs/backlog'
