@@ -5,12 +5,12 @@ import time
 from pathlib import Path
 
 from . import chataccount, common, decideroute, switchreport
-from .common import FLOW_ID_RE, die, emit, now, read_json, session_dir, state_root
+from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
 from .events import model_how, model_label, model_setup, selection_model
 from .hooks import iso_epoch
-from .flows import flow_questions, load_flow
+from .flows import flow_questions, FlowError, load_flow, run_flow_command
 from .timing import NOT_ASKED
 from .backlog import load_record, pending_path
 from .layout import inside
@@ -27,6 +27,8 @@ HOST_DEFAULT = 'host default'
 
 # the fields of a flow question in the report
 QUESTION_KEYS = ('qid', 'from', 'question', 'kind', 'decision', 'state', 'created_iso')
+
+COMMITS_SHOWN = 60  # commits of a branch in the report, the newest ones
 
 
 def session_steps(sdir, meta):
@@ -169,7 +171,7 @@ def git_summary(repo, branch, base, folder, decisions):
         if code != 0:  # flow cleanup deleted the branch: no error text as commits
             return git
         _, stat = common.run_quiet(['git', 'diff', '--stat', f'{base}...{branch}'], cwd=folder)
-        git['commits'] = commits.splitlines()[:60]
+        git['commits'] = commits.splitlines()[:COMMITS_SHOWN]
         git['diffstat'] = stat.splitlines()[-25:]
     return git
 
@@ -247,23 +249,23 @@ def flow_parts(flow, info, sessions):
             'backlog_pending': pending, 'questions': questions}
 
 
-def cmd_report(args):
-    """Everything that happened in a flow (or one session), for the final report."""
+def report_data(flow, session=None):
+    """Everything that happened in a flow (or one session), for the final report.
+
+    session: the folder of one session (`session_dir`); the report is then about its flow, if any.
+    A flow with no flow.json and no session raises FlowError."""
     root = state_root() / 'sessions'
-    if args.session:
-        sdir = session_dir(args.session)
-        flow = read_json(sdir / 'session.json', {}).get('flow')
-    else:
-        flow = args.flow
+    if session:
+        flow = read_json(session / 'session.json', {}).get('flow')
     info = load_flow(flow)  # first: a lost flow and its sessions come back from the mirror
     common.on_sessions(flow)
     dirs = sorted(d for d in root.iterdir() if (d / 'session.json').exists()
                   and read_json(d / 'session.json', {}).get('flow') == flow) \
         if flow and root.exists() else []
-    if args.session and not dirs:
-        dirs = [session_dir(args.session)]
+    if session and not dirs:
+        dirs = [session]
     if not dirs and info is None:
-        die(f'no sessions for flow {flow}')
+        raise FlowError(f'no sessions for flow {flow}')
     sessions, metas, decisions = [], [], []
     for d in dirs:
         meta, entry = session_report(d, (info or {}).get('repo'))
@@ -297,7 +299,11 @@ def cmd_report(args):
         (info or {}).get('repo')
     git = flow_git(info, repo, metas, decisions) if repo else {}
     linked = [{'session': d.name, 'step': m.get('step')} for d, m in zip(dirs, metas)]
-    emit({'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
-          'without_user': without_user, 'switches': switches, 'subagents': subagents, 'git': git,
-          'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
-          **flow_parts(flow, info, linked)})
+    return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
+            'without_user': without_user, 'switches': switches, 'subagents': subagents, 'git': git,
+            'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
+            **flow_parts(flow, info, linked)}
+
+
+def cmd_report(args):
+    run_flow_command(report_data, args.flow, args.session and session_dir(args.session))

@@ -18,7 +18,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo  # noqa: E402
-from autopilot_driver import account, chataccount, common, report, routerlog, timing  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    account, chataccount, common, flows, report, routerlog, timing)
 
 
 class FlowReport(FlowRepo):
@@ -67,6 +68,36 @@ class FlowReport(FlowRepo):
                 self.assertEqual([x['session'] for x in out['sessions']], [sdir.name])
                 self.assertEqual([x['switch'] for x in out['switches']], [switch])
                 self.assertEqual([d['kind'] for d in out['without_user']], ['draft'])
+
+    def refused(self, **args):
+        """(exit code, the error) of the command."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as caught:
+            report.cmd_report(argparse.Namespace(**{'flow': None, 'session': None, **args}))
+        return caught.exception.code, json.loads(out.getvalue())['error']
+
+    def test_the_command_prints_the_report_data_of_a_flow_and_of_a_session(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        sdir = self.plan_session(flow)
+        data = report.report_data(flow)
+        self.assertEqual([x['session'] for x in data['sessions']], [sdir.name])
+        self.assertEqual([(d['kind'], d['by'], d['chosen']) for d in data['without_user']],
+                         [('draft', 'auto', 'accept')])
+        self.assertEqual(self.report(flow=flow), json.loads(json.dumps(data)))
+        # a session of the flow gives the report of the flow
+        self.assertEqual(report.report_data(None, sdir), data)
+        self.assertEqual(self.report(session=sdir.name), json.loads(json.dumps(data)))
+
+    def test_a_flow_with_no_sessions_is_a_flow_error_and_the_command_prints_it(self):
+        flow = 'flow-20261201-100000-abcd'
+        for name in (flow, 'no flow id', None):
+            with self.subTest(name):
+                text = f'no sessions for flow {name}'
+                with self.assertRaises(flows.FlowError) as caught:
+                    report.report_data(name)
+                self.assertEqual(str(caught.exception), text)
+                self.assertEqual(self.refused(flow=name), (1, text))
+        self.assertEqual(self.refused(session='gone'), (1, 'unknown session: gone'))
 
 
 SEL = '{"cli":"claude","model":"%s","effort":"high"}'

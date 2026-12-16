@@ -35,8 +35,8 @@ import time
 import traceback
 
 from . import (
-    account, chataccount, common, conductwatch, decidelaunch, guard, hostenv, idlewake, wakeplan,
-    watchdogjob)
+    account, chataccount, common, conductwatch, decidelaunch, guard, hostenv, idlewake, termlease,
+    wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
 from .flows import load_flow, QUIET_STATES, step_id, STOP_STATES
@@ -457,8 +457,8 @@ def tell(s, text, reason):
     info = load_flow(flow)
     # fixed text and the flow id only: the chat reads the line as a message of the user
     what = f'flow recover --flow {flow}, then flow next --flow {flow}' if info else 'watch-status'
-    line = f'autopilot: reattach to flow {flow} (a lost run needs you): run {what}'
-    deliver(info or s.meta, line, line)
+    deliver(info or s.meta, f'autopilot: reattach to flow {flow} (a lost run needs you): run {what}',
+            f'{flow or s.id}: a lost run needs you. {termlease.go_on_text(flow, info)}')
 
 
 # --- the watchdog process
