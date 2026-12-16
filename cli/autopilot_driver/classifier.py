@@ -34,11 +34,12 @@ def _value(data, section, key):
     return unquote(data.get(section, {}).get(key, '')).strip()
 
 
-def state(repo, env=None):
+def state(repo, env=None, provider_arg=None):
     """{provider, provider_source, repo_provider, key_set, key_source, env_key_set}.
 
     It reads as agrouter does: the repository file wins over the global file, and a key in the
-    environment wins over both. repo is None outside a repository.
+    environment wins over both. repo is None outside a repository. provider_arg: a provider that a
+    write will select but that no file names yet; the key is then looked up for it.
     """
     env = os.environ if env is None else env
     paths = router_config_paths(repo)
@@ -50,6 +51,8 @@ def state(repo, env=None):
         provider, source = chosen, 'global'
     else:
         provider, source = PROVIDERS[0], 'default'
+    if provider_arg:
+        provider, source = provider_arg, 'argument'
     env_key = bool(env.get(KEY_ENV))
     config_key = bool(_value(merged(paths), section_of(provider), 'api_key'))
     return {'provider': provider, 'provider_source': source, 'repo_provider': own or None,

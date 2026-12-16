@@ -41,6 +41,14 @@ def claude_docs(claude_args):
     return docs
 
 
+def with_docs(claude_args, files):
+    """claude_args with its --doc list replaced by `files`. claude_args holds the ' -- ' separator."""
+    head, tail = router_split(claude_args)
+    head = re.sub(r'\s*' + DOC_ARG_RE.pattern, '', head).strip()
+    return ' '.join([head] + [f'--doc={runner_arg(f)}' for f in dict.fromkeys(files)]) \
+        + ' -- ' + tail
+
+
 # one whole-argument-list word of a shell script: $@, ${@} or ${@:N}
 SH_WHOLE_LIST = re.compile(r'\$@|\$\{@\}|\$\{@:(\d+)\}')
 SH_ARRAY_FROM_ARGS = re.compile(r'\b(\w+)=\(([^)]*)\)')
@@ -214,16 +222,13 @@ def set_docs(args, repo):
     new_args = None
     claude_args = eff.get('claude_args', '')
     if ROUTER in eff.get('claude_command', '') and ' -- ' in claude_args:
-        head, tail = router_split(claude_args)
-        head = re.sub(r'\s*' + DOC_ARG_RE.pattern, '', head).strip()
         files = list(args.docs) + sorted(
             str(p.relative_to(repo)).replace('\\', '/')
             for d in args.doc_dirs for p in (Path(repo) / d).glob('*.md'))
         bad = [f for f in files if LINE_BREAK.search(f)]  # a name found in a folder
         if bad:
             die(f'a name with a line break is not allowed: {", ".join(map(repr, bad))}')
-        new_args = ' '.join([head] + [f'--doc={runner_arg(f)}' for f in dict.fromkeys(files)]) \
-            + ' -- ' + tail
+        new_args = with_docs(claude_args, files)
         if SECRET_ARG.search(new_args):  # the effective value can come from the global config
             die('claude_args holds an --api-key value, and set-docs writes claude_args into '
                 '.ralphex/config, which is committed: remove it from claude_args and store the '

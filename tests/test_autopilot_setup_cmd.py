@@ -310,28 +310,36 @@ class Command(SetupCase):
         code, _ = self.run_command('setup')
         self.assertEqual(code, 2)
 
+ROUTER_TEMPLATE = (ROOT / 'tests/fixtures/agrouter-template.config').read_text(encoding='utf-8')
 RUNNER_TEMPLATE = ('# ralphex configuration\n# claude_command = claude\n# plan_model = opus\n'
                    '# task_model = sonnet\n')
 
 
-class WriteRepo(SetupCase):
-    """`setup repo` for choice 2 (fixed models), `setup models` and `setup user`."""
+class RepoCase(SetupCase):
+    """A case that runs `setup repo` in its temporary repository with fake templates."""
+    RUNNER = RUNNER_TEMPLATE
 
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(templates, 'runner_template', return_value=RUNNER_TEMPLATE)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for name, text in (('runner_template', self.RUNNER), ('router_template', ROUTER_TEMPLATE)):
+            patch = mock.patch.object(templates, name, return_value=text)
+            patch.start()
+            self.addCleanup(patch.stop)
         self.backups = self.tmp / 'state/config-backups'
 
     def repo_command(self, *argv):
         code, text = self.run_command('setup', 'repo', '--json', *argv)
+        self.assertNotIn(KEY, text)
         return code, json.loads(text)
 
     def active(self, name):
         path = self.repo / name
         return {(sec or '', key): value
                 for sec, key, value in ini.ini_active(path.read_text(encoding='utf-8'))}
+
+
+class WriteRepo(RepoCase):
+    """`setup repo` for choice 2 (fixed models), `setup models` and `setup user`."""
 
     def test_each_executor_gets_the_table_values_and_no_router_file(self):
         for executor in setupmodels.EXECUTORS:
@@ -408,14 +416,6 @@ class WriteRepo(SetupCase):
         self.assertIn('"fixed"', result['text'])
         self.assertEqual((self.repo / '.ralphex/config').read_text(), before)
 
-    def test_choice_one_is_a_stub_that_exits_with_its_text(self):
-        # task 5 of the plan replaces this stub with the routed write, and this test with its own
-        code, text = self.run_command('setup', 'repo', '--executor', 'claude', '--models',
-                                      'agrouter', '--json')
-        self.assertEqual(code, 2)
-        self.assertIn('task 5', text)
-        self.assertEqual(list(self.repo.iterdir()), [])
-
     def test_a_global_phase_model_of_the_other_executor_does_not_leak(self):
         self.write(self.tmp / 'ralphex/config', 'plan_model = opus:high\n')
         code, result = self.repo_command('--executor', 'codex', '--models', 'fixed')
@@ -484,6 +484,193 @@ class WriteRepo(SetupCase):
         self.assertEqual((json.loads(text)['created'], path.read_text()), (False, '# mine\n'))
         self.assertEqual([row['scope'] for row in json.loads(text)['layers']],
                          ['user', 'repository'])
+
+
+class RoutedRepo(RepoCase):
+    """`setup repo --models agrouter` (choice 1)."""
+    RUNNER = (ROOT / 'tests/fixtures/ralphex-template.config').read_text(encoding='utf-8')
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.repo / 'AGENTS.md', 'agents\n')
+        self.write(self.repo / 'README.md', 'readme\n')
+        self.write(self.repo / 'CLAUDE.md', 'claude\n')
+
+    def routed(self, executor='claude', *extra):
+        return self.repo_command('--executor', executor, '--models', 'agrouter', *extra)
+
+    def test_each_executor_gets_the_routed_files(self):
+        for executor in setupmodels.EXECUTORS:
+            with self.subTest(executor=executor):
+                shutil.rmtree(self.repo / '.ralphex', ignore_errors=True)
+                shutil.rmtree(self.repo / '.autopilot', ignore_errors=True)
+                shutil.rmtree(self.repo / '.agrouter', ignore_errors=True)
+                self.set_key()
+                code, result = self.routed(executor)
+                self.assertEqual((code, result['ok'], result['models']), (0, True, 'agrouter'))
+                states = {row['path']: row['state'] for row in result['files']}
+                self.assertEqual(set(states.values()), {'created'})
+                self.assertEqual(set(states) - {'.ralphex/config', '.autopilot/config',
+                                                '.agrouter/config'},
+                                 {f'.ralphex/scripts/{name}' for name in templates.wrapper_names(False)})
+                ralphex = self.active('.ralphex/config')
+                self.assertEqual(ralphex[('', 'claude_command')], 'agrouter')
+                self.assertEqual(ralphex[('', 'claude_args')],
+                                 'exec claude --doc=AGENTS.md --doc=README.md -- '
+                                 '--dangerously-skip-permissions --output-format stream-json '
+                                 '--verbose')
+                for key in setupmodels.PHASE_KEYS:
+                    self.assertEqual(ralphex[('', key)], ':')
+                for key in setupmodels.REVIEW_KEYS:
+                    self.assertEqual(ralphex[('', key)], '')
+                self.assertEqual(ralphex[('', 'wait_on_limit')], '15m')
+                self.assertEqual(ralphex[('', 'codex_command')],
+                                 f'.ralphex/scripts/{templates.wrapper_names(False)[0]}')
+                self.assertIn('hit your usage limit', ralphex[('', 'codex_limit_patterns')])
+                self.assertNotIn("You've hit your usage limit", ralphex[('', 'codex_limit_patterns')])
+                if executor == 'claude':
+                    self.assertEqual((ralphex[('', 'codex_sandbox')],
+                                      ralphex[('', 'external_review_tool')]), ('read-only', 'codex'))
+                else:
+                    self.assertEqual((ralphex[('', 'executor')], ralphex[('', 'pass_claude_md')],
+                                      ralphex[('', 'codex_sandbox')],
+                                      ralphex[('', 'codex_timeout_ms')]),
+                                     ('codex', 'true', 'danger-full-access', '3600000'))
+                router = self.active('.agrouter/config')
+                self.assertEqual(router[('agrouter', 'classifier_provider')], 'typesafe')
+                self.assertEqual(router[('cli.codex.availability.limits', 'error_prefix')],
+                                 '"ERROR: agrouter: "')
+                self.assertEqual(router[('classifier.typesafe', 'request_tokens')], '128000')
+                self.assertEqual(self.active('.autopilot/config').get(('decision', f'{executor}_model')),
+                                 None)
+                self.assertEqual(gate.required_items(str(self.repo), executor), [])
+                self.assertEqual(capabilities.spec_problems(executor, gate.effective_config(
+                    str(self.repo))), [])
+
+    def test_the_wrapper_lists_the_docs_and_lands_in_the_repository(self):
+        elsewhere = self.tmp / 'elsewhere'
+        elsewhere.mkdir()
+        os.chdir(elsewhere)
+        self.routed()
+        wrapper = self.repo / '.ralphex/scripts' / templates.wrapper_names(False)[0]
+        self.assertIn("'AGENTS.md'", wrapper.read_text(encoding='utf-8'))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_the_doc_list_holds_only_the_files_that_exist(self):
+        (self.repo / 'AGENTS.md').unlink()
+        (self.repo / 'README.md').unlink()
+        self.routed()
+        self.assertEqual(self.active('.ralphex/config')[('', 'claude_args')].split(' -- ')[0],
+                         'exec claude --doc=CLAUDE.md')
+        (self.repo / 'CLAUDE.md').unlink()
+        shutil.rmtree(self.repo / '.ralphex')
+        self.routed()
+        self.assertEqual(self.active('.ralphex/config')[('', 'claude_args')].split(' -- ')[0],
+                         'exec claude')
+
+    def test_the_openai_classifier_is_written_without_the_typesafe_long_context(self):
+        code, result = self.routed('claude', '--classifier', 'openai')
+        self.assertEqual((code, result['classifier']), (0, 'openai'))
+        router = self.active('.agrouter/config')
+        self.assertEqual(router[('agrouter', 'classifier_provider')], 'openai')
+        self.assertNotIn(('classifier.typesafe', 'long_context'), router)
+
+    def test_a_second_run_keeps_every_value(self):
+        self.routed()
+        before = {name: (self.repo / name).read_text()
+                  for name in ('.ralphex/config', '.agrouter/config', '.autopilot/config')}
+        code, result = self.repo_command('--executor', 'claude')
+        self.assertEqual((code, result['changed'], result['models']), (0, False, 'agrouter'))
+        self.assertEqual({row['state'] for row in result['files']}, {'kept'})
+        for name, text in before.items():
+            self.assertEqual((self.repo / name).read_text(), text)
+
+    def test_a_missing_agrouter_leaves_its_file_pending_and_the_run_after_the_install_makes_it(self):
+        self.remove('agrouter')
+        code, result = self.routed()
+        self.assertEqual((code, result['ok']), (0, True))
+        states = {row['path']: row['state'] for row in result['files']}
+        self.assertEqual(states['.agrouter/config'], 'pending')
+        self.assertEqual(states['.ralphex/config'], 'created')
+        self.assertFalse((self.repo / '.agrouter').exists())
+        self.assertEqual([row['item'] for row in result['missing']], ['agrouter', 'classifier_key'])
+        self.assertTrue(result['missing'][0]['fix'])
+        self.assertIn('autopilot classifier --provider typesafe', result['missing'][1]['fix'])
+        self.assertEqual(result['alternative'],
+                         'autopilot setup repo --executor claude --models fixed --replace')
+        self.assertEqual(self.active('.ralphex/config')[('', 'claude_command')], 'agrouter')
+        self.program('agrouter', 'agrouter 1.0.0')
+        self.set_key()
+        code, result = self.repo_command('--executor', 'claude')
+        states = {row['path']: row['state'] for row in result['files']}
+        self.assertEqual((code, states['.agrouter/config'], states['.ralphex/config']),
+                         (0, 'created', 'kept'))
+        self.assertEqual((result['missing'], result['alternative']), ([], None))
+
+    def test_an_unset_key_adds_the_key_row_only(self):
+        code, result = self.routed()
+        self.assertEqual([row['item'] for row in result['missing']], ['classifier_key'])
+        self.assertEqual(result['alternative'],
+                         'autopilot setup repo --executor claude --models fixed --replace')
+        self.assertEqual(self.active('.agrouter/config')[('agrouter', 'classifier_provider')],
+                         'typesafe')
+
+    def test_the_key_row_names_the_chosen_provider_when_the_file_is_pending(self):
+        self.remove('agrouter')
+        code, result = self.routed('claude', '--classifier', 'openai')
+        self.assertIn('--provider openai', result['missing'][1]['fix'])
+
+    def test_no_global_file_and_no_decision_key_is_written(self):
+        self.routed()
+        self.assertFalse((self.tmp / 'agrouter/config').exists())
+        self.assertFalse(timing.global_autopilot_config().exists())
+        self.assertNotIn(('decision', 'claude_model'), self.active('.autopilot/config'))
+
+    def test_a_fake_key_in_the_environment_is_never_written_or_printed(self):
+        with mock.patch.dict(os.environ, {'AGROUTER_CLASSIFIER_API_KEY': KEY}):
+            code, result = self.routed()
+        self.assertEqual((code, result['missing']), (0, []))
+        for path in self.repo.rglob('*'):
+            if path.is_file():
+                self.assertNotIn(KEY, path.read_text(encoding='utf-8', errors='replace'))
+
+    def test_the_other_choice_needs_replace_and_replace_keeps_the_router_files(self):
+        self.set_key()
+        self.routed()
+        wrapper = self.repo / '.ralphex/scripts' / templates.wrapper_names(False)[0]
+        before = ((self.repo / '.agrouter/config').read_text(), wrapper.read_text())
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual((code, result['error']), (2, 'choice_exists'))
+        self.assertIn('"agrouter"', result['text'])
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed', '--replace')
+        self.assertEqual((code, result['models']), (0, 'fixed'))
+        ralphex = self.active('.ralphex/config')
+        self.assertEqual(ralphex[('', 'claude_command')], 'claude')
+        self.assertEqual(ralphex[('', 'plan_model')],
+                         setupmodels.for_executor('claude')['phases']['plan_model'])
+        self.assertEqual(((self.repo / '.agrouter/config').read_text(), wrapper.read_text()), before)
+
+    def test_replace_changes_a_fixed_repository_to_routed(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        code, result = self.routed('claude', '--replace')
+        self.assertEqual((code, result['models']), (0, 'agrouter'))
+        ralphex = self.active('.ralphex/config')
+        self.assertEqual((ralphex[('', 'claude_command')], ralphex[('', 'plan_model')]),
+                         ('agrouter', ':'))
+        self.assertIn('--doc=AGENTS.md', ralphex[('', 'claude_args')])
+
+    def test_an_existing_wrapper_stays_as_it_is(self):
+        wrapper = self.write(self.repo / '.ralphex/scripts' / templates.wrapper_names(False)[0],
+                             '# mine\n')
+        code, result = self.routed()
+        self.assertEqual(wrapper.read_text(), '# mine\n')
+        self.assertIn('kept', {row['state'] for row in result['files']
+                               if row['path'].startswith('.ralphex/scripts/')})
+
+    def test_a_routed_repository_with_no_models_option_stays_routed(self):
+        self.routed()
+        code, result = self.repo_command('--executor', 'codex')
+        self.assertEqual((code, result['models']), (0, 'agrouter'))
 
 
 if __name__ == '__main__':

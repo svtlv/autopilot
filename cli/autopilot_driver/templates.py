@@ -312,33 +312,55 @@ def cmd_install_wrapper(args):
     return write_wrapper(args)
 
 
-def write_wrapper(args):
-    for name in list(args.docs) + list(args.doc_dirs):
+class WrapperRefused(Exception):
+    """install_wrapper_at refused a write; the text says why."""
+
+
+def wrapper_names(windows):
+    """The wrapper files below `.ralphex/scripts`: the .cmd and .py pair on Windows, else .sh."""
+    return ['codex-agrouter.cmd', 'codex-agrouter.py'] if windows or common.WINDOWS \
+        else ['codex-agrouter.sh']
+
+
+def install_wrapper_at(repo, docs, doc_dirs, windows=False, force=False):
+    """Write the Codex wrapper below `repo/.ralphex/scripts` (never below the current folder).
+
+    Return `{ok, files, codex_command}` with paths relative to `repo`. A wrapper file that
+    exists is a refusal (WrapperRefused) unless `force`. The caller holds config_lock.
+    """
+    for name in list(docs) + list(doc_dirs):
         if LINE_BREAK.search(name):
-            die(f'a name with a line break is not allowed: {name!r}')
-    dest_dir = Path('.ralphex/scripts')
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    windows = args.windows or common.WINDOWS
-    names = ['codex-agrouter.cmd', 'codex-agrouter.py'] if windows else ['codex-agrouter.sh']
+            raise WrapperRefused(f'a name with a line break is not allowed: {name!r}')
+    dest_dir = Path(repo) / '.ralphex/scripts'
+    names = wrapper_names(windows)
     for name in names:
         dest = dest_dir / name
-        if dest.exists() and not args.force:
-            die(f'{dest} exists; pass --force to replace it')
+        if dest.exists() and not force:
+            raise WrapperRefused(f'{dest} exists; pass --force to replace it')
+    dest_dir.mkdir(parents=True, exist_ok=True)
     for name in names:
         text = resources.asset(name).read_text(encoding='utf-8')
         if name.endswith('.sh'):
             # single quotes: bash expands nothing inside, so "$" or "`" in a file name stays literal
-            text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in args.docs)) \
-                       .replace('__DOC_DIRS__', '\n'.join(f'  {sh_literal(d)}' for d in args.doc_dirs))
+            text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in docs)) \
+                       .replace('__DOC_DIRS__', '\n'.join(f'  {sh_literal(d)}' for d in doc_dirs))
             text = re.sub(r'\(\n\n\)', '()', text)
         elif name.endswith('.py'):
-            text = text.replace('DOCS = []', f'DOCS = {args.docs!r}', 1) \
-                       .replace('DOC_DIRS = []', f'DOC_DIRS = {args.doc_dirs!r}', 1)
+            text = text.replace('DOCS = []', f'DOCS = {list(docs)!r}', 1) \
+                       .replace('DOC_DIRS = []', f'DOC_DIRS = {list(doc_dirs)!r}', 1)
         dest = dest_dir / name
         # through a temporary file: a failed write (disk full) keeps the old wrapper whole
         configfile.write_atomic(dest, text.replace('\r\n', '\n').replace('\n', '\r\n')
-                            if name.endswith('.cmd') else text, newline='')
+                                if name.endswith('.cmd') else text, newline='')
         if name.endswith('.sh'):
             dest.chmod(0o755)
-    command = str(dest_dir / names[0]).replace('\\', '/')
-    emit({'ok': True, 'files': [str(dest_dir / n) for n in names], 'codex_command': command})
+    return {'ok': True, 'files': [f'.ralphex/scripts/{n}' for n in names],
+            'codex_command': f'.ralphex/scripts/{names[0]}'}
+
+
+def write_wrapper(args):
+    try:
+        result = install_wrapper_at('.', args.docs, args.doc_dirs, args.windows, args.force)
+    except WrapperRefused as exc:
+        die(str(exc))
+    emit(result)

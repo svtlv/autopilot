@@ -88,17 +88,31 @@ def key_fix(provider):
             'that it names')
 
 
-def choice_rows(rows, repo):
-    """The rows of the two choices: {name, label, needs, ready, missing}."""
-    state = classifier.state(repo)
+def router_row(repo):
+    """The row of agrouter (one `--version` run), with the same fields as `tool_rows`."""
+    host = tools.machine(repo, os.environ)
+    return tools.row('autopilot', ROUTER, tools.check(ROUTER, host, True), host, 'agrouter')
+
+
+def router_missing(repo, row=None, provider=None):
+    """What choice 1 lacks: the agrouter install and the classifier key, as `{item, fix}` rows.
+
+    The key row appears only when no key is set (a boolean from `classifier.state`). provider:
+    the one that a write selects and no file names yet.
+    """
+    state = classifier.state(repo, provider_arg=provider)
     missing = []
-    router = rows['agrouter']
-    if not tool_ok(router):
-        missing.append({'item': ROUTER, 'fix': router['install'] or router['note']
-                        or router['link']})
+    row = row or router_row(repo)
+    if not tool_ok(row):
+        missing.append({'item': ROUTER, 'fix': row['install'] or row['note'] or row['link']})
     if not state['key_set']:
         missing.append({'item': 'classifier_key', 'fix': key_fix(state['provider'])})
-    lacks = {'agrouter': missing, 'fixed': []}
+    return missing
+
+
+def choice_rows(rows, repo):
+    """The rows of the two choices: {name, label, needs, ready, missing}."""
+    lacks = {'agrouter': router_missing(repo, rows['agrouter']), 'fixed': []}
     return [{'name': name, 'label': setupmodels.LABELS[name], 'needs': setupmodels.NEEDS[name],
              'ready': not lacks[name], 'missing': lacks[name]} for name in setupmodels.CHOICES]
 
