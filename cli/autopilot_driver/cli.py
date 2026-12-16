@@ -4,7 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductor, decidecli, designsession, flowdone, runcmd, setupcli, waitcli)
+    changecli, common, conductor, decidecli, designsession, flowdone, resources, runcmd, setupcli,
+    waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -64,6 +65,9 @@ def build_parser(description=None):
     """The parser of every command; description is the help text of autopilot.py."""
     p = argparse.ArgumentParser(prog='autopilot.py', description=description,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--version', action='version',
+                   version=f'autopilot {resources.cli_version() or "unknown"}',
+                   help='print the version of the CLI (the line of data/VERSION) and exit')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('doctor')
     s.add_argument('--json', action='store_true')

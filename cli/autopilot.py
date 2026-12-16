@@ -8,6 +8,7 @@ detects prompts, accepts answers through an inbox, restarts failed runs and
 reports progress as compact JSON.
 
 Commands:
+  --version                           print the version of the CLI and exit
   doctor [--json] [--latest|--updates|--skip-updates]  tools, versions, updates, configs
   plan  --desc TEXT [-- ARGS]         start interactive plan creation (with its plan review)
   plan-review PLAN [-- ARGS]          start the runner's review of an existing plan file

@@ -64,12 +64,12 @@ Settled in this plan:
 - Modify: `cli/autopilot_driver/cli.py`, `tests/test_autopilot_import.py` (the two existing version tests)
 - Create: `tests/test_autopilot_version.py`
 
-- [ ] add `autopilot --version`: it prints `autopilot <version>` from `resources.cli_version()` and exits 0 (document it in `driver.md`)
-- [ ] add a test that the version file has the form `N.N.N` and that `--version` prints it
-- [ ] add the tag test: a helper takes a tag `vN.N.N` and compares it with the CLI version. Unit cases use a Git repository in a `mkdtemp` folder (a matching tag, a different tag, a malformed tag). The real check reads `git tag --points-at HEAD --list 'v*'` (and `GITHUB_REF_NAME` when it starts with `v`) and is a pass when no such tag exists
-- [ ] re-aim the two tests that exist in `tests/test_autopilot_import.py` (`test_both_manifests_have_the_version` and `test_every_skill_has_the_version`, now pinned to `VERSION = '2.2.1'`): they compare the two manifests and the `metadata.version` of the five skills with each other, with no fixed number. A plugin bump then needs no edit in the test. Add no second test and no skill check in `scripts/validate_plugins.py` (it checks only the manifests): the skill check stays in this one place. Remove the `VERSION` constant when no other test uses it
-- [ ] add one test that `resources.cli_version()` reads only `data/VERSION`: it holds no manifest path, and it returns the value of a `VERSION` file that the test writes in a copy of the data folder. No test compares the CLI version with the plugin version (the two lines stay separate); this is a rule of the design, with no scan of the test files
-- [ ] run the tests of the changed modules (`tests.test_autopilot_version`, `tests.test_autopilot_import`)
+- [x] add `autopilot --version`: it prints `autopilot <version>` from `resources.cli_version()` and exits 0 (document it in `driver.md`)
+- [x] add a test that the version file has the form `N.N.N` and that `--version` prints it
+- [x] add the tag test: a helper takes a tag `vN.N.N` and compares it with the CLI version. Unit cases use a Git repository in a `mkdtemp` folder (a matching tag, a different tag, a malformed tag). The real check reads `git tag --points-at HEAD --list 'v*'` (and `GITHUB_REF_NAME` when it starts with `v`) and is a pass when no such tag exists (done: `tests/test_autopilot_version.py`; it also skips `GITHUB_REF_NAME` when `GITHUB_REF_TYPE` is `branch`, so a branch named `v...` is no tag)
+- [x] re-aim the two tests that exist in `tests/test_autopilot_import.py` (`test_both_manifests_have_the_version` and `test_every_skill_has_the_version`, now pinned to `VERSION = '2.2.1'`): they compare the two manifests and the `metadata.version` of the five skills with each other, with no fixed number. A plugin bump then needs no edit in the test. Add no second test and no skill check in `scripts/validate_plugins.py` (it checks only the manifests): the skill check stays in this one place. Remove the `VERSION` constant when no other test uses it
+- [x] add one test that `resources.cli_version()` reads only `data/VERSION`: it holds no manifest path, and it returns the value of a `VERSION` file that the test writes in a copy of the data folder. No test compares the CLI version with the plugin version (the two lines stay separate); this is a rule of the design, with no scan of the test files
+- [x] run the tests of the changed modules (`tests.test_autopilot_version`, `tests.test_autopilot_import`) (done: version, import, layout, resources, cli, agents md, release, run_tests, validate_plugins and watchdog job tests pass)
 
 ### Task 3: The `guide` command and the plugin reads the data through it
 
