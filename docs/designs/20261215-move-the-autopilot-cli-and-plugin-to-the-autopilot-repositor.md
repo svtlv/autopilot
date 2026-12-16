@@ -19,8 +19,8 @@
 | 6 | Restart a lost conductor in flow recover | 4 | done | `docs/plans/20261216-restart-a-lost-conductor-in-flow-recover.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-6-restart-a-lost-conductor-in-flow-recover` | [#5](https://github.com/svtlv/autopilot/pull/5) |
 | 7 | Make the CLI run on its own | 5, 6 | done | `docs/plans/20261216-make-the-cli-run-on-its-own.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-7-make-the-cli-run-on-its-own` | [#7](https://github.com/svtlv/autopilot/pull/7) |
 | 8 | The plugin calls the installed CLI | 7 | done | `docs/plans/20261216-the-plugin-calls-the-installed-cli.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-8-the-plugin-calls-the-installed-cli` | [#9](https://github.com/svtlv/autopilot/pull/9) |
-| 9 | Terminal setup and fixed-model setup | 8 | queued | — | — | — |
-| 10 | The terminal flow | 7 | running | `docs/plans/20261216-the-terminal-flow.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-10-the-terminal-flow` | — |
+| 9 | Terminal setup and fixed-model setup | 8 | planning | — | `bugfix/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-9-terminal-setup-and-fixed-model-setup` | — |
+| 10 | The terminal flow | 7 | done | `docs/plans/20261216-the-terminal-flow.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-10-the-terminal-flow` | [#10](https://github.com/svtlv/autopilot/pull/10) |
 | 11 | The release pipeline | 7 | done | `docs/plans/20261216-the-release-pipeline.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-11-the-release-pipeline` | [#8](https://github.com/svtlv/autopilot/pull/8) |
 | 12 | Install scripts | 11 | running | `docs/plans/20261216-install-scripts.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-12-install-scripts` | [#11](https://github.com/svtlv/autopilot/pull/11) |
 | 13 | Upgrade from the old plugin | 7 | queued | — | — | — |
