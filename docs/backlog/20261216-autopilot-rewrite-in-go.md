@@ -10,7 +10,7 @@ priority: P3
 
 CLI 1.0.0 stays Python with the standard library only. The decision log of [the epic that moved Autopilot to this repository](../designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md) records this choice: a rewrite first would delay the move. The epic adds this item to note the work back.
 
-The sister repositories `svtlv/agrouter` and `svtlv/ralphex` are Go programs. They release with GoReleaser on a pushed tag `v*`. Autopilot uses a Python build script and `gh` instead, because GoReleaser builds Go programs only. The rewrite removes this difference.
+The sister repositories `svtlv/agrouter` and `svtlv/ralphex` are Go programs. They release with GoReleaser on a pushed tag `v*`. Autopilot uses a Python build script and `gh` instead. This is a release choice of the project: GoReleaser can also build Python wheels and source distributions with `uv`. The rewrite removes this difference.
 
 This item touches the whole tree, so it has no `where:`. Do not start it before the owner asks.
 

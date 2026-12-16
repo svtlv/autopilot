@@ -17,9 +17,9 @@ from autopilot_driver import backlog  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKLOG = ROOT / 'docs/backlog'
-PIN = '05cea83'  # the commit of the source repository that the links of the items name
+PIN = '05cea8310581043dd118ad640e8fe4732211f13c'  # the full commit of the source repository that the links name
 SOURCE_NAME = 'cc' + '-stuff'
-PIN_RE = re.compile(r'https://github\.com/svtlv/' + SOURCE_NAME + r'/blob/([0-9a-f]+)/([^)\s#]+)')
+PIN_RE = re.compile(r'https://github\.com/svtlv/' + SOURCE_NAME + r'/blob/([^/)\s]+)/([^)\s#]+)')
 LINK_RE = re.compile(r'\]\(([^)\s]+)\)')
 # the paths of the layout before the move; `.autopilot/config` is not one of them
 OLD_PREFIXES = ('autopilot/skills', 'autopilot/hooks', 'autopilot/scripts',
@@ -112,16 +112,20 @@ def pinned_links(folder):
 
 
 def readme_sections(folder):
-    """{heading: [file names linked by a numbered line]}, the list of the line numbers and
-    {file name: priority of its line}."""
+    """{heading: [file names linked by a list line]}, the list of the numbers of the numbered lines and
+    {file name: priority of its line}.
+
+    A line is `N. [title](file) (P#)` or the bullet `- [title](file) (P#)` that `AP backlog add` writes.
+    """
     sections, numbers, priorities, heading = {}, [], {}, None
     for line in (Path(folder) / backlog.README).read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
             heading = line
             sections[heading] = []
-        m = re.match(r'^(\d+)\. \[.+?\]\((\d{8}-[^)\s]+\.md)\) \((P\d)\)', line)
+        m = re.match(r'^(?:(\d+)\.|-) \[.+?\]\((\d{8}-[^)\s]+\.md)\) \((P\d)\)', line)
         if m and heading:
-            numbers.append(int(m.group(1)))
+            if m.group(1):
+                numbers.append(int(m.group(1)))
             sections[heading].append(m.group(2))
             priorities[m.group(2)] = m.group(3)
     return sections, numbers, priorities
@@ -177,7 +181,7 @@ class RealBacklog(unittest.TestCase):
     def test_each_link_to_the_source_repository_holds_the_pinned_commit(self):
         for name, commit, target in pinned_links(BACKLOG):
             with self.subTest(item=name, path=target):
-                self.assertTrue(commit.startswith(PIN), commit)
+                self.assertEqual(commit, PIN)
 
     def test_each_pinned_path_exists_at_the_pinned_commit(self):
         """Needs a clone of the source repository: BACKLOG_SOURCE_REPO names its folder (CI has none)."""
@@ -312,6 +316,18 @@ class Helpers(unittest.TestCase):
         self.assertTrue(errors[1].startswith('20261216-b.md:'))
         self.write(backlog.README, '# Backlog navigation\n')
         self.assertEqual(len(index_errors(self.folder)), 7)  # the headings, and a line and a priority error for each of 3 items
+
+    def test_the_index_check_accepts_the_bullet_line_of_backlog_add(self):
+        self.write('20261216-a.md', self.item())
+        self.write('20261216-b.md', self.item(key='b-key'))
+        raw = backlog.readme_text(backlog.readme_template(), 'later', 'A', '20261216-a.md', 'P3')
+        self.write(backlog.README, backlog.readme_text(raw, 'later', 'B', '20261216-b.md', 'P3'))
+        self.assertEqual(index_errors(self.folder), [])
+
+    def test_a_branch_link_is_a_pinned_link_too(self):
+        url = f'https://github.com/svtlv/{SOURCE_NAME}/blob/master/docs/plans/x.md'
+        self.write('20261216-a.md', self.item(body=f'[plan]({url})\n'))
+        self.assertEqual(pinned_links(self.folder), [('20261216-a.md', 'master', 'docs/plans/x.md')])
 
     def test_a_pinned_link_gives_its_commit_and_path(self):
         url = f'https://github.com/svtlv/{SOURCE_NAME}/blob/{PIN}abc/docs/plans/x.md'
