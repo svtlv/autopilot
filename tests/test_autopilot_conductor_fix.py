@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import ciwait, conductfix, conductprompt, flows  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    ciwait, conductfix, conductprompt, decidejob, flows)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 
 CI, MERGE, FIXED, WAIT = conductfix.CI, conductfix.MERGE, conductfix.FIXED, conductfix.WAIT
@@ -91,6 +92,29 @@ class Limits(FixCase):
         self.two_attempts(CI)
         self.assertEqual(self.handle(), WAIT)  # the limit
         self.assertTrue(conductfix.idle(self.story('1')))
+
+
+class StoryBudget(FixCase):
+    """The decision starts are a budget of each story: a story that spent them gets the limit
+    question of the cycle, and another story still starts its attempt."""
+
+    def test_a_story_with_no_start_left_gets_the_limit_question_and_another_story_starts(self):
+        flows.record_step(self.flow, '3', pr=PR, published_sha='sha-3')
+        self.spend('1')
+        for event in (CI, MERGE):
+            self.assertEqual(self.handle(event, '1'), WAIT)
+            entry = self.cycle(event, '1')
+            self.assertEqual((entry['refs'], entry['exhausted']), ([], True))
+        self.assertEqual(self.asks, [CI, MERGE])
+        for event in (CI, MERGE):
+            ref = self.first(event, '3')  # story 3 has its starts
+            self.assertEqual(self.decision(ref)['subject']['story'], '3')
+            self.assertFalse(self.cycle(event, '3')['exhausted'])
+        self.assertEqual(self.asks, [CI, MERGE])  # no more question
+        self.assertTrue(self.model_gives_up(self.cycle(CI, '3')['refs'][-1]))
+        self.assertEqual(len(self.decision(self.cycle(CI, '3')['refs'][-1])['starts']),
+                         decidejob.MAX_STARTS)  # the retry of one for each event is unchanged
+        self.assertEqual(decidejob.MAX_STARTS, 2)
 
 
 if __name__ == '__main__':

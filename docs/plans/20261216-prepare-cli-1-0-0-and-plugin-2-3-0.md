@@ -104,10 +104,10 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 - Modify: `cli/autopilot_driver/conductstory.py` (texts of `ASKS` and `ask_text` for `run-budget`)
 - Modify: `tests/test_autopilot_conductor_fail.py`, `tests/test_autopilot_conductor_fix.py`
 
-- [ ] In `conductfail.begin` and `conductfix.begin`, replace `flow_starts(flow) >= MAX_FLOW_STARTS` with `not decidebudget.starts_left(flow, sid)`. Keep the `run-budget` question and the limit question of the story.
-- [ ] Change the notes and texts from "the flow budget" to "the budget of the story" (`MAX_STORY_STARTS`).
-- [ ] Write tests: story A with spent starts gets the budget question, and story B still starts its `run-failed` and `ci-failed` decisions; the retry limit of one for each event is unchanged.
-- [ ] Run the two conductor test files. They must pass before Task 3.
+- [x] In `conductfail.begin` and `conductfix.begin`, replace `flow_starts(flow) >= MAX_FLOW_STARTS` with `not decidebudget.starts_left(flow, sid)`. Keep the `run-budget` question and the limit question of the story. (Done in Task 1, because the code needed it: both `begin` functions call `decidebudget.starts_left(flow, sid)`.)
+- [x] Change the notes and texts from "the flow budget" to "the budget of the story" (`MAX_STORY_STARTS`). (Done: the docstrings, the comment of `BUDGET`, the reason in `conductstory.ASKS`, the text of `ask_text` and the SIMPLE text `run-budget` name the budget of the story.)
+- [x] Write tests: story A with spent starts gets the budget question, and story B still starts its `run-failed` and `ci-failed` decisions; the retry limit of one for each event is unchanged. (Class `StoryBudget` in `tests/test_autopilot_conductor_fail.py` and in `tests/test_autopilot_conductor_fix.py`.)
+- [x] Run the two conductor test files. They must pass before Task 3. (Also run: story, simple, layout, agents_md and plugin_contract tests. All pass.)
 
 ### Task 3: No start left: answer a trivial prompt, ask a critical one
 

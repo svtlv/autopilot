@@ -15,8 +15,9 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
         │                              more, `Stop the story` runs the stop path
         ▼
     no start left: the retry or the follow-up is used: one driver question of the story (`Stop
-    the flow`, `Try again`); `Try again` allows one more start. The flow budget is spent: one
-    driver question (`Stop the flow`, `I resumed the run`), since no model can start now
+    the flow`, `Try again`); `Try again` allows one more start. The budget of the story is spent
+    (`decidejob.MAX_STORY_STARTS`): one driver question (`Stop the flow`, `I resumed the run`),
+    since no model can start now. The other stories keep their starts
 
 Note: the conductor takes no decision on a failed run itself. Only the rule of the user restarts
 a run with no model; each other case goes to a decision model or to the user.
@@ -47,7 +48,7 @@ from . import (
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
-BUDGET = 'run-budget'          # the driver question of a story when the flow budget is spent
+BUDGET = 'run-budget'          # the driver question of a story when its budget is spent
 NO_REVIEW = '--external-review-tool=none'
 REVIEW_PHASE = 'external review'
 STOP_REASON = 'run-failed decision stopped'
@@ -177,8 +178,8 @@ def limit_rule(flow, sid, session, restart):
 
 def begin(flow, sid, session, st, entry, ask, after=None, **fields):
     """Find or start the next `run-failed` decision of the failed session and record its ref.
-    after: the decision id that it follows. No start left in the flow budget: the driver
-    question."""
+    after: the decision id that it follows. No start left in the budget of the story: the
+    driver question."""
     subject = {'story': sid, 'session': session}
     ref = conductprompt.newest_decision(flow, EVENT, subject, after)
     if ref is None:

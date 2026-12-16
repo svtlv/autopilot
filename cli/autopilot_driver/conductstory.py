@@ -95,8 +95,8 @@ ASKS = {  # why: (options, reason)
                       'no decision start is left for the failed run; the flow decision log has '
                       'the reason'),
     conductfail.BUDGET: ([STOP_FLOW, RESUMED],
-                         'the flow budget of decision starts is spent, so no model can resume '
-                         'the failed run; AP resume resumes it'),
+                         'the budget of decision starts of the story is spent, so no model '
+                         'can resume the failed run; AP resume resumes it'),
     'run-stopped': ([STOP_FLOW, RESUMED],
                     'the conductor never resumes a run that was stopped; AP resume resumes it'),
 }
@@ -120,7 +120,7 @@ def ask_text(why, flow, sid, session=None):
         return (f'The run {session} of story {sid} of flow {flow} failed, and no decision start '
                 'is left for it. Stop the flow, or try again?')
     if why == conductfail.BUDGET:
-        return (f'The run {session} of story {sid} of flow {flow} failed, and the flow has no '
+        return (f'The run {session} of story {sid} of flow {flow} failed, and the story has no '
                 f'decision start left. Resume it with AP resume {session}, or stop the flow?')
     if why == 'run-stopped':
         return (f'The run {session} of story {sid} of flow {flow} was stopped. Resume it with '

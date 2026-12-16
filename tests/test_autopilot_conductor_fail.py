@@ -79,6 +79,15 @@ class FailCase(story_tests.StoryCase):
         q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
         questions.answer(qid, choice=q['options'].index(option) + 1)
 
+    def spend(self, sid):
+        """Old decisions of story sid that used each decision start of its budget, so no model
+        starts: the record holds the starts, and no process runs."""
+        rec = decide.new_record(self.flow, 'plan-prompt',
+                                {'story': sid, 'session': 'no-such-session', 'prompt': 'p0'}, 60)
+        start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
+        decide.save(dict(rec, starts=[dict(start) for _ in range(decidejob.MAX_STORY_STARTS)],
+                         state='settled', outcome='gave-up'))
+
 
 class Decisions(FailCase):
     """A failed run gets one `run-failed` decision; its outcome decides what comes next."""
@@ -128,6 +137,36 @@ class SimpleFlow(FailCase):
         self.assertIsNone(self.handle())
         self.assertEqual((self.decision(ref)['state'], self.decision(ref)['outcome']),
                          ('settled', 'fixed'))
+
+
+class StoryBudget(FailCase):
+    """The decision starts are a budget of each story: a story that spent them gets the driver
+    question, and the failed run of another story still gets its decision."""
+
+    def test_a_story_with_no_start_left_asks_and_another_story_starts_its_decision(self):
+        self.advance()  # the worktrees
+        self.advance()  # the plan sessions
+        for sid in ('1', '3'):
+            self.end_plan(sid)
+        self.advance()  # the plan check
+        self.advance()  # the runs
+        runs = {sid: self.story(sid)['run_session'] for sid in ('1', '3')}
+        for run in runs.values():
+            self.end(run, status='failed', last_error='the runner exited with code 1')
+        self.spend('1')
+        self.advance()
+        [q] = self.story_asks()
+        self.assertIn('story 1 of flow', q['question'])
+        self.assertIn('no decision start left', q['question'])
+        self.assertEqual(q['options'], [conductstory.STOP_FLOW, conductstory.RESUMED])
+        self.assertEqual(self.story('1')['ask']['why'], conductfail.BUDGET)
+        self.assertEqual(self.refs(runs['1'], '1'), [])
+        [ref] = self.refs(runs['3'], '3')  # the budget of story 3 is not spent
+        self.assertEqual(self.decision(ref)['subject']['story'], '3')
+        self.assertEqual([rec['subject']['story'] for rec in self.run_failed()], ['3'])
+        self.assertTrue(self.model_gives_up(ref))  # it gave up after its one retry
+        self.assertEqual(len(self.decision(ref)['starts']), decidejob.MAX_STARTS)  # one retry
+        self.assertEqual(decidejob.MAX_STARTS, 2)
 
 
 class Asked(FailCase):

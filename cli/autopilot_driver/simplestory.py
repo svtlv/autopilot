@@ -63,7 +63,7 @@ ASK_TEXTS = {
                  'again?',
     'run-failed': 'The run {session} of flow {flow} failed, and no decision start is left for it. '
                   'Stop the flow, or try again?',
-    'run-budget': 'The run {session} of flow {flow} failed, and the flow has no decision start '
+    'run-budget': 'The run {session} of flow {flow} failed, and its story has no decision start '
                   'left. Resume it with AP resume {session}, or stop the flow?',
     'run-stopped': 'The run {session} of flow {flow} was stopped. Resume it with AP resume '
                    '{session}, or stop the flow?',
