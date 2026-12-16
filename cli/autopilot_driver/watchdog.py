@@ -183,19 +183,7 @@ def not_allowed(s, everyone, resuming=None):
     return None
 
 
-def stop_request(sdir):
-    """True when the inbox holds a stop that the supervisor did not read: at once, or after the
-    task (with no later cancel)."""
-    queued = False
-    for path in sorted((sdir / 'inbox').glob('*.json')):
-        msg = common.read_json(path)
-        if not isinstance(msg, dict):
-            continue
-        if msg.get('stop'):
-            return True
-        if 'stop_after_task' in msg:
-            queued = bool(msg['stop_after_task'])
-    return queued
+stop_request = guard.stop_request  # moved to `guard`: `control.end_replaced` reads it too
 
 
 def story_ended(s, info):

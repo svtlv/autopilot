@@ -14,6 +14,7 @@ are in test_autopilot_decision. This file starts real supervisors and waits for 
 INTEGRATION of scripts/run_tests.py.
 """
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -26,8 +27,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, decide, decidejob, decidelegacy, flows, questions, resources, sessions, watchdog)
+    common, control, decide, decidejob, decidelegacy, flows, questions, resources, sessions,
+    watchdog)
 import legacy_state  # noqa: E402
+from autopilot_driver.supervisor import Supervisor  # noqa: E402
 import test_autopilot_kill as kill  # noqa: E402  (a module import: its tests do not run twice)
 import test_autopilot_upgrade as upgrade  # noqa: E402  (no test of it runs twice)
 from test_autopilot_conductor_end_git import lines  # noqa: E402
@@ -200,6 +203,25 @@ class Repaired(LegacyDecision):
         self.assertEqual([s['problem'] for s in self.decision()['starts']],
                          [decidelegacy.PROBLEM, None])
 
+    def test_a_resume_that_a_kill_cut_is_closed_with_the_old_session(self):
+        # the old session has its `resumed as` mark, and the new one has no supervisor yet: the
+        # watchdog would finish that resume, also after the repair settled the decision
+        new = '20261216-120200-decide-0001'
+        old, folder = self.state / 'sessions' / self.lost, self.state / 'sessions' / new
+        meta = common.read_json(old / 'session.json')
+        common.write_json(old / 'session.json', dict(meta, created=common.now() - 7200))
+        common.write_json(folder / 'session.json', dict(
+            meta, restore_from=self.lost, created=common.now() - 3600))
+        common.write_json(folder / 'state.json', {'status': 'starting'})
+        common.write_json(old / 'state.json', dict(
+            self.status(self.lost), status='stopped', last_error=f'resumed as {new}'))
+        journal = old / 'ops' / 'resume.json'
+        common.write_json(journal, {'kind': 'resume', 'data': {'session': new}})
+        self.recover()
+        self.assertFalse(journal.exists())
+        self.assertEqual(self.watch(self.lost).action, watchdog.SKIP)
+        self.assertEqual(self.watch(new).action, watchdog.SKIP)  # no supervisor registered it
+
     def test_the_step_of_the_conductor_repairs_it_with_no_flow_recover(self):
         settled = self.wait()
         self.assertEqual((settled['state'], settled['outcome']), ('settled', 'asked'))
@@ -276,6 +298,66 @@ class NotTouched(LegacyDecision):
                 self.before = upgrade.files_of(self.state)
                 self.recover()
                 self.assert_nothing_changed()
+
+    def test_a_stop_that_a_kill_left_in_the_inbox(self):
+        common.write_json(self.state / 'sessions' / self.lost / 'inbox' / '1.json', {'stop': True})
+        self.before = upgrade.files_of(self.state)
+        items = self.recover()['items']
+        self.assert_nothing_changed()
+        self.assertNotEqual(self.status(self.lost)['status'], 'stopped')
+        # the chat gets no `AP resume`: it would start a new session with no stop
+        self.assertNotIn(f'AP resume {self.lost}', [i.get('command') for i in items])
+        [blocked] = [i for i in items if i['action'] == 'blocked']
+        self.assertIn('stop request', blocked['why'])
+
+    def test_a_session_that_runs_again_is_not_ended(self):
+        # a resume went on between the check of the repair and `end_replaced`: its runner stays
+        with mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state)}), \
+                mock.patch.object(common, 'session_active', return_value=True), \
+                mock.patch.object(control, 'stop_orphan_runner') as stop:
+            with self.assertRaises(flows.FlowError):
+                control.end_replaced(self.lost, decidelegacy.ENDED)
+        stop.assert_not_called()
+        self.assertNotEqual(self.status(self.lost)['status'], 'stopped')
+
+    def test_the_repair_holds_the_move_lock_of_each_session_of_the_chain(self):
+        # the watchdog decides a restart under the move lock of a session, and reads its resume
+        # journal there: the repair closes that journal only under the same lock
+        taken = []
+        real = common.file_lock
+
+        def record(path, *args, **kwargs):
+            taken.append(Path(path))
+            return real(path, *args, **kwargs)
+
+        sdir = self.state / 'sessions' / self.lost
+        newer = self.state / 'sessions' / '20261216-130000-decide-0001'
+        meta = common.read_json(sdir / 'session.json')
+        common.write_json(newer / 'session.json', dict(meta, restore_from=self.lost))
+        common.write_json(newer / 'state.json', {'status': 'stopped'})
+        common.write_json(sdir / 'state.json', dict(common.read_json(sdir / 'state.json'),
+                                                    status='stopped'))
+        journal = sdir / 'ops' / 'resume.json'
+        common.write_json(journal, {'data': {'session': newer.name}})
+        with mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state)}), \
+                mock.patch.object(common, 'file_lock', record), \
+                mock.patch.object(control, 'stop_orphan_runner'):
+            control.end_replaced(self.lost, decidelegacy.ENDED)
+        self.assertIn(sdir / 'move.lock', taken)  # the old session is ended: it counts too
+        self.assertFalse(journal.exists())
+
+    def test_a_session_that_no_supervisor_registered_is_marked_so_a_late_one_leaves_it(self):
+        sdir = self.state / 'sessions' / self.lost
+        common.write_json(sdir / 'state.json', {'status': 'starting'})
+        with mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state)}), \
+                mock.patch.object(control, 'stop_orphan_runner'):
+            control.end_replaced(self.lost, decidelegacy.ENDED)
+            self.assertEqual(self.status(self.lost)['status'], 'stopped')
+            self.assertEqual(self.status(self.lost)['last_error'], decidelegacy.ENDED)
+            sup = Supervisor(sdir)
+            self.addCleanup(sup.log.close)
+            self.assertFalse(sup.register())  # it writes nothing: the replacement runs the job
+        self.assertNotIn('pid', self.status(self.lost))
 
     def test_the_other_flows(self):
         self.ap('flow', 'recover', '--flow', self.old.active, '--json')

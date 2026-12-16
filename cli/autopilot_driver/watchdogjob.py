@@ -534,7 +534,8 @@ def ensure(root):
             end_watchdog(root)
             method = start(root, job)
             if not wait_for(lambda: owner(root), START_WAIT_S):  # once more, with no job
-                method = start_detached(root, own_job(), 'the first start gave no watchdog')
+                # the same record: a newer CLI wrote it, and this start must not replace it
+                method = start_detached(root, job, 'the first start gave no watchdog')
                 if not wait_for(lambda: owner(root), START_WAIT_S):
                     raise WatchdogError('the watchdog does not start: see '
                                         f"{home(root) / 'output.log'}")

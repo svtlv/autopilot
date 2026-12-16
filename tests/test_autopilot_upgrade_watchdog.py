@@ -150,6 +150,15 @@ class LaterCli(UpgradeCase):
         self.assertEqual((job['driver'], job['version'], job['cli']),
                          (self.old['driver'], '2.2.1', '1.0.1'))
 
+    def test_a_start_that_gives_no_watchdog_keeps_the_record_of_a_newer_cli(self):
+        self.record(cli='1.0.1')
+        self.version.return_value = '1.0.0'
+        self.starts = {'run'}  # the job manager starts nothing: only the detached start does
+        self.assertEqual(self.new_call(), watchdogjob.DETACHED)
+        job = self.job()
+        self.assertEqual((job['driver'], job['version'], job['cli']),
+                         (self.old['driver'], '2.2.1', '1.0.1'))
+
 
 if __name__ == '__main__':
     unittest.main()

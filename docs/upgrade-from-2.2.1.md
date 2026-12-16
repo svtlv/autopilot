@@ -74,13 +74,15 @@ Your sessions continue when the CLI replaces the watchdog.
 
 ## 4. Continue a Flow
 
-1. Go to the folder of the repository and list its active flows:
+1. Go to the folder of the repository and list its flows:
 
    ```bash
-   autopilot flow list --active
+   autopilot flow list
    ```
 
-2. For each flow, find what the upgrade stopped:
+   Do not use `--active`. It hides a flow whose only session is lost. Skip each flow with the state `done` or `stopped`.
+
+2. For each other flow, find what the upgrade stopped:
 
    ```bash
    autopilot flow recover --flow <flow>
