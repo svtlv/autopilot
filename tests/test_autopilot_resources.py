@@ -188,8 +188,9 @@ class Wrapper(TempCase):
 
     def test_the_windows_files_are_the_rendered_assets(self):
         folder, found = self.write(windows=True)
-        self.assertEqual(found['files'], ['.ralphex/scripts/codex-agrouter.cmd'.replace('/', os.sep),
-                                          '.ralphex/scripts/codex-agrouter.py'.replace('/', os.sep)])
+        # the paths are relative to the repository, with `/` on each system
+        self.assertEqual(found['files'], ['.ralphex/scripts/codex-agrouter.cmd',
+                                          '.ralphex/scripts/codex-agrouter.py'])
         for name in ('codex-agrouter.cmd', 'codex-agrouter.py'):
             with self.subTest(name=name):
                 written = (folder / '.ralphex/scripts' / name).read_bytes()

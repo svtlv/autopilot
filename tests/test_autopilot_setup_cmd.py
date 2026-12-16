@@ -1005,7 +1005,8 @@ class RoutedRepo(RepoCase):
         elsewhere.mkdir()
         os.chdir(elsewhere)
         self.routed()
-        wrapper = self.repo / '.ralphex/scripts' / templates.wrapper_names(False)[0]
+        # the last file holds the docs: the .py file of the Windows pair, else the .sh file
+        wrapper = self.repo / '.ralphex/scripts' / templates.wrapper_names(False)[-1]
         self.assertIn("'AGENTS.md'", wrapper.read_text(encoding='utf-8'))
         self.assertEqual(list(elsewhere.iterdir()), [])
 
