@@ -4,14 +4,18 @@ from pathlib import Path
 import re
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+import test_plugin_contract as contract  # noqa: E402  (its scanner and the finder; no test runs twice)
+import test_upgrade_doc as upgrade_doc  # noqa: E402  (its scanner of `autopilot <command>`)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import docsconfig, ini  # noqa: E402
+from autopilot_driver import cli, docsconfig, ini, tools  # noqa: E402
 # set-docs writes the .cmd wrapper on Windows, so both are valid
 CODEX_WRAPPERS = ('.ralphex/scripts/codex-agrouter.sh', '.ralphex/scripts/codex-agrouter.cmd')
 TOP_FOLDERS = ('cli/', 'plugin/', 'tests/', 'scripts/', 'docs/', '.github/',
@@ -281,6 +285,172 @@ class PluginCallsCli(unittest.TestCase):
         text = self.read('plugin/README.md')
         for event in hooks:
             self.assertIn(f'`{event}`', text)
+
+
+# the documents that must not call Agrouter optional (the decision of story 9): both READMEs, the
+# skills and their references, the data texts of the driver and the recovery steps
+ROUTER_DOCS = ('README.md', 'plugin/README.md', 'docs/upgrade-from-2.2.1.md')
+ROUTER_RE = re.compile(r'(?i)\b(?:agrouter|model router|router)\b')
+OPTIONAL_RE = re.compile(r'(?i)\b(?:optional|optionally|opt-in)\b')
+SENTENCE_RE = re.compile(r'(?<=[.!?])\s+|\n')
+
+
+def optional_router_lines(text):
+    """Each sentence or line of the text that names Agrouter (or the router) and says `optional`."""
+    return [part.strip() for part in SENTENCE_RE.split(text)
+            if ROUTER_RE.search(part) and OPTIONAL_RE.search(part)]
+
+
+def checked_router_docs():
+    names = list(ROUTER_DOCS)
+    names += sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / 'plugin/skills').rglob('*.md'))
+    names += sorted(p.relative_to(ROOT).as_posix()
+                    for p in (ROOT / 'cli/autopilot_driver/data').glob('*.md'))
+    return names
+
+
+def code_lines(text):
+    """The lines of the fenced blocks of a Markdown text."""
+    return [line.strip() for block in contract.FENCE_RE.findall(text) for line in block[2].splitlines()]
+
+
+class InstallGuide(unittest.TestCase):
+    """The install guide of README.md: the commands are real, and the model choices are right."""
+
+    def setUp(self):
+        self.text = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.plugin_text = (ROOT / 'plugin/README.md').read_text(encoding='utf-8')
+
+    def test_each_autopilot_command_is_a_command_of_the_parser(self):
+        parser = cli.build_parser()
+        found = upgrade_doc.problems(self.text, parser)
+        # `autopilot setup` with no subcommand is the guide of the terminal: its parser takes it
+        self.assertEqual(parser.parse_args(['setup']).setup_cmd, None)
+        self.assertEqual([item for item in found if item != 'setup'], [])
+        used = {contract.command_path(words, parser) for words, _ in upgrade_doc.commands(self.text)}
+        for path in (('setup',), ('setup', 'check'), ('setup', 'repo'), ('flow', 'start'),
+                     ('flow', 'watch')):
+            self.assertIn(path, used)
+
+    def test_the_setup_options_of_the_readme_are_real(self):
+        options = {name for _, names in upgrade_doc.commands(self.text) for name in names}
+        for name in ('--executor', '--models', '--replace', '--watch', '--task', '--flow'):
+            self.assertIn(name, options)
+
+    def test_the_checker_reports_a_wrong_command(self):
+        text = 'Run `autopilot setup init`, `autopilot flow begin` or `autopilot flow watch --now`.'
+        self.assertEqual(sorted(upgrade_doc.problems(text, cli.build_parser())),
+                         ['flow begin', 'flow watch --now', 'setup init'])
+
+    def test_the_install_commands_equal_those_of_the_driver(self):
+        """One text: tools.native_install, the finder and the README give the same commands."""
+        table = {'autopilot': ('svtlv/autopilot', 'master')}
+        lines = code_lines(self.text)
+        for system, manager in (('darwin', 'brew'), ('linux', None), ('win32', 'winget')):
+            host = types.SimpleNamespace(system=system, manager=manager)
+            with mock.patch.dict(tools.NATIVE, table):
+                command, _ = tools.native_install('autopilot', host)
+            with self.subTest(system=system):
+                self.assertIn(command, lines)
+                self.assertEqual(' && '.join(contract.find_cli.INSTALL[system][:2])
+                                 if system == 'darwin' else contract.find_cli.INSTALL[system][0],
+                                 command)
+
+    def test_the_update_command_of_the_cli_is_the_one_of_the_finder(self):
+        command = contract.find_cli.UPGRADE['darwin'][0]
+        self.assertEqual(command, 'brew update && brew upgrade --cask autopilot')
+        self.assertIn(command, self.text)
+        self.assertIn(command, self.plugin_text)
+
+    def test_the_commands_of_the_cc_stuff_marketplace_are_present(self):
+        for text in (self.text, self.plugin_text):
+            for command in ('claude plugin marketplace add svtlv/cc-stuff',
+                            'claude plugin install autopilot@svtlv-cc-stuff',
+                            'codex plugin marketplace add svtlv/cc-stuff',
+                            'codex plugin add autopilot@svtlv-cc-stuff',
+                            'claude plugin marketplace update svtlv-cc-stuff',
+                            'claude plugin update autopilot@svtlv-cc-stuff',
+                            'codex plugin marketplace upgrade svtlv-cc-stuff'):
+                self.assertIn(command, text)
+
+    def test_the_direct_marketplace_commands_are_present(self):
+        for command in ('claude plugin marketplace add svtlv/autopilot',
+                        'claude plugin install autopilot@svtlv-autopilot',
+                        'codex plugin marketplace add svtlv/autopilot',
+                        'codex plugin add autopilot@svtlv-autopilot'):
+            self.assertIn(command, self.text)
+            self.assertIn(command, self.plugin_text)
+
+    def test_the_marketplace_names_are_the_real_ones(self):
+        claude = json.loads((ROOT / '.claude-plugin/marketplace.json').read_text(encoding='utf-8'))
+        codex = json.loads((ROOT / '.agents/plugins/marketplace.json').read_text(encoding='utf-8'))
+        self.assertEqual((claude['name'], codex['name']), ('svtlv-autopilot', 'svtlv-autopilot'))
+        self.assertIn('Add only one', self.text)
+
+    def test_the_readme_names_the_two_parts_and_their_versions(self):
+        plugin = json.loads((ROOT / 'plugin/.claude-plugin/plugin.json').read_text(encoding='utf-8'))
+        version = (ROOT / 'cli/autopilot_driver/data/VERSION').read_text(encoding='utf-8').strip()
+        for need in (f'v{version}', f'| CLI |', f'| Plugin |', f'autopilot {version}',
+                     'No tag', plugin['version']):
+            self.assertIn(need, self.text)
+
+    def test_the_readme_names_both_model_choices_and_recommends_agrouter(self):
+        for need in ('Choice 1 (recommended): Agrouter', 'Choice 2: fixed models',
+                     '--models agrouter', '--models fixed', '--replace',
+                     'A user who does not want Agrouter', 'no router and no key'):
+            self.assertIn(need, self.text)
+        self.assertIn('Agrouter, recommended, or fixed models', self.text)
+
+    def test_the_readme_names_the_dependencies_and_the_recovery_guide(self):
+        for need in ('v1.7.0-windows.7', 'ralphex.windows', 'Python 3.9+', 'git',
+                     './docs/upgrade-from-2.2.1.md', 'autopilot flow start --watch --task',
+                     'autopilot flow watch --flow'):
+            self.assertIn(need, self.text)
+        self.assertTrue((ROOT / 'docs/upgrade-from-2.2.1.md').is_file())
+
+    def test_each_diagram_has_a_note(self):
+        diagrams = [m for m in contract.FENCE_RE.finditer(self.text)
+                    if not m.group(0).splitlines()[0].strip('`~ ')]  # a fence with no language
+        self.assertGreaterEqual(len(diagrams), 3)
+        for diagram in diagrams:
+            after = self.text[diagram.end():].lstrip('\n')
+            with self.subTest(diagram=diagram.group(3)[:40]):
+                self.assertTrue(after.startswith('**Note:**'), after[:60])
+
+    def test_the_relative_links_of_the_readme_resolve(self):
+        anchors = {'README.md': upgrade_doc_anchors(self.text),
+                   'plugin/README.md': upgrade_doc_anchors(self.plugin_text)}
+        for name, text in (('README.md', self.text), ('plugin/README.md', self.plugin_text)):
+            base = (ROOT / name).parent
+            for target in re.findall(r'\]\((?!https?://)([^)\s]*)\)', text):
+                path, _, anchor = target.partition('#')
+                with self.subTest(document=name, target=target):
+                    if path:
+                        self.assertTrue((base / path).exists(), target)
+                    if anchor:
+                        other = (base / path).relative_to(ROOT).as_posix() if path else name
+                        if other in anchors:
+                            self.assertIn(anchor, anchors[other])
+
+    def test_no_checked_document_calls_agrouter_optional(self):
+        for name in checked_router_docs():
+            text = (ROOT / name).read_text(encoding='utf-8')
+            with self.subTest(document=name):
+                self.assertEqual(optional_router_lines(text), [])
+
+    def test_the_checker_finds_a_text_that_calls_agrouter_optional(self):
+        text = 'Agrouter is optional.\nThe model router is an opt-in.\nOrca is optional. Agrouter is recommended.'
+        self.assertEqual(optional_router_lines(text),
+                         ['Agrouter is optional.', 'The model router is an opt-in.'])
+
+    def test_orca_stays_optional(self):
+        self.assertIn('Orca is optional', self.plugin_text)
+
+
+def upgrade_doc_anchors(text):
+    """The anchors of the headings of a README, as the Git hosts make them."""
+    return {re.sub(r'[^a-z0-9 -]', '', h.lower()).replace(' ', '-')
+            for h in re.findall(r'^#{1,6} (.+)$', text, re.M)}
 
 
 if __name__ == '__main__':

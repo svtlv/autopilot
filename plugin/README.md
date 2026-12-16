@@ -912,11 +912,12 @@ as it was.
 
 ## Install
 
-**Status:** the plugin installs from the marketplace of this repository, and it
-needs the installed `autopilot` CLI. A marketplace install takes only
-`plugin/`, so the plugin never holds the CLI. The release of the CLI (the
-Homebrew cask and the install scripts) is not published yet: until it is, the
-install commands that the finder prints do not work.
+**Status:** the plugin (2.3.0) installs from a marketplace, and it needs the
+installed `autopilot` CLI (1.0.0 or a later 1.x). A marketplace install takes
+only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
+release (tag `v1.0.0`): the Homebrew cask and the install scripts. The commands
+to install the CLI, the plugin and the dependencies are in the
+[README of the repository](../README.md#install).
 
 The driver and the plugin sit in one repository. The driver reads no file of
 `plugin/`: its data files (the decision model, the design format, the wrapper
@@ -964,21 +965,32 @@ installed CLI too.
 ### Install from the marketplace
 
 Install the CLI first (see "The CLI That the Plugin Needs"), then the plugin. Add only one
-marketplace of autopilot. The marketplace of this repository is `svtlv-autopilot`; it is not
-the old marketplace of the plugin.
+marketplace of autopilot. Two marketplaces give the same plugin, named `autopilot`:
+`svtlv-cc-stuff` (the marketplace of `svtlv/cc-stuff`, for Claude Code and Codex) and
+`svtlv-autopilot` (the marketplace of this repository).
 
-Claude Code:
+Claude Code, from `svtlv-autopilot`:
 
 ```bash
 claude plugin marketplace add svtlv/autopilot
 claude plugin install autopilot@svtlv-autopilot
 ```
 
-Codex:
+Codex, from `svtlv-autopilot`:
 
 ```bash
 codex plugin marketplace add svtlv/autopilot
 codex plugin add autopilot@svtlv-autopilot
+```
+
+From `svtlv-cc-stuff`, use its name and its repository:
+
+```bash
+claude plugin marketplace add svtlv/cc-stuff
+claude plugin install autopilot@svtlv-cc-stuff
+
+codex plugin marketplace add svtlv/cc-stuff
+codex plugin add autopilot@svtlv-cc-stuff
 ```
 
 ### Update
@@ -1004,6 +1016,22 @@ codex plugin add autopilot@svtlv-autopilot
 
 Codex has no `plugin update` command. The `add` command installs the new
 version from the upgraded marketplace.
+
+For the plugin from `svtlv-cc-stuff`, use the name of that marketplace:
+
+```bash
+claude plugin marketplace update svtlv-cc-stuff
+claude plugin update autopilot@svtlv-cc-stuff
+
+codex plugin marketplace upgrade svtlv-cc-stuff
+codex plugin add autopilot@svtlv-cc-stuff
+```
+
+For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the
+marketplace repository. So run `codex plugin add` again to get the new version.
+
+To update the CLI, run `brew update && brew upgrade --cask autopilot`, or run the install
+script of your system again.
 
 To start a flow after the install, use the commands of the [Skills](#skills)
 table.
