@@ -524,12 +524,23 @@ class FileLockTakeOver(TempDir):
 
     def test_the_test_only_stale_time_comes_from_the_environment(self):
         self.lock.write_text(json.dumps({'pid': 999999999, 'started': time.time() - 2}))
-        with self.assertRaises(common.LockTimeout):
-            with common.file_lock(self.lock, wait=0.2, stale=60):
+        with self.assertRaises(common.LockTimeout):  # the default stale time is 60 s
+            with common.file_lock(self.lock, wait=0.2):
                 pass
         with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '1'}):
-            with common.file_lock(self.lock, wait=5, stale=60):
+            with common.file_lock(self.lock, wait=5):  # a dead owner, older than the variable
                 pass
+        self.assertFalse(self.lock.exists())
+
+    def test_a_caller_keeps_its_own_stale_time(self):
+        self.lock.write_text(json.dumps({'pid': 999999999, 'started': time.time() - 2}))
+        with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '60'}):
+            with common.file_lock(self.lock, wait=0.2, stale=0):  # not the 60 s of the variable
+                pass
+            self.lock.write_text(json.dumps({'pid': 999999999, 'started': time.time() - 2}))
+            with self.assertRaises(common.LockTimeout):  # the variable does not shorten a stale
+                with common.file_lock(self.lock, wait=0.2, stale=60):
+                    pass
 
     def test_a_lock_of_a_killed_holder_is_reacquired(self):
         res = run_python(f'''

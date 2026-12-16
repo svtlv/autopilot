@@ -2017,7 +2017,7 @@ them.
 | Variable | What the tests use it for |
 |---|---|
 | `AUTOPILOT_CRASH_AT=<point>` | End the process with `os._exit(137)` at the crash point `<point>`, like a SIGKILL: no `finally` block runs and no lock is released. The points are `<kind>.begin`, `<kind>.<step>.before`, `<kind>.<step>.done`, `<kind>.end` and `<kind>.closed` (`journal.crash_points`), `state-write.tmp`, `state-write.renamed`, `event.logged`, `inbox.sending`, `inbox.sent`, `inbox.receipt`, `design-publish.moving`, `design-publish.moved`, `design-publish.pushed`, `design-publish.opened`, `change.revised`, `change.committed`, `change.resumed` ("Change Requests"), `resume.carry.file`, `watchdog.restart.decided` (the restart is counted, the child is not started), `watchdog.restart.done` (the child ended) and `proc.<label>.started`: `proc.worktree-add.started`, `proc.pr-create.started`, `proc.supervisor.started`, in the watchdog `proc.resume.started` and, in the supervisor, `proc.runner.spawned` (its pid is not saved yet) and `proc.runner.started` (the child keeps running). |
-| `AUTOPILOT_LOCK_STALE=<seconds>` | The stale time of `file_lock`, so the next run takes over the locks of a killed run at once. |
+| `AUTOPILOT_LOCK_STALE=<seconds>` | The stale time of `file_lock` for a call that gives none, so the next run takes over the locks of a killed run at once. A caller that gives a stale time keeps it. This is the only variable for the stale time. |
 | `AUTOPILOT_LOGIN_CHECK_S=<seconds>` | The time from one login status check to the next in a login pause. |
 | `AUTOPILOT_HOLD_S=<seconds>` | How long `flow next` holds routine updates back. |
 | `AUTOPILOT_CI_POLL_S=<seconds>` | The time from one lookup of CI checks to the next. |

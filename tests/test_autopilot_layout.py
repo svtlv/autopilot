@@ -380,6 +380,20 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
             self.assertIn(f'`{name}=', hooks)
 
 
+class OneLockStaleName(unittest.TestCase):
+    """The lock stale time has one variable. The old name is built from two parts, so this file
+    does not hold it."""
+
+    def test_the_old_lock_stale_name_is_gone(self):
+        old = re.compile(r'\bAUTOPILOT_LOCK_' + r'STALE_S\b')
+        root = ROOT
+        for folder in ('cli', 'plugin', 'tests', 'scripts'):
+            for path in sorted((root / folder).rglob('*')):
+                if path.is_file() and path.suffix in {'.py', '.md', '.json', '.sh', '.toml'}:
+                    with self.subTest(path=str(path.relative_to(root))):
+                        self.assertIsNone(old.search(path.read_text(encoding='utf-8')))
+
+
 def help_texts(parser, name):
     """(command, --help text) of parser and of every subcommand under it."""
     yield name, parser.format_help()
