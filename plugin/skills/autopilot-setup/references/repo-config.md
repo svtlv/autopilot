@@ -122,6 +122,7 @@ and `note` to the user.
 |---|---|
 | `error: models_needed` | a new repository needs `--models`: ask the model question |
 | `error: choice_exists` | the repository has the other choice: use `--replace` only after a yes ("Change the Choice" in `reconfigure.md`) |
+| `error: executor_exists` | the repository has the other executor: use `--replace` only after a yes |
 | `ok: false` with `model_problems` | a model does not fit the executor: show each line and fix the key |
 | `missing` not empty | choice 1 lacks agrouter or the key: `.agrouter/config` is `pending`. Show each `fix`, do Stages 3 and 5, then run the same command again. It makes the pending file and keeps the other values |
 | `alternative` not null | the command line of choice 2. Offer it, and run it only after a yes |

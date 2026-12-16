@@ -460,6 +460,25 @@ class WriteRepo(RepoCase):
                          ('claude', 'false'))
         self.assertEqual(gate.effective_config(self.repo)['executor'], 'claude')
 
+    def test_another_executor_needs_replace_and_nothing_is_written(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        before = [(self.repo / name).read_text() for name in ('.ralphex/config', '.autopilot/config')]
+        code, result = self.repo_command('--executor', 'codex', '--models', 'fixed')
+        self.assertEqual((code, result['error']), (2, 'executor_exists'))
+        self.assertIn('"claude"', result['text'])
+        after = [(self.repo / name).read_text() for name in ('.ralphex/config', '.autopilot/config')]
+        self.assertEqual(after, before)
+
+    def test_replace_rewrites_the_decision_model_of_the_claude_executor(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        path = self.repo / '.autopilot/config'
+        path.write_text(ini.ini_set(path.read_text(), 'claude_model', 'mine', 'decision'))
+        self.repo_command('--executor', 'claude')
+        self.assertEqual(self.active('.autopilot/config')[('decision', 'claude_model')], 'mine')
+        self.repo_command('--executor', 'claude', '--replace')
+        self.assertEqual(self.active('.autopilot/config')[('decision', 'claude_model')],
+                         setupmodels.for_executor('claude')['decision'])
+
     def test_a_template_only_config_has_made_no_choice(self):
         self.write(self.repo / '.ralphex/config', '# claude_command = claude\n')
         self.assertIsNone(setupdeps.present_choice(str(self.repo)))
@@ -689,7 +708,7 @@ class RoutedRepo(RepoCase):
 
     def test_a_routed_repository_with_no_models_option_stays_routed(self):
         self.routed()
-        code, result = self.repo_command('--executor', 'codex')
+        code, result = self.repo_command('--executor', 'claude')
         self.assertEqual((code, result['models']), (0, 'agrouter'))
 
 

@@ -5,8 +5,9 @@ the configs of the choice:
 
 - a new repository (no `.ralphex/config`) needs `models`: `Refusal('models_needed')`.
 - an existing repository keeps its present choice (`setupdeps.present_choice`). The other value
-  needs `replace`: `Refusal('choice_exists')`. `replace` rewrites the model, command and
-  executor keys only (`REPLACE_KEYS`); a key that has an active value stays without it.
+  needs `replace`: `Refusal('choice_exists')`. The same holds for an executor that differs from the
+  active `executor` key of the file: `Refusal('executor_exists')`. `replace` rewrites the model,
+  command and executor keys only (`REPLACE_KEYS`); a key that has an active value stays without it.
 - choice 2 (`fixed`) writes `.ralphex/config` and `.autopilot/config` from the full commented
   templates (a partial file is merged and keeps its values). It writes no router file, no
   wrapper and no key. The model names come from `setupmodels` (the data file) and from nothing else.
@@ -23,12 +24,13 @@ from pathlib import Path
 from . import (capabilities, common, configfile, docsconfig, gate, setupdeps, setupmodels,
                templates, timing)
 from . import classifier as router_classifier
-from .ini import config_lock, ini_active, ini_set
+from .ini import cli_config_paths, config_lock, ini_active, ini_set
 
 COMMENT = 'set by `autopilot setup` (fixed models)'
 ROUTED_COMMENT = 'set by `autopilot setup` (agrouter)'
 # the keys that `--replace` rewrites: the model, the command and the executor keys
-REPLACE_KEYS = (*setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS, 'claude_command',
+REPLACE_KEYS = (*setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS,
+                *(f'{name}_model' for name in setupmodels.EXECUTORS), 'claude_command',
                 'claude_args', 'codex_command', 'executor', 'external_review_tool',
                 'codex_sandbox', 'pass_claude_md')
 CLAUDE_ARGS = '--dangerously-skip-permissions --output-format stream-json --verbose'
@@ -59,7 +61,7 @@ DOC_FILES = (('AGENTS.md', 'CLAUDE.md'), ('README.md',))
 
 
 class Refusal(Exception):
-    """A refusal with a stable error name (`models_needed` or `choice_exists`)."""
+    """A refusal with a stable error name (`models_needed`, `choice_exists` or `executor_exists`)."""
 
     def __init__(self, error, text):
         super().__init__(text)
@@ -80,6 +82,23 @@ def choice_for(repo, models, replace=False):
         raise Refusal('choice_exists', f'this repository already uses the choice "{present}"; '
                       f'pass --replace to change it to "{models}"')
     return models
+
+
+def check_executor(repo, executor, replace):
+    """Refuse an executor that differs from the active `executor` key of the repository file.
+
+    Without `replace` the old `executor` key would stay, and the result would name an executor
+    that the file does not hold.
+    """
+    path = cli_config_paths(repo)[-1]
+    if replace or not path.exists():
+        return
+    active = {key: value for sec, key, value in ini_active(path.read_text(
+        encoding='utf-8', errors='replace')) if not sec}
+    present = active.get('executor')
+    if present and present != executor:
+        raise Refusal('executor_exists', f'this repository already uses the executor "{present}"; '
+                      f'pass --replace to change it to "{executor}"')
 
 
 def fixed_keys(executor):
@@ -240,6 +259,7 @@ def write_repo(repo, executor, models=None, classifier=None, replace=False):
     if not repo or not Path(repo).is_dir():
         common.die('setup repo needs a Git repository: run it inside one (git init)')
     models = choice_for(repo, models, replace)
+    check_executor(repo, executor, replace)
     missing, alternative, provider = [], None, None
     if models == 'agrouter':
         files, values, problems, missing, provider = write_routed(repo, executor, classifier,
