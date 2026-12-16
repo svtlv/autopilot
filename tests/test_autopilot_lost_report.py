@@ -115,7 +115,11 @@ class RunHooks(LostCase):
         self.assertIn(f'autopilot run session {new} ({self.plan}) goes on for session {OLD} '
                       f'(last write {STAMP}) and is running; no chat is watching it', text)
         self.assertNotIn(f'resume {OLD}', text)
-        self.assertIn(f'start `{AP} next {new} --catch-up` in the background', self.hook('stop'))
+        stop = self.hook('stop')
+        self.assertIn(f'start `{AP} next {new} --catch-up` in the background', stop)
+        self.assertIn('this chat stays in charge of the run until its final report: post the '
+                      'updates, then the report', stop)
+        self.assertNotIn('skill', stop)
 
 
 class FlowHooks(LostCase):
@@ -130,6 +134,9 @@ class FlowHooks(LostCase):
         text = self.hook('stop')
         self.assertIn(f'{self.recover()} Before ending the turn, start `{AP} flow next --flow '
                       f'{FLOW}` in the background', text)
+        self.assertIn('this chat watches the flow: post each update and show each question to '
+                      'the user', text)
+        self.assertNotIn('skill', text)
         self.assertEqual(self.hook('stop', chat='chat-2'), '')
 
 

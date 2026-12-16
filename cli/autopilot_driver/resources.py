@@ -9,7 +9,8 @@ The driver reads no file of `plugin/`. What it needs, it finds here:
 
 Epic question 4 (which messages stay when no plugin exists?): each message of the CLI names a CLI
 command, or it carries its short text. No message names a plugin file or a skill. Long text prints
-from these data files with `autopilot guide <topic>`.
+from these data files with `autopilot guide <topic>`. A layout test scans the string constants of
+`cli/` for a plugin file, a `references/` path and a skill name.
 
 This module imports nothing from the package, so each module can import it.
 """

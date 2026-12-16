@@ -36,7 +36,7 @@ user>"` ("Change Requests" in `orchestrator.md`). The conductor applies it at
 the next safe point, and a decision model revises the plan
 (`plan-revision.md`). The manual path (stop after the task, edit the plan,
 resume) is only the fallback: for a run with no flow, or when `change add`
-refuses and names this section.
+refuses and says to use it.
 
 | User asks | Action |
 |---|---|

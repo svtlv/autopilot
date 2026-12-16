@@ -85,7 +85,7 @@ def runner_template():
     """read_runner_template for a command: an error ends it."""
     cli = find_cli()
     if not cli:
-        die('not installed: ralphex.windows; run the autopilot-setup skill first')
+        die(f'not installed: ralphex.windows; {common.SETUP_HINT}')
     try:
         return read_runner_template(cli)
     except TemplateError as exc:
@@ -128,7 +128,7 @@ def read_router_template(program=ROUTER, env=None):
 def router_template():
     """read_router_template for a command: an error ends it."""
     if not shutil.which(ROUTER):
-        die('not installed: agrouter; run the autopilot-setup skill first')
+        die(f'not installed: agrouter; {common.SETUP_HINT}')
     try:
         return read_router_template()
     except TemplateError as exc:

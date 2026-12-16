@@ -11,10 +11,10 @@ from . import (account, classifier, common, configchanges, configwrite, findcli,
                sessions, setupcheck, templates, tools, userconfig)
 from .ini import cli_config_paths, in_repository, ralphex_items, router_config_paths
 
-ROUTER_FIX = ('install agrouter with the autopilot-setup skill (references/install.md), then run '
+ROUTER_FIX = ('install agrouter (`autopilot tools` shows its install command), then run the same '
+              'command again')
+RUNNER_FIX = ('install ralphex.windows (`autopilot tools` shows its install command), then run '
               'the same command again')
-RUNNER_FIX = ('install ralphex.windows with the autopilot-setup skill (references/install.md), '
-              'then run the same command again')
 
 
 def refuse_repository(path):

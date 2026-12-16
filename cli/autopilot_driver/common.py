@@ -30,6 +30,7 @@ WINDOWS = os.name == 'nt'
 SCRIPT = Path(__file__).resolve().parent.parent / 'autopilot.py'
 CLI_NAMES = ('ralphex.windows', 'ralphex')
 ROUTER = 'agrouter'
+SETUP_HINT = 'run `autopilot setup-check` and install each item that it lists'
 OTHER = 'Other (type your own answer)'
 DRAFT_OPTIONS = ['Accept', 'Revise', 'Interactive review', 'Reject']
 DRAFT_ACTIONS = ['accept', 'revise', 'edited', 'reject']  # how a command names them

@@ -403,6 +403,101 @@ class OneLockStaleName(unittest.TestCase):
                         self.assertIsNone(old.search(path.read_text(encoding='utf-8')))
 
 
+# the names of the plugin in a string of the CLI (Task 4 of Story 7): a reference file of a skill,
+# a skill, a heading of a skill, a manifest and the `plugin` folder of a host. README.md is no name
+# here: the repository holds its own docs/backlog/README.md
+PLUGIN_NAME_PARTS = (
+    r'references/', r'\bSKILL\.md\b', r'\bStaying in Charge\b', r'\.claude-plugin',
+    r'\.codex-plugin', r'\bplugin\.json\b', r'\b(?:CLAUDE_)?PLUGIN_ROOT\b',
+    r'\bautopilot(?:-(?:setup|plan|run|design)(?![\w-])|[- ]skill\b)',
+    r'(?:^|[\\/])plugins?(?:[\\/]|$)')
+# each entry: (module, the whole string constant) -> why that module may hold it. A new entry
+# needs a reason. A module that reads the installed plugin of a host (`.claude-plugin`,
+# `.codex-plugin`, `plugin.json`) is listed here by module and constant; none does now
+PLUGIN_NAME_ALLOWED = {
+    ('updates', 'autopilot-skill'): 'the User-Agent value that the release server already sees '
+                                    '(a rename is outside Story 7)',
+    ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
+                            '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
+}
+
+
+def plugin_name_re():
+    docs = sorted({p.name for p in SKILLS.rglob('*.md')} - {'SKILL.md'})
+    files = r'(?<![\w.-])(?:' + '|'.join(re.escape(name) for name in docs) + r')(?![\w.-])'
+    return re.compile('|'.join(PLUGIN_NAME_PARTS) + '|' + files), docs
+
+
+def plugin_names_in(source, pattern):
+    """The string constants of the source with a plugin name; a docstring is no message."""
+    tree = ast.parse(source)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                       ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr)
+                  and isinstance(node.body[0].value, ast.Constant)}
+    return [(node.lineno, node.value) for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and id(node) not in docstrings and pattern.search(node.value)]
+
+
+class MessagesNameNoPluginFile(unittest.TestCase):
+    """Each message of the CLI names a CLI command or carries its short text: the driver runs with
+    no plugin (the answer to epic question 4)."""
+
+    def modules(self):
+        return sorted(path for path in PACKAGE.rglob('*.py')
+                      if path.relative_to(PACKAGE).parts[0] != 'data')
+
+    def test_the_scan_finds_each_kind_of_name(self):
+        pattern, docs = plugin_name_re()
+        self.assertGreater(len(docs), 20)
+        for text in ('see references/limits.md', 'run the autopilot-setup skill', 'autopilot skill',
+                     'the autopilot-run skill', 'follow "Staying in Charge"', 'in control.md',
+                     '"Update Formats" of monitoring.md', 'SKILL.md', '.claude-plugin/plugin.json',
+                     '${CLAUDE_PLUGIN_ROOT}/hooks', 'a/plugins/b', 'plugin', 'autopilot-skill'):
+            with self.subTest(text=text):
+                self.assertTrue(plugin_names_in(f'X = {text!r}', pattern))
+        for text in ('autopilot-setup-check-1', 'autopilot-run-', 'docs/backlog/README.md',
+                     'run `autopilot setup-check`', 'pr-report.md', 'job.md', 'draft-problems.md'):
+            with self.subTest(text=text):
+                self.assertEqual(plugin_names_in(f'X = {text!r}', pattern), [])
+        self.assertEqual(plugin_names_in('"""see driver.md"""\nX = 1', pattern), [])
+        self.assertTrue(plugin_names_in('def f():\n    """doc"""\n    return "driver.md"', pattern))
+
+    def test_no_string_of_the_cli_names_a_plugin_file_or_a_skill(self):
+        pattern, _ = plugin_name_re()
+        for path in self.modules():
+            with self.subTest(module=path.name):
+                found = [(line, text) for line, text
+                         in plugin_names_in(path.read_text(encoding='utf-8'), pattern)
+                         if (path.stem, text) not in PLUGIN_NAME_ALLOWED]
+                self.assertEqual(found, [])
+
+    def test_no_data_file_names_a_plugin_file_or_a_skill(self):
+        """The texts and the wrapper templates of `data/` reach the user too (`guide`, a wrapper
+        in a repository)."""
+        pattern, _ = plugin_name_re()
+        files = [path for path in sorted(resources.DATA.rglob('*')) if path.is_file()]
+        self.assertGreaterEqual(len(files), 6)
+        for path in files:
+            with self.subTest(file=path.name):
+                lines = [line for line in path.read_text(encoding='utf-8').splitlines()
+                         if pattern.search(line)]
+                self.assertEqual(lines, [])
+
+    def test_each_allowed_name_is_still_used_and_has_a_reason(self):
+        pattern, _ = plugin_name_re()
+        used = set()
+        for path in self.modules():
+            used |= {(path.stem, text) for _, text
+                     in plugin_names_in(path.read_text(encoding='utf-8'), pattern)}
+        self.assertEqual(sorted(PLUGIN_NAME_ALLOWED), sorted(used & set(PLUGIN_NAME_ALLOWED)))
+        for key, reason in PLUGIN_NAME_ALLOWED.items():
+            with self.subTest(entry=key):
+                self.assertTrue(reason.strip())
+
+
 def help_texts(parser, name):
     """(command, --help text) of parser and of every subcommand under it."""
     yield name, parser.format_help()
@@ -1717,8 +1812,8 @@ class HostAndControlDocs(unittest.TestCase):
         self.assertIn('a change request (`AP change add`) is the first answer for "Fix X", '
                       '"Change task N", "skip task N" and "add a task"', body)
         self.assertIn('The manual path (stop after the task, edit the plan, resume) is only the '
-                      'fallback: for a run with no flow, or when `change add` refuses and names '
-                      'this section', body)
+                      'fallback: for a run with no flow, or when `change add` refuses and says to '
+                      'use it', body)
         table = self.lines('control.md', '## Mid-Run Requests')
         for ask in ('"Fix X", "change this code"', '"Change task N", "skip task N", "add a task"'):
             with self.subTest(ask=ask):

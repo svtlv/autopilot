@@ -48,8 +48,7 @@ def claude_warnings(cfg, command):
                      'on each restart and repeats the interrupted step')
     if command == ROUTER and (args[:2] != ['exec', 'claude'] or '--' not in args):
         found.append(f'claude_args for {ROUTER} must start with "exec claude" and have "--" before '
-                     'the claude flags: else a restart cannot resume the session (see '
-                     'config-recipes.md)')
+                     'the claude flags: else a restart cannot resume the session')
     if '--no-session-persistence' in args:
         found.append('claude_args has --no-session-persistence: Claude then keeps no session, so a '
                      'restart repeats the interrupted step')

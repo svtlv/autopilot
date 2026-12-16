@@ -44,7 +44,7 @@ BLOCK_CHARS = 4500  # the longest block in a story text: one change of any size 
 CUT = ' ... (cut)'
 ID_RE = re.compile(r'c([0-9]+)')
 REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>c[0-9]+)')
-MANUAL = 'use the manual path: "Mid-Run Requests" in control.md'
+MANUAL = 'use the manual path: stop the run after the task, edit the plan, then resume the run'
 
 
 def ref_of(flow, cid):

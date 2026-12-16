@@ -24,7 +24,7 @@ from .ini import (cli_config_paths, ini_active, is_secret_key, read_config, reda
 from .templates import CONFIG_DEST, config_state
 
 PYTHON_MIN = (3, 9)
-SETUP = 'run the autopilot-setup skill'
+SETUP = common.SETUP_HINT
 # how an optional config change reads
 CHANGED = {'new': 'has a new setting', 'default': 'has another built-in value for',
            'choice': 'describes in a new way'}
@@ -219,7 +219,7 @@ def repo_tool_items(rows):
         else:
             continue
         fix = f"run: {row['install']}" if row['install'] else \
-            'install it with autopilot-setup, or correct the entry of the tool list'
+            'install it by hand, or correct the entry of the tool list'
         items.append(item(f'repo_tool:{name}', f'{text} (this repository needs it)', fix))
     return items
 
@@ -290,7 +290,7 @@ def key_items(repo, routed, env=None):
     section = classifier.section_of(state['provider'])
     return [item('classifier_key', f"the classifier API key of {state['provider']} is not set",
                  f'set api_key in [{section}] of {router_config_paths(repo)[0]}, or set '
-                 f'{classifier.KEY_ENV}; with "No router" in autopilot-setup, no key is needed')]
+                 f'{classifier.KEY_ENV}; a repository with no router needs no key')]
 
 
 def router_place_items(repo, routed):
@@ -327,8 +327,9 @@ def config_items(repo, cfg):
     """A partial config is advice, not an item: runs work with it."""
     if not repo:
         return []
+    tools = {path: tool for tool, path in CONFIG_DEST.items()}
     return [item(f'repo_config:{path}', f'this repository has no {path}',
-                 'run autopilot-setup repo')
+                 f'run `autopilot config-init --tool {tools[path]}`')
             for path, state in repo_config_states(repo, cfg).items() if state == 'missing']
 
 
@@ -370,8 +371,8 @@ def change_item(change):
     key = f'[{section}] {key}' if section and key else key or f'section [{section}]'
     if change['kind'] == 'invalid':
         return item(name, f"{tool} cannot read {key} in {change['file']}: the value or the key is "
-                          'not valid', 'correct the line or comment it out, then run the '
-                                       'autopilot-setup skill, which checks it again')
+                          'not valid', 'correct the line or comment it out, then run '
+                                       '`autopilot config-changes`, which checks it again')
     if change['kind'] == 'removed':
         return item(name, f"{tool} {change['version']} removed the setting {key}, and "
                           f"{change['file']} sets it",

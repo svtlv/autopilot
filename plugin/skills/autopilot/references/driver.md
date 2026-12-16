@@ -268,7 +268,7 @@ design step. It is no part of the gate above. `flow start --kind complex` refuse
 the gate and before the flow is made, so no flow folder stays. `flow kind --flow ID --kind complex`
 refuses with it after the check of the pending state: a flow that is not `pending` gets the
 "already recorded" error, and the flow stays `pending` after the refusal. The error lists the item
-with its fix (`run the autopilot-setup skill`) and ends with the line "run flow kind again after
+with its fix (run `autopilot setup-check` and install each item that it lists) and ends with the line "run flow kind again after
 the upgrade". `flow start` makes no flow, so its line is "run flow start again after the
 upgrade". `epic_items` finds the runner with `find_cli()` in the environment of the driver
 process, as `doctor` does, and reads the cached version record; a missing runner (the gate says

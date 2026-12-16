@@ -153,7 +153,7 @@ def plan_checks(args, repo, plan):
     verdict = check_plan(plan)
     if verdict['verdict'] == 'redesign' and not args.force:
         die('the runner cannot use this plan: ' + '; '.join(verdict['problems']) +
-            '. Redesign it with the autopilot-plan skill (--redesign), or pass --force')
+            '. Fix the plan, or pass --force')
     if common.run_quiet(['git', 'check-ignore', '-q', '--', str(plan.resolve())], cwd=repo)[0] == 0:
         # a setup error in the repository: the run commits its plan, git refuses an ignored one
         die(f'git ignores the plan {plan}: remove its folder from .gitignore. The run commits '
