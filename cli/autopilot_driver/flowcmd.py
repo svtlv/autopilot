@@ -13,7 +13,7 @@ from pathlib import Path
 import time
 
 from . import common
-from .common import die, log_decision, now, one_line
+from .common import log_decision, now, one_line
 from . import (
     changeapply, changes, chataccount, conductlaunch, conductrec, design, gate, journal, questions,
     simplestory, waiting, watchdogjob)
@@ -23,9 +23,6 @@ from .flows import (
     edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow, new_flow_id, PENDING,
     run_flow_command, set_step, start_flow, step_id, with_lease)
 from .gitlock import idle_git_lock
-
-
-NO_WATCH = 'flow watch is not ready yet'
 
 
 def flow_note(flow, text, reason=None, by='autopilot'):
@@ -295,14 +292,8 @@ def begin_flow(args):
 
 
 def cmd_flow_start(args):
-    if getattr(args, 'watch', False):
-        die(NO_WATCH)
+    """`flow start` with no --watch (`termcmd` has the one with it)."""
     run_flow_command(begin_flow, args)
-
-
-def cmd_flow_watch(args):
-    """`flow watch`: the terminal watcher of a flow."""
-    die(NO_WATCH)
 
 
 def cmd_flow_kind(args):

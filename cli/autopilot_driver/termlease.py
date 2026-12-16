@@ -57,6 +57,12 @@ def go_on_text(flow, info):
     return 'Open the chat that runs it.'
 
 
+def attach_text(who):
+    """The line of a terminal that takes the lease from a live watcher. who: a `holder`."""
+    by = f"Another terminal ({who['owner']})" if who['kind'] == TERMINAL else 'A chat'
+    return f'{by} watched this flow. This terminal takes the watch over.'
+
+
 def takeover_text(flow, who, reader=TERMINAL):
     """The text for a watcher that lost the lease to `who` (a `holder`). reader: the kind of the
     watcher that lost it, so the text names the command that takes the lease back."""

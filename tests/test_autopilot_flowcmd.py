@@ -185,12 +185,6 @@ class StartFlow(FlowRepo):
                 self.assertEqual(self.command(args), (1, {'error': text}))
         self.assertEqual(self.flows(), [])
 
-    def test_the_watch_commands_start_nothing_yet(self):
-        watch = cli.build_parser().parse_args(['flow', 'watch', '--flow', 'flow-1'])
-        for args in (watch, self.args('--watch')):
-            self.assertEqual(self.command(args), (1, {'error': 'flow watch is not ready yet'}))
-        self.assertEqual(self.flows(), [])
-
 
 if __name__ == '__main__':
     unittest.main()

@@ -111,13 +111,14 @@ class Watcher:
     # --- the two helper threads
 
     def poll(self):
-        """The poll thread: each report of the flow becomes an event. The first call takes the lease,
-        a later one keeps it."""
+        """The poll thread: each report of the flow becomes an event. The first call takes the lease
+        and returns at once, so the screen shows where the flow is. A later one keeps the lease and
+        waits for news."""
         keep = False
         try:
             while not self.stop.is_set():
-                out = flowwatch.flow_next(self.flow, self.poll_s, owner=self.me['owner'], keep=keep,
-                                          stop=self.stop)
+                out = flowwatch.flow_next(self.flow, self.poll_s if keep else 0,
+                                          owner=self.me['owner'], keep=keep, stop=self.stop)
                 if out is None or out == flowwatch.TAKEN:  # or `stop`: then nobody reads the event
                     self.events.put((TAKEOVER, None))
                     return
@@ -165,6 +166,9 @@ class Watcher:
         state = require_flow(self.flow).get('state')
         code = self.finish(state) if state in ENDS else self.triage()
         if code is None:
+            who = termlease.holder(self.flow)
+            if who['live']:  # the first poll takes the lease from it
+                self.say(termlease.attach_text(who))
             self.poller.start()
             self.reader.start()
         return code
@@ -287,10 +291,8 @@ class Watcher:
                      'To make it one story, run autopilot flow kind '
                      f'--flow {self.flow} --kind simple, and then {self.again}')
             return 1
-        self.say('The flow starts as ' + ('one story.' if out['kind'] == 'simple' else 'an epic.'))
-        if (out.get('conductor') or {}).get('error'):
-            self.say(f"Its conductor did not start ({out['conductor']['error']}). The watchdog "
-                     'starts it again.')
+        self.say('The flow starts as ' + ('one story.' if out['kind'] == 'simple' else 'an epic.'),
+                 *conductor_lines(out))
         return None
 
     def taken_over(self):
@@ -322,6 +324,14 @@ class Watcher:
         if terminal and self.asked and self.input:
             self.out.write(PROMPT)
         self.out.flush()
+
+
+def conductor_lines(out):
+    """The line about a conductor that did not start. out: the result of `flowcmd.begin_flow` or
+    `flowcmd.set_kind`."""
+    problem = (out.get('conductor') or {}).get('error')
+    return [f'Its conductor did not start ({problem}). The watchdog starts it again.'
+            ] if problem else []
 
 
 def answer_lines(out):

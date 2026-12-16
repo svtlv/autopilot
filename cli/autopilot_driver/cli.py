@@ -27,8 +27,9 @@ from .backlog import cmd_backlog_add, cmd_backlog_list
 from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
     cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
-    cmd_flow_start, cmd_flow_status, cmd_flow_stop, cmd_flow_watch)
+    cmd_flow_status, cmd_flow_stop)
 from .flowwatch import cmd_flow_list, cmd_flow_next
+from .termcmd import cmd_flow_start, cmd_flow_watch
 from .recovertext import cmd_flow_recover
 from .switchreport import cmd_watchdog_move, SessionSwitch
 from .watch import cmd_next, cmd_wait, cmd_watch_status
