@@ -19,7 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import cli, common, setupdeps, setupmodels, tools  # noqa: E402
+from autopilot_driver import (capabilities, cli, common, gate, ini, setupdeps,  # noqa: E402
+                              setupmodels, templates, timing, tools)
 
 TOOLS = ('ralphex.windows', 'agrouter', 'git', 'gh', 'claude', 'codex')
 GOOD = 'ralphex v1.7.0-windows.8'
@@ -308,6 +309,181 @@ class Command(SetupCase):
         # task 6 of the plan replaces this stub with the guide, and this test with its own
         code, _ = self.run_command('setup')
         self.assertEqual(code, 2)
+
+RUNNER_TEMPLATE = ('# ralphex configuration\n# claude_command = claude\n# plan_model = opus\n'
+                   '# task_model = sonnet\n')
+
+
+class WriteRepo(SetupCase):
+    """`setup repo` for choice 2 (fixed models), `setup models` and `setup user`."""
+
+    def setUp(self):
+        super().setUp()
+        patch = mock.patch.object(templates, 'runner_template', return_value=RUNNER_TEMPLATE)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.backups = self.tmp / 'state/config-backups'
+
+    def repo_command(self, *argv):
+        code, text = self.run_command('setup', 'repo', '--json', *argv)
+        return code, json.loads(text)
+
+    def active(self, name):
+        path = self.repo / name
+        return {(sec or '', key): value
+                for sec, key, value in ini.ini_active(path.read_text(encoding='utf-8'))}
+
+    def test_each_executor_gets_the_table_values_and_no_router_file(self):
+        for executor in setupmodels.EXECUTORS:
+            with self.subTest(executor=executor):
+                shutil.rmtree(self.repo)
+                self.repo.mkdir()
+                code, result = self.repo_command('--executor', executor, '--models', 'fixed')
+                self.assertEqual(code, 0)
+                self.assertEqual((result['ok'], result['models'], result['changed']),
+                                 (True, 'fixed', True))
+                self.assertEqual([row['state'] for row in result['files']], ['created'] * 2)
+                row = setupmodels.for_executor(executor)
+                ralphex = self.active('.ralphex/config')
+                for key, value in {**row['phases'], **row['review']}.items():
+                    self.assertEqual(ralphex[('', key)], value)
+                self.assertEqual(self.active('.autopilot/config')[('decision', f'{executor}_model')],
+                                 row['decision'])
+                self.assertFalse((self.repo / '.agrouter').exists())
+                self.assertFalse((self.repo / '.ralphex/scripts').exists())
+                cfg = gate.effective_config(str(self.repo))
+                self.assertEqual(capabilities.spec_problems(executor, cfg), [])
+                self.assertEqual(set(result['values']), {
+                    *setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS,
+                    f'[decision] {executor}_model'})
+        self.assertEqual(ralphex[('', 'executor')], 'codex')
+        self.assertEqual(ralphex[('', 'codex_sandbox')], 'danger-full-access')
+
+    def test_a_second_run_changes_nothing(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        before = (self.repo / '.ralphex/config').read_text()
+        code, result = self.repo_command('--executor', 'claude')
+        self.assertEqual((code, result['changed'], result['models']), (0, False, 'fixed'))
+        self.assertEqual([row['state'] for row in result['files']], ['kept', 'kept'])
+        self.assertEqual((self.repo / '.ralphex/config').read_text(), before)
+
+    def test_replace_rewrites_only_the_model_command_and_executor_keys(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        path = self.repo / '.ralphex/config'
+        text = ini.ini_set(path.read_text(), 'plan_model', 'mine:low')
+        text = ini.ini_set(text, 'wait_on_limit', '30m')
+        path.write_text(ini.ini_set(text, 'my_own_key', 'keep'))
+        self.repo_command('--executor', 'claude')
+        self.assertEqual(self.active('.ralphex/config')[('', 'plan_model')], 'mine:low')
+        code, result = self.repo_command('--executor', 'claude', '--replace')
+        active = self.active('.ralphex/config')
+        self.assertEqual(code, 0)
+        self.assertEqual(active[('', 'plan_model')],
+                         setupmodels.for_executor('claude')['phases']['plan_model'])
+        self.assertEqual((active[('', 'wait_on_limit')], active[('', 'my_own_key')]),
+                         ('30m', 'keep'))
+
+    def test_a_partial_file_is_merged_and_keeps_its_values_with_a_backup(self):
+        self.write(self.repo / '.ralphex/config', 'task_model = mine\nclaude_command = claude\n')
+        code, result = self.repo_command('--executor', 'claude')
+        self.assertEqual(code, 0)
+        active = self.active('.ralphex/config')
+        self.assertEqual(active[('', 'task_model')], 'mine')
+        self.assertEqual(active[('', 'plan_model')], 'opus:high')
+        self.assertEqual(len(list(self.backups.iterdir())), 1)
+        self.assertEqual(result['files'][0]['state'], 'updated')
+
+    def test_a_new_repository_needs_models_and_nothing_is_written(self):
+        code, result = self.repo_command('--executor', 'claude')
+        self.assertEqual((code, result['ok'], result['error']), (2, False, 'models_needed'))
+        self.assertIn('--models agrouter', result['text'])
+        self.assertIn('--models fixed', result['text'])
+        self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_the_other_choice_needs_replace(self):
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        before = (self.repo / '.ralphex/config').read_text()
+        code, result = self.repo_command('--executor', 'claude', '--models', 'agrouter')
+        self.assertEqual((code, result['error']), (2, 'choice_exists'))
+        self.assertIn('"fixed"', result['text'])
+        self.assertEqual((self.repo / '.ralphex/config').read_text(), before)
+
+    def test_choice_one_is_a_stub_that_exits_with_its_text(self):
+        # task 5 of the plan replaces this stub with the routed write, and this test with its own
+        code, text = self.run_command('setup', 'repo', '--executor', 'claude', '--models',
+                                      'agrouter', '--json')
+        self.assertEqual(code, 2)
+        self.assertIn('task 5', text)
+        self.assertEqual(list(self.repo.iterdir()), [])
+
+    def test_a_global_phase_model_of_the_other_executor_does_not_leak(self):
+        self.write(self.tmp / 'ralphex/config', 'plan_model = opus:high\n')
+        code, result = self.repo_command('--executor', 'codex', '--models', 'fixed')
+        self.assertEqual((code, result['ok']), (0, True))
+        self.assertEqual(self.active('.ralphex/config')[('', 'plan_model')], 'gpt-6.2-sol:high')
+
+    def test_a_local_model_of_the_wrong_family_is_an_error(self):
+        self.write(self.repo / '.ralphex/config',
+                   HEADS['.ralphex/config'] + 'plan_model = opus:high\n')
+        code, result = self.repo_command('--executor', 'codex')
+        self.assertEqual((code, result['ok']), (1, False))
+        self.assertTrue(any('plan_model' in text for text in result['model_problems']))
+
+    def test_a_merge_of_a_repository_file_with_a_secret_is_refused(self):
+        path = self.write(self.repo / '.ralphex/config', f'api_key = {KEY}\n')
+        with mock.patch.object(templates, 'in_repository', return_value=True):
+            code, text = self.run_command('setup', 'repo', '--executor', 'claude', '--json')
+        self.assertEqual(code, 1)
+        self.assertNotIn(KEY, text)
+        self.assertEqual(path.read_text(), f'api_key = {KEY}\n')
+        self.assertFalse((self.repo / '.autopilot/config').exists())
+
+    def test_a_folder_that_is_not_a_repository_is_refused(self):
+        with mock.patch.object(common, 'git_root', return_value=None), \
+                contextlib.redirect_stdout(io.StringIO()):
+            args = cli.build_parser().parse_args(['setup', 'repo', '--executor', 'claude',
+                                                  '--models', 'fixed'])
+            with self.assertRaises(SystemExit) as raised:
+                args.fn(args)
+        self.assertEqual(raised.exception.code, 1)
+
+    def test_the_live_state_folder_is_not_touched(self):
+        live = Path.home() / '.local/state/autopilot'
+        self.assertNotEqual(Path(os.environ['AUTOPILOT_STATE_DIR']), live)
+        self.write(self.repo / '.autopilot/config', '[timeouts]\ndecide = 5m\n')
+        self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual(len(list(self.backups.iterdir())), 1)
+        self.assertEqual(self.active('.autopilot/config')[('timeouts', 'decide')], '5m')
+
+    def test_models_prints_both_choices_and_the_values(self):
+        code, text = self.run_command('setup', 'models', '--json')
+        result = json.loads(text)
+        self.assertEqual(code, 0)
+        self.assertEqual([row['name'] for row in result['choices']], list(setupmodels.CHOICES))
+        self.assertEqual(sorted(result['executors']), ['claude', 'codex'])
+        self.assertEqual(result['executors']['claude']['agrouter']['phases']['plan_model'], ':')
+        self.assertEqual(result['executors']['codex']['fixed']['decision'],
+                         setupmodels.for_executor('codex')['decision'])
+        code, text = self.run_command('setup', 'models', '--executor', 'claude', '--models',
+                                      'fixed', '--json')
+        self.assertEqual(list(json.loads(text)['executors']), ['claude'])
+        self.assertEqual(list(json.loads(text)['executors']['claude']), ['fixed'])
+
+    def test_user_init_creates_the_file_once_and_never_overwrites_it(self):
+        path = timing.global_autopilot_config()
+        code, text = self.run_command('setup', 'user', '--json')
+        result = json.loads(text)
+        self.assertEqual((result['exists'], result['created']), (False, False))
+        self.assertFalse(path.exists())
+        code, text = self.run_command('setup', 'user', '--init', '--json')
+        result = json.loads(text)
+        self.assertEqual((code, result['exists'], result['created']), (0, True, True))
+        self.assertIn('[decision]', path.read_text())
+        path.write_text('# mine\n')
+        code, text = self.run_command('setup', 'user', '--init', '--json')
+        self.assertEqual((json.loads(text)['created'], path.read_text()), (False, '# mine\n'))
+        self.assertEqual([row['scope'] for row in json.loads(text)['layers']],
+                         ['user', 'repository'])
 
 
 if __name__ == '__main__':

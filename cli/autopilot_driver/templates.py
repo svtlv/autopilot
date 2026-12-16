@@ -238,23 +238,33 @@ def cmd_config_init(args):
     return write_config_init(args, dest)
 
 
-def write_config_init(args, dest):
-    state = config_state(dest, args.tool)
-    if state != 'missing' and not args.force and not (args.merge and state == 'partial'):
-        emit({'ok': True, 'tool': args.tool, 'file': str(dest), 'created': False,
-              'state': state})
-        return
+class ConfigRefused(Exception):
+    """write_config_file refused a write; the text says why and holds no secret value."""
+
+
+def write_config_file(dest, tool, merge=False, force=False):
+    """Write the full commented template of `tool` to `dest`; return the result as a dict.
+
+    A file that exists is left alone unless `force`, or `merge` on a partial (hand-written)
+    file. A merge keeps every active key of the old file (with the comment lines above it),
+    saves the old file in `state_root()/config-backups` and refuses (ConfigRefused) a repository
+    file that holds a secret or a notify_* key. The caller holds config_lock when needed.
+    """
+    state = config_state(dest, tool)
+    if state != 'missing' and not force and not (merge and state == 'partial'):
+        return {'ok': True, 'tool': tool, 'file': str(dest), 'created': False, 'state': state}
     kept = [item for item in active_with_comments(dest.read_text(encoding='utf-8'))
-            if not (args.tool == 'autopilot' and item[0] in OBSOLETE_SECTIONS)] \
-        if state == 'partial' and args.merge else []
+            if not (tool == 'autopilot' and item[0] in OBSOLETE_SECTIONS)] \
+        if state == 'partial' and merge else []
     private = [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
                for sec, k, value, _ in kept if is_private(k, value)]
     if private and in_repository(dest):
-        die(f'refusing to merge {dest}: it holds {", ".join(private)}, and repository configs '
+        raise ConfigRefused(
+            f'refusing to merge {dest}: it holds {", ".join(private)}, and repository configs '
             'are committed; move each of these lines to the global config, then run the same '
             'command again')
     text = comment_out_values({'ralphex': runner_template, 'agrouter': router_template,
-                               'autopilot': autopilot_template}[args.tool]())
+                               'autopilot': autopilot_template}[tool]())
     for section, key, value, comment in kept:
         text = ini_set(text, key, value, section, comment)
     if kept:
@@ -268,10 +278,17 @@ def write_config_init(args, dest):
         configfile.write_atomic(backup, dest.read_bytes(), private=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
     configfile.write_atomic(dest, text)
-    emit({'ok': True, 'tool': args.tool, 'file': str(dest), 'created': True, 'state': 'full',
-          'merged': [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
-                     for sec, k, _, _ in kept],
-          'backup': str(backup) if kept else None})
+    return {'ok': True, 'tool': tool, 'file': str(dest), 'created': True, 'state': 'full',
+            'merged': [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
+                       for sec, k, _, _ in kept],
+            'backup': str(backup) if kept else None}
+
+
+def write_config_init(args, dest):
+    try:
+        emit(write_config_file(dest, args.tool, args.merge, args.force))
+    except ConfigRefused as exc:
+        die(str(exc))
 
 
 def sh_literal(value):
