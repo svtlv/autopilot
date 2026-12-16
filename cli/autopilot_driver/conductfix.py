@@ -30,7 +30,8 @@ Rules:
   nothing twice, and a new cycle never takes an old decision as its own.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect.
-- The flow budget (`decidejob.MAX_FLOW_STARTS`) also ends the cycle: the same limit question.
+- The budget of the story (`decidejob.MAX_STORY_STARTS`) also ends the cycle: the same limit
+  question.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
 - `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
@@ -53,7 +54,8 @@ Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `decide`, `decid
 function (`ask`).
 """
 from . import (
-    conductheal, conductprompt, conductrec, decide, decidecheck, decidejob, flows, questions)
+    conductheal, conductprompt, conductrec, decide, decidebudget, decidecheck, decidejob, flows,
+    questions)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 ATTEMPTS = 2                   # the decisions of one cycle
@@ -235,9 +237,9 @@ def begin(flow, sid, event, subject, text, ask, entry):
     last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
     ref = conductprompt.newest_decision(flow, event, subject, after=last)
     if ref is None:
-        if decide.flow_starts(flow) >= decidejob.MAX_FLOW_STARTS:
-            return limit(flow, sid, event, entry, ask, 'the flow budget of '
-                         f'{decidejob.MAX_FLOW_STARTS} decision starts is spent')
+        if not decidebudget.starts_left(flow, sid):
+            return limit(flow, sid, event, entry, ask, 'the budget of '
+                         f'{decidejob.MAX_STORY_STARTS} decision starts of the story is spent')
         number = used(entry) + 1
         view = decide.start(flow, event, text(number, entry['answer']), subject)
         if view is None:

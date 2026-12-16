@@ -21,8 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cli, common, control, decide, decidecommand, decidejob, decidelaunch, decidelegacy, flows,
-    sessions, supervisor, uncommitted, watchdog)
+    cli, common, control, decide, decidebudget, decidecommand, decidejob, decidelaunch,
+    decidelegacy, flows, sessions, simplestory, supervisor, uncommitted, watchdog)
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
@@ -305,6 +305,95 @@ class Advance(DecisionCase):
         self.assertEqual(rec['starts'][0]['problem'], 'unreadable')
 
 
+class StoryBudget(DecisionCase):
+    """The decision starts are counted for each story (`decidebudget.story_starts`)."""
+
+    SESSION = '20261216-100000-run-0001'
+
+    def spend(self, count, story=None, session=None, old=False):
+        """A settled decision of the story with count failed starts. old: a record of the old form,
+        with no `story` key."""
+        subject = {'session': session or 'no-such-session', 'prompt': 'p0'}
+        rec = decide.new_record(self.flow, 'plan-prompt',
+                                dict(subject, **({'story': story} if story else {})), 60)
+        if old:
+            del rec['story']
+        start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
+        decide.save(dict(rec, starts=[dict(start) for _ in range(count)], state='settled',
+                         outcome='gave-up'))
+
+    def subject(self, story=None):
+        return dict({'session': 'no-such-session', 'prompt': 'p1'}, **(
+            {'story': story} if story else {}))
+
+    def test_a_story_that_spent_its_starts_settles_budget_and_another_story_starts(self):
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        rec = self.begin(subject=self.subject('2'))
+        self.assertEqual((self.launch.calls, rec['starts']), ([], []))
+        self.assert_gave_up(rec, 'budget')
+        self.begin(subject=self.subject('3'))
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_the_last_start_of_a_story_gets_no_retry(self):
+        self.spend(decidejob.MAX_STORY_STARTS - 1, story='2')
+        rec = self.begin(subject=self.subject('2'))
+        self.assertEqual(len(self.launch.calls), 1)
+        self.end(rec)
+        self.assert_gave_up(self.advance(rec), 'budget')
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_the_decisions_of_no_story_count_apart(self):
+        self.spend(decidejob.MAX_STORY_STARTS)  # the design stage and the flow: no story
+        self.assertEqual([decidebudget.story_starts(self.flow, story)
+                          for story in (None, '2', simplestory.SIMPLE_ID)],
+                         [decidejob.MAX_STORY_STARTS, 0, 0])
+        self.assertFalse(decidebudget.starts_left(self.flow, None))
+        self.assertTrue(decidebudget.starts_left(self.flow, '2'))
+        self.assert_gave_up(self.begin(), 'budget')
+        self.begin(subject=self.subject('2'))
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_an_old_record_with_no_story_counts_for_the_story_of_its_session(self):
+        self.make_session(self.flow, self.SESSION, step='2')
+        self.spend(5, session=self.SESSION, old=True)
+        self.spend(3, story='2')
+        self.assertEqual([decidebudget.story_starts(self.flow, story) for story in (None, '2', '3')],
+                         [0, 8, 0])
+        rec = decide.read_record(self.flow, 'd1')
+        self.assertNotIn('story', rec)
+        self.assertEqual(decidebudget.story_of(rec, flows.load_flow(self.flow)), '2')
+
+    def test_in_a_simple_flow_a_session_with_no_step_is_the_virtual_story(self):
+        self.make_session(self.flow, self.SESSION)
+        self.spend(4, session=self.SESSION, old=True)
+        simple = simplestory.SIMPLE_ID
+        self.assertEqual([decidebudget.story_starts(self.flow, story) for story in (None, simple)],
+                         [0, 4])
+        rec = decide.read_record(self.flow, 'd1')
+        self.assertIsNone(decidebudget.story_of(rec, {'kind': 'epic'}))  # an epic has no such story
+        other = dict(rec, flow='other-flow')  # a session of another flow counts for no story
+        self.assertIsNone(decidebudget.story_of(other, flows.load_flow(self.flow)))
+
+    def test_the_count_loads_the_flow_once(self):
+        self.make_session(self.flow, self.SESSION, step='2')
+        for _ in range(4):
+            self.spend(1, session=self.SESSION, old=True)
+        with mock.patch.object(flows, 'load_flow', wraps=flows.load_flow) as load:
+            self.assertEqual(decidebudget.story_starts(self.flow, '2'), 4)
+        self.assertEqual(load.call_count, 1)
+
+    def test_the_retry_limit_of_an_event_is_still_two(self):
+        self.assertEqual(decidejob.MAX_STARTS, 2)
+        rec = self.begin(subject=self.subject('2'))
+        self.end(rec)
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], len(rec['starts'])), ('running', 2))
+        self.end(rec)
+        rec = self.advance(rec)
+        self.assert_gave_up(rec, 'no-result')
+        self.assertEqual(len(self.launch.calls), 2)
+
+
 class LegacyJob(DecisionCase):
     """decide.legacy_repair: a job of 2.2.1 that names a plugin which is gone. The whole repair
     with real processes is in test_autopilot_upgrade_decision."""
@@ -416,9 +505,9 @@ class LegacyJob(DecisionCase):
         self.assertEqual((rec['state'], self.problems(rec)),
                          ('running', ['legacy-job', 'no-result', None]))
 
-    def test_the_flow_budget_counts_each_start(self):
+    def test_the_budget_of_the_story_counts_each_start(self):
         rec = self.legacy()
-        with mock.patch.object(decidejob, 'MAX_FLOW_STARTS', 1):
+        with mock.patch.object(decidejob, 'MAX_STORY_STARTS', 1):
             rec = self.advance(rec)
         self.assertEqual((self.launch.calls, self.problems(rec)), ([], ['legacy-job']))
         self.assert_gave_up(rec, 'budget')

@@ -34,15 +34,19 @@ Rules:
   else the worktree of the story, else the flow repository; the first that is a Git root.
 - A start launches a reserved session id that the record holds first, so a rerun after a kill starts
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
-  folder, a missing skill text (`no-skill`) and the flow budget (`MAX_FLOW_STARTS`) settle at once,
-  with no retry.
+  folder, a missing skill text (`no-skill`) and the budget of the story (`MAX_STORY_STARTS`) settle
+  at once, with no retry.
+- The starts are counted for each story (`story_starts`, at most `MAX_STORY_STARTS`): the `story` of
+  the record, else the story of the session of its subject (`story_of`). The decisions of no story
+  (the design stage, the flow) form one more group. A new path that starts a decision checks
+  `starts_left` first.
 - The model summary goes to the flow log only (by `decision-model`). The driver question has fixed
   text with ids only. `wake.deliver` gets one line only: the `⚠` line of a failed route
   (`decideroute.announce`; fixed text, the flow id, the event kind, the fail class).
 - A job of 2.2.1 that names a file of the old plugin, which is gone, gets a new `job.md` and a new
   start (`legacy_repair`): in `step`, so in each `advance`, and in `flow recover` (`repair_flow`).
   The start that it replaces has the problem `legacy-job`. It is no failed model start, so
-  `counted_starts` leaves it out. The flow budget counts it.
+  `counted_starts` leaves it out. The budget of the story counts it.
 - Each start is routed (Story 9) in `new_start` (`decideroute.route_start`), and the command gets
   the flags of the route (`decidecommand.command_for`). The route is in the saved start record
   before any launch.
@@ -56,8 +60,8 @@ import re
 from pathlib import Path
 
 from . import (
-    ciwait, common, control, decidecheck, decidecommand, decidejob, decidelaunch, decidelegacy,
-    decideroute, flows, guard, questions, sessions, simplestory)
+    ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
+    decidelegacy, decideroute, flows, guard, questions, sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -145,16 +149,6 @@ def subject_of(event, subject):
     return {key: value for key, value in out.items() if value}
 
 
-def session_files(sid):
-    """(session.json, state.json) of a session id, as `decidecheck.session_files`. A missing
-    session.json asks the state mirror first: a lost state folder is no unknown session."""
-    if sid and common.FLOW_ID_RE.fullmatch(sid):
-        sdir = common.state_root() / 'sessions' / sid
-        if not (sdir / 'session.json').exists():
-            common.on_missing(sdir)  # a lost state folder: the mirror brings it back
-    return decidecheck.session_files(sid)
-
-
 def git_root_of(path):
     """path when it is the top folder of a Git checkout, else None."""
     if not path or not Path(path).is_dir():
@@ -168,7 +162,7 @@ def folder_of(flow, subject, info=None):
     repository of the subject session, `simplestory.worktree_of` the story and the flow's own."""
     info = (flows.load_flow(flow) or {}) if info is None else info
     candidates = []
-    meta = session_files(subject.get('session'))[0]
+    meta = decidecheck.session_files(subject.get('session'))[0]
     if meta.get('flow') == flow:
         candidates.append(meta.get('repo'))
     candidates.append(simplestory.worktree_of(info, subject.get('story')))
@@ -185,14 +179,6 @@ def in_folder(path):
         yield
     finally:
         os.chdir(old)
-
-
-def flow_starts(flow):
-    """The decision starts of the flow so far, of every decision."""
-    root = decisions_dir(flow)
-    records = (common.read_json(d / 'decision.json', {}) for d in root.iterdir()
-               if ID_RE.fullmatch(d.name)) if root.is_dir() else ()
-    return sum(len(r.get('starts') or []) for r in records if isinstance(r, dict))
 
 
 def counted_starts(rec):
@@ -242,7 +228,7 @@ def start(flow, event, text, subject, timeout=None):
 def first_start(rec, text, info):
     """Write the job and launch the first start, or settle at once (see NO_RETRY)."""
     flow = rec['flow']
-    if flow_starts(flow) >= decidejob.MAX_FLOW_STARTS:
+    if not decidebudget.has_start(rec, info):
         return settle(rec, 'gave-up', 'budget')
     workdir = folder_of(flow, rec['subject'], info)
     if workdir is None:
@@ -372,11 +358,11 @@ def step(rec):
     begun = rec['starts'][-1]
     if begun.get('problem'):  # it ended before a model ran, and the retry did not start
         return after_end(rec, begun['problem'])
-    meta, st = session_files(begun['session'])
+    meta, st = decidecheck.session_files(begun['session'])
     if not meta or (st.get('status') == 'starting' and not st.get('pid')):
         return launch(rec)  # a launch that a kill or a busy lock stopped: the same id
     sid = guard.newest(begun['session'])  # also a session that resumes it
-    st = session_files(sid)[1]
+    st = decidecheck.session_files(sid)[1]
     if st.get('status') in sessions.ENDED:
         return ended(rec, begun, sid, st['status'])
     lost = sessions.session_lost(st)
@@ -396,13 +382,14 @@ def legacy_due(rec):
         return False
     sid = begun.get('session')
     return marked or decidelegacy.replaceable(
-        result_file(rec['flow'], rec['id']), *session_files(sid and guard.newest(sid)))
+        result_file(rec['flow'], rec['id']),
+        *decidecheck.session_files(sid and guard.newest(sid)))
 
 
 def legacy_repair(rec):
     """Start a decision of 2.2.1 again when `legacy_due`: end its lost session, mark its start,
-    write the new job, then go on as after a failed start (`after_end`: the flow budget, the new
-    start). The caller holds `record_lock`. True when it did the step of the decision."""
+    write the new job, then go on as after a failed start (`after_end`: the budget of the story, the
+    new start). The caller holds `record_lock`. True when it did the step of the decision."""
     if not legacy_due(rec):
         return False
     begun = rec['starts'][-1]
@@ -502,7 +489,7 @@ def after_end(rec, problem):
         return settle(rec, 'gave-up', problem)
     if flow_quiet(rec['flow']):
         return settle(rec, 'gave-up', problem)
-    if flow_starts(rec['flow']) >= decidejob.MAX_FLOW_STARTS:
+    if not decidebudget.has_start(rec):
         return settle(rec, 'gave-up', 'budget')
     job = Path(rec['job'])
     try:

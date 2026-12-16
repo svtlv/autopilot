@@ -42,8 +42,8 @@ Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `deci
 `conductstory` and `conductsimple` import it.
 """
 from . import (
-    common, conductprompt, conductrec, conductrules, decide, decidejob, flows, guard, questions,
-    simplestory)
+    common, conductprompt, conductrec, conductrules, decide, decidebudget, decidejob, flows, guard,
+    questions, simplestory)
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
@@ -182,10 +182,11 @@ def begin(flow, sid, session, st, entry, ask, after=None, **fields):
     subject = {'story': sid, 'session': session}
     ref = conductprompt.newest_decision(flow, EVENT, subject, after)
     if ref is None:
-        if decide.flow_starts(flow) >= decidejob.MAX_FLOW_STARTS:
+        if not decidebudget.starts_left(flow, sid):
             note(flow, f'no decision start is left for the failed run {session} of '
                        f'{simplestory.name_of(sid)}',
-                 f'the flow budget of {decidejob.MAX_FLOW_STARTS} decision starts is spent')
+                 f'the budget of {decidejob.MAX_STORY_STARTS} decision starts of the story '
+                 'is spent')
             return ask(BUDGET, session)  # `Try again` cannot start one: decide refuses it too
         view = decide.start(flow, EVENT, event_text(sid, session, st, fields.get('answer')
                                                     or entry['answer']), subject)

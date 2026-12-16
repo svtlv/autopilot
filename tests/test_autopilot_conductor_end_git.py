@@ -451,7 +451,7 @@ class Scenario(EndGitCase):
         def asked():
             return [sid for sid, story in (self.record().get('stories') or {}).items()
                     if (story.get('ask') or {}).get('why') == conductend.MERGE]
-        with mock.patch.object(decidejob, 'MAX_FLOW_STARTS', 0):  # the user resolves it
+        with mock.patch.object(decidejob, 'MAX_STORY_STARTS', 0):  # the user resolves it
             self.assertIsNone(self.passes(asked))
         [sid] = asked()
         branch, clone = self.step_info(sid)['branch'], Path(self.tmp.name) / 'user'

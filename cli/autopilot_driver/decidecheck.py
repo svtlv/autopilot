@@ -56,10 +56,13 @@ def file_sha(rec):
 
 
 def session_files(sid):
-    """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session."""
+    """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session. A
+    missing session.json asks the state mirror first: a lost state folder is no unknown session."""
     if not sid or not common.FLOW_ID_RE.fullmatch(sid):
         return {}, {}
     sdir = common.state_root() / 'sessions' / sid
+    if not (sdir / 'session.json').exists():
+        common.on_missing(sdir)  # a lost state folder: the mirror brings it back
     meta = common.read_json(sdir / 'session.json', {})
     st = common.read_json(sdir / 'state.json', {})
     return (meta if isinstance(meta, dict) else {}), (st if isinstance(st, dict) else {})
