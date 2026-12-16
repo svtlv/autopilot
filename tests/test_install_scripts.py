@@ -13,20 +13,26 @@ import io
 import os
 from pathlib import Path
 import shutil
+import re
 import stat
 import subprocess
 import sys
 import tarfile
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 import build_release  # noqa: E402
 
 INSTALL_SH = ROOT / 'scripts' / 'install.sh'
+INSTALL_PS1 = ROOT / 'scripts' / 'install-windows.ps1'
 RUN_TIMEOUT_S = 180
 POSIX = sys.platform != 'win32'
+WINDOWS = sys.platform == 'win32'
+# Windows PowerShell on Windows, PowerShell 7 elsewhere (the CI runners of Linux and macOS have it)
+POWERSHELL = (shutil.which('powershell') if WINDOWS else None) or shutil.which('pwsh')
 OS_NAME = 'darwin' if sys.platform == 'darwin' else 'linux'
 # the tags that the scripts and `TAG_PATTERN` must judge in the same way: (tag, valid)
 TAG_TABLE = (('v2.0.0', True), ('v0.9.0', True), ('v1.0.0-rc.1', True), ('v10.20.30', True),
@@ -75,6 +81,31 @@ def good_members(version, printed=None):
     return [('autopilot', 'file', launcher), ('LICENSE', 'file', b'license\n'),
             ('README.md', 'file', b'readme\n'), ('lib', 'dir', None),
             ('lib/autopilot.py', 'file', b'print("fixture")\n')]
+
+
+def craft_zip(dest, version, members):
+    """Write `autopilot_<version>_windows.zip` and a matching `checksums.txt` into the folder `dest`.
+
+    `members` is a list of `(name, bytes)`; the name may be absolute or hold `..`. The path."""
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    name = f'autopilot_{version}_windows.zip'
+    path = dest / name
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for member, data in members:
+            info = zipfile.ZipInfo(member, date_time=build_release.STAMP)
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, data)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    (dest / 'checksums.txt').write_bytes(f'{digest}  {name}\n'.encode('utf-8'))
+    return path
+
+
+def good_zip_members(version, printed=None):
+    """The members of a small Windows archive whose launcher prints `autopilot <printed or version>`."""
+    launcher = f'@echo off\r\necho autopilot {printed or version}\r\n'.encode('utf-8')
+    return [('autopilot.cmd', launcher), ('LICENSE', b'license\n'), ('README.md', b'readme\n'),
+            ('lib/autopilot.py', f'print("fixture {version}")\n'.encode('utf-8'))]
 
 
 class Release:
@@ -378,6 +409,228 @@ class InstallSh(InstallCase):
             self.skipTest('scripts/install.sh is not in a Git index')
         self.assertEqual(done.stdout.split()[0], '100755')
         self.assertTrue(os.access(INSTALL_SH, os.X_OK))
+
+
+@unittest.skipUnless(POWERSHELL, 'install-windows.ps1 needs powershell (Windows) or pwsh')
+class InstallPs1(InstallCase):
+    """`scripts/install-windows.ps1`. CI on the three systems is the real check of this class."""
+
+    def install_dir(self):
+        return self.tree('install with spaces')
+
+    def ps_env(self, release=None, version=None, **more):
+        for name in ('tmp', 'local app data'):
+            self.tree(name).mkdir(exist_ok=True)
+        values = {'AUTOPILOT_RELEASE_DIR': str(release or self.release.folder),
+                  'AUTOPILOT_VERSION': self.tag if version is None else version,
+                  'AUTOPILOT_INSTALL_DIR': str(self.install_dir()), 'AUTOPILOT_NO_PATH_UPDATE': '1',
+                  'LOCALAPPDATA': str(self.tree('local app data')),
+                  'TMPDIR': str(self.tree('tmp')), 'TEMP': str(self.tree('tmp')), 'TMP': str(self.tree('tmp'))}
+        values.update(more)
+        return self.env(**values)
+
+    def run_install(self, env):
+        return subprocess.run([POWERSHELL, '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', str(INSTALL_PS1)],
+                              cwd=str(self.work), env=env, capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
+
+    def install(self, env=None):
+        done = self.run_install(env or self.ps_env())
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done
+
+    def output(self, done):
+        return done.stdout + done.stderr
+
+    def assertNothingInstalled(self, folder=None):
+        self.assertFalse((folder or self.install_dir()).exists())
+        self.assertNothingInstalledTemp()
+
+    def assertInstalled(self, folder, version, env):
+        self.assertTrue((folder / 'autopilot.cmd').is_file())
+        self.assertTrue((folder / 'lib' / 'autopilot.py').is_file())
+        self.assertEqual([p for p in folder.rglob('__pycache__')], [])
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         sorted(['autopilot.cmd', 'lib', 'LICENSE', 'README.md']))
+        if WINDOWS:  # a .cmd file cannot run elsewhere
+            done = subprocess.run([str(folder / 'autopilot.cmd'), '--version'], cwd=str(self.work), env=env,
+                                  capture_output=True, text=True, timeout=RUN_TIMEOUT_S)
+            self.assertEqual(done.stdout.strip(), f'autopilot {version}', done.stderr)
+
+    def fake_python(self):
+        """A folder with a python3, python and py that fail, for the front of PATH."""
+        folder = self.tree('fake python')
+        folder.mkdir(exist_ok=True)
+        for name in ('python3', 'python', 'py'):
+            if WINDOWS:
+                (folder / f'{name}.cmd').write_text('@exit /b 1\r\n', encoding='utf-8')
+            else:
+                path = folder / name
+                path.write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
+                path.chmod(0o755)
+        return folder
+
+    def test_install_to_a_folder_with_spaces_the_default_path_and_a_reinstall(self):
+        env = self.ps_env()
+        done = self.install(env)
+        self.assertIn(f'Installed {self.tag}', done.stdout)
+        self.assertInstalled(self.install_dir(), self.version, env)
+        self.assertNothingInstalledTemp()
+        # a reinstall of the same version, then an upgrade, replace the lib folder
+        (self.install_dir() / 'lib' / 'stale.txt').write_text('old', encoding='utf-8')
+        self.install(env)
+        self.assertFalse((self.install_dir() / 'lib' / 'stale.txt').exists())
+        other = craft_zip(self.tree('other release'), '9.9.9', good_zip_members('9.9.9'))
+        env = self.ps_env(release=other.parent, version='v9.9.9')
+        self.install(env)
+        self.assertInstalled(self.install_dir(), '9.9.9', env)
+        self.assertIn('fixture 9.9.9', (self.install_dir() / 'lib' / 'autopilot.py').read_text(encoding='utf-8'))
+        self.assertFalse((self.install_dir() / 'lib.old').exists())
+        # the default folder is below LOCALAPPDATA
+        env = self.ps_env()
+        env.pop('AUTOPILOT_INSTALL_DIR')
+        self.install(env)
+        self.assertInstalled(self.tree('local app data', 'Programs', 'autopilot'), self.version, env)
+
+    def assertNothingInstalledTemp(self):
+        """The script removes its own temp folder (the runtime may keep a folder of its own there)."""
+        self.assertEqual([p.name for p in self.tree('tmp').iterdir() if p.name.startswith('autopilot-')], [])
+
+    def test_a_failed_copy_restores_the_old_install(self):
+        env = self.ps_env()
+        self.install(env)
+        folder = self.install_dir()
+        (folder / 'lib' / 'marker').write_text('old', encoding='utf-8')
+        launcher = (folder / 'autopilot.cmd').read_bytes()
+        done = self.run_install(self.ps_env(AUTOPILOT_INSTALL_TEST_FAIL='1'))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('The old install is back', self.output(done))
+        self.assertEqual((folder / 'lib' / 'marker').read_text(encoding='utf-8'), 'old')
+        self.assertEqual((folder / 'autopilot.cmd').read_bytes(), launcher)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()),
+                         sorted(['autopilot.cmd', 'lib', 'LICENSE', 'README.md']))
+        self.assertNothingInstalledTemp()
+        # a first install that fails leaves no lib folder
+        fresh = self.tree('fresh')
+        done = self.run_install(self.ps_env(AUTOPILOT_INSTALL_DIR=str(fresh), AUTOPILOT_INSTALL_TEST_FAIL='1'))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(sorted(p.name for p in fresh.iterdir()), [])
+
+    def test_a_bad_checksum_keeps_the_old_install(self):
+        env = self.ps_env()
+        self.install(env)
+        folder = self.install_dir()
+        (folder / 'lib' / 'marker').write_text('old', encoding='utf-8')
+        bad = self.tree('bad release')
+        bad.mkdir()
+        archive = build_release.archive_name(self.version, 'windows')
+        shutil.copy(self.release.folder / archive, bad / archive)
+        (bad / 'checksums.txt').write_text(f'{"0" * 64}  {archive}\n', encoding='utf-8')
+        done = self.run_install(self.ps_env(release=bad))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('checksum mismatch', self.output(done))
+        for text in ('', f'{"a" * 64}  other.zip\n', f'{"z" * 64}  {archive}\n'):
+            (bad / 'checksums.txt').write_text(text, encoding='utf-8')
+            done = self.run_install(self.ps_env(release=bad))
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn('missing or invalid checksum', self.output(done))
+        self.assertEqual((folder / 'lib' / 'marker').read_text(encoding='utf-8'), 'old')
+        self.assertNothingInstalledTemp()
+
+    def test_a_bad_archive_installs_nothing(self):
+        outside = self.tree('outside')
+        outside.mkdir()
+        base = good_zip_members('9.9.9')
+        cases = {
+            'absolute path': base + [(str(outside / 'marker').replace('\\', '/'), b'x')],
+            'leading slash': base + [('/marker', b'x')],
+            'drive path': base + [('C:/marker', b'x')],
+            'dotdot path': base + [('../marker', b'x')],
+            'inner dotdot path': base + [('lib/../../marker', b'x')],
+            'backslash dotdot path': base + [('lib\\..\\..\\marker', b'x')],
+            'no launcher': [m for m in base if m[0] != 'autopilot.cmd'],
+            'no entry file': [m for m in base if m[0] != 'lib/autopilot.py'],
+        }
+        for label, members in cases.items():
+            with self.subTest(label):
+                release = craft_zip(self.tree('bad ' + label.replace(' ', '-')), '9.9.9', members)
+                done = self.run_install(self.ps_env(release=release.parent, version='v9.9.9'))
+                self.assertNotEqual(done.returncode, 0, self.output(done))
+                self.assertRegex(self.output(done), 'unsafe archive member|the archive has no')
+                self.assertNothingInstalled()
+                self.assertFalse((self.work / 'marker').exists())
+                self.assertFalse((outside / 'marker').exists())
+                self.assertEqual(sorted(p.name for p in outside.iterdir()), [])
+
+    @unittest.skipUnless(WINDOWS, 'a .cmd launcher runs only on Windows')
+    def test_a_launcher_that_prints_another_version_is_refused(self):
+        release = craft_zip(self.tree('mismatch'), '9.9.9', good_zip_members('9.9.9', printed='9.9.8'))
+        done = self.run_install(self.ps_env(release=release.parent, version='v9.9.9'))
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('autopilot 9.9.8', self.output(done))
+        self.assertNothingInstalled()
+
+    def test_the_tag_check_agrees_with_tag_pattern(self):
+        for tag, valid in TAG_TABLE:
+            with self.subTest(tag=tag):
+                self.assertEqual(bool(build_release.TAG_PATTERN.fullmatch(tag)), valid)
+                done = self.run_install(self.ps_env(version=tag, release=self.tree('none')))
+                self.assertEqual('invalid release tag' not in self.output(done), valid, self.output(done))
+                self.assertNotEqual(done.returncode, 0)  # the folder holds no archive of these tags
+        done = self.run_install(self.ps_env(version=''))  # a release folder with no pinned version
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn('AUTOPILOT_RELEASE_DIR needs AUTOPILOT_VERSION', self.output(done))
+
+    def test_a_missing_python_prints_the_install_steps(self):
+        fake = self.fake_python()
+        done = self.run_install(self.ps_env(PATH=f'{fake}{os.pathsep}{os.environ["PATH"]}'))
+        self.assertNotEqual(done.returncode, 0)
+        text = self.output(done)
+        self.assertIn('autopilot needs Python 3.9 or newer', text)
+        self.assertIn('winget install Python.Python.3.13', text)
+        self.assertNothingInstalled()
+
+
+class Ps1Text(unittest.TestCase):
+    """The text of `install-windows.ps1`: no PowerShell is needed. It must work through `irm | iex`,
+    which the `-File` tests of `InstallPs1` do not cover."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = INSTALL_PS1.read_bytes()
+        cls.text = cls.data.decode('ascii')
+
+    def code_lines(self):
+        return [line for line in self.text.split('\n') if line.strip() and not line.lstrip().startswith('#')]
+
+    def test_it_is_one_block_that_iex_accepts(self):
+        lines = self.code_lines()
+        self.assertEqual(lines[0], '& {')
+        self.assertEqual(lines[-1], '}')
+        for pattern in (r'(?m)^\s*param\b', r'(?m)^\s*exit\b', r'Read-Host', r'Write-Error', r'(?m)^\s*return\b.*\bexit'):
+            self.assertIsNone(re.search(pattern, self.text), pattern)
+        self.assertIn('throw ', self.text)
+        self.assertIn('$ErrorActionPreference = "Stop"', self.text)
+
+    def test_it_is_ascii_with_lf_and_the_attribute_rule(self):
+        self.assertNotIn(b'\r', self.data)
+        self.assertTrue(all(byte < 128 for byte in self.data))
+        rules = (ROOT / '.gitattributes').read_text(encoding='utf-8').split('\n')
+        self.assertIn('*.ps1 text eol=lf', rules)
+
+    def test_the_switch_guards_the_user_path_write(self):
+        guard = '        if ($env:AUTOPILOT_NO_PATH_UPDATE -ne "1") {\n'
+        self.assertEqual(self.text.count(guard), 1)
+        start = self.text.index(guard)
+        end = self.text.index('\n        }\n', start)
+        block = self.text[start:end]
+        self.assertEqual(block.count('[Environment]::SetEnvironmentVariable('), 1)
+        self.assertEqual(self.text.count('[Environment]::SetEnvironmentVariable('), 1)
+
+    def test_the_tag_pattern_ends_with_a_string_end(self):
+        # `$` also matches before a final line end, so the pattern uses \z
+        self.assertIn(r"-cnotmatch '^v(0|[1-9][0-9]*)", self.text)
+        line = next(line for line in self.text.split('\n') if '-cnotmatch' in line)
+        self.assertIn(r'?\z', line)
 
 
 class CraftRelease(unittest.TestCase):
