@@ -1,20 +1,20 @@
-"""The checks of the pull or merge request that a handoff waits for (`flow handoff --ci`).
+"""The checks of the pull or merge request that a CI wait of the conductor waits for.
 
     GitHub   gh pr view URL --json state,statusCheckRollup
     GitLab   glab mr view N --repo PROJECT --output json: its state and its pipeline
 
-No model call. The caller keeps the `checks` of the handoff record: {polled, errors, result,
+No model call. The caller keeps the `checks` of its CI record: {polled, errors, result,
 failed, total}. `result` is None while the checks run. Then it does not change again:
 
     passed, failed   every check ended
     manual           a GitLab pipeline that waits for a manual job
     closed, merged   the request is not open any more
-    none             no checks NO_CHECKS_S after the handoff
+    none             no checks NO_CHECKS_S after the start of the wait
     unknown          MAX_ERRORS lookups in a row failed; one with no network does not count
 
 No text holds the name of a check or the error output of the tool.
 
-Layer: above `remotes`, below `handoff`.
+Layer: above `remotes`, below `conductci`.
 """
 import json
 import os
@@ -34,11 +34,6 @@ URL_RE = re.compile(r'https?://[^\s/?#@]+(?:/[^\s/?#]+)+/(?:pull|-/merge_request
 GOOD = ('SUCCESS', 'NEUTRAL', 'SKIPPED')  # a GitHub conclusion or commit state that passed
 PIPELINE = {'success': 'passed', 'skipped': 'passed', 'failed': 'failed', 'canceled': 'failed',
             'manual': 'manual'}  # every other GitLab pipeline status still runs
-WHY = {'passed': 'the checks of {url} passed', 'failed': 'the checks of {url} failed',
-       'manual': 'the pipeline of {url} waits for a manual job',
-       'closed': '{url} is closed with no merge', 'merged': '{url} is merged',
-       'none': '{url} has no checks',
-       'unknown': 'cannot read the checks of {url}: the lookup failed %d times' % MAX_ERRORS}
 
 
 def lookup_argv(url, folder=None):
@@ -50,7 +45,7 @@ def lookup_argv(url, folder=None):
 def problem(url, folder=None):
     """Why the driver cannot wait for the checks of url, or None."""
     if not URL_RE.fullmatch(url):
-        return ('--ci needs the URL of one pull or merge request, with no user, password or '
+        return ('a CI wait needs the URL of one pull or merge request, with no user, password or '
                 'query in it')
     argv = lookup_argv(url, folder)
     if not argv:
@@ -118,8 +113,8 @@ def read_pipeline(found):
 
 
 def poll_due(record, now):
-    """True when the CI handoff record needs a lookup: one each POLL_S until it has a result,
-    the first one POLL_S after the handoff, because the checks of a new push start late."""
+    """True when the CI record needs a lookup: one each POLL_S until it has a result, the first
+    one POLL_S after its start, because the checks of a new push start late."""
     checks = record.get('checks') or {}
     last = checks.get('polled') or record.get('t') or 0
     return not checks.get('result') and now - last >= POLL_S
@@ -139,17 +134,3 @@ def advance(record, seen, now, network=True):
     else:
         checks.update(seen)
     return checks
-
-
-def why(record):
-    """Why the CI wait of record needs a worker now, or None while the checks run."""
-    checks = record.get('checks') or {}
-    if not checks.get('result'):
-        return None
-    text = WHY[checks['result']].format(url=record['ci'])
-    return f"{text} ({checks['failed']} of {checks['total']})" if checks.get('failed') else text
-
-
-def allows_merge(record):
-    """True when the result of the CI wait lets the story merge be the next step."""
-    return (record.get('checks') or {}).get('result') in MERGEABLE

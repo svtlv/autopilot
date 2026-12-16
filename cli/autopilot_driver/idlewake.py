@@ -92,14 +92,12 @@ def newest_session(sessions):
 
 
 def paused(info, sessions):
-    """True for a simple flow whose newest session the user stopped, with no claim and no handoff
-    after that: it waits for the user. The other stories of an epic go on."""
+    """True for a simple flow whose newest session the user stopped, with no claim after that: it
+    waits for the user. The other stories of an epic go on."""
     last = newest_session(sessions)
     if info.get('kind') != 'simple' or last is None or last.st.get('status') != 'stopped':
         return False
-    handoffs = [c.get('handoff') or {} for c in (info.get('workers') or {}).values()]
-    return newest(last_start(info, sessions), *(h.get('t') for h in handoffs)) \
-        <= newest(last.st.get('ended'))
+    return newest(last_start(info, sessions)) <= newest(last.st.get('ended'))
 
 
 def busy(flow, info, sessions):

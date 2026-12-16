@@ -1,4 +1,4 @@
-"""Story 4: the key `driver_steps` and the conductor record of a flow (`conductrec`).
+"""Story 4: the conductor record of a flow (`conductrec`).
 
 Each test has its own temporary state folder, home and config files. No test starts a conductor,
 a runner or a watchdog; the dead conductor is a short Python process that has exited.
@@ -77,7 +77,6 @@ class SimpleFlow(TempCase):
     def setUp(self):
         super().setUp()
         self.dead = dead_pid()
-        self.global_config.write_text('driver_steps = on\n', encoding='utf-8')
 
     def simple(self, **fields):
         """The simple flow with these fields; (its flow.json, whether it is finished)."""
@@ -94,8 +93,6 @@ class SimpleFlow(TempCase):
             with self.subTest(info=info):
                 self.assertIs(simplestory.is_simple(info), simple)
                 self.assertEqual(simplestory.idle_reason(info), reason)
-        self.global_config.write_text('driver_steps = off\n', encoding='utf-8')
-        self.assertEqual(simplestory.idle_reason({'kind': 'simple'}), 'driver_steps is off')
 
 
 class VirtualStory(TempCase):

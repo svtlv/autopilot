@@ -14,8 +14,8 @@ def add_parsers(sub):
     """Add the `change` group to the subcommands of the driver."""
     # a description and no help: a help line would change the top help (test_help_is_the_v1_help)
     group = sub.add_parser('change', description='ask for a change of a story or of the whole '
-                                                 'flow (driver_steps = on): the conductor '
-                                                 'applies it at the next safe point')
+                                                 'flow: the conductor applies it at the next '
+                                                 'safe point')
     cmds = group.add_subparsers(dest='change_cmd', required=True)
     s = cmds.add_parser('add', help='record a change request')
     s.add_argument('--flow', required=True)

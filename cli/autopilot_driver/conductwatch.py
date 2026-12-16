@@ -1,12 +1,12 @@
 """The watchdog pass of the conductors (Story 4): a lost conductor of a flow starts again.
 
 The conductor (`AP flow conduct`) runs the stages of a complex or simple flow with no worker and no
-chat (`driver_steps = on`). When its process dies, the record `conductor.json` keeps its step.
+chat. When its process dies, the record `conductor.json` keeps its step.
 Each watchdog check looks at each record:
 
     no work      the flow is pending or quiet, a complex flow is finished, the record is `done`,
-                 `stopped` or `refused`, or `driver_steps` is off for its repository. A simple flow
-                 that is published but not closed still has work (`simplestory.has_work`)
+                 `stopped` or `refused`. A simple flow that is published but not closed still
+                 has work (`simplestory.has_work`)
     live         a live conductor holds the record or its process lock: the watchdog stays alive
     restarted    a lost conductor: the detached start `conductlaunch.start(flow, 'watchdog')`
     retry        the start failed: the next check tries again
@@ -18,12 +18,12 @@ of the base: the conductor continues at the step of its record.
 
 The keys of a check result are `conductor <flow>`: the wake passes use the flow id.
 
-Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flows`, `guard`, `timing`
+Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flows`, `guard`
 and `wake`. Only `watchdog` imports it.
 """
 import contextlib
 
-from . import common, conductlaunch, conductrec, flowdone, flows, guard, timing
+from . import common, conductlaunch, conductrec, flowdone, flows, guard
 from .wake import deliver, wake_mode
 
 KEY = 'conductor'  # the key of a conductor in a check result: `conductor <flow>`
@@ -61,8 +61,6 @@ def work_left(flow):
             and (info.get('state') or 'active') == 'active' and conductrec.read(flow) is None:
         conductrec.update(flow)  # `flow start` stopped before the record: the intent is kept
     rec = conductrec.pending(flow, flowdone.flow_finished(info), info)
-    if rec is None or not timing.driver_steps(info.get('repo')):
-        return info, None
     return info, rec
 
 

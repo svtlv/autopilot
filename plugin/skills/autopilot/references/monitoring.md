@@ -286,7 +286,7 @@ above stays the same:
 | `AP next <session>` | `AP flow next --flow <flow>` |
 | Update lines as written | Update lines with a tag: `[Story 3: UserService · run] ✓ Task 2/5 done ...`, or `[plan] ...` for a session without a story |
 | `PROMPT <kind> (id N)` | `QUESTION <qid> (from <worker>, Story 3: UserService, <kind>)`: relay it ("Relay a Question" in `orchestrator.md`) |
-| `FAILED`, `LOST` | `LOST`, `NO WORKER`, `QUIET WORKER`: run `AP flow recover --flow <flow>` ("Recover the Flow" in `orchestrator.md`) |
+| `FAILED`, `LOST` | `LOST`, `QUIET WORKER`: run `AP flow recover --flow <flow>` ("Recover the Flow" in `orchestrator.md`) |
 | `ACCOUNT CHANGED` with a `next:` line | `ACCOUNT CHANGED` with one line for each session ("After an Account Change" in `orchestrator.md`) |
 | — | `Story 3: UserService: planning → running`, `FLOW stopping → stopped` |
 | — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each as one line ("Change Requests" in `orchestrator.md`) |

@@ -79,7 +79,7 @@ def form_lines(q):
 
 
 def place_of(w):
-    """The stage of a worker line, with its story."""
+    """The stage of a `QUIET WORKER` line, with its story."""
     return w['stage'] + (f", Story {w['step']}" if w.get('step') is not None else '')
 
 
@@ -147,15 +147,9 @@ def flow_text(out):
     for s in out.get('lost') or []:
         lines.append(f"LOST session {s['session']} ({tag(s, out)[1:-1]}): "
                      f"{s['status']} but its supervisor exited · log: {s['log']} · {recover}")
-    for s in out.get('unwatched') or []:
-        who = f" (worker {s['worker']})" if s.get('worker') else ''
-        lines.append(f"NO WORKER session {s['session']} ({tag(s, out)[1:-1]}){who}: "
-                     f"no worker watched it for {round(s['quiet_s'] / 60)} min · {recover}")
-    for w in out.get('lapsed') or []:
+    for w in out.get('lapsed') or []:  # only the claim `driver`: a dead conductor
         lines.append(f"QUIET WORKER {w['worker']} ({place_of(w)}): no lease for "
                      f"{round(w['quiet_s'] / 60)} min · check it, then {recover}")
-    for w in out.get('needed') or []:
-        lines.append(f"WORKER NEEDED {w['worker']} ({place_of(w)}): {w['why']} · {recover}")
     lines += wake_lines(out)
     if out.get('question'):
         lines += question_lines(out['question'])

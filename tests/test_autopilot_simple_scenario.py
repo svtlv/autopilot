@@ -1,6 +1,5 @@
 """The scenario of Stories 15 and 14: a SIMPLE flow goes from `flow start` to its pull request on
-the driver, with no subagent and no chat. The driver runs the steps by default (Story 14): no test
-writes the key `driver_steps`, only the class `KeyOff` writes `off`.
+the driver, with no subagent and no chat. The driver runs the steps of each flow (Story 14).
 
 Each step is a real driver command or a real process: `AP flow start` starts the detached conductor
 (`AUTOPILOT_LAUNCH_METHOD=popen`), and the conductor starts the plan session, the decision models
@@ -47,9 +46,9 @@ from autopilot_driver import (  # noqa: E402
     common, conductend, conductlaunch, conductrec, decide, flows, flowtext, simpleexplain,
     simplestory, timing)
 import test_autopilot_kill as kill  # noqa: E402  (a module import: its tests do not run twice)
+from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_end_git import lines, tool_path  # noqa: E402
-from test_autopilot_e2e import EndToEnd  # noqa: E402  (it has no test of its own)
 from test_autopilot_flows import DRIVER, git  # noqa: E402
 
 WAIT_S = 90  # for one step of the flow: a busy machine needs time for its processes
@@ -185,8 +184,8 @@ Path(result).write_text(json.dumps(dict(outcome=outcome, summary='done',
 
 
 class ScenarioCase(EndToEnd):
-    """The repository of EndToEnd (bare remote, fake ssh and gh), no key `driver_steps` (the driver
-    runs the steps by default) and the fake programs `runner` and `model`."""
+    """The repository of EndToEnd (bare remote, fake ssh and gh) and the fake programs `runner` and
+    `model`."""
 
     runner, model = RUNNER, MODEL
     wait_s = WAIT_S  # for one step of the flow
@@ -531,38 +530,6 @@ class NoChat(ScenarioCase):
         [run] = self.asked(q['question'])
         self.assertEqual((run['answer']['by'], run['answer']['text']), ('user', REPLY))
         self.assertEqual(self.decisions(), [('plan-prompt', 'settled', 'answered', ['rule'])] * 2)
-
-
-class KeyOff(ScenarioCase):
-    """With `driver_steps = off` (the switch of the tests of the old worker path) nothing changes:
-    a chat worker runs the flow."""
-
-    def test_no_conductor_starts_and_flow_next_serves_the_worker(self):
-        self.config('driver_steps = off\n')
-        out = self.ap('flow', 'start', '--kind', 'simple', '--task', TASK)
-        self.flow = out['flow']
-        self.assertEqual((out['stage'], 'conductor' in out), ('plan', False))
-        self.worker_path()
-        folder = common.flow_dir(self.flow)
-        self.assertEqual([name for name in ('conductor.json', conductlaunch.FOLDER)
-                          if (folder / name).exists()], [])
-        self.assertEqual(self.ap('flow', 'conduct', '--flow', self.flow), {
-            'flow': self.flow, 'conductor': 'idle', 'reason': 'driver_steps is off'})
-        self.assertEqual(self.runs(), ([], []))
-
-    def worker_path(self):
-        """The worker asks through the queue. Then it is lost, and `flow next` tells the chat."""
-        self.ap('flow', 'claim', '--flow', self.flow, '--worker', 'simple-1', '--stage', 'plan')
-        q = self.ap('question', 'add', '--flow', self.flow, '--from', 'simple-1', '--kind',
-                    'yesno', '--question', simpleexplain.QUESTION, '--recommend', '1',
-                    '--reason', 'the plan is small', '--decision', 'decide')
-        _, got = self.relay(self.flow, q['qid'], '--choice', '1')
-        self.assertEqual(got['answer']['summary'], 'yes')
-        time.sleep(1.5)
-        gap = dict(self.env, AUTOPILOT_WATCH_GAP_S='1')
-        watch = self.ap('flow', 'next', '--flow', self.flow, '--timeout', '10', '--json', env=gap)
-        self.assertEqual([(w['worker'], w['stage']) for w in watch['lapsed']],
-                         [('simple-1', 'plan')])
 
 
 if __name__ == '__main__':

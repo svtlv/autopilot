@@ -29,7 +29,7 @@ simple flow (`simplestory`). So `flow next`, `plan` and the conductor all read t
 """
 import re
 
-from . import common, conductrec, decidejob, flowdone, flows, ini, simplestory, timing
+from . import common, conductrec, decidejob, flowdone, flows, ini, simplestory
 from .simplestory import SIMPLE_ID
 
 RECORD = 'changes.jsonl'
@@ -127,8 +127,6 @@ def add(flow, story, text):
     """
     info = flows.require_flow(flow)
     repo = info.get('repo')
-    if not timing.driver_steps(repo):
-        raise flows.FlowError(f'driver_steps is off: the driver applies no change; {MANUAL}')
     if info.get('kind') not in flows.KINDS:
         raise flows.FlowError(f"flow {flow} is {info.get('kind')}: the driver applies a change "
                               f'only in a simple or a complex flow; {MANUAL}')

@@ -23,11 +23,10 @@ from .layout import cmd_layout
 from .proberesume import PROBE as RESUME_PROBE
 from .probe import ACCOUNT_PROBE, NAMES as PROBE_NAMES, PROBE, cmd_probe, cmd_probe_beat
 from .backlog import cmd_backlog_add, cmd_backlog_list
-from .flows import DONE, KINDS, load_flow, STAGES, STEP_STATES
+from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
-    cmd_design_check, cmd_design_step, cmd_flow_claim, cmd_flow_cleanup, cmd_flow_kind,
-    cmd_flow_publish_choice,
-    cmd_flow_release, cmd_flow_start, cmd_flow_status, cmd_flow_stop)
+    cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
+    cmd_flow_start, cmd_flow_status, cmd_flow_stop)
 from .flowwatch import cmd_flow_list, cmd_flow_next
 from .recovertext import cmd_flow_recover
 from .switchreport import cmd_watchdog_move, SessionSwitch
@@ -291,7 +290,7 @@ def build_parser(description=None):
     s.add_argument('--role', required=True, type=role_name,
                    help='worker role name, e.g. planner (never a story id)')
     s.add_argument('--type', required=True, choices=ROUTE_TYPES, help='brief type')
-    s.add_argument('--brief-file', required=True, help='the worker brief (not parsed here)')
+    s.add_argument('--brief-file', required=True, help='the brief of the subagent (not parsed here)')
     s.add_argument('--host', required=True, choices=ROUTE_HOSTS)
     s.set_defaults(fn=cmd_route_agent)
     s = sub.add_parser('layout')
@@ -408,7 +407,7 @@ def build_parser(description=None):
                                   'of the flow)')
     s.add_argument('--base', help='the base branch (default: the branch of the main checkout)')
     s.set_defaults(fn=cmd_flow_rebuild)
-    s = flow.add_parser('status', help='stage, claims, restarts, steps and sessions of a flow')
+    s = flow.add_parser('status', help='stage, claims, steps and sessions of a flow')
     s.add_argument('--flow', required=True)
     s.set_defaults(fn=cmd_flow_status)
     s = flow.add_parser('next', help='the orchestrator chat watches the flow: block until it '
@@ -426,16 +425,6 @@ def build_parser(description=None):
     s.add_argument('--repo', help='a folder of the repository (default: the current folder)')
     s.add_argument('--active', action='store_true', help='only flows that still run')
     s.set_defaults(fn=cmd_flow_list)
-    s = flow.add_parser('claim', help='record the worker of a stage (and step) before it starts')
-    s.add_argument('--flow', required=True)
-    s.add_argument('--worker', required=True, help='the worker label')
-    s.add_argument('--stage', required=True, choices=STAGES)
-    s.add_argument('--step', help='the design step of the claim')
-    s.set_defaults(fn=cmd_flow_claim)
-    s = flow.add_parser('release', help='end the claim of a worker')
-    s.add_argument('--flow', required=True)
-    s.add_argument('--worker', required=True)
-    s.set_defaults(fn=cmd_flow_release)
     waitcli.add_parsers(flow)
     flowdone.add_parsers(sub, flow)
     conductor.add_parsers(flow)

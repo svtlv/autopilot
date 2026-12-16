@@ -1,6 +1,6 @@
 """The virtual story of a SIMPLE flow (Story 15): one story, no epic.
 
-With `driver_steps = on` the conductor (`AP flow conduct`) runs a SIMPLE flow too. It keeps the
+The conductor (`AP flow conduct`) runs a SIMPLE flow too. It keeps the
 flow as one story with the fixed id `SIMPLE_ID` in the `stories` of `conductor.json`. The `steps`
 of `flow.json` stay empty: a path that reads them handles this id.
 
@@ -29,7 +29,7 @@ archived copy of the run comes before the file of the repository.
                between that record and the close of the flow leaves the state `active`. So the
                watchdog still restarts the conductor, which closes the flow
 
-Layer: it imports only `common`, `flows`, `layout`, `timing` and `uncommitted`. `conductrec`,
+Layer: it imports only `common`, `flows`, `layout` and `uncommitted`. `conductrec`,
 `conductor`, `flowcmd`, `decide`, `decidecheck`, `decidebrief`, `changes`, `changeapply`,
 `changerun`, `changeresume`, `conductprompt`, `conductfail`, `conductheal`, `conductstory`,
 `conductsimple`, `simpledecide` and `simpleexplain` import it, so it imports none of them. It reads
@@ -37,7 +37,7 @@ the conductor record as saved for the same reason.
 """
 from pathlib import Path
 
-from . import common, flows, layout, timing
+from . import common, flows, layout
 from .uncommitted import with_other_date
 
 SIMPLE_ID = 'simple'  # the story id of a SIMPLE flow in conductor.json
@@ -45,10 +45,8 @@ RECORD = 'conductor.json'  # the conductor record in the flow folder; `conductre
 COMPLETED = 'completed'  # the folder next to a plan: the runner archives the plan of a run there
 # what the driver runs in a flow of each kind: the reason in a note of the flow log
 DRIVER_RUNS = {
-    'simple': 'driver_steps = on: the driver runs the plan, the run and the publish of the simple '
-              'flow',
-    'complex': 'driver_steps = on: the driver runs the design stage and the stories of the complex '
-               'flow'}
+    'simple': 'the driver runs the plan, the run and the publish of the simple flow',
+    'complex': 'the driver runs the design stage and the stories of the complex flow'}
 # why: the driver question of a SIMPLE flow (`ask_text`); `conductstory.ASKS` and
 # `conductsimple.ASKS` have the options of each why
 ASK_TEXTS = {
@@ -91,15 +89,14 @@ def has_work(info, finished):
 
 
 def idle_reason(info):
-    """Why a flow needs no conductor by its kind, its state or the key, or None. It reads the key
-    of the current folder: the conductor is in the repository of the flow then."""
+    """Why a flow needs no conductor by its kind or its state, or None."""
     if info is None:
         return 'unknown flow'
     if info.get('kind') not in flows.KINDS:
         return f"the flow is {info.get('kind')}, not {' or '.join(flows.KINDS)}"
     if info.get('state') in flows.QUIET_STATES:
         return f"the flow is {info['state']}"
-    return None if timing.driver_steps() else 'driver_steps is off'
+    return None
 
 
 # the words of the virtual story ----------------------------------------------------------------

@@ -18,7 +18,7 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autopilot_driver import (  # noqa: E402
-    account, acctswitch, common, flows, flowwatch, hooks, questions, watch)
+    account, acctswitch, common, conductrec, flows, flowwatch, hooks, questions, watch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -121,9 +121,7 @@ class FlowText(unittest.TestCase):
                  'accept_error': 'the file changed'}],
             'lost': [{'session': 's-lost', 'kind': 'run', 'step': '2', 'status': 'running',
                       'log': '/x/output.log'}],
-            'unwatched': [{'session': 's-quiet', 'kind': 'plan', 'step': None, 'quiet_s': 300,
-                           'worker': 'plan-1'}],
-            'lapsed': [{'worker': 'story-3', 'stage': 'run', 'step': '3', 'quiet_s': 240}],
+            'lapsed': [{'worker': 'driver', 'stage': 'run', 'step': None, 'quiet_s': 240}],
             'steps': {'2': {'title': 'Api'}, '3': {'title': 'Web'}}}
         self.assertEqual(flowwatch.flow_text(out).splitlines(), [
             'flow flow-1 · complex · stage steps · epic Digest · stopping · stories 1/3 done '
@@ -139,9 +137,7 @@ class FlowText(unittest.TestCase):
             '! flow-1.q4: the epic was not accepted: the file changed',
             'LOST session s-lost (Story 2: Api · run): running but its supervisor exited · log: '
             '/x/output.log · run AP flow recover --flow flow-1',
-            'NO WORKER session s-quiet (plan) (worker plan-1): no worker watched it for 5 min · '
-            'run AP flow recover --flow flow-1',
-            'QUIET WORKER story-3 (run, Story 3): no lease for 4 min · check it, then run AP flow '
+            'QUIET WORKER driver (run): no lease for 4 min · check it, then run AP flow '
             'recover --flow flow-1',
             'QUESTION flow-1.q5 (from plan-1, Story 2: Api, question) · REPLAY (shown to an '
             'earlier chat) · REPOST (no reply yet: show it again) · NOT SHOWN (reported before, '
@@ -181,6 +177,25 @@ class FlowNext(Clocked):
         self.assertEqual(common.read_json(folder / 'seen.json'), cursor)
         out = self.next()
         self.assertEqual((out['question']['qid'], out['question']['reminder']), (qid, True))
+
+
+class LostConductor(Clocked):
+    """The one `QUIET WORKER` line that stays: the claim `driver` of a conductor with no lease."""
+
+    def lapse(self, label):
+        flows.claim(self.flow, label, 'run')
+        self.clock += common.WATCH_GAP_S + 60  # its lease runs out
+
+    def test_a_conductor_with_no_lease_is_reported_once(self):
+        self.lapse(conductrec.LABEL)
+        out = self.next()
+        self.assertEqual([w['worker'] for w in out['lapsed']], [conductrec.LABEL])
+        self.assertIn('QUIET WORKER driver (run)', flowwatch.flow_text(out))
+        self.assertEqual(self.next()['lapsed'], [])  # the same lapse is not reported again
+
+    def test_a_claim_of_another_label_is_never_reported(self):
+        self.lapse('chat-worker')
+        self.assertEqual(self.next()['lapsed'], [])
 
 
 class AccountHook(Clocked):

@@ -348,19 +348,6 @@ def leaves(s, limit):
     return account.leaves_limit(limit, s.meta.get('account'), target)
 
 
-def long_limit(folder, meta, st, t):
-    """The reset time that a run which handed a long limit over still waits for, or None: also
-    None when its session moves to another account."""
-    limit = st.get('limit')
-    if st.get('status') != 'failed' or not isinstance(limit, dict) \
-            or limit.get('handled_by') != 'agent':
-        return None
-    reset = epoch(limit.get('resets_at'))
-    if reset is None or reset <= t or leaves(Entry(folder.name, folder, meta, st), limit):
-        return None
-    return reset
-
-
 def sooner(record, reset):
     """True when a limit that resets at `reset` is over before the time of a record that waits,
     and its reset is before the one of that record."""

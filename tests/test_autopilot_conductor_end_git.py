@@ -45,9 +45,9 @@ import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductci, conductend, conductor, conductrec, decide, decidejob, epicmerge,
     flows, flowtext, jobs, publish, questions, sessions, steps, wake)
+from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
-from test_autopilot_e2e import EndToEnd  # noqa: E402  (it has no test of its own)
 from test_autopilot_flows import DESIGN, DRIVER, git  # noqa: E402
 from test_autopilot_steps import EPIC, FAKE_PRS, GH, request_tool  # noqa: E402
 
@@ -197,8 +197,8 @@ def lines(path):
 
 
 class EndGitCase(EndToEnd):
-    """The repository of EndToEnd (bare remote, fake ssh), `driver_steps = on`, the fake programs
-    of this file and a conductor object of this process."""
+    """The repository of EndToEnd (bare remote, fake ssh), the fake programs of this file and a
+    conductor object of this process."""
 
     def setUp(self):
         patcher = mock.patch.dict(os.environ, {'PATH': tool_path()})
@@ -210,7 +210,6 @@ class EndGitCase(EndToEnd):
                                                    encoding='utf-8')
         python_tool(base / 'model-clis' / 'claude', MODEL)
         request_tool(base / 'bin', 'gh', CHECKED_GH)
-        Path(self.env['AUTOPILOT_CONFIG']).write_text('driver_steps = on\n', encoding='utf-8')
         self.work_file, self.ci_calls = base / 'work.json', base / 'ci.jsonl'
         self.model_calls = base / 'model.jsonl'
         self.env.update(FAKE_WORK=str(self.work_file), FAKE_CI_CALLS=str(self.ci_calls),

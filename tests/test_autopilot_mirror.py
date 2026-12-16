@@ -53,15 +53,13 @@ class MirrorRepo(FlowRepo):
         self.addCleanup(os.chdir, os.getcwd())
         os.chdir(self.repo)
         self.mirror = self.repo.resolve() / '.git' / mirror.MIRROR_DIR
-        # no conductor: the tests read the mirror only (a repository file `on` wins over it)
-        autopilot_ready.driver_off(self.env['AUTOPILOT_CONFIG'])
 
     def lose_state(self):
         self.assertIn(self.fence, self.state.resolve().parents)  # the test's own folder
         shutil.rmtree(self.state)
 
     def new_flow(self):
-        return self.ap('flow', 'start', '--kind', 'simple', '--task', 'build it')['flow']
+        return self.ap('flow', 'start', '--task', 'build it')['flow']  # no kind: no conductor
 
     def new_session(self, flow, sid='20260101-000000-run-abcd'):
         sdir = self.state / 'sessions' / sid
@@ -163,8 +161,6 @@ class LiveLoss(unittest.TestCase):
                         GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.com',
                         GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.com')
         self.addCleanup(self.gate.touch)  # no fake runner stays behind a failed test
-        # the test runs the session of the flow itself: no conductor
-        autopilot_ready.driver_off(self.env['AUTOPILOT_CONFIG'])
         (self.repo / 'p.md').write_text('# Plan\n### Task 1: one\n- [ ] a\n', encoding='utf-8')
         for args in (['add', '-A'], ['commit', '-qm', 'init']):
             subprocess.run(['git', *args], cwd=self.repo, env=self.env, check=True)
@@ -184,7 +180,8 @@ class LiveLoss(unittest.TestCase):
         return [e['kind'] for e in self.run_state(sid).get('events', [])]
 
     def start(self, *args):
-        flow = self.drive('flow', 'start', '--kind', 'simple', '--task', 'build it')['flow']
+        flow = self.drive('flow', 'start', '--task', 'build it')['flow']
+        autopilot_ready.record_kind(self.state, flow)  # no conductor: the test runs the session
         sid = self.drive('run', '--plan', 'p.md', '--flow', flow, *args)['session']
         self.wait_for('the first step', lambda: 'section' in self.kinds(sid))
         # a box that is ticked before the first look at the plan is not a task of this run

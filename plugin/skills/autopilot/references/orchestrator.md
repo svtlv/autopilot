@@ -132,7 +132,7 @@ important event, or after 30 minutes ("Grouped Updates" in `driver.md`).
 | `⏩ ... (decide = 0)` | Post it as one line. The run starts without the implement question. |
 | `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. |
 | `ACCOUNT CHANGED: <old> → <new> ...` | Post the block. Do not wait for the reset of the old account. See "After an Account Change". |
-| `LOST`, `NO WORKER`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: the watchdog starts it again. |
+| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: the watchdog starts it again. |
 | `LIMIT (...)`, `LONG LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). For `LONG LIMIT`, ask the user first. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). |
 | `⏸ The <tool> login does not work any more ...` | Post it. Relay the untimed question of `autopilot` ("Expired Login"). |
@@ -283,12 +283,13 @@ status, a stop, another model) follows "Mid-Run Requests" in `control.md`.
 is always safe. A part of the flow that its conductor runs gets no item.
 
 ```
-LOST · NO WORKER · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
+LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
                                                        │
          ┌────────────────────────┬────────────────────┼──────────────────┐
          ▼                        ▼                    ▼                  ▼
   nothing to recover:      nothing to recover:     run here           BLOCKED
   its conductor runs it    its conductor stopped   the chat runs it   ask the user
+                           no conductor runs it
 ```
 **Note:** the driver finds the action from the flow state. The chat only
 runs the command of an item or asks the user.
@@ -298,8 +299,8 @@ runs the command of an item or asks the user.
 | `nothing to recover: its conductor runs it` | Nothing. The conductor works, or the watchdog starts it again. Run `flow next` again. |
 | `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after 3 starts with no progress. Read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. |
-| `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read, a stopped session or a long limit. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
-| An item with a worker brief | The flow has no conductor record: autopilot 2.1.0 started it, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
+| `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
+| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
 
 On `nothing to recover` with another reason, run `flow next` again: it
 reports a lost session after 3 minutes. Write no command by hand and add no

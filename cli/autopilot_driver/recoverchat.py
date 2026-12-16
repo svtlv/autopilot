@@ -1,7 +1,7 @@
 """The items of `flow recover` that the chat does itself.
 
-`recover.plan` gives each function the part of the chat: a `recover.Part` of the flow that
-`by_chat` made, so the command of each item runs in the chat and needs no worker.
+`recover.plan` gives each function the part of the flow itself (a `recover.Part` with no story):
+the chat runs the command of each item, so no worker takes part.
 
     switch_item     the account switch: a call of the chat moves the sessions that are left
     queue_item      the queue answers that a kill stopped

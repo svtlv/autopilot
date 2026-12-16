@@ -1,5 +1,4 @@
 """Grouped updates: the hold of routine lines in `flow next`, the worker watch and long waits."""
-import os
 from pathlib import Path
 import sys
 import unittest
@@ -77,10 +76,8 @@ class Held(Clocked):
     """flow next holds the routine lines of the sessions of a flow."""
 
     def session(self, name, *evs, **kw):
-        """A session of the flow that a live worker watches, so it is no finding of its own."""
-        sdir = self.make_session(self.flow, name, events=numbered(*evs), **kw)
-        common.write_json(sdir / 'worker.json', {'pid': os.getpid(), 'worker': 'run-1'})
-        return sdir
+        """A session of the flow."""
+        return self.make_session(self.flow, name, events=numbered(*evs), **kw)
 
     def cursor(self):
         return common.read_json(self.state / 'flows' / self.flow / 'seen.json', {})

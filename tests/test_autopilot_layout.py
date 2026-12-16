@@ -510,14 +510,12 @@ class RouteAgentDocs(unittest.TestCase):
 
 
 # what each item of `flow recover` can ask for; recover.py and recovertext.py write these words
-RECOVER_ACTIONS = ('finish-op', 'watch', 'resume', 'continue', 'new-worker', 'blocked')
-# the actions of the old worker path only (`driver_steps = off`, backlog item
-# 20261211-autopilot-remove-the-worker-path-code.md): no reference documents them
-WORKER_ACTIONS = ('new-worker',)
+RECOVER_ACTIONS = ('finish-op', 'watch', 'resume', 'continue', 'blocked')
 # the texts of `flow recover` that a chat meets with the conductor (Story 14), and where the code
 # writes each one
 RECOVER_WORDS = {'run here': 'recovertext.py', 'nothing to recover': 'recovertext.py',
-                 'its conductor runs it': 'recover.py', 'its conductor stopped': 'recover.py'}
+                 'its conductor runs it': 'recover.py', 'its conductor stopped': 'recover.py',
+                 'no conductor runs it': 'recover.py'}
 # the texts for a chat worker of the old path: the orchestrator names none of them
 WORKER_WORDS = ('start worker', 'lives: send it this brief', 'was silent since the account change',
                 'start no new worker', 'flow release')
@@ -556,7 +554,7 @@ class RecoveryDocs(unittest.TestCase):
         self.assertIn('exact resume lost: <reason>', body)
         self.assertIn('run `AP flow conduct --flow <flow>` in the background', body)
         self.assertNotIn('flow status', body)
-        self.assertIn('| `LOST`, `NO WORKER`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`',
+        self.assertIn('| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`',
                       self.section('orchestrator.md', '## Watch the Flow'))
 
     def test_the_orchestrator_knows_every_text_of_flow_recover(self):
@@ -578,13 +576,10 @@ class RecoveryDocs(unittest.TestCase):
         for action in RECOVER_ACTIONS:
             with self.subTest(action=action):
                 self.assertIn(f"'{action}'", code)
-                if action in WORKER_ACTIONS:
-                    self.assertNotIn(f'`{action}`', body)
-                else:
-                    self.assertIn(f'`{action}`', body)
+                self.assertIn(f'`{action}`', body)
         table = self.section('recovery.md', '## Flows, Workers and Conflicts')
         for problem in ('The chat ends while the flow runs', '`LOST session`',
-                        '`NO WORKER` or `QUIET WORKER`'):
+                        '`flow next` reports `QUIET WORKER`'):
             row = next(r for r in self.text('recovery.md').splitlines()
                        if r.startswith('|') and problem in r)
             with self.subTest(problem=problem):
@@ -603,16 +598,7 @@ class RecoveryDocs(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(f'`{key}`', driver)
 
-    def test_the_brief_names_no_reference_and_no_agent(self):
-        # the brief of the old worker path keeps its facts; its reference file is gone (Story 14)
-        from autopilot_driver import recoverbrief
-        source = inspect.getsource(recoverbrief)
-        names = re.findall(r"\('([a-z ]+)', ", inspect.getsource(recoverbrief.brief))
-        self.assertIn('open questions', names)
-        self.assertNotIn('agent type', names)
-        for words in ('references/', 'agent_type', 'autopilot:'):
-            with self.subTest(words=words):
-                self.assertNotIn(words, source)
+    def test_monitoring_resumes_a_run_or_a_plan_session(self):
         body = self.section('monitoring.md', '### A Lost Supervisor')
         self.assertIn('`AP resume <session>` takes a run or a plan session', body)
 
@@ -1354,10 +1340,9 @@ GUARDED = ('autopilot/references/orchestrator.md', 'autopilot/references/monitor
            *sorted(path.relative_to(SKILLS).as_posix()
                    for path in (SKILLS / 'autopilot-setup').glob('**/*.md')))
 # a text that sends a worker to run a story step, write the epic or relay a plan prompt of an epic
-# flow, and the switch that keeps that path for its tests only
+# flow
 WORKER_PHRASES = ('WORKER NEEDED', 'Story Worker', 'Design Worker', 'Final Worker', 'SIMPLE Worker',
-                  'The Handoff', 'Restart a Worker', 'Route the Worker', 'story-worker',
-                  'driver_steps = off')
+                  'The Handoff', 'Restart a Worker', 'Route the Worker', 'story-worker')
 GONE_RE = re.compile(r'\bno longer\b', re.I)  # a line that says that the old line is gone
 
 
@@ -1757,18 +1742,17 @@ class HostAndControlDocs(unittest.TestCase):
 
 
 class DriverDocs(unittest.TestCase):
-    """driver.md: the key is on by default, no flow has a worker, and the docs of the chat name
-    the decision model and the change requests (Story 14)."""
+    """driver.md: the driver runs each flow itself, no flow has a worker, and the docs of the chat
+    name the decision model and the change requests (Story 14)."""
 
     text, section = RecoveryDocs.text, RecoveryDocs.section
-    # the texts of the old worker path and of the key off that driver.md no longer has
-    GONE = ('internal switch', 'until Story 14', 'the key off', 'driver_steps = on', 'new-worker',
-            'worker_silent', 'handed off', 'agent type', 'worker brief')
+    # the texts of the old worker path and of the key `driver_steps` that driver.md no longer has
+    GONE = ('internal switch', 'until Story 14', 'driver_steps', 'new-worker', 'worker_silent',
+            'handed off', 'agent type', 'worker brief')
 
-    def test_the_key_is_on_by_default_and_the_conductor_runs_each_flow(self):
+    def test_the_conductor_runs_each_flow_with_no_worker_of_the_chat(self):
         intro = ' '.join(self.text('driver.md').split('\n## ', 1)[0].split())
-        for words in ('The top-level key `driver_steps` is on by default',
-                      'the driver runs each flow itself, with no worker of the chat',
+        for words in ('the driver runs each flow itself, with no worker of the chat',
                       # the settled answer of Q28
                       '`flow recover` reports a lost session and a dead conductor, and the '
                       'watchdog starts the conductor again',
@@ -1834,16 +1818,17 @@ class DriverDocs(unittest.TestCase):
                     self.assertIn(words, change)
 
     def test_the_commands_of_the_old_path_send_no_flow_to_them(self):
-        rows = {line.split('`')[1].split(' --')[0]: line
-                for line in self.text('driver.md').splitlines()
-                if line.startswith(('| `flow claim', '| `flow release', '| `flow handoff',
-                                    '| `route-agent'))}
-        self.assertEqual(sorted(rows), ['flow claim', 'flow handoff', 'flow release',
-                                        'route-agent'])
-        for command, row in rows.items():
-            with self.subTest(command=command):
-                self.assertTrue('a flow needs no call' in row or 'No flow starts a subagent' in row,
-                                row)
+        text = self.text('driver.md')
+        rows = {line.split('`')[1].split(' --')[0]: line for line in text.splitlines()
+                if line.startswith('| `route-agent')}
+        self.assertEqual(sorted(rows), ['route-agent'])
+        self.assertIn('No flow starts a subagent', rows['route-agent'])
+        # the chat worker claims are gone: no row, no parser
+        for gone in ('| `flow claim', '| `flow release'):
+            self.assertNotIn(gone, text)
+        for command in ('claim', 'release'):
+            self.assertNotIn(f"flow.add_parser('{command}'",
+                             (PACKAGE / 'cli.py').read_text(encoding='utf-8'))
 
 
 class BacklogLinks(unittest.TestCase):

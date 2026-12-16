@@ -19,8 +19,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changerun, changes, common, conductrec, control, decide, flowcmd, plancmd, simplestory,
-    timing)
+    changerun, changes, common, conductrec, control, decide, flowcmd, plancmd, simplestory)
 import test_autopilot_change_apply as apply_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_simple as simple  # noqa: E402
 import test_autopilot_simple_decide as decide_tests  # noqa: E402
@@ -35,15 +34,13 @@ SIMPLE = simplestory.SIMPLE_ID
 
 
 class Changes:
-    """The helpers of each class: `driver_steps` is on, and the user asks for changes."""
+    """The helpers of each class: the user asks for changes."""
 
     def setUp(self):
         super().setUp()
-        for target, name, value in ((timing, 'driver_steps', lambda *args: True),
-                                    (control, 'stop_session', self.stop_session)):
-            patcher = mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(control, 'stop_session', self.stop_session)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def stop_session(self, sdir, after_task=False, **kwargs):
         """The real stop after a task writes one message. A stop at once is a fake: the pid of a

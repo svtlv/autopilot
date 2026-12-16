@@ -30,7 +30,7 @@ follows the question.
 ## After a Kill
 
 A kill (a closed terminal, a reboot, a power loss) can stop a driver
-command, a supervisor, a worker or the chat. The state on disk stays, so
+command, a supervisor, the conductor or the chat. The state on disk stays, so
 the work continues at the exact step.
 
 ```
@@ -151,7 +151,7 @@ session. They block nothing: report them, and ask nothing.
 
 The watchdog is a plain process that looks at each session every 2 minutes.
 It resumes a lost session with `AP resume`, so a run continues also when no
-chat and no worker is alive. It also sends the wake line of a limited flow
+chat is alive. It also sends the wake line of a limited flow
 ("Wake the Chat at the Reset" in `limits.md`) and of a flow that no chat watches
 ("Sleep and Network Loss" below).
 
@@ -181,7 +181,7 @@ rows are final: the watchdog does not try that session again.
 Progress of a run is a finished task, a new commit or a finished phase.
 Progress of a planning session is a finished phase, the plan file, a review
 round or an answered question. Progress starts the count again. A resume by
-a worker or the user keeps the count and adds nothing to it.
+the chat or the user keeps the count and adds nothing to it.
 
 `AP watchdog status` shows whether the watchdog runs, its last check and the
 sessions and flows that it looks after. The log is `watchdog/watchdog.log` in the
@@ -275,7 +275,7 @@ resume changed the folder of that CLI.
 The driver keeps a copy of each flow and session record in
 `<git common dir>/autopilot-mirror/` ("The State Mirror" in `driver.md`).
 Run any command of the flow from the repository (`AP flow status`,
-`AP flow next`, a worker command). When `flow.json` or `session.json` is
+`AP flow next`, any other flow command). When `flow.json` or `session.json` is
 missing, the command restores it first, with the other lost records. A
 flow brings its sessions too. `flow status`, `flow next`, `report` and
 `design merge` also restore a session folder that is lost alone.
@@ -485,7 +485,7 @@ and the items that `flow recover` gives it:
 |---|---|
 | The chat ends while the flow runs | A new chat runs `AP flow recover --flow <flow>` and does the action of each item ("Recover the Flow" in `orchestrator.md`). Write no command by hand. |
 | `flow next` reports `LOST session` | The supervisor exited. Run `AP flow recover --flow <flow>`. The watchdog resumes the session, for a run and for a plan session (the story stays on the session), and the conductor follows it. |
-| `flow next` reports `NO WORKER` or `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it says `nothing to recover` with the reason. The watchdog starts the conductor again. |
+| `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it says `nothing to recover` with the reason. The watchdog starts the conductor again. |
 | `flow recover` says `its conductor stopped` | The watchdog gave up after 3 starts with no progress. Read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. Then the conductor runs `design merge` again ("The End Stages" in `driver.md`). |

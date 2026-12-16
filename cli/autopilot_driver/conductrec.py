@@ -80,17 +80,17 @@ The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is 
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
 MAX_RESTARTS starts in a row that change no step field end the restarts (`refused`).
 
-`owns` tells the readers of the claims (`flow recover`, `handoff.needed`) that the claim `driver`
+`owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
 
-Layer: it imports only `common`, `flows`, `simplestory` and `timing`. The caller gives the test of a
+Layer: it imports only `common`, `flows` and `simplestory`. The caller gives the test of a
 finished flow (`flowdone.flow_finished`) to `pending`, `restart_due` and `owns`, so this module
 stays below `flowdone`.
 """
 import contextlib
 import json
 
-from . import common, flows, simplestory, timing
+from . import common, flows, simplestory
 from .common import now, read_json, write_json
 
 RECORD = simplestory.RECORD
@@ -243,15 +243,14 @@ def pending(flow, finished, info=None):
 
 
 def owns(flow, finished, info=None):
-    """True when the conductor owns the work of the flow: `driver_steps` is on for its repository,
-    and its record is not `done` or `stopped` (a live or lost conductor, also one that the
-    watchdog gave up: `refused`). No chat worker starts for a part of such a flow."""
+    """True when the conductor owns the work of the flow: its record is not `done` or `stopped` (a
+    live or lost conductor, also one that the watchdog gave up: `refused`). No chat worker starts
+    for a part of such a flow."""
     info = info if info is not None else flows.load_flow(flow)
     if not simplestory.has_work(info, finished):
         return False
     rec = read(flow)
-    return rec is not None and rec.get('state') not in FINAL \
-        and timing.driver_steps(info.get('repo'))
+    return rec is not None and rec.get('state') not in FINAL
 
 
 def restart_due(flow, finished, info=None):

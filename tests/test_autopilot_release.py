@@ -122,9 +122,6 @@ def command_known(parser, words):
     return True
 
 
-BACKLOG_WORKER_CODE = '20261211-autopilot-remove-the-worker-path-code.md'
-# the rows of the legacy commands: the code still has them, and the backlog item removes them
-LEGACY_ROWS = ('| `flow claim`, `flow release` |', '| `flow handoff` |')
 # the one action that the old path of a flow with no conductor record still gives
 RECOVER_ROW = '| `flow recover` |'
 WORKER_RE = re.compile(r'(?i)\bworker\b')
@@ -197,7 +194,7 @@ class WhatIsNew(unittest.TestCase):
     def test_part_names_each_change_of_the_release(self):
         part = whats_new()
         for word in ('design_model', 'epic_runner', 'AP change add', 'AP decide start',
-                     'AP flow conduct', 'driver_steps', 'ralphex --design',
+                     'AP flow conduct', 'ralphex --design',
                      'v1.7.0-windows.7', 'story worker'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
@@ -244,12 +241,8 @@ class BodyDescribesTheDriver(unittest.TestCase):
         self.assertEqual(text.count('same job, brief and executor'), 2)
         self.assertNotIn('same job and brief', text)
 
-    def test_the_rest_names_no_worker_but_the_legacy_commands(self):
+    def test_the_rest_names_no_worker(self):
         for number, line in enumerate(readme_parts()['rest'], 1):
-            if line.startswith(LEGACY_ROWS):
-                continue
-            if line.startswith(RECOVER_ROW):
-                line = line.replace('`new-worker`', '')
             with self.subTest(line=number, text=line[:60]):
                 self.assertIsNone(WORKER_RE.search(line), line)
 
@@ -259,19 +252,11 @@ class BodyDescribesTheDriver(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertNotIn(phrase.lower(), rest.lower())
 
-    def test_each_legacy_row_is_marked_and_names_the_backlog_item(self):
-        rest = readme_parts()['rest']
-        for prefix in LEGACY_ROWS:
-            row = next(line for line in rest if line.startswith(prefix))
-            with self.subTest(row=prefix):
-                self.assertIn('Legacy:', row)
-                self.assertIn('No flow needs', row)
-                self.assertIn(BACKLOG_WORKER_CODE, row)
-
-    def test_the_recover_row_keeps_the_action_only_for_a_flow_with_no_conductor(self):
+    def test_the_recover_row_names_the_actions_of_the_chat_only(self):
         row = next(line for line in readme_parts()['rest'] if line.startswith(RECOVER_ROW))
-        self.assertEqual(row.count('`new-worker`'), 1)
-        self.assertIn('`new-worker` only for a flow with no conductor record', row)
+        self.assertNotIn('new-worker', row)
+        for action in ('finish-op', 'watch', 'resume', 'continue', 'blocked'):
+            self.assertIn(f'`{action}`', row)
 
     def test_the_driver_commands_name_the_conductor_and_the_new_command_groups(self):
         rows = [line for line in readme_parts()['rest'] if line.startswith('| `')]

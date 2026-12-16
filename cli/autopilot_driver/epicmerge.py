@@ -8,7 +8,7 @@ shared Git and file helpers come from steps; steps does not import this module.
 import subprocess
 from pathlib import Path
 
-from . import common, journal, timing
+from . import common, journal
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
 from .cleanup import clean_story
@@ -43,11 +43,11 @@ def last_run(flow, sid):
     return name, (read_json(d / 'state.json', {}) or {}).get('status')
 
 
-def no_request(flow, step):
+def no_request(step):
     """True when the story can merge with no pull request: its publish found no request tool for
-    the host (`publish.NO_TOOL`), and the driver runs the steps of the flow (`driver_steps`). A
-    request that was refused or closed is no such case: it can still be opened."""
-    return step.get('pr_skipped') == NO_TOOL and timing.driver_steps(require_flow(flow)['repo'])
+    the host (`publish.NO_TOOL`). A request that was refused or closed is no such case: it can
+    still be opened."""
+    return step.get('pr_skipped') == NO_TOOL
 
 
 def check_run(flow, sid, step, state, wt, branch, retry=False):
@@ -67,7 +67,7 @@ def check_run(flow, sid, step, state, wt, branch, retry=False):
         raise FlowError(f"the last run of story {sid} ({session}) is {status or 'unknown'}, "
                         'not done: finish or resume it, then publish and merge')
     sha = step.get('published_sha')
-    if not sha or not (step.get('pr') or no_request(flow, step)):
+    if not sha or not (step.get('pr') or no_request(step)):
         raise FlowError(f'story {sid} has no pull request yet: run publish {session} --step '
                         f'{sid} first')
     # A run after the merge commit that adds nothing has nothing to publish: publish records
@@ -81,12 +81,9 @@ def check_run(flow, sid, step, state, wt, branch, retry=False):
     if git(wt, 'cat-file', '-e', f'{sha}^{{commit}}')[0] != 0:
         raise FlowError(f'the published commit {sha[:12]} of story {sid} is not in the '
                         'repository: publish the story again')
-    # with the steps of the driver, `take_remote` brings in a request that was merged on the host,
-    # also one whose conflict the user resolved there: the commit that conflicted is merged now
+    # `take_remote` brings in a request that was merged on the host, also one whose conflict the
+    # user resolved there: the commit that conflicted is merged now
     there = not retry and is_ancestor(wt, sha, branch)
-    if there and not timing.driver_steps(require_flow(flow)['repo']):
-        raise FlowError(f'the published commit {sha[:12]} of story {sid} is already in {branch}: '
-                        'publish the new work of the story first')
     if state == 'blocked' and step.get('conflict_sha') == sha and not there:
         raise FlowError(f'story {sid} still has the commit that conflicted ({sha[:12]}): merge '
                         f'{branch} into the story branch, resolve the conflicts, publish again')
@@ -113,12 +110,12 @@ def take_remote(flow, sid):
     story sid. FlowError when it cannot.
 
     The user can merge the request of a story on the host. Then the remote has a commit that this
-    worktree does not have, and each later push would be refused. Only with the steps of the driver
-    (`driver_steps`), and never for a merge that a kill stopped: it goes on with its own commits.
+    worktree does not have, and each later push would be refused. Never for a merge that a kill
+    stopped: it goes on with its own commits.
     """
     info = require_flow(flow)
     state = require_step(info, sid).get('state')
-    if not timing.driver_steps(info['repo']) or state in ('merging', 'done'):
+    if state in ('merging', 'done'):
         return
     epic = require_epic(info)
     wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']

@@ -96,8 +96,7 @@ class ConductorPass(CheckCase):
 
     def setUp(self):
         super().setUp()
-        self.global_config = self.dir / 'autopilot.config'
-        self.key(True)
+        self.global_config = self.dir / 'autopilot.config'  # no file: no config of the user
         for target, name, value in (
                 (os.environ, None, {'AUTOPILOT_CONFIG': str(self.global_config)}),
                 (conductlaunch, 'start', self.fake_start),
@@ -109,10 +108,6 @@ class ConductorPass(CheckCase):
         self.starts, self.start_error = [], None
         self.flow(repo=str(self.repo), stage='design')
         self.conductor()
-
-    def key(self, on, path=None):
-        (path or self.global_config).write_text(f"driver_steps = {'on' if on else 'off'}\n",
-                                                encoding='utf-8')
 
     def fake_start(self, flow, by):
         if self.start_error:

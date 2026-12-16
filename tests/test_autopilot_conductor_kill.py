@@ -45,12 +45,12 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     changes, common, conductend, conductlaunch, conductor, conductrec, conductwatch, decide,
     flowcmd, flows, gate, jobs, questions, sessions, supervisor, timing)
+from autopilot_fakegh import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import FakeProc, SID  # noqa: E402
 from test_autopilot_conductor_story import PLAN_REL, PLAN_TEXT, STORIES  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import FlowRepo, git  # noqa: E402
-from test_autopilot_handoff import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
 
 EPIC = 'docs/designs/20261210-digest.md'
 WAIT_S = 60
@@ -155,7 +155,7 @@ STORY_ENTRY = textwrap.dedent('''\
 
 
 class ProcCase(FlowRepo):
-    """A complex flow with `driver_steps = on` and real conductor processes. `entry`: the entry
+    """A complex flow and real conductor processes. `entry`: the entry
     file of each conductor start (None: the real `autopilot.py`)."""
 
     entry = None
@@ -173,7 +173,6 @@ class ProcCase(FlowRepo):
         patcher = mock.patch.dict(os.environ, extra)  # conductlaunch takes this environment
         patcher.start()
         self.addCleanup(patcher.stop)
-        Path(self.env['AUTOPILOT_CONFIG']).write_text('driver_steps = on\n', encoding='utf-8')
         self.flow = flows.start_flow('complex', 'add a design step', str(self.repo))['flow']
         self.procs = []
         real = conductlaunch.jobs.launch_job
@@ -254,7 +253,7 @@ class ProcCase(FlowRepo):
 
 
 class KillCase(ProcCase):
-    """A complex flow with `driver_steps = on`, its design session and real conductors."""
+    """A complex flow, its design session and real conductors."""
 
     def setUp(self):
         super().setUp()
@@ -823,25 +822,13 @@ class Processes(FlowRepo):
         self.addCleanup(patcher.stop)
         self.flow = flows.start_flow('complex', 'add a design step', str(self.repo))['flow']
 
-    def key_on(self):
-        Path(self.env['AUTOPILOT_CONFIG']).write_text('driver_steps = on\n', encoding='utf-8')
-
     def test_a_second_real_conductor_exits_at_once(self):
-        self.key_on()
         with common.file_lock(common.flow_dir(self.flow) / conductor.LOCK):
             out = self.ap('flow', 'conduct', '--flow', self.flow)
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'busy',
                                'reason': 'another conductor runs this flow'})
 
-    def test_the_key_off_conductor_exits_with_no_work(self):
-        # the key is on by default (Story 14): only the value off keeps the old worker path
-        Path(self.env['AUTOPILOT_CONFIG']).write_text('driver_steps = off\n', encoding='utf-8')
-        out = self.ap('flow', 'conduct', '--flow', self.flow)
-        self.assertEqual((out['conductor'], out['reason']), ('idle', 'driver_steps is off'))
-        self.assertIsNone(conductrec.read(self.flow))
-
     def test_flow_kind_starts_a_detached_conductor(self):
-        self.key_on()
         flow = flows.start_flow(None, 'add a design step', str(self.repo))['flow']
         log = common.flow_dir(flow) / 'conductor' / 'conductor.log'
         procs, real = [], jobs.launch_job
