@@ -2804,7 +2804,11 @@ checkout: it finds the installed `autopilot` command with one finder script,
 printed path. `hooks/hook.sh` runs `find_cli.py run hook <event>`. The finder
 reads the range of the CLI versions that the plugin accepts from
 `plugin/scripts/cli-versions.json`. A marketplace install takes only `plugin/`, and
-this works there: it needs the installed CLI.
+this works there: it needs the installed CLI. `where` exits 0 with the path, or 3 (no CLI),
+4 (CLI below the range), 5 (CLI above the range) or 6 (no answer to `--version`), and
+prints the install, upgrade or update message on stderr. `run` fails open: with no usable
+CLI it prints nothing and exits 0. The lookup follows `toolcheck.lookup` and skips each
+file of the checkout; a test (`tests/test_plugin_find_cli.py`) checks that the two agree.
 
 ```
 entry file

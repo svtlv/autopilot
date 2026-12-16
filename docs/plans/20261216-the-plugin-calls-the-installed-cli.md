@@ -183,10 +183,10 @@ Answers to the open questions of this story:
 
 ### Task 9: Update documentation
 
-- [ ] `AGENTS.md`: add `plugin/scripts/` to the layout, the finder and the range file to "Path Portability" and "Skill Conventions" (a skill finds the CLI only through the finder; a hook runs only the path of the finder), and the rule that a new CLI command or option that a skill uses goes into `CONTRACT`. Keep `tests/test_agents_md.py` passing
-- [ ] `plugin/README.md` and `README.md`: the plugin needs the installed CLI, the accepted range, the install and upgrade message, the `session-start` hook, and the update commands of each host for the marketplace of this repository. Never write the old marketplace name in these files (`NoOldName` fails on it): say "the old marketplace"
-- [ ] `plugin/skills/autopilot/references/driver.md`: the "plugin finds the driver" paragraph and its Code Layout note change to the finder
-- [ ] update the epic table row of story 8 only through the autopilot flow (do not edit it here)
+- [x] `AGENTS.md`: add `plugin/scripts/` to the layout, the finder and the range file to "Path Portability" and "Skill Conventions" (a skill finds the CLI only through the finder; a hook runs only the path of the finder), and the rule that a new CLI command or option that a skill uses goes into `CONTRACT`. Keep `tests/test_agents_md.py` passing (the layout lists `plugin/scripts/`; the finder, the range file and the `CONTRACT` rule are in "Skill Conventions", "Path Portability" and the plugin paragraph; `tests.test_agents_md` checks them)
+- [x] `plugin/README.md` and `README.md`: the plugin needs the installed CLI, the accepted range, the install and upgrade message, the `session-start` hook, and the update commands of each host for the marketplace of this repository. Never write the old marketplace name in these files (`NoOldName` fails on it): say "the old marketplace" (both state the range, the install and upgrade messages with the exit codes of `where`, the `session-start` hook and the update commands of each host; `NoOldName` passes)
+- [x] `plugin/skills/autopilot/references/driver.md`: the "plugin finds the driver" paragraph and its Code Layout note change to the finder (the paragraph and the Code Layout note name the finder, its exit codes and the fail-open `run`)
+- [x] update the epic table row of story 8 only through the autopilot flow (do not edit it here) (skipped - the autopilot flow does it, not this plan)
 
 ## Post-Completion
 

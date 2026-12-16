@@ -578,7 +578,9 @@ The plugin ships `UserPromptSubmit`, `Stop` and `SessionStart` hooks (`hooks/hoo
 the schema Claude Code and Codex share). Each runs `hooks/hook.sh <event>`, which starts
 `scripts/find_cli.py run hook <event>`: the finder runs `autopilot hook <event>` from the
 installed CLI. With no CLI, or a CLI outside the range of `scripts/cli-versions.json`, a hook
-prints nothing. They print nothing unless a run in
+prints nothing. The `SessionStart` hook (`session-start`) gives the same notice as the prompt
+hook when a session starts, so a new chat hears about unwatched work before you write.
+Claude Code and Codex both have this event, with the same input. The hooks print nothing unless a run in
 the repository has no chat watching it, lost its supervisor and needs a
 resume, or ended without a report. Then they
 tell the chat, and keep the chat that started the run from ending its turn
@@ -850,9 +852,11 @@ as it was.
 
 ## Install
 
-**Status:** the marketplace install does not work yet. A marketplace install
-takes only `plugin/`, and the driver is in `cli/`. Until story 8 of the move
-epic, use a checkout (see "Install from a checkout").
+**Status:** the plugin installs from the marketplace of this repository, and it
+needs the installed `autopilot` CLI. A marketplace install takes only
+`plugin/`, so the plugin never holds the CLI. The release of the CLI (the
+Homebrew cask and the install scripts) is not published yet: until it is, the
+install commands that the finder prints do not work.
 
 The driver and the plugin sit in one repository. The driver reads no file of
 `plugin/`: its data files (the decision model, the design format, the wrapper
@@ -860,6 +864,26 @@ templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and the
 module `resources` reads them. The plugin reads no file of `cli/`: it calls the
 installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against
 the range of `plugin/scripts/cli-versions.json`. It never runs a file of the checkout.
+
+### The CLI That the Plugin Needs
+
+The plugin accepts the CLI versions in the range of `plugin/scripts/cli-versions.json`
+(now `>=1.0.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
+`python3 <skill-dir>/../../scripts/find_cli.py where` once (`py -3` on Windows). The
+finder checks `autopilot --version` against the range and then prints the absolute path of
+the CLI, which the skill uses as `AP`. When the CLI is not usable, the finder prints a message
+and the skill shows it to you:
+
+| State | Exit of `where` | Message |
+|---|---|---|
+| CLI found, in the range | 0 | none: the path is on stdout |
+| no CLI | 3 | the install message: Homebrew cask on macOS, the install script on Linux and macOS, the PowerShell install script on Windows |
+| CLI below the range | 4 | the upgrade message, with the installed and the accepted version |
+| CLI above the range | 5 | the plugin needs a newer version: update the plugin (see [Update](#update)) |
+| the CLI does not answer `--version` | 6 | run that command in a terminal to see the error |
+
+A hook runs `find_cli.py run hook <event>` and fails open: with no CLI, or a CLI outside the
+range, it prints nothing and exits 0, so a missing CLI never blocks the chat.
 
 ### Install from a checkout
 
@@ -877,9 +901,11 @@ The skills and the hooks call the installed `autopilot` command, which the finde
 (`plugin/scripts/find_cli.py`) finds. They need no file of `cli/`, so a checkout needs the
 installed CLI too.
 
-### Install from the marketplace (not yet available)
+### Install from the marketplace
 
-These commands work after story 8. Do not use them before.
+Install the CLI first (see "The CLI That the Plugin Needs"), then the plugin. Add only one
+marketplace of autopilot. The marketplace of this repository is `svtlv-autopilot`; it is not
+the old marketplace of the plugin.
 
 Claude Code:
 
@@ -897,8 +923,8 @@ codex plugin add autopilot@svtlv-autopilot
 
 ### Update
 
-In a checkout, update with `git pull`. The marketplace commands below work
-after story 8.
+In a checkout, update with `git pull`. A new plugin version can need a newer CLI: when
+`find_cli.py where` exits with 4, upgrade the CLI. When it exits with 5, update the plugin.
 
 To update to a new version, update the marketplace first, then the plugin.
 

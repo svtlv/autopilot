@@ -1,4 +1,5 @@
 """AGENTS.md names only paths that exist, and holds the rules of the plan runner."""
+import json
 from pathlib import Path
 import re
 import sys
@@ -190,6 +191,67 @@ class DocSettings(unittest.TestCase):
         settings = ini.runner_settings([ROOT / '.ralphex/config'])
         self.assertIn(key, settings, f'.ralphex/config has no {key} line')
         return settings[key]
+
+
+class PluginCallsCli(unittest.TestCase):
+    """The shared docs agree with the finder, its range file and the hooks file."""
+
+    def read(self, name):
+        return (ROOT / name).read_text(encoding='utf-8')
+
+    def accepted(self):
+        return json.loads(self.read('plugin/scripts/cli-versions.json'))['cli']
+
+    def test_agents_md_names_the_finder_rules(self):
+        text = self.read('AGENTS.md')
+        for need in ('plugin/scripts/', 'find_cli.py', 'cli-versions.json', 'CONTRACT',
+                     'tests/test_plugin_contract.py', 'toolcheck.lookup'):
+            self.assertIn(need, text)
+        self.assertIn('find_cli.py run hook', section(text, 'Path Portability'))
+        conventions = section(text, 'Skill Conventions')
+        self.assertIn('find_cli.py where', conventions)
+        self.assertIn('`CONTRACT`', conventions)
+
+    def test_agents_md_layout_lists_the_scripts_folder(self):
+        self.assertIn('plugin/scripts/', tree_paths(self.read('AGENTS.md')))
+
+    def test_both_readmes_state_the_range_and_the_session_start_hook(self):
+        accepted = self.accepted()
+        for name in ('README.md', 'plugin/README.md'):
+            text = self.read(name)
+            self.assertIn(accepted, text, name)
+            self.assertIn('find_cli.py', text, name)
+            self.assertIn('session-start', text, name)
+            self.assertNotIn('not yet available', text, name)
+            self.assertNotIn('after story 8', text, name)
+
+    def test_readmes_give_the_update_commands_of_each_host(self):
+        for name in ('README.md', 'plugin/README.md'):
+            text = self.read(name)
+            for command in ('claude plugin marketplace update svtlv-autopilot',
+                            'claude plugin update autopilot@svtlv-autopilot',
+                            'codex plugin marketplace upgrade svtlv-autopilot',
+                            'codex plugin add autopilot@svtlv-autopilot'):
+                self.assertIn(command, text, name)
+
+    def test_plugin_readme_lists_each_exit_of_where(self):
+        text = self.read('plugin/README.md')
+        part = text.split('### The CLI That the Plugin Needs', 1)[1].split('### Install from a checkout')[0]
+        for code in ('| 0 |', '| 3 |', '| 4 |', '| 5 |', '| 6 |'):
+            self.assertIn(code, part)
+
+    def test_driver_md_describes_the_finder(self):
+        text = self.read('plugin/skills/autopilot/references/driver.md')
+        note = text.split('## Code Layout', 1)[1]
+        self.assertIn('plugin/scripts/find_cli.py', note)
+        self.assertIn('fails open', note)
+
+    def test_hooks_file_registers_the_three_events_of_the_docs(self):
+        hooks = json.loads(self.read('plugin/hooks/hooks.json'))['hooks']
+        self.assertEqual(sorted(hooks), ['SessionStart', 'Stop', 'UserPromptSubmit'])
+        text = self.read('plugin/README.md')
+        for event in hooks:
+            self.assertIn(f'`{event}`', text)
 
 
 if __name__ == '__main__':
