@@ -202,6 +202,7 @@ class Repaired(LegacyDecision):
         self.assertIsNotNone(model.returncode)
         self.assertEqual([s['problem'] for s in self.decision()['starts']],
                          [decidelegacy.PROBLEM, None])
+        self.model_ends()  # Windows does not remove the folder of a running model
 
     def test_a_resume_that_a_kill_cut_is_closed_with_the_old_session(self):
         # the old session has its `resumed as` mark, and the new one has no supervisor yet: the
@@ -221,6 +222,7 @@ class Repaired(LegacyDecision):
         self.assertFalse(journal.exists())
         self.assertEqual(self.watch(self.lost).action, watchdog.SKIP)
         self.assertEqual(self.watch(new).action, watchdog.SKIP)  # no supervisor registered it
+        self.model_ends()  # Windows does not remove the folder of a running model
 
     def test_the_step_of_the_conductor_repairs_it_with_no_flow_recover(self):
         settled = self.wait()
