@@ -105,7 +105,7 @@ plan` answer of the decide step also goes to one decision model
 (`plan-change`), with no run to stop.
 
 The rules of this file stay the rules of the model ("Event `plan-change`" in
-the decision-model text of the CLI):
+`AP guide decision-model`):
 
 - An `in progress` plan gets a direct edit, never a re-plan ("Choosing the
   Way").

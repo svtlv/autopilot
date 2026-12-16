@@ -100,8 +100,26 @@ class SkillTextTest(unittest.TestCase):
         for event in SKILL_EVENTS:
             with self.subTest(event=event):
                 text = job(event=event, subject=subject_of(event))
-                self.assertNotIn('autopilot-design/references', text)
-                self.assertNotIn('PLUGIN_ROOT', text)
+                for named in ('autopilot-design/references', 'PLUGIN_ROOT', 'driver.md',
+                              'recovery.md', 'orchestrator.md', 'SKILL.md', 'references/'):
+                    self.assertNotIn(named, text)
+
+    def test_the_merge_conflict_job_holds_its_own_rules(self):
+        """The rules of "Flows, Workers and Conflicts" of the plugin are in the job text itself: the
+        merge, the new publish and the give-up with one question, with no side taken without a check."""
+        text = ' '.join(job(event='merge-conflict', subject=subject_of('merge-conflict')).split())
+        for rule in ('Never take one side of a conflict without a check',
+                     'merges `epic/<slug>` into the story branch',
+                     'asks one question (step 6) and takes no side of a conflict without a check',
+                     'git merge --abort'):
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+        self.assertNotIn('Flows, Workers and Conflicts', text)
+
+    def test_the_run_failed_job_names_no_plugin_file(self):
+        text = job(event='run-failed', subject=subject_of('run-failed'))
+        self.assertIn('## Event `run-failed`', text)
+        self.assertNotRegex(text, r'\.\./|\bplugin/|[a-z-]+\.md`?\s+\(the folder')
 
     def test_a_missing_data_file_fails_the_job_build(self):
         empty = Path(tempfile.mkdtemp(prefix='ap-skill-'))

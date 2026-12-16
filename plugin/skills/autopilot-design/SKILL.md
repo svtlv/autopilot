@@ -38,7 +38,7 @@ review copy if it has no local edits.
 | Convert | the user runs this skill with `--convert <file>` | The chat adds the missing story fields of an svtlv design and checks the file ("Convert an svtlv Design") |
 | Decision model | the conductor (`AP flow conduct`), one headless model for an event of the design stage (`design-prompt`, `design-format`), of the story stages (`plan-prompt`, `review-choice`, `run-failed`, `plan-change`) or of the end of a story (`ci-failed`, `merge-conflict`) | `AP question add` with the line of its job, then `result.json`; never wait |
 
-The decision-model mode follows the decision-model text of the CLI, not the
+The decision-model mode follows the text that `AP guide decision-model` prints, not the
 steps below. The `autopilot` skill starts an epic flow itself, with the
 same conductor: it does not start this skill.
 
@@ -59,8 +59,6 @@ Resolve paths from the directory holding this `SKILL.md`:
 
 | Item | Path |
 |---|---|
-| Epic format, story rules and svtlv conversion | the design-format text of the CLI (`data/design-format.md` in the driver package) |
-| Decision-model mode | the decision-model text of the CLI (`data/decision-model.md` in the driver package) |
 | Driver | `../../../cli/autopilot.py` |
 | Driver reference | `../autopilot/references/driver.md` |
 | Watch, relay, design review, change requests | `../autopilot/references/orchestrator.md` |
@@ -69,6 +67,10 @@ Resolve paths from the directory holding this `SKILL.md`:
 | Setup gate | `../autopilot/references/preflight.md` |
 | Host capabilities | `../autopilot/references/hosts.md` |
 | Reports for the user, final report | `../autopilot/references/report.md` |
+
+The driver carries two long texts. `AP guide design-format` prints the epic format, the
+story rules and the svtlv conversion. `AP guide decision-model` prints the rules of the
+decision-model mode. Neither is a file of this plugin.
 
 Below, `AP` means `python3 <absolute driver path>` (`py -3` on Windows
 if `python3` is missing), with the `env` line of the flow
@@ -134,7 +136,7 @@ no, name the epic file: it stays in `docs/designs/`, and no story starts.
 design without `**Depends on:**` lines.
 
 1. Run `AP design check <file>` and keep its problems.
-2. Follow "Convert an svtlv Design" in the design-format text of the CLI. This is a
+2. Follow "Convert an svtlv Design" in the text of `AP guide design-format`. This is a
    format fix: the graph holds the dependencies already. Change no scope,
    no story and no dependency.
 3. Run `AP design check <file>` again until the verdict is `ready`.
@@ -157,7 +159,7 @@ file (backlog item `20261211-autopilot-converted-epic-has-no-flow`).
 - The runner drafts the design and writes the approved epic. The driver
   saves the draft for review. A decision model fixes the format.
 - Never put the epic in the plans folder (`docs-layout.md`).
-- The story format is in "Story Rules" of the design-format text of the CLI. The driver
+- The story format is in "Story Rules" of `AP guide design-format`. The driver
   writes the story table ("The Story Table").
 - A change of a story after `design start` goes through a change request.
 

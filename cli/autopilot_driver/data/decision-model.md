@@ -5,8 +5,7 @@ story stages with no subagent and no chat.
 It starts a decision model for two events of the design stage, for four
 events of the story stages and for two events of the end of a story. A
 decision model is a headless `claude -p` or `codex exec` that reads one job
-file and writes one result file ("The Decision Model" in
-`../../autopilot/references/driver.md`).
+file and writes one result file. The job file holds this text.
 
 ```
 design session of the runner ─► open prompt ─► conductor
@@ -200,7 +199,7 @@ event text gives the problems of `design check`.
 
 1. Run `AP design check <file>` and keep its problems.
 2. Fix each problem in the epic file, in its folder. Use "The Required
-   Parts" and "Story Rules" of `design-format.md` (the folder of this file).
+   Parts" and "Story Rules" in the section "The Design Format" of this job.
 3. Never change the design: the scope, the stories, their order and their
    dependencies stay as the runner wrote them. A fix that would change them
    is not a format fix. Do not make it. Add one critical question with the
@@ -350,8 +349,10 @@ aborted the merge, so nothing is half done, and the story is `blocked`. The
 job gives the `story`. The event text gives the integration branch and its
 worktree, the conflict files, the run session, the number of the attempt and,
 when the user answered a question, that answer. The model runs in the
-worktree of the story. The rules are the ones of "Flows, Workers and
-Conflicts" in `../../autopilot/references/recovery.md`.
+worktree of the story. Two rules hold. The model merges `epic/<slug>` into
+the story branch, resolves the files and publishes again, then `design merge`
+runs again (steps 1 to 5). When a conflict has no safe solution, the model
+asks one question (step 6) and takes no side of a conflict without a check.
 
 1. In the worktree of the story, merge the integration branch into the story
    branch: `git merge epic/<slug>`.
@@ -430,9 +431,10 @@ or changes the rules below.
 An svtlv design has `### Step` sections with no `**Depends on:**` line, and
 some steps have no `**Done when:**` line. `design check` reports each one.
 
-1. Follow "Convert an svtlv Design" in `design-format.md`. Take the
-   dependencies from the arrows of the graph of its implementation steps.
-   This is a format fix: the graph holds the dependencies already.
+1. Follow "Convert an svtlv Design" in the section "The Design Format" of
+   this job. Take the dependencies from the arrows of the graph of its
+   implementation steps. This is a format fix: the graph holds the
+   dependencies already.
 2. Keep the `### Step` headings and every other line as they are.
 3. Run `AP design check <file>` until the verdict is `ready`. Compare its
    `waves` with the graph. Write the outcome `fixed`.

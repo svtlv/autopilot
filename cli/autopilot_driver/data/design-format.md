@@ -5,7 +5,7 @@ svtlv design format: a head status table, the overall design, then one story
 per future plan. `AP design check <file>` reads the required parts and the
 story fields. Its verdict must be `ready` before the design-review
 question. A decision model of the event `design-format` fixes a format
-problem ("Event `design-format`" in `decision-model.md`).
+problem (the event `design-format` of the decision model).
 
 ```
  # title ─► head table ─► story table markers ─► Goal, Non-goals ─► Today ─► Target architecture

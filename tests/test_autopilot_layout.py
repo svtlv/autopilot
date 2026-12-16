@@ -1464,7 +1464,7 @@ class DesignSkillDocs(unittest.TestCase):
             with self.subTest(part=part):
                 self.assertIn(part, fmt)
         convert = self.flat('SKILL.md').split('## Convert an svtlv Design', 1)[1]
-        for part in ('"Convert an svtlv Design" in the design-format text of the CLI', 'AP design check <file>',
+        for part in ('"Convert an svtlv Design" in the text of `AP guide design-format`', 'AP design check <file>',
                      'verdict is `ready`', 'format fix', '`AP design review <file>`',
                      'A converted epic starts no flow yet',
                      'The design review is new work: follow `preflight.md` first'):
@@ -1499,7 +1499,7 @@ class DesignSkillDocs(unittest.TestCase):
         paths = self.text('SKILL.md').split('\n## Paths\n', 1)[1].split('\n## ', 1)[0]
         found = re.findall(r'^\| [^|]+ \| `([^`]+)` \|$', paths, re.M)
         self.assertEqual([rel for rel in found if 'decision-model' in rel or 'design-format' in rel],
-                         [])  # the two texts are in the CLI: `data/` of the driver package
+                         [])  # the two texts are in the CLI: `AP guide <topic>`, not a path
         for rel in found:
             with self.subTest(path=rel):
                 self.assertTrue((SKILLS / 'autopilot-design' / rel).exists(), rel)
@@ -1734,7 +1734,7 @@ class HostAndControlDocs(unittest.TestCase):
         body = ' '.join(self.section('plan-revision.md', '## A Change Request in a Flow').split())
         for words in ('the decision model revises the plan for a change request at the safe point',
                       'The rules of this file stay the rules of the model',
-                      '"Event `plan-change`" in the decision-model text of the CLI',
+                      '"Event `plan-change`" in `AP guide decision-model`',
                       'Never uncheck a checked box and never delete finished work',
                       'A change that loses finished work is refused'):
             with self.subTest(words=words):
