@@ -24,7 +24,10 @@ The wake fence: AUTOPILOT_WAKE=off (test only) stops the driver from typing a li
 `orca agent send` or showing a desktop notice, in every test and every child process. A test of a
 line mocks `wake.deliver` and sets the mode itself.
 
-The home: `temp_home` gives the test process and its children a temporary home folder.
+The home: `temp_home` gives the test process and its children a temporary home folder. It also sets
+`AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME` to paths below that
+home (with `HOME` and `USERPROFILE`, six variables). The fence imports it, so each fenced test module
+has them, also when it runs alone.
 
 The Orca fence: each `ORCA_*` variable and the `orca` command of the `PATH` go away. So no test
 records the Orca chat or tab of the person who runs the tests, and none sends a line to it. And the
