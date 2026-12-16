@@ -18,8 +18,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    account, common, flows, idlewake, quota, wake, wakecmd, wakeplan, watchdog)
-from test_autopilot_flowwatch import FlowState  # noqa: E402
+    account, common, conductlaunch, conductrec, flows, idlewake, quota, wake, wakecmd, wakeplan, watchdog)
+from test_autopilot_flowwatch import dead_pid, FlowState  # noqa: E402
 
 
 class WakeFlow(FlowState):
@@ -167,6 +167,22 @@ class FireLimited(FireCase):
         before = self.files()
         wakecmd.fire(self.flow)
         self.assertEqual(self.files(), before)
+
+
+class FireLostConductor(FireCase):
+
+    def test_a_lost_conductor_shows_its_item_in_the_fire(self):
+        self.episode(self.reset)
+        self.due()
+        self.probe(status='free')
+        conductrec.update(self.flow, state='running', pid=dead_pid(), token='old')
+        with unittest.mock.patch.object(
+                conductlaunch, 'start', side_effect=AssertionError('the fire starts nothing')):
+            out = wakecmd.fire(self.flow)
+        items = out['recover']['items']
+        self.assertEqual([(i['action'], i['command']) for i in items],
+                         [('continue', f'AP flow conduct --flow {self.flow}')])
+        self.assertIn(f'run here: AP flow conduct --flow {self.flow}', wakecmd.fire_text(out))
 
 
 class TimeText(unittest.TestCase):

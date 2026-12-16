@@ -8,7 +8,8 @@ nothing. The first that fits counts:
     finish-op   an operation that a kill stopped: the same command again
     watch       a live session that nothing watches: the chat attaches with `AP next`
     resume      a lost or failed session (blocked: the user must do a step first, or stopped it)
-    continue    the chat does the next stage itself: the triage of a `pending` flow
+    continue    the chat does the next step itself: the triage of a `pending` flow, or the start
+                of a lost conductor (`AP flow conduct`)
 
 The chat runs the command of each item itself: no chat worker runs a part of a flow.
 
@@ -18,10 +19,13 @@ queue or in `flow wake`, and of a lost decision model (recoverchat). A decision 
 of kind decide) is no session of a part.
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
-or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker, and
-the watchdog starts a lost conductor again. Only the items of the chat stay. A flow with work and
-no conductor (no conductor record: autopilot 2.1.0 started it, or `flow rebuild` made it) gets no
-item either: `NO_CONDUCTOR` tells the chat to ask the user.
+or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
+live or given up conductor gives no item at all. A lost conductor (a `running` or `waiting` record,
+no live process: `conductrec.restart_due`) gives one `continue` item for the flow itself: `AP flow
+conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
+lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
+autopilot 2.1.0 started it, or `flow rebuild` made it) gets no item either: `NO_CONDUCTOR` tells
+the chat to ask the user.
 
 A session that the user stopped is `blocked`: only the user brings it back.
 """
@@ -90,6 +94,7 @@ class Flow:
         self.steps = self.info.get('steps') or {}
         self.workers = self.info.get('workers') or {}
         self.conducted = conducted(flow, self.info)  # why no item starts a part, or None
+        self.lost = lost_conductor(flow, self.info)  # the record of a conductor to start again
         self.no_conductor = None if self.conducted or not simplestory.has_work(
             self.info, flowdone.flow_finished(self.info)) else NO_CONDUCTOR
         self.switch = switchreport.FlowSwitch(flow, self.info)
@@ -156,7 +161,15 @@ class Part:
         """The item of this part. None: its work goes on. A text: it has no work now, and why
         (empty: nothing to say)."""
         if self.data.conducted:
-            return self.data.conducted if self.sid is None else ''
+            if self.sid is not None:
+                return ''
+            if self.data.lost:
+                return self.item(
+                    'continue', self.info.get('stage'),
+                    f"its conductor process is lost (record {self.data.lost.get('state')}, no "
+                    'live process): run the command in the background to start it again',
+                    f'AP flow conduct --flow {self.flow}')
+            return self.data.conducted
         if any(op['running'] for op in self.ops):
             return None
         ops = [op for op in self.ops if not self.outdated(op)]
@@ -329,6 +342,14 @@ def conducted(flow, info):
                 f'conduct --flow {flow}')
     return ('its conductor runs it (AP flow conduct, claim driver): the watchdog starts a lost '
             'conductor again')
+
+
+def lost_conductor(flow, info):
+    """The record of the conductor when it must start again (the rule of the watchdog), else
+    None."""
+    if conductrec.restart_due(flow, flowdone.flow_finished(info), info):
+        return conductrec.read(flow)
+    return None
 
 
 def stage_of(s):

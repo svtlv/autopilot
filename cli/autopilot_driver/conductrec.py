@@ -82,6 +82,7 @@ MAX_RESTARTS starts in a row that change no step field end the restarts (`refuse
 
 `owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
+`flow recover` also gives one `continue` item that starts a lost conductor (`restart_due`).
 
 Layer: it imports only `common`, `flows` and `simplestory`. The caller gives the test of a
 finished flow (`flowdone.flow_finished`) to `pending`, `restart_due` and `owns`, so this module
@@ -245,7 +246,8 @@ def pending(flow, finished, info=None):
 def owns(flow, finished, info=None):
     """True when the conductor owns the work of the flow: its record is not `done` or `stopped` (a
     live or lost conductor, also one that the watchdog gave up: `refused`). No chat worker starts
-    for a part of such a flow."""
+    for a part of such a flow. A lost conductor gives `flow recover` one item (the command that
+    starts it again); the watchdog also starts it."""
     info = info if info is not None else flows.load_flow(flow)
     if not simplestory.has_work(info, finished):
         return False

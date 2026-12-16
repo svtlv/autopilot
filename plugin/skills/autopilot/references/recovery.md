@@ -49,16 +49,18 @@ the account first, then the quota ("Check the Account First" in `limits.md`).
 | `finish-op` | Run the given command: the one that the kill stopped, with the same arguments. It reads its journal and continues at the first open step. It does not repeat a push, a pull request, a merge or an answer that is already done (`resumed: true` in its output). |
 | `watch` | The session still runs. Watch it with the given `AP next` command. |
 | `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). |
-| `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow. |
+| `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow, or `AP flow conduct --flow <flow>` for a dead conductor (run it in the background). |
 | `blocked` | The user must do a step first ("Exact Resume Lost"). A session that the user stopped waits for "resume". |
 
 The watchdog resumes a lost session too, without the chat ("The Watchdog"
 below). Do not wait for it: only one new session starts.
 
-A part of a flow that its conductor runs gets no item. The output says
-`nothing to recover` with the reason, and the watchdog starts a dead
-conductor again ("Recover the Flow" in `orchestrator.md`). A kill loses no
-step: the conductor continues at the step of its record.
+A part of a flow that its conductor runs gets no item. A live conductor
+gives `nothing to recover` with the reason. A dead conductor gives one
+`continue` item: `AP flow conduct --flow <flow>`, which starts it again in the
+background. The watchdog may start it first, and a second start is harmless
+(the process lock). See "Recover the Flow" in `orchestrator.md`. A kill loses
+no step: the conductor continues at the step of its record.
 
 Do not remove an `ops/` file by hand. The file is the journal of a command:
 it records the steps that are done. Without it, the next run cannot tell
@@ -485,7 +487,7 @@ and the items that `flow recover` gives it:
 |---|---|
 | The chat ends while the flow runs | A new chat runs `AP flow recover --flow <flow>` and does the action of each item ("Recover the Flow" in `orchestrator.md`). Write no command by hand. |
 | `flow next` reports `LOST session` | The supervisor exited. Run `AP flow recover --flow <flow>`. The watchdog resumes the session, for a run and for a plan session (the story stays on the session), and the conductor follows it. |
-| `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it says `nothing to recover` with the reason. The watchdog starts the conductor again. |
+| `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it gives one `continue` item, `AP flow conduct --flow <flow>`. Run it in the background. The watchdog may start the conductor first, and a second start is harmless. |
 | `flow recover` says `its conductor stopped` | The watchdog gave up after 3 starts with no progress. Read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. Then the conductor runs `design merge` again ("The End Stages" in `driver.md`). |
