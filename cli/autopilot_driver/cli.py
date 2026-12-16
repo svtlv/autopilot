@@ -416,8 +416,9 @@ def build_parser(description=None):
     s.add_argument('--timeout', type=int, default=6900)
     s.add_argument('--json', action='store_true', help='the full report instead of text')
     s.set_defaults(fn=cmd_flow_next)
-    s = flow.add_parser('recover', help='after a kill: one action and one brief for each lost '
-                                        'worker, session and unfinished operation (changes nothing)')
+    s = flow.add_parser('recover', help='after a kill: one action for each lost session and '
+                                        'unfinished operation, and one command that starts a '
+                                        'lost conductor (changes nothing)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)

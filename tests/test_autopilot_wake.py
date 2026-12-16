@@ -18,7 +18,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    account, common, conductrec, flows, idlewake, quota, wake, wakecmd, wakeplan, watchdog)
+    account, common, conductlaunch, conductrec, flows, idlewake, quota, wake, wakecmd, wakeplan, watchdog)
 from test_autopilot_flowwatch import dead_pid, FlowState  # noqa: E402
 
 
@@ -176,7 +176,9 @@ class FireLostConductor(FireCase):
         self.due()
         self.probe(status='free')
         conductrec.update(self.flow, state='running', pid=dead_pid(), token='old')
-        out = wakecmd.fire(self.flow)
+        with unittest.mock.patch.object(
+                conductlaunch, 'start', side_effect=AssertionError('the fire starts nothing')):
+            out = wakecmd.fire(self.flow)
         items = out['recover']['items']
         self.assertEqual([(i['action'], i['command']) for i in items],
                          [('continue', f'AP flow conduct --flow {self.flow}')])

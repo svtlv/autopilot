@@ -23,8 +23,9 @@ or given up by the watchdog) gets no item for its parts: the claim `driver` is n
 live or given up conductor gives no item at all. A lost conductor (a `running` or `waiting` record,
 no live process: `conductrec.restart_due`) gives one `continue` item for the flow itself: `AP flow
 conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
-lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record: autopilot 2.1.0 started it, or `flow rebuild` made it) gets no
-item either: `NO_CONDUCTOR` tells the chat to ask the user.
+lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
+autopilot 2.1.0 started it, or `flow rebuild` made it) gets no item either: `NO_CONDUCTOR` tells
+the chat to ask the user.
 
 A session that the user stopped is `blocked`: only the user brings it back.
 """
@@ -166,7 +167,7 @@ class Part:
                 return self.item(
                     'continue', self.info.get('stage'),
                     f"its conductor process is lost (record {self.data.lost.get('state')}, no "
-                    'live process): the command starts it again in the background',
+                    'live process): run the command in the background to start it again',
                     f'AP flow conduct --flow {self.flow}')
             return self.data.conducted
         if any(op['running'] for op in self.ops):

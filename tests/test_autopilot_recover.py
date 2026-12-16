@@ -277,6 +277,24 @@ class LostConductor(Recover):
         conductrec.update(flow, state='running', pid=os.getpid(), token=common.own_token())
         self.assertIn('its conductor runs it', self.none(flow))
 
+    def test_a_reused_pid_with_another_token_is_a_lost_conductor(self):
+        flow = self.epic()
+        conductrec.update(flow, state='running', pid=os.getpid(), token='old')
+        self.lost(flow)
+
+    def test_a_conductor_that_holds_the_lock_and_wrote_no_pid_gives_no_item(self):
+        flow = self.epic()
+        self.record(flow)
+        with common.file_lock(common.flow_dir(flow) / conductrec.PROCESS_LOCK):
+            self.assertIn('its conductor runs it', self.none(flow))
+        self.lost(flow)
+
+    def test_a_stopping_flow_gives_no_item_for_a_lost_conductor(self):
+        flow = self.epic()
+        self.record(flow)
+        self.edit_flow_json(flow, state='stopping')
+        self.assertEqual(self.recover(flow)['items'], [])
+
     def test_a_refused_conductor_gives_no_item(self):
         flow = self.epic()
         self.record(flow, refused='the watchdog started the conductor 3 times with no progress')
