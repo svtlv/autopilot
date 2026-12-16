@@ -178,6 +178,23 @@ or a lost chat loses no work.
 dependent story starts from the merged work of the stories it needs. Only
 the final pull request waits for your review.
 
+### The Terminal Path
+
+You can start and watch a flow in a terminal, with no chat:
+
+```bash
+autopilot flow start --watch --task "Add a dark mode"   # a new flow; --plan <file> skips the triage
+autopilot flow watch --flow <flow>                      # a flow that exists, also one of a chat
+```
+
+In a checkout, `autopilot` is `cli/autopilot` (Windows: `cli\autopilot.cmd`).
+The terminal asks the same questions, shows the progress and prints the final
+report with the pull request. It uses no model for that. `Ctrl+C` ends the watch
+only: the flow goes on, and `flow watch` shows it again. A flow has one watcher,
+and the newer one wins. So `flow watch` takes the flow from a chat, and
+`AP flow next` in a chat takes it back. See "The Terminal Flow" in
+[driver.md](skills/autopilot/references/driver.md).
+
 ## Clean Checkout and Clean-up
 
 ```
@@ -617,6 +634,7 @@ every flag.
 | `flow publish-choice` | Record that the user wants a push only, no push or a draft pull request; `publish` applies it, also after a kill |
 | `flow conduct` | The conductor of a flow: it runs each step of an epic and of a SIMPLE flow, and holds its own claim `driver`. `flow kind` and `flow start --kind` start it in the background, and the watchdog starts it again after a kill. Run it by hand only when `flow recover` says so |
 | `flow next` | The chat's watch call for the whole flow |
+| `flow watch`, `flow start --watch` | Watch a flow in a terminal, with no chat: its questions, its progress and its final report. See [The Terminal Path](#the-terminal-path) |
 | `flow wake` | Record when the chat of a limited flow must wake (`--at`), or fire that wake-up: account check, quota probe, then the new reset or the `flow recover` plan (`--fire`) |
 | `flow cleanup` | Remove the run worktree and branches of a SIMPLE flow after the merge of its pull request |
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
