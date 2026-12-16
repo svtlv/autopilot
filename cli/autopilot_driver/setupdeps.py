@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from . import capabilities, classifier, gate, resumematch, setupmodels, timing, tools, updates
 from .common import CLI_NAMES, ROUTER
 from .findcli import find_cli
-from .ini import cli_config_paths, router_config_paths
+from .ini import cli_config_paths, ini_active, router_config_paths
 
 # the commands of Ralphex that setup needs. A key of the first list that fails makes
 # `ralphex.ok` false (the upgrade command goes into `ralphex.fix`); the second list is advice
@@ -22,12 +22,18 @@ RALPHEX_ADVICE = ('design',)
 # the tools of the list: (name in the output, name of the command)
 TOOL_NAMES = (('ralphex', CLI_NAMES[0]), ('git', 'git'), ('gh', 'gh'), ('claude', 'claude'),
               ('codex', 'codex'))
-ROUTED = {'agrouter': True, 'fixed': False}
+CHOICE_KEYS = ('claude_command', 'codex_command', 'executor')
 
 
 def present_choice(repo):
-    """'agrouter' or 'fixed' for a repository with its own `.ralphex/config`, else None."""
+    """'agrouter' or 'fixed' for a repository whose `.ralphex/config` sets a runner key, else None.
+
+    A file that holds only the commented template has made no choice yet.
+    """
     if not repo or not cli_config_paths(repo)[-1].exists():
+        return None
+    text = cli_config_paths(repo)[-1].read_text(encoding='utf-8', errors='replace')
+    if not any(key in CHOICE_KEYS for _, key, _ in ini_active(text)):
         return None
     return 'agrouter' if gate.router_needed(repo) else 'fixed'
 
@@ -138,7 +144,7 @@ def check(repo, executor=None, models=None):
     cfg = gate.effective_config(repo)
     cfg['executor'] = executor = executor or cfg.get('executor') or 'claude'
     models = models or present_choice(repo)
-    routed = ROUTED.get(models, False)
+    routed = models == 'agrouter'
     rows = tool_rows(repo, executor, models)
     ralphex = ralphex_state(repo, cfg, executor, rows['ralphex'])
     items = gate.required_items(repo, executor, routed=routed)

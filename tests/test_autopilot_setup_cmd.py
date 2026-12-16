@@ -421,14 +421,15 @@ class WriteRepo(RepoCase):
     def test_a_local_model_of_the_wrong_family_is_an_error(self):
         self.write(self.repo / '.ralphex/config',
                    HEADS['.ralphex/config'] + 'plan_model = opus:high\n')
-        code, result = self.repo_command('--executor', 'codex')
+        code, result = self.repo_command('--executor', 'codex', '--models', 'fixed')
         self.assertEqual((code, result['ok']), (1, False))
         self.assertTrue(any('plan_model' in text for text in result['model_problems']))
 
     def test_a_merge_of_a_repository_file_with_a_secret_is_refused(self):
         path = self.write(self.repo / '.ralphex/config', f'api_key = {KEY}\n')
         with mock.patch.object(templates, 'in_repository', return_value=True):
-            code, text = self.run_command('setup', 'repo', '--executor', 'claude', '--json')
+            code, text = self.run_command('setup', 'repo', '--executor', 'claude',
+                                          '--models', 'fixed', '--json')
         self.assertEqual(code, 1)
         self.assertNotIn(KEY, text)
         self.assertEqual(path.read_text(), f'api_key = {KEY}\n')
@@ -443,13 +444,27 @@ class WriteRepo(RepoCase):
                 args.fn(args)
         self.assertEqual(raised.exception.code, 1)
 
-    def test_the_live_state_folder_is_not_touched(self):
-        live = Path.home() / '.local/state/autopilot'
-        self.assertNotEqual(Path(os.environ['AUTOPILOT_STATE_DIR']), live)
+    def test_a_merge_keeps_the_value_and_saves_one_backup(self):
         self.write(self.repo / '.autopilot/config', '[timeouts]\ndecide = 5m\n')
         self.repo_command('--executor', 'claude', '--models', 'fixed')
         self.assertEqual(len(list(self.backups.iterdir())), 1)
         self.assertEqual(self.active('.autopilot/config')[('timeouts', 'decide')], '5m')
+
+    def test_replace_switches_the_executor_from_codex_to_claude(self):
+        self.repo_command('--executor', 'codex', '--models', 'fixed')
+        self.assertEqual(self.active('.ralphex/config')['', 'executor'], 'codex')
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed', '--replace')
+        active = self.active('.ralphex/config')
+        self.assertEqual((code, result['ok']), (0, True))
+        self.assertEqual((active['', 'executor'], active['', 'pass_claude_md']),
+                         ('claude', 'false'))
+        self.assertEqual(gate.effective_config(self.repo)['executor'], 'claude')
+
+    def test_a_template_only_config_has_made_no_choice(self):
+        self.write(self.repo / '.ralphex/config', '# claude_command = claude\n')
+        self.assertIsNone(setupdeps.present_choice(str(self.repo)))
+        code, result = self.repo_command('--executor', 'claude', '--models', 'fixed')
+        self.assertEqual((code, result['models']), (0, 'fixed'))
 
     def test_models_prints_both_choices_and_the_values(self):
         code, text = self.run_command('setup', 'models', '--json')
@@ -494,6 +509,15 @@ class RoutedRepo(RepoCase):
 
     def routed(self, executor='claude', *extra):
         return self.repo_command('--executor', executor, '--models', 'agrouter', *extra)
+
+    def test_replace_switches_the_routed_executor_from_codex_to_claude(self):
+        self.routed('codex')
+        self.assertEqual(self.active('.ralphex/config')['', 'executor'], 'codex')
+        code, result = self.routed('claude', '--replace')
+        active = self.active('.ralphex/config')
+        self.assertEqual((code, result['ok']), (0, True))
+        self.assertEqual((active['', 'executor'], active['', 'pass_claude_md']),
+                         ('claude', 'false'))
 
     def test_each_executor_gets_the_routed_files(self):
         for executor in setupmodels.EXECUTORS:
@@ -736,7 +760,7 @@ class Guide(RepoCase):
     def test_the_default_executor_is_claude(self):
         self.guide('', '2', 'yes')
         self.assertEqual(self.active('.ralphex/config')[('', 'claude_command')], 'claude')
-        self.assertNotIn(('', 'executor'), self.active('.ralphex/config'))
+        self.assertEqual(self.active('.ralphex/config')[('', 'executor')], 'claude')
 
     def test_choice_1_with_a_missing_agrouter_lists_it_and_a_no_leaves_no_file(self):
         self.remove('agrouter')

@@ -81,7 +81,7 @@ the driver does each step. `AP` is the driver; see
 | Ralphex design step | The plan runner writes the epic (`ralphex --design`) and reviews it (`--design-review`). `AP design create` and `AP design review` start these sessions. | [Skills](#skills), [Driver Commands](#driver-commands) |
 | Epic gate | An epic needs `ralphex.windows` v1.7.0-windows.7 or newer. With an older runner, `AP setup-check` shows the item `epic_runner` and the flow refuses an epic. SIMPLE flows are not affected. | [The Gate for New Work](#the-gate-for-new-work), [Requirements](#requirements) |
 | Design model | The new key `design_model` of `.ralphex/config` pins the model of the design sessions. Setup offers it. | [Setup](#setup) |
-| Routing of a decision model | When the repository has a router, agrouter routes each start of a decision model. A retry of the same job, brief and executor reuses an earlier route that agrouter gave. If the executor changed (for example from Claude to Codex), agrouter routes the retry again. A failed route is not reused: the retry asks agrouter again. Without a router, the model starts with the host default. When the route fails, the model starts with the host default. The chat gets one `⚠` line with a fixed reason. | [How It Works](#how-it-works) |
+| Routing of a decision model | When the repository has a router, agrouter routes each start of a decision model. A retry of the same job, brief and executor reuses an earlier route that agrouter gave. If the executor changed (for example from Claude to Codex), agrouter routes the retry again. A failed route is not reused: the retry asks agrouter again. Without a router, the model starts with the `[decision]` model of the autopilot config for its host (source `config`), else the host default. When the route fails, the model starts with the host default. The chat gets one `⚠` line with a fixed reason. | [How It Works](#how-it-works) |
 | No story worker agent | The agent `autopilot:story-worker` is removed. No flow starts a subagent, and the line `WORKER NEEDED` is gone. A lost session or a dead conductor is a case for `flow recover` and the watchdog. | [The Conductor and Its Chat](#the-conductor-and-its-chat), [The Watchdog](#the-watchdog) |
 | Four fixes | A wrapped line of agent text no longer gives a false `⚠ failed` update. The reason of an agrouter warning stays in the update line. `AP extend` on a held prompt moves the timer of its queue question, and `AP next` does not call a held prompt `still needs input`. A missing `--text-file` gives an error line, not a traceback. | [How Questions Are Shown](#how-questions-are-shown) |
 
@@ -741,7 +741,7 @@ first request and continues with it after the final check.
    .ralphex/scripts/codex-agrouter.sh  Codex through agrouter
    .agrouter/config                    router template: classifier provider, Codex quota prefix,
                                        disabled CLIs, long-context limits (TypeSafe with docs)
-   .autopilot/config                   autopilot template: response times only
+   .autopilot/config                   autopilot template: response times and, with no router, the decision model
    ```
    **Note:** on Windows the wrapper is `codex-agrouter.cmd` plus
    `codex-agrouter.py`. With choice 2 (fixed models) there is no wrapper and no

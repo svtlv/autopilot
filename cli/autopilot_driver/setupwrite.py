@@ -36,7 +36,8 @@ CLAUDE_ARGS = '--dangerously-skip-permissions --output-format stream-json --verb
 COMMON_KEYS = {'claude_command': 'claude', 'claude_args': CLAUDE_ARGS, 'codex_command': 'codex',
                'wait_on_limit': '15m'}
 EXECUTOR_KEYS = {
-    'claude': {'codex_sandbox': 'read-only', 'external_review_tool': 'codex'},
+    'claude': {'executor': 'claude', 'pass_claude_md': 'false', 'codex_sandbox': 'read-only',
+               'external_review_tool': 'codex'},
     'codex': {'executor': 'codex', 'pass_claude_md': 'true', 'codex_sandbox': 'danger-full-access',
               'codex_timeout_ms': '3600000'},
 }
@@ -135,11 +136,12 @@ def write_file(repo, tool, keys, replace, comment=COMMENT, extra=None, force=())
     return templates.CONFIG_DEST[tool], state
 
 
-def effective(repo, executor):
-    """The runner settings of the repository, with the executor of the write."""
+def written_values(repo, executor):
+    """`(values, problems)`: the model values of the written config and their spec problems."""
     cfg = gate.effective_config(repo)
     cfg['executor'] = executor
-    return cfg
+    values = {key: cfg.get(key, '') for key in (*setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS)}
+    return values, capabilities.spec_problems(executor, cfg)
 
 
 def write_fixed(repo, executor, replace):
@@ -151,9 +153,7 @@ def write_fixed(repo, executor, replace):
                                 replace)]
     except common.LockTimeout as error:
         common.die(str(error))
-    cfg = effective(repo, executor)
-    problems = capabilities.spec_problems(executor, cfg)
-    values = {key: cfg.get(key, '') for key in (*setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS)}
+    values, problems = written_values(repo, executor)
     decision = timing.autopilot_config('decision', repo).get(f'{executor}_model', '')
     values[f'[decision] {executor}_model'] = decision
     return files, values, problems
@@ -227,9 +227,7 @@ def write_routed(repo, executor, classifier, replace):
                                         force=('classifier_provider',) if classifier else ()))
     except common.LockTimeout as error:
         common.die(str(error))
-    cfg = effective(repo, executor)
-    problems = capabilities.spec_problems(executor, cfg)
-    values = {key: cfg.get(key, '') for key in (*setupmodels.PHASE_KEYS, *setupmodels.REVIEW_KEYS)}
+    values, problems = written_values(repo, executor)
     return files, values, problems, setupdeps.router_missing(repo, row, provider), provider
 
 
