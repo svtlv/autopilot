@@ -1,0 +1,3 @@
+{"t": "2026-12-16 12:00:59", "kind": "note", "by": "autopilot", "text": "account: default", "reason": "the supervisor and the runner run under this account"}
+{"t": "2026-12-16 12:00:59", "kind": "decision", "by": "autopilot", "text": "added --wait=900s", "reason": "wait_on_limit is not set: let the runner wait on rate limits and retry the same step instead of exiting"}
+{"t": "2026-12-16 12:01:01", "kind": "note", "by": "autopilot", "text": "more time to answer: no auto-answer", "reason": "Which cache backend?"}

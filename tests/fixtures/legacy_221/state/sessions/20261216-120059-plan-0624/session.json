@@ -1,0 +1,141 @@
+{
+ "start_branch": "main",
+ "kind": "plan",
+ "target": "add a shared cache",
+ "repo": "@REPO@",
+ "argv": [
+  "@BIN@/ralphex",
+  "--no-color",
+  "--plan",
+  "add a shared cache Autopilot context: Side findings: fix a small issue inside the scope of this plan now; record any other real issue as a backlog item in docs/backlog/ (one file per item) and do not fix it in this plan. Give the plan this rule for every task: a test uses its own new folder from mktemp -d and never deletes or writes the autopilot state folder, a flow file or another worktree.",
+  "--wait=900s"
+ ],
+ "cli_args": [],
+ "executor": "claude",
+ "policy": {
+  "question": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "planner clarifying question"
+  },
+  "choice": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "planner multiple choice"
+  },
+  "yesno": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "planner yes/no"
+  },
+  "draft": {
+   "timeout": 1800,
+   "remind_before": 600,
+   "about": "plan draft review"
+  },
+  "text": {
+   "timeout": null,
+   "remind_before": null,
+   "about": "free-text prompt without a safe default"
+  },
+  "runtime": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "runner prompt during execution (the run is blocked)"
+  },
+  "decide": {
+   "timeout": 3600,
+   "remind_before": 900,
+   "about": "implement or stop after the plan explanation; 0: do not ask"
+  },
+  "run_start": {
+   "timeout": 1800,
+   "remind_before": 600,
+   "about": "start a standalone run"
+  },
+  "limit": {
+   "timeout": 1800,
+   "remind_before": null,
+   "about": "long rate limit: switch executor or wait"
+  },
+  "recovery": {
+   "timeout": 900,
+   "remind_before": null,
+   "about": "recovery step that needs a choice"
+  },
+  "preflight": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "preflight choice (worktree, spec override, doc drift, session)"
+  },
+  "plan_pick": {
+   "timeout": null,
+   "remind_before": null,
+   "about": "which plan to run when several exist"
+  },
+  "plan_check": {
+   "timeout": 900,
+   "remind_before": null,
+   "about": "redesign a plan the runner cannot run well"
+  },
+  "plan_review": {
+   "timeout": 1800,
+   "remind_before": null,
+   "about": "any changes to the finished plan (plan-only flow)"
+  },
+  "review_pick": {
+   "timeout": 600,
+   "remind_before": null,
+   "about": "the runner's plan review: External reviewer, Same agent or Skip review"
+  },
+  "review_apply": {
+   "timeout": 900,
+   "remind_before": null,
+   "about": "which of the runner's plan review findings to apply"
+  },
+  "triage": {
+   "timeout": 900,
+   "remind_before": null,
+   "about": "one story or an epic: the path of a new task"
+  },
+  "design": {
+   "timeout": 3600,
+   "remind_before": 900,
+   "about": "design (epic) draft review"
+  }
+ },
+ "runner_command": "claude",
+ "owner": null,
+ "tab": null,
+ "account": {
+  "claude_config_dir": "default",
+  "codex_home": "default",
+  "orca_profile": "default",
+  "account_id": "unknown"
+ },
+ "login_vars": [],
+ "login_marks": {},
+ "max_restarts": 2,
+ "created": 1797415259.9542248,
+ "flow": "flow-20261216-120059-209d",
+ "created_iso": "2026-12-16T12:00:59",
+ "repo_hash": "d8d41cd5",
+ "plan_review": true,
+ "path_rule": true,
+ "queue_prompts": true,
+ "context": {
+  "files": [],
+  "backlog": "docs/backlog"
+ },
+ "launch": {
+  "method": "popen",
+  "label": "",
+  "host_vars": [],
+  "kept_account_vars": [],
+  "sleep_guard": {
+   "tool": null,
+   "active": false,
+   "reason": "off (test hook AUTOPILOT_SLEEP_GUARD)"
+  }
+ }
+}

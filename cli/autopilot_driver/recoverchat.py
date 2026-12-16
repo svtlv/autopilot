@@ -6,11 +6,13 @@ the chat runs the command of each item, so no worker takes part.
     switch_item     the account switch: a call of the chat moves the sessions that are left
     queue_item      the queue answers that a kill stopped
     wake_item       a `flow wake` that a kill stopped
-    decision_items  each lost decision model (a session of kind decide): `AP resume <session>`.
+    decision_items  each lost decision model (a session of kind decide): `AP resume <session>`,
+                    or a blocked item when its inbox holds a stop request that a kill cut.
                     A decision model that ended gets no item: the driver reads its result
 
 Layer: below `recover`, which imports it; it never imports `recover`.
 """
+from . import guard
 from .sessions import session_lost
 
 
@@ -54,8 +56,19 @@ def wake_item(data, chat):
 
 
 def decision_items(data, chat):
-    """The item of each lost decision model (data.decisions): the chat resumes it once."""
-    return [chat.item('resume', data.info.get('stage'),
-                      f"decision model {s['session']} is lost (its supervisor is gone)",
-                      f"AP resume {s['session']}", session=s['session'])
-            for s in data.decisions if session_lost(s['st'])]
+    """The item of each lost decision model (data.decisions): the chat resumes it once. A stop
+    request in its inbox (an `AP stop` that a kill cut) blocks the item: `AP resume` would start
+    a new session with no stop, so the user decides."""
+    found = []
+    for s in data.decisions:
+        if not session_lost(s['st']):
+            continue
+        why = f"decision model {s['session']} is lost (its supervisor is gone)"
+        if guard.stop_request(s['dir']):
+            found.append(chat.block(data.info.get('stage'), (
+                f"{why} and its inbox holds a stop request\nAsk the user. Run AP resume "
+                f"{s['session']} only when the user wants this decision model to go on.")))
+        else:
+            found.append(chat.item('resume', data.info.get('stage'), why,
+                                   f"AP resume {s['session']}", session=s['session']))
+    return found

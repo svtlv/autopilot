@@ -1,0 +1,79 @@
+{
+ "pid": 2147483646,
+ "token": "a process of 2.2.1 that is gone",
+ "state": "done",
+ "stage": null,
+ "step": "done",
+ "design_session": null,
+ "superseded": [],
+ "handled": {},
+ "check": null,
+ "explain": null,
+ "review_qid": null,
+ "ask": null,
+ "stories": {
+  "simple": {
+   "stage": "publish",
+   "plan_session": null,
+   "plan_file": "docs/plans/20261201-cache.md",
+   "run_session": "20261216-120045-run-b713",
+   "superseded": [],
+   "ask": null,
+   "limit_rule": null,
+   "decision": null,
+   "failed": {},
+   "ci": null,
+   "fix": {},
+   "title": "Add the cache",
+   "goal": "The reader gets a cache. It is fast.",
+   "places": [
+    {
+     "option": "worktree",
+     "run_args": [
+      "--new-worktree",
+      "--branch",
+      "feature/cache",
+      "--worktree-path",
+      "@WORKSPACES@/repo/Add-the-cache"
+     ],
+     "path": "@WORKSPACES@/repo/Add-the-cache",
+     "text": "a new worktree in @WORKSPACES@/repo/Add-the-cache from main"
+    },
+    {
+     "option": "here",
+     "run_args": [
+      "--branch",
+      "feature/cache"
+     ],
+     "path": null,
+     "text": "a new branch in this checkout (@REPO@)"
+    }
+   ],
+   "place": {
+    "option": "here",
+    "run_args": [
+     "--branch",
+     "feature/cache"
+    ],
+    "path": null,
+    "text": "a new branch in this checkout (@REPO@)"
+   },
+   "explain": "@STATE@/flows/flow-20261216-120042-16b1/plan-explain-1.md",
+   "question": "flow-20261216-120042-16b1.q1",
+   "revisions": 0,
+   "revise": null,
+   "published": {
+    "pr": "https://github.com/o/r/pull/1",
+    "pushed": true,
+    "skipped": null
+   }
+  }
+ },
+ "epic": null,
+ "changes": {},
+ "stop_reason": null,
+ "restarts": 0,
+ "restart_mark": null,
+ "refused": null,
+ "updated": 1797415249.4095821
+}

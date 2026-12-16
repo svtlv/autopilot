@@ -1,0 +1,4 @@
+{"t": "2026-12-16 12:00:45", "kind": "note", "by": "autopilot", "text": "account: default", "reason": "the supervisor and the runner run under this account"}
+{"t": "2026-12-16 12:00:45", "kind": "decision", "by": "autopilot", "text": "added --wait=900s", "reason": "wait_on_limit is not set: let the runner wait on rate limits and retry the same step instead of exiting"}
+{"t": "2026-12-16 12:00:45", "kind": "decision", "by": "autopilot", "text": "skipped the external code review for this run", "reason": "codex is not installed"}
+{"t": "2026-12-16 12:00:49", "kind": "decision", "by": "autopilot", "text": "Opened pull request https://github.com/o/r/pull/1 (feature/cache into main)", "reason": "publish mode pr; base: the run started on main", "published": {"pr": "https://github.com/o/r/pull/1", "pushed": true, "skipped": null}, "op_id": "b1cbadccafda532c", "result": "3517ab3b7d318b56"}

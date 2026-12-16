@@ -1,0 +1,3 @@
+Redis
+In-memory, local
+Other (type your own answer)

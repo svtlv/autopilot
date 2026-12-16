@@ -1,6 +1,8 @@
 """`flow recover`: the one action that continues each lost part of a flow after a kill.
 
-It reads flow.json, the sessions, the question queue and the open journals, and changes nothing.
+It reads flow.json, the sessions, the question queue and the open journals, and changes nothing,
+except that a decision model whose job names a gone plugin path gets a new `job.md` and starts
+again: the command does that first (`decide.repair_flow`), and `plan` then only reads.
 The work of a flow has parts: the flow itself (triage, the epic, the only story of a simple flow,
 the final pull request) and each story of an epic. A part gets one item with one action, or
 nothing. The first that fits counts:
@@ -24,8 +26,8 @@ live or given up conductor gives no item at all. A lost conductor (a `running` o
 no live process: `conductrec.restart_due`) gives one `continue` item for the flow itself: `AP flow
 conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
-autopilot 2.1.0 started it, or `flow rebuild` made it) gets no item either: `NO_CONDUCTOR` tells
-the chat to ask the user.
+autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
+gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
 A session that the user stopped is `blocked`: only the user brings it back.
 """

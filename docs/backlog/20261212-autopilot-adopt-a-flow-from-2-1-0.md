@@ -9,7 +9,7 @@ priority: P3
 
 ## Evidence
 
-Story 14 turned `driver_steps` on by default. A flow that 2.1.0 started ran on the worker path, so it has no `conductor.json`. After the upgrade nothing gives it a conductor:
+Story 14 turned `driver_steps` on by default. A flow that 2.1.0 started ran on the worker path, so it has no `conductor.json`. After the upgrade nothing gives it a conductor by itself (for a simple flow whose run did not start, the user can run `flow conduct`: `docs/upgrade-from-2.2.1.md`, section 4):
 
 - `flowcmd.start_conductor` runs only at `flow start --kind` and `flow kind`.
 - The watchdog (`conductwatch.work_left`) needs `conductrec.pending`, which is `None` with no record.

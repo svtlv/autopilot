@@ -22,7 +22,7 @@ from ..capabilities import (codex_fallback_args, codex_fallback_blocker, review_
 from ..place import plan_branch
 from ..events import model_setup
 from ..flows import launch_problem
-from ..sessions import register_lock, runner_of, write_shims
+from ..sessions import ENDED, register_lock, runner_of, write_shims
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
 from .prompts import describe_prompt
@@ -113,6 +113,8 @@ class SupervisorCore(RestoreMixin):
         with register_lock(self.sdir):
             disk = read_json(self.sdir / 'state.json', {}) or {}
             pid = disk.get('pid')
+            if not pid and disk.get('status') in ENDED:
+                return False  # a replacement ended this session before any supervisor registered
             if pid and pid != os.getpid() and not common.owner_gone(pid, disk.get('pid_token')):
                 return False
             self.state['pid_token'] = common.own_token()

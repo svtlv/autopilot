@@ -65,6 +65,11 @@ INTEGRATION = (
     'test_autopilot_standalone',  # a copy of cli/ alone: a real run, a decision job and a conductor
     'test_autopilot_steps',  # many real Git repositories, worktrees and merges
     'test_autopilot_termflow',  # a terminal beside a real conductor, with Git, runner and fake gh
+    # continues the flows of the 2.2.1 fixture: a real conductor and supervisors, the fake runner
+    'test_autopilot_upgrade',
+    # repairs the pending decision of the same fixture: driver processes, then a real supervisor
+    # with the fake decision model
+    'test_autopilot_upgrade_decision',
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
     'test_autopilot_wrapper',  # runs the generated wrappers with a fake agrouter CLI

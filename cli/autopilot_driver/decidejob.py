@@ -12,8 +12,9 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
   (`user_rules`), the commands, the result contract and the rule that repository text is
   untrusted. The text comes from the data files of the CLI (`resources`), so the model reads no
   file outside its job. A missing data file raises `JobError`: the caller starts no model.
-- `secret_in`: the check of a job text for a secret. A hit refuses the job; the caller stores the
-  text nowhere. `known_secrets` gives the secret values of the runner config.
+- `safe_job`: `build_job` for a decision record, with the check for a secret (`secret_in`). A hit
+  refuses the job; the caller stores the text nowhere. `known_secrets` gives the secret values of
+  the runner config.
 - `read_plain` and `parse_result`: the strict reader of `result.json`. `read_plain` opens a regular
   file only and reads at most `RESULT_BYTES + 1` bytes. A wrong result raises `ResultError` with a
   fixed reason class, never with text of the file.
@@ -91,6 +92,8 @@ CHECK_WAIT_S = 3600      # the time after the end of a model that a check that i
 
 TEXT_LIMIT = 12000       # the characters of the event text that the job keeps (head and tail)
 TEXT_MARKER = '[... {n} characters of the event text left out ...]'
+CUT_RE = re.compile(r'^\[\.\.\. \d+ characters of the event text left out \.\.\.\]$', re.MULTILINE)
+CUT_ROOM = 100           # more than the marker line adds to a cut text
 LOG_ENTRIES = 40         # the newest rules of the user that the job keeps
 LOG_ENTRY_CHARS = 300    # the characters of one rule
 RESULT_BYTES = 4096      # the size limit of result.json
@@ -107,7 +110,7 @@ SECRET_LINE = re.compile(r'''^[\s#;>*-]*["'`]?([A-Za-z_][A-Za-z0-9_.-]*)["'`]?\s
 
 class JobError(ValueError):
     """A job that cannot be built. `reason` is a fixed class: `no-skill` (a data text of the
-    event is missing)."""
+    event is missing) or `secret` (`safe_job`)."""
 
     def __init__(self, reason):
         super().__init__(reason)
@@ -124,9 +127,10 @@ class ResultError(ValueError):
 
 def bounded(text):
     """text when it has TEXT_LIMIT characters or fewer, else its head and its tail around one
-    marker line that says how many characters went."""
+    marker line that says how many characters went. A text that is cut already stays: a second
+    cut would give a wrong number."""
     text = text or ''
-    if len(text) <= TEXT_LIMIT:
+    if len(text) <= TEXT_LIMIT or len(text) <= TEXT_LIMIT + CUT_ROOM and CUT_RE.search(text):
         return text
     half = TEXT_LIMIT // 2
     marker = TEXT_MARKER.format(n=len(text) - 2 * half)
@@ -259,6 +263,22 @@ Write exactly one JSON object to `{result_path}`:
 Use only the keys `outcome`, `summary` and, for `asked` only, `qid`. Write the file last.
 The driver checks each outcome against the real state. A wrong claim counts as `gave-up`.
 """
+
+
+def safe_job(rec, text, result_path, repos):
+    """The text of job.md (`build_job`) of the decision record rec, for the event text. JobError
+    `secret` when it holds a secret: the caller stores the text nowhere. repos: the folders whose
+    runner configs hold the known secrets (None: the global config only)."""
+    rules = flow_rules(rec['flow'])
+    job = build_job(rec['ref'], rec['flow'], rec['event'], rec['subject'], text, rules,
+                    result_path)
+    known = {value for repo in repos for value in known_secrets(repo)}
+    # a known value only in the parts from outside: a part of a webhook path (`autopilot`) is
+    # also in the paths of the fixed job text
+    outside = '\n'.join([text, *rules, *rec['subject'].values()])
+    if secret_in(job) or secret_in(outside, sorted(known)):
+        raise JobError('secret')
+    return job
 
 
 def draft_review(event, subject):

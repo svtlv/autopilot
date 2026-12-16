@@ -14,7 +14,7 @@
 The brief (`decidebrief.compose`) goes to `decisions/<id>/brief.md`. The event text goes to
 `decisions/<id>/event.txt` at the first start, because a retry composes the brief again and the
 caller text is gone by then. The job file stays as it was: the route changes the flags of the
-command only (`decide.command_for`), never the job bytes.
+command only (`decidecommand.command_for`), never the job bytes.
 
 Reuse (open question 11 of the epic): only a retry of the same decision with the same `job_sha` and
 the same `brief_sha` takes the route of an earlier start, and only when that start has source

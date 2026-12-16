@@ -1,0 +1,24 @@
+{
+ "status": "running",
+ "seq": 1,
+ "events": [
+  {
+   "seq": 1,
+   "t": "12:01:02",
+   "kind": "decision-start",
+   "decision": "flow-20261216-120059-209d.d1",
+   "attempt": 1
+  }
+ ],
+ "pid": 2147483646,
+ "attempt": 1,
+ "restarts": [],
+ "started": 1797415262.31756,
+ "last_seq": 1,
+ "task_log": {},
+ "pid_token": "a process of 2.2.1 that is gone",
+ "updated": 1797415262.375682,
+ "child_pid": 2147483646,
+ "child_token": "a process of 2.2.1 that is gone",
+ "spawning": false
+}

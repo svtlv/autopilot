@@ -1,0 +1,4 @@
+{"seq": 1, "t": "12:01:00", "kind": "started", "attempt": 1}
+{"seq": 2, "t": "12:01:00", "kind": "section", "section": "plan iteration 1", "phase": "planning"}
+{"seq": 3, "t": "12:01:01", "kind": "waiting", "prompt": {"kind": "question", "question": "Which cache backend?", "options": ["Redis", "In-memory, local"], "free_text": true, "asked_at": 1797415261.58478, "policy_key": "question", "queue": true, "deadline": 1797417061.58479, "remind_at": null, "reminded": false, "id": 3}}
+{"seq": 4, "t": "12:01:01", "kind": "extended", "seconds": null}

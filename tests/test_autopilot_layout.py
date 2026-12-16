@@ -695,7 +695,9 @@ class RecoveryDocs(unittest.TestCase):
 
     def test_the_orchestrator_recovers_the_flow_with_flow_recover(self):
         body = self.section('orchestrator.md', '## Recover the Flow')
-        self.assertIn('`AP flow recover --flow <flow>` reads the state and changes nothing', body)
+        self.assertIn('`AP flow recover --flow <flow>` reads the state and changes nothing, so it is '
+                      'always safe. One exception: a decision model whose job names a gone plugin '
+                      'path gets a new `job.md` and starts again.', body)
         self.assertIn('Write no command by hand', body)
         self.assertIn('exact resume lost: <reason>', body)
         self.assertIn('run `AP flow conduct --flow <flow>` in the background', body)

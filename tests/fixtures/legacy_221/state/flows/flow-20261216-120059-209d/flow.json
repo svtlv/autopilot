@@ -1,0 +1,36 @@
+{
+ "flow": "flow-20261216-120059-209d",
+ "kind": "simple",
+ "task": "add a shared cache",
+ "owner": null,
+ "tab": null,
+ "agent": null,
+ "repo": "@REPO@",
+ "base_branch": "main",
+ "created": 1797415259.042082,
+ "created_iso": "2026-12-16T12:00:59",
+ "state_root": "@STATE@",
+ "stage": "plan",
+ "state": "active",
+ "design": null,
+ "steps": {},
+ "path_rule": true,
+ "workers": {
+  "driver": {
+   "worker": "driver",
+   "stage": "plan",
+   "step": null,
+   "claimed": 1797415259.719703,
+   "claimed_iso": "2026-12-16T12:00:59",
+   "state": "active",
+   "restarts": 0
+  }
+ },
+ "restarts": {},
+ "baseline": {},
+ "git_dir": "@REPO@/.git",
+ "plan": null,
+ "cli_args": [],
+ "conduct": true,
+ "updated": 1797415259.719713
+}

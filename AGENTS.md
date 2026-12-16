@@ -29,9 +29,12 @@ autopilot/
 ├── docs/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
-│   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1
+│   ├── plans/              # Plans for the plan runner
+│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; story 14 copies them into the release notes
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
+│   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
+│   └── fixtures/legacy_221/  # State folder of the real 2.2.1 driver; only scripts/make_legacy_fixture.py writes it
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
 └── README.md               # Overview
@@ -91,6 +94,7 @@ The driver started as one file and grew into a package beside a thin entry point
 - In `autopilot_driver/`, a decision model (session kind `decide`) has no ralphex runner, no usage limit and no story `step`. A new path of the watchdog, `resume`, `flow recover`, the account switch or the supervisor that assumes one of them handles this kind (`decidelaunch.is_decide`, or the `decision` key of its meta).
 - In `autopilot_driver/`, a decision model start routes in `decide.new_start` only (`decideroute.route_start`), and nothing else caches a route. A test that starts a decision uses `tests/autopilot_route.py` (no router, no call, no line) unless it tests the route: that test uses a fake agrouter.
 - In `autopilot_driver/`, the claim label `driver` (`conductrec.LABEL`) belongs to the conductor (`AP flow conduct`). A new path of `flow next`, `flow recover` or the watchdog that reads a lapsed claim or an unwatched session checks `conductrec` first: the watchdog restarts a lost conductor (`conductwatch`), and no chat starts a worker for it.
+- In `autopilot_driver/`, a watchdog job of the CLI keeps `version` at `watchdogjob.LEGACY_VERSION`; the CLI version is `cli`. No other code compares a CLI version with a version of the old plugin line.
 - In `autopilot_driver/`, filter the paths of each new file move or commit with `worktree.without_runner`. Commit only your own paths (`worktree.staged_paths`).
 - In `autopilot_driver/`, a restart path makes no commit and no fetch, pull, rebase or merge of the base: the ralphex session resume needs the same inputs (see "The Session Resume" in `plugin/skills/autopilot/references/limits.md`). One exception: a batch of change requests (`changerun`) commits the plan path only, after a stop after a task. It makes no fetch, pull, rebase or merge.
 - In `autopilot_driver/`, a batch of change requests owns its story ("Change Requests" in `driver.md`). A new conductor path that acts on a story in the stage `plan` or `run` checks `changeapply.owns` first.
@@ -114,7 +118,7 @@ The driver started as one file and grew into a package beside a thin entry point
 - The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
 - A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
 - The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
-- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. Story 14 copies `docs/upgrade-from-2.2.1.md` into the notes of 1.0.0, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
 - The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
 - The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
 - Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.

@@ -1,0 +1,7 @@
+{
+ "python": "@PYTHON@",
+ "driver": "@OLD_PLUGIN@/skills/autopilot/scripts/autopilot.py",
+ "version": "2.2.1",
+ "method": "launchd",
+ "refused": null
+}

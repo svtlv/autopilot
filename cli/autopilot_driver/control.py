@@ -1,4 +1,5 @@
 """Stop and resume sessions; the fzf and editor shims (_shim)."""
+import contextlib
 import json
 import os
 import re
@@ -268,6 +269,59 @@ def end_lost(sdir, why):
     if sessions.session_lost(st):
         # not `updated`: it stays the last write of the supervisor
         write_json(sdir / 'state.json', dict(st, status='stopped', last_error=why, ended=now()))
+
+
+def end_replaced(session, why):
+    """End the lost session that a new start replaces, and the runner that its supervisor left, as
+    a resume does. session: the first of its resume chain. The newest one counts, and each other
+    one that is still lost: a resume whose launch failed leaves the old session lost.
+
+    FlowError or LockTimeout when another command moves a session now, a newer session goes on for
+    it, a session runs now, its inbox holds a stop request, or it is not clear which process is
+    its runner. That session does not change."""
+    metas = guard.session_metas()
+    newest = guard.newest(session, metas)
+    for sid in sorted(guard.chain(session, metas) & set(metas)):  # no meta: it never started
+        sdir = state_root() / 'sessions' / sid
+        ends = sid == newest or sessions.session_lost(read_json(sdir / 'state.json', {}) or {})
+        # the move lock of each session of the chain, also of an ended one: the watchdog decides
+        # a restart under it, and reads the resume journal that this repair closes
+        with common.file_lock(sdir / guard.MOVE_LOCK, wait=0, stale=0), \
+                common.file_lock(journal.ops_dir(sdir=sdir) / 'resume.lock', wait=0, stale=0):
+            if guard.newest(session) != newest:
+                raise FlowError(f'{newest} was resumed')
+            if ends:
+                if common.session_active(read_json(sdir / 'state.json', {}) or {}):
+                    raise FlowError(f'{sid} runs now')  # a resume went on since the caller looked
+                if guard.stop_request(sdir):  # an `AP stop` that a kill cut: the user wants it
+                    raise FlowError(f'{sid} has a stop request')
+                stop_orphan_runner(sdir, decidelaunch.orphan_view(metas[sid]))
+                end_lost(sdir, why)
+                end_unregistered(sdir, why)
+            # an open resume journal would let the watchdog finish that resume after the new start
+            close_resume(sdir)
+
+
+def end_unregistered(sdir, why):
+    """Mark a session that no supervisor registered as stopped, under its register lock. A
+    supervisor of that launch that starts late finds the mark and leaves the session alone
+    (`SupervisorCore.register`), so it never runs the job of the replacement a second time."""
+    with sessions.register_lock(sdir):
+        st = read_json(sdir / 'state.json', {}) or {}
+        if not st.get('pid') and st.get('status') not in sessions.ENDED:
+            write_json(sdir / 'state.json', dict(st, status='stopped', last_error=why,
+                                                 ended=now()))
+
+
+def close_resume(sdir):
+    """Delete the open resume journal of session sdir, if any. The caller holds its resume.lock
+    and has ended the session that the journal reserved."""
+    path = journal.ops_dir(sdir=sdir) / 'resume.json'
+    if path.is_file():
+        common.on_removed(path)  # first the mirror: a closed journal never comes back
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+        common.fsync_dir(path.parent)
 
 
 def resumed_as(old, begun=None):
