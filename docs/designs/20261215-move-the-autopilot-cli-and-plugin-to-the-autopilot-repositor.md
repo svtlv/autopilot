@@ -24,7 +24,7 @@
 | 11 | The release pipeline | 7 | done | `docs/plans/20261216-the-release-pipeline.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-11-the-release-pipeline` | [#8](https://github.com/svtlv/autopilot/pull/8) |
 | 12 | Install scripts | 11 | done | `docs/plans/20261216-install-scripts.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-12-install-scripts` | [#11](https://github.com/svtlv/autopilot/pull/11) |
 | 13 | Upgrade from the old plugin | 7 | done | `docs/plans/20261216-upgrade-from-the-old-plugin.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-13-upgrade-from-the-old-plugin` | [#12](https://github.com/svtlv/autopilot/pull/12) |
-| 14 | Prepare CLI 1.0.0 and plugin 2.3.0 | 9, 10, 12, 13 | blocked | — | — | — |
+| 14 | Prepare CLI 1.0.0 and plugin 2.3.0 | 9, 10, 12, 13 | done | `docs/plans/20261216-prepare-cli-1-0-0-and-plugin-2-3-0.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-14-prepare-cli-1-0-0-and-plugin-2-3-0` | [#14](https://github.com/svtlv/autopilot/pull/14) |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
