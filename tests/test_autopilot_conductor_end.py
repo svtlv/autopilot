@@ -28,13 +28,13 @@ from autopilot_driver import (  # noqa: E402
     decide, epicmerge, flowdone, flows, publish, questions, remotes, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
-import test_autopilot_handoff as handoff_tests  # noqa: E402  (the fake gh)
+import autopilot_fakegh  # noqa: E402  (the fake gh)
 
 CI, MERGE = conductend.CI, conductend.MERGE
 RETRY, STOP = conductprompt.RETRY, conductprompt.STOP
 STOP_FLOW, TRY_AGAIN = conductend.STOP_FLOW, conductend.TRY_AGAIN
 Killed = fail_tests.story_tests.Killed
-run_check = handoff_tests.run_check
+run_check = autopilot_fakegh.run_check
 EPIC = {'branch': 'epic/digest', 'worktree': '/wt/epic', 'remote': 'origin'}
 FILES = ['src/app.py', 'src/secret-name.py']
 NO_GH = 'pushed only: install and log in to gh to open the pull request'
@@ -59,7 +59,7 @@ class EndCase(fail_tests.FailCase):
         self.kept = []        # the reasons that keep a story worktree
         fakebin = Path(self.tmp.name) / 'ci-bin'
         fakebin.mkdir()
-        python_tool(fakebin / 'gh', handoff_tests.FAKE_CHECKS)
+        python_tool(fakebin / 'gh', autopilot_fakegh.FAKE_CHECKS)
         self.calls_file = Path(self.tmp.name) / 'ci-calls.jsonl'
         self.answer_file = Path(self.tmp.name) / 'ci-answer'
         self.deliver = mock.Mock()  # a mock that records: a caught error would hide a call

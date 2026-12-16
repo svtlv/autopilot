@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     common, flows, flowwatch, handoff, questions, waiting, watch)
+from autopilot_fakegh import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_recover import PLAN, SwitchedFlow  # noqa: E402
 
@@ -29,24 +30,6 @@ PROMPT = {'id': 5, 'kind': 'yesno', 'question': 'Continue?'}
 NEXT = 'publish the run'
 PR = 'https://github.com/o/r/pull/7'
 MR = 'https://gitlab.com/o/r/-/merge_requests/7'
-# a gh or glab that logs its call and prints the answer file; `error` makes it fail
-FAKE_CHECKS = '''\
-import json, os, sys
-from pathlib import Path
-with open(os.environ['FAKE_CI_CALLS'], 'a') as f:
-    f.write(json.dumps([Path(sys.argv[0]).stem] + sys.argv[1:]) + '\\n')
-answer = Path(os.environ['FAKE_CI_ANSWER']).read_text()
-if answer == 'error':
-    print('HTTP 401: bad token secret-token', file=sys.stderr)
-    sys.exit(1)
-print(answer)
-'''
-
-
-def run_check(conclusion='', status='COMPLETED'):
-    """A check run of statusCheckRollup, as gh prints it."""
-    return {'__typename': 'CheckRun', 'name': 'secret-check-name', 'status': status,
-            'conclusion': conclusion}
 
 
 class Handoffs(SwitchedFlow):

@@ -45,9 +45,9 @@ import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductci, conductend, conductor, conductrec, decide, decidejob, epicmerge,
     flows, flowtext, jobs, publish, questions, sessions, steps, wake)
+from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
-from test_autopilot_e2e import EndToEnd  # noqa: E402  (it has no test of its own)
 from test_autopilot_flows import DESIGN, DRIVER, git  # noqa: E402
 from test_autopilot_steps import EPIC, FAKE_PRS, GH, request_tool  # noqa: E402
 

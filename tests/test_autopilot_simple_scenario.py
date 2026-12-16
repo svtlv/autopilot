@@ -47,9 +47,9 @@ from autopilot_driver import (  # noqa: E402
     common, conductend, conductlaunch, conductrec, decide, flows, flowtext, simpleexplain,
     simplestory, timing)
 import test_autopilot_kill as kill  # noqa: E402  (a module import: its tests do not run twice)
+from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_end_git import lines, tool_path  # noqa: E402
-from test_autopilot_e2e import EndToEnd  # noqa: E402  (it has no test of its own)
 from test_autopilot_flows import DRIVER, git  # noqa: E402
 
 WAIT_S = 90  # for one step of the flow: a busy machine needs time for its processes

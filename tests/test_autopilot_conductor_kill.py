@@ -45,12 +45,12 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     changes, common, conductend, conductlaunch, conductor, conductrec, conductwatch, decide,
     flowcmd, flows, gate, jobs, questions, sessions, supervisor, timing)
+from autopilot_fakegh import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import FakeProc, SID  # noqa: E402
 from test_autopilot_conductor_story import PLAN_REL, PLAN_TEXT, STORIES  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import FlowRepo, git  # noqa: E402
-from test_autopilot_handoff import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
 
 EPIC = 'docs/designs/20261210-digest.md'
 WAIT_S = 60
