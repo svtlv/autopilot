@@ -24,11 +24,14 @@ Rules:
   waits for the decision, tries the cleanup again and ends the stage.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
-- The merge takes the published commit. A story with another one (a hand-pushed fix), or with a
+- The merge takes the published commit, and only after the checks of that commit passed, or the
+  repository is known to have no checks. A story with another commit (a hand-pushed fix), or with a
   publish that did not end (`conductpush.behind`), goes back to `ran`. The checks belong to the
   commit and request of the CI record (`sha`, `url`): `design merge` refuses another one, so
   `recheck` waits for new checks. A failure of an older commit needs no fix (`conductci.stale`). A
-  conflict that the user merged on the host (`in_epic`): `design merge` ends it, no fix model.
+  conflict that a push repaired (`conductci.merge_ci`) goes to `recheck` too, and its `none` needs
+  a clean merge state (strict). A conflict that the user merged on the host (`in_epic`), or that
+  the `merge-conflict` decision resolved, keeps its path: no new checks first.
 - A newer run of the story replaces the work: the story goes back to the stage `run`. It, a requeue
   and an end with no merge stop the fix model and cancel the open question (`release`).
 - With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, a
@@ -260,7 +263,7 @@ def ci_stage(conductor, sid, step, story, info):
     if step.get('pr'):  # a later publish can have a new request: it gets its own wait
         story = conductci.begin(flow, sid, step['pr'], step.get('published_sha'))
     url = story['ci']['url']
-    result = conductci.poll(flow, sid, story, step.get('worktree'))
+    result = conductci.poll(flow, sid, story, step.get('worktree'), strict=conflicted(step))
     if result is None:
         return None
     if result in ciwait.MERGEABLE:
@@ -319,14 +322,15 @@ def fix(conductor, sid, story, event, facts, gone=None):
 
 # the merge -----------------------------------------------------------------------------------
 
-def recheck(flow, sid):
-    """A publish came after the checks: back to the stage `ci` for the new commit."""
+def recheck(flow, sid, why='old checks do not count'):
+    """A publish came after the checks: back to the stage `ci` for the new commit. The stage, the
+    new CI record and the new fix cycles are one write, so a kill repeats it or finds it done."""
     step, story = step_of(flow, sid), conductrec.story(conductrec.read(flow), sid)
     if not step.get('pr'):  # a publish that a kill stopped before its request ends first
         return publish_again(flow, sid, story)
     new = conductci.new(step['pr'], step.get('published_sha'))
     conductrec.update_story(flow, sid, stage='ci', **dict(renewed(story), ci=new))
-    note(flow, f'story {sid} has a new commit: its checks start again', 'old checks do not count')
+    note(flow, f'story {sid} has a new commit: its checks start again', why)
 
 
 def merge_now(conductor, sid, ci=None):
@@ -363,7 +367,10 @@ def merge_stage(conductor, sid, step, story, info):
                 and conductpush.behind(flow, sid, step, story['run_session']):
             return publish_again(flow, sid, story)
         if there or not hit:
-            out = merge_now(conductor, sid, None if conflicted(step) else story['ci'])
+            found, ci = (True, None) if there else conductci.merge_ci(step, story, on_host)
+            if not found:  # a push repaired the conflict: the checks of the new commit come first
+                return recheck(flow, sid, 'the push that repaired the conflict has no checks yet')
+            out = merge_now(conductor, sid, ci)
             if out != MERGE:
                 return out
             step = step_of(flow, sid)

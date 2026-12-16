@@ -24,7 +24,7 @@ import hashlib
 from pathlib import Path
 
 from . import (
-    ciwait, common, decidejob, design, flows, guard, plancheck, sessions, simplestory)
+    ciwait, common, decidejob, design, flowdone, flows, guard, plancheck, sessions, simplestory)
 
 PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that a runner takes
 # the reason classes of a state that can still change: check again, up to CHECK_WAIT_S. After that
@@ -138,12 +138,17 @@ def newer_run(rec, _result):
     return False, 'no-run'
 
 
+def step_of(rec):
+    """The step of the story of a `ci-failed` record in flow.json now ({} for an unknown one)."""
+    story = str((rec.get('subject') or {}).get('story'))
+    return ((flows.load_flow(rec['flow']) or {}).get('steps') or {}).get(story) or {}
+
+
 def published(rec):
     """(commit, request) of the story of a `ci-failed` record now, from one read of flow.json: a
     publish writes each field in its own step, so two reads could see two different states. Each
     value is None when it is empty."""
-    story = str((rec.get('subject') or {}).get('story'))
-    step = ((flows.load_flow(rec['flow']) or {}).get('steps') or {}).get(story) or {}
+    step = step_of(rec)
     return step.get('published_sha') or None, step.get('pr') or None
 
 
@@ -172,7 +177,10 @@ def checks_pass(rec, _result):
         return False, 'lookup'
     now = common.now()
     end = (rec.get('starts') or [{}])[-1].get('end') or now
-    result = ciwait.advance({'t': end}, found, now).get('result')
+    # a story with a merge conflict reads its checks strict: the host runs no checks for a request
+    # that has a conflict, so a `none` needs a merge state that is not `unknown` (`ciwait.advance`)
+    result = ciwait.advance({'t': end}, found, now, strict=flowdone.conflicted(step_of(rec)))
+    result = result.get('result')
     if result in ciwait.MERGEABLE:
         return True, None
     if not result or now - end < ciwait.POLL_S:

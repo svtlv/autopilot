@@ -45,7 +45,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     changes, common, conductend, conductlaunch, conductor, conductrec, conductwatch, decide,
     flowcmd, flows, gate, jobs, questions, sessions, supervisor, timing)
-from autopilot_fakegh import FAKE_CHECKS, run_check  # noqa: E402  (the fake gh)
+from autopilot_fakegh import FAKE_CHECKS, answer as host_answer, run_check  # noqa: E402  (the fake gh)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import FakeProc, SID  # noqa: E402
 from test_autopilot_conductor_story import PLAN_REL, PLAN_TEXT, STORIES  # noqa: E402
@@ -132,6 +132,9 @@ STORY_ENTRY = textwrap.dedent('''\
 
 
     def merge_step(flow, sid, expect=None, expect_pr=None):  # only the end stages call it
+        if os.environ.get('FAKE_MERGE_LOG'):  # one line for each call: the story and its commit
+            with open(os.environ['FAKE_MERGE_LOG'], 'a', encoding='utf-8') as log:
+                log.write(f'{{sid}} {{expect}}\\n')
         with flows.edit_flow(flow) as info:
             info['steps'][sid].update(state='done', merged_at=common.now(), cleaned=True)
             flows.free_dependents(info['steps'], sid)
@@ -595,6 +598,36 @@ class EndKill(StoryCase):
         self.assertEqual(self.flow_questions(), [])
         self.assertEqual(len(self.procs), 2)
         self.assert_one_start('1', '2', '3')
+
+
+    def test_a_kill_in_the_wait_of_a_repaired_conflict_goes_on_and_merges_once(self):
+        """Change c4: the host says no checks and no merge state of the new commit of a story that
+        had a conflict. The wait keeps its count over the kill, and the merge follows only the
+        clean state, once."""
+        merges = Path(self.tmp.name) / 'merges.log'
+        patcher = mock.patch.dict(os.environ, {'AUTOPILOT_CI_POLL_S': '2',  # the restart too
+                                               'FAKE_MERGE_LOG': str(merges)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.to_ci()
+        self.wait_for(self.checked, 'first lookup')
+        flows.set_step(self.flow, '1', 'blocked', reason='merge conflict',
+                       extra={'conflicts': ['src/app.py'], 'conflict_sha': 'sha-0'})
+        common.atomic_write(self.answer_file, host_answer(merge='unknown'))
+        errors = lambda: (self.story('1')['ci'].get('checks') or {}).get('errors') or 0  # noqa: E731
+        self.wait_for(lambda: errors() >= 2, 'two lookups with no merge state')
+        with common.file_lock(common.flow_dir(self.flow) / conductrec.LOCK):
+            before = errors()
+            self.kill()
+        self.assertEqual((self.story('1')['stage'], merges.exists()), ('ci', False))
+        self.restart()
+        self.wait_for(lambda: errors() > before, 'a lookup after the restart')
+        self.assertEqual((self.story('1')['stage'], merges.exists()), ('ci', False))
+        common.atomic_write(self.answer_file, host_answer(merge='clean'))
+        self.wait_for(lambda: self.story('1')['stage'] == 'ended', 'end of A')
+        self.assertEqual(merges.read_text().splitlines(), ['1 sha-1'])  # the checked commit, once
+        self.assertEqual(self.story('1')['ci']['checks']['result'], 'none')
+        self.assertEqual(self.flow_questions(), [])
 
 
 class StoryEndRule(StoryCase):

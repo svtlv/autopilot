@@ -24,7 +24,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductend, conductfix, conductprompt, conductpush, conductrec, control,
+    ciwait, common, conductci, conductend, conductfix, conductprompt, conductpush, conductrec,
+    control,
     decide, epicmerge, flowdone, flows, publish, questions, remotes, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -90,8 +91,9 @@ class EndCase(fail_tests.FailCase):
 
     # the fake gh --------------------------------------------------------------------------------
 
-    def checks(self, *rows, state='OPEN'):
-        self.answer_file.write_text(json.dumps({'state': state, 'statusCheckRollup': list(rows)}))
+    def checks(self, *rows, state='OPEN', merge='clean'):
+        """The answer of the host: its checks, and its merge state (`clean`, `conflict`, `unknown`)."""
+        self.answer_file.write_text(autopilot_fakegh.answer(*rows, state=state, merge=merge))
 
     def checks_pass(self):
         self.checks(run_check('SUCCESS'))
@@ -432,6 +434,173 @@ class Merges(EndCase):
             self.assertEqual(self.stage(), 'merge')  # no new plan next to the old model
         self.advance()
         self.assertEqual(self.stage(), 'plan')
+
+
+class Repaired(EndCase):
+    """A conflict that a push repaired (change c4): the story merges only after the checks of the
+    new commit passed, or when the repository is known to have no checks. No fix cycle is open."""
+
+    def repair(self):
+        """Story 1 conflicted at its first commit and the user published a repair: (old, new)."""
+        self.to_merge()
+        old = self.step_info()['published_sha']
+        flows.set_step(self.flow, '1', 'blocked', reason='merge conflict',
+                       extra={'conflicts': FILES, 'conflict_sha': old})
+        with decide.in_folder(self.worktree('1')):
+            publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        new = self.step_info()['published_sha']
+        self.assertNotEqual(old, new)
+        return old, new
+
+    def rechecked(self):
+        """The pass that starts the checks of the new commit: its record; no merge ran."""
+        old, new = self.repair()
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merges), ('ci', new, []))
+        [note] = self.notes('story 1 has a new commit: its checks start again')
+        self.assertEqual(note['reason'], 'the push that repaired the conflict has no checks yet')
+        return old, new
+
+    def test_a_repaired_conflict_waits_for_the_checks_of_its_new_commit_and_then_merges(self):
+        _, new = self.rechecked()
+        self.checks_run()
+        self.advance()
+        self.assertEqual((self.stage(), self.merges), ('ci', []))  # the checks run: it waits
+        self.checks_pass()
+        self.advance()
+        self.assertEqual((self.stage(), self.merges), ('merge', []))
+        self.advance()
+        self.assertEqual([(sid, sha, state) for sid, sha, state, _ in self.merges],
+                         [('1', new, 'blocked')])  # the checked commit, once
+        self.assertEqual(self.states()['1'], 'done')
+        self.assertEqual(self.decisions(MERGE), [])  # no fix model: the push repaired it
+
+    def test_failed_checks_of_the_new_commit_start_the_ci_failed_cycle_and_no_merge(self):
+        self.rechecked()
+        self.checks_fail()
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), len(self.decisions(CI)), self.merges), ('ci', 1, []))
+        ref = self.newest(CI)
+        with decide.in_folder(self.worktree('1')):  # the model fixes the test and publishes it
+            publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        self.checks_pass()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.advance()
+        self.assertEqual((self.stage(), self.merges), ('merge', []))
+        self.advance()
+        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+
+    def test_the_checks_of_a_fix_of_a_repaired_conflict_read_a_none_strict_too(self):
+        self.rechecked()
+        self.checks_fail()
+        self.advance()
+        ref = self.newest(CI)
+        with decide.in_folder(self.worktree('1')):  # the model fixes the test and publishes it
+            publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        self.checks(merge='unknown')  # the host runs no checks of the fix yet, and no merge state
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.advance()
+        self.assertEqual((self.decision(ref)['state'], self.stage(), self.merges),
+                         ('checking', 'ci', []))
+        self.checks(merge='clean')
+        self.advance()
+        self.assertEqual((self.decision(ref)['state'], self.stage()), ('settled', 'merge'))
+        self.advance()
+        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+
+    def test_a_none_with_no_merge_state_is_no_checks_only_once_the_host_says_clean(self):
+        _, new = self.rechecked()
+        self.checks(merge='unknown')  # the host runs no checks: no request, or no merge state yet
+        for _ in range(3):
+            self.assertIsNone(self.advance())
+            self.assertEqual((self.stage(), self.merges), ('ci', []))
+        self.assertEqual(self.story()['ci']['checks']['errors'], 3)
+        self.checks(merge='clean')
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['checks']['result']), ('merge', 'none'))
+        self.advance()
+        self.assertEqual([(sid, sha) for sid, sha, _, _ in self.merges], [('1', new)])
+
+    def test_a_host_that_never_says_asks_the_user_after_the_lookup_limit(self):
+        self.rechecked()
+        self.checks(merge='unknown')
+        with mock.patch.object(ciwait, 'MAX_ERRORS', 2):
+            self.advance()
+            self.assertIsNone(self.story()['ask'])
+            self.advance()
+        self.asked('ci-other')
+        self.assertEqual((self.story()['ci']['checks']['result'], self.merges), ('unknown', []))
+
+    def test_a_host_that_still_says_conflict_sends_the_story_to_the_merge_that_finds_it(self):
+        _, new = self.rechecked()
+        self.checks(merge='conflict')  # the host runs no checks for a request with a conflict
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['checks']['merge']), ('merge', 'conflict'))
+        self.conflicts['1'] = FILES  # `design merge` finds the conflict of the new commit
+        self.advance()
+        self.assertEqual([sha for _, sha, _, _ in self.merges], [new])
+        step = self.step_info()
+        self.assertEqual((step['state'], step['conflict_sha']), ('blocked', new))
+        self.assertEqual(len(self.decisions(MERGE)), 1)  # the present path: the fix cycle
+
+    def test_a_kill_between_the_answer_and_the_recheck_gives_one_merge_later(self):
+        self.repair()
+        conductend.ask(self.conductor, '1', MERGE)  # the limit question of the fix cycle
+        self.answer(self.asked(MERGE), TRY_AGAIN)
+        self.advance()  # the answer: a new fix cycle, no question
+        self.assertEqual((self.stage(), self.story()['ask'], self.merges), ('merge', None, []))
+        with mock.patch.object(conductend, 'recheck', side_effect=Killed('recheck')), \
+                self.assertRaises(Killed):
+            self.advance()  # the kill comes before the write of the new record
+        self.restart()
+        for _ in range(4):  # the recheck, the lookup, the stage, the merge
+            self.advance()
+        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+        self.advance()
+        self.assertEqual(len(self.merges), 1)  # a done story merges no more
+
+    def test_a_kill_after_the_recheck_write_does_not_check_or_merge_twice(self):
+        _, new = self.repair()
+        real = conductend.recheck
+
+        def killed(*args, **kwargs):
+            real(*args, **kwargs)
+            raise Killed('recheck')
+        with mock.patch.object(conductend, 'recheck', killed), self.assertRaises(Killed):
+            self.advance()
+        self.restart()
+        self.assertEqual((self.stage(), self.story()['ci']['sha']), ('ci', new))  # one write
+        for _ in range(2):
+            self.advance()
+        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+
+    def test_a_merge_that_the_user_made_on_the_host_keeps_its_path(self):
+        _, new = self.repair()
+        lookups = self.lookups()
+        with mock.patch.object(conductpush, 'in_epic', return_value=True):
+            self.advance()
+        self.assertEqual([sha for _, sha, _, _ in self.merges], [new])  # at once: no new checks
+        self.assertEqual((self.states()['1'], self.lookups()), ('done', lookups))
+
+    def test_a_repository_with_no_checks_keeps_its_path(self):
+        _, new = self.repair()
+        with mock.patch.object(conductci, 'no_wait', return_value='no gh'):
+            self.advance()
+        self.assertEqual([sha for _, sha, _, _ in self.merges], [new])
+        self.assertEqual(self.states()['1'], 'done')
+
+    def test_a_conflict_that_the_decision_resolved_in_the_epic_worktree_keeps_its_path(self):
+        self.to_merge()
+        self.conflicts['1'] = FILES
+        self.assertIsNone(self.advance())
+        lookups = self.lookups()
+        with decide.in_folder(self.worktree('1')):  # the model merges the story by hand
+            publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        epicmerge.merge_step(self.flow, '1')
+        self.model_ends(self.newest(MERGE), {'outcome': 'fixed', 'summary': 'merged'})
+        self.step()
+        self.assertEqual((self.states()['1'], self.stage(), self.lookups()),
+                         ('done', 'ended', lookups))  # no checks of the merge commit are read
 
 
 class Kills(EndCase):

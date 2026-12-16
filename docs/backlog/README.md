@@ -10,9 +10,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    Feature step 4: start with the triage recommendation. A classifier failure must not block the flow.
 3. [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md) (P2).
 4. [Do not skip a ticked task whose commit is missing after a runner crash](20261206-autopilot-restart-skips-uncommitted-task.md) (P2).
-5. [Merge the story commits that came after the publish](20261209-autopilot-design-merge-after-publish-commits.md) (P2).
-   A fix after `published_sha` can stay outside the epic. Keep the required publication check separate from the CI check below.
-6. [Check the CI result before a story merge](20261206-autopilot-design-merge-checks-ci.md) (P2).
+5. [Merge the story commits that came after the publish with a manual `design merge`](20261209-autopilot-design-merge-after-publish-commits.md) (P2).
+   A fix after `published_sha` can stay outside the epic. The conductor checks it already (`conductpush.behind`). Keep the required publication check separate from the CI check below.
+6. [Check the CI result before a manual `design merge`](20261206-autopilot-design-merge-checks-ci.md) (P2).
+   The conductor merges a story only after the checks of its commit (Story 14). The manual command does not.
 7. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
    With no account switch, the session can move to the account of the command.
 8. [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md) (P2).
