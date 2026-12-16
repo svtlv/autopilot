@@ -20,6 +20,9 @@ autopilot/
 ├── .agents/plugins/
 │   └── marketplace.json    # Codex marketplace
 ├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows
+├── .ralphex/
+│   ├── config              # Plan runner settings: claude_args holds the --doc list
+│   └── scripts/codex-agrouter.sh  # Codex wrapper: its docs array
 ├── docs/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
@@ -27,12 +30,31 @@ autopilot/
 ├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
+├── CLAUDE.md               # Includes AGENTS.md
 └── README.md               # Overview
 ```
 
 Keep epics out of `docs/plans/`: the plan runner reads every file there as a plan.
 
 `cli/autopilot_driver/bridge.py` holds the paths from the driver into `plugin/`. It works only in a checkout, where `cli/` and `plugin/` are side by side.
+
+## Skill Conventions
+
+These rules apply to all skills in `plugin/skills/`:
+
+- **Description (frontmatter):** Use third person with specific trigger phrases: `"This skill should be used when the user asks to 'create X', 'fix Y'..."`.
+- **Body:** Write in the imperative or infinitive form (`To do X, run Y`). Never use the second person (`You should...`).
+- **Length:** Keep `SKILL.md` lean (1,500–2,000 words). Move detailed reference material to `references/` files.
+- **Progressive disclosure:** `SKILL.md` covers the workflow. The `references/` files hold detailed API docs, patterns and examples.
+- **User-invoked skills:** Include `argument-hint` and `allowed-tools` for Claude slash commands. Codex uses `$skill-name` and its available tools. Keep shared instructions usable without the Skill or AskUserQuestion tool of Claude. Store version information under `metadata`.
+- **Reports:** Link each report for the user to "Reports for the User" in `plugin/skills/autopilot/references/report.md`. Add a new report to that table and to `REPORTS` in `tests/test_autopilot_layout.py`.
+- **Worker guard:** Add each new `.md` under `plugin/skills/` to `GUARDED` in `tests/test_autopilot_layout.py`. No guarded doc names the old worker path (`WORKER_PHRASES` there): the conductor runs each step.
+- **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
+
+## Plan Rules
+
+- A test uses its own new folder from `mktemp -d` (in Python: `tempfile.mkdtemp`). It never deletes or writes the autopilot state folder, a flow file or another worktree. A shell command that runs the driver also runs in a new `mktemp -d` folder, with the isolation variables of "Autopilot Test Isolation".
+- Fix a small issue inside the scope of the plan now. Record any other real issue as one file in `docs/backlog/` (format in `docs/backlog/README.md`) with one index line in `docs/backlog/README.md`, and do not fix it.
 
 ## Python Version
 
@@ -108,6 +130,7 @@ python3 -m unittest discover -s tests       # every test, one after the other
 - After each task and before its commit, run only the test files of the changed modules (`python3 -m unittest tests.test_<module>`). Also run an integration file when it tests the changed code and it is the only one that does. Run the unit run (`python3 scripts/run_tests.py`) once, in the last verify step of a plan or before a pull request. Do not run `--all` or `--integration` locally unless the user asks. The full suite runs in CI on the pull request, and a story merges only when CI passes.
 - Keep the suite small: the tests cover about 90% of the autopilot code. Add a test for a new behavior or a fixed bug, not for each wording or each value of the same branch. Always keep a test of a kill and its recovery, a lock, a publish, a merge and a secret.
 - `SPLIT` in `scripts/run_tests.py` names a file whose tests take much longer than those of the other files, and the number of processes that share them. A long kill matrix uses `@in_parts(N)` of `tests/test_autopilot_kill.py`, so N tests share its crash points.
+- `tests/test_agents_md.py` checks this file: each path that it names exists (`missing_paths`), `CLAUDE.md` includes it, and `.ralphex/config` and the Codex wrapper pass it as a doc. Fix a path here when the check fails. To add or rename a project document, run the `set-docs` command of `cli/autopilot.py` and list every document (see `python3 cli/autopilot.py set-docs -h`). It changes both lists together: never edit the `claude_args` list or the wrapper `docs` array by hand.
 - The test files run at the same time. So a test shares no file, process name or other resource with another test file, and it passes when its file or its class runs alone.
 - Put a test class that fails only under load in `ALONE` of `scripts/run_tests.py`, with the reason in a comment. Do not skip the test, and do not raise a time limit in it.
 

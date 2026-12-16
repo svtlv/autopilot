@@ -104,6 +104,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 63. [Rewrite the Autopilot CLI in Go](20261216-autopilot-rewrite-in-go.md) (P3).
 64. [Stop the tests from reading `.autopilot/config` of the checkout](20261216-autopilot-tests-read-the-repository-config.md) (P3).
     A value that someone commits there changes the result of many tests.
+65. [Make `set-docs` and `doc_drift` skip hidden Markdown files like the wrapper](20261216-set-docs-counts-hidden-markdown-files.md) (P3).
+    The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
 
 ## Not worth doing now (`worth: no`)
 
