@@ -1,0 +1,74 @@
+{
+ "status": "done",
+ "seq": 5,
+ "events": [
+  {
+   "seq": 1,
+   "t": "12:00:46",
+   "kind": "started",
+   "attempt": 1
+  },
+  {
+   "seq": 2,
+   "t": "12:00:46",
+   "kind": "section",
+   "section": "task iteration 1",
+   "phase": "implementing tasks"
+  },
+  {
+   "seq": 3,
+   "t": "12:00:47",
+   "kind": "commit",
+   "commit": "8f9a6bb",
+   "subject": "feat: add the cache"
+  },
+  {
+   "seq": 4,
+   "t": "12:00:47",
+   "kind": "task-start",
+   "task": null,
+   "tasks": 1,
+   "title": null,
+   "model": null,
+   "how": "claude default (not routed)",
+   "about": null,
+   "iteration": 1,
+   "continued": false,
+   "steps_done": null,
+   "steps_total": null
+  },
+  {
+   "seq": 5,
+   "t": "12:00:47",
+   "kind": "done",
+   "plan_file": null,
+   "epic_file": null
+  }
+ ],
+ "pid": 2147483646,
+ "attempt": 1,
+ "restarts": [],
+ "started": 1797415246.248885,
+ "last_seq": 5,
+ "task_log": {},
+ "pid_token": "a process of 2.2.1 that is gone",
+ "updated": 1797415247.4258099,
+ "waiting": null,
+ "child_pid": 2147483646,
+ "child_token": "a process of 2.2.1 that is gone",
+ "spawning": false,
+ "section": "task iteration 1",
+ "phase": "implementing tasks",
+ "tasks": {},
+ "steps": [
+  {
+   "t": "12:00:47",
+   "section": "task iteration 1",
+   "phase": "implementing tasks",
+   "model": "runner default model",
+   "how": "claude default (not routed)"
+  }
+ ],
+ "exit_code": 0,
+ "ended": 1797415247.421618
+}

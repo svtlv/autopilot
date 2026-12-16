@@ -1,0 +1,25 @@
+
+===== autopilot attempt 1 2026-12-16 12:00:53 =====
+--- plan iteration 1 ---
+Enter your answer: 
+━━━ Plan Draft ━━━
+# Plan: Add the cache
+
+## Overview
+The reader gets a cache. It is fast.
+
+### Task 1: the store
+
+**Files:**
+- Create: `src/cache.py`
+
+- [ ] add the store
+- [ ] write tests
+━━━━━━━━━━━━━━━━━━
+
+Review the plan draft
+  1) Accept
+  2) Revise
+  3) Interactive review
+  4) Reject
+Enter number (1-4): 

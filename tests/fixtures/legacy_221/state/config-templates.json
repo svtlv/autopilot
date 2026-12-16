@@ -1,0 +1,13 @@
+{
+ "versions": {
+  "@BIN@/ralphex": {
+   "file": [
+    "@BIN@/ralphex",
+    2082,
+    1797415240714868132,
+    1797415240714906257
+   ],
+   "version": "ralphex v1.7.0-windows.8"
+  }
+ }
+}

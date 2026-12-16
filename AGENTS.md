@@ -30,8 +30,10 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
+│   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
+│   └── fixtures/legacy_221/  # State folder of the real 2.2.1 driver; only scripts/make_legacy_fixture.py writes it
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
 └── README.md               # Overview

@@ -1,0 +1,4 @@
+{"t": "2026-12-16 12:00:59", "kind": "note", "by": "autopilot", "text": "started the conductor (popen)", "reason": "driver_steps = on: the driver runs the plan, the run and the publish of the simple flow"}
+{"t": "2026-12-16 12:00:59", "kind": "note", "by": "autopilot", "text": "the conductor started (by flow-start)", "reason": "driver_steps = on: the driver runs the plan, the run and the publish of the simple flow"}
+{"t": "2026-12-16 12:01:00", "kind": "note", "by": "autopilot", "text": "the conductor started the plan session 20261216-120059-plan-0624 of the flow", "reason": "the plan stage of the story"}
+{"t": "2026-12-16 12:01:01", "decision": "flow-20261216-120059-209d.d1", "kind": "note", "by": "autopilot", "text": "started decision flow-20261216-120059-209d.d1 (plan-prompt) as session 20261216-120101-decide-af4a", "reason": "start 1 of 2"}

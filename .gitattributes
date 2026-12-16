@@ -1,3 +1,5 @@
 *.sh text eol=lf
 cli/autopilot text eol=lf
 cli/autopilot.cmd text eol=crlf
+# MANIFEST.json holds the hash of each file: no system changes the line endings
+tests/fixtures/legacy_221/** -text
