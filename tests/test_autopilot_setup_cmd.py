@@ -19,8 +19,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import (capabilities, cli, common, gate, ini, setupdeps,  # noqa: E402
-                              setupmodels, templates, timing, tools)
+from autopilot_driver import (capabilities, cli, common, gate, ini, setupcmd,  # noqa: E402
+                              setupdeps, setupmodels, templates, timing, tools)
 
 TOOLS = ('ralphex.windows', 'agrouter', 'git', 'gh', 'claude', 'codex')
 GOOD = 'ralphex v1.7.0-windows.8'
@@ -305,10 +305,6 @@ class Command(SetupCase):
             cli.build_parser().parse_args(['setup', 'check', '--models', 'router'])
         self.assertEqual(raised.exception.code, 2)
 
-    def test_the_bare_setup_is_a_stub_that_fails_clearly(self):
-        # task 6 of the plan replaces this stub with the guide, and this test with its own
-        code, _ = self.run_command('setup')
-        self.assertEqual(code, 2)
 
 ROUTER_TEMPLATE = (ROOT / 'tests/fixtures/agrouter-template.config').read_text(encoding='utf-8')
 RUNNER_TEMPLATE = ('# ralphex configuration\n# claude_command = claude\n# plan_model = opus\n'
@@ -671,6 +667,143 @@ class RoutedRepo(RepoCase):
         self.routed()
         code, result = self.repo_command('--executor', 'codex')
         self.assertEqual((code, result['models']), (0, 'agrouter'))
+
+
+class Guide(RepoCase):
+    """The bare `setup`: the guide for a terminal, driven by scripted stdin lines."""
+    RUNNER = (ROOT / 'tests/fixtures/ralphex-template.config').read_text(encoding='utf-8')
+
+    def setUp(self):
+        super().setUp()
+        self.write(self.repo / 'AGENTS.md', 'agents\n')
+        self.set_key()
+
+    def guide(self, *answers, terminal=True):
+        """(exit code, stdout, stderr) of the guide with these answer lines."""
+        out, err = io.StringIO(), io.StringIO()
+        args = cli.build_parser().parse_args(['setup'])
+        with mock.patch.object(common, 'git_root', return_value=str(self.repo)), \
+                mock.patch.object(setupcmd, 'is_terminal', return_value=terminal), \
+                mock.patch.object(sys, 'stdin', io.StringIO(''.join(f'{a}\n' for a in answers))), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            try:
+                args.fn(args)
+                code = 0
+            except SystemExit as exc:
+                code = exc.code
+        self.assertNotIn(KEY, out.getvalue() + err.getvalue())
+        return code, out.getvalue(), err.getvalue()
+
+    def snapshot(self):
+        return {str(p.relative_to(self.repo)): p.read_text(encoding='utf-8')
+                for folder in ('.ralphex', '.autopilot', '.agrouter')
+                for p in sorted((self.repo / folder).rglob('*')) if p.is_file()}
+
+    def clear(self):
+        for folder in ('.ralphex', '.autopilot', '.agrouter'):
+            shutil.rmtree(self.repo / folder, ignore_errors=True)
+
+    def test_each_executor_and_choice_writes_what_setup_repo_writes(self):
+        for executor in setupmodels.EXECUTORS:
+            for number, models in enumerate(setupmodels.CHOICES, 1):
+                with self.subTest(executor=executor, models=models):
+                    self.clear()
+                    code, out, _ = self.guide(executor, number, 'yes')
+                    self.assertEqual(code, 0)
+                    self.assertIn(setupmodels.LABELS['agrouter'], out)
+                    self.assertIn(setupmodels.LABELS['fixed'], out)
+                    self.assertIn('autopilot flow start', out)
+                    guided = self.snapshot()
+                    self.assertTrue(guided)
+                    self.clear()
+                    self.repo_command('--executor', executor, '--models', models)
+                    self.assertEqual(self.snapshot(), guided)
+
+    def test_the_labels_say_recommended_and_never_advanced_or_opt_in(self):
+        _, out, _ = self.guide('claude', '1', 'no')
+        self.assertIn('(recommended)', out)
+        self.assertNotIn('advanced', out.lower())
+        self.assertNotIn('opt-in', out.lower())
+
+    def test_an_answer_of_no_writes_nothing(self):
+        for answer in ('no', '', 'maybe'):
+            with self.subTest(answer=answer):
+                code, out, _ = self.guide('claude', '2', answer)
+                self.assertEqual(code, 0)
+                self.assertEqual(self.snapshot(), {})
+                self.assertIn('Nothing is written', out)
+
+    def test_the_default_executor_is_claude(self):
+        self.guide('', '2', 'yes')
+        self.assertEqual(self.active('.ralphex/config')[('', 'claude_command')], 'claude')
+        self.assertNotIn(('', 'executor'), self.active('.ralphex/config'))
+
+    def test_choice_1_with_a_missing_agrouter_lists_it_and_a_no_leaves_no_file(self):
+        self.remove('agrouter')
+        code, out, _ = self.guide('claude', '1', 'no')
+        self.assertEqual(code, 0)
+        self.assertIn('missing agrouter', out)
+        self.assertIn('--models fixed --replace', out)
+        self.assertEqual(self.snapshot(), {})
+
+    def test_choice_1_with_a_missing_agrouter_and_a_yes_writes_fixed_models(self):
+        self.remove('agrouter')
+        code, out, _ = self.guide('codex', '1', 'yes', 'yes')
+        self.assertEqual(code, 0)
+        ralphex = self.active('.ralphex/config')
+        self.assertEqual(ralphex[('', 'plan_model')],
+                         setupmodels.for_executor('codex')['phases']['plan_model'])
+        self.assertEqual(ralphex[('', 'claude_command')], 'claude')
+        self.assertFalse((self.repo / '.agrouter').exists())
+
+    def test_the_missing_key_is_listed_with_the_key_step_and_never_asked_for(self):
+        (self.tmp / 'agrouter/config').unlink()
+        code, out, _ = self.guide('claude', '1', 'no')
+        self.assertIn('missing classifier_key', out)
+        self.assertIn('autopilot classifier --provider', out)
+        self.assertNotIn('api_key', out)
+
+    def test_a_terminal_is_needed(self):
+        code, out, _ = self.guide(terminal=False)
+        self.assertEqual(code, 2)
+        for command, _ in setupcmd.COMMAND_LIST:
+            self.assertIn(command, out)
+        self.assertEqual(self.snapshot(), {})
+
+    def test_the_end_of_the_input_ends_the_guide_with_no_write(self):
+        code, out, err = self.guide('claude')
+        self.assertEqual(code, 2)
+        self.assertEqual(self.snapshot(), {})
+
+    def test_an_unknown_answer_is_asked_again_and_then_refused(self):
+        code, out, err = self.guide('claude', 'x', 'y?', 'z')
+        self.assertEqual(code, 2)
+        self.assertEqual(self.snapshot(), {})
+
+    def test_a_routed_repository_is_not_changed_without_the_explicit_answer(self):
+        self.repo_command('--executor', 'claude', '--models', 'agrouter')
+        before = self.snapshot()
+        code, out, _ = self.guide('claude', 'no', 'yes')
+        self.assertEqual(code, 0)
+        self.assertIn('already uses the choice "agrouter"', out)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_an_explicit_yes_changes_the_choice_with_replace(self):
+        self.repo_command('--executor', 'claude', '--models', 'agrouter')
+        code, out, _ = self.guide('claude', 'yes', 'yes')
+        self.assertEqual(code, 0)
+        self.assertIn('--replace', out)
+        self.assertEqual(self.active('.ralphex/config')[('', 'claude_command')], 'claude')
+
+    def test_the_guide_needs_a_git_repository(self):
+        with mock.patch.object(common, 'git_root', return_value=None):
+            args = cli.build_parser().parse_args(['setup'])
+            with mock.patch.object(setupcmd, 'is_terminal', return_value=True), \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit) as raised:
+                args.fn(args)
+        self.assertEqual(raised.exception.code, 2)
 
 
 if __name__ == '__main__':

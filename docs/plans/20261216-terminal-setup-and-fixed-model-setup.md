@@ -182,13 +182,13 @@ This list is the one source of names and output. The skill and `driver.md` use i
 - Modify: `cli/autopilot_driver/setupcmd.py` (replace the stub of the bare `setup` from task 3 with the guide)
 - Modify: `tests/test_autopilot_setup_cmd.py` (replace the test of the stub)
 
-- [ ] the guide runs `check` and prints the open items with their fix commands. It asks the executor (`claude` is the default). It then asks one model question with both labels and their "needs" sentences from `setupmodels`: "1. Agrouter chooses the model for each step (recommended)" and "2. Fixed models, no Agrouter and no key". The guide never says "advanced" or "opt-in"
-- [ ] it shows what the choice writes, and asks "write the configs?" (anything but yes writes nothing). On yes, it calls `setupwrite.write_repo` and shows the result, then the state of `setup user` and the next command (`autopilot flow start ...`)
-- [ ] choice 1 with `missing` rows: the guide prints each fix, says what is missing, and offers choice 2. It calls the fixed write with `--replace` behavior only after a yes. Without a yes it ends and says how to continue
-- [ ] on an existing repository, the guide says the present choice and offers no change, except through an explicit question that names `--replace`
-- [ ] the guide reads its answers from stdin lines, so a test can drive it. It refuses to start when stdin is not a terminal: it prints "The Setup Command List" and exits 2 (`sys.stdin.isatty()` with one patch point). It never asks for a key
-- [ ] tests: a scripted run for each executor and each choice writes the same files as `setup repo`; an answer of no writes nothing; choice 1 with a missing agrouter prints the missing list, a "no" to the offer leaves no fixed file, and a "yes" writes the fixed models with the change of choice; a non-terminal stdin prints the list and exits 2; an existing routed repository is not changed without the explicit answer
-- [ ] run `tests.test_autopilot_setup_cmd` - must pass before task 7
+- [x] the guide runs `check` and prints the open items with their fix commands. It asks the executor (`claude` is the default). It then asks one model question with both labels and their "needs" sentences from `setupmodels`: "1. Agrouter chooses the model for each step (recommended)" and "2. Fixed models, no Agrouter and no key". The guide never says "advanced" or "opt-in"
+- [x] it shows what the choice writes, and asks "write the configs?" (anything but yes writes nothing). On yes, it calls `setupwrite.write_repo` and shows the result, then the state of `setup user` and the next command (`autopilot flow start ...`)
+- [x] choice 1 with `missing` rows: the guide prints each fix, says what is missing, and offers choice 2. It calls the fixed write with `--replace` behavior only after a yes. Without a yes it ends and says how to continue
+- [x] on an existing repository, the guide says the present choice and offers no change, except through an explicit question that names `--replace`
+- [x] the guide reads its answers from stdin lines, so a test can drive it. It refuses to start when stdin is not a terminal: it prints "The Setup Command List" and exits 2 (`sys.stdin.isatty()` with one patch point). It never asks for a key
+- [x] tests: a scripted run for each executor and each choice writes the same files as `setup repo`; an answer of no writes nothing; choice 1 with a missing agrouter prints the missing list, a "no" to the offer leaves no fixed file, and a "yes" writes the fixed models with the change of choice; a non-terminal stdin prints the list and exits 2; an existing routed repository is not changed without the explicit answer
+- [x] run `tests.test_autopilot_setup_cmd` - must pass before task 7
 
 ### Task 7: The done-when tests: both executors, both choices, and the routed fixture
 
