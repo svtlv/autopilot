@@ -1,9 +1,10 @@
 """The plain text of a `flow next` report (`flow_text`): one line per fact, the head question and
 its commands, and the form of the question last. `tag` names the story and kind of a session.
+`progress_lines` picks the lines that the chat posts as one update block (`updateblock`).
 `flowwatch` makes the report; nothing here reads or writes a state file. A terminal (`termwatch`)
 shows `place_parts` and `news_lines`: the parts with no step of a chat.
 """
-from . import switchreport
+from . import switchreport, updateblock
 from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
@@ -102,6 +103,40 @@ def wake_lines(out):
     return lines
 
 
+def progress_lines(out):
+    """(shown, check): the progress lines of a `flow next` report that the chat posts as one block.
+
+    shown: the lines in the print order: the `ACCOUNT CHANGED` block of `switches`, the `updates`,
+    the `Story N: a → b` lines of `steps_changed`, then the `•`, `⏩` and `⏱` lines of `closed`.
+    check: the lines the Stop hook looks for in the last message: the head line of each switch,
+    the first line of each update, and each other line as it is. An action line (`LOST`, `NO NEWS`,
+    `next:`) is in neither: it stays plain text outside the block.
+    """
+    flow = out['flow']
+    switches = out.get('switches') or []
+    updates = out.get('updates') or []
+    changes = []
+    for c in out.get('steps_changed') or []:
+        why = f" ({one_line(c['reason'])})" if c.get('reason') and c['to'] in (
+            'failed', 'blocked') else ''
+        name = f"Story {c['step']}" + (f": {c['title']}" if c.get('title') else '')
+        changes.append(f"{name}: {c.get('from') or 'new'} → {c['to']}{why}")
+    closed = []
+    for q in out.get('closed') or []:
+        a = q.get('answer') or {}
+        if q['state'] != 'answered':
+            closed.append(f"• {q['qid']} is stale, nothing sent: {q.get('stale_reason')}")
+        elif a.get('reason') == NOT_ASKED:
+            closed.append(f"⏩ {q['question']} → {a.get('summary')} ({NOT_ASKED})")
+        else:
+            closed.append(f"⏱ {q['qid']} no reply in {round(a.get('waited_min') or 0)} min: "
+                          f"took \"{a.get('summary')}\"")
+    shown = [*switchreport.block_lines(switches, flow, out), *updates, *changes, *closed]
+    check = [*(switchreport.head_line(x) for x in switches),
+             *(u.split('\n')[0] for u in updates if u), *changes, *closed]
+    return shown, check
+
+
 def place_parts(out):
     """Where the flow is, as the parts of one line: the kind and stage, the epic, the stories."""
     parts = [f"flow {out['flow']} · {out.get('kind')} · stage {out.get('stage')}"]
@@ -117,30 +152,17 @@ def place_parts(out):
     return parts
 
 
-def news_lines(out):
+def news_lines(out, block=False):
     """What happened since the last report: a line for each fact, with the command that repairs it.
-    The question and the wake-up have their own lines."""
+    The question and the wake-up have their own lines. block: the progress lines stand in the
+    update block that the chat posts; a terminal prints them as plain lines."""
     ap, flow, lines = 'AP', out['flow'], []
     done, change = out.get('state') == DONE, out.get('flow_state')
     if change and not done:  # a done flow has its own last line
         lines.append('FLOW opened again: a new runner started in it' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
-    lines += switchreport.block_lines(out.get('switches') or [], flow, out)
-    lines += out.get('updates') or []
-    for c in out.get('steps_changed') or []:
-        why = f" ({one_line(c['reason'])})" if c.get('reason') and c['to'] in (
-            'failed', 'blocked') else ''
-        name = f"Story {c['step']}" + (f": {c['title']}" if c.get('title') else '')
-        lines.append(f"{name}: {c.get('from') or 'new'} → {c['to']}{why}")
-    for q in out.get('closed') or []:
-        a = q.get('answer') or {}
-        if q['state'] != 'answered':
-            lines.append(f"• {q['qid']} is stale, nothing sent: {q.get('stale_reason')}")
-        elif a.get('reason') == NOT_ASKED:
-            lines.append(f"⏩ {q['question']} → {a.get('summary')} ({NOT_ASKED})")
-        else:
-            lines.append(f"⏱ {q['qid']} no reply in {round(a.get('waited_min') or 0)} min: "
-                         f"took \"{a.get('summary')}\"")
+    shown = progress_lines(out)[0]
+    lines += updateblock.block_lines(shown) if block else shown
     for q in out.get('closed') or []:
         if q.get('accept_error'):
             lines.append(f"! {q['qid']}: the epic was not accepted: {q['accept_error']}")
@@ -163,7 +185,7 @@ def flow_text(out):
     others = (out.get('open_questions') or 0) - len(waiting_now)
     if others > 0:
         head.append(f"{others} {'more ' if waiting_now else ''}open question(s)")
-    lines = [' · '.join(head), *news_lines(out), *wake_lines(out)]
+    lines = [' · '.join(head), *news_lines(out, block=True), *wake_lines(out)]
     if out.get('question'):
         lines += question_lines(out['question'])
     if out.get('state') == DONE:

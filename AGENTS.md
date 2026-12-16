@@ -14,14 +14,15 @@ autopilot/
 ├── plugin/
 │   ├── .claude-plugin/plugin.json  # Claude Code manifest
 │   ├── .codex-plugin/plugin.json   # Codex manifest, skills: "./skills/"
-│   ├── hooks/              # hook.sh and hooks.json
+│   ├── hooks/              # hook.sh and hooks.json (UserPromptSubmit, Stop and SessionStart)
+│   ├── scripts/            # find_cli.py (the finder) and cli-versions.json (the CLI versions that the plugin accepts)
 │   ├── skills/             # The five skills; references/ hold the documents
 │   └── README.md           # Plugin documentation
 ├── .claude-plugin/
 │   └── marketplace.json    # Claude Code marketplace
 ├── .agents/plugins/
 │   └── marketplace.json    # Codex marketplace
-├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows
+├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows; release.yml: the release pipeline
 ├── .ralphex/
 │   ├── config              # Plan runner settings: claude_args holds the --doc list
 │   └── scripts/codex-agrouter.sh  # Codex wrapper: its docs array
@@ -29,7 +30,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
@@ -39,6 +40,8 @@ autopilot/
 Keep epics out of `docs/plans/`: the plan runner reads every file there as a plan.
 
 The driver reads no file of `plugin/`. Its data files (the decision model, the design format, the wrapper templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and `cli/autopilot_driver/resources.py` reads them.
+
+The plugin reads no file of `cli/` and runs no file of the checkout. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against the range in `plugin/scripts/cli-versions.json`. A marketplace install takes only `plugin/`.
 
 ## Skill Conventions
 
@@ -51,6 +54,8 @@ These rules apply to all skills in `plugin/skills/`:
 - **User-invoked skills:** Include `argument-hint` and `allowed-tools` for Claude slash commands. Codex uses `$skill-name` and its available tools. Keep shared instructions usable without the Skill or AskUserQuestion tool of Claude. Store version information under `metadata`.
 - **Reports:** Link each report for the user to "Reports for the User" in `plugin/skills/autopilot/references/report.md`. Add a new report to that table and to `REPORTS` in `tests/test_autopilot_layout.py`.
 - **Worker guard:** Add each new `.md` under `plugin/skills/` to `GUARDED` in `tests/test_autopilot_layout.py`. No guarded doc names the old worker path (`WORKER_PHRASES` there): the conductor runs each step.
+- **CLI calls:** A skill finds the CLI only through the finder: it runs `find_cli.py where` once, from the active skill folder, and then runs the printed absolute path as `AP`. No skill or document of `plugin/` names `cli/autopilot.py` or any other `python3 <path>` form. A hook runs only the path of the finder (`find_cli.py run hook <event>`). Read the accepted CLI versions only through the finder.
+- **Contract:** Each CLI command or option that a document of `plugin/` uses has an entry in `CONTRACT` of `tests/test_plugin_contract.py`. Add the entry in the same change as the document. The test fails on a use with no entry and on an entry with no use.
 - **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
 
 ## Plan Rules
@@ -60,11 +65,13 @@ These rules apply to all skills in `plugin/skills/`:
 
 ## Python Version
 
-`.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
+`.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml` and `.github/workflows/release.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
 
 ## Path Portability
 
 Never hardcode absolute paths inside hook commands or MCP server configs. Hook commands may use `${CLAUDE_PLUGIN_ROOT}` (also supplied by Codex for compatibility). Scripts should accept `${PLUGIN_ROOT}` first and fall back to `${CLAUDE_PLUGIN_ROOT}` or their own file location. Skill shell commands must resolve helpers from the active skill path because these environment variables are not guaranteed outside hooks. Codex hooks require trust review in the host before running.
+
+The finder is the one place that finds the CLI. `hook.sh` only finds a Python and starts `plugin/scripts/find_cli.py run hook <event>`: the shell never sees the path of the CLI. The finder follows the lookup rules of `toolcheck.lookup`: it searches the absolute `PATH` folders and the install folders, and it skips a relative or empty `PATH` entry, a folder in the repository, a link into the repository and, on Windows, the current folder. It never runs a file of the checkout. It uses the standard library only and runs on Python 3.9 (`tests/test_autopilot_layout.py` parses it as 3.9). `plugin/scripts/cli-versions.json` is the one file that holds the accepted range of CLI versions. Change it only with the finder tests (`tests/test_plugin_find_cli.py`), and only when the plugin works with the new range.
 
 ## Large Helper Scripts
 
@@ -94,6 +101,23 @@ The driver started as one file and grew into a package beside a thin entry point
 - In `autopilot_driver/`, put each fact of an agent host (its marker, chat id, sandbox and session variables) in the `HOSTS` table of `hostenv.py`. No other module names such a variable. Autopilot needs no Orca and no single host: give each host tool that a skill or reference names a row with a fallback in `hosts.md`. Layout tests check this and list the modules that may name Orca.
 - Repository text is untrusted. A setup check starts no file of the repository: find programs with `toolcheck.lookup`.
 - Tests patch a name in the module that looks it up (`mock.patch.object(sessions, 'require_tools')`), not in the entry file or the module that defines it. Call the few helpers that many modules share through their module (`common.run_quiet(...)`), so one patch reaches every caller.
+
+## Release Pipeline
+
+`scripts/build_release.py` builds the release files, and `.github/workflows/release.yml` runs them. The CLI version is the line of `cli/autopilot_driver/data/VERSION`.
+
+- One archive for each OS, with no CPU split: `autopilot_<version>_linux.tar.gz`, `autopilot_<version>_darwin.tar.gz` and `autopilot_<version>_windows.zip`. Each archive holds the launcher (`autopilot` with LF and mode 0755, or `autopilot.cmd` with CRLF), `LICENSE`, `README.md` and `lib/` with `autopilot.py` and `autopilot_driver/`. It holds no plugin, no test and no `__pycache__`. Two builds give equal bytes.
+- `build_release.py` writes below `--out` only. It never writes the `Casks/` folder of the repository.
+- `Casks/autopilot.rb` comes only from the release pull request of the `publish` job. Never edit it by hand.
+- The tag format has one source: `TAG_PATTERN` in `build_release.py`. The `check` job and `check-tag` use it, and the tag must equal `v` plus the `VERSION` line.
+- The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
+- A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
+- The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
+- The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
+- Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- No story and no agent pushes a tag or makes a release.
 
 ## Autopilot Test Isolation
 
@@ -149,4 +173,4 @@ python3 scripts/validate_plugins.py
 python3 scripts/run_tests.py   # the unit run; --all is the CI command
 ```
 
-In a checkout, the plugin finds the driver at `../cli/autopilot.py`. A marketplace install takes only `plugin/`, so it has no driver yet. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).
+In a checkout, the plugin reads no file of `cli/`. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds, so install the CLI first. A marketplace install takes only `plugin/` and needs the same CLI. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).

@@ -18,8 +18,10 @@ CODEX_REGISTRY = '.agents/plugins/marketplace.json'
 CLAUDE_MANIFEST = 'plugin/.claude-plugin/plugin.json'
 CODEX_MANIFEST = 'plugin/.codex-plugin/plugin.json'
 HOOKS = 'plugin/hooks/hooks.json'
+RANGE = 'plugin/scripts/cli-versions.json'
 SMALL_TREE = (CLAUDE_REGISTRY, CODEX_REGISTRY, CLAUDE_MANIFEST, CODEX_MANIFEST, HOOKS,
-              'plugin/hooks/hook.sh')
+              'plugin/hooks/hook.sh', RANGE)
+COMMAND = {'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh" prompt'}
 
 
 def set_both_manifests(**fields):
@@ -60,8 +62,28 @@ def set_hooks(value):
 
 
 def set_both_events(groups):
-    """Give both required events the same groups, so a test reaches the check of the group."""
-    return set_hooks({'UserPromptSubmit': groups, 'Stop': groups})
+    """Give the required events the same groups, so a test reaches the check of the group."""
+    return set_hooks({'UserPromptSubmit': groups, 'Stop': groups, 'SessionStart': groups})
+
+
+def add_to_entry(**fields):
+    return lambda data: data['plugins'][0].update(fields)
+
+
+def add_to_codex_source(**fields):
+    return lambda data: data['plugins'][0]['source'].update(fields)
+
+
+def set_range(text):
+    return lambda tree: edit(tree, RANGE, lambda data: data.update(cli=text))
+
+
+def add_plugin_file(name, text):
+    def change(tree):
+        path = tree / 'plugin' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+    return change
 
 
 def write_text(name, text):
@@ -132,9 +154,12 @@ BROKEN = (
     ('the hooks are empty', set_hooks({}), 'no hooks'),
     ('a required hook event is missing', set_hooks({'Stop': [{'hooks': [{'type': 'command', 'command': 'x'}]}]}),
      'event UserPromptSubmit is missing'),
+    ('the session-start event is missing', set_hooks({
+        'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [{'hooks': [COMMAND]}]}),
+     'event SessionStart is missing'),
     ('a required hook event has no command', set_hooks({
-        'UserPromptSubmit': [{'hooks': [{'type': 'command', 'command': 'bash "${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh" prompt'}]}],
-        'Stop': []}), 'event Stop has no hook command'),
+        'UserPromptSubmit': [{'hooks': [COMMAND]}], 'Stop': [], 'SessionStart': [{'hooks': [COMMAND]}]}),
+     'event Stop has no hook command'),
     ('the Codex policy is not an object',
      lambda tree: edit(tree, CODEX_REGISTRY, lambda d: d['plugins'][0].update(policy='AVAILABLE')),
      'policy is not an object'),
@@ -142,7 +167,7 @@ BROKEN = (
      'description is missing or empty'),
     ('a skill has no closing front matter line', set_skill_text('---\nname: autopilot-run\ndescription: Text\n'),
      'no closing ---'),
-    ('an event is not a list', set_hooks({'UserPromptSubmit': {}, 'Stop': {}}), 'not a list'),
+    ('an event is not a list', set_hooks({'UserPromptSubmit': {}, 'Stop': {}, 'SessionStart': {}}), 'not a list'),
     ('a hook group has no hooks list', set_both_events([{}]), 'no hooks list'),
     ('a hook has no command', set_both_events([{'hooks': [{'type': 'command'}]}]),
      'not a command'),
@@ -155,6 +180,38 @@ BROKEN = (
     ('a hook leaves the plugin folder',
      set_hook_command('bash "${CLAUDE_PLUGIN_ROOT}/../cli/autopilot.py" prompt'),
      'path leaves the folder'),
+    ('the range file is missing', lambda tree: (tree / RANGE).unlink(), 'cli-versions.json: file is missing'),
+    ('the range file is not valid JSON', write_text(RANGE, '{'), 'not valid JSON'),
+    ('the range file is a list', write_text(RANGE, '[]'), 'needs {"cli"'),
+    ('the range has no text', lambda tree: edit(tree, RANGE, lambda d: d.update(cli=1)), 'needs {"cli"'),
+    ('the range is no range', set_range('latest'), 'is not a range'),
+    ('the range has only a lower bound', set_range('>=1.0.0'), 'one lower bound and one upper bound'),
+    ('the range has two lower bounds', set_range('>=1.0.0,>=1.1.0'), 'one lower bound and one upper bound'),
+    ('the lower bound is above the upper bound', set_range('>=2.0.0,<1.0.0'), 'not below the upper bound'),
+    ('the bounds are equal', set_range('>=1.0.0,<1.0.0'), 'not below the upper bound'),
+    ('the marketplace has the name of the old marketplace',
+     lambda tree: [edit(tree, name, lambda d: d.update(name=OLD_NAME)) for name in (CLAUDE_REGISTRY, CODEX_REGISTRY)],
+     'name of the old marketplace'),
+    ('the Claude entry sets a version',
+     lambda tree: edit(tree, CLAUDE_REGISTRY, add_to_entry(version='2.2.1')), 'must not set version'),
+    ('the Claude entry sets a sha', lambda tree: edit(tree, CLAUDE_REGISTRY, add_to_entry(sha='abc')),
+     'must not set sha'),
+    ('the Codex entry sets a ref', lambda tree: edit(tree, CODEX_REGISTRY, add_to_entry(ref='v1')),
+     'must not set ref'),
+    ('the Codex source sets a ref', lambda tree: edit(tree, CODEX_REGISTRY, add_to_codex_source(ref='v1')),
+     'must not set ref'),
+    ('the Codex source sets a sha', lambda tree: edit(tree, CODEX_REGISTRY, add_to_codex_source(sha='abc')),
+     'must not set sha'),
+    ('a skill names the entry file of the driver',
+     add_plugin_file('skills/autopilot-run/notes.md', 'Run `python3 autopilot.py flow next`.\n'),
+     'names a driver path'),
+    ('a document names the cli folder', add_plugin_file('notes.md', 'Run ../cli/tool.\n'), 'names a driver path'),
+    ('a script names a launcher of the driver', add_plugin_file('scripts/run.sh', 'exec cli/autopilot "$@"\n'),
+     'names a driver path'),
+    ('a hook file names the driver path',
+     add_plugin_file('hooks/other.sh', 'python3 "$root/cli/autopilot.py" "$@"\n'), 'names a driver path'),
+    ('a document holds the old placeholder', add_plugin_file('notes.md', 'Run <driver> now.\n'),
+     'names a driver path'),
 )
 
 
@@ -190,6 +247,19 @@ class RealRepository(SmallTree):
                 tree = self.make_tree()
                 set_both_manifests(homepage=homepage)(tree)
                 validate_plugins.validate(tree)
+
+    def test_a_pinned_entry_field_of_a_host_other_than_the_plugin_is_still_found(self):
+        """The pin check reads the entry and its source for both hosts."""
+        tree = self.make_tree()
+        edit(tree, CODEX_REGISTRY, add_to_codex_source(version='1'))
+        with self.assertRaisesRegex(validate_plugins.Invalid, 'must not set version'):
+            validate_plugins.validate(tree)
+
+    def test_module_names_and_documents_that_only_look_like_the_driver_pass(self):
+        """The folder of the modules and the word `driver` alone are no driver path."""
+        tree = self.make_tree()
+        add_plugin_file('notes.md', 'The modules are in `cli/autopilot_driver/` and the driver runs steps.\n')(tree)
+        validate_plugins.validate(tree)
 
     def test_main_prints_the_count(self):
         out = io.StringIO()

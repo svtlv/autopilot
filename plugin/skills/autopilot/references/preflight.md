@@ -16,7 +16,7 @@ existing flow, resume, runner restart, conductor, recovery ─► no gate
 ```
 **Note:** only new work waits. A required item waits for the user with no
 time limit. An optional item gets a timed offer, and the work continues
-without a reply. `AP` is the driver (`driver.md`).
+without a reply. `AP` is the installed CLI (`driver.md`).
 
 ## Only New Work
 

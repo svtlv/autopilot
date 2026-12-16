@@ -30,7 +30,9 @@ the closed questions, the problems, the counts of the `decide = 0` lines, the sw
 lines of the change requests (`changes`) and the limit resets whose wake-up command it gave
 (`limits`).
 The update lines of each session continue after the chat's cursor of that session (its seen.json),
-are tagged with the story and kind, and go to flows/<flow>/to-post.json for the Stop hook.
+are tagged with the story and kind, and go to flows/<flow>/to-post.json for the Stop hook. So do the
+other progress lines that the report holds in its update block (`flowtext.progress_lines`): the head
+line of an account switch, the story changes and the closed questions.
 """
 import contextlib
 import os
@@ -55,7 +57,7 @@ from .flows import (
     watcher_state)
 from .flowcmd import settle_stop
 from .flowdone import WORK_LEFT
-from .flowtext import flow_text, skipped_line, tag
+from .flowtext import flow_text, progress_lines, skipped_line, tag
 from .questions import poll as poll_queue, unmark_reminder
 
 POLL_S = float(os.environ.get('AUTOPILOT_FLOW_POLL_S', 1))
@@ -334,7 +336,7 @@ class FlowWatch:
             held=cur.get('held') if held else None, t=now())
         if wake and termlease.is_terminal(self.me['owner']):  # it takes no wake-up: once is enough
             cur['woke'] = [wake['at'], wake.get('armed')]
-        self.updates = updates
+        self.to_check = progress_lines(out)[1]  # what the Stop hook looks for in the chat
         return out
 
     def commit(self):
@@ -344,7 +346,7 @@ class FlowWatch:
             write_json(path, seen)
         write_json(self.folder / CURSOR, self.cursor)
         if not termlease.is_terminal(self.me['owner']):  # the chat never got lines of a terminal
-            note_to_post(self.folder, self.updates)
+            note_to_post(self.folder, self.to_check)
 
 
 def watch_lock(folder):
