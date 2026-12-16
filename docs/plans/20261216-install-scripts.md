@@ -96,7 +96,7 @@ Open question 13, "Where do the scripts install the files?": answered below.
 **Files:**
 - Modify: `AGENTS.md`
 
-- [ ] in the Repository Layout block, add `install.sh` and `install-windows.ps1` to the `scripts/` line
-- [ ] under "Release Pipeline" add a short "Install Scripts" part: the folders and variables above, that old version folders stay, that the tag format copy is checked against `TAG_PATTERN` by `tests/test_install_scripts.py`, the two folder variables (`AUTOPILOT_BIN_DIR` on POSIX, `AUTOPILOT_INSTALL_DIR` on Windows) and why they differ, how an upgrade treats a running flow, and that a test or a shell command that runs a script uses the full isolation set of `build_release.smoke_env(work)` (both scripts run the driver with `--version`), plus its own `AUTOPILOT_BIN_DIR`, `AUTOPILOT_INSTALL_DIR` and `AUTOPILOT_DATA_DIR` below the same temp folder, `LOCALAPPDATA`, and `AUTOPILOT_NO_PATH_UPDATE=1` (never run a script with the real home)
-- [ ] no README change: story 14 writes the install guide
-- [ ] run `python3 -m unittest tests.test_agents_md tests.test_helper_script_layout` - must pass
+- [x] in the Repository Layout block, add `install.sh` and `install-windows.ps1` to the `scripts/` line
+- [x] under "Release Pipeline" add a short "Install Scripts" part: the folders and variables above, that old version folders stay, that the tag format copy is checked against `TAG_PATTERN` by `tests/test_install_scripts.py`, the two folder variables (`AUTOPILOT_BIN_DIR` on POSIX, `AUTOPILOT_INSTALL_DIR` on Windows) and why they differ, how an upgrade treats a running flow, and that a test or a shell command that runs a script uses the full isolation set of `build_release.smoke_env(work)` (both scripts run the driver with `--version`), plus its own `AUTOPILOT_BIN_DIR`, `AUTOPILOT_INSTALL_DIR` and `AUTOPILOT_DATA_DIR` below the same temp folder, `LOCALAPPDATA`, and `AUTOPILOT_NO_PATH_UPDATE=1` (never run a script with the real home)
+- [x] no README change: story 14 writes the install guide
+- [x] run `python3 -m unittest tests.test_agents_md tests.test_helper_script_layout` - must pass
