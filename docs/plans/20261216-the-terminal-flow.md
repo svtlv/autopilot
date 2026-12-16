@@ -177,12 +177,22 @@ terminal            poll thread (flow_next, keep=True)      queue / conductor
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run the test files `test_autopilot_termflow` and `test_autopilot_flowwatch` alone (they are in `INTEGRATION` and test the changed code). Run `test_autopilot_conductor_simple` too: it is a unit-run file, not an integration file, and it tests the SIMPLE start that `begin_flow` now serves
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] do not run `scripts/trace_home_reads.py`: it runs `--all`, and this story changes no config reader and no fence. The new test files import `tests/autopilot_fence.py`, and the unit run checks that they do
-- [ ] check each "Done when" line of the story against a named test
-- [ ] check that `flow next --json` and `question answer` output did not change (the existing tests pass with no edit)
+- [x] run the unit run: `python3 scripts/run_tests.py` (796 tests in 79 files, 0 failed, 3 skipped for their platform or environment.)
+- [x] run the test files `test_autopilot_termflow` and `test_autopilot_flowwatch` alone (they are in `INTEGRATION` and test the changed code). Run `test_autopilot_conductor_simple` too: it is a unit-run file, not an integration file, and it tests the SIMPLE start that `begin_flow` now serves (6, 5 and 2 tests pass.)
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] do not run `scripts/trace_home_reads.py`: it runs `--all`, and this story changes no config reader and no fence. The new test files import `tests/autopilot_fence.py`, and the unit run checks that they do (Not run. The check is `TestFence.test_each_autopilot_test_module_has_the_fence`.)
+- [x] check each "Done when" line of the story against a named test (See the table below.)
+- [x] check that `flow next --json` and `question answer` output did not change (the existing tests pass with no edit) (`test_autopilot_flowwatch.py`, `test_autopilot_questions.py`, `questions.py` and `qshow.py` have no change. Also, the driver of the base commit and this driver ran the same 17 commands on two copies of one state. The output and the exit codes are equal, apart from the time stamps.)
+
+The "Done when" lines of the story and their tests (`TerminalFlow` in `tests/test_autopilot_termflow.py`):
+
+| Done when | Test |
+|---|---|
+| Start with `--watch`, answer in the terminal, interrupt, reattach with `flow watch`, read the final report | `test_a_task_goes_to_its_request_also_after_an_interrupt_and_a_new_watch`; a real SIGINT: `test_ctrl_c_ends_the_watch_process_while_its_input_is_open` |
+| `--watch --plan` shows no triage question | `test_a_plan_file_needs_no_triage_and_an_expired_question_goes_on` |
+| A question expires on a fake clock from `question shown`, clears with no input and shows the answer taken | the same test; in one process: `Asking.test_a_question_with_no_reply_clears_the_prompt_and_shows_the_answer` in `test_autopilot_termwatch.py` |
+| A chat takeover stops the polls of the terminal (a call count), with one answer | `test_a_chat_takes_the_flow_over_from_the_terminal` |
+| A terminal takeover stops the chat, with one answer | `test_a_terminal_takes_the_flow_over_from_a_live_chat` |
 
 ### Task 8: Update documentation
 
