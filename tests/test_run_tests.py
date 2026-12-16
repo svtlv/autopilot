@@ -65,6 +65,22 @@ class Last(Recorded):
     def test_six(self):
         pass
 '''
+HOSTS = '''
+import unittest
+
+class Hosts(unittest.TestCase):
+    def test_ran(self):
+        print('HOST claude: ran')
+        print('the output of a host file')
+
+    @unittest.skip('no such host')
+    def test_skipped(self):
+        pass
+
+    def test_skipped_with_a_line(self):
+        print('HOST codex: skipped (codex is not on PATH)')
+        self.skipTest('codex is not on PATH')
+'''
 BAD = '''
 import unittest
 
@@ -164,6 +180,17 @@ class RunTests(unittest.TestCase):
         self.assertEqual(len({alpha, beta, tempfile.gettempdir()}), 3)
         for folder in (alpha, beta):
             self.assertFalse(Path(folder).exists())
+
+    def test_a_good_file_shows_only_its_host_lines(self):
+        """The CI log tells which host CLIs a test used or skipped, with no other output."""
+        self.write(test_hosts=HOSTS)
+        code, out = self.call()
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r'(?m)^ok +test_hosts\.py +3 tests +2 skipped +\d+\.\d s$')
+        self.assertIn('        HOST claude: ran\n', out)
+        self.assertIn('        HOST codex: skipped (codex is not on PATH)\n', out)
+        self.assertEqual(out.count('HOST '), 2)
+        self.assertNotIn('the output of a host file', out)
 
     def test_a_failed_file_shows_its_log(self):
         self.write(recorded=RECORDED, test_bad=BAD, test_beta=BETA, test_broken='import nowhere_x')

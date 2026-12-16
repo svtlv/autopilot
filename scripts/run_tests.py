@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,9 @@ import zlib
 ROOT = Path(__file__).resolve().parents[1]
 MAX_JOBS = 4
 LIMIT_S = 20 * 60  # a file that hangs fails with its log, before the CI job ends with no log
+# The lines of a good file that the run shows: which host CLIs a test used or skipped
+# (tests/test_plugin_marketplace.py). The log of a good file is not shown otherwise.
+SHOWN_LINE = re.compile(r'HOST \w+: (?:ran|skipped[^\n]*)')
 # The test files (stems) that start real processes (a supervisor, a runner or a fake CLI) and wait
 # for them, kill or restart them, run end to end, or make many real Git repositories. They are slow
 # on a weak machine: the plain run skips them and CI runs them (--all). Add a new such file here.
@@ -64,6 +68,8 @@ INTEGRATION = (
     # runs each command of the plugin contract against the CLI: a real Git repository, a real
     # `--version` process and the short waits of `flow next`
     'test_plugin_contract',
+    # starts the real `claude` and `codex` CLIs: installs and updates the plugin from Git fixtures
+    'test_plugin_marketplace',
 )
 # The files (stems) whose tests take much longer than those of all other files: the number of
 # processes that share the tests of each one.
@@ -238,6 +244,9 @@ class Run:
         skips = len(data.get('skipped', ()))
         print(f"{'ok' if outcome.ok else 'FAILED':6}  {name:50} "
               f"{data.get('tests', 0):5} tests  {skips:3} skipped  {outcome.seconds:7.1f} s")
+        if outcome.ok:
+            for line in SHOWN_LINE.findall(outcome.log):
+                print(f'        {line}')
         if not outcome.ok:
             print(f'----- log of {name} -----\n{outcome.log.rstrip()}\n'
                   f'----- end of {name} -----')
