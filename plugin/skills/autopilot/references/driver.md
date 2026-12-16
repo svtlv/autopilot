@@ -2806,7 +2806,7 @@ autopilot.py
         conductasks
         conductfix · conductpush
         setupcli · waitcli · decidecli
-        wakecmd
+        wakecmd · termreport
         report · recovertext
         hooks · recover
         recoverchat
@@ -2947,6 +2947,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `delivery.py` | the delivery of a queue answer through its journal `answer-<qid>.json` (steps `post`, `log`, `accept`, `save`): the stored answer, the checks of each step, `resume_answers` for the sweep; how a session prompt stands (`open_prompt_of`: open, pending or stale), the kept answer and the move of a question to a resumed session |
 | `flowwatch.py` | the flow watcher: `flow next` (its lease, cursor, replay, reminders, update lines and their 30-minute hold, story changes, lost sessions and a quiet conductor: its claim `driver` gives the `QUIET WORKER driver` line), `flow list` (the flows of a repository) |
 | `termlease.py` | the flow watcher lease of a terminal: its owner id `terminal:<pid>` (`owner_id`, `is_terminal`), the comparison of two leases by process and owner (`same_lease`), who holds the lease (`holder`), and the texts after a takeover (`takeover_text`) and for a flow that nobody watches (`go_on_text`); imports only `common` and `flows`; `flowwatch`, `idlewake`, `wakeplan` and `supervisor/` import it |
+| `termreport.py` | the final report of a flow for a terminal, a fixed template with no model call: `render` makes the text from the dict of `report.report_data` and flow.json (the decisions made without the user, each one once; the goal and what was done; the pull requests; the backlog items that wait), and `plain` takes out each character that can control a terminal; imports `decidelaunch`, `epicexplain`, `flows`, `report` and `timing` |
 | `flowtext.py` | the text of a `flow next` report: `flow_text`, the head question with its commands and its form, the lines of a wake-up (`wake_lines`), the story and kind tag of a session (`tag`); `flowwatch` imports `flow_text` and `tag`, `wakecmd` the text of a long limit |
 | `recover.py` | `flow recover`: the one action that continues each lost part of a flow (`plan`); it only reads the state; a flow that its conductor owns (`conductrec.owns`) gets no item for its parts, only the items of the chat and one `continue` item for a lost conductor; the chat runs the command of each item, and no chat worker runs a part |
 | `ciwait.py` | the checks of the pull or merge request of a CI wait ("The CI Wait"): which URL it takes (`problem`), the lookup with `gh` or `glab` (`look_up`), when the next one is due (`poll_due`), the result after a lookup (`advance`; a failed one with no network is no error); imports only `common` and `remotes`; `decidecheck`, `conductci` and `conductend` import it |

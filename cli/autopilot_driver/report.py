@@ -28,6 +28,8 @@ HOST_DEFAULT = 'host default'
 # the fields of a flow question in the report
 QUESTION_KEYS = ('qid', 'from', 'question', 'kind', 'decision', 'state', 'created_iso')
 
+COMMITS_SHOWN = 60  # commits of a branch in the report, the newest ones
+
 
 def session_steps(sdir, meta):
     """[(epoch, section, phase, task title or None)] of a session, from its event timeline.
@@ -169,7 +171,7 @@ def git_summary(repo, branch, base, folder, decisions):
         if code != 0:  # flow cleanup deleted the branch: no error text as commits
             return git
         _, stat = common.run_quiet(['git', 'diff', '--stat', f'{base}...{branch}'], cwd=folder)
-        git['commits'] = commits.splitlines()[:60]
+        git['commits'] = commits.splitlines()[:COMMITS_SHOWN]
         git['diffstat'] = stat.splitlines()[-25:]
     return git
 
