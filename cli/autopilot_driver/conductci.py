@@ -28,12 +28,15 @@ Rules:
 - The record holds no name of a check and no output of the tool (`ciwait`).
 - The record holds the published commit (`sha`) at its start. `conductend` merges only that commit:
   a later publish goes back to a new wait (`recheck`).
+- A story that had a merge conflict reads its checks `strict`: a `none` counts only with a merge
+  state that is not `unknown`, because the host runs no checks for a request with a conflict.
 
-Layer: it imports `ciwait`, `common`, `conductrec` and `netwait`. Its caller is `conductend`.
+Layer: it imports `ciwait`, `common`, `conductrec`, `flowdone` and `netwait`. Its caller is
+`conductend`.
 """
 import os
 
-from . import ciwait, common, conductrec, netwait
+from . import ciwait, common, conductrec, flowdone, netwait
 
 NO_REQUEST = 'the story has no pull request'
 NO_URL = 'the driver cannot read the URL of its pull request'
@@ -61,6 +64,26 @@ def stale(record, sha):
     return bool(sha and (record or {}).get('sha') and record['sha'] != sha)
 
 
+def checked(story, step):
+    """True when the CI record of the story belongs to the published commit and request of its step.
+    The stage `merge` comes only after the checks of the record passed, so these checks passed."""
+    record, sha = story['ci'] or {}, step.get('published_sha')
+    return bool(sha) and (record.get('sha'), record.get('url')) == (sha, step.get('pr'))
+
+
+def merge_ci(step, story, on_host):
+    """(found, ci): the CI record that `design merge` compares with the published commit. A story
+    with `conflicts` and a published commit that is not the one that conflicted (a push repaired it)
+    merges only after the checks of that commit passed (`checked`), with no checks to wait for
+    (`no_wait`), or when the epic on the host has the commit (`on_host`, a call): then found is
+    True, and ci is None. Else found is False, and the caller starts the checks again."""
+    if not flowdone.conflicted(step):
+        return True, story['ci']
+    if checked(story, step):
+        return True, story['ci']
+    return bool(no_wait(step.get('pr'), step.get('worktree')) or on_host()), None
+
+
 def start(flow, sid, url, sha=None):
     """Write a new record `ci`. The story record."""
     return conductrec.update_story(flow, sid, ci=new(url, sha))
@@ -82,16 +105,18 @@ def reset(flow, sid, sha=None):
     return start(flow, sid, story['ci']['url'], sha) if story['ci'] else story
 
 
-def poll(flow, sid, story, folder=None):
+def poll(flow, sid, story, folder=None, strict=False):
     """The result of the checks, or None while they run; `begin` made the record of the story.
 
     folder: the worktree of the story, for the tool. A lookup that is due runs first, and its
-    `checks` go to the record."""
+    `checks` go to the record. strict: the story had a merge conflict. The host runs no checks
+    for a request with a conflict, so a `none` counts only when the same lookup shows a merge
+    state that is not `unknown` (`ciwait.advance`)."""
     record = story['ci']
     if ciwait.poll_due(record, common.now()):
         url = record['url']
         seen = ciwait.look_up(url, folder if folder and os.path.isdir(folder) else None)
         network = seen is not None or netwait.online(url)
-        checks = ciwait.advance(record, seen, common.now(), network)
+        checks = ciwait.advance(record, seen, common.now(), network, strict)
         record = conductrec.update_story(flow, sid, ci={**record, 'checks': checks})['ci']
     return (record.get('checks') or {}).get('result')

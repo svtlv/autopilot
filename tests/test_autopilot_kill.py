@@ -35,8 +35,8 @@ CLI = SCRIPTS / 'autopilot.py'
 DRIVER_DOC = ROOT / 'plugin/skills/autopilot/references/driver.md'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
-    backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, flows, gate, gitlock,
-    journal, layout, procinfo, publish, questions, runcmd, sessions, steps)
+    backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, epicsync, flows, gate,
+    gitlock, journal, layout, procinfo, publish, questions, runcmd, sessions, steps)
 from autopilot_driver.supervisor import Supervisor  # noqa: E402
 from autopilot_driver.worktree import porcelain_paths  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -2605,6 +2605,58 @@ class DesignPublish(MergeCase):
                 prs = json.loads((ctx.folder / 'prs.json').read_text())
                 self.assertEqual([(p['head'], p['base'], p['draft']) for p in prs
                                   if p['head'] == EPIC], [(EPIC, 'master', True)])
+
+
+# `epicsync.sync` of the flow in SYNC_FLOW, for a process that a crash point ends
+SYNC = r"""import json, os, sys
+sys.path.insert(0, os.environ['SYNC_SCRIPTS'])
+from autopilot_driver import epicsync, flows
+flow = os.environ['SYNC_FLOW']
+print(json.dumps(epicsync.sync(flow, flows.require_flow(flow))))
+"""
+
+
+class EpicSyncKill(MergeCase):
+    """epicsync.sync killed after its merge commit and after its push: the same call goes on and
+    ends with one merge commit, one push, the base untouched and a sound state folder."""
+
+    def sync(self, ctx, crash):
+        program = executable(ctx.folder / 'sync', SYNC)
+        return run_cli([], ctx.state, crash, cwd=ctx.repo, program=program,
+                       env={**ctx.env, 'SYNC_FLOW': ctx.flow, 'SYNC_SCRIPTS': str(SCRIPTS)})
+
+    def test_a_kill_at_each_point_gives_one_merge_and_one_push(self):
+        for point in epicsync.EPIC_SYNC_POINTS:
+            with self.subTest(point=point):
+                ctx = self.fixture(self.dir / point, stories=())
+                (ctx.repo / 'base.txt').write_text('base\n', encoding='utf-8')
+                git_env(ctx.repo, ctx.env, 'add', 'base.txt')
+                git_env(ctx.repo, ctx.env, 'commit', '-qm', 'the base moves')
+                git_env(ctx.repo, ctx.env, 'push', '-q', 'origin', 'master')
+                base = git_out(ctx.repo, 'rev-parse', 'master')
+                clear_logs(ctx.folder)
+                killed = self.sync(ctx, point)
+                self.assertEqual(killed.returncode, KILLED, explain(killed))
+                self.assert_state_sound(ctx.state)
+                res = self.sync(ctx, None)
+                self.assertEqual(res.returncode, 0, explain(res))
+                out = json.loads(res.stdout.strip().splitlines()[-1])
+                self.assertEqual((out['result'], out['merged'], out['pushed']),
+                                 ('current', False, point == 'epic-sync.merged'))
+                tip = git_out(ctx.repo, 'rev-parse', EPIC)
+                self.assertEqual(out['head'], tip)
+                self.assertEqual(git_out(ctx.repo, 'ls-remote', str(ctx.remote),
+                                         f'refs/heads/{EPIC}').split()[:1], [tip])
+                self.assertEqual(git_out(ctx.repo, 'ls-remote', str(ctx.remote),
+                                         'refs/heads/master').split()[:1], [base])
+                self.assertEqual(git_out(ctx.repo, 'log', '--merges', '--format=%s', EPIC),
+                                 f'Merge master into {EPIC}')
+                self.assertEqual(push_count(ctx.folder), 1)
+                self.assertEqual((git_out(ctx.epic, 'status', '--porcelain'),
+                                  (Path(git_out(ctx.epic, 'rev-parse', '--absolute-git-dir'))
+                                   / 'MERGE_HEAD').exists()), ('', False))
+                self.assertEqual(self.sync(ctx, None).returncode, 0)  # a third call changes nothing
+                self.assertEqual(push_count(ctx.folder), 1)
 
 
 # the open prompt of a worker session whose prompts go to the question queue

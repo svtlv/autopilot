@@ -19,12 +19,18 @@ A relative subject `file` is a path in the folder of the event (`rec['folder']`)
 compares the plan with `rec['file_sha']`, which `decide` writes at the first start (`file_sha`).
 For the virtual story of a SIMPLE flow (`simplestory`), that folder is the flow repository before
 the run, and `newer_run` looks at the runs with no `step`.
+
+For the virtual story `epic` (`epicstory`: the final pull request of an epic), `ci-failed` reads the
+checks of the request of the epic and of the head of `epic/<slug>` (strict: a `none` needs a clean
+merge state, and a host that shows another head gives no result), and `merge-conflict` reads the
+epic worktree (`epicstory.fixed`: no open merge, the base in the branch, the branch pushed).
 """
 import hashlib
 from pathlib import Path
 
 from . import (
-    ciwait, common, decidejob, design, flows, guard, plancheck, sessions, simplestory)
+    ciwait, common, decidejob, design, epicstory, flowdone, flows, guard, plancheck, sessions,
+    simplestory)
 
 PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that a runner takes
 # the reason classes of a state that can still change: check again, up to CHECK_WAIT_S. After that
@@ -56,10 +62,13 @@ def file_sha(rec):
 
 
 def session_files(sid):
-    """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session."""
+    """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session. A
+    missing session.json asks the state mirror first: a lost state folder is no unknown session."""
     if not sid or not common.FLOW_ID_RE.fullmatch(sid):
         return {}, {}
     sdir = common.state_root() / 'sessions' / sid
+    if not (sdir / 'session.json').exists():
+        common.on_missing(sdir)  # a lost state folder: the mirror brings it back
     meta = common.read_json(sdir / 'session.json', {})
     st = common.read_json(sdir / 'state.json', {})
     return (meta if isinstance(meta, dict) else {}), (st if isinstance(st, dict) else {})
@@ -135,12 +144,20 @@ def newer_run(rec, _result):
     return False, 'no-run'
 
 
+def step_of(rec):
+    """The step of the story of a `ci-failed` record in flow.json now ({} for an unknown one); for
+    the story `epic` the epic in the form of a step (`epicstory.step_of`)."""
+    story, info = str((rec.get('subject') or {}).get('story')), flows.load_flow(rec['flow']) or {}
+    if epicstory.is_epic(story):
+        return epicstory.step_of(info)
+    return (info.get('steps') or {}).get(story) or {}
+
+
 def published(rec):
     """(commit, request) of the story of a `ci-failed` record now, from one read of flow.json: a
     publish writes each field in its own step, so two reads could see two different states. Each
     value is None when it is empty."""
-    story = str((rec.get('subject') or {}).get('story'))
-    step = ((flows.load_flow(rec['flow']) or {}).get('steps') or {}).get(story) or {}
+    step = step_of(rec)
     return step.get('published_sha') or None, step.get('pr') or None
 
 
@@ -167,9 +184,16 @@ def checks_pass(rec, _result):
     found = ciwait.look_up(rec['subject']['pr'], rec.get('folder'))
     if found is None:
         return False, 'lookup'
+    epic = epicstory.is_epic(rec['subject'].get('story'))
+    if epic and rec['sha'] and found.get('head') and found['head'] != rec['sha']:
+        return False, 'pending'  # the host shows an older head: these checks are not of the fix
     now = common.now()
     end = (rec.get('starts') or [{}])[-1].get('end') or now
-    result = ciwait.advance({'t': end}, found, now).get('result')
+    # a story with a merge conflict reads its checks strict: the host runs no checks for a request
+    # that has a conflict, so a `none` needs a merge state that is not `unknown` (`ciwait.advance`)
+    result = ciwait.advance({'t': end}, found, now,
+                            strict=epic or flowdone.conflicted(step_of(rec)))
+    result = result.get('result')
     if result in ciwait.MERGEABLE:
         return True, None
     if not result or now - end < ciwait.POLL_S:
@@ -178,7 +202,10 @@ def checks_pass(rec, _result):
 
 
 def merged(rec, _result):
-    """`fixed` of `merge-conflict`: the story record shows a merge with no conflicts."""
+    """`fixed` of `merge-conflict`: the story record shows a merge with no conflicts. The epic has
+    no merge to record: its worktree shows the fix (`epicstory.fixed`)."""
+    if epicstory.is_epic(rec['subject']['story']):
+        return epicstory.fixed(flows.load_flow(rec['flow']) or {})
     step = ((flows.load_flow(rec['flow']) or {}).get('steps') or {}).get(
         str(rec['subject']['story'])) or {}
     ok = bool(step.get('merged_sha')) and not step.get('conflicts')

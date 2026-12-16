@@ -98,7 +98,7 @@ or the mirror.
 | Flow | The conductor | In `driver.md` |
 |---|---|---|
 | SIMPLE | Plan, explanation, implement question, run, publish. The flow ends at the publish: the user merges the request | "The SIMPLE Stages" |
-| Epic | `ralphex --design` with its draft, the design check, the design-review question and `design start`. Then for each story: plan, run, publish, CI wait and merge. Then the pull request of the epic | "The Conductor", "The Story Stages", "The End Stages" |
+| Epic | `ralphex --design` with its draft, the design check, the design-review question and `design start`. Then for each story: plan, run, publish, CI wait and merge. Then the gate of the epic: the base into `epic/<slug>`, the final pull request, and its conflict and checks, until the request can merge | "The Conductor", "The Story Stages", "The End Stages", "The epic step" |
 
 Each story starts only after all its dependencies are merged. The driver
 allows at most 3 active stories (planning, running or merging). Failed
@@ -166,7 +166,8 @@ sentences are below it. The question is the last part.
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
 | `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
-| `FLOW done ...` | The work is published. Write the final report. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
+| `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
+| `FLOW done ...` | The work is published. For an epic, the final request can merge. Write the final report. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
 | `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
 | `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: do not run `flow next` again. Say that a terminal watches the flow now. Say that `AP flow next --flow <flow>` takes it back, and that the user can ask you for that. See "A terminal takes over" below. |
 | `a newer watch took over` with no second line | Do nothing. The newer `flow next` reports. |
@@ -450,15 +451,36 @@ question.
 
 ## End the Flow
 
-The publish makes the flow `done`: the pull request of an epic with every
-story `done`, or the publish of a SIMPLE run that is `done`. `flow next` then
-ends with `FLOW done`.
+The flow is `done` when its work is published: the publish of a SIMPLE run that
+is `done`, or the final pull request of an epic. An epic is `done` only when
+that request can merge: the base is in `epic/<slug>`, the request has no
+conflict, and its checks passed (or the repository has no checks). The
+conductor does this work ("The epic step" in `driver.md`). `flow next` then
+ends with `FLOW done` and the line `◆ ready to merge: <request>`.
 
 1. Write the final report ("Reports for the User" in `report.md`, then the
-   parts below it).
+   parts below it). Write it only for an epic that is ready to merge. A
+   conflict, a failed check or a push on the epic branch is work to do. It is
+   not an open item of the report, and it is not a question.
 2. Run `AP mark-reported --flow <flow>`.
 3. Stop the flow watcher when one still runs in the background. Do not start a
    new one.
+
+Before step 1 of an epic, read the **Pull request** facts: `AP flow status
+--flow <flow>` gives `epic.pr` and `epic_stage` (`ready`, `news`, `reason`).
+The request can change between `done` and the report: for example, the base
+moves. If the host now shows a conflict or a failed check, do not write the
+report yet. Correct it first, then write the report:
+
+- Merge the base into `epic/<slug>` in its worktree with a normal merge. Never
+  rebase, never force a push and never write to the base branch.
+- Correct the conflict or the failed check, and push `epic/<slug>`.
+- Wait for the checks of the new commit. Then write the report.
+
+The approval of the epic is the consent for this merge and these pushes: ask
+no question for them. If the request needs an action that only the user can do
+(a login, a missing right, a closed request), the **Pull request** line of the
+report says so.
 
 When a flow ends with no publish, or with a failed run, run steps 1 to 3 too.
 Run `AP flow done --flow <flow>` only when the user says that the flow is

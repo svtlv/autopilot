@@ -5,7 +5,7 @@ where: cli/autopilot_driver/epicmerge.py:361
 finding_key: autopilot-design-merge-after-publish-commits
 priority: P2
 ---
-# Merge the story commits that came after the publish
+# Merge the story commits that came after the publish with a manual `design merge`
 
 ## Evidence
 
@@ -25,4 +25,4 @@ Seen again on 2026-12-11 in Story 9 of the ralphex design step epic. Two test fi
 
 ## Related work
 
-- None recorded.
+- The conductor already compares the remote tip with the published commit (`conductpush.behind`), and Story 14 (change c4) makes it read the checks of the commit that it merges again after a repaired conflict (`conductend.merge_stage`). The criteria above stay open for the manual command `design merge`.

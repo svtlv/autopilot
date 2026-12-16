@@ -16,8 +16,8 @@ or while a conflict stopped its merge:
          │                         └─► a wrong `fixed`: the checks fail again, no merge ┤
          └──────────────────────────── the next attempt ◄───────────────────────────────┘
 
-Note: one attempt is one decision model. Each stop answer runs the stop path of the conductor. The
-retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
+Note: one attempt is one decision model. Each stop answer runs the stop path of the story: the user
+stops the flow, a timer blocks this story only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
 checked and found wrong is a used attempt: the next one starts with no question.
 
 Rules:
@@ -30,7 +30,8 @@ Rules:
   nothing twice, and a new cycle never takes an old decision as its own.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect.
-- The flow budget (`decidejob.MAX_FLOW_STARTS`) also ends the cycle: the same limit question.
+- The budget of the story (`decidejob.MAX_STORY_STARTS`) also ends the cycle: the same limit
+  question.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
 - `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
@@ -47,13 +48,20 @@ Rules:
   with no merge took away stops its model: it would commit in the worktree of the new work.
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
+- The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
+  same `ATTEMPTS`, the same checks of the real state (`decidecheck`) and the same limit question.
+  Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
+  to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
+  decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
+  question has no timer (no other story can go on, `conductstop`).
 
-Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `decide`, `decidecheck`,
-`decidejob`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
+Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
+`decidebudget`, `decidecheck`, `decidejob`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
 function (`ask`).
 """
 from . import (
-    conductheal, conductprompt, conductrec, decide, decidecheck, decidejob, flows, questions)
+    conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
+    decidejob, epicstory, flows, questions)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 ATTEMPTS = 2                   # the decisions of one cycle
@@ -103,7 +111,7 @@ def settled(flow, sid, story, why, stop=False):
     ref in the record counts too. stop: stop a model that still runs; then False only when the
     stop failed (the next call tries again), and a check of its fix is not waited for."""
     done = True
-    url = (story['ci'] or {}).get('url')
+    url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
         last = (entry_of(story, event)['refs'] or [None])[-1]
         ref = conductprompt.newest_decision(
@@ -124,10 +132,57 @@ def settled(flow, sid, story, why, stop=False):
     return done
 
 
+def request_of(flow, sid, story):
+    """The pull request that the `ci-failed` decisions of story sid name: the request of its CI
+    record, or for the epic the final one of flow.json."""
+    if epicstory.is_epic(sid):
+        return epicstory.pr_of(flows.load_flow(flow))
+    return (story['ci'] or {}).get('url')
+
+
+def epic_text(event, flow, facts, attempt, answer=None):
+    """The event text of a fix attempt of the epic: its model works in the epic worktree and pushes
+    the integration branch, with a normal push. It never rebases, never forces a push and never
+    writes to the base (the consent of the epic covers the merge of the base into the branch)."""
+    short = conductprompt.short
+    branch, base, worktree = facts.get('branch'), facts.get('base'), facts.get('worktree')
+    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for the epic of flow {flow}.']
+    if event == CI:
+        checks = facts.get('checks') or {}
+        count = f" ({checks['failed']} of {checks.get('total')} checks)" \
+            if checks.get('failed') else ''
+        lines += [f"The checks of the final pull request {facts['pr']} failed{count}.",
+                  f'Find the cause, fix it in the epic worktree {worktree} (branch {branch}), run '
+                  'the tests and commit.']
+    else:
+        files = facts.get('conflicts') or []
+        lines += [f"The final pull request {facts['pr']} conflicts with its base branch {base}."
+                  if facts.get('pr') else f'The base branch {base} cannot merge into {branch}.']
+        if files:
+            lines += [f'The conflict files ({len(files)}):',
+                      *(f'- {short(f)}' for f in files[:MAX_FILES])]
+            if len(files) > MAX_FILES:
+                lines.append(f'- and {len(files) - MAX_FILES} more')
+        lines.append(f'Work in the epic worktree {worktree} (branch {branch}). A merge of the base '
+                     'can be open there: resolve it. Else fetch the base '
+                     f"(git fetch {facts.get('remote')} {base}) and merge it (git merge "
+                     'FETCH_HEAD). Resolve each file, run the tests and commit the merge.')
+    lines.append(f"Push the branch with a normal push (git push {facts.get('remote')} {branch}). "
+                 f'Never rebase, never force a push, and never write to the base branch {base}.')
+    if answer:
+        question, chosen = (short(t) for t in answer)
+        lines += [f'The last decision asked: {question}', f'The answer: {chosen}',
+                  'Apply this answer.']
+    return '\n'.join(lines)
+
+
 def event_text(event, flow, sid, facts, attempt, answer=None):
     """The event text of the job of one attempt. facts: `session` (the published run), then `pr`
     and `checks` ({failed, total}) for CI, or `branch`, `worktree` (of the integration branch) and
-    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt."""
+    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. The epic has its
+    own text (`epic_text`)."""
+    if epicstory.is_epic(sid):
+        return epic_text(event, flow, facts, attempt, answer)
     short = conductprompt.short
     lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for story {sid} of flow {flow}.']
     if event == CI:
@@ -184,7 +239,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:
         return attempt() if read_after(story, view) else LATER
-    return gave_up(conductor, event, view, attempt)
+    return gave_up(conductor, sid, event, view, attempt)
 
 
 def checked(flow, sid, story):
@@ -198,7 +253,9 @@ def checked(flow, sid, story):
         rec = {}
     if rec.get('sha'):
         return rec['sha'], rec.get('checked_pr')
-    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    info = flows.load_flow(flow) or {}
+    step = epicstory.step_of(info) if epicstory.is_epic(sid) else \
+        (info.get('steps') or {}).get(sid) or {}
     return step.get('published_sha'), step.get('pr')
 
 
@@ -235,9 +292,9 @@ def begin(flow, sid, event, subject, text, ask, entry):
     last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
     ref = conductprompt.newest_decision(flow, event, subject, after=last)
     if ref is None:
-        if decide.flow_starts(flow) >= decidejob.MAX_FLOW_STARTS:
-            return limit(flow, sid, event, entry, ask, 'the flow budget of '
-                         f'{decidejob.MAX_FLOW_STARTS} decision starts is spent')
+        if not decidebudget.starts_left(flow, sid):
+            return limit(flow, sid, event, entry, ask, 'the budget of '
+                         f'{decidejob.MAX_STORY_STARTS} decision starts of the story is spent')
         number = used(entry) + 1
         view = decide.start(flow, event, text(number, entry['answer']), subject)
         if view is None:
@@ -269,16 +326,19 @@ def asked(conductor, sid, event, entry, view, ask, attempt):
         return limit(conductor.flow, sid, event, entry, ask,
                      f"the question {view.get('qid')} of decision {view['ref']} has no answer")
     if answer.strip().lower() in conductprompt.STOPS:
-        return conductor.stop(f"the answer to the question {q['qid']} of decision "
-                              f"{view['ref']}: {answer}")
+        # the user stops the flow; a timer blocks this story only, or the limit question comes
+        return conductstop.stop_story(
+            conductor, sid, f"the answer to the question {q['qid']} of decision {view['ref']}: "
+            f'{answer}', q, lambda: limit(conductor.flow, sid, event, entry, ask,
+                                          f"the question {q['qid']} had no reply of the user"))
     return attempt(answer=[q.get('question') or '', answer], answered=False)
 
 
-def gave_up(conductor, event, view, attempt):
+def gave_up(conductor, sid, event, view, attempt):
     """The decision gave up: wait for its driver question. `Try the decision again` is the next
-    attempt, or FIXED when the cause is gone now; each other answer runs the stop path. A fix that
-    the driver found wrong has no question: the next attempt starts. Checks that need the user now:
-    USER."""
+    attempt, or FIXED when the cause is gone now; each other answer runs the stop path (the user
+    stops the flow, a timer blocks story sid only). A fix that the driver found wrong has no
+    question: the next attempt starts. Checks that need the user now: USER."""
     if view.get('problem') in decidecheck.REFUTED:
         return attempt()
     if view.get('problem') in decidecheck.NEEDS_USER:
@@ -286,8 +346,8 @@ def gave_up(conductor, event, view, attempt):
     q = conductprompt.find_question(conductor.flow, view.get('driver_question'))
     if q is not None and flows.unanswered(q):
         return WAIT
-    if conductprompt.chosen(q) != conductprompt.RETRY:
-        return conductor.stop(f'{event} decision stopped')
+    if not conductstop.retry(conductor.flow, sid, q):
+        return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
     if fixed:

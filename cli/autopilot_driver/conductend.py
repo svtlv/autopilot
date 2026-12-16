@@ -10,12 +10,11 @@ end stages need no worker, no chat and no model of their own:
                               `ci-failed`  question      `merge-conflict`  ended, the cleanup
                               decisions    `ci-other`    decisions         again ──► `ended`
 
-    after the pass ──► all_ended ──► epic: design publish ──► flow `done` ──► finish: record `done`
-                                      │        │
-                                      │        └─ refused, no request, or a live session: question
+    after the pass ──► all_ended ──► the epic gate (`conductepic`) ──► flow `done` ──► finish
+                                      │
                                       └─ a story failed or is blocked: no request, finish
 
-Note: a pass does one step of each story. `epic` runs when each story ended.
+Note: a pass does one step of each story. The epic gate runs when each story ended.
 
 Rules:
 - A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
@@ -24,21 +23,26 @@ Rules:
   waits for the decision, tries the cleanup again and ends the stage.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
-- The merge takes the published commit. A story with another one (a hand-pushed fix), or with a
+- The merge takes the published commit, and only after the checks of that commit passed, or the
+  repository is known to have no checks. A story with another commit (a hand-pushed fix), or with a
   publish that did not end (`conductpush.behind`), goes back to `ran`. The checks belong to the
   commit and request of the CI record (`sha`, `url`): `design merge` refuses another one, so
   `recheck` waits for new checks. A failure of an older commit needs no fix (`conductci.stale`). A
-  conflict that the user merged on the host (`in_epic`): `design merge` ends it, no fix model.
+  conflict that a push repaired (`conductci.merge_ci`) goes to `recheck` too, and its `none` needs
+  a clean merge state (strict). A conflict that the user merged on the host (`in_epic`), or that
+  the `merge-conflict` decision resolved, keeps its path: no new checks first.
 - A newer run of the story replaces the work: the story goes back to the stage `run`. It, a requeue
   and an end with no merge stop the fix model and cancel the open question (`release`).
 - With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, a
   CI result that is no pass and no failure, and the end of a fix cycle get one driver question
   (`ask`, fixed text and ids only). `Try again` resets the cause first and clears the question after
-  it. Each other answer runs the stop path.
-- The epic step (`epic`) marks the flow `reopened` (`flowdone.keep_open`), then publishes once
-  (`flowdone.epic_published` finds an earlier publish), so only the end of the flow is left
-  (`closed`). A live session keeps the flow open, and each pass tries the end again. Its question is
-  in the record field `epic` ({pr, ask}), not in `ask`.
+  it. Each other answer runs the stop path: the user stops the flow, and the timer (or a cancel)
+  blocks that story only (`conductstop`). The question of the epic step that can only stop the flow
+  (`epic-publish`) has no timer: it waits for the user and takes free text.
+- The end of the epic is `conductepic` (the gate: the base into `epic/<slug>`, the final request,
+  and `done` only when that request can merge). Its questions are in the record field `epic`
+  ({pr, ask}), not in `ask`. The virtual story `epic` uses `renewed`, `drop_ask` and `changes_open`
+  of this module.
 - A change request that still has work (`changeapply.route`, Story 13) holds `epic` and `finish`: no
   epic step and no final pull request start. A batch owns its story (`changeapply.owns`):
   `conductstory` runs no stage of it, so no publish, CI wait or merge (`ran`, `ci`, `merge`).
@@ -47,26 +51,22 @@ Rules:
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
   real flow.
 
-Layer: it imports `changeapply`, `ciwait`, `common`, `conductasks`, `conductci`, `conductfix`,
-`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `decide`, `epicmerge`, `flowdone`,
-`flows`, `questions`, `steps` and `watchdogjob`. `conductstory` and `conductsimple` import it.
+Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
+`conductfix`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `decide`, `epicmerge`,
+`flowdone`, `flows`, `questions` and `watchdogjob`. `conductstory`, `conductepic` and
+`conductsimple` import it.
 """
 import functools
 import os
 
 from . import (
-    changeapply, ciwait, common, conductci, conductfix, conductpr, conductprompt, conductpush,
-    conductrec, decide, epicmerge, flowdone, flows, questions, steps, watchdogjob)
-from .conductasks import (  # the texts of the driver questions live there
-    ASKS, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, FINISH, LOG, STOP_FLOW, TRY_AGAIN, WHYS, ask_text,
-    epic_text)
+    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprompt, conductpush,
+    conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, watchdogjob)
+from .conductasks import ASKS, STOP_FLOW, TRY_AGAIN, WHYS, ask_text  # the texts of the questions
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
-OFFLINE = 'offline'  # no question: the network is off, and the next pass publishes again
-NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
-NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
 
 note = conductprompt.note
 
@@ -115,7 +115,8 @@ def mark_ended(flow, sid, story, step):
         drop_ask(flow, story, why)
         if step['state'] != 'done':
             conductfix.settled(flow, sid, story, why, stop=True)
-        conductrec.update_story(flow, sid, stage='ended', ask=None)
+        # the open cycles close in the same write: no later pass asks or stops the story again
+        conductrec.update_story(flow, sid, stage='ended', ask=None, fix=renewed(story)['fix'])
         note(flow, f"story {sid} is {step['state']}: the conductor ends its stages",
              'the state of the story in flow.json')
 
@@ -256,7 +257,7 @@ def ci_stage(conductor, sid, step, story, info):
     if step.get('pr'):  # a later publish can have a new request: it gets its own wait
         story = conductci.begin(flow, sid, step['pr'], step.get('published_sha'))
     url = story['ci']['url']
-    result = conductci.poll(flow, sid, story, step.get('worktree'))
+    result = conductci.poll(flow, sid, story, step.get('worktree'), strict=conflicted(step))
     if result is None:
         return None
     if result in ciwait.MERGEABLE:
@@ -315,14 +316,15 @@ def fix(conductor, sid, story, event, facts, gone=None):
 
 # the merge -----------------------------------------------------------------------------------
 
-def recheck(flow, sid):
-    """A publish came after the checks: back to the stage `ci` for the new commit."""
+def recheck(flow, sid, why='old checks do not count'):
+    """A publish came after the checks: back to the stage `ci` for the new commit. The stage, the
+    new CI record and the new fix cycles are one write, so a kill repeats it or finds it done."""
     step, story = step_of(flow, sid), conductrec.story(conductrec.read(flow), sid)
     if not step.get('pr'):  # a publish that a kill stopped before its request ends first
         return publish_again(flow, sid, story)
     new = conductci.new(step['pr'], step.get('published_sha'))
     conductrec.update_story(flow, sid, stage='ci', **dict(renewed(story), ci=new))
-    note(flow, f'story {sid} has a new commit: its checks start again', 'old checks do not count')
+    note(flow, f'story {sid} has a new commit: its checks start again', why)
 
 
 def merge_now(conductor, sid, ci=None):
@@ -359,7 +361,10 @@ def merge_stage(conductor, sid, step, story, info):
                 and conductpush.behind(flow, sid, step, story['run_session']):
             return publish_again(flow, sid, story)
         if there or not hit:
-            out = merge_now(conductor, sid, None if conflicted(step) else story['ci'])
+            found, ci = (True, None) if there else conductci.merge_ci(step, story, on_host)
+            if not found:  # a push repaired the conflict: the checks of the new commit come first
+                return recheck(flow, sid, 'the push that repaired the conflict has no checks yet')
+            out = merge_now(conductor, sid, ci)
             if out != MERGE:
                 return out
             step = step_of(flow, sid)
@@ -403,9 +408,10 @@ def ask(conductor, sid, why, result=None):
     """Ask the driver question `why` of the story once (an open one with the same text is reused).
     result: the class of `ci-other`."""
     flow = conductor.flow
-    qid = conductprompt.driver_question(flow, ask_text(why, flow, sid, result),
-                                        [STOP_FLOW, TRY_AGAIN], ASKS[why],
-                                        about=f' of story {sid}')
+    qid = conductprompt.driver_question(
+        flow, ask_text(why, flow, sid, result), [STOP_FLOW, TRY_AGAIN],
+        conductstop.reason_of(flow, sid, ASKS[why]), about=f' of story {sid}',
+        recommend=conductstop.timer(flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': None})
@@ -422,14 +428,19 @@ def drop_ask(flow, story, why):
 def wait_ask(conductor, sid, story):
     """Act on the answer to the driver question of the story. `Try again` resets the cause first (a
     new fix cycle, a new read of the checks) and clears the question after it, so a kill between
-    the two repeats the reset. Each other answer runs the stop path."""
+    the two repeats the reset. Each other answer runs the stop path (`conductstop.stop_story`): the
+    user stops the flow, and the timer blocks this story only."""
     flow, asked = conductor.flow, story['ask']
     q = conductprompt.find_question(flow, asked.get('qid'))
     if q is not None and flows.unanswered(q):
         return None
     answer, why = conductprompt.chosen(q), asked.get('why')
+    if conductanswer.free_text(q, answer):  # a question with no timer: a free reply is `Try again`
+        answer = TRY_AGAIN
     if answer != TRY_AGAIN:
-        return conductor.stop(f"the driver question {asked.get('qid')}: {answer or 'no answer'}")
+        return conductstop.stop_story(
+            conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
+            functools.partial(conductstop.reask_story, conductor, sid, asked, q))
     if why in (CI, MERGE):
         conductfix.renew(flow, sid, why)
     if why in (CI, 'ci-other'):  # the user can have pushed a fix
@@ -438,133 +449,3 @@ def wait_ask(conductor, sid, story):
     note(flow, f"the answer to the driver question {asked.get('qid')} of story {sid}: {answer}",
          'the conductor goes on', question=asked.get('qid'))
     return None
-
-
-# the end of the epic -------------------------------------------------------------------------
-
-def epic(conductor, info):
-    """The end of the epic when every story ended: True when the record can be `done`, else the
-    result of the pass (None: a question waits)."""
-    flow = conductor.flow
-    if changes_open(conductor, info):
-        return None  # no epic step and no final pull request before the change requests end
-    if not enabled():
-        return True
-    info = flows.load_flow(flow) or info
-    left = [sid for sid, step in (info.get('steps') or {}).items() if step.get('state') != 'done']
-    if left:
-        if not conductprompt.logged(flow, kind='note', text=NO_EPIC_PR):
-            note(flow, NO_EPIC_PR, f"these stories are not done: {', '.join(sorted(left))}")
-        return True
-    if info.get('state') == flows.DONE:
-        return True
-    if info.get('state') in flows.STOP_STATES:
-        return None  # the next pass ends the conductor
-    flowdone.keep_open(flow, info)
-    saved = (conductrec.read(flow) or {}).get('epic') or {}
-    asked = saved.get('ask')
-    if not asked and not flowdone.epic_published(info):
-        why = open_request(flow, info)
-        if why:
-            return None if why == OFFLINE else ask_epic(conductor, why)
-        info = flows.load_flow(flow) or info
-    if flowdone.epic_published(info) and closed(flow, info, saved):
-        return True
-    if asked:
-        return wait_epic(conductor, asked)
-    note(flow, 'the epic is published, but its flow is not done',
-         f"live sessions: {', '.join(live_sessions(flow)) or 'none'}")
-    return ask_epic(conductor, EPIC_PUBLISH)
-
-
-def save_epic(flow, **fields):
-    """Set fields of the record field `epic`: {pr, ask}."""
-    with conductrec.edit(flow) as rec:
-        rec.update(epic={'pr': None, 'ask': None, **(rec.get('epic') or {}), **fields},
-                   state='running')
-
-
-def open_request(flow, info):
-    """`AP design publish` with the text of `conductpr`: None when the pull request is open, else
-    the `why` of the question (OFFLINE: none). It is safe to run again after a kill."""
-    try:
-        out = steps.publish_epic(flow, body=conductpr.body(flow, info))
-    except conductpush.REFUSALS as exc:
-        problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'publish of the epic', problem):
-            return OFFLINE
-        note(flow, 'the conductor could not publish the epic', problem)
-        return EPIC_PUBLISH
-    pr, skipped = out.get('pr'), common.one_line(out.get('skipped'))
-    if not pr:
-        if conductpush.offline(flow, 'publish of the epic', skipped):
-            return OFFLINE
-        note(flow, 'the publish of the epic opened no pull request', skipped)
-        return EPIC_NO_PR
-    note(flow, 'the conductor published the epic pull request',
-         f"{pr['url']}: {skipped}" if skipped else pr['url'])
-    return None
-
-
-def closed(flow, info, saved):
-    """True when the published epic has a `done` flow: `design publish` closed it, or this call
-    does, because its last live session ended. The open question of the epic step goes then.
-    saved: the record field `epic`."""
-    if saved.get('pr') != info['epic']['pr']:
-        save_epic(flow, pr=info['epic']['pr'])
-    if info.get('state') != flows.DONE:
-        if live_sessions(flow):
-            return False  # no write of flow.json in each pass
-        with flows.edit_flow(flow) as fresh:
-            if not flowdone.close_epic(fresh):
-                return False
-    if saved.get('ask'):
-        drop_ask(flow, saved, 'the flow is done')
-        save_epic(flow, ask=None)
-    return True
-
-
-def ask_epic(conductor, why):
-    """Ask the driver question `why` of the epic step once; its id goes to the record."""
-    flow, (options, reason) = conductor.flow, EPIC_ASKS[why]
-    with flows.edit_flow(flow) as info:
-        # an active flow with its request counts as finished: nothing would wake the chat for the
-        # question, and no watchdog would start a lost conductor that waits for the answer
-        if info.get('state') not in flows.QUIET_STATES and flowdone.flow_finished(info):
-            info['reopened'] = common.now()
-    qid = conductprompt.driver_question(flow, epic_text(why, flow), options, reason,
-                                        about=' of the epic')
-    if qid is None:
-        return conductor.result('quiet', reason='the flow is quiet')
-    save_epic(flow, ask={'qid': qid, 'why': why})
-    return None
-
-
-def wait_epic(conductor, asked):
-    """Act on the answer to the question of the epic step. Each answer that is no option here runs
-    the stop path."""
-    flow, qid = conductor.flow, asked.get('qid')
-    q = conductprompt.find_question(flow, qid)
-    if q is not None and flows.unanswered(q):
-        return None
-    answer = conductprompt.chosen(q)
-    if answer == FINISH:
-        return finish_flow(flow)
-    if answer != TRY_AGAIN:
-        return conductor.stop(f"the driver question {qid}: {answer or 'no answer'}")
-    save_epic(flow, ask=None)
-    note(flow, f'the answer to the driver question {qid} of the epic: {answer}',
-         'the conductor goes on', question=qid)
-    return None
-
-
-def finish_flow(flow):
-    """`flow done` of the user's choice: True, or None while a live session or another open
-    question keeps the flow open. The answer stays, so each pass tries it again."""
-    try:
-        flowdone.done_by_hand(flow)
-    except flows.FlowError as exc:
-        if not conductprompt.logged(flow, kind='note', text=NOT_DONE_YET):
-            note(flow, NOT_DONE_YET, common.one_line(exc))
-        return None
-    return True

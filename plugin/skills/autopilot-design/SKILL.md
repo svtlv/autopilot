@@ -4,7 +4,7 @@ description: This skill should be used when the user runs "/autopilot-design" or
 argument-hint: "[task description | --convert <design file>]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill
 metadata:
-  version: "2.2.1"
+  version: "2.3.0"
 ---
 
 # Autopilot Design
@@ -128,10 +128,14 @@ edit of the epic file.
 
 ## Step 3 — End the Flow
 
-The flow ends `done` with the epic pull request, or `stopped` after a no,
-a `reject` or a stop of the user. Write the final report as "End the Flow"
-in `orchestrator.md` says ("Reports for the User" in `report.md`). After a
-no, name the epic file: it stays in `docs/designs/`, and no story starts.
+The flow ends `done` when the epic pull request is ready to merge, or
+`stopped` after a no, a `reject` or a stop of the user. Write the final report
+as "End the Flow" in `orchestrator.md` says ("Reports for the User" in
+`report.md`), and only for a request that is ready to merge. A conflict, a
+failed check or a push on the epic branch is work to do, not an open item and
+not a question. If one appears between `done` and the report, correct it
+first. After a no, name the epic file: it stays in `docs/designs/`, and no
+story starts.
 
 ## Convert an svtlv Design
 

@@ -55,6 +55,26 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.3.0
+
+Version 2.3.0 is the first plugin release with a separate CLI. The CLI
+has its own version line: it is 1.0.0 now. The plugin and the CLI come
+from the same repository, and each has its own release.
+
+| Change | What it does | Details |
+|---|---|---|
+| The CLI is a separate part | The driver is now the installed `autopilot` command (CLI 1.0.0). The plugin holds no copy of it. A skill finds the command through `find_cli.py` and accepts the CLI versions in `plugin/scripts/cli-versions.json` (now `>=1.0.0,<2.0.0`). Install the CLI first. | [Install](#install) |
+| The decision budget is for each story | The driver counts the decision starts for each story (at most 30 for each story), and the design and the flow form one more group. A story with no start left sends no trivial prompt to you: the driver takes the safe answer. A timer that ends blocks that one story. It never stops the whole flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| A story merges after the checks of its commit | The conductor merges a story only after the checks of the commit that it merges have passed, or the repository has no checks. A conflict that a push repaired goes back to the checks first. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| An epic is ready to merge before its flow ends | The conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks, and pushes. The flow is `done` only when the final pull request can merge. The final report comes only then. | [The End of a Flow](#the-end-of-a-flow) |
+| Two model choices | Agrouter is the recommended choice of a new setup. Fixed models are the choice for a user who does not want Agrouter (no router, no key). | [Setup](#setup) |
+
+**Note:** the five changes are in the table above. The first one changes
+how you install the plugin. The other four change what a flow does. A flow
+that is active continues after the upgrade, but a step that the upgrade
+stopped needs a recovery. See
+[Upgrade From the 2.2.1 Plugin](https://github.com/svtlv/autopilot/blob/master/docs/upgrade-from-2.2.1.md).
+
 ## What Is New in 2.2.1
 
 | Change | What it does | Details |
@@ -160,7 +180,7 @@ or a lost chat loses no work.
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
 | COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
-| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. |
+| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes: the request is ready to merge when you get the report. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged after its pull request checks pass. It is also merged with no CI wait (the flow log says why) when it has no pull request, when the driver cannot read the URL of the pull request, when its host is not GitHub or GitLab, or when `gh` or `glab` is missing. A valid pull request whose host shows no check after 5 minutes is merged too. |
@@ -238,10 +258,10 @@ again.
 
 | Situation | Behavior |
 |---|---|
-| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. Then the flow is `done`. |
+| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. The conductor then merges the base into `epic/<slug>` and pushes it, and it corrects a conflict and failed checks. The flow is `done` only when the request can merge: no conflict, and its checks passed (or the repository has no checks). A manual `design publish` ends the flow at once. |
 | The run of a SIMPLE flow is done and published | The flow is `done`, also with "push only" and "keep it local". |
 | A run failed or was stopped, a push failed, or a story is not merged | The flow is not `done`, and the epic stays in `docs/designs/`. |
-| The flow is `done` | The chat writes the final report and stops its watcher. The hooks ask for no watcher. Nothing restarts a run or wakes the chat. |
+| The flow is `done` | The chat writes the final report and stops its watcher. The hooks ask for no watcher. Nothing restarts a run or wakes the chat. The report of an epic comes only when its request is ready to merge. A conflict or a failed check is work to do, not an open item: if one appears before the report, the chat corrects it first. |
 | A flow is finished with no publish | Tell the chat. It runs `AP flow done --flow <flow>`. |
 
 ## Lost State
@@ -702,14 +722,14 @@ The CLI runs from a copy of `cli/` alone.
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |
 | `plancheck`, `sessions`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `readiness`, `control`, `resumematch` | plans and runs: `check-plan`, session start and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the reasons for a draft, stop and resume, the checks of the session resume |
 | `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `termreport`, `termwatch`, `termcmd`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, its text for a terminal, the terminal watcher of a flow, its commands, agrouter log lines per session |
-| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductprompt`, `conductstory`, `conductend`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `conductfix`, `conductfail`, `conductheal`, `conductlaunch`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the prompts of the design session and of a story plan session that the conductor handles, the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan |
+| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `epicsync`, `epicready`, `epicstory`, `epicstage`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `conductprompt`, `conductstory`, `conductepic`, `conductend`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `conductfix`, `conductfail`, `conductstop`, `conductheal`, `conductlaunch`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan |
 | `account`, `chataccount`, `quota`, `quotadisk` | the account record of a session, a limit episode and the chat of a flow, and `quota-probe` (see "Which Account Is Limited" in [limits.md](skills/autopilot/references/limits.md)) |
 | `acctswitch`, `switchreport`, `sessioncarry` | the account switch: move the sessions to the new account of the chat, the `ACCOUNT CHANGED` text, and the copy of the conversation files in `resume` |
 | `hostenv`, `jobs`, `sleepguard`, `probe`, `proberesume`, `probeaccount` | the supervisor outside the chat: the clean environment, the user job and its fallback, the sleep assertion, and the checks `probe host-lifetime`, `probe codex-resume` and `probe account-resume` |
 | `guard`, `watchdog`, `watchdogjob`, `conductwatch` | the watchdog: the guard record and the progress of a session, the checks and restarts, the user job on each system, the restart of a lost conductor |
 | `wakeplan`, `wakecmd`, `waitcli`, `idlewake` | the wake-up at a limit reset: the wake record of a flow, `flow wake` and its parser; the wake-up of an idle flow |
 | `grouped`, `ciwait`, `loginwait`, `netwait` | less model use and the waits: held updates, the CI checks, the login status and its question, the network error of a CLI and the network check |
-| `decide`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
+| `decide`, `decidebudget`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the count of the starts for each story (`decidebudget`), the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qnudge`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the notification and the nudge process, `extend` of a held prompt, the sessions that wait for you |
 | `supervisor/` | the detached supervisor: `core`, `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `decision` (the one attempt of a decision model) |
 | `cli` | the argparse parser and `main` |
@@ -892,11 +912,12 @@ as it was.
 
 ## Install
 
-**Status:** the plugin installs from the marketplace of this repository, and it
-needs the installed `autopilot` CLI. A marketplace install takes only
-`plugin/`, so the plugin never holds the CLI. The release of the CLI (the
-Homebrew cask and the install scripts) is not published yet: until it is, the
-install commands that the finder prints do not work.
+**Status:** the plugin (2.3.0) installs from a marketplace, and it needs the
+installed `autopilot` CLI (1.0.0 or a later 1.x). A marketplace install takes
+only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
+release (tag `v1.0.0`): the Homebrew cask and the install scripts. The commands
+to install the CLI, the plugin and the dependencies are in the
+[README of the repository](../README.md#install).
 
 The driver and the plugin sit in one repository. The driver reads no file of
 `plugin/`: its data files (the decision model, the design format, the wrapper
@@ -944,21 +965,32 @@ installed CLI too.
 ### Install from the marketplace
 
 Install the CLI first (see "The CLI That the Plugin Needs"), then the plugin. Add only one
-marketplace of autopilot. The marketplace of this repository is `svtlv-autopilot`; it is not
-the old marketplace of the plugin.
+marketplace of autopilot. Two marketplaces give the same plugin, named `autopilot`:
+`svtlv-cc-stuff` (the marketplace of `svtlv/cc-stuff`, for Claude Code and Codex) and
+`svtlv-autopilot` (the marketplace of this repository).
 
-Claude Code:
+Claude Code, from `svtlv-autopilot`:
 
 ```bash
 claude plugin marketplace add svtlv/autopilot
 claude plugin install autopilot@svtlv-autopilot
 ```
 
-Codex:
+Codex, from `svtlv-autopilot`:
 
 ```bash
 codex plugin marketplace add svtlv/autopilot
 codex plugin add autopilot@svtlv-autopilot
+```
+
+From `svtlv-cc-stuff`, use its name and its repository:
+
+```bash
+claude plugin marketplace add svtlv/cc-stuff
+claude plugin install autopilot@svtlv-cc-stuff
+
+codex plugin marketplace add svtlv/cc-stuff
+codex plugin add autopilot@svtlv-cc-stuff
 ```
 
 ### Update
@@ -984,6 +1016,22 @@ codex plugin add autopilot@svtlv-autopilot
 
 Codex has no `plugin update` command. The `add` command installs the new
 version from the upgraded marketplace.
+
+For the plugin from `svtlv-cc-stuff`, use the name of that marketplace:
+
+```bash
+claude plugin marketplace update svtlv-cc-stuff
+claude plugin update autopilot@svtlv-cc-stuff
+
+codex plugin marketplace upgrade svtlv-cc-stuff
+codex plugin add autopilot@svtlv-cc-stuff
+```
+
+For `svtlv-cc-stuff`, `codex plugin marketplace upgrade` sees no change in the
+marketplace repository. So run `codex plugin add` again to get the new version.
+
+To update the CLI, run `brew update && brew upgrade --cask autopilot`, or run the install
+script of your system again.
 
 To start a flow after the install, use the commands of the [Skills](#skills)
 table.

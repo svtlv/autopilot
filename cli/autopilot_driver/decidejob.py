@@ -86,7 +86,11 @@ DESIGN_EVENTS = ('design-prompt', 'design-format')  # the events that also get t
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
 MAX_STARTS = 2           # the starts of one event: one retry with the same job bytes
-MAX_FLOW_STARTS = 30     # the decision starts of one flow
+# The decision starts of one story. The design and flow decisions that have no story form one more
+# group with the same limit (`decide.story_starts`). One story, with a retry for each decision:
+# 8 plan prompts x 2 = 16, `run-failed` 2, one `ci-failed` cycle 2 x 2 = 4, one `merge-conflict`
+# cycle 2 x 2 = 4. The sum is 26, so 30 leaves 4 starts.
+MAX_STORY_STARTS = 30
 START_TIMEOUT_S = 1200   # the time limit of one start
 CHECK_WAIT_S = 3600      # the time after the end of a model that a check that is not final waits
 

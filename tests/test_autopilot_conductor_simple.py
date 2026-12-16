@@ -22,12 +22,12 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductor, conductprompt, conductrec, conductstory, flowcmd, flows, plancmd,
-    questions, sessions, simplestory, supervisor, timing, wake)
+    common, conductor, conductprompt, conductrec, conductstop, conductstory, flowcmd, flows,
+    plancmd, questions, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
-from test_autopilot_conductor_prompt import FakeProc, Killed, SID  # noqa: E402
+from test_autopilot_conductor_prompt import FakeProc, Killed, SID, timer_answer  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
 TASK = 'add caching'  # the task of the flow that DecideCase makes
@@ -168,6 +168,56 @@ class Prompts(SimpleCase):
         [message] = self.inbox()
         self.assertEqual((message['summary'], message['by']), (REVIEW_SKIP, 'autopilot'))
         self.assertEqual((self.launch.calls, self.asks()), ([], []))  # no model, no question
+
+
+class NoTimer(SimpleCase):
+    """Story 14: no other story can go on in a SIMPLE flow, so its driver questions have no timer.
+    Only an answer of the user stops the flow, and a free reply is `Try again`."""
+
+    def failed_plan(self):
+        self.step()  # the plan session
+        self.end_session('failed')
+        self.step()
+        [q] = self.asks()
+        return q
+
+    def test_the_question_has_no_timer_and_waits_after_the_old_deadline(self):
+        q = self.failed_plan()
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
+        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
+            questions.sweep(self.flow)
+        self.assertIsNone(self.step())
+        self.assertTrue(flows.unanswered(self.asks()[0]))
+        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
+
+    def test_a_free_reply_is_try_again_and_the_stop_answer_of_the_user_stops_the_flow(self):
+        q = self.failed_plan()
+        questions.answer(q['qid'], text='the checkout is fine now')
+        self.assertIsNone(self.step())  # `Try again`: the plan session is still failed
+        self.assertIsNone(self.step())
+        [old, new] = self.asks()
+        self.assertEqual((old['state'], new['recommend']), ('answered', None))
+        self.answer(new, conductstory.STOP_FLOW)
+        self.assertEqual(self.step()['conductor'], 'stopped')
+
+    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+        self.step()
+        self.end_session('failed')
+        old = questions.add(self.flow, conductrec.LABEL,
+                            conductstory.ask_text('plan', self.flow, simplestory.SIMPLE_ID,
+                                                  self.sdir.name),
+                            'the plan session ended with no plan', conductstory.ASK_KEY,
+                            options=[conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
+                            kind='choice', recommend=1)  # a question of an older version
+        self.step()  # it finds the open question with the same text
+        self.assertEqual(self.story()['ask']['qid'], old['qid'])
+        timer_answer(self.flow, old['qid'])
+        self.assertIsNone(self.step())  # the stop of the timer is no stop of the flow
+        [_, new] = self.asks()
+        self.assertEqual((new['kind'], new['recommend']), ('question', None))
+        self.assertEqual(self.story()['ask']['qid'], new['qid'])
+        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
 
 
 class Restarts(SimpleCase):

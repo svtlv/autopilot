@@ -261,7 +261,10 @@ After a limit, a restart of the chat, or a new chat taking charge:
 4. A run that ended meanwhile: post the missed lines, write the final report
    (`report.md`), then mark it: `AP mark-reported --flow <flow>` when the report
    covers all work of the flow, else `AP mark-reported <session>`. A `stopped` run waits for
-   "resume"; a `failed` one goes through `recovery.md`.
+   "resume"; a `failed` one goes through `recovery.md`. The report of an epic
+   waits for `FLOW done`: its final request is ready to merge then. A conflict
+   or a failed check on that request is work to do, not an open item; correct
+   it first ("End the Flow" in `orchestrator.md`).
 5. A `lost` session (a run or a plan; its supervisor died) has not ended.
    Do what the last lines of `AP next` say: run `AP resume <session>` for
    `resume:`, or in a flow `AP flow recover --flow <flow>`

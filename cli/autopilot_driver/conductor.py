@@ -49,13 +49,14 @@ Rules:
 - A design session that handed a long usage limit to the agent (`limit.handled_by = agent`) is
   not lost: the conductor asks no question and waits for its resume after the reset.
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
-  calls `flowcmd.stop_flow`, which waits for no active claim.
+  calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
+  a question of the design stage: those questions have no timer (`conductstop`, Story 14).
 
-Layer: it imports `changeapply`, `common`, `conductlaunch`, `conductlease`, `conductprompt`,
-`conductrec`, `conductsimple`, `conductstory`, `decide`, `design`, `designsession`, `designstart`,
-`epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`, `qnudge`, `questions`,
-`simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd` and the watchdog start
-it through `conductlaunch`.
+Layer: it imports `changeapply`, `common`, `conductanswer`, `conductlaunch`, `conductlease`,
+`conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
+`designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
+`qnudge`, `questions`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
+and the watchdog start it through `conductlaunch`.
 """
 import contextlib
 import io
@@ -65,9 +66,10 @@ import sys
 import time
 
 from . import (
-    changeapply, common, conductlaunch, conductlease, conductprompt, conductrec, conductsimple,
-    conductstory, decide, design, designsession, designstart, epicexplain, flowcmd, flowdone, flows,
-    guard, jobs, qnudge, questions, simplestory, watchdogjob)
+    changeapply, common, conductanswer, conductlaunch, conductlease, conductprompt, conductrec,
+    conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
+    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, simplestory,
+    watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -357,8 +359,8 @@ class Conductor:
         q = find_question(self.flow, view.get('driver_question'))
         if q is not None and flows.unanswered(q):
             return None
-        if chosen(q) != conductprompt.RETRY:
-            return self.stop(DECISION_STOPPED)
+        if not conductstop.retry(self.flow, None, q):  # only the user stops the flow
+            return conductstop.stop_story(self, None, DECISION_STOPPED, q)
         chk, subject = dict(rec['check']), format_subject(rec)
         verdict = design.check_design(self.epic_path(chk['file']))
         new = find_format(self.flow, subject, after=view['ref']) \
@@ -458,7 +460,9 @@ class Conductor:
 
     def ask(self, rec, why, sid=None):
         """Ask the driver question `why` once (an open one with the same text is reused)."""
-        qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why])
+        # no other story can go on: the question has no timer, so only the user stops the flow
+        qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why],
+                                            recommend=None)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
         conductrec.update(self.flow, ask={'qid': qid, 'why': why, 'session': sid},
@@ -472,8 +476,12 @@ class Conductor:
         if q is not None and flows.unanswered(q):
             return None
         answer = chosen(q)
-        if answer not in (TRY_AGAIN, DESIGN_AGAIN):
-            return self.stop(f"the driver question {ask.get('qid')}: {answer or 'no answer'}")
+        if conductanswer.free_text(q, answer):  # a free reply counts as the other option
+            answer = DESIGN_AGAIN if ask.get('why') == 'recovery' else TRY_AGAIN
+        if answer not in (TRY_AGAIN, DESIGN_AGAIN):  # only the user stops the flow
+            return conductstop.stop_story(
+                self, None, f"the driver question {ask.get('qid')}: {answer or 'no answer'}", q,
+                lambda: self.clear_ask(ask))
         if answer == DESIGN_AGAIN:
             changeapply.reopen_design(self.flow)  # the new session has to get them too
         with conductrec.edit(self.flow) as saved:
@@ -486,6 +494,14 @@ class Conductor:
             saved.update(ask=None, state='running')
         note(self.flow, f"the answer to the driver question {ask.get('qid')}: {answer}",
              'the conductor goes on', question=ask.get('qid'))
+        return None
+
+    def clear_ask(self, ask):
+        """The driver question ended with no reply of the user (the timer of an old question, or a
+        cancel): clear it, and the next pass asks again with no timer."""
+        conductrec.update(self.flow, ask=None, state='running')
+        note(self.flow, f"the driver question {ask.get('qid')} has no reply of the user",
+             'the conductor asks again', question=ask.get('qid'))
         return None
 
     def stop(self, reason):

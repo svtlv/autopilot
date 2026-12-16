@@ -1,6 +1,6 @@
 """The text of the epic pull request (Story 12), with no model.
 
-`conductend.epic` gives it to `steps.publish_epic` when every story is done:
+`conductepic.open_request` gives it to `steps.publish_epic` when every story is done:
 
     the title of the epic
     the goal: the first sentences of its `Goal` section   (no epic file: no goal)

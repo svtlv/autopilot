@@ -49,6 +49,10 @@ asks no answered prompt again:
                                       answer: [question, answer] that the decision applies}
                         published     what the publish of the run gave, {pr, pushed, skipped}:
                                       no second publish runs
+                    the virtual story `epic` (Story 14, `epicstory`: the final pull request) has a story
+                    record too, for its `fix` cycles of the events `ci-failed` and `merge-conflict`
+                    and its `ci` record. It is never in `flow.json`, and its stage is `ended`: it
+                    has no stage of a story, so `claim_stage` and `watched` see no work in it
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
                     question of the epic step, {qid, why}}
     changes         story id: how far the conductor is with the change requests of the story
@@ -84,14 +88,14 @@ MAX_RESTARTS starts in a row that change no step field end the restarts (`refuse
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
 `flow recover` also gives one `continue` item that starts a lost conductor (`restart_due`).
 
-Layer: it imports only `common`, `flows` and `simplestory`. The caller gives the test of a
+Layer: it imports only `common`, `epicstory`, `flows` and `simplestory`. The caller gives the test of a
 finished flow (`flowdone.flow_finished`) to `pending`, `restart_due` and `owns`, so this module
 stays below `flowdone`.
 """
 import contextlib
 import json
 
-from . import common, flows, simplestory
+from . import common, epicstory, flows, simplestory
 from .common import now, read_json, write_json
 
 RECORD = simplestory.RECORD
@@ -177,7 +181,8 @@ def update(flow, **fields):
 def story(rec, sid):
     """The story record of the story sid in the record rec, with each field (a new copy)."""
     data = ((rec or {}).get('stories') or {}).get(sid)
-    return _filled(data if isinstance(data, dict) else {}, STORY_DEFAULTS)
+    defaults = dict(STORY_DEFAULTS, stage='ended') if epicstory.is_epic(sid) else STORY_DEFAULTS
+    return _filled(data if isinstance(data, dict) else {}, defaults)
 
 
 def update_story(flow, sid, **fields):

@@ -337,7 +337,7 @@ The plan of each story settles the questions of its rows and records the answer.
 | 12 | 11 | Is a GoReleaser builder usable for a Python tree? | No. The plan confirms it and keeps `build_release.py`. |
 | 13 | 12 | Where do the scripts install the files? | Launcher in `~/.local/bin`, `lib/` in `~/.local/share/autopilot/<version>`. On Windows: `%LOCALAPPDATA%\Programs\autopilot`. |
 | 14 | 13 | How is the 2.2.1 fixture made? | Run the 05cea83 driver once in a new folder and commit the result as a fixture. |
-| 15 | 14 | How do the release notes join the generated notes? | Pass the notes file of the tag (`docs/releases/<tag>.md`) with `--notes-file` and add `--generate-notes`. |
+| 15 | 14 | How do the release notes join the generated notes? | Pass the notes file of the tag (`docs/releases/<tag>.md`) with `--notes-file` and add `--generate-notes`. Answer (story 14): keep the default. `release.yml` (story 11) already passes `docs/releases/<tag>.md` with `--notes-file` and adds `--generate-notes`, so story 14 adds `docs/releases/v1.0.0.md` and a test of it (`tests/test_release_notes.py`) and does not change the workflow. |
 | 16 | 8 | Which host commands install a plugin from a Git marketplace without a login in CI? | Use the host commands for a marketplace add and a plugin install. If a host needs a login in CI, keep the Git fixture check for that host, run the host install by hand once, and record the result in the release notes. |
 
 ## 8. Decision log

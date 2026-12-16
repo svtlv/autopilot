@@ -308,7 +308,8 @@ limit and, in a follow-up job, the answer of the user.
    fix that the answer names and then resume. Do not ask the same question
    again. For `Resume after the reset` before the reset time, write
    `gave-up`: the driver asks the user. A stop answer (`Stop the story`,
-   `Stop the flow`) starts no job: the conductor stops the flow.
+   `Stop the flow`) starts no job. Only a stop answer of the user stops the
+   flow: a timer that takes a stop answer blocks that one story only.
 6. When no resume and no question can help, write `gave-up`.
 
 ## Event `ci-failed`
@@ -339,7 +340,8 @@ the story.
 7. A job with an answer: the event text holds the lines `The last decision
    asked:` and `The answer:`. Apply the answer, then do steps 3 to 5. Do not
    ask the same question again. A stop answer (`Stop the story`, `Stop the
-   flow`) starts no job: the conductor stops the flow.
+   flow`) starts no job. Only a stop answer of the user stops the flow: a
+   timer that takes a stop answer blocks that one story only.
 8. When no fix and no question can help, write `gave-up`.
 
 ## Event `merge-conflict`
@@ -378,6 +380,29 @@ asks one question (step 6) and takes no side of a conflict without a check.
    ask the same question again.
 8. When no solution and no question can help, run `git merge --abort` and
    write `gave-up`.
+
+## The Epic as the Subject
+
+The final pull request of an epic can fail its checks, or conflict with its
+base branch. The job of `ci-failed` or `merge-conflict` has then the story
+`epic`: it is no story of the epic file. The model runs in the worktree of the
+integration branch `epic/<slug>`. The event text names the worktree, the branch,
+the remote and the base. The steps of the two events above hold, with these
+changes:
+
+- Work in the epic worktree only, and commit on `epic/<slug>`.
+- `ci-failed`: fix the cause, run the tests, commit and push the branch with a
+  normal push. Do not run `AP publish`, and do not wait for the new checks.
+- `merge-conflict`: a merge of the base can be open in the worktree: resolve
+  it. Else run `git fetch <remote> <base>` and `git merge FETCH_HEAD`. Resolve
+  each file, run the tests, commit the merge and push the branch.
+- Never rebase. Never force a push. Never write to the base branch. Never
+  merge the final pull request: only the user does that.
+- The driver checks the real state. `ci-failed` is `fixed` when the checks of
+  the pushed head pass. `merge-conflict` is `fixed` when no merge is open, the
+  base is in the branch and the remote has the commit of the branch.
+- A question of the epic has no timer. Only a stop answer of the user stops
+  the flow.
 
 ## Event `plan-change`
 

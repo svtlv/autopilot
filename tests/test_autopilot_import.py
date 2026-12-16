@@ -1,5 +1,6 @@
 """The imported Autopilot snapshot: the files outside `cli/`, `plugin/` and `tests/` that the tests
-read exist, no imported file names the old repository, and one version covers the plugin (the two
+read exist, no imported file names the old repository (five files name its marketplace and no path
+below it), and one version covers the plugin (the two
 manifests and the five skills agree with each other; the number is no constant here)."""
 import json
 from pathlib import Path
@@ -50,6 +51,19 @@ NAMES_THE_SOURCE = {
     'tests/fixtures/legacy_221/README.md': 'has the source commit and the rebuild command',
     'tests/fixtures/legacy_221/check_221.py': 'its header names the commit of the copied functions',
 }
+# These files name the marketplace repository of the old name and its marketplace (story 14): the
+# install guide, the update commands, the release steps of the owner and the tests of these texts.
+# The marketplace is the way a user installs the plugin, so the name is no leftover of the import.
+# They name no path below the old repository: `OLD_PATH` finds such a path. Name single files here,
+# never a folder.
+NAMES_THE_MARKETPLACE = {
+    'README.md': 'the install guide: the marketplace entries and the update commands',
+    'plugin/README.md': 'the install status and the update commands of the plugin',
+    'AGENTS.md': 'the release steps of the owner: the pull request of the marketplace repository',
+    'tests/test_agents_md.py': 'checks the install guide and the release steps of the owner',
+    'tests/test_release_notes.py': 'checks the entries for the marketplace pull request',
+}
+OLD_PATH = re.compile(re.escape(OLD_NAME) + r'/')
 SCANNED = ('cli', 'plugin', 'tests', 'scripts', '.github', '.claude-plugin/marketplace.json',
            '.agents/plugins/marketplace.json', 'README.md', 'AGENTS.md', 'CLAUDE.md')
 VERSION_RE = re.compile(r'^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$', re.M)
@@ -94,12 +108,25 @@ class NoOldName(unittest.TestCase):
             except UnicodeDecodeError:
                 continue  # a binary file
             with self.subTest(path=name):
-                self.assertNotIn(OLD_NAME, text)
+                if name in NAMES_THE_MARKETPLACE:
+                    self.assertIsNone(OLD_PATH.search(text), 'a path below the old repository')
+                else:
+                    self.assertNotIn(OLD_NAME, text)
 
     def test_each_exception_still_names_the_source(self):
         for name in NAMES_THE_SOURCE:
             with self.subTest(path=name):
                 self.assertIn(OLD_NAME, (ROOT / name).read_text(encoding='utf-8'))
+
+    def test_each_marketplace_file_still_names_the_marketplace(self):
+        for name in NAMES_THE_MARKETPLACE:
+            with self.subTest(path=name):
+                self.assertIn(OLD_NAME, (ROOT / name).read_text(encoding='utf-8'))
+
+    def test_the_path_check_finds_a_path_below_the_old_repository(self):
+        self.assertIsNotNone(OLD_PATH.search('see ' + OLD_NAME + '/autopilot/autopilot.py'))
+        self.assertIsNone(OLD_PATH.search('claude plugin marketplace add svtlv/' + OLD_NAME))
+        self.assertIsNone(OLD_PATH.search('autopilot@svtlv-' + OLD_NAME))
 
 
 class Workflow(unittest.TestCase):

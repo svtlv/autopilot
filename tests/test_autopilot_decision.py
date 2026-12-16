@@ -21,8 +21,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cli, common, control, decide, decidecommand, decidejob, decidelaunch, decidelegacy, flows,
-    sessions, supervisor, uncommitted, watchdog)
+    ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
+    decidecommand, decidejob, decidelaunch, decidelegacy, epicstory, flows, sessions, simplestory,
+    supervisor, uncommitted, watchdog)
+import autopilot_epicgit  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
@@ -305,6 +307,238 @@ class Advance(DecisionCase):
         self.assertEqual(rec['starts'][0]['problem'], 'unreadable')
 
 
+class StoryBudget(DecisionCase):
+    """The decision starts are counted for each story (`decidebudget.story_starts`)."""
+
+    SESSION = '20261216-100000-run-0001'
+
+    def spend(self, count, story=None, session=None, old=False):
+        """A settled decision of the story with count failed starts. old: a record of the old form,
+        with no `story` key."""
+        subject = {'session': session or 'no-such-session', 'prompt': 'p0'}
+        rec = decide.new_record(self.flow, 'plan-prompt',
+                                dict(subject, **({'story': story} if story else {})), 60)
+        if old:
+            del rec['story']
+        start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
+        decide.save(dict(rec, starts=[dict(start) for _ in range(count)], state='settled',
+                         outcome='gave-up'))
+
+    def subject(self, story=None):
+        return dict({'session': 'no-such-session', 'prompt': 'p1'}, **(
+            {'story': story} if story else {}))
+
+    def test_a_story_that_spent_its_starts_settles_budget_and_another_story_starts(self):
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        rec = self.begin(subject=self.subject('2'))
+        self.assertEqual((self.launch.calls, rec['starts']), ([], []))
+        self.assert_gave_up(rec, 'budget')
+        self.begin(subject=self.subject('3'))
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_the_last_start_of_a_story_gets_no_retry(self):
+        self.spend(decidejob.MAX_STORY_STARTS - 1, story='2')
+        rec = self.begin(subject=self.subject('2'))
+        self.assertEqual(len(self.launch.calls), 1)
+        self.end(rec)
+        self.assert_gave_up(self.advance(rec), 'budget')
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_the_decisions_of_no_story_count_apart(self):
+        self.spend(decidejob.MAX_STORY_STARTS)  # the design stage and the flow: no story
+        self.assertEqual([decidebudget.story_starts(self.flow, story)
+                          for story in (None, '2', simplestory.SIMPLE_ID)],
+                         [decidejob.MAX_STORY_STARTS, 0, 0])
+        self.assertFalse(decidebudget.starts_left(self.flow, None))
+        self.assertTrue(decidebudget.starts_left(self.flow, '2'))
+        self.assert_gave_up(self.begin(), 'budget')
+        self.begin(subject=self.subject('2'))
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_an_old_record_with_no_story_counts_for_the_story_of_its_session(self):
+        self.make_session(self.flow, self.SESSION, step='2')
+        self.spend(5, session=self.SESSION, old=True)
+        self.spend(3, story='2')
+        self.assertEqual([decidebudget.story_starts(self.flow, story) for story in (None, '2', '3')],
+                         [0, 8, 0])
+        rec = decide.read_record(self.flow, 'd1')
+        self.assertNotIn('story', rec)
+        self.assertEqual(decidebudget.story_of(rec, flows.load_flow(self.flow)), '2')
+
+    def test_in_a_simple_flow_a_session_with_no_step_is_the_virtual_story(self):
+        self.make_session(self.flow, self.SESSION)
+        self.spend(4, session=self.SESSION, old=True)
+        simple = simplestory.SIMPLE_ID
+        self.assertEqual([decidebudget.story_starts(self.flow, story) for story in (None, simple)],
+                         [0, 4])
+        rec = decide.read_record(self.flow, 'd1')
+        self.assertIsNone(decidebudget.story_of(rec, {'kind': 'epic'}))  # an epic has no such story
+        other = dict(rec, flow='other-flow')  # a session of another flow counts for no story
+        self.assertIsNone(decidebudget.story_of(other, flows.load_flow(self.flow)))
+
+    def test_the_count_loads_the_flow_once(self):
+        self.make_session(self.flow, self.SESSION, step='2')
+        for _ in range(4):
+            self.spend(1, session=self.SESSION, old=True)
+        with mock.patch.object(flows, 'load_flow', wraps=flows.load_flow) as load:
+            self.assertEqual(decidebudget.story_starts(self.flow, '2'), 4)
+        self.assertEqual(load.call_count, 1)
+
+    def test_a_review_choice_with_no_start_left_gets_no_driver_question(self):
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        self.assert_gave_up(self.begin('review-choice', subject=self.subject('2')), 'budget',
+                            asked=False)  # the conductor answers that prompt itself
+        self.assert_gave_up(self.begin('plan-prompt', subject=self.subject('2')), 'budget')
+
+    def test_a_review_choice_with_starts_left_keeps_its_driver_question(self):
+        rec = self.begin('review-choice', subject=self.subject('2'))
+        self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        rec = self.advance(rec)
+        self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        self.assert_gave_up(self.advance(rec), 'gave-up')
+
+    def test_the_story_of_a_session_and_its_starts(self):
+        other = '20261216-100000-run-0002'
+        self.make_session(self.flow, self.SESSION, step='2')
+        self.make_session(self.flow, other, step='3')
+        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        info = flows.load_flow(self.flow)
+        self.assertEqual([decidebudget.session_story(self.flow, sid, info)
+                          for sid in (self.SESSION, other, 'no-such-session')], ['2', '3', None])
+        self.assertEqual([decidebudget.session_has_start(self.flow, sid)
+                          for sid in (self.SESSION, other)], [False, True])
+        self.assertIsNone(decidebudget.session_story('other-flow', self.SESSION, info))
+
+    def test_the_retry_limit_of_an_event_is_still_two(self):
+        self.assertEqual(decidejob.MAX_STARTS, 2)
+        rec = self.begin(subject=self.subject('2'))
+        self.end(rec)
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], len(rec['starts'])), ('running', 2))
+        self.end(rec)
+        rec = self.advance(rec)
+        self.assert_gave_up(rec, 'no-result')
+        self.assertEqual(len(self.launch.calls), 2)
+
+
+class EpicSubject(DecisionCase):
+    """Story 14, Part B: the story `epic` (the final pull request of an epic) as the subject of a
+    decision, over a real epic worktree with a bare remote."""
+
+    EPIC = epicstory.EPIC_ID
+    SUBJECT = {'story': EPIC}
+
+    def setUp(self):
+        super().setUp()
+        self.git = autopilot_epicgit.build(self)
+
+    def result(self, event, subject, outcome='fixed'):
+        """The decision after one start whose model wrote outcome."""
+        rec = self.begin(event, subject)
+        self.end(rec, result={'outcome': outcome, 'summary': 'by the model'})
+        return self.advance(rec)
+
+    def conflict(self):
+        self.git.move_base({'README.md': 'base text\n'})
+        self.git.work({'README.md': 'epic text\n'})
+        self.git.open_merge()
+
+    def test_the_model_runs_in_the_epic_worktree_and_a_story_in_its_own_folder(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        self.assertEqual(rec['folder'], str(self.git.worktree.resolve()))
+        self.assertEqual(rec['story'], self.EPIC)
+        info = flows.load_flow(self.flow)
+        self.assertEqual(decide.folder_of(self.flow, {'story': '2'}, info),
+                         str(self.repo.resolve()))  # no worktree of story 2: the repository
+
+    def test_the_epic_is_a_story_in_the_form_of_a_step(self):
+        info = flows.load_flow(self.flow)
+        step = epicstory.step_of(info)
+        self.assertEqual((step['worktree'], step['pr'], step['published_sha'], step['conflicts']),
+                         (str(self.git.worktree), autopilot_epicgit.PR, self.git.head(), None))
+        self.assertEqual(epicstory.subject('ci-failed', info),
+                         {'story': self.EPIC, 'pr': autopilot_epicgit.PR})
+        self.assertEqual(epicstory.subject('merge-conflict', info), self.SUBJECT)
+        self.assertEqual(conductrec.story({}, self.EPIC)['stage'], 'ended')  # no stage of a story
+        self.assertEqual(conductrec.story({}, '2')['stage'], 'worktree')
+        self.assertEqual(simplestory.name_of(self.EPIC), 'the epic')
+        self.assertTrue(epicstory.is_epic('epic') and not epicstory.is_epic('2'))
+        self.assertEqual({epicstory.step_of({}).get(key) for key in ('worktree', 'pr')}, {None})
+
+    def test_a_driver_question_of_the_epic_has_no_timer_and_names_the_epic(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        for _ in range(decidejob.MAX_STARTS):
+            self.end(rec, result={'outcome': 'gave-up', 'summary': 'no solution'})
+            rec = self.advance(rec)
+        q = self.assert_gave_up(rec, 'gave-up')
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertIn('(event merge-conflict, the epic)', q['question'])
+        self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
+        self.assertFalse(decidebudget.timed(rec))
+
+    def test_the_brief_of_the_epic_has_the_flow_task_and_no_story_section(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        conductrec.update_story(self.flow, self.EPIC, stage='ended')  # a story record exists
+        text, _ = decidebrief.compose(rec, flows.load_flow(self.flow), 'the base moved')
+        self.assertIn('Flow task: add caching', text)
+        self.assertNotIn('Story section', text)
+        self.assertNotIn('story epic', text)
+        self.assertIn('Ids: story=epic', text)
+
+    def test_the_epic_counts_as_one_story_for_the_budget(self):
+        self.begin('merge-conflict', self.SUBJECT)
+        self.assertEqual([decidebudget.story_starts(self.flow, story)
+                          for story in (self.EPIC, '2', None)], [1, 0, 0])
+
+    def test_a_merge_conflict_fix_needs_the_merge_closed_the_base_in_the_branch_and_the_push(self):
+        self.conflict()
+        self.assertTrue(self.git.merge_open())
+        self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (False, 'no-merge'))  # open
+        self.git.model_merges(push=False, resolve={'README.md': 'both\n'})
+        self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (False, 'no-merge'))  # local
+        self.git.work({'more.txt': 'more\n'})  # a push of the merge and a later commit
+        self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (True, None))
+        self.git.move_base({'base2.txt': 'base again\n'})  # the base moved on: not in the branch
+        self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (False, 'no-merge'))
+
+    def test_a_lost_remote_gives_no_result_yet_and_a_missing_worktree_no_merge(self):
+        with mock.patch.object(epicstory.remotes, 'remote_sha', return_value=None):
+            self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (False, 'lookup'))
+        self.assertEqual(epicstory.fixed({}), (False, 'no-merge'))
+        with mock.patch.object(epicstory.remotes, 'fetch_pushed', return_value=(1, 'no network')):
+            self.assertEqual(epicstory.fixed(flows.load_flow(self.flow)), (False, 'lookup'))
+
+    def test_the_decision_check_of_the_conflict_reads_the_epic_worktree(self):
+        self.conflict()
+        rec = self.result('merge-conflict', self.SUBJECT)  # the merge is still open
+        self.assert_gave_up(rec, 'no-merge', asked=False)  # a wrong fix: no question, the caller retries
+        self.git.model_merges(resolve={'README.md': 'both\n'})
+        rec = self.result('merge-conflict', self.SUBJECT)
+        self.assertEqual((rec['state'], rec['outcome'], rec['check']), ('settled', 'fixed', 'ok'))
+
+    def checks(self, **found):
+        """The checks of the host for the final request: found is the answer of a lookup."""
+        return mock.patch.object(ciwait, 'look_up', lambda url, folder=None: found)
+
+    def test_the_checks_of_the_epic_read_strict_and_for_the_head_of_the_branch(self):
+        subject = {'story': self.EPIC, 'pr': autopilot_epicgit.PR}
+        rec = {'flow': self.flow, 'subject': subject, 'folder': None, 'starts': [{'end': 1}]}
+        head = self.git.head()
+        with mock.patch.object(ciwait, 'POLL_S', 0):
+            with self.checks(result='passed', head=head):
+                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
+            with self.checks(result='passed', head='0' * 40):  # the host lags behind the push
+                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'pending'))
+            with self.checks(result='none', head=head, merge='unknown'):  # a `none` proves nothing
+                self.assertNotEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
+            with self.checks(result='none', head=head, merge='clean'):
+                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
+            with self.checks(result='failed', head=head):
+                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'checks'))
+        other = dict(rec, subject=dict(subject, pr='https://github.com/o/r/pull/1'))
+        self.assertEqual(decidecheck.checks_pass(other, {}), (False, 'new-pr'))
+
+
 class LegacyJob(DecisionCase):
     """decide.legacy_repair: a job of 2.2.1 that names a plugin which is gone. The whole repair
     with real processes is in test_autopilot_upgrade_decision."""
@@ -416,9 +650,9 @@ class LegacyJob(DecisionCase):
         self.assertEqual((rec['state'], self.problems(rec)),
                          ('running', ['legacy-job', 'no-result', None]))
 
-    def test_the_flow_budget_counts_each_start(self):
+    def test_the_budget_of_the_story_counts_each_start(self):
         rec = self.legacy()
-        with mock.patch.object(decidejob, 'MAX_FLOW_STARTS', 1):
+        with mock.patch.object(decidejob, 'MAX_STORY_STARTS', 1):
             rec = self.advance(rec)
         self.assertEqual((self.launch.calls, self.problems(rec)), ([], ['legacy-job']))
         self.assert_gave_up(rec, 'budget')

@@ -6,6 +6,12 @@ critical question passes without a reply, the recommendation is taken,
 logged and the work continues. The time matches how long a careful answer takes
 and how costly a wrong default is.
 
+A timer never stops the flow. A recommendation that stops the work (`Stop the
+flow` of a driver question of a story) blocks that story only: the other stories
+go on. A question that only the whole flow can answer, such as the question of a
+SIMPLE flow or of the epic step, has no recommendation and no timer: it waits
+for the user. Only the answer `Stop the flow` of the user stops the flow.
+
 ## Critical or Trivial
 
 Ask the user only the critical questions. Answer the trivial ones at once
@@ -62,7 +68,7 @@ To answer a trivial prompt:
 | `run_start` | Start a standalone run | 30 min | 10 min before | start |
 | `runtime` | Runner prompt during execution (the run is blocked) | 10 min | — | safe answer |
 | `limit` | Long rate limit: switch executor or wait | 30 min | — | recommended (waiting continues meanwhile) |
-| `recovery` | Recovery step that needs a choice | 15 min | — | recommended safe fix |
+| `recovery` | Recovery step that needs a choice. The driver question of a story (`Stop the flow` is recommended): the timer blocks that story only. A question with no other story to go on has no timer | 15 min | — | recommended safe fix; for a stop of a story, the block of that story |
 | `preflight` | Worktree for a dirty tree, model-spec override, active session; in the setup gate: an optional item, doc drift, a newer tool release (a timeout continues and changes nothing; for a config change of a new version it also records `keep`) | 10 min | — | recommended |
 | `plan_pick` | Which plan to run when several exist | never | — | waits |
 | `plan_review` | "Any changes?" after plan-only planning | 30 min | — | no changes |
@@ -162,6 +168,10 @@ expires before the user saw it.
   notification too, but no deadline: it waits for the user. A shown head that
   comes back to a new chat (`REPLAY`) keeps its deadline. A shown head with
   no reply comes back once as `REPOST` ("Reminders" below).
+- A recommendation that stops a story is taken as a block of that story, never as
+  a stop of the flow. A driver question that no other story can replace (the
+  SIMPLE flow, the epic step, the design stage, a decision with no story) is added
+  with no recommendation, so its head gets the notification and no deadline.
 - `question extend <qid> --by 30m` gives more time; `--never` turns the
   auto-answer off.
 

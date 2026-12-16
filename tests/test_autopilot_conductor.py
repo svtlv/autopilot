@@ -111,7 +111,7 @@ class ConductCase(prompt_tests.PromptCase):
 
     def driver_asks(self):
         return [q for q in flows.flow_questions(self.flow) if q.get('from') == conductor.LABEL
-                and q.get('kind') == 'choice' and q.get('decision') == conductor.ASK_KEY
+                and q.get('decision') == conductor.ASK_KEY
                 and q['question'].startswith(('The conductor', 'The design session'))]
 
     def reviews(self):
@@ -151,6 +151,68 @@ class StartFailure(ConductCase):
         self.assertIsNone(self.record()['ask'])
         self.assertIsNone(self.step())
         self.assertEqual(self.record()['design_session'], SID2)
+
+
+class NoTimer(ConductCase):
+    """The design stage has no other story to go on: its driver questions have no timer, and only
+    an answer of the user stops the flow (Story 14). The fixture of the refused start."""
+
+    fail = StartFailure.fail
+
+    def setUp(self):
+        super().setUp()
+        conductrec.update(self.flow, superseded=[SID])  # no design session to find
+
+    def asked(self):
+        self.creates += [self.fail]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.step()
+        [q] = self.driver_asks()
+        return q
+
+    def after_the_old_deadline(self):
+        """The sweep of the queue, a week later: a timer would have answered by now."""
+        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
+            return questions.sweep(self.flow)
+
+    def test_the_question_has_no_timer_and_waits_after_the_old_deadline(self):
+        q = self.asked()
+        self.assertEqual((q['kind'], q['recommend'], q['options']),
+                         ('question', None, [conductor.STOP_FLOW, conductor.TRY_AGAIN]))
+        self.after_the_old_deadline()
+        self.assertIsNone(self.step())
+        self.assertEqual((self.driver_asks()[0]['state'], self.record()['state']),
+                         ('open', 'waiting'))
+        self.assertNotEqual(flows.load_flow(self.flow)['state'], 'stopped')
+
+    def test_a_free_reply_counts_as_try_again(self):
+        q = self.asked()
+        questions.answer(q['qid'], text='I installed ralphex')
+        self.creates.append(SID2)
+        self.assertIsNone(self.step())
+        self.assertIsNone(self.step())
+        self.assertEqual((self.record()['ask'], self.record()['design_session']), (None, SID2))
+
+    def test_only_the_stop_answer_of_the_user_stops_the_flow(self):
+        q = self.asked()
+        questions.answer(q['qid'], choice=1)
+        self.assertEqual(self.step()['conductor'], 'stopped')
+
+    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+        old = questions.add(self.flow, conductor.LABEL, conductor.ask_text('start', self.flow),
+                            'the design session did not start', conductor.ASK_KEY,
+                            options=[conductor.STOP_FLOW, conductor.TRY_AGAIN], kind='choice',
+                            recommend=1)  # a question of an older version, with its timer
+        self.creates += [self.fail, self.fail]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.step()  # it finds the open question with the same text, and waits for it
+            prompt_tests.timer_answer(self.flow, old['qid'])
+            self.assertIsNone(self.step())  # the stop of the timer is no stop of the flow
+            self.assertIsNone(self.step())  # the session fails again: the question comes again
+        [new] = [q for q in self.driver_asks() if flows.unanswered(q)]
+        self.assertNotEqual(new['qid'], old['qid'])
+        self.assertEqual((new['kind'], new['recommend']), ('question', None))
+        self.assertNotEqual(flows.load_flow(self.flow)['state'], 'stopped')
 
 
 class Format(ConductCase):

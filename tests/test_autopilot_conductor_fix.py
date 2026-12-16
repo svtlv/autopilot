@@ -1,7 +1,8 @@
 """conductfix: the fix cycle of the end stages (Story 12), the events `ci-failed` and
 `merge-conflict`.
 
-The classes start no process. They call `conductfix.handle` in this process over the fixture of
+The classes start no model and no supervisor (`EpicCycle` runs Git on a real epic worktree with a
+bare remote, `autopilot_epicgit`). They call `conductfix.handle` in this process over the fixture of
 test_autopilot_conductor_fail: a complex flow after `design start`, and the fake decision launch
 with a fake `claude` on the program lookup (the test writes the end and the result.json of each
 decision model by hand). The lookup of the checks is a fake too. The limit question of the caller
@@ -17,8 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import ciwait, conductfix, conductprompt, flows  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    ciwait, conductasks, conductend, conductfix, conductprompt, conductstop, decidejob, epicstory,
+    flows, questions)
+import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
 CI, MERGE, FIXED, WAIT = conductfix.CI, conductfix.MERGE, conductfix.FIXED, conductfix.WAIT
 USER, LATER = conductfix.USER, conductfix.LATER
@@ -91,6 +96,200 @@ class Limits(FixCase):
         self.two_attempts(CI)
         self.assertEqual(self.handle(), WAIT)  # the limit
         self.assertTrue(conductfix.idle(self.story('1')))
+
+
+class Timer(FixCase):
+    """Story 14: a stop answer of the timer blocks the story only; a stop answer of the user stops
+    the flow."""
+
+    def test_the_timer_on_the_question_of_a_decision_that_gave_up_blocks_the_story(self):
+        qid = self.model_gives_up(self.first())
+        self.assertEqual(self.handle(), WAIT)
+        timer_answer(self.flow, qid)
+        self.assertIsNone(self.handle())
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_answer_of_the_user_stops_the_flow(self):
+        qid = self.model_gives_up(self.first())
+        self.assertEqual(self.handle(), WAIT)
+        self.choose(qid, STOP)
+        self.assertEqual(self.handle()['conductor'], 'stopped')
+
+    def test_a_model_question_that_the_timer_answered_with_a_stop_word_blocks_the_story(self):
+        ref = self.first(MERGE)
+        q = self.model_asks(ref, options=('Stop the story', 'Ours'))
+        self.assertEqual(self.handle(MERGE), WAIT)
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.handle(MERGE))
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertEqual(self.asks, [])  # no limit question: the story ended
+
+    def test_a_stop_word_of_the_user_on_a_model_question_stops_the_flow(self):
+        q = self.model_asks(self.first(MERGE), options=('Stop the story', 'Ours'))
+        self.assertEqual(self.handle(MERGE), WAIT)
+        self.choose(q['qid'], 'Stop the story')
+        self.assertEqual(self.handle(MERGE)['conductor'], 'stopped')
+
+
+class StoryBudget(FixCase):
+    """The decision starts are a budget of each story: a story that spent them gets the limit
+    question of the cycle, and another story still starts its attempt."""
+
+    def test_a_story_with_no_start_left_gets_the_limit_question_and_another_story_starts(self):
+        flows.record_step(self.flow, '3', pr=PR, published_sha='sha-3')
+        self.spend('1')
+        for event in (CI, MERGE):
+            self.assertEqual(self.handle(event, '1'), WAIT)
+            entry = self.cycle(event, '1')
+            self.assertEqual((entry['refs'], entry['exhausted']), ([], True))
+        self.assertEqual(self.asks, [CI, MERGE])
+        for event in (CI, MERGE):
+            ref = self.first(event, '3')  # story 3 has its starts
+            self.assertEqual(self.decision(ref)['subject']['story'], '3')
+            self.assertFalse(self.cycle(event, '3')['exhausted'])
+        self.assertEqual(self.asks, [CI, MERGE])  # no more question
+        self.assertTrue(self.model_gives_up(self.cycle(CI, '3')['refs'][-1]))
+        self.assertEqual(len(self.decision(self.cycle(CI, '3')['refs'][-1])['starts']),
+                         decidejob.MAX_STARTS)  # the retry of one for each event is unchanged
+        self.assertEqual(decidejob.MAX_STARTS, 2)
+
+
+EPIC = epicstory.EPIC_ID
+
+
+class EpicCycle(FixCase):
+    """Story 14, Part B: the final pull request of the epic is the virtual story `epic`. Its fix
+    cycle is the cycle of a story, over a real epic worktree with a bare remote (the host checks
+    and the work of the model are faked by hand)."""
+
+    def setUp(self):
+        super().setUp()
+        self.git = autopilot_epicgit.build(self, pr=PR)
+        self.checks = {'result': 'failed', 'failed': 1, 'total': 2, 'head': self.git.head()}
+
+    def handle(self, event=CI, sid=EPIC, gone=None):
+        info = flows.load_flow(self.flow)
+        facts = epicstory.facts(info, checks={'failed': 1, 'total': 2}, conflicts=['README.md'])
+        return conductfix.handle(
+            self.conductor, EPIC, self.story(EPIC), event, epicstory.subject(event, info),
+            functools.partial(conductfix.event_text, event, self.flow, EPIC, facts),
+            functools.partial(conductend.ask, self.conductor, EPIC), gone)
+
+    def conflict(self):
+        """The base moved against a change of the epic: the merge of the base is open."""
+        self.git.move_base({'README.md': 'base text\n'})
+        self.git.work({'README.md': 'epic text\n'})
+        self.git.open_merge()
+        self.assertTrue(self.git.merge_open())
+
+    def start(self, event):
+        self.assertEqual(self.handle(event), WAIT)
+        [ref] = self.cycle(event, EPIC)['refs']
+        return ref
+
+    def test_a_conflict_starts_one_decision_that_works_in_the_epic_worktree(self):
+        self.conflict()
+        ref = self.start(MERGE)
+        rec = self.decision(ref)
+        self.assertEqual((rec['event'], rec['subject'], rec['story']), (MERGE, {'story': EPIC}, EPIC))
+        self.assertEqual(rec['folder'], str(self.git.worktree.resolve()))
+        info = flows.load_flow(self.flow)
+        text = conductfix.event_text(MERGE, self.flow, EPIC, epicstory.facts(
+            info, conflicts=['README.md']), 1)
+        self.assertIn(text, Path(rec['job']).read_text(encoding='utf-8'))
+        for words in ('fix attempt 1 of 2 for the epic', 'conflicts with its base branch',
+                      autopilot_epicgit.BRANCH, str(self.git.worktree), '- README.md',
+                      'Never rebase, never force a push'):
+            self.assertIn(words, text)
+        for words in ('AP publish', 'AP design merge'):
+            self.assertNotIn(words, text)  # nothing to publish and no story to merge
+        self.assertEqual(self.handle(MERGE), WAIT)  # the same decision: no second start
+        self.assertEqual(len(self.cycle(MERGE, EPIC)['refs']), 1)
+        self.git.model_merges(resolve={'README.md': 'both\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base and pushed'})
+        self.assertEqual(self.handle(MERGE), FIXED)
+        self.assertEqual(self.asks, [])
+        self.assertEqual(self.git.remote_head(), self.git.head())
+
+    def test_a_merge_that_is_not_pushed_is_a_wrong_fix_and_the_next_attempt_starts(self):
+        self.conflict()
+        ref = self.start(MERGE)
+        self.git.model_merges(push=False, resolve={'README.md': 'both\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base'})
+        self.assertEqual(self.handle(MERGE), WAIT)  # the driver checked: the remote has no merge
+        self.assertEqual((self.decision(ref)['outcome'], self.decision(ref)['problem']),
+                         ('gave-up', 'no-merge'))
+        self.assertEqual(len(self.cycle(MERGE, EPIC)['refs']), 2)  # a used attempt, no question
+        self.assertEqual(self.asks, [])
+
+    def test_failed_checks_start_one_decision_and_the_checks_of_the_pushed_head_pass(self):
+        ref = self.start(CI)
+        rec = self.decision(ref)
+        self.assertEqual(rec['subject'], {'story': EPIC, 'pr': PR})
+        self.assertIn('The checks of the final pull request', Path(rec['job']).read_text())
+        head = self.git.work({'fix.txt': 'fixed\n'})  # the model fixes the cause and pushes
+        self.checks = {'result': 'passed', 'head': head}
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.assertEqual(self.handle(CI), FIXED)
+        story = self.story(EPIC)
+        self.assertEqual(conductfix.checked(self.flow, EPIC, story), (head, PR))
+        self.assertEqual(conductfix.request_of(self.flow, EPIC, story), PR)
+
+    def test_the_checks_of_an_older_head_are_no_result_of_the_fix(self):
+        ref = self.start(CI)
+        old = self.git.head()
+        self.git.work({'fix.txt': 'fixed\n'})
+        self.checks = {'result': 'passed', 'head': old}  # the host shows the head before the fix
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        with mock.patch.object(decidejob, 'CHECK_WAIT_S', 0):
+            self.assertEqual(self.handle(CI), LATER)  # not final, and no failure: the gate reads
+        self.assertEqual(self.decision(ref)['problem'], 'pending')
+
+    def test_a_wrong_fix_counts_as_an_attempt_and_the_limit_question_has_no_timer(self):
+        for number in (1, 2):  # the model says `fixed`, the checks still fail
+            ref = self.start(CI) if number == 1 else self.cycle(CI, EPIC)['refs'][-1]
+            self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed it, it says'})
+            self.assertEqual(self.handle(CI), WAIT)
+            self.assertEqual(self.decision(ref)['problem'], 'checks')
+        self.assertEqual(len(self.cycle(CI, EPIC)['refs']), 2)
+        self.assertEqual(self.handle(CI), WAIT)  # no attempt is left: the limit question
+        entry = self.cycle(CI, EPIC)
+        self.assertEqual((len(entry['refs']), entry['exhausted']), (2, True))
+        asked = self.story(EPIC)['ask']
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == asked['qid'])
+        self.assertEqual((q['kind'], q['recommend'], q['options']), (
+            'question', None, ['Stop the flow', 'Try again']))
+        self.assertEqual(q['question'], conductasks.ask_text(CI, self.flow, EPIC))
+        self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
+        self.assertNotIn('story', q['question'])  # the ids of the flow only
+        # no reply: nothing answers it and the flow stays active
+        self.assertEqual(questions.sweep(self.flow)[0]['state'], 'open')
+        self.assertIsNone(conductend.wait_ask(self.conductor, EPIC, self.story(EPIC)))
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_of_the_user_stops_the_flow_and_try_again_starts_a_new_cycle(self):
+        self.conflict()
+        for _ in range(2):
+            self.assertEqual(self.handle(MERGE), WAIT)
+            ref = self.cycle(MERGE, EPIC)['refs'][-1]
+            self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged'})
+            self.assertEqual(self.handle(MERGE), WAIT)
+        self.assertEqual(self.handle(MERGE), WAIT)
+        asked = self.story(EPIC)['ask']
+        self.assertEqual(asked['why'], MERGE)
+        self.choose(asked['qid'], 'Try again')
+        self.assertIsNone(conductend.wait_ask(self.conductor, EPIC, self.story(EPIC)))
+        self.assertEqual(conductfix.used(self.cycle(MERGE, EPIC)), 0)  # a new cycle
+        self.assertEqual(self.handle(MERGE), WAIT)
+        self.assertEqual(len(self.cycle(MERGE, EPIC)['refs']), 3)
+        for _ in range(2):
+            self.model_ends(self.cycle(MERGE, EPIC)['refs'][-1], {'outcome': 'fixed', 'summary': '.'})
+            self.assertEqual(self.handle(MERGE), WAIT)
+        self.assertEqual(self.handle(MERGE), WAIT)
+        self.choose(self.story(EPIC)['ask']['qid'], 'Stop the flow')
+        out = conductend.wait_ask(self.conductor, EPIC, self.story(EPIC))
+        self.assertEqual(out['conductor'], 'stopped')
 
 
 if __name__ == '__main__':

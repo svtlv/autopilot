@@ -51,6 +51,7 @@ INTEGRATION = (
     'test_autopilot_designmove',  # a real Git repository for each test
     # an epic from a task to its pull request: a real conductor, fake runner, bare remote, fake gh
     'test_autopilot_epic_scenario',
+    'test_autopilot_epic_sync',  # a real Git repository, a bare remote and an epic worktree for each test
     'test_autopilot_flowcmd',  # the fake runner and live sessions: flow stop, the inline loop
     'test_autopilot_flowwatch',  # a lease that threads renew and processes that wait for it
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
@@ -79,6 +80,9 @@ INTEGRATION = (
     'test_plugin_contract',
     # starts the real `claude` and `codex` CLIs: installs and updates the plugin from Git fixtures
     'test_plugin_marketplace',
+    # builds and installs the release, then runs the installed CLI: a setup and a terminal flow
+    # with real processes, a bare remote, a fake runner and a fake gh
+    'test_release_end_to_end',
 )
 # The files (stems) whose tests take much longer than those of all other files: the number of
 # processes that share the tests of each one.

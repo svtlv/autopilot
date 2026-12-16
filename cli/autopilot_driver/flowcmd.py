@@ -1,6 +1,7 @@
 """The flow commands: flow start, kind, status, stop and cleanup; design check
 and step.
 
+`flow status` adds the `epic_stage` of the epic gate (`epicstage.view`) to the status of the flow.
 `flow kind` records the triage result of a pending flow once. A flow that gets its kind
 (`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4 and 15), started
 detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becomes
@@ -15,8 +16,8 @@ import time
 from . import common
 from .common import log_decision, now, one_line
 from . import (
-    changeapply, changes, chataccount, conductlaunch, conductrec, design, gate, journal, questions,
-    simplestory, waiting, watchdogjob)
+    changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, gate, journal,
+    questions, simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
@@ -307,7 +308,10 @@ def cmd_flow_publish_choice(args):
 def cmd_flow_status(args):
     def current():
         settle_stop(args.flow)
-        return waiting.status_view(args.flow)
+        out = waiting.status_view(args.flow)
+        # the stage `final checks` of the epic gate and its reason (null before the gate starts)
+        out['epic_stage'] = epicstage.view(epicstage.last(epicstage.entries(args.flow)))
+        return out
     run_flow_command(current)
 
 

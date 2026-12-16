@@ -912,6 +912,39 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         self.assertIn(f'`no network for {network.LONGEST_WAIT_S // 3600} hours` '
                       '(`category: network`)', self.section('driver.md', '## The `wait` Report'))
 
+    def test_the_final_report_of_an_epic_waits_for_a_request_that_can_merge(self):
+        # Story 14: the chat reports an epic only at `FLOW done`, and a conflict or a failed check
+        # is work to do (not an open item, not a question), also between `done` and the report
+        rule = ('work to do', 'not an open item', 'not a question')
+        docs = {'../SKILL.md': (SKILLS / 'autopilot/SKILL.md'),
+                'autopilot-design': (SKILLS / 'autopilot-design/SKILL.md'),
+                'orchestrator.md': (SKILLS / 'autopilot/references/orchestrator.md'),
+                'report.md': (SKILLS / 'autopilot/references/report.md')}
+        for name, path in docs.items():
+            text = re.sub(r'\s+', ' ', path.read_text(encoding='utf-8')).lower()
+            for need in ('ready to merge', 'work to do', 'between `done` and the report',
+                         'correct it first'):
+                with self.subTest(file=name, need=need):
+                    self.assertIn(need, text)
+        end = re.sub(r'\s+', ' ', self.section('orchestrator.md', '## End the Flow'))
+        for need in (*rule[:1], 'only for an epic that is ready to merge', '`◆ ready to merge',
+                     'normal merge', 'Never rebase', 'never force a push',
+                     'never write to the base branch', 'ask no question'):
+            with self.subTest(end=need):
+                self.assertIn(need, end)
+        line = next(row for row in self.text('report.md').splitlines()
+                    if row.startswith('**Pull request:**'))
+        self.assertIn('`ready to merge`', line)
+        self.assertIn('only the user can act', line)
+        done = self.section('driver.md', '## The Done State')
+        for need in ('The epic gate of the conductor', '`design publish` by hand',
+                     'ready to merge'):
+            with self.subTest(done=need):
+                self.assertIn(need, done)
+        ended = self.section(self.README, '## The End of a Flow')
+        self.assertIn('only when the request can merge', ended)
+        self.assertIn('not an open item', ended)
+
     def test_each_heading_of_a_reference_is_there_once(self):
         # the references name a part by its heading
         for path in sorted(SKILLS.rglob('references/*.md')):

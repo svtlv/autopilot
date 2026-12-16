@@ -304,13 +304,16 @@ def record_step(flow, sid, drop=(), unless=None, **fields):
         return dict(step)
 
 
-def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None):
+def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None,
+             drop=()):
     """Change the state of one design step; returns the change and the ready steps.
 
     A failed or blocked step blocks every step that needs it; a retry (failed or blocked
     back to queued) frees them again. `planning` needs every dependency done and a free
     slot (at most MAX_ACTIVE active steps). extra holds more step fields to record. A value
     that is callable gets the step and returns the value, so it reads the step inside the lock.
+    drop: step fields to remove in the same write (the conductor blocks a story with no leftover
+    `conflicts`).
     """
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
@@ -348,6 +351,8 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
             value = value(step) if callable(value) else value
             if value is not None:
                 step[name] = value
+        for name in drop:
+            step.pop(name, None)
         if state == 'blocked':  # set by hand: a retry of a dependency does not free it
             step['manual_block'] = True
         add_history(step, old, state, reason)

@@ -30,7 +30,8 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   ├── plans/              # Plans for the plan runner
-│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; story 14 copies them into the release notes
+│   ├── releases/           # Release notes of the CLI, one file per tag (`v1.0.0.md`); the release job reads `docs/releases/<tag>.md`
+│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; the notes of 1.0.0 (`docs/releases/v1.0.0.md`) hold a copy of them
 ├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 │   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
@@ -93,10 +94,12 @@ The driver started as one file and grew into a package beside a thin entry point
 - In `autopilot_driver/`, a new path that restarts, moves or wakes a flow skips a `done` flow: test `flows.QUIET_STATES` or `flowdone.flow_finished`.
 - In `autopilot_driver/`, a decision model (session kind `decide`) has no ralphex runner, no usage limit and no story `step`. A new path of the watchdog, `resume`, `flow recover`, the account switch or the supervisor that assumes one of them handles this kind (`decidelaunch.is_decide`, or the `decision` key of its meta).
 - In `autopilot_driver/`, a decision model start routes in `decide.new_start` only (`decideroute.route_start`), and nothing else caches a route. A test that starts a decision uses `tests/autopilot_route.py` (no router, no call, no line) unless it tests the route: that test uses a fake agrouter.
+- In `autopilot_driver/`, the decision starts are counted for each story (`decidebudget.story_starts`, limit `decidejob.MAX_STORY_STARTS`), and the decisions of no story (the design and the flow) are one more group. A new path that starts a decision checks `decidebudget.starts_left` first. A story with no start left starts no model and sends no trivial prompt to the user (`conductanswer.no_start`). A timer never stops the whole flow: a new path that takes a stop answer calls `conductstop.stop_story`, which blocks one story. Only the stop answer of the user stops the flow. A question that no other story can replace (the SIMPLE story, the epic story, the epic step, the design stage, a decision with no story) has no timer (`decidebudget.timed`, `conductstop.timer`). One exception: `epic-no-pr` keeps its timer, because its recommendation (`Finish with no pull request`) ends a flow that has no request to merge (`conductasks.NO_TIMER` lists the epic questions with no timer).
 - In `autopilot_driver/`, the claim label `driver` (`conductrec.LABEL`) belongs to the conductor (`AP flow conduct`). A new path of `flow next`, `flow recover` or the watchdog that reads a lapsed claim or an unwatched session checks `conductrec` first: the watchdog restarts a lost conductor (`conductwatch`), and no chat starts a worker for it.
 - In `autopilot_driver/`, a watchdog job of the CLI keeps `version` at `watchdogjob.LEGACY_VERSION`; the CLI version is `cli`. No other code compares a CLI version with a version of the old plugin line.
 - In `autopilot_driver/`, filter the paths of each new file move or commit with `worktree.without_runner`. Commit only your own paths (`worktree.staged_paths`).
-- In `autopilot_driver/`, a restart path makes no commit and no fetch, pull, rebase or merge of the base: the ralphex session resume needs the same inputs (see "The Session Resume" in `plugin/skills/autopilot/references/limits.md`). One exception: a batch of change requests (`changerun`) commits the plan path only, after a stop after a task. It makes no fetch, pull, rebase or merge.
+- In `autopilot_driver/`, a restart path makes no commit and no fetch, pull, rebase or merge of the base: the ralphex session resume needs the same inputs (see "The Session Resume" in `plugin/skills/autopilot/references/limits.md`). Two exceptions. (1) A batch of change requests (`changerun`) commits the plan path only, after a stop after a task. It makes no fetch, pull, rebase or merge. (2) The epic gate (`epicsync`) fetches the base, merges it into `epic/<slug>` with a normal merge commit and pushes it, also after a restart of the conductor. It runs only when each story ended, so no session resume needs the old inputs. It makes no rebase, no force push and no write to the base branch.
+- In `autopilot_driver/`, a story merges only after the checks of the commit that it merges: a story whose conflict a push repaired goes back to the stage `ci` (`conductend.recheck`, `conductci.merge_ci`), and a result `none` counts as "no checks" only with a clean merge state (`ciwait.merge_state`). The conductor makes an epic `done` only through its gate (`conductepic`): `epicready.read` must say `ready` (no conflict, and the checks of the head of `epic/<slug>` passed or the repository has no checks) before `flowdone.close_epic` runs. The conductor passes `close=False` to `steps.publish_epic`; only the manual `design publish` closes the flow. The gate merges the base into `epic/<slug>` and pushes it (`epicsync`): never a rebase, a force push, a write to the base branch or a merge of the final request. The epic is the virtual story `epicstory.EPIC_ID` of `conductor.json`, with no entry in `steps`: a new conductor path that reads `steps` leaves it out. A conflict or failed checks of the final request are work for the fix cycle, not a question: the user is asked only when the attempts are used or only the user can act, and that question has no timer.
 - In `autopilot_driver/`, a batch of change requests owns its story ("Change Requests" in `driver.md`). A new conductor path that acts on a story in the stage `plan` or `run` checks `changeapply.owns` first.
 - In `autopilot_driver/`, a SIMPLE flow on the conductor is the one virtual story `simplestory.SIMPLE_ID` (`simple`) of `conductor.json`, with no entry in the `steps` of `flow.json`. A new conductor path that reads `steps` handles it: use `simplestory.step_of`, `worktree_of`, `story_ids` and `of_story` ("The SIMPLE Stages" in `driver.md`).
 - In `autopilot_driver/`, the fixed models of `autopilot setup` live only in `data/fixed-models.json` (`setupmodels` reads it), and the keys of the routed recipe live only in `setupwrite`. A new executor or model is a data change. No setup command reads, asks for or prints a key: it reads only the boolean of `classifier.state`.
@@ -118,11 +121,42 @@ The driver started as one file and grew into a package beside a thin entry point
 - The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
 - A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
 - The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
-- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. Story 14 copies `docs/upgrade-from-2.2.1.md` into the notes of 1.0.0, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. The notes of 1.0.0 hold a copy of `docs/upgrade-from-2.2.1.md`, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
 - The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
 - The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
-- Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- Owner steps: see "Release Steps of the Owner" below. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
+
+### Release Steps of the Owner
+
+The owner does these steps in this order. No story and no agent does them.
+
+The first release (CLI 1.0.0 and plugin 2.3.0):
+
+1. Settings, Actions, General: allow GitHub Actions to create pull requests. The job `publish` needs this to open the cask pull request.
+2. Settings, Rules: add a tag ruleset for `v*` with the rules "restrict updates" and "restrict deletions".
+3. Merge the story pull requests, so that `master` holds `data/VERSION` 1.0.0, the plugin 2.3.0, `docs/releases/v1.0.0.md` and `docs/upgrade-from-2.2.1.md`. CI must pass on `master`.
+4. Run `python3 scripts/build_release.py check-tag v1.0.0` in a clean checkout of `master`. It must pass.
+5. Push the tag from the head of `master`: `git tag v1.0.0` and `git push origin v1.0.0`. Never move or delete a pushed tag.
+6. Wait for the jobs `check`, `test`, `build`, `smoke`, `homebrew` and `publish`. A failed job can run again: `publish` resumes from the release and the branch that exist.
+7. Find the release `v1.0.0`: three archives, `checksums.txt` and the notes of `docs/releases/v1.0.0.md` with the generated notes.
+8. The job `publish` opens the pull request `homebrew-1.0.0` with `Casks/autopilot.rb`. Start its CI by hand (close and reopen the pull request), then merge it. Never edit the cask by hand.
+9. Open the pull request of `svtlv/cc-stuff` with the two entries of `docs/releases/v1.0.0.md` (the Claude entry and the Codex entry, with no `ref`, `version` or `sha`). In the same pull request, remove the old local `./autopilot` entries and the Autopilot files of `cc-stuff`. Merge it.
+10. Run `claude plugin install autopilot@svtlv-cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` by hand once, and record the result.
+
+A later CLI release:
+
+1. Set the new version in `cli/autopilot_driver/data/VERSION`: a patch for a fix, a minor for a new command or option, a major for a removed or changed command, option or output field that a released plugin uses.
+2. Write `docs/releases/<tag>.md` with the changes that matter to a user. The workflow adds generated notes.
+3. A new major version also needs a new range in `plugin/scripts/cli-versions.json`, with `tests/test_plugin_find_cli.py`, and a new plugin release.
+4. Merge to `master` with CI green. Then do steps 4 to 8 of the first release with the new tag (`v` plus the `VERSION` line). A tag with a suffix (`v1.1.0-rc1`) makes a pre-release and opens no cask pull request.
+5. The marketplaces follow `master`, so a CLI release needs no change in `cc-stuff`.
+
+A later plugin release:
+
+1. Raise the plugin version in `plugin/.claude-plugin/plugin.json`, in `plugin/.codex-plugin/plugin.json`, in `metadata.version` of each `SKILL.md` and in the table of `README.md`. A pull request that changes `plugin/` always raises it: Claude Code reads only a new version. `tests/test_release_versions.py` and `scripts/validate_plugins.py` check that all of them agree.
+2. Merge to `master`. This is the release: it has no tag and no change in `cc-stuff`, and a marketplace entry never holds a `version`, `sha` or `ref`.
+3. A change of the plugin that needs a new CLI command merges only after that CLI release. The same pull request raises the minimum in `plugin/scripts/cli-versions.json`.
 
 ### Install Scripts
 
