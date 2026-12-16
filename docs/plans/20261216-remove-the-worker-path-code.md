@@ -153,6 +153,6 @@ The backlog item `20261211-autopilot-remove-the-worker-path-code` is in the `cc-
 
 ### Task 8: Update documentation
 
-- [ ] update `README.md` only if it names a removed command or the key `driver_steps`
-- [ ] check `AGENTS.md`: the Repository Layout and each driver rule name no removed module (`handoff.py`, `recoverbrief.py`) and no old test file; its text about `driver_steps` went in Task 6
-- [ ] check that `tests/test_agents_md.py` passes: each path that `AGENTS.md` names exists
+- [x] update `README.md` only if it names a removed command or the key `driver_steps` (done: `README.md` names none, so no change)
+- [x] check `AGENTS.md`: the Repository Layout and each driver rule name no removed module (`handoff.py`, `recoverbrief.py`) and no old test file; its text about `driver_steps` went in Task 6 (done: no removed module or old test file is named; the `conductrec` rule no longer says "lost chat worker", to match "The claim readers" of `driver.md`)
+- [x] check that `tests/test_agents_md.py` passes: each path that `AGENTS.md` names exists (done: `tests.test_agents_md` and `tests.test_autopilot_layout` pass, 129 tests; each named path exists)
