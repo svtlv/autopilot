@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'cli'
 ENTRY = SCRIPTS / 'autopilot.py'
 PACKAGE = SCRIPTS / 'autopilot_driver'
+FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import hostenv, probe, resources, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
@@ -110,9 +111,23 @@ class DriverLayout(unittest.TestCase):
         self.assertLessEqual(line_count(ENTRY), MAX_ENTRY_LINES)
 
     def test_every_module_parses_as_python_3_9(self):
-        for path in [ENTRY, *package_modules()]:
+        for path in [ENTRY, FINDER, *package_modules()]:
             with self.subTest(module=path.name):
                 ast.parse(path.read_text(encoding='utf-8'), str(path), feature_version=(3, 9))
+
+    def test_the_finder_imports_the_standard_library_only(self):
+        tree = ast.parse(FINDER.read_text(encoding='utf-8'), str(FINDER))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                roots = [alias.name.split('.')[0] for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                self.assertFalse(node.level, 'the finder is one file: no relative import')
+                roots = [node.module.split('.')[0]]
+            else:
+                continue
+            for root in roots:
+                with self.subTest(line=node.lineno, imports=root):
+                    self.assertIn(root, STANDARD_MODULES)
 
     def test_design_merge_lives_in_epicmerge_and_steps_does_not_import_it(self):
         from autopilot_driver import epicmerge, steps

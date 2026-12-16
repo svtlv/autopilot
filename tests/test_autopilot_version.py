@@ -10,6 +10,7 @@ file or another worktree.
 import ast
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import cli, resources  # noqa: E402
 
 DATA = ROOT / 'cli/autopilot_driver/data'
+RANGE_FILE = ROOT / 'plugin/scripts/cli-versions.json'  # the CLI versions that the plugin accepts
 TAG_RE = re.compile(r'v(\d+\.\d+\.\d+)')
 GIT_ID = ('-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
           '-c', 'tag.gpgsign=false')
@@ -144,6 +146,28 @@ class VersionFile(TempCase):
             if isinstance(node, ast.Constant) and isinstance(node.value, str):
                 for name in MANIFEST_NAMES:
                     self.assertNotIn(name, node.value)
+
+
+class PluginRange(unittest.TestCase):
+    """The plugin accepts a range of CLI versions (Story 8). The finder reads the file; its own tests
+    (`tests/test_plugin_find_cli.py`) run the checks. Here only the file and the CLI of this tree."""
+
+    def bounds(self):
+        data = json.loads(RANGE_FILE.read_text(encoding='utf-8'))
+        self.assertEqual(list(data), ['cli'])
+        self.assertRegex(data['cli'], r'^>=\d+\.\d+\.\d+,<\d+\.\d+\.\d+$')
+        low, high = (tuple(int(part) for part in found.split('.'))
+                     for found in re.findall(r'\d+\.\d+\.\d+', data['cli']))
+        return low, high
+
+    def test_the_file_holds_one_range_with_a_lower_bound_below_the_upper_bound(self):
+        low, high = self.bounds()
+        self.assertLess(low, high)
+
+    def test_the_cli_of_this_tree_is_inside_the_range(self):
+        low, high = self.bounds()
+        version = tuple(int(part) for part in resources.cli_version().split('.'))
+        self.assertTrue(low <= version < high, f'{version} is outside {low} to {high}')
 
 
 class TagAgreement(TempCase):
