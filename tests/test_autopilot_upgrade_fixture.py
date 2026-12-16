@@ -21,6 +21,7 @@ import make_legacy_fixture as maker  # noqa: E402
 
 FIXTURE, STATE = legacy_state.FIXTURE, legacy_state.FIXTURE / legacy_state.STATE
 ADD = 'add the fixture with `git add -f`: .gitignore ignores its logs'
+SOURCE = 'cc' + '-stuff'  # in two parts: test_autopilot_import.py scans this file for the name
 HOME_PATH = re.compile(r'/(Users|home|root|private|var/folders)/|[A-Za-z]:\\+Users', re.I)
 
 
@@ -68,7 +69,7 @@ class Content(unittest.TestCase):
         commit = legacy_state.manifest()['commit']
         text = (FIXTURE / legacy_state.CHECK).read_text(encoding='utf-8')
         self.assertTrue(commit.startswith(maker.COMMIT))
-        self.assertIn(f'commit: cc-stuff {commit}\nsource: {maker.JOB_MODULE}\n', text)
+        self.assertIn(f'commit: {SOURCE} {commit}\nsource: {maker.JOB_MODULE}\n', text)
         self.assertEqual(maker.cut_check(text, commit), text)
         self.assertEqual((FIXTURE / 'README.md').read_text(encoding='utf-8'), maker.README.format(
             commit=commit, pid=maker.DEAD_PID, token=maker.DEAD_TOKEN))

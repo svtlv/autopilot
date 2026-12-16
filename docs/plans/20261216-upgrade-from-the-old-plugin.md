@@ -155,13 +155,13 @@ Rules this plan settles:
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] confirm: the resume test (task 3), the one-watchdog test (task 2) and the pending-decision recovery test with the old plugin absent (task 4) pass with the fixture
-- [ ] confirm that the recovery steps for legacy flows and pending decisions exist in `docs/upgrade-from-2.2.1.md`
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 -m unittest tests.test_autopilot_upgrade tests.test_autopilot_upgrade_decision` (the integration files of this story)
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] check that no test wrote the real state folder, a flow file or another worktree (`git status` shows only the files of this plan)
-- [ ] check that each side finding is fixed in scope or recorded in `docs/backlog/` with one index line
+- [x] confirm: the resume test (task 3), the one-watchdog test (task 2) and the pending-decision recovery test with the old plugin absent (task 4) pass with the fixture
+- [x] confirm that the recovery steps for legacy flows and pending decisions exist in `docs/upgrade-from-2.2.1.md`
+- [x] run the unit run: `python3 scripts/run_tests.py` (done: 995 tests, 0 failed. The first run failed in `tests/test_autopilot_import.py`: it refuses the name `cc-stuff` outside `docs/`, and the fixture names its source on purpose. The test now has a table of three exact files with their reasons, `NAMES_THE_SOURCE`)
+- [x] run `python3 -m unittest tests.test_autopilot_upgrade tests.test_autopilot_upgrade_decision` (the integration files of this story)
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] check that no test wrote the real state folder, a flow file or another worktree (`git status` shows only the files of this plan) (done: the changes in the real state folder during the tests come from live flows of the installed 2.2.1 plugin; `watchdog/job.json` is unchanged)
+- [x] check that each side finding is fixed in scope or recorded in `docs/backlog/` with one index line (done: one record, `20261216-decision-job-names-the-old-cli-after-an-upgrade.md`)
 
 ## Post-Completion
 - Story 14 copies `docs/upgrade-from-2.2.1.md` into `docs/releases/v1.0.0.md`.

@@ -43,6 +43,13 @@ OUTSIDE_READS = {
 # The files that the old name must not appear in. `docs/` is not here: the epic and the plans
 # name the old repository on purpose.
 OLD_NAME = 'cc' + '-stuff'
+# These files are not imported. They name the old repository as the source of the 2.2.1 fixture, so
+# that a reader can build the fixture again. Name single files here, never a folder.
+NAMES_THE_SOURCE = {
+    'scripts/make_legacy_fixture.py': 'reads the 2.2.1 driver from a checkout of the old repository',
+    'tests/fixtures/legacy_221/README.md': 'has the source commit and the rebuild command',
+    'tests/fixtures/legacy_221/check_221.py': 'its header names the commit of the copied functions',
+}
 SCANNED = ('cli', 'plugin', 'tests', 'scripts', '.github', '.claude-plugin/marketplace.json',
            '.agents/plugins/marketplace.json', 'README.md', 'AGENTS.md', 'CLAUDE.md')
 VERSION_RE = re.compile(r'^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$', re.M)
@@ -79,12 +86,20 @@ class NoOldName(unittest.TestCase):
 
     def test_no_imported_file_names_the_old_repository(self):
         for path in scanned_files():
+            name = path.relative_to(ROOT).as_posix()
+            if name in NAMES_THE_SOURCE:
+                continue
             try:
                 text = path.read_text(encoding='utf-8')
             except UnicodeDecodeError:
                 continue  # a binary file
-            with self.subTest(path=path.relative_to(ROOT).as_posix()):
+            with self.subTest(path=name):
                 self.assertNotIn(OLD_NAME, text)
+
+    def test_each_exception_still_names_the_source(self):
+        for name in NAMES_THE_SOURCE:
+            with self.subTest(path=name):
+                self.assertIn(OLD_NAME, (ROOT / name).read_text(encoding='utf-8'))
 
 
 class Workflow(unittest.TestCase):
