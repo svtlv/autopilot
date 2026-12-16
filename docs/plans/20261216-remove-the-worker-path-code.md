@@ -101,13 +101,13 @@ The backlog item `20261211-autopilot-remove-the-worker-path-code` is in the `cc-
 **Files:**
 - Modify: `cli/autopilot_driver/flowtext.py`, `flowwatch.py`, `plugin/skills/autopilot/references/monitoring.md`, `orchestrator.md`, `driver.md`, `tests/test_autopilot_flowwatch.py`, `tests/test_autopilot_simple_scenario.py`, `tests/test_autopilot_layout.py`
 
-- [ ] remove the `WORKER NEEDED` line and the `needed` field from `flowtext.py` and `flowwatch.py`
-- [ ] for the `lapsed` (`QUIET WORKER`) and `unwatched` (`NO WORKER`) lines: remove each one whose only source is a chat worker. Keep a line that the conductor claim `driver` can cause, and check `conductrec` before it (a lost conductor is restarted by `conductwatch`, so no chat worker starts for it)
-- [ ] keep the `LOST` line
-- [ ] in `test_autopilot_layout.py`, remove `'driver_steps = off'` from `WORKER_PHRASES` (the tuple stays for the other phrases). Keep `GUARDED` as it is: no guarded doc names the old worker path, and a text that says a thing "no longer exists" does not count
-- [ ] update the docs: `monitoring.md`, `orchestrator.md` and `driver.md` name no removed line, except the one sentence that `WORKER NEEDED` no longer exists, where the layout test or the README needs it
-- [ ] update the tests: remove the cases that expect a removed line; keep the case that no flow text holds those marks (`test_autopilot_simple_scenario.py`)
-- [ ] run the changed test files and `tests.test_autopilot_layout`
+- [x] remove the `WORKER NEEDED` line and the `needed` field from `flowtext.py` and `flowwatch.py` (the `needed` field of `flowwatch.py` went in Task 2; the line of `flowtext.py` goes now)
+- [x] for the `lapsed` (`QUIET WORKER`) and `unwatched` (`NO WORKER`) lines: remove each one whose only source is a chat worker. Keep a line that the conductor claim `driver` can cause, and check `conductrec` before it (a lost conductor is restarted by `conductwatch`, so no chat worker starts for it) (done: `NO WORKER` and the `unwatched` field and cursor key are gone, with `flowwatch.conducted`; `QUIET WORKER` stays for the claim `driver` only, through `flowwatch.lost_conductor`; `worker_quiet` stays for `recover.py`)
+- [x] keep the `LOST` line
+- [x] in `test_autopilot_layout.py`, remove `'driver_steps = off'` from `WORKER_PHRASES` (the tuple stays for the other phrases). Keep `GUARDED` as it is: no guarded doc names the old worker path, and a text that says a thing "no longer exists" does not count
+- [x] update the docs: `monitoring.md`, `orchestrator.md` and `driver.md` name no removed line, except the one sentence that `WORKER NEEDED` no longer exists, where the layout test or the README needs it
+- [x] update the tests: remove the cases that expect a removed line; keep the case that no flow text holds those marks (`test_autopilot_simple_scenario.py`) (done in `test_autopilot_flowwatch.py`, `test_autopilot_simple_scenario.py`, `test_autopilot_grouped.py`, `test_autopilot_wake_e2e.py` and the asserts of `test_autopilot_layout.py`)
+- [x] run the changed test files and `tests.test_autopilot_layout`
 
 ### Task 5: Remove the chat worker claims, restarts and `--worker` labels
 

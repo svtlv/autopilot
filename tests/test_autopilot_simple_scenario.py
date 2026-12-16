@@ -537,7 +537,7 @@ class KeyOff(ScenarioCase):
     """With `driver_steps = off` (the switch of the tests of the old worker path) nothing changes:
     a chat worker runs the flow."""
 
-    def test_no_conductor_starts_and_flow_next_serves_the_worker(self):
+    def test_no_conductor_starts_and_the_worker_asks_through_the_queue(self):
         self.config('driver_steps = off\n')
         out = self.ap('flow', 'start', '--kind', 'simple', '--task', TASK)
         self.flow = out['flow']
@@ -551,18 +551,13 @@ class KeyOff(ScenarioCase):
         self.assertEqual(self.runs(), ([], []))
 
     def worker_path(self):
-        """The worker asks through the queue. Then it is lost, and `flow next` tells the chat."""
+        """The worker asks through the queue and the chat relays the answer."""
         self.ap('flow', 'claim', '--flow', self.flow, '--worker', 'simple-1', '--stage', 'plan')
         q = self.ap('question', 'add', '--flow', self.flow, '--from', 'simple-1', '--kind',
                     'yesno', '--question', simpleexplain.QUESTION, '--recommend', '1',
                     '--reason', 'the plan is small', '--decision', 'decide')
         _, got = self.relay(self.flow, q['qid'], '--choice', '1')
         self.assertEqual(got['answer']['summary'], 'yes')
-        time.sleep(1.5)
-        gap = dict(self.env, AUTOPILOT_WATCH_GAP_S='1')
-        watch = self.ap('flow', 'next', '--flow', self.flow, '--timeout', '10', '--json', env=gap)
-        self.assertEqual([(w['worker'], w['stage']) for w in watch['lapsed']],
-                         [('simple-1', 'plan')])
 
 
 if __name__ == '__main__':

@@ -132,7 +132,7 @@ important event, or after 30 minutes ("Grouped Updates" in `driver.md`).
 | `⏩ ... (decide = 0)` | Post it as one line. The run starts without the implement question. |
 | `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. |
 | `ACCOUNT CHANGED: <old> → <new> ...` | Post the block. Do not wait for the reset of the old account. See "After an Account Change". |
-| `LOST`, `NO WORKER`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: the watchdog starts it again. |
+| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: the watchdog starts it again. |
 | `LIMIT (...)`, `LONG LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). For `LONG LIMIT`, ask the user first. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). |
 | `⏸ The <tool> login does not work any more ...` | Post it. Relay the untimed question of `autopilot` ("Expired Login"). |
@@ -283,7 +283,7 @@ status, a stop, another model) follows "Mid-Run Requests" in `control.md`.
 is always safe. A part of the flow that its conductor runs gets no item.
 
 ```
-LOST · NO WORKER · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
+LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
                                                        │
          ┌────────────────────────┬────────────────────┼──────────────────┐
          ▼                        ▼                    ▼                  ▼

@@ -40,8 +40,6 @@ class QuietRun(Clocked):
             return wake.NOTIFIED, None
         for target, name, new in (
                 (flowwatch, 'POLL_S', 60), (attention, 'now', lambda: self.clock),
-                # the conductor runs the session: no line says that no worker watches it
-                (flowwatch, 'conducted', lambda info, d: True),
                 (attention, 'deliver', deliver), (attention, 'wake_mode', lambda: 'type'),
                 (wakeplan, 'deliver', deliver), (wakeplan, 'wake_mode', lambda: 'type'),
                 (watchdog, 'deliver', deliver),  # no notification, also after a fault

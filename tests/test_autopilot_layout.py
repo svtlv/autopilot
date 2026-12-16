@@ -554,7 +554,7 @@ class RecoveryDocs(unittest.TestCase):
         self.assertIn('exact resume lost: <reason>', body)
         self.assertIn('run `AP flow conduct --flow <flow>` in the background', body)
         self.assertNotIn('flow status', body)
-        self.assertIn('| `LOST`, `NO WORKER`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`',
+        self.assertIn('| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`',
                       self.section('orchestrator.md', '## Watch the Flow'))
 
     def test_the_orchestrator_knows_every_text_of_flow_recover(self):
@@ -579,7 +579,7 @@ class RecoveryDocs(unittest.TestCase):
                 self.assertIn(f'`{action}`', body)
         table = self.section('recovery.md', '## Flows, Workers and Conflicts')
         for problem in ('The chat ends while the flow runs', '`LOST session`',
-                        '`NO WORKER` or `QUIET WORKER`'):
+                        '`flow next` reports `QUIET WORKER`'):
             row = next(r for r in self.text('recovery.md').splitlines()
                        if r.startswith('|') and problem in r)
             with self.subTest(problem=problem):
@@ -1340,10 +1340,9 @@ GUARDED = ('autopilot/references/orchestrator.md', 'autopilot/references/monitor
            *sorted(path.relative_to(SKILLS).as_posix()
                    for path in (SKILLS / 'autopilot-setup').glob('**/*.md')))
 # a text that sends a worker to run a story step, write the epic or relay a plan prompt of an epic
-# flow, and the switch that keeps that path for its tests only
+# flow
 WORKER_PHRASES = ('WORKER NEEDED', 'Story Worker', 'Design Worker', 'Final Worker', 'SIMPLE Worker',
-                  'The Handoff', 'Restart a Worker', 'Route the Worker', 'story-worker',
-                  'driver_steps = off')
+                  'The Handoff', 'Restart a Worker', 'Route the Worker', 'story-worker')
 GONE_RE = re.compile(r'\bno longer\b', re.I)  # a line that says that the old line is gone
 
 

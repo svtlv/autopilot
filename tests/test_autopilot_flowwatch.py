@@ -121,9 +121,7 @@ class FlowText(unittest.TestCase):
                  'accept_error': 'the file changed'}],
             'lost': [{'session': 's-lost', 'kind': 'run', 'step': '2', 'status': 'running',
                       'log': '/x/output.log'}],
-            'unwatched': [{'session': 's-quiet', 'kind': 'plan', 'step': None, 'quiet_s': 300,
-                           'worker': 'plan-1'}],
-            'lapsed': [{'worker': 'story-3', 'stage': 'run', 'step': '3', 'quiet_s': 240}],
+            'lapsed': [{'worker': 'driver', 'stage': 'run', 'step': None, 'quiet_s': 240}],
             'steps': {'2': {'title': 'Api'}, '3': {'title': 'Web'}}}
         self.assertEqual(flowwatch.flow_text(out).splitlines(), [
             'flow flow-1 · complex · stage steps · epic Digest · stopping · stories 1/3 done '
@@ -139,9 +137,7 @@ class FlowText(unittest.TestCase):
             '! flow-1.q4: the epic was not accepted: the file changed',
             'LOST session s-lost (Story 2: Api · run): running but its supervisor exited · log: '
             '/x/output.log · run AP flow recover --flow flow-1',
-            'NO WORKER session s-quiet (plan) (worker plan-1): no worker watched it for 5 min · '
-            'run AP flow recover --flow flow-1',
-            'QUIET WORKER story-3 (run, Story 3): no lease for 4 min · check it, then run AP flow '
+            'QUIET WORKER driver (run): no lease for 4 min · check it, then run AP flow '
             'recover --flow flow-1',
             'QUESTION flow-1.q5 (from plan-1, Story 2: Api, question) · REPLAY (shown to an '
             'earlier chat) · REPOST (no reply yet: show it again) · NOT SHOWN (reported before, '
