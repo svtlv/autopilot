@@ -89,7 +89,16 @@ class LookUp(unittest.TestCase):
         self.assertEqual(len(calls), 4)  # one call for each lookup, none for the merge state
         self.assertEqual(calls[0][:5], ['gh', 'pr', 'view', URL, '--json'])
         self.assertEqual(set(calls[0][5].split(',')),
-                         {'state', 'statusCheckRollup', 'mergeable', 'mergeStateStatus'})
+                         {'state', 'statusCheckRollup', 'mergeable', 'mergeStateStatus', 'headRefOid'})
+
+    def test_the_head_commit_of_the_host_is_in_the_result_when_it_says_one(self):
+        sha = 'a' * 40
+        self.answer.write_text(autopilot_fakegh.answer(head=sha))
+        self.assertEqual(ciwait.look_up(URL), {'result': 'none', 'merge': 'clean', 'head': sha})
+        self.assertEqual(ciwait.head_of({'sha': sha}, 'glab'), sha)
+        self.assertEqual(ciwait.head_of({'diff_refs': {'head_sha': sha}}, 'glab'), sha)
+        self.assertEqual(ciwait.head_of({'headRefOid': 'not a commit'}, 'gh'), '')
+        self.assertEqual(ciwait.head_of({}, 'gh'), '')
 
     def test_a_request_that_is_not_open_has_no_merge_state(self):
         for state in ('MERGED', 'CLOSED'):

@@ -39,8 +39,11 @@ def run_check(conclusion='', status='COMPLETED'):
             'conclusion': conclusion}
 
 
-def answer(*rows, state='OPEN', merge='clean'):
+def answer(*rows, state='OPEN', merge='clean', head=None):
     """The JSON answer of `gh pr view`: the check runs and the merge state that the host says."""
     mergeable, status = MERGE_FIELDS[merge]
-    return json.dumps({'state': state, 'statusCheckRollup': list(rows), 'mergeable': mergeable,
-                       'mergeStateStatus': status})
+    found = {'state': state, 'statusCheckRollup': list(rows), 'mergeable': mergeable,
+             'mergeStateStatus': status}
+    if head:  # the commit that the host shows as the head of the request
+        found['headRefOid'] = head
+    return json.dumps(found)

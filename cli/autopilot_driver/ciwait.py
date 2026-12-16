@@ -1,6 +1,6 @@
 """The checks of the pull or merge request that a CI wait of the conductor waits for.
 
-    GitHub   gh pr view URL --json state,statusCheckRollup,mergeable,mergeStateStatus
+    GitHub   gh pr view URL --json state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid
     GitLab   glab mr view N --repo PROJECT --output json: its state, pipeline and merge state
 
 No model call. The caller keeps the `checks` of its CI record: {polled, errors, result,
@@ -19,6 +19,9 @@ request that has a conflict, so a `none` of a request that had one proves nothin
 lookup with no answer, so a host that never answers ends in `unknown` after MAX_ERRORS. A request
 that the host still calls `conflict` is no wait: `design merge` finds its conflict by Git.
 
+`head` is the commit that the host shows as the head of the request (when it says one): the final
+pull request of an epic reads it, so the checks of an older commit never count.
+
 No text holds the name of a check or the error output of the tool.
 
 Layer: above `remotes`, below `conductci`.
@@ -36,7 +39,7 @@ NO_CHECKS_S = float(os.environ.get('AUTOPILOT_CI_NONE_S', 300))  # checks start 
 MAX_ERRORS = 10
 LOOKUP_TIMEOUT_S = 30  # `flow next` waits for the lookup
 MERGEABLE = ('passed', 'none', 'merged')  # after these a story merge is the next step
-FIELDS = 'state,statusCheckRollup,mergeable,mergeStateStatus'  # what gh puts in its JSON
+FIELDS = 'state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid'  # what gh puts in its JSON
 UNKNOWN_GITLAB = ('checking', 'unchecked', 'preparing', 'cannot_be_merged_recheck')
 # one request, with no user, password, query or fragment: it goes to the tool and the reports
 URL_RE = re.compile(r'https?://[^\s/?#@]+(?:/[^\s/?#]+)+/(?:pull|-/merge_requests)/\d+/?')
@@ -65,7 +68,7 @@ def problem(url, folder=None):
 
 
 def look_up(url, folder=None):
-    """{result, failed, total, merge} of the request at url now (`pending`: the checks run), or
+    """{result, failed, total, merge, head} of the request at url now (`pending`: the checks run), or
     None when the lookup failed. `merge` (`merge_state`) is there for an open request only."""
     argv = lookup_argv(url, folder)
     if not argv:
@@ -81,7 +84,17 @@ def look_up(url, folder=None):
     if state in ('merged', 'closed'):
         return {'result': state}
     seen = read_pipeline(found) if argv[0] == 'glab' else read_rollup(found)
-    return None if seen is None else dict(seen, merge=merge_state(found, argv[0]))
+    if seen is None:
+        return None
+    head = head_of(found, argv[0])
+    return dict(seen, merge=merge_state(found, argv[0]), **({'head': head} if head else {}))
+
+
+def head_of(found, tool):
+    """The commit that the host shows as the head of the request, or '' when it says none."""
+    refs = found.get('diff_refs') if isinstance(found.get('diff_refs'), dict) else {}
+    head = (found.get('sha') or refs.get('head_sha')) if tool == 'glab' else found.get('headRefOid')
+    return head if isinstance(head, str) and re.fullmatch(r'[0-9a-fA-F]{7,64}', head) else ''
 
 
 def merge_state(found, tool):

@@ -254,16 +254,16 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 - Create: `tests/test_autopilot_epic_ready.py`
 - Modify: `plugin/skills/autopilot/references/driver.md` (layout: the new module)
 
-- [ ] Write `read(url, folder, sha)`: one lookup of the request (`ciwait.look_up`; its result holds the key `merge` that `ciwait.merge_state` reads, from Task 8), with the result as one of `ready`, `conflict`, `failed`, `wait` (with a reason class), `user` (a login, a missing right, a manual job, a closed request).
+- [x] Write `read(url, folder, sha)`: one lookup of the request (`ciwait.look_up`; its result holds the key `merge` that `ciwait.merge_state` reads, from Task 8), with the result as one of `ready`, `conflict`, `failed`, `wait` (with a reason class), `user` (a login, a missing right, a manual job, a closed request). (Done in `cli/autopilot_driver/epicready.py`: `read(url, folder, sha, record=None)` gives `{kind, why, ci, detail}`. The CI record is an extra argument, because the wait must survive a restart. Two choices where the plan disagrees with itself. (1) A repository with no `gh` or `glab` (`conductci.no_wait`) is `ready` with the reason in `detail`, as Task 11 says and as a story does; a login problem is `user` after 10 failed lookups. (2) A `none` read with the merge state `conflict` is `conflict`, since a host runs no checks for a conflicting request; a `none` with the state `unknown`, and any result of an older commit, are `wait`. The host head is read too: `ciwait.look_up` puts `head` (`headRefOid`, GitLab `sha`) into its result, so a host that lags behind the pushed branch gives `wait`, not `ready`.)
   - `ready`: the request is open, its merge state is `clean`, and the checks of the current head `sha` passed (`ciwait.MERGEABLE`: `passed`, `none`, `merged`), or the repository has no checks for this request (`conductci.no_wait`).
   - `conflict`: the host says the request conflicts with the base.
   - `failed`: the checks failed.
   - `wait`: the conflict state is unknown, the checks run, the lookup failed with no network, the result is of an older commit than `sha` (after each push to `epic/<slug>`), or a `none` was read while the merge state was not `clean`. It is no failure.
   - `user`: `manual`, `closed`, `unknown` results, a missing `gh` or `glab`, a login problem, or a closed request.
-- [ ] Reuse `ciwait.advance` and `poll_due` for the check timing, so a pass makes at most one lookup.
-- [ ] Keep the secret rules: the result holds no name of a check and no output of the tool.
-- [ ] Write tests with the fake host: each result above; unknown conflict state gives `wait`; no checks with a clean state gives `ready`; a `none` during a conflict gives `wait`; a result of an older commit gives `wait`; a lost network gives `wait`; a closed request gives `user`.
-- [ ] Run `tests.test_autopilot_epic_ready`.
+- [x] Reuse `ciwait.advance` and `poll_due` for the check timing, so a pass makes at most one lookup. (Done: one `look_up` at most in a pass, only when `poll_due`; `advance` runs `strict`; a stored `passed` with a merge state that is not `clean` is read again one `POLL_S` later.)
+- [x] Keep the secret rules: the result holds no name of a check and no output of the tool. (Done: the verdict holds fixed words, the record counts and the reason of `no_wait` only; a test checks it.)
+- [x] Write tests with the fake host: each result above; unknown conflict state gives `wait`; no checks with a clean state gives `ready`; a `none` during a conflict gives `wait`; a result of an older commit gives `wait`; a lost network gives `wait`; a closed request gives `user`. (Done: `tests/test_autopilot_epic_ready.py`, 17 tests; the fake `gh` can answer a head commit; `tests/test_autopilot_ciwait.py` covers `head_of`.)
+- [x] Run `tests.test_autopilot_epic_ready`. (Done; also ran ciwait, layout, agents_md, plugin_contract, decision, conductor end, fix and end_git tests, and `validate_plugins.py`. All pass.)
 
 ### Task 10: The fix cycle of the epic (virtual story `epic`)
 
