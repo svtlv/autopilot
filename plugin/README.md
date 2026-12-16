@@ -651,7 +651,9 @@ it. See "Which Account Is Limited" in
 The launchers `cli/autopilot` (POSIX) and `cli/autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
 version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
-version of the plugin. The CLI runs from a copy of `cli/` alone.
+version of the plugin. `autopilot guide` lists the long texts of the CLI;
+`autopilot guide decision-model` and `autopilot guide design-format` print them.
+The CLI runs from a copy of `cli/` alone.
 
 | Modules | Concern |
 |---|---|

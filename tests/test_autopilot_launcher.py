@@ -184,7 +184,8 @@ def launcher_problems(where, parents):
 
 def cli_sources():
     """(the module name, the source) of each Python file of `cli/` (no data file holds code)."""
-    files = sorted(PACKAGE.glob('*.py')) + [CLI / 'autopilot.py']
+    files = sorted(path for path in PACKAGE.rglob('*.py') if 'data' not in path.relative_to(PACKAGE).parts) \
+        + [CLI / 'autopilot.py']
     return [(path.stem, path.read_text(encoding='utf-8')) for path in files]
 
 
@@ -381,6 +382,8 @@ class LauncherRuns(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
         self.tools = self.tmp / 'tools'
         self.tools.mkdir()
+        if common.WINDOWS:  # only the .cmd test runs here, and it needs no fake tool
+            return
         for name in ('dirname', 'readlink'):
             os.symlink(shutil.which(name), self.tools / name)
         self.old, self.good = self.tmp / 'old', self.tmp / 'good'
