@@ -128,6 +128,7 @@ Rules this plan settles:
 - Modify: `cli/autopilot_driver/watchdog.py` (the decision rule at line 101: skip a stale job), `cli/autopilot_driver/recovertext.py` (`cmd_flow_recover` calls `decide.repair_flow`), `cli/autopilot_driver/recover.py` (docstring: "changes nothing" gets the exception)
 - Modify (the "changes nothing" text; each gets the exception "except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again"): `plugin/skills/autopilot/references/orchestrator.md:323`, `plugin/README.md:124` and `:658` (and `:378` if it says the same), `plugin/skills/autopilot/references/recovery.md:41`, `plugin/skills/autopilot/references/driver.md` (the `flow recover` row at line 74, Code Layout row)
 - Modify: `tests/test_autopilot_layout.py:698` (the assertion `reads the state and changes nothing` takes the new orchestrator text in the same task; keep the other assertions of that test)
+- Added during the work: `cli/autopilot_driver/decidecommand.py` (the command and the rights of a start, moved out of `decide.py` because of its line limit) and `control.end_replaced` (it ends the replaced sessions under their locks, with `end_lost` and `stop_orphan_runner`)
 - Create: `tests/test_autopilot_upgrade_decision.py`
 - Modify: `scripts/run_tests.py` (`INTEGRATION`, with its reason), `tests/test_autopilot_layout.py` if it lists modules
 

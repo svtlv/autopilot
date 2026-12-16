@@ -1,8 +1,9 @@
 """The `flow recover` command and its plain text (`recover_text`): a block of lines for each item
 of `recover.plan`, which finds what to do.
 
-Before the plan, the command makes the one write of `flow recover`: a decision model of 2.2.1 whose
-job names a gone plugin path gets a new `job.md` and starts again (`decide.repair_flow`).
+Before the plan, `repaired_plan` makes the one write of `flow recover`: a decision model of 2.2.1
+whose job names a gone plugin path gets a new `job.md` and starts again (`decide.repair_flow`).
+`flow wake --fire` prints the same plan (`wakecmd`).
 """
 from . import decide
 from .common import die, emit
@@ -28,11 +29,16 @@ def recover_text(out):
     return '\n'.join(lines)
 
 
+def repaired_plan(flow):
+    """`recover.plan` after the repair of the decisions of 2.2.1: a repaired one needs no item."""
+    decide.repair_flow(flow)
+    return plan(flow)
+
+
 def cmd_flow_recover(args):
     """flow recover: one action for each lost session and operation of a flow."""
-    decide.repair_flow(args.flow)  # first: a repaired decision needs no item
     try:
-        out = plan(args.flow)
+        out = repaired_plan(args.flow)
     except FlowError as exc:
         die(str(exc))
     if args.json:

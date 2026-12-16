@@ -341,6 +341,64 @@ class LegacyJob(DecisionCase):
     def problems(self, rec):
         return [s['problem'] for s in rec['starts']]
 
+    def result(self, rec):
+        return decide.result_file(self.flow, rec['id'])
+
+    def status_of(self, sid):
+        return common.read_json(self.folder(sid) / 'state.json')['status']
+
+    def resumed(self, rec, **state):
+        """A session that resumed the lost one of rec, with the values of its state.json."""
+        meta = self.meta(rec['session'])
+        sid = self.make_session(self.flow, f"{rec['session']}-again", kind='decide',
+                                target=rec['ref'], created=meta['created'] + 1, job=rec['job'],
+                                argv=meta['argv'], restore_from=rec['session']).name
+        path = self.folder(sid) / 'state.json'
+        common.write_json(path, dict(common.read_json(path), **state))
+        return sid
+
+    def test_a_lost_resume_of_the_old_session_is_replaced(self):
+        rec = self.legacy()
+        self.state_of(rec, status='stopped', last_error='resumed')
+        again = self.resumed(rec, pid=dead_pid())
+        found = self.advance(rec)
+        self.assertEqual((self.problems(found), len(self.launch.calls)), (['legacy-job', None], 1))
+        self.assertEqual(self.status_of(again), 'stopped')
+
+    def test_a_failed_resume_leaves_no_lost_session(self):
+        rec = self.legacy()
+        self.resumed(rec, status='failed', pid=None)
+        self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
+        # still lost, it would get `AP resume` from `flow recover`: a second model
+        self.assertEqual(self.status_of(rec['session']), 'stopped')
+
+    def test_a_model_process_that_is_not_clear_stops_the_repair(self):
+        rec = self.legacy()
+        with mock.patch.object(control, 'stop_orphan_runner', side_effect=flows.FlowError('who?')):
+            found = self.advance(rec)
+        self.assertEqual((found['state'], self.problems(found)), ('lost', [None]))
+        self.assertEqual((self.launch.calls, self.status_of(rec['session'])), ([], 'running'))
+
+    def test_a_known_secret_is_in_no_new_job(self):
+        rec = self.legacy()
+        self.config('notify_webhook_urls = https://ntfy.sh/topic-s3cret-x\n')
+        Path(rec['job']).with_name('event.txt').write_text('see topic-s3cret-x', encoding='utf-8')
+        before = Path(rec['job']).read_bytes()
+        self.assert_gave_up(self.advance(rec), 'secret')
+        self.assertEqual((self.launch.calls, Path(rec['job']).read_bytes()), ([], before))
+
+    def test_with_no_saved_event_text_no_model_starts(self):
+        rec = self.legacy()
+        Path(rec['job']).with_name('event.txt').unlink()
+        before = Path(rec['job']).read_bytes()
+        self.assert_gave_up(self.advance(rec), 'legacy-job')
+        self.assertEqual((self.launch.calls, Path(rec['job']).read_bytes()), ([], before))
+
+    def test_a_long_event_text_keeps_the_number_of_its_cut(self):
+        rec = self.advance(self.legacy(text='x' * 50000))
+        self.assertIn('[... 38000 characters of the event text left out ...]',
+                      Path(rec['job']).read_text(encoding='utf-8'))
+
     def test_the_repair_is_no_failed_start(self):
         rec = self.advance(self.legacy(starts=['no-result']))
         self.assertEqual((rec['state'], self.problems(rec)),
@@ -391,11 +449,21 @@ class LegacyJob(DecisionCase):
     def test_a_job_that_cannot_be_written_gives_up(self):
         rec = self.legacy()
         with mock.patch.object(decidelegacy.common, 'atomic_write', side_effect=OSError):
-            self.assertEqual(decidelegacy.rewrite_job(rec, ()), (None, 'legacy-job'))
+            self.assertEqual(decidelegacy.rewrite_job(rec, self.result(rec), ()),
+                             (None, 'legacy-job'))
         with mock.patch.object(decidelegacy, 'rewrite_job', return_value=(None, 'legacy-job')):
             rec = self.advance(rec)
         self.assertEqual(self.launch.calls, [])
         self.assert_gave_up(rec, 'legacy-job')
+
+    def test_a_kill_before_the_question_of_a_failed_repair(self):
+        rec = self.legacy()
+        with mock.patch.object(decidelegacy, 'rewrite_job', return_value=(None, 'legacy-job')), \
+                mock.patch.object(decide, 'ask', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.advance(rec)
+        self.assert_gave_up(self.advance(rec), 'legacy-job')  # the question, and no new repair
+        self.assertEqual(self.launch.calls, [])
 
     def test_a_live_model_stays(self):
         rec = self.legacy()
@@ -403,8 +471,21 @@ class LegacyJob(DecisionCase):
             with self.subTest(fields=fields):
                 self.state_of(rec, **fields)
                 self.assertFalse(decide.legacy_due(decide.read_record(self.flow, rec['id'])))
-        self.state_of(rec, status='failed', pid=dead_pid())  # it ended with no result
+
+    def test_a_start_that_never_registered_is_replaced_after_its_time(self):
+        rec = self.legacy()
+        self.state_of(rec, pid=None, status='starting')
+        path = self.folder(rec['session']) / 'session.json'
+        common.write_json(path, dict(common.read_json(path),
+                                     created=common.now() - sessions.REGISTER_WAIT_S - 1))
         self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
+
+    def test_an_end_with_no_result_to_check_is_replaced(self):
+        for result in (None, 'no JSON', {'outcome': 'gave-up', 'summary': 'no skill text'}):
+            with self.subTest(result=result):
+                rec = self.legacy()
+                self.end(rec, status='failed', result=result)
+                self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
 
     def test_a_stop_of_the_user_stays(self):
         rec = self.legacy()
@@ -413,19 +494,28 @@ class LegacyJob(DecisionCase):
         self.assertEqual(self.launch.calls, [])
 
     def test_a_result_that_the_old_model_left_is_read(self):
-        rec = self.legacy(event='design-format', subject={'file': 'docs/designs/x.md'})
-        self.end(rec, result={'outcome': 'fixed', 'summary': 'done'})
-        with mock.patch.object(decide.decidecheck, 'check', return_value=(True, None)):
-            rec = self.advance(rec)
-        self.assertEqual((rec['state'], rec['outcome'], self.problems(rec)),
-                         ('settled', 'fixed', [None]))
+        for status in ('done', 'running'):  # running: its supervisor is dead, so it is lost
+            with self.subTest(status=status):
+                rec = self.legacy(event='design-format', subject={'file': 'docs/designs/x.md'})
+                self.end(rec, status, result={'outcome': 'fixed', 'summary': 'done'})
+                decide.repair_flow(self.flow)
+                self.assertNotEqual(self.status_of(rec['session']), 'running')  # no `AP resume`
+                not_final = (False, decide.decidecheck.NOT_FINAL[0])
+                with mock.patch.object(decide.decidecheck, 'check', return_value=not_final):
+                    self.assertEqual(self.advance(rec)['state'], 'checking')
+                with mock.patch.object(decide.decidecheck, 'check', return_value=(True, None)), \
+                        mock.patch.object(decide.ciwait, 'POLL_S', 0):
+                    rec = self.advance(rec)
+                self.assertEqual((rec['state'], rec['outcome'], self.problems(rec)),
+                                 ('settled', 'fixed', [None]))
+                self.assertEqual(self.launch.calls, [])
 
     def test_a_session_that_another_command_moves_stays(self):
         rec = self.legacy()
-        lock = self.folder(rec['session']) / 'ops' / 'resume.lock'
-        with common.file_lock(lock):
-            found = self.advance(rec)
-        self.assertEqual((found['state'], self.problems(found)), ('lost', [None]))
+        for lock in (Path('ops', 'resume.lock'), control.guard.MOVE_LOCK):
+            with self.subTest(lock=lock), common.file_lock(self.folder(rec['session']) / lock):
+                found = self.advance(rec)
+                self.assertEqual((found['state'], self.problems(found)), ('lost', [None]))
         with common.file_lock(decide.folder(self.flow, rec['id']) / 'decision.lock'):
             decide.repair_flow(self.flow)  # no wait and no error
         self.assertEqual(self.launch.calls, [])

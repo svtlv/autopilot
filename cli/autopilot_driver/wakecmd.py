@@ -10,16 +10,15 @@ A fire does these steps:
    settle the record and print the `flow recover` plan.
 
 A fire of a record that has fired writes nothing and prints the plan again, so a kill before the
-output loses no plan.
+output loses no plan. The one exception is the repair of `recovertext.repaired_plan`.
 
 Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`, `flowtext`,
-`flowwatch`, `quota`, `recover`, `recovertext`, `termlease`, `wake` and `wakeplan`.
+`flowwatch`, `quota`, `recovertext`, `termlease`, `wake` and `wakeplan`.
 """
 from datetime import datetime
 
-from . import acctswitch, common, flows, flowwatch, quota, recover, termlease, wakeplan
+from . import acctswitch, common, flows, flowwatch, quota, recovertext, termlease, wakeplan
 from .flowtext import ASK_LONG
-from .recovertext import recover_text
 from .wake import host_session_id, own_agent, own_tab
 from .wakeplan import local_iso
 
@@ -126,7 +125,7 @@ def fire(flow):
         if not out['fired'] and not out['limited']:
             out['why'] = 'another command changed the wake-up'
     if not out['limited']:
-        out['recover'] = recover.plan(flow)
+        out['recover'] = recovertext.repaired_plan(flow)
     return out
 
 
@@ -152,7 +151,7 @@ def fire_text(out):
         head = f"the wake-up fired · the quota is free ({answer['source']})"
     else:
         head = f"the wake-up fired · no quota answer ({answer['error']}), so continue"
-    return '\n'.join([*lines, f'flow {flow} · {head}', recover_text(out['recover']),
+    return '\n'.join([*lines, f'flow {flow} · {head}', recovertext.recover_text(out['recover']),
                       f'next: do each item, then run {ap} flow next --flow {flow}'])
 
 

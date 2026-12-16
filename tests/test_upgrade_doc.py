@@ -9,12 +9,14 @@ from pathlib import Path
 import re
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import cli, decide, decidejob, recover, timing, watchdogjob  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    cli, conductrec, decide, decidejob, recover, recovertext, timing, watchdogjob)
 import test_plugin_contract as contract  # noqa: E402  (its scanner; no test of it runs twice)
 
 DOC = ROOT / 'docs/upgrade-from-2.2.1.md'
@@ -74,6 +76,34 @@ class Facts(unittest.TestCase):
                      f'The default time is {minutes} minutes'):
             with self.subTest(fact=fact):
                 self.assertIn(fact, self.text)
+
+    def test_the_outputs_of_flow_recover(self):
+        """The first column of the table of section 4 is what `flow recover` prints."""
+        def conducted(**record):
+            with mock.patch.object(conductrec, 'owns', return_value=True), \
+                    mock.patch.object(conductrec, 'read', return_value=record):
+                return recover.conducted('flow-1', {'kind': 'simple', 'state': 'running'})
+
+        item = {'story': None, 'stage': 'run', 'why': 'lost', 'folder': None}
+        items = [{**item, 'action': 'blocked', 'user_step': 'a step'},
+                 {**item, 'action': 'resume', 'command': 'AP resume <session>'},
+                 {**item, 'action': 'continue', 'command': 'AP flow conduct --flow <flow>'}]
+        shown = recovertext.recover_text(
+            {'flow': '<flow>', 'kind': 'simple', 'stage': 'run', 'items': items})
+        ended = [self.plan_why(state) for state in ('done', 'stopped')]
+        for text, output in ((shown, 'run here: AP flow conduct --flow <flow>'),
+                             (shown, 'run here: AP resume <session>'), (shown, 'BLOCKED'),
+                             (conducted(), 'its conductor runs it'),
+                             (conducted(refused='3 starts'), 'its conductor stopped'),
+                             (ended[0], 'it is done'), (ended[1], 'it is stopped')):
+            with self.subTest(output=output):
+                self.assertIn(output, text)
+                self.assertIn(f'`{output}`', self.text)
+
+    def plan_why(self, state):
+        data = mock.Mock(info={'kind': 'simple', 'state': state, 'stage': 'run'})
+        with mock.patch.object(recover, 'Flow', return_value=data):
+            return recover.plan('flow-1')['why']
 
     def test_it_has_no_relative_link(self):
         """Story 14 copies the text into the release notes, which are in another folder."""

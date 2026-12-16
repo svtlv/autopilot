@@ -100,6 +100,10 @@ other skills are in [Skills](#skills).
 
 ### Upgrade Notes
 
+These notes are for the update from 2.1.0 to 2.2.0. For the update from 2.2.1
+to the CLI, active flows continue: see
+[Upgrade From the 2.2.1 Plugin](https://github.com/svtlv/autopilot/blob/master/docs/upgrade-from-2.2.1.md).
+
 1. The chat contract changed. The chat starts a flow, watches
    `AP flow next`, shows the queue questions and takes the change
    requests. It starts no subagent.

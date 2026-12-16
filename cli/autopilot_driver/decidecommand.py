@@ -14,7 +14,8 @@ Layer: below `decide`. It imports neither `decide` nor `sessions`.
 """
 import re
 
-from . import capabilities, decidejob, docsconfig, gate, hostenv, routing
+from . import capabilities, decidejob, docsconfig, gate, hostenv
+from .routing import find_program
 from .timing import load_policy
 
 SKIP_FLAG = '--dangerously-skip-permissions'
@@ -31,11 +32,6 @@ def claude_rights(claude_args):
     rights = [SKIP_FLAG] if SKIP_RE.search(text) else []
     modes = MODE_RE.findall(text)
     return rights + (['--permission-mode', modes[-1][1]] if modes else [])
-
-
-def find_program(name, repo):
-    """The file of name on the PATH of a clean environment, or None (`routing.find_program`)."""
-    return routing.find_program(name, repo)
 
 
 def executor_of(workdir):

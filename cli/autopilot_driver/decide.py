@@ -395,7 +395,8 @@ def legacy_due(rec):
             or not (marked or decidelegacy.stale(rec)) or flow_quiet(rec['flow']):
         return False
     sid = begun.get('session')
-    return marked or decidelegacy.replaceable(rec, *session_files(sid and guard.newest(sid)))
+    return marked or decidelegacy.replaceable(
+        result_file(rec['flow'], rec['id']), *session_files(sid and guard.newest(sid)))
 
 
 def legacy_repair(rec):
@@ -408,8 +409,10 @@ def legacy_repair(rec):
     if begun.get('problem') != decidelegacy.PROBLEM:
         try:
             if begun.get('session'):
-                control.end_replaced(guard.newest(begun['session']), decidelegacy.ENDED)
+                control.end_replaced(begun['session'], decidelegacy.ENDED)
         except (flows.FlowError, common.LockTimeout):  # another command moves it now
+            return False
+        if not legacy_due(rec):  # the lost model left a result: `step` reads it
             return False
         begun.update(problem=decidelegacy.PROBLEM, end=begun.get('end') or common.now())
         rec['fix'] = None
@@ -417,7 +420,8 @@ def legacy_repair(rec):
         log(rec, kind='note', by='autopilot', reason=decidelegacy.PROBLEM,
             text=f"decision {rec['ref']} gets a new job: the old one names a plugin that is gone")
     info = flows.load_flow(rec['flow']) or {}
-    sha, problem = decidelegacy.rewrite_job(rec, (rec['folder'], info.get('repo')))
+    sha, problem = decidelegacy.rewrite_job(rec, result_file(rec['flow'], rec['id']),
+                                            (rec['folder'], info.get('repo')))
     if problem:
         settle(rec, 'gave-up', problem)
     else:

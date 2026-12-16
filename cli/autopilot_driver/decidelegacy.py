@@ -5,7 +5,7 @@ entry file of the driver in each command. When the upgrade removed them, no mode
 The job of the CLI holds the rules itself and names the installed driver.
 
     stale(rec)        the job has the 2.2.1 form and names a file that is gone
-    replaceable(...)  its last start is over, with no result to check
+    replaceable(...)  its last start is over, and the repair may end it
     rewrite_job(rec)  the same event as a job of the CLI, in the same `job.md`
     no_restart(meta)  why the watchdog restarts no lost session of a decision model
 
@@ -65,41 +65,38 @@ def no_restart(meta):
     return 'a decision model restarts once' if meta.get('restore_from') else None
 
 
-def replaceable(rec, meta, st):
-    """True when the newest session of the last start (its session.json and state.json) is over and
-    left nothing to check: it is lost, it never started, or it ended with no result. A live model
-    and a model that the user stopped stay."""
+def replaceable(result, meta, st):
+    """True when the newest session of the last start (its session.json and state.json) is over: it
+    is lost, it never started, or it ended and left no result to check (result: the path of
+    result.json). A live model and a model that the user stopped stay. A lost model can have a
+    result too: the repair ends its session first and asks again."""
     status = st.get('status')
-    if status == 'stopped':
-        return st.get('last_error') == ENDED  # a kill came right after the repair ended it
-    if status in sessions.ENDED:
-        return not has_result(rec)
+    if status == 'stopped' and st.get('last_error') != ENDED:
+        return False
+    if status in sessions.ENDED:  # also right after the repair ended it
+        return not has_result(result)
     if status == 'starting' and not st.get('pid'):  # a resume whose supervisor registers soon
         return common.now() - (meta.get('created') or 0) >= sessions.REGISTER_WAIT_S
     return not common.session_active(st)
 
 
-def result_path(rec):
-    """The result file of the decision `rec`, as its job names it."""
-    return Path(rec['job']).parent / decidelaunch.OUT_DIR / 'result.json'
-
-
-def has_result(rec):
+def has_result(path):
     """True when the old model left a result that the driver can check. It writes nothing."""
     try:
-        result = decidejob.parse_result(decidejob.read_plain(result_path(rec)))
+        result = decidejob.parse_result(decidejob.read_plain(path))
     except (OSError, decidejob.ResultError):
         return False
     return result['outcome'] != 'gave-up'
 
 
-def rewrite_job(rec, repos):
+def rewrite_job(rec, result, repos):
     """Write the job of the decision `rec` again, from its record and its saved event text:
-    (the new sha256, None), or (None, reason class) and the old file stays. repos: the folders
-    whose runner configs hold the known secrets."""
+    (the new sha256, None), or (None, reason class) and the old file stays. result: the path of
+    result.json. repos: the folders whose runner configs hold the known secrets."""
     try:
-        raw = decidejob.safe_job(rec, decideroute.event_text(rec), str(result_path(rec)),
-                                 repos).encode('utf-8')
+        # not `event_text`: with no saved text the model would get an empty event
+        text = decideroute.event_file(rec).read_text(encoding='utf-8', errors='replace')
+        raw = decidejob.safe_job(rec, text, str(result), repos).encode('utf-8')
         common.atomic_write(Path(rec['job']), raw)
     except decidejob.JobError as exc:
         return None, exc.reason

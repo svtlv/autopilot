@@ -92,6 +92,8 @@ CHECK_WAIT_S = 3600      # the time after the end of a model that a check that i
 
 TEXT_LIMIT = 12000       # the characters of the event text that the job keeps (head and tail)
 TEXT_MARKER = '[... {n} characters of the event text left out ...]'
+CUT_RE = re.compile(r'^\[\.\.\. \d+ characters of the event text left out \.\.\.\]$', re.MULTILINE)
+CUT_ROOM = 100           # more than the marker line adds to a cut text
 LOG_ENTRIES = 40         # the newest rules of the user that the job keeps
 LOG_ENTRY_CHARS = 300    # the characters of one rule
 RESULT_BYTES = 4096      # the size limit of result.json
@@ -125,9 +127,10 @@ class ResultError(ValueError):
 
 def bounded(text):
     """text when it has TEXT_LIMIT characters or fewer, else its head and its tail around one
-    marker line that says how many characters went."""
+    marker line that says how many characters went. A text that is cut already stays: a second
+    cut would give a wrong number."""
     text = text or ''
-    if len(text) <= TEXT_LIMIT:
+    if len(text) <= TEXT_LIMIT or len(text) <= TEXT_LIMIT + CUT_ROOM and CUT_RE.search(text):
         return text
     half = TEXT_LIMIT // 2
     marker = TEXT_MARKER.format(n=len(text) - 2 * half)

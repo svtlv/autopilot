@@ -26,8 +26,8 @@ live or given up conductor gives no item at all. A lost conductor (a `running` o
 no live process: `conductrec.restart_due`) gives one `continue` item for the flow itself: `AP flow
 conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
-autopilot 2.1.0 started it, or `flow rebuild` made it) gets no item either: `NO_CONDUCTOR` tells
-the chat to ask the user.
+autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
+gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
 A session that the user stopped is `blocked`: only the user brings it back.
 """

@@ -137,7 +137,7 @@ Sometimes a flow waits for a decision model. This is a model that answers a ques
 
 Do not run `autopilot resume` for a decision session before step 1. It starts the model with the old job file. The id of such a session contains `-decide-`.
 
-A model that still runs stays as it is. So does a result that is ready.
+A session that still runs stays as it is. A result that is ready is not lost: the conductor reads it.
 
 **The model cannot start.** For example, the terminal does not find the `claude` command. Then the flow gets one question:
 

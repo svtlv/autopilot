@@ -15,7 +15,9 @@ INTEGRATION of scripts/run_tests.py.
 """
 import json
 from pathlib import Path
+import subprocess
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -24,7 +26,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, decide, decidelegacy, flows, questions, resources, sessions, watchdog)
+    common, decide, decidejob, decidelegacy, flows, questions, resources, sessions, watchdog)
 import legacy_state  # noqa: E402
 import test_autopilot_kill as kill  # noqa: E402  (a module import: its tests do not run twice)
 import test_autopilot_upgrade as upgrade  # noqa: E402  (no test of it runs twice)
@@ -176,6 +178,27 @@ class Repaired(LegacyDecision):
         self.assertEqual(sorted(p.name for p in self.job.parent.iterdir()),
                          ['decision.json', 'event.txt', 'job.md', 'out'])
         self.assert_same_formats()
+
+    def test_the_model_that_the_lost_supervisor_left_ends_first(self):
+        script = self.state.parent / 'old-model.py'
+        script.write_text('import time\ntime.sleep(120)\n', encoding='utf-8')
+        argv = [str(script), '-p', decidejob.prompt_for(self.job)]
+        model = subprocess.Popen([sys.executable, *argv], start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        reaper = threading.Thread(target=model.wait, daemon=True)  # a zombie looks alive
+        reaper.start()
+        self.addCleanup(reaper.join, 10)
+        self.addCleanup(model.kill)
+        folder = self.state / 'sessions' / self.lost
+        for name, fields in (('session.json', {'argv': argv}),
+                             ('state.json', {'child_pid': model.pid, 'child_token': None,
+                                             'spawning': False})):
+            common.write_json(folder / name, {**common.read_json(folder / name), **fields})
+        self.recover()
+        reaper.join(10)
+        self.assertIsNotNone(model.returncode)
+        self.assertEqual([s['problem'] for s in self.decision()['starts']],
+                         [decidelegacy.PROBLEM, None])
 
     def test_the_step_of_the_conductor_repairs_it_with_no_flow_recover(self):
         settled = self.wait()

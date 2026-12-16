@@ -158,7 +158,7 @@ def restore(dest):
     return paths
 
 
-def load_check(common, version='2.2.1'):
+def load_check(common):
     """A new copy of the module `check_221.py`, ready to use. common: the module that gives
     `read_json`, `write_json`, `lock_owner`, `owner_gone` and `SCRIPT` to it."""
     path = FIXTURE / CHECK
@@ -166,5 +166,5 @@ def load_check(common, version='2.2.1'):
     # no import: it would write a cache file into the fixture
     exec(compile(path.read_text(encoding='utf-8'), str(path), 'exec'), module.__dict__)
     module.common = common
-    module.plugin_version = lambda: version
+    module.plugin_version = lambda: '2.2.1'
     return module

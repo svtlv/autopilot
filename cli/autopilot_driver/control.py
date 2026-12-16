@@ -272,18 +272,23 @@ def end_lost(sdir, why):
 
 def end_replaced(session, why):
     """End the lost session that a new start replaces, and the runner that its supervisor left, as
-    a resume does. FlowError or LockTimeout, and no change, when another command moves the session
-    now, a newer session goes on for it, or it is not clear which process is its runner."""
-    sdir = state_root() / 'sessions' / session
-    meta = read_json(sdir / 'session.json')
-    if not isinstance(meta, dict):  # it never started
-        return
-    with common.file_lock(sdir / guard.MOVE_LOCK, wait=0, stale=0), \
-            common.file_lock(journal.ops_dir(sdir=sdir) / 'resume.lock', wait=0, stale=0):
-        if guard.newest(session) != session:
-            raise FlowError(f'{session} was resumed')
-        stop_orphan_runner(sdir, decidelaunch.orphan_view(meta))
-        end_lost(sdir, why)
+    a resume does. session: the first of its resume chain. The newest one counts, and each other
+    one that is still lost: a resume whose launch failed leaves the old session lost.
+
+    FlowError or LockTimeout when another command moves a session now, a newer session goes on for
+    it, or it is not clear which process is its runner. That session does not change."""
+    metas = guard.session_metas()
+    newest = guard.newest(session, metas)
+    for sid in sorted(guard.chain(session, metas) & set(metas)):  # no meta: it never started
+        sdir = state_root() / 'sessions' / sid
+        if sid != newest and not sessions.session_lost(read_json(sdir / 'state.json', {}) or {}):
+            continue
+        with common.file_lock(sdir / guard.MOVE_LOCK, wait=0, stale=0), \
+                common.file_lock(journal.ops_dir(sdir=sdir) / 'resume.lock', wait=0, stale=0):
+            if guard.newest(session) != newest:
+                raise FlowError(f'{newest} was resumed')
+            stop_orphan_runner(sdir, decidelaunch.orphan_view(metas[sid]))
+            end_lost(sdir, why)
 
 
 def resumed_as(old, begun=None):
