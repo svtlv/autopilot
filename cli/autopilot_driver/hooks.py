@@ -7,7 +7,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import account, acctswitch, chataccount, common, switchreport, watchdog
+from . import account, acctswitch, chataccount, common, switchreport, updateblock, watchdog
 from .common import LAUNCHER, one_line, read_json, state_root
 from .sessions import in_repo
 from .watch import (
@@ -27,8 +27,8 @@ def iso_epoch(text):
         return None
 
 
-def last_message(data, since):
-    """The chat's last message of this turn, as one line; None when unknown.
+def last_raw(data, since):
+    """The chat's last message of this turn, with its line ends; None when unknown.
 
     Only the last message stays in the chat history: the hosts fold text written between
     tool calls into the step view. Claude Code and Codex give it as last_assistant_message;
@@ -36,7 +36,7 @@ def last_message(data, since):
     output in "user" entries, so only what the agent wrote counts).
     """
     if data.get('last_assistant_message') is not None:
-        return one_line(data['last_assistant_message'])
+        return str(data['last_assistant_message'])
     path = data.get('transcript_path')
     if not path:
         return None
@@ -67,14 +67,24 @@ def last_message(data, since):
                 texts = []  # text before a tool call is folded away
             elif c.get('type') == 'text':
                 texts.append(c.get('text') or '')
-    return one_line('\n'.join(texts)) if known else None
+    return '\n'.join(texts) if known else None
+
+
+def last_message(data, since):
+    """The chat's last message of this turn, as one line; None when unknown (see last_raw)."""
+    raw = last_raw(data, since)
+    return None if raw is None else one_line(raw)
 
 
 def unposted_updates(data, chat):
-    """[(session or flow, lines)] that `next` or `flow next` gave this chat and its last
-    message does not hold.
+    """[(session or flow, missing, loose)] that `next` or `flow next` gave this chat and its last
+    message does not post right.
 
-    Each check clears the list, so a missing line blocks the stop once, never in a loop."""
+    missing: the lines that the last message does not hold. loose: the lines it holds, but outside
+    each fenced code block (the update block must be one `text` block). A message may hold more
+    than one block: a line passes when it is in some block.
+
+    Each check clears the list, so a wrong message blocks the stop once, never in a loop."""
     if not chat:
         return []
     found = []
@@ -92,16 +102,20 @@ def unposted_updates(data, chat):
         pending = read_json(d / TO_POST, {}) or {}
         if not pending.get('lines'):
             continue
-        text = last_message(data, pending.get('t') or 0)
-        if text is None:
+        raw = last_raw(data, pending.get('t') or 0)
+        if raw is None:
             continue  # this host gives no way to see the chat: fail open
         try:
             (d / TO_POST).unlink()
         except OSError:
             pass
+        text = one_line(raw)
+        blocks = [one_line(body) for body in updateblock.fenced_bodies(raw)]
         missing = [line for line in pending['lines'] if one_line(line) not in text]
-        if missing:
-            out.append((name, missing))
+        loose = [line for line in pending['lines'] if line not in missing
+                 and not any(one_line(line) in body for body in blocks)]
+        if missing or loose:
+            out.append((name, missing, loose))
     return out
 
 
@@ -300,6 +314,28 @@ def untold(holder):
     return len(switchreport.switch_lines(folder)) > seen
 
 
+def posting_reason(wrong):
+    """The reason of the Stop block for unposted_updates: a line of the chat that is not in the last
+    message, and a line that is in it but outside a `text` code block."""
+    missing = [(name, lines) for name, lines, _ in wrong if lines]
+    loose = [(name, lines) for name, _, lines in wrong if lines]
+    parts = []
+    if missing:
+        parts.append(
+            f"autopilot: `next` gave this chat update lines for {', '.join(n for n, _ in missing)} "
+            'that are not in the last message of the turn, so they are not in the chat history. '
+            'Write them now as the last message, as is, in one `text` code block, with '
+            'their model, effort and how, and no tool call after it:\n'
+            + '\n'.join(line for _, lines in missing for line in lines))
+    if loose:
+        parts.append(
+            f"autopilot: the update lines for {', '.join(n for n, _ in loose)} are in the last "
+            'message of the turn, but not inside a code block. Post the lines again in one `text` '
+            'code block, as the last message, with no tool call after it:\n'
+            + '\n'.join(line for _, lines in loose for line in lines))
+    return '\n'.join(parts)
+
+
 def cmd_hook(args):
     """Plugin hooks: tell a chat about runs nobody watches and about a change of its account; keep
     the owner chat watching.
@@ -313,14 +349,9 @@ def cmd_hook(args):
     chat = data.get('session_id')
     owned = record_chat_account(data, chat) if args.event != 'stop' else []
     if args.event == 'stop' and not data.get('stop_hook_active'):
-        missing = unposted_updates(data, chat)
-        if missing:
-            body = '\n'.join(line for _, lines in missing for line in lines)
-            print(json.dumps({'decision': 'block', 'reason': (
-                f"autopilot: `next` gave this chat update lines for {', '.join(s for s, _ in missing)} "
-                'that are not in the last message of the turn, so they are not in the chat history. '
-                'Write them now as the last message, as is, in one `text` code block, with '
-                'their model, effort and how, and no tool call after it:\n' + body)}))
+        wrong = unposted_updates(data, chat)
+        if wrong:
+            print(json.dumps({'decision': 'block', 'reason': posting_reason(wrong)}))
             return
     cwd = data.get('cwd') or os.getcwd()
     runs = runs_needing_attention(cwd)
