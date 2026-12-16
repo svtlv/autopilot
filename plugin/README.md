@@ -55,6 +55,26 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.3.0
+
+Version 2.3.0 is the first plugin release with a separate CLI. The CLI
+has its own version line: it is 1.0.0 now. The plugin and the CLI come
+from the same repository, and each has its own release.
+
+| Change | What it does | Details |
+|---|---|---|
+| The CLI is a separate part | The driver is now the installed `autopilot` command (CLI 1.0.0). The plugin holds no copy of it. A skill finds the command through `find_cli.py` and accepts the CLI versions in `plugin/scripts/cli-versions.json` (now `>=1.0.0,<2.0.0`). Install the CLI first. | [Install](#install) |
+| The decision budget is for each story | The driver counts the decision starts for each story (at most 30 for each story), and the design and the flow form one more group. A story with no start left sends no trivial prompt to you: the driver takes the safe answer. A timer that ends blocks that one story. It never stops the whole flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| A story merges after the checks of its commit | The conductor merges a story only after the checks of the commit that it merges have passed, or the repository has no checks. A conflict that a push repaired goes back to the checks first. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| An epic is ready to merge before its flow ends | The conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks, and pushes. The flow is `done` only when the final pull request can merge. The final report comes only then. | [The End of a Flow](#the-end-of-a-flow) |
+| Two model choices | Agrouter is the recommended choice of a new setup. Fixed models are the choice for a user who does not want Agrouter (no router, no key). | [Setup](#setup) |
+
+**Note:** the five changes are in the table above. The first one changes
+how you install the plugin. The other four change what a flow does. A flow
+that is active continues after the upgrade, but a step that the upgrade
+stopped needs a recovery. See
+[Upgrade From the 2.2.1 Plugin](https://github.com/svtlv/autopilot/blob/master/docs/upgrade-from-2.2.1.md).
+
 ## What Is New in 2.2.1
 
 | Change | What it does | Details |

@@ -5,7 +5,7 @@ A CLI that takes a coding task from idea to pull request, and recovers from cras
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.2.1 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.3.0 |
 
 ### [autopilot](./plugin/)
 
