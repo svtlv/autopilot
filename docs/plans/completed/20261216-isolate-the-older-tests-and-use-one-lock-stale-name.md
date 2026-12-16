@@ -1,7 +1,7 @@
 # Isolate the older tests and use one lock stale name
 
 ## Overview
-Story 5 of the epic `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. It has three parts.
+Story 5 of the epic `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. It has three parts.
 
 1. The driver reads one variable for the lock stale time: `AUTOPILOT_LOCK_STALE`. The variable `AUTOPILOT_LOCK_STALE_S` goes away. A caller that gives a stale time keeps it.
 2. Each autopilot test module gets its own `HOME`, `USERPROFILE`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME`, through `tests/autopilot_fence.py`.

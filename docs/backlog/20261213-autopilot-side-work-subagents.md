@@ -56,4 +56,4 @@ Seen on 2026-12-13 in the flow `flow-20261213-093002-6bc7` (autopilot 2.2.0). Wh
 
 - [Remove the worker-path code of the driver](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/backlog/20261211-autopilot-remove-the-worker-path-code.md): it removes `AP route-agent`, which this feature can use.
 - [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md): a partner answers questions of the flow. It does no side work.
-- [Extract the autopilot driver as a CLI tool](../designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md): the routing command moves with the driver. The rule of the chat stays in the skills.
+- [Extract the autopilot driver as a CLI tool](../designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md): the routing command moves with the driver. The rule of the chat stays in the skills.

@@ -8,7 +8,7 @@ priority: P3
 
 ## Evidence
 
-CLI 1.0.0 stays Python with the standard library only. The decision log of [the epic that moved Autopilot to this repository](../designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md) records this choice: a rewrite first would delay the move. The epic adds this item to note the work back.
+CLI 1.0.0 stays Python with the standard library only. The decision log of [the epic that moved Autopilot to this repository](../designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md) records this choice: a rewrite first would delay the move. The epic adds this item to note the work back.
 
 The sister repositories `svtlv/agrouter` and `svtlv/ralphex` are Go programs. They release with GoReleaser on a pushed tag `v*`. Autopilot uses a Python build script and `gh` instead. This is a release choice of the project: GoReleaser can also build Python wheels and source distributions with `uv`. The rewrite removes this difference.
 
@@ -28,5 +28,5 @@ None of these criteria starts the work. Each names a change that the rewrite cau
 
 ## Related work
 
-- [The epic that moved Autopilot to this repository](../designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md): its decision log keeps the CLI in Python for 1.0.0 and its Go item points here.
+- [The epic that moved Autopilot to this repository](../designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md): its decision log keeps the CLI in Python for 1.0.0 and its Go item points here.
 - Story 11 (the release pipeline) and story 12 (the install scripts) of the epic build the Python archives and the scripts that this item replaces.

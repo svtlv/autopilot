@@ -17,7 +17,7 @@ Part C is the release work of Story 14:
 The order is A, B, C. The release tasks stay as the epic describes them. The release notes name the changes of Part B.
 
 ## Context
-- Epic: `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (section "Story 14", open question 15).
+- Epic: `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (section "Story 14", open question 15).
 - Backlog item: `docs/backlog/20261210-autopilot-decision-budget-per-story.md`. Its three acceptance criteria are "done when" points of this story.
 - Budget code:
   - `cli/autopilot_driver/decidejob.py` (`MAX_FLOW_STARTS`)
@@ -363,7 +363,7 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 **Files:**
 - Modify: `README.md`
 - Modify: `plugin/README.md` ("Install" status text: the CLI release now exists; the requirements)
-- Modify: `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` only if a text on Agrouter disagrees with the decision of story 9 (the checked text agrees: Story 9, open question 9 and the Decision log)
+- Modify: `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` only if a text on Agrouter disagrees with the decision of story 9 (the checked text agrees: Story 9, open question 9 and the Decision log)
 - Create or modify: a test in `tests/test_agents_md.py` (the README checks)
 
 - [x] Replace the "not published yet" text. Write these parts, in short sentences and with a diagram and a Note under it: (Done in `README.md`: the parts and their versions with a diagram, the install of the CLI (Homebrew, `install.sh`, `install-windows.ps1`), the plugin from `svtlv-cc-stuff` or `svtlv-autopilot` (add only one), the update of each part, the terminal path and the chat path, and the dependency table with both model choices. Each diagram has a Note. The commands equal those of `tools.native_install` and of the finder. The link to `docs/upgrade-from-2.2.1.md` is in the update part. `plugin/README.md`: the Install status text, the `svtlv-cc-stuff` install and update commands, and the CLI update command.)
@@ -383,7 +383,7 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 
 **Files:**
 - Create: `docs/releases/v1.0.0.md`
-- Modify: `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (row 15 of the open questions: add "Answer (story 14): ..." as in row 9)
+- Modify: `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (row 15 of the open questions: add "Answer (story 14): ..." as in row 9)
 - Create: `tests/test_release_notes.py`
 
 - [x] Write the notes in short sentences: what 1.0.0 is, how to install, the two versions, and the recovery steps copied from `docs/upgrade-from-2.2.1.md` (the notes use no relative link). (Done in `docs/releases/v1.0.0.md`: the parts "Two Versions", "Install" (the install commands of the README, one text), "What Changed", "Upgrade From the 2.2.1 Plugin" and "Entries for the cc-stuff Marketplaces". The recovery part is the text of the upgrade document with each heading one level deeper, so a test can compare the two. The notes have no relative link.)

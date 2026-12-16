@@ -49,7 +49,7 @@ Rules for every task:
 
 ## Context
 
-- Files involved: `docs/backlog/*.md` (new), `docs/backlog/README.md` (rebuilt), `tests/test_backlog_items.py` (new), `tests/test_autopilot_import.py` (one table line), the epic `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (read only).
+- Files involved: `docs/backlog/*.md` (new), `docs/backlog/README.md` (rebuilt), `tests/test_backlog_items.py` (new), `tests/test_autopilot_import.py` (one table line), the epic `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (read only).
 - Related patterns:
   - The item format is in `plugin/skills/autopilot/references/backlog.md`. The driver reads the front matter and the README headings (`cli/autopilot_driver/backlog.py`, `layout.py`: `BACKLOG_HEADINGS`).
   - Keep the three README headings of the driver, so `AP backlog add` keeps working. Use the numbered list `N. [title](file) (P#).` of the present README.

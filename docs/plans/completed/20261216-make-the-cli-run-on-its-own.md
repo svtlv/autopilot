@@ -1,7 +1,7 @@
 # Make the CLI run on its own (Story 7)
 
 ## Overview
-Story 7 of the epic `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. After this story, `cli/` runs alone. The driver reads no file of `plugin/`. The bridge of story 1 (`cli/autopilot_driver/bridge.py`) goes away for the driver. The CLI has its own version file, its own launchers (`autopilot` and `autopilot.cmd`), and messages that name no plugin file.
+Story 7 of the epic `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. After this story, `cli/` runs alone. The driver reads no file of `plugin/`. The bridge of story 1 (`cli/autopilot_driver/bridge.py`) goes away for the driver. The CLI has its own version file, its own launchers (`autopilot` and `autopilot.cmd`), and messages that name no plugin file.
 
 Settled in this plan:
 

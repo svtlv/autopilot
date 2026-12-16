@@ -5,7 +5,7 @@ Today `flow recover` gives no item for a flow that its conductor runs. It gives 
 
 All other cases keep their output: a live conductor, a `refused` record, a `done` or `stopped` record, a flow with no conductor record, and a quiet flow (state `stopped` or `done`).
 
-This is Story 6 of the epic `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. It does the item `20261210-autopilot-recover-lost-conductor`. That backlog file is already removed, so there is no file to delete.
+This is Story 6 of the epic `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md`. It does the item `20261210-autopilot-recover-lost-conductor`. That backlog file is already removed, so there is no file to delete.
 
 ## Context
 - Files involved:

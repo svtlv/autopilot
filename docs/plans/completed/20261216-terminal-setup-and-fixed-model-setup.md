@@ -58,7 +58,7 @@ This list is the one source of names and output. The skill and `driver.md` use i
   - CLI: `cli/autopilot_driver/{cli,setupcli,setupcheck,tools,toolcheck,gate,capabilities,doctor,templates,configfile,ini,timing,decideroute,decide,routing,classifier,docsconfig,patterns,hostenv,resources}.py`
   - Plugin: `plugin/skills/autopilot-setup/SKILL.md`, `plugin/skills/autopilot-setup/references/{tool-check,repo-config,config-recipes,reconfigure,classifier-key,final-check,install,config-updates}.md`, `plugin/skills/autopilot/references/{driver,report}.md`, `plugin/README.md`
   - Tests: `tests/test_plugin_contract.py` (`CONTRACT`), `tests/test_autopilot_layout.py`, `tests/test_autopilot_setup.py`, `tests/test_autopilot_setupcheck.py`, `tests/test_autopilot_decide_route.py`, `tests/test_autopilot_resources.py`, `tests/autopilot_ready.py`, `tests/autopilot_route.py`, `tests/fixtures/agrouter-template.config`, `scripts/run_tests.py` (`INTEGRATION`)
-  - Docs: `AGENTS.md`, `README.md`, `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (Story 9, row 9 of the open questions, the decision log)
+  - Docs: `AGENTS.md`, `README.md`, `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` (Story 9, row 9 of the open questions, the decision log)
 - New files: `cli/autopilot_driver/data/fixed-models.json`, `cli/autopilot_driver/{setupmodels,setupdeps,setupwrite,setupcmd}.py`, `tests/test_autopilot_setup_models.py` (unit: table checks), `tests/test_autopilot_setup_cmd.py` (unit: the commands), `tests/test_autopilot_setup_flow.py` (integration: real subprocesses, task 7)
 - Related patterns:
   - `resources.read_text` reads each data file of the CLI. The driver reads no file of `plugin/`.

@@ -26,7 +26,7 @@ The backlog item `20261211-autopilot-remove-the-worker-path-code` is in the `cc-
 - Shared test helpers in the old-path files (they must move before the files go): `FAKE_CHECKS` and `run_check` (the fake `gh`) live in `tests/test_autopilot_handoff.py`. `test_autopilot_conductor_end.py` (as `handoff_tests`) and `test_autopilot_conductor_kill.py` import them. The class `EndToEnd` lives in `tests/test_autopilot_e2e.py`. `test_autopilot_conductor_end_git.py` and `test_autopilot_simple_scenario.py` import it. All tests of that file are on the old path (`WorkerFlow` and its subclasses).
 - Related patterns: `AGENTS.md` driver rules. A new path of `flow recover` or the watchdog checks `conductrec` first. Each module that goes leaves the Code Layout diagram and table of `driver.md`. A layout test (`tests/test_autopilot_layout.py`) checks them against the imports, and it checks the text of `recovery.md`, `orchestrator.md` and `driver.md`. So each task edits the docs of its own code (see "Development Approach").
 - Dependencies: story 2 is merged (`AGENTS.md`, `CLAUDE.md`).
-- `docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` is the spec of this story. It names `off` as the thing to remove, so it is outside the check "no document names `off`".
+- `docs/designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md` is the spec of this story. It names `off` as the thing to remove, so it is outside the check "no document names `off`".
 
 ## Development Approach
 - **Testing approach**: Regular. Remove code, then remove or update its tests, then add one test only where a kept behavior has no test now.
