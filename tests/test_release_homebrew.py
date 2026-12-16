@@ -101,7 +101,7 @@ class HomebrewInstall(unittest.TestCase):
         folder = Path(tempfile.mkdtemp(prefix='ap-brew-test-')).resolve()
         self.addCleanup(self.cleanup, folder)  # first: a failed step still cleans up
         tap = folder / 'tap'
-        build_release.main(['build', '--out', str(tap), '--base-url', tap.as_uri()])
+        self.assertEqual(build_release.main(['build', '--out', str(tap), '--base-url', tap.as_uri()]), 0)
         version = build_release.read_version()
         git(tap, 'init', '-q')
         git(tap, 'add', 'Casks/autopilot.rb')

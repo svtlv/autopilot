@@ -296,10 +296,15 @@ class RealWorkflows(unittest.TestCase):
                       self.release_text)
 
     def test_a_value_of_the_run_is_not_inserted_into_a_script(self):
-        # A tag name goes through `env`, never straight into `run:`.
-        for line in self.release_text.splitlines():
-            if 'github.ref_name' in line and not line.strip().startswith(('if:', 'TAG:')):
-                self.assertNotIn('run:', line)
+        # An expression stands only on a line of a key (`TAG: ${{ ... }}`, `if: ...`), never on
+        # the `run:` line or on a line of a script block: a tag name goes through `env`.
+        key = re.compile(r'(- )?[A-Za-z_-]+:\s')
+        for number, line in enumerate(self.release_text.splitlines(), 1):
+            if '${{' in line:
+                text = line.strip()
+                with self.subTest(line=number):
+                    self.assertRegex(text, key)
+                    self.assertFalse(text.startswith('run:'), text)
 
 
 if __name__ == '__main__':

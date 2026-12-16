@@ -60,7 +60,7 @@ These rules apply to all skills in `plugin/skills/`:
 
 ## Python Version
 
-`.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
+`.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml` and `.github/workflows/release.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
 
 ## Path Portability
 
@@ -105,6 +105,8 @@ The driver started as one file and grew into a package beside a thin entry point
 - The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
 - A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
 - The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
 - Owner steps: allow Actions to open pull requests in the repository settings, push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
 

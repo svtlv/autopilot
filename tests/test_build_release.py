@@ -105,6 +105,22 @@ class Content(Built):
                     self.assertFalse(name.startswith(('plugin/', 'tests/', 'docs/', 'scripts/',
                                                       '.github/', '.')), name)
 
+    def test_the_build_skips_cache_and_system_files(self):
+        pkg = Path(tempfile.mkdtemp(prefix='ap-pkg-test-'))
+        self.addCleanup(shutil.rmtree, pkg, True)
+        (pkg / 'autopilot_driver' / '__pycache__').mkdir(parents=True)
+        for name in ('x.py', '__pycache__/x.cpython-313.pyc', 'y.pyo', '.DS_Store'):
+            (pkg / 'autopilot_driver' / name).write_bytes(b'x')
+        with mock.patch.object(build_release, 'CLI', pkg), \
+                mock.patch.object(build_release, 'PACKAGE', pkg / 'autopilot_driver'), \
+                mock.patch.object(build_release, 'normalize_line_ends', lambda data, ending: data):
+            (pkg / 'autopilot').write_bytes(b'x')
+            (pkg / 'autopilot.py').write_bytes(b'x')
+            names = [name for name, _, _ in build_release.collect('linux')]
+        self.assertIn('lib/autopilot_driver/x.py', names)
+        self.assertEqual([name for name in names if name.startswith('lib/autopilot_driver/')],
+                         ['lib/autopilot_driver/x.py'])
+
     def test_the_modes_and_the_times_are_fixed(self):
         for os_name in build_release.OS_NAMES:
             with self.subTest(os=os_name):
@@ -334,6 +350,19 @@ class Unpack(unittest.TestCase):
                     self.assertTrue(os.access(dest / 'run', os.X_OK))
 
 
+class CurrentOs(unittest.TestCase):
+    def test_each_platform_maps_to_its_archive_os(self):
+        for platform, expected in (('linux', 'linux'), ('darwin', 'darwin'), ('win32', 'windows')):
+            with self.subTest(platform=platform), mock.patch.object(sys, 'platform', platform):
+                self.assertEqual(build_release.current_os(), expected)
+
+    def test_another_platform_has_no_archive(self):
+        for platform in ('cygwin', 'freebsd14'):
+            with self.subTest(platform=platform), mock.patch.object(sys, 'platform', platform):
+                with self.assertRaisesRegex(build_release.ReleaseError, 'no archive'):
+                    build_release.current_os()
+
+
 class Smoke(Built):
     def test_the_archive_of_this_os_unpacks_and_prints_the_version(self):
         line = build_release.smoke(self.out)
@@ -377,6 +406,46 @@ class Smoke(Built):
         with self.assertRaisesRegex(build_release.ReleaseError, 'has no README.md'):
             build_release.smoke(dist)
 
+    def bad_dist(self, name, entries):
+        os_name = build_release.current_os()
+        dist = self.tmp / name
+        dist.mkdir()
+        data = (build_release.zip_bytes(entries) if os_name == 'windows'
+                else build_release.tar_gz_bytes(entries))
+        (dist / build_release.archive_name(self.version, os_name)).write_bytes(data)
+        return dist
+
+    def test_an_archive_with_a_plugin_file_fails(self):
+        entries = build_release.collect(build_release.current_os()) + [('plugin/x', b'x', 0o644)]
+        with self.assertRaisesRegex(build_release.ReleaseError, 'plugin or test file'):
+            build_release.smoke(self.bad_dist('plugin', entries))
+
+    @unittest.skipIf(os.name == 'nt', 'a Windows launcher has no exec bit')
+    def test_a_launcher_that_is_not_executable_fails(self):
+        launcher = build_release.LAUNCHER[build_release.current_os()]
+        entries = [(name, data, 0o644 if name == launcher else mode)
+                   for name, data, mode in build_release.collect(build_release.current_os())]
+        with self.assertRaisesRegex(build_release.ReleaseError, 'not executable'):
+            build_release.smoke(self.bad_dist('plain', entries))
+
+    @unittest.skipIf(os.name == 'nt', 'the fake launcher is a shell script')
+    def test_a_wrong_version_line_or_exit_code_fails(self):
+        launcher = build_release.LAUNCHER[build_release.current_os()]
+        for body in (b'#!/bin/sh\necho autopilot 0.0.0\n', b'#!/bin/sh\nexit 3\n'):
+            entries = [(name, body if name == launcher else data, mode)
+                       for name, data, mode in build_release.collect(build_release.current_os())]
+            with self.subTest(body=body):
+                with self.assertRaisesRegex(build_release.ReleaseError, 'gave exit'):
+                    build_release.smoke(self.bad_dist('bad-' + str(len(body)), entries))
+
+    def test_the_command_fails_with_exit_1_on_a_timeout(self):
+        err = io.StringIO()
+        timeout = subprocess.TimeoutExpired('x', 1)
+        with mock.patch.object(subprocess, 'run', side_effect=timeout), \
+                contextlib.redirect_stderr(err):
+            code = build_release.main(['smoke', str(self.out)])
+        self.assertEqual(code, 1)
+
     def test_an_archive_of_another_version_is_not_used(self):
         with mock.patch.object(build_release, 'read_version', return_value='9.9.9'):
             with self.assertRaisesRegex(build_release.ReleaseError, 'no archive'):
@@ -386,10 +455,11 @@ class Smoke(Built):
         work = self.tmp / 'env'
         work.mkdir()
         with mock.patch.dict(os.environ, {'ORCA_AGENT_SESSION_ID': 'x', 'PYTHONPATH': '/x',
-                                          'AUTOPILOT_DRIVER_DIR': '/y', 'AUTOPILOT_WAKE': 'type'}):
+                                          'AUTOPILOT_DRIVER_DIR': '/y', 'AUTOPILOT_WAKE': 'type',
+                                          'CLAUDE_CONFIG_DIR': '/z', 'AUTOPILOT_SESSION': 's'}):
             env = build_release.smoke_env(work)
         self.assertFalse([name for name in env if name.startswith('ORCA_')])
-        for name in ('PYTHONPATH', 'AUTOPILOT_DRIVER_DIR'):
+        for name in ('PYTHONPATH', 'AUTOPILOT_DRIVER_DIR', 'CLAUDE_CONFIG_DIR', 'AUTOPILOT_SESSION'):
             self.assertNotIn(name, env)
         for name in ('HOME', 'USERPROFILE', 'CODEX_HOME', 'AGROUTER_CONFIG_DIR',
                      'RALPHEX_CONFIG_DIR', 'AUTOPILOT_CONFIG', 'AUTOPILOT_STATE_DIR',
@@ -398,6 +468,7 @@ class Smoke(Built):
                 self.assertIn(work, Path(env[name]).parents)
         self.assertEqual((env['AUTOPILOT_WATCHDOG'], env['AUTOPILOT_NET_CHECK'],
                           env['AUTOPILOT_WAKE']), ('off', 'on', 'off'))
+        self.assertEqual(env['PYTHONUTF8'], '1')
 
 
 if __name__ == '__main__':

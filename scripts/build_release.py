@@ -94,14 +94,14 @@ def archive_name(version, os_name):
     return f'{PROJECT}_{version}_{os_name}.{suffix}'
 
 
-def current_os(platform=None):
+def current_os():
     """The archive OS of this machine: linux, darwin or windows."""
-    platform = platform or sys.platform
+    platform = sys.platform
     if platform.startswith('linux'):
         return 'linux'
     if platform == 'darwin':
         return 'darwin'
-    if platform in ('win32', 'cygwin', 'msys'):
+    if platform == 'win32':
         return 'windows'
     raise ReleaseError(f'no archive for the platform {platform}')
 
