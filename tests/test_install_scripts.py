@@ -203,7 +203,6 @@ class InstallSh(InstallCase):
         link = bin_dir / 'autopilot'
         self.assertTrue(link.is_symlink())
         self.assertEqual(os.readlink(link), str(data_dir / self.version / 'autopilot'))
-        self.assertEqual(self.version_of(link, env), f'autopilot {self.version}')
         self.assertIn(f'Installed {self.tag}', done.stdout)
         self.assertTrue((data_dir / self.version / 'lib' / 'autopilot.py').is_file())
         # the installed tree is the archive: no bytecode of the staged run, no staging folder
@@ -211,6 +210,8 @@ class InstallSh(InstallCase):
         self.assertEqual([p.name for p in data_dir.iterdir()], [self.version])
         self.assertEqual(sorted(p.name for p in bin_dir.iterdir()), ['autopilot'])
         self.assertEqual(stat.S_IMODE((data_dir / self.version).stat().st_mode), 0o755)
+        # last: this run may write bytecode into the installed tree
+        self.assertEqual(self.version_of(link, env), f'autopilot {self.version}')
 
     def test_default_paths_reinstall_and_a_second_version(self):
         env = self.posix_env()
@@ -449,6 +450,17 @@ class InstallPs1(InstallCase):
     def output(self, done):
         return done.stdout + done.stderr
 
+    def says(self, text, done):
+        """True when the output holds text. PowerShell colors an error, wraps it at the console width
+        (Windows PowerShell inside a word) and starts each line with ` | `: so the comparison
+        ignores colors, spaces and `|`."""
+        def plain(value):
+            return re.sub(r'\x1b\[[0-9;]*m|[\s|]', '', value)
+        return plain(text) in plain(self.output(done))
+
+    def assertSays(self, text, done):
+        self.assertTrue(self.says(text, done), f'{text!r} is not in:\n{self.output(done)}')
+
     def assertNothingInstalled(self, folder=None):
         self.assertFalse((folder or self.install_dir()).exists())
         self.assertNothingInstalledTemp()
@@ -511,7 +523,7 @@ class InstallPs1(InstallCase):
         launcher = (folder / 'autopilot.cmd').read_bytes()
         done = self.run_install(self.ps_env(AUTOPILOT_INSTALL_TEST_FAIL='1'))
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn('The old install is back', self.output(done))
+        self.assertSays('The old install is back', done)
         self.assertEqual((folder / 'lib' / 'marker').read_text(encoding='utf-8'), 'old')
         self.assertEqual((folder / 'autopilot.cmd').read_bytes(), launcher)
         self.assertEqual(sorted(p.name for p in folder.iterdir()),
@@ -535,12 +547,12 @@ class InstallPs1(InstallCase):
         (bad / 'checksums.txt').write_text(f'{"0" * 64}  {archive}\n', encoding='utf-8')
         done = self.run_install(self.ps_env(release=bad))
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn('checksum mismatch', self.output(done))
+        self.assertSays('checksum mismatch', done)
         for text in ('', f'{"a" * 64}  other.zip\n', f'{"z" * 64}  {archive}\n'):
             (bad / 'checksums.txt').write_text(text, encoding='utf-8')
             done = self.run_install(self.ps_env(release=bad))
             self.assertNotEqual(done.returncode, 0)
-            self.assertIn('missing or invalid checksum', self.output(done))
+            self.assertSays('missing or invalid checksum', done)
         self.assertEqual((folder / 'lib' / 'marker').read_text(encoding='utf-8'), 'old')
         self.assertNothingInstalledTemp()
 
@@ -563,7 +575,8 @@ class InstallPs1(InstallCase):
                 release = craft_zip(self.tree('bad ' + label.replace(' ', '-')), '9.9.9', members)
                 done = self.run_install(self.ps_env(release=release.parent, version='v9.9.9'))
                 self.assertNotEqual(done.returncode, 0, self.output(done))
-                self.assertRegex(self.output(done), 'unsafe archive member|the archive has no')
+                self.assertTrue(self.says('unsafe archive member', done)
+                                or self.says('the archive has no', done), self.output(done))
                 self.assertNothingInstalled()
                 self.assertFalse((self.work / 'marker').exists())
                 self.assertFalse((outside / 'marker').exists())
@@ -574,7 +587,7 @@ class InstallPs1(InstallCase):
         release = craft_zip(self.tree('mismatch'), '9.9.9', good_zip_members('9.9.9', printed='9.9.8'))
         done = self.run_install(self.ps_env(release=release.parent, version='v9.9.9'))
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn('autopilot 9.9.8', self.output(done))
+        self.assertSays('autopilot 9.9.8', done)
         self.assertNothingInstalled()
 
     def test_the_tag_check_agrees_with_tag_pattern(self):
@@ -582,11 +595,11 @@ class InstallPs1(InstallCase):
             with self.subTest(tag=tag):
                 self.assertEqual(bool(build_release.TAG_PATTERN.fullmatch(tag)), valid)
                 done = self.run_install(self.ps_env(version=tag, release=self.tree('none')))
-                self.assertEqual('invalid release tag' not in self.output(done), valid, self.output(done))
+                self.assertEqual(not self.says('invalid release tag', done), valid, self.output(done))
                 self.assertNotEqual(done.returncode, 0)  # the folder holds no archive of these tags
         done = self.run_install(self.ps_env(version=''))  # a release folder with no pinned version
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn('AUTOPILOT_RELEASE_DIR needs AUTOPILOT_VERSION', self.output(done))
+        self.assertSays('AUTOPILOT_RELEASE_DIR needs AUTOPILOT_VERSION', done)
 
     def test_a_missing_python_prints_the_install_steps(self):
         fake = self.fake_python()
