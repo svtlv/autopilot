@@ -173,13 +173,13 @@ Answers to the open questions of this story:
 
 ### Task 8: Verify acceptance criteria
 
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 -m unittest tests.test_plugin_marketplace tests.test_plugin_contract` (the integration files of this story)
-- [ ] run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin`
-- [ ] run `python3 scripts/trace_home_reads.py` for the new test files only if the config readers changed; the new tests use the temporary home fence
-- [ ] check the done-when list of the story: each skill and each hook calls the fake `autopilot` and no driver path; a checkout file on `PATH` never runs; a missing CLI gives the install message; the fixtures install and update in both hosts with no commit in the marketplace repository; `validate_plugins.py` passes
-- [ ] check that the five c1 and c2 behaviors work: the block in `flow next` and `next` (with the `Story N: a → b`, `⏱`, `⏩`, `•` and `ACCOUNT CHANGED` lines inside it), the Stop hook cases, and the three documents agree
-- [ ] check that the CI log of the host step shows which hosts ran (`HOST <name>: ran` or `skipped`)
+- [x] run the unit run: `python3 scripts/run_tests.py` (785 tests in 78 files, 0 failed runs, 3 skips that name their own reason)
+- [x] run `python3 -m unittest tests.test_plugin_marketplace tests.test_plugin_contract` (the integration files of this story) (35 tests pass; the host tests ran with the real `claude` and `codex`)
+- [x] run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin` (both pass; `claude plugin validate` ran with a temporary `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME`; it warns `ICON_MISSING` for the plugin directory listing, and the warning does not change its result)
+- [x] run `python3 scripts/trace_home_reads.py` for the new test files only if the config readers changed; the new tests use the temporary home fence (skipped - not needed: this story changed only `flowtext`, `flowwatch`, `watch`, `hooks` and the new `updateblock` in `cli/`, and no config reader)
+- [x] check the done-when list of the story: each skill and each hook calls the fake `autopilot` and no driver path; a checkout file on `PATH` never runs; a missing CLI gives the install message; the fixtures install and update in both hosts with no commit in the marketplace repository; `validate_plugins.py` passes (checked by `test_plugin_calls_cli` (`Hook`, `SkillsCallTheCli`), `test_plugin_find_cli`, `test_plugin_marketplace` and `test_validate_plugins`: all pass)
+- [x] check that the five c1 and c2 behaviors work: the block in `flow next` and `next` (with the `Story N: a → b`, `⏱`, `⏩`, `•` and `ACCOUNT CHANGED` lines inside it), the Stop hook cases, and the three documents agree (checked by `UpdateBlock` and `ChatPosts` in `test_autopilot_flowwatch`, the `next` tests in `test_autopilot`, and the block-rule tests in `test_autopilot_layout`: all pass)
+- [x] check that the CI log of the host step shows which hosts ran (`HOST <name>: ran` or `skipped`) (`run_tests.py` prints the `HOST ...` lines of a good file; the local run printed `HOST claude: ran` and `HOST codex: ran`; the `tests.yml` check step prints each host version or "missing")
 
 ### Task 9: Update documentation
 
