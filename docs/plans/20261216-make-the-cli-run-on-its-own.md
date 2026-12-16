@@ -141,12 +141,12 @@ Settled in this plan:
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] run `python3 scripts/run_tests.py` (the unit run) and fix failures
-- [ ] run `python3 scripts/run_tests.py --integration`
-- [ ] run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin` when available
-- [ ] check that no file of `cli/` reads `plugin/`, and that `grep -rn bridge cli tests` shows no driver bridge
-- [ ] check that the standalone test passes alone (`python3 -m unittest tests.test_autopilot_standalone`)
-- [ ] check the test coverage of the new code (the new modules and the launcher tests)
+- [x] run `python3 scripts/run_tests.py` (the unit run) and fix failures (done: 726 tests in 77 files, 3 skipped, 0 failed runs; the skips are Windows only or need `BACKLOG_SOURCE_REPO`)
+- [x] run `python3 scripts/run_tests.py --integration` (done: 302 tests in 22 files, 0 failed runs)
+- [x] run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin` when available (done: both pass; `claude plugin validate` only warns that the plugin has no icon, which is outside this story)
+- [x] check that no file of `cli/` reads `plugin/`, and that `grep -rn bridge cli tests` shows no driver bridge (done: `cli/` names `plugin/` only in two docstring lines of `resources.py`; `bridge` is only in `tests/test_autopilot_resources.py`, which checks that `bridge.py` is gone)
+- [x] check that the standalone test passes alone (`python3 -m unittest tests.test_autopilot_standalone`) (done: 9 tests pass)
+- [x] check the test coverage of the new code (the new modules and the launcher tests) (done: no `coverage` package here, so a stdlib `trace` run counted the lines; every function body of `resources.py` and `guide.py` runs; the only missed lines are module constants that run at import; `common.launcher_of` is run by both layouts of the launcher test)
 
 ### Task 8: Update documentation
 
