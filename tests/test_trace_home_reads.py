@@ -99,6 +99,14 @@ class Hook(Folders):
         self.assertEqual(out.strip(), '1')
         self.assertEqual(count, 1)
 
+    def test_a_trace_inside_a_trace_does_not_loop(self):
+        # the unit run of the trace runs this file, so an outer hook is already on PYTHONPATH
+        outer = self.folder('outer')
+        outer_env = trace_home_reads.install(outer, self.temp / 'outer.log', self.home)
+        (count, hits), _ = self.trace(f'open({str(self.home / "secret.txt")!r}).read()',
+                                      extra=os.pathsep + outer_env['PYTHONPATH'])
+        self.assertEqual((count, len(hits)), (1, 1))
+
 
 class Script(Folders):
     """The script over a fake test folder, with a fake home folder as HOME."""

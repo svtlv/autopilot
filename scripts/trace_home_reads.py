@@ -58,7 +58,10 @@ def _chain():
     import importlib.machinery
     import importlib.util
     here = os.path.normcase(os.path.realpath(os.path.dirname(os.path.abspath(__file__))))
-    rest = [p for p in sys.path if os.path.normcase(os.path.realpath(p or '.')) != here]
+    names = [os.path.normcase(os.path.realpath(p or '.')) for p in sys.path]
+    # Only the entries after this folder: a trace inside a trace (two hooks) must not chain in a loop.
+    first = names.index(here) + 1 if here in names else 0
+    rest = [p for p, n in zip(sys.path[first:], names[first:]) if n != here]
     try:
         spec = importlib.machinery.PathFinder.find_spec('sitecustomize', rest)
         if spec and spec.loader:

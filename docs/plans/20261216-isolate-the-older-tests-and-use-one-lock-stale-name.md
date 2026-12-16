@@ -94,12 +94,12 @@ Rule for every task: a test uses its own new folder from `mktemp -d` (in Python:
 - Modify: the test files and test helpers that the trace names
 - Create (only for an issue that is not small and not in scope): one file in `docs/backlog/` per issue, with its index line
 
-- [ ] run the trace once per set while the hits are fixed: `python3 scripts/trace_home_reads.py` with the arguments of the unit run, then with `--integration` (AGENTS.md says not to run `--all` or `--integration` locally unless the user asks; this story asks for the traced `--all` run, so the one whole `--all` run is the acceptance command of Task 5, and a run per set here is the explicit work of this task). Run it in a shell that sets the isolation variables of the rules above and a `mktemp -d` folder for `TMPDIR`; read the list of hits
-- [ ] for each hit, fix the cause: a test that builds a path from `Path.home()` of the real process, a child that gets a clean `env` and loses the fence, a helper that resolves a config before the fence loads. Give the test its own temp folder; never point it at the real home
-- [ ] a hit that comes from code outside the scope (a driver read that no test can avoid) becomes one backlog file and one index line; do not fix it here
-- [ ] run the traced run of each set again until it prints no hit; keep the list of the exceptions of Task 3 as short as it can be
-- [ ] tests: the fixed test files pass alone and in the unit run; add no test for a wording
-- [ ] run the files of the fixed modules - must pass before task 5
+- [x] run the trace once per set while the hits are fixed: `python3 scripts/trace_home_reads.py` with the arguments of the unit run, then with `--integration` (AGENTS.md says not to run `--all` or `--integration` locally unless the user asks; this story asks for the traced `--all` run, so the one whole `--all` run is the acceptance command of Task 5, and a run per set here is the explicit work of this task). Run it in a shell that sets the isolation variables of the rules above and a `mktemp -d` folder for `TMPDIR`; read the list of hits (done: the script has no unit-only mode, so one traced `--all` run covered both sets: 4244 processes, 0 hits)
+- [x] for each hit, fix the cause: a test that builds a path from `Path.home()` of the real process, a child that gets a clean `env` and loses the fence, a helper that resolves a config before the fence loads. Give the test its own temp folder; never point it at the real home (done: no hit; the Task 2 fence already covers each test module. The run found one bug in the hook: two nested hooks chained to each other without end, so `test_trace_home_reads` failed under the trace. The chain now looks only at the `sys.path` entries after its own folder)
+- [x] a hit that comes from code outside the scope (a driver read that no test can avoid) becomes one backlog file and one index line; do not fix it here (done: no hit, so no backlog file)
+- [x] run the traced run of each set again until it prints no hit; keep the list of the exceptions of Task 3 as short as it can be (done: the second `--all` run: 4245 processes, 0 hits, 0 failed runs; the exclusions of Task 3 are unchanged)
+- [x] tests: the fixed test files pass alone and in the unit run; add no test for a wording (done: new test `test_a_trace_inside_a_trace_does_not_loop`)
+- [x] run the files of the fixed modules - must pass before task 5 (done: `tests.test_trace_home_reads`, `tests.test_run_tests`)
 
 ### Task 5: Verify acceptance criteria
 
