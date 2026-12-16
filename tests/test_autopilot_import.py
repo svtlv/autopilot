@@ -20,6 +20,9 @@ VERSION = '2.2.1'
 # `no-plugin/plugin.json`) is not a dependency and has no entry.
 OUTSIDE_READS = {
     'AGENTS.md': 'test_autopilot_layout, test_helper_script_layout and test_run_tests read its rules',
+    'CLAUDE.md': 'test_agents_md reads it',
+    '.ralphex/config': 'test_agents_md reads the --doc arguments of claude_args',
+    '.ralphex/scripts/codex-agrouter.sh': 'test_agents_md reads the docs array of the wrapper',
     'README.md': 'test_autopilot_release reads the plugin row and section',
     '.claude-plugin/marketplace.json': 'test_autopilot_release reads the Claude registry',
     '.agents/plugins/marketplace.json': 'test_autopilot_release reads the Codex registry',
@@ -35,7 +38,7 @@ OUTSIDE_READS = {
 # name the old repository on purpose.
 OLD_NAME = 'cc' + '-stuff'
 SCANNED = ('cli', 'plugin', 'tests', 'scripts', '.github', '.claude-plugin/marketplace.json',
-           '.agents/plugins/marketplace.json', 'README.md', 'AGENTS.md')
+           '.agents/plugins/marketplace.json', 'README.md', 'AGENTS.md', 'CLAUDE.md')
 VERSION_RE = re.compile(r'^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$', re.M)
 
 
@@ -64,7 +67,7 @@ class NoOldName(unittest.TestCase):
         for name in ('cli/autopilot.py', 'plugin/README.md', 'tests/test_autopilot_import.py',
                      'scripts/run_tests.py', '.github/workflows/tests.yml',
                      '.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json',
-                     'README.md', 'AGENTS.md'):
+                     'README.md', 'AGENTS.md', 'CLAUDE.md'):
             with self.subTest(path=name):
                 self.assertIn(name, found)
 
