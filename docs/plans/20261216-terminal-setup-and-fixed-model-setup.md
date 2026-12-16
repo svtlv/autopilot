@@ -225,12 +225,12 @@ This list is the one source of names and output. The skill and `driver.md` use i
 
 ### Task 9: Verify acceptance criteria
 
-- [ ] check each "Done when" point of the story against `tests/test_autopilot_setup_flow.py` (the setup, the flow start and the routed fixture) and `tests/test_autopilot_setup_models.py` (the model names of the table): a setup for each executor and each choice, the fixed model names belong to their executor, a flow start passes the gate with no agrouter and no key, and the routed fixture still passes
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run the layout, contract, resources and `test_agents_md` files again alone, and each new test file alone (`python3 -m unittest tests.test_autopilot_setup_cmd tests.test_autopilot_setup_models tests.test_autopilot_setup_flow`)
-- [ ] run a smoke test in a `mktemp -d` repository with the isolation variables (`HOME`, `USERPROFILE`, `CODEX_HOME`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG`, `AUTOPILOT_STATE_DIR`, `AUTOPILOT_MIRROR_FENCE`, `AUTOPILOT_WATCHDOG=off`, `AUTOPILOT_NET_CHECK=on`, `AUTOPILOT_WAKE=off`, and no `ORCA_*`): `autopilot setup check --json`, `setup models`, `setup repo --executor codex --models fixed`, `setup user`. Do not run `setup-check --routing`
-- [ ] run `python3 scripts/trace_home_reads.py` once, because the story adds a config reader and a config writer
+- [x] check each "Done when" point of the story against `tests/test_autopilot_setup_flow.py` (the setup, the flow start and the routed fixture) and `tests/test_autopilot_setup_models.py` (the model names of the table): a setup for each executor and each choice, the fixed model names belong to their executor, a flow start passes the gate with no agrouter and no key, and the routed fixture still passes
+- [x] run the unit run: `python3 scripts/run_tests.py`
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run the layout, contract, resources and `test_agents_md` files again alone, and each new test file alone (`python3 -m unittest tests.test_autopilot_setup_cmd tests.test_autopilot_setup_models tests.test_autopilot_setup_flow`)
+- [x] run a smoke test in a `mktemp -d` repository with the isolation variables (`HOME`, `USERPROFILE`, `CODEX_HOME`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG`, `AUTOPILOT_STATE_DIR`, `AUTOPILOT_MIRROR_FENCE`, `AUTOPILOT_WATCHDOG=off`, `AUTOPILOT_NET_CHECK=on`, `AUTOPILOT_WAKE=off`, and no `ORCA_*`): `autopilot setup check --json`, `setup models`, `setup repo --executor codex --models fixed`, `setup user`. Do not run `setup-check --routing`
+- [x] run `python3 scripts/trace_home_reads.py` once, because the story adds a config reader and a config writer
 
 ### Task 10: Update documentation
 
