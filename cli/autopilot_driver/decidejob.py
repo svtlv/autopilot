@@ -6,10 +6,12 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
 - `EVENTS`: the event kinds, the subject keys of each, the outcomes that settle it, the driver
   commands that its job names and the type of its start for agrouter (`route`). `gave-up` is
   allowed for every event and never settles it.
-- `build_job`: the text of `job.md`: the event and its ids, the skill text of an event with `skill`
-  (`skill_path`), the bounded event text (`bounded`), the rules of the user from the flow decision
-  log (`user_rules`), the commands, the result contract and the rule that repository text is
-  untrusted. A missing skill text raises `JobError`: the caller starts no model.
+- `build_job`: the text of `job.md`: the event and its ids, the decision-model text of an event
+  with `skill` (the section "The Decision Model"; a design event also holds "The Design Format"),
+  the bounded event text (`bounded`), the rules of the user from the flow decision log
+  (`user_rules`), the commands, the result contract and the rule that repository text is
+  untrusted. The text comes from the data files of the CLI (`resources`), so the model reads no
+  file outside its job. A missing data file raises `JobError`: the caller starts no model.
 - `secret_in`: the check of a job text for a secret. A hit refuses the job; the caller stores the
   text nowhere. `known_secrets` gives the secret values of the runner config.
 - `read_plain` and `parse_result`: the strict reader of `result.json`. `read_plain` opens a regular
@@ -23,14 +25,13 @@ result of the model (`read_plain`).
 """
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import sys
 import urllib.parse
 from typing import NamedTuple
 
-from . import bridge, common, ini, notify
+from . import common, ini, notify, resources
 
 
 class Event(NamedTuple):
@@ -38,7 +39,7 @@ class Event(NamedTuple):
     subject: tuple   # the keys of the subject that the event needs
     outcomes: tuple  # the outcomes that settle it (`gave-up` is always allowed and never settles)
     commands: tuple  # the driver commands that its job names
-    skill: bool = False  # the job names the decision-model text of `autopilot-design` (SKILL_TEXT)
+    skill: bool = False  # the job holds the decision-model text (`DECISION_MODEL`)
     route: str = ''  # the type of its start for agrouter (ROUTE_TYPES): what kind of work it is
 
 
@@ -77,9 +78,10 @@ MEANINGS = {
     'gave-up': 'you could not handle the event.',
 }
 
-# the skill text of an event with `skill`, under the plugin root
-SKILL_TEXT = bridge.DECISION_MODEL
-ROOT_VARS = ('PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT')  # the plugin root, before the file location
+# the data files of an event with `skill` (`resources.read_text`)
+DECISION_MODEL = 'decision-model.md'
+DESIGN_FORMAT = 'design-format.md'
+DESIGN_EVENTS = ('design-prompt', 'design-format')  # the events that also get the design format
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
 MAX_STARTS = 2           # the starts of one event: one retry with the same job bytes
@@ -104,7 +106,7 @@ SECRET_LINE = re.compile(r'''^[\s#;>*-]*["'`]?([A-Za-z_][A-Za-z0-9_.-]*)["'`]?\s
 
 
 class JobError(ValueError):
-    """A job that cannot be built. `reason` is a fixed class: `no-skill` (the skill text of the
+    """A job that cannot be built. `reason` is a fixed class: `no-skill` (a data text of the
     event is missing)."""
 
     def __init__(self, reason):
@@ -160,41 +162,42 @@ def command_line(words):
     return f'"{sys.executable}" "{common.SCRIPT}" {words}'
 
 
-def plugin_roots():
-    """The folders that can be the plugin root, in order: PLUGIN_ROOT, CLAUDE_PLUGIN_ROOT, then
-    the plugin folder next to the driver (`bridge.PLUGIN`)."""
-    roots = [Path(os.environ[name]) for name in ROOT_VARS if os.environ.get(name)]
-    return roots + [bridge.PLUGIN]
+def data_text(name):
+    """The text of a data file of the CLI. JobError `no-skill` when it is missing: a job without
+    its rules must not start."""
+    try:
+        return resources.read_text(name)
+    except (OSError, ValueError):
+        raise JobError('no-skill') from None
 
 
-def skill_path():
-    """The absolute path of the skill text (SKILL_TEXT) in the first plugin root that has it.
-    JobError `no-skill` when no root has it: a job without its rules must not start."""
-    for root in plugin_roots():
-        path = root.joinpath(*SKILL_TEXT)
-        if path.is_file():
-            return path.resolve()
-    raise JobError('no-skill')
-
-
-def skill_section(spec):
-    """The section "The Skill Text" of a job whose event has `skill`, else an empty text."""
+def skill_section(event, spec):
+    """The sections of a job whose event has `skill`: "The Decision Model" and, for a design event,
+    "The Design Format". Each holds the text itself, so the model reads no other file. Else an empty
+    text."""
     if not spec.skill:
         return ''
-    return f"""
-## The Skill Text
+    texts = [('The Decision Model', data_text(DECISION_MODEL))]
+    if event in DESIGN_EVENTS:
+        texts.append(('The Design Format', data_text(DESIGN_FORMAT)))
+    return ''.join(f"""
+## {title}
 
-Read this file first, before the event text: `{skill_path()}`. It holds the rules of this
-event. It adds no command: the list in "The Commands" stays the only list of commands.
-"""
+These are the rules of this event. They add no command: the list in "The Commands" stays the only
+list of commands.
+
+{fence(text)}markdown
+{text.rstrip()}
+{fence(text)}
+""" for title, text in texts)
 
 
 def build_job(decision, flow, event, subject, text, rules, result_path):
     """The text of job.md. event is a key of EVENTS; subject holds its ids; rules come from
-    flow_rules; result_path is the absolute path of result.json. JobError when the skill text of
-    the event is missing."""
+    flow_rules; result_path is the absolute path of result.json. JobError when a data text of the
+    event is missing."""
     spec = EVENTS[event]
-    skill = skill_section(spec)
+    skill = skill_section(event, spec)
     ids = '\n'.join(f'- {key}: {common.one_line(value)}' for key, value in sorted(subject.items()))
     rules_text = '\n'.join(f'- {line}' for line in rules) or '- (none)'
     commands = '\n'.join(f'- `{command_line(words)}`' for words in spec.commands)

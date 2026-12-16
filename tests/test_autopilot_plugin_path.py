@@ -1,12 +1,10 @@
-"""The bridge between `cli/` and `plugin/`: each file that the driver reads in the plugin, and each
-path that the plugin uses to start the driver, in a checkout (stories 7 and 8 remove the bridge).
+"""The paths that the plugin uses to start the driver in `cli/`, in a checkout: the `Driver` row of
+each skill, the text of the orchestrator and `hooks/hook.sh`. Story 8 removes these paths and this
+file. The driver reads no file of the plugin any more (`test_autopilot_resources.py`).
 
 Every folder comes from `tempfile.mkdtemp`. A child process gets its own state folder, and no
 command here touches the state folder of a user, a flow of a user or another worktree.
 """
-import argparse
-import contextlib
-import io
 import json
 import os
 from pathlib import Path
@@ -23,10 +21,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import (  # noqa: E402
-    bridge, common, configchanges, decidejob, flows, templates, watchdogjob)
+from autopilot_driver import common, flows  # noqa: E402
 
-VERSION = '2.2.1'  # the version of the plugin in this snapshot
 PLUGIN = ROOT / 'plugin'
 HOOK = PLUGIN / 'hooks/hook.sh'
 SKILLS = PLUGIN / 'skills'
@@ -51,7 +47,7 @@ class TempCase(unittest.TestCase):
 
     def temp(self):
         """A new empty folder from mkdtemp."""
-        path = Path(tempfile.mkdtemp(prefix='ap-bridge-')).resolve()
+        path = Path(tempfile.mkdtemp(prefix='ap-plugin-path-')).resolve()
         self.folders.append(path)
         return path
 
@@ -60,125 +56,6 @@ class TempCase(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k not in PLUGIN_VARS}
         env.update(extra)
         return env
-
-
-class Resources(TempCase):
-    """Each plugin file that the driver reads, found through the bridge."""
-
-    def test_the_driver_is_in_cli_and_the_plugin_next_to_it(self):
-        self.assertEqual(common.SCRIPT, ROOT / 'cli/autopilot.py')
-        self.assertTrue(common.SCRIPT.is_file())
-        self.assertEqual(bridge.PLUGIN, PLUGIN)
-        for folder in bridge.MANIFEST_FOLDERS:
-            with self.subTest(folder=folder):
-                self.assertEqual(bridge.manifest_path(folder), PLUGIN / folder / 'plugin.json')
-                self.assertTrue(bridge.manifest_path(folder).is_file())
-
-    def test_the_manifest_path_follows_the_plugin_folder(self):
-        folder = self.temp()
-        with mock.patch.object(bridge, 'PLUGIN', folder):
-            self.assertEqual(bridge.manifest_path(bridge.CODEX),
-                             folder / '.codex-plugin/plugin.json')
-            self.assertEqual(bridge.plugin_file(bridge.SKILL), folder / 'skills/autopilot/SKILL.md')
-
-    def test_every_resource_is_a_file_or_a_folder_of_the_plugin(self):
-        self.assertEqual(watchdogjob.plugin_version(), VERSION)
-        self.assertEqual(configchanges.MANIFEST, PLUGIN / '.claude-plugin/plugin.json')
-        self.assertEqual(configchanges.SKILL, PLUGIN / 'skills/autopilot/SKILL.md')
-        self.assertTrue(configchanges.MANIFEST.is_file())
-        self.assertTrue(configchanges.SKILL.is_file())
-        self.assertTrue(bridge.plugin_file(bridge.ASSETS).is_dir())
-        self.assertTrue(bridge.plugin_file(bridge.DECISION_MODEL).is_file())
-        with mock.patch.dict(os.environ):
-            for name in PLUGIN_VARS:
-                os.environ.pop(name, None)
-            self.assertEqual(decidejob.plugin_roots(), [PLUGIN])
-            self.assertEqual(decidejob.skill_path(),
-                             (SKILLS / 'autopilot-design/references/decision-model.md').resolve())
-
-    def test_the_roots_of_the_environment_come_before_the_plugin_next_to_the_driver(self):
-        folder = self.temp()
-        with mock.patch.dict(os.environ, {'PLUGIN_ROOT': str(folder)}):
-            os.environ.pop('CLAUDE_PLUGIN_ROOT', None)
-            self.assertEqual(decidejob.plugin_roots(), [folder, PLUGIN])
-            self.assertEqual(decidejob.skill_path(),   # the first root has no text: the next one
-                             bridge.plugin_file(bridge.DECISION_MODEL).resolve())
-            text = folder.joinpath(*decidejob.SKILL_TEXT)
-            text.parent.mkdir(parents=True)
-            text.write_text('# model\n', encoding='utf-8')
-            self.assertEqual(decidejob.skill_path(), text.resolve())
-
-    def test_both_reads_of_the_version_of_the_plugin(self):
-        self.assertEqual(configchanges.autopilot_version(), VERSION)  # the manifest
-        missing = self.temp() / 'no-plugin' / 'plugin.json'
-        with mock.patch.object(configchanges, 'MANIFEST', missing):  # the fallback: SKILL.md
-            self.assertEqual(configchanges.autopilot_version(), VERSION)
-            with mock.patch.object(configchanges, 'SKILL', missing.with_name('SKILL.md')):
-                self.assertIsNone(configchanges.autopilot_version())
-
-
-class Wrapper(TempCase):
-    """`write_wrapper` copies the assets of the plugin, with the docs of the repository."""
-
-    DOCS, DOC_DIRS = ['README.md'], ['docs']
-
-    def asset(self, name):
-        return (bridge.plugin_file(bridge.ASSETS) / name).read_text(encoding='utf-8')
-
-    def expected(self, name):
-        """The asset with its placeholders replaced, built here and not by the driver."""
-        text = self.asset(name)
-        if name.endswith('.sh'):
-            text = text.replace('__DOCS__', "  'README.md'").replace('__DOC_DIRS__', "  'docs'")
-        elif name.endswith('.py'):
-            text = text.replace('DOCS = []', "DOCS = ['README.md']", 1) \
-                       .replace('DOC_DIRS = []', "DOC_DIRS = ['docs']", 1)
-        else:
-            text = text.replace('\r\n', '\n').replace('\n', '\r\n')  # a .cmd file has CRLF
-        return text.encode('utf-8')
-
-    def write(self, windows):
-        """Write the wrapper into a new folder; the files that it names."""
-        folder = self.temp()
-        os.chdir(folder)  # it writes `.ralphex/scripts` into the current folder
-        args = argparse.Namespace(docs=self.DOCS, doc_dirs=self.DOC_DIRS, windows=windows,
-                                  force=False)
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            templates.write_wrapper(args)
-        found = json.loads(out.getvalue())
-        self.assertTrue(found['ok'])
-        os.chdir(self.start)
-        return folder, found
-
-    def test_the_windows_files_are_the_rendered_assets(self):
-        folder, found = self.write(windows=True)
-        self.assertEqual(found['files'], ['.ralphex/scripts/codex-agrouter.cmd'.replace('/', os.sep),
-                                          '.ralphex/scripts/codex-agrouter.py'.replace('/', os.sep)])
-        for name in ('codex-agrouter.cmd', 'codex-agrouter.py'):
-            with self.subTest(name=name):
-                written = (folder / '.ralphex/scripts' / name).read_bytes()
-                self.assertEqual(written, self.expected(name))
-        self.assertIn(b'\r\n', self.expected('codex-agrouter.cmd'))
-        self.assertNotIn(b'__DOC', written)
-
-    @unittest.skipIf(common.WINDOWS, 'the shell wrapper is the file of the other systems')
-    def test_the_shell_file_is_the_rendered_asset_and_runs(self):
-        folder, found = self.write(windows=False)
-        self.assertEqual(found['codex_command'], '.ralphex/scripts/codex-agrouter.sh')
-        path = folder / '.ralphex/scripts/codex-agrouter.sh'
-        self.assertEqual(path.read_bytes(), self.expected('codex-agrouter.sh'))
-        self.assertTrue(os.access(path, os.X_OK))
-        self.assertNotIn(b'__DOC', path.read_bytes())
-
-    def test_the_wrapper_reads_its_assets_through_the_bridge(self):
-        folder = self.temp()
-        os.chdir(folder)
-        args = argparse.Namespace(docs=[], doc_dirs=[], windows=True, force=False)
-        with mock.patch.object(bridge, 'PLUGIN', folder / 'no-plugin'), \
-                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(FileNotFoundError):
-            templates.write_wrapper(args)
-        self.assertFalse((folder / '.ralphex/scripts/codex-agrouter.cmd').exists())
 
 
 class FlowCase(TempCase):
@@ -341,7 +218,7 @@ class Hook(FlowCase):
         self.assertIn(f'autopilot simple flow {flow} (add caching) is at stage plan '
                       '(active worker(s) plan-1); no chat is watching it', text['additionalContext'])
         self.assertIn('flow next --flow <flow>', text['additionalContext'])
-        self.assertIn(str(common.SCRIPT), text['additionalContext'])  # the driver in `cli/`
+        self.assertIn(str(common.LAUNCHER), text['additionalContext'])  # the launcher in `cli/`
         self.assertEqual(json.loads(direct.stdout), json.loads(hooked.stdout))
 
 

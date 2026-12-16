@@ -265,9 +265,9 @@ def codex_fallback_blocker(repo, cfg, cli_args=(), env=None):
             return 'explicit external review requires Claude; log in or skip the external review'
     problem = codex_command_problem(repo, cfg, env)
     if problem:
-        return f'{problem}; use autopilot-setup to configure the Codex executor'
+        return f'{problem}; run `autopilot install-wrapper` to configure the Codex executor'
     if ROUTER in cfg.get('claude_command', '') and not codex_routed(repo, cfg):
-        return 'Codex routing wrapper is not configured; use autopilot-setup for the Codex executor'
+        return 'Codex routing wrapper is not configured; run `autopilot install-wrapper`'
     return None
 
 

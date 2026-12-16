@@ -223,6 +223,22 @@ class SetupGate(DoctorCase):
                       report['setup_gate']['required'][0]['fix'])
 
 
+class SetupFixes(GateCase):
+    """A fix names a command of the CLI, never a skill (the CLI runs with no plugin)."""
+
+    def test_the_setup_fix_is_the_setup_check_command(self):
+        self.assertEqual(gate.SETUP, 'run `autopilot setup-check` and install each item that it '
+                                     'lists')
+        self.assertNotIn('skill', gate.SETUP)
+
+    def test_a_missing_repository_config_names_the_command_that_writes_it(self):
+        fixes = {entry['item']: entry['fix'] for entry in gate.config_items(self.repo, {})}
+        self.assertEqual(fixes['repo_config:.ralphex/config'],
+                         'run `autopilot config-init --tool ralphex`')
+        self.assertEqual(fixes['repo_config:.autopilot/config'],
+                         'run `autopilot config-init --tool autopilot`')
+
+
 class AgentFixes(GateCase):
     def fix(self, executor, claude, codex):
         found, = gate.login_items(str(self.repo), {}, executor,

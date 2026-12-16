@@ -19,7 +19,7 @@ SCRIPTS = ROOT / 'cli'
 ENTRY = SCRIPTS / 'autopilot.py'
 PACKAGE = SCRIPTS / 'autopilot_driver'
 sys.path.insert(0, str(SCRIPTS))
-from autopilot_driver import hostenv, probe, supervisor  # noqa: E402
+from autopilot_driver import hostenv, probe, resources, supervisor  # noqa: E402
 from autopilot_driver.cli import build_parser  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
@@ -80,8 +80,15 @@ SUPERVISOR_METHODS = {
 }
 
 
+def package_files(package=PACKAGE):
+    """The Python files of the package. Its `data/` folder holds text and templates (one of them is
+    a Python file for the Windows wrapper), no module of the driver."""
+    return sorted(path for path in package.rglob('*.py')
+                  if path.relative_to(package).parts[0] != 'data')
+
+
 def package_modules():
-    return sorted(PACKAGE.rglob('*.py'))
+    return package_files()
 
 
 def line_count(path):
@@ -360,7 +367,7 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
     def test_no_config_template_names_a_test_only_hook(self):
         from autopilot_driver import templates
         texts = {'autopilot config template': templates.autopilot_template()}
-        for path in sorted((SKILLS / 'autopilot-setup/assets').rglob('*')):
+        for path in sorted(resources.DATA.rglob('*')):  # the templates and the texts of the CLI
             if path.is_file():
                 texts[path.name] = path.read_text(encoding='utf-8')
         for name, text in texts.items():
@@ -396,6 +403,101 @@ class OneLockStaleName(unittest.TestCase):
                         self.assertIsNone(old.search(path.read_text(encoding='utf-8')))
 
 
+# the names of the plugin in a string of the CLI (Task 4 of Story 7): a reference file of a skill,
+# a skill, a heading of a skill, a manifest and the `plugin` folder of a host. README.md is no name
+# here: the repository holds its own docs/backlog/README.md
+PLUGIN_NAME_PARTS = (
+    r'references/', r'\bSKILL\.md\b', r'\bStaying in Charge\b', r'\.claude-plugin',
+    r'\.codex-plugin', r'\bplugin\.json\b', r'\b(?:CLAUDE_)?PLUGIN_ROOT\b',
+    r'\bautopilot(?:-(?:setup|plan|run|design)(?![\w-])|[- ]skill\b)',
+    r'(?:^|[\\/])plugins?(?:[\\/]|$)')
+# each entry: (module, the whole string constant) -> why that module may hold it. A new entry
+# needs a reason. A module that reads the installed plugin of a host (`.claude-plugin`,
+# `.codex-plugin`, `plugin.json`) is listed here by module and constant; none does now
+PLUGIN_NAME_ALLOWED = {
+    ('updates', 'autopilot-skill'): 'the User-Agent value that the release server already sees '
+                                    '(a rename is outside Story 7)',
+    ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
+                            '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
+}
+
+
+def plugin_name_re():
+    docs = sorted({p.name for p in SKILLS.rglob('*.md')} - {'SKILL.md'})
+    files = r'(?<![\w.-])(?:' + '|'.join(re.escape(name) for name in docs) + r')(?![\w.-])'
+    return re.compile('|'.join(PLUGIN_NAME_PARTS) + '|' + files), docs
+
+
+def plugin_names_in(source, pattern):
+    """The string constants of the source with a plugin name; a docstring is no message."""
+    tree = ast.parse(source)
+    docstrings = {id(node.body[0].value) for node in ast.walk(tree)
+                  if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                       ast.AsyncFunctionDef))
+                  and node.body and isinstance(node.body[0], ast.Expr)
+                  and isinstance(node.body[0].value, ast.Constant)}
+    return [(node.lineno, node.value) for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            and id(node) not in docstrings and pattern.search(node.value)]
+
+
+class MessagesNameNoPluginFile(unittest.TestCase):
+    """Each message of the CLI names a CLI command or carries its short text: the driver runs with
+    no plugin (the answer to epic question 4)."""
+
+    def modules(self):
+        return sorted(path for path in PACKAGE.rglob('*.py')
+                      if path.relative_to(PACKAGE).parts[0] != 'data')
+
+    def test_the_scan_finds_each_kind_of_name(self):
+        pattern, docs = plugin_name_re()
+        self.assertGreater(len(docs), 20)
+        for text in ('see references/limits.md', 'run the autopilot-setup skill', 'autopilot skill',
+                     'the autopilot-run skill', 'follow "Staying in Charge"', 'in control.md',
+                     '"Update Formats" of monitoring.md', 'SKILL.md', '.claude-plugin/plugin.json',
+                     '${CLAUDE_PLUGIN_ROOT}/hooks', 'a/plugins/b', 'plugin', 'autopilot-skill'):
+            with self.subTest(text=text):
+                self.assertTrue(plugin_names_in(f'X = {text!r}', pattern))
+        for text in ('autopilot-setup-check-1', 'autopilot-run-', 'docs/backlog/README.md',
+                     'run `autopilot setup-check`', 'pr-report.md', 'job.md', 'draft-problems.md'):
+            with self.subTest(text=text):
+                self.assertEqual(plugin_names_in(f'X = {text!r}', pattern), [])
+        self.assertEqual(plugin_names_in('"""see driver.md"""\nX = 1', pattern), [])
+        self.assertTrue(plugin_names_in('def f():\n    """doc"""\n    return "driver.md"', pattern))
+
+    def test_no_string_of_the_cli_names_a_plugin_file_or_a_skill(self):
+        pattern, _ = plugin_name_re()
+        for path in self.modules():
+            with self.subTest(module=path.name):
+                found = [(line, text) for line, text
+                         in plugin_names_in(path.read_text(encoding='utf-8'), pattern)
+                         if (path.stem, text) not in PLUGIN_NAME_ALLOWED]
+                self.assertEqual(found, [])
+
+    def test_no_data_file_names_a_plugin_file_or_a_skill(self):
+        """The texts and the wrapper templates of `data/` reach the user too (`guide`, a wrapper
+        in a repository)."""
+        pattern, _ = plugin_name_re()
+        files = [path for path in sorted(resources.DATA.rglob('*')) if path.is_file()]
+        self.assertGreaterEqual(len(files), 6)
+        for path in files:
+            with self.subTest(file=path.name):
+                lines = [line for line in path.read_text(encoding='utf-8').splitlines()
+                         if pattern.search(line)]
+                self.assertEqual(lines, [])
+
+    def test_each_allowed_name_is_still_used_and_has_a_reason(self):
+        pattern, _ = plugin_name_re()
+        used = set()
+        for path in self.modules():
+            used |= {(path.stem, text) for _, text
+                     in plugin_names_in(path.read_text(encoding='utf-8'), pattern)}
+        self.assertEqual(sorted(PLUGIN_NAME_ALLOWED), sorted(used & set(PLUGIN_NAME_ALLOWED)))
+        for key, reason in PLUGIN_NAME_ALLOWED.items():
+            with self.subTest(entry=key):
+                self.assertTrue(reason.strip())
+
+
 def help_texts(parser, name):
     """(command, --help text) of parser and of every subcommand under it."""
     yield name, parser.format_help()
@@ -422,7 +524,7 @@ def file_imports(package=PACKAGE):
     """{file: the files of the package that it imports}, also inside a function. The name of a file
     is its path with dots: `supervisor.core`, `supervisor` (its __init__.py) and '' (the package)."""
     files = {}
-    for path in sorted(package.rglob('*.py')):
+    for path in package_files(package):
         parts = path.relative_to(package).with_suffix('').parts
         files[parts[:-1] if path.stem == '__init__' else parts] = path
 
@@ -1349,8 +1451,7 @@ GUARDED = ('autopilot/references/orchestrator.md', 'autopilot/references/monitor
            'autopilot/references/driver.md',
            'autopilot/SKILL.md', 'autopilot-plan/SKILL.md', 'autopilot-run/SKILL.md',
            *(f'autopilot/references/{name}' for name in NO_WORKER_DOCS),
-           'autopilot-design/SKILL.md', 'autopilot-design/references/design-format.md',
-           'autopilot-design/references/decision-model.md',
+           'autopilot-design/SKILL.md',
            'autopilot/references/docs-layout.md', 'autopilot/references/preflight.md',
            'autopilot/references/backlog.md', 'autopilot/references/plan-check.md',
            'autopilot/references/windows.md',
@@ -1379,6 +1480,12 @@ class WorkerPathGuard(unittest.TestCase):
         for rel in GUARDED:
             with self.subTest(doc=rel):
                 self.assertEqual(worker_texts((SKILLS / rel).read_text(encoding='utf-8')), [])
+
+    def test_no_data_text_of_the_cli_names_the_worker_path(self):
+        """The decision model and the design format moved into the CLI: the guard follows them."""
+        for name in ('decision-model.md', 'design-format.md'):
+            with self.subTest(data=name):
+                self.assertEqual(worker_texts(resources.read_text(name)), [])
 
     def test_the_guard_finds_each_phrase(self):
         for phrase in WORKER_PHRASES:
@@ -1410,8 +1517,15 @@ class DesignSkillDocs(unittest.TestCase):
     def flat(self, rel):
         return ' '.join(self.text(rel).split())
 
+    def data(self, name):
+        """A text of the CLI (`data/` of the driver package): the format and the decision model."""
+        return resources.read_text(name)
+
     def headings(self, rel):
         return [line for line in self.text(rel).splitlines() if line.startswith('## ')]
+
+    def data_headings(self, name):
+        return [line for line in self.data(name).splitlines() if line.startswith('## ')]
 
     def test_the_worker_mode_and_the_self_writing_steps_are_gone(self):
         skill = self.text('SKILL.md')
@@ -1427,31 +1541,31 @@ class DesignSkillDocs(unittest.TestCase):
                 self.assertNotIn(gone, skill)
 
     def test_the_template_text_is_gone_from_the_format(self):
-        fmt = self.text('references/design-format.md')
+        fmt = self.data('design-format.md')
         for gone in ('## The Template', '## Writing Each Part', '````markdown', '<Epic title>'):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, fmt)
-        self.assertNotIn('Writing Each Part', self.text('references/decision-model.md'))
-        self.assertNotIn('the template', self.text('references/decision-model.md'))
+        self.assertNotIn('Writing Each Part', self.data('decision-model.md'))
+        self.assertNotIn('the template', self.data('decision-model.md'))
 
     def test_the_story_format_and_the_conversion_stay(self):
-        self.assertEqual(self.headings('references/design-format.md'), [
+        self.assertEqual(self.data_headings('design-format.md'), [
             '## The Required Parts', '## Story Rules', '## The Story Table',
             '## Convert an svtlv Design'])
-        fmt = self.flat('references/design-format.md')
+        fmt = ' '.join(self.data('design-format.md').split())
         for part in ('`### Story <id> — <title>`', '`**Depends on:**`', '`**Done when:**`',
                      'about ten tasks or fewer', '<!-- autopilot:steps -->',
                      'AP design check <file>', 'The waves are then'):
             with self.subTest(part=part):
                 self.assertIn(part, fmt)
         convert = self.flat('SKILL.md').split('## Convert an svtlv Design', 1)[1]
-        for part in ('"Convert an svtlv Design" in `design-format.md`', 'AP design check <file>',
+        for part in ('"Convert an svtlv Design" in the text of `AP guide design-format`', 'AP design check <file>',
                      'verdict is `ready`', 'format fix', '`AP design review <file>`',
                      'A converted epic starts no flow yet',
                      'The design review is new work: follow `preflight.md` first'):
             with self.subTest(convert=part):
                 self.assertIn(part, convert)
-        model = ' '.join(self.text('references/decision-model.md').split(
+        model = ' '.join(self.data('decision-model.md').split(
             '\n## Convert an svtlv Design\n', 1)[1].split('\n## ', 1)[0].split())
         self.assertIn('`AP design review <file>` is in no job', model)
 
@@ -1479,7 +1593,8 @@ class DesignSkillDocs(unittest.TestCase):
     def test_the_paths_table_names_files_that_exist(self):
         paths = self.text('SKILL.md').split('\n## Paths\n', 1)[1].split('\n## ', 1)[0]
         found = re.findall(r'^\| [^|]+ \| `([^`]+)` \|$', paths, re.M)
-        self.assertIn('references/decision-model.md', found)
+        self.assertEqual([rel for rel in found if 'decision-model' in rel or 'design-format' in rel],
+                         [])  # the two texts are in the CLI: `AP guide <topic>`, not a path
         for rel in found:
             with self.subTest(path=rel):
                 self.assertTrue((SKILLS / 'autopilot-design' / rel).exists(), rel)
@@ -1697,8 +1812,8 @@ class HostAndControlDocs(unittest.TestCase):
         self.assertIn('a change request (`AP change add`) is the first answer for "Fix X", '
                       '"Change task N", "skip task N" and "add a task"', body)
         self.assertIn('The manual path (stop after the task, edit the plan, resume) is only the '
-                      'fallback: for a run with no flow, or when `change add` refuses and names '
-                      'this section', body)
+                      'fallback: for a run with no flow, or when `change add` refuses and says to '
+                      'use it', body)
         table = self.lines('control.md', '## Mid-Run Requests')
         for ask in ('"Fix X", "change this code"', '"Change task N", "skip task N", "add a task"'):
             with self.subTest(ask=ask):
@@ -1714,15 +1829,12 @@ class HostAndControlDocs(unittest.TestCase):
         body = ' '.join(self.section('plan-revision.md', '## A Change Request in a Flow').split())
         for words in ('the decision model revises the plan for a change request at the safe point',
                       'The rules of this file stay the rules of the model',
-                      '"Event `plan-change`" in `../../autopilot-design/references/'
-                      'decision-model.md`',
+                      '"Event `plan-change`" in `AP guide decision-model`',
                       'Never uncheck a checked box and never delete finished work',
                       'A change that loses finished work is refused'):
             with self.subTest(words=words):
                 self.assertIn(words, body)
-        self.assertTrue((SKILLS / 'autopilot-design/references/decision-model.md').is_file())
-        self.assertIn('## Event `plan-change`', (SKILLS / 'autopilot-design/references/'
-                                                 'decision-model.md').read_text(encoding='utf-8'))
+        self.assertIn('## Event `plan-change`', resources.read_text('decision-model.md'))
         manual = ' '.join(self.section('plan-revision.md', '## Changing a Plan During a Run')
                           .split())
         self.assertIn('This manual path is the fallback', manual)

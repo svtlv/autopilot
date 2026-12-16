@@ -1,5 +1,6 @@
 """The imported Autopilot snapshot: the files outside `cli/`, `plugin/` and `tests/` that the tests
-read exist, no imported file names the old repository, and one version covers the plugin."""
+read exist, no imported file names the old repository, and one version covers the plugin (the two
+manifests and the five skills agree with each other; the number is no constant here)."""
 import json
 from pathlib import Path
 import re
@@ -11,7 +12,6 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin'
-VERSION = '2.2.1'
 
 # The files and folders outside `cli/`, `plugin/` and `tests/` that a test needs, each with the reason.
 # The pull request of the story lists this table. The audit of the story (an audit hook on `open`,
@@ -126,14 +126,23 @@ class Workflow(unittest.TestCase):
 
 
 class OneVersion(unittest.TestCase):
+    """The plugin has one version: the two manifests and the `metadata.version` of the five skills
+    hold the same number. The number is no constant here, so a plugin bump needs no edit in this
+    test. The CLI has its own version line (`data/VERSION`, `tests/test_autopilot_version.py`): no
+    test compares the two."""
+
+    def manifest_versions(self):
+        return {host: json.loads((PLUGIN / f'.{host}-plugin/plugin.json')
+                                 .read_text(encoding='utf-8'))['version']
+                for host in ('claude', 'codex')}
+
     def test_both_manifests_have_the_version(self):
-        for host in ('claude', 'codex'):
-            with self.subTest(host=host):
-                manifest = json.loads(
-                    (PLUGIN / f'.{host}-plugin/plugin.json').read_text(encoding='utf-8'))
-                self.assertEqual(manifest['version'], VERSION)
+        versions = self.manifest_versions()
+        self.assertEqual(versions['claude'], versions['codex'])
+        self.assertRegex(versions['claude'], r'^\d+\.\d+\.\d+$')
 
     def test_every_skill_has_the_version(self):
+        expected = self.manifest_versions()['claude']
         skills = sorted((PLUGIN / 'skills').glob('*/SKILL.md'))
         self.assertEqual(len(skills), 5)
         for skill in skills:
@@ -141,7 +150,7 @@ class OneVersion(unittest.TestCase):
                 head = skill.read_text(encoding='utf-8').split('---', 2)[1]
                 found = VERSION_RE.search(head)
                 self.assertIsNotNone(found, 'no metadata.version')
-                self.assertEqual(found.group(1), VERSION)
+                self.assertEqual(found.group(1), expected)
 
 
 if __name__ == '__main__':

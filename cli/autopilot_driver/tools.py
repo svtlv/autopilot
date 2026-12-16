@@ -22,7 +22,7 @@ AGENTS = ('claude', 'codex')
 # the package managers of each system; the first one that PATH has is used
 MANAGERS = {'darwin': ('brew',), 'win32': ('winget',),
             'linux': ('apt-get', 'dnf', 'pacman', 'zypper', 'apk', 'brew')}
-# ralphex.windows and agrouter install as install.md says (never `go install`)
+# ralphex.windows and agrouter install from their release scripts and packages (never `go install`)
 NATIVE = {CLI_NAMES[0]: ('svtlv/ralphex', 'windows'), ROUTER: ('svtlv/agrouter', 'master')}
 PACKAGE_FILES = {'apt-get': ('deb', 'apt'), 'dnf': ('rpm', 'dnf')}
 # system: (the package manager that the command needs, or None; the command)
@@ -86,15 +86,14 @@ def native_install(name, host):
     repo, branch = NATIVE[name]
     scripts = f'https://raw.githubusercontent.com/{repo}/{branch}/scripts'
     if host.system == 'win32':
-        return (f'irm {scripts}/install-windows.ps1 | iex',
-                'run it in PowerShell: "Windows PowerShell Commands" in install.md')
+        return f'irm {scripts}/install-windows.ps1 | iex', 'run it in PowerShell'
     if host.system == 'darwin' and host.manager == 'brew':
         return (f'brew tap {repo} https://github.com/{repo}.git && brew install --cask {name}',
                 None)
     if host.system != 'darwin' and host.manager in PACKAGE_FILES:
         kind, manager = PACKAGE_FILES[host.manager]
         return (f'sudo {manager} install ./<file>.{kind}',
-                f'first download the .{kind} of the release: "Linux Packages" in install.md')
+                f'first download the .{kind} of the release: {LINKS[name]}')
     return f'curl -fsSL {scripts}/install.sh | sh', None
 
 

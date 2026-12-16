@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import bridge, cli, common, jobs, watchdog, watchdogjob  # noqa: E402
+from autopilot_driver import cli, common, jobs, resources, watchdog, watchdogjob  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 
 SYSTEMS = ('darwin', 'linux', 'windows', 'other')
@@ -56,7 +56,7 @@ class JobCase(unittest.TestCase):
         os.environ.pop('AUTOPILOT_LOCK_STALE', None)  # patch.dict puts it back
         self.gate = self.patch(mock.patch.object(watchdogjob, 'auto_start_allowed',
                                                  return_value=True))
-        self.version = self.patch(mock.patch.object(watchdogjob, 'plugin_version',
+        self.version = self.patch(mock.patch.object(watchdogjob, 'cli_version',
                                                     return_value='2.1.0'))
         self.patch(mock.patch.object(common, 'run_quiet', self.manager))
         self.patch(mock.patch.object(jobs, 'user_domain', return_value='gui/501'))
@@ -251,19 +251,20 @@ class RepairAndUpgrade(JobCase):
         self.assertEqual(self.killed, [])
 
 
-class Manifest(unittest.TestCase):
-    """The version of the plugin, from its manifest."""
+class CliVersion(unittest.TestCase):
+    """The version of the job record: the version of the CLI, from its VERSION file."""
 
-    def test_either_manifest_gives_it(self):
+    def test_the_version_file_gives_it(self):
         folder = guards.temp_folder(self)
-        with mock.patch.object(bridge, 'PLUGIN', folder):  # the plugin folder of this test
-            self.assertIsNone(watchdogjob.plugin_version())
-            for name, manifest, expected in (
-                    ('.codex-plugin', {'version': '1.2.3'}, '1.2.3'),
-                    ('.claude-plugin', {'version': '1.3.0'}, '1.3.0'),
-                    ('.claude-plugin', {'name': 'autopilot'}, '1.2.3')):
-                common.write_json(folder / name / 'plugin.json', manifest)
-                self.assertEqual(watchdogjob.plugin_version(), expected)
+        with mock.patch.object(resources, 'DATA', folder):  # the data folder of this test
+            self.assertIsNone(watchdogjob.cli_version())
+            for text, expected in (('1.2.3\n', '1.2.3'), ('1.3.0', '1.3.0'), ('v1\n', None)):
+                (folder / 'VERSION').write_text(text, encoding='utf-8')
+                self.assertEqual(watchdogjob.cli_version(), expected)
+
+    def test_the_job_record_holds_the_version_of_the_cli_and_no_plugin_manifest(self):
+        self.assertEqual(watchdogjob.cli_version(), resources.cli_version())
+        self.assertEqual(watchdogjob.own_job()['version'], resources.cli_version())
 
 
 class Commands(JobCase):

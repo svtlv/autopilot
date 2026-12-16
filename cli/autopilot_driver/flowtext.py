@@ -7,8 +7,8 @@ from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
 
-ASK_LONG = ('more than 6 h away: ask the user first, with the limit response time ("Long Limits" '
-            'in references/limits.md)')
+ASK_LONG = ('more than 6 h away: ask the user first, and offer the limit response times: wait for '
+            'the reset, or switch to another account or to Codex')
 FLOW_DONE = 'FLOW done · write the final report, if it is not written · start no new watcher'
 
 

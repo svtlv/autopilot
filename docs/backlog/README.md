@@ -110,6 +110,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     No flow starts a chat worker, but `next`, `wait`, `question wait` and others still take the flag.
 67. [Remove the step of the claim and end the claims of old chat workers](20261216-remove-the-step-of-the-claim-and-end-old-worker-claims.md) (P3).
     `flows.claim` is only called with no step now, and an old flow can still show a chat worker as `working`.
+68. [Rename the `autopilot-skill` User-Agent of the release lookup](20261216-autopilot-user-agent-names-the-skill.md) (P3).
+    The CLI runs with no plugin, so the name of a skill is not true for the program that sends it.
 
 ## Not worth doing now (`worth: no`)
 

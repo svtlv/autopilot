@@ -8,14 +8,14 @@ import time
 from pathlib import Path
 
 from . import account, acctswitch, chataccount, common, switchreport, watchdog
-from .common import one_line, read_json, SCRIPT, state_root
+from .common import LAUNCHER, one_line, read_json, state_root
 from .sessions import in_repo
 from .watch import (
     limit_line, recent_sessions, short_text, TO_POST, unreported_end, watch_status)
 from .flows import DONE, FlowError, load_flow, step_id, watcher_state
 from .flowwatch import CURSOR, flow_activity, flow_list
 
-AP = f'python3 "{SCRIPT}"'
+AP = f'"{LAUNCHER}"'
 
 
 def iso_epoch(text):
@@ -320,8 +320,7 @@ def cmd_hook(args):
                 f"autopilot: `next` gave this chat update lines for {', '.join(s for s, _ in missing)} "
                 'that are not in the last message of the turn, so they are not in the chat history. '
                 'Write them now as the last message, as is, in one `text` code block, with '
-                'their model, effort and how, and no tool call after it (monitoring.md, '
-                '"Update Formats"):\n' + body)}))
+                'their model, effort and how, and no tool call after it:\n' + body)}))
             return
     cwd = data.get('cwd') or os.getcwd()
     runs = runs_needing_attention(cwd)
@@ -341,7 +340,8 @@ def cmd_hook(args):
             print(json.dumps({'decision': 'block', 'reason': describe_flow(f, chat) + (
                 f" Before ending the turn, start `{AP} flow next --flow {f['flow']}` in the "
                 'background (Bash timeout 7200000 ms), post its updates and show its question '
-                '(autopilot skill: the orchestrator watches its flow).')}))
+                '(this chat watches the flow: post each update and show each question to the '
+                'user).')}))
             return
         if not mine:
             return
@@ -358,7 +358,8 @@ def cmd_hook(args):
                     f"report, then `{AP} mark-reported {w['session']}`")
         print(json.dumps({'decision': 'block',
                           'reason': describe_run(w, chat) + f' Before ending the turn, {todo} '
-                          '(autopilot-run skill, "Staying in Charge").'}))
+                          '(this chat stays in charge of the run until its final report: post the '
+                          'updates, then the report).'}))
         return
     # a run between two watches of its chat is watched, also a lost one, which the last watch
     # reported: say nothing about it
@@ -375,10 +376,10 @@ def cmd_hook(args):
                      'Answer the user first; in a chat that did not start the flow, offer this '
                      'instead of doing it.')
     if runs:
-        lines.append(f'To take charge here, follow "Staying in Charge" in the autopilot-run '
-                     f'skill: `{AP} next <session> --catch-up` posts what was missed. Answer the '
-                     'user first; in a chat that did not start the run, offer this instead of '
-                     'doing it.')
+        lines.append(f'To take charge here, run `{AP} next <session> --catch-up` in the '
+                     'background: it posts what was missed. Stay in charge until the final '
+                     'report. Answer the user first; in a chat that did not start the run, offer '
+                     'this instead of doing it.')
     print(json.dumps({'hookSpecificOutput': {
         'hookEventName': 'SessionStart' if args.event == 'session-start' else 'UserPromptSubmit',
         'additionalContext': ' '.join(lines)}}))

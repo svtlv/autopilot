@@ -73,8 +73,8 @@ def find_wrapper(wrapper_arg):
     command = runner_settings(cli_config_paths(repo)).get('codex_command')
     wrapper = docsconfig.parse_wrapper(repo, command)
     if not wrapper:
-        common.die('no Codex wrapper is configured (codex_command): run the autopilot-setup '
-                   'skill, or pass --wrapper <path>')
+        common.die('no Codex wrapper is configured (codex_command): run '
+                   '`autopilot install-wrapper`, or pass --wrapper <path>')
     if wrapper['style'] != 'autopilot':
         common.die(f"{wrapper['path']} is hand-written: pass --wrapper <path> to probe it "
                    'anyway')

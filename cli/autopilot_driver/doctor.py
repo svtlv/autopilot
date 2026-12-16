@@ -217,12 +217,13 @@ def cmd_config_summary(args):
 
 def config_line(path, state):
     """The line about a missing or partial repository config."""
-    what = {'.ralphex/config': 'runner config', '.agrouter/config': 'router config',
-            '.autopilot/config': 'autopilot config'}[path]
+    what, tool = {'.ralphex/config': ('runner config', 'ralphex'),
+                  '.agrouter/config': ('router config', 'agrouter'),
+                  '.autopilot/config': ('autopilot config', 'autopilot')}[path]
     if state == 'missing':
-        return f'this repository has no {what} ({path}): run autopilot-setup repo'
+        return f'this repository has no {what} ({path}): run `autopilot config-init --tool {tool}`'
     return (f'the {what} ({path}) is partial (not from the template): '
-            'run autopilot-setup to upgrade it with config-init --merge')
+            f'upgrade it with `autopilot config-init --tool {tool} --merge`')
 
 
 def missing_repo_configs(repo, cfg):
@@ -238,7 +239,7 @@ def missing_repo_configs(repo, cfg):
     short = missing_long_context(repo, cfg)
     if short:
         issues.append('router: short context; long task prompts fail with request_too_long: '
-                      f"set {', '.join(short)} in .agrouter/config (autopilot-setup reconfigure)")
+                      f"set {', '.join(short)} in .agrouter/config")
     if codex_routed(repo, cfg):
         prefix = merged(router_config_paths(repo)).get(
             'cli.codex.availability.limits', {}).get('error_prefix')
@@ -275,7 +276,7 @@ def wrapper_problems(repo, cfg):
     return [], [f"the hand-written Codex wrapper {wrapper['path']} could not be seen to forward "
                 'all arguments (a heuristic check): ralphex resumes a Codex session through '
                 'codex_command as `exec <options> resume <id> -`, so the wrapper must pass every '
-                'argument on (see "Codex session resume" in config-recipes.md)']
+                'argument on']
 
 
 def agent_states(info):
@@ -320,7 +321,7 @@ def review_lines(reviews, executor):
     if not execution['usable'] and execution['state'] is not None:  # None: not checked
         broken = work_repair if executor == 'codex' else None
         action = broken or ((execution['fallback_blocker'] or 'this run can fall back to Codex')
-                            if execution['fallback'] else 'run autopilot-setup or log in')
+                            if execution['fallback'] else 'log in, or run `autopilot setup-check`')
         say(f"{execution['reason']}: {action}", broken)
         agent_lines.add(lines[-1])
     code_review = reviews['code_review']
@@ -364,19 +365,19 @@ def setup_state(repo, cfg, info, covered, agent_lines, item_names, cli_args=(), 
                 for text in info['setup_incomplete'] if text not in covered]
     optional += [gate.item(f"update:{update['tool']}", f"{update['tool']} {update['installed']} "
                            f"has a newer release: {update['latest']}",
-                           'upgrade it with autopilot-setup tools')
+                           'upgrade it: `autopilot tools` shows the install command')
                  for update in info.get('updates', [])]
     optional += gate.change_items(repo, gate.router_needed(repo, cfg), cli_args)[1]
     host_clis = gate.host_cli_items(rows)
     optional += host_clis
     if not info['notify']['on'] and not info['notify']['unknown']:
         optional.append(gate.item('notifications', 'notifications are off',
-                                  'turn on a channel with autopilot-setup, or skip this'))
+                                  'turn on a channel with `autopilot notifications`, or skip this'))
     drift = info['cli_config'].get('doc_drift')
     if drift:
         files = '; '.join(f"{kind}: {', '.join(docs)}" for kind, docs in drift.items() if docs)
         optional.append(gate.item('doc_drift', f'the --doc files of claude_args differ ({files})',
-                                  'correct claude_args with autopilot-setup'))
+                                  'correct claude_args with `autopilot set-docs`'))
     secrets = info['readable_secret_files']
     optional += [gate.item(f'secret_file:{path}', f'other users can read the secret in {path}',
                            f'run: chmod 600 {shlex.quote(path)}') for path in secrets]
@@ -477,14 +478,14 @@ def cmd_doctor(args):
         info['cli']['design'] = runner_has_design(cli)
         if info['cli']['plan_review'] is False:
             incomplete.append(f"{info['cli']['name']} {info['cli']['version']} has no plan review "
-                              '(v1.7.0-windows.4 or newer): upgrade it with autopilot-setup')
+                              '(v1.7.0-windows.4 or newer): upgrade it with `autopilot tools`')
         version = runner_version(info['cli']['version'])
         info['cli']['review_resume'] = review_resume(version, cfg, executor, repo)
         info['cli']['session_resume'] = resumematch.session_resume(version)
         if info['cli']['session_resume'] == 'no':
             warnings.append(f"{info['cli']['name']} {info['cli']['version']} has no session resume "
                             f'({resumematch.SESSION_RESUME_RELEASE} or newer): a restart repeats '
-                            'the interrupted step; upgrade it with autopilot-setup')
+                            'the interrupted step; upgrade it with `autopilot tools`')
     if info['router']['path']:
         version = runner_version(info['router']['version'])
         # older routers name the source only for a value left to the CLI: the rest is rebuilt

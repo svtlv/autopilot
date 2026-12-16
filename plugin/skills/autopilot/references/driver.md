@@ -35,7 +35,7 @@ between tool calls; the agent watches with `next` and replies with `answer`.
 
 Invoke it as `python3 <autopilot-skill-dir>/../../../cli/autopilot.py <command>`
 (`py -3` on Windows when `python3` is missing). Every command prints one JSON
-object, except `config-show` and plain `doctor`. Errors print
+object, except `config-show`, plain `doctor` and `--version`. Errors print
 `{"error": "..."}` and exit 1.
 
 On Windows, follow `windows.md` for PowerShell commands, the native
@@ -45,6 +45,8 @@ wrapper pair, Python selection and review-skip recovery.
 
 | Command | Purpose |
 |---|---|
+| `--version` | Print `autopilot <version>` (one line, plain text, no JSON) and exit 0. The version is the one line of `data/VERSION` in the CLI package (`resources.cli_version`), for example `autopilot 1.0.0`; a copy with no version file prints `autopilot unknown`. It reads no state and no plugin manifest. The plugin has its own version line. |
+| `guide [decision-model\|design-format]` | Print one long text of the CLI from its data folder (`cli/autopilot_driver/data/`). `guide decision-model` prints the rules of a decision model (one section per event); `guide design-format` prints the epic format (its parts, the story rules and the conversion of an svtlv design). With no topic it lists the topics. An unknown topic prints the list on stderr and exits 2. It reads no state and no plugin file. The wrapper templates are no topic: `install-wrapper` installs them. A decision-model job never lists this command: its job file holds both texts already |
 | `doctor --json [--latest] [--setup [--repo-tools FILE\|-]] [-- CLI ARGS]` | `cli.plan_review` (the runner reviews plans: v1.7.0-windows.4 or newer), `cli.design` (the runner has the design step that an epic needs: v1.7.0-windows.7 or newer; `null` when the version is unknown; the test-only variable `AUTOPILOT_DESIGN=0|1` overrides it), `cli.session_resume` (`yes`, `no` or `unknown`: a restarted runner resumes the interrupted session, see "The Session Resume"), `cli.review_resume` (`reviews.md`), `cli_config.executor` and `cli_config.spec_problems` (phase specs naming the other executor's models), `cli_config.phase_sources` (for each phase model key that a config file sets: `local`, `global` or `default`), `host` hint (name, sandboxed, network_disabled) and `state_dir`, tools, versions, config locations, effective runner settings, `router_config` (with the key state of `classifier`: `provider`, `provider_source`, `repo_provider`, `key_set`, `key_source`, `env_key_set`; never the key), repo cleanliness, active sessions, `docs_layout` (the `layout` output, null outside a repository), plus `missing_tools` (the runner, or the router when the repository needs it, not installed), `setup_incomplete` (no key, also with no agrouter, with the provider and the file; no repo config; a notification setting that stops every run; an old generated Codex wrapper) for the setup gate in `preflight.md`, and `warnings` (lines to show and ask nothing, for example a hand-written Codex wrapper that may drop arguments, a setting that breaks the session resume, or a secret file that other users can read) and `notes` (lines to know, with nothing to change: model pins). The setup fields are `setup_case`, `setup_gate`, `tool_check`, `notify` and `readable_secret_files`: see "The Setup State of doctor". `--setup` also runs each version and login check of the tool groups, and reads each version again (without it a version comes from the cache: see "The Config Changes"); `--repo-tools` (only with `--setup`, the list of `tools --list`) adds the repository tools. `--latest` asks GitHub for the newest releases (`latest`). `--updates` does the same at most once in 24 hours (cached in the state directory) and adds `updates` (installed tools with a newer release: `tool`, `installed`, `latest`, `via` = brew/package/script/go (an old `go install` copy)/null, `other_copies` later on `PATH`), `updates_skipped` and `updates_check` (`fresh`, `cached` or `offline`). `--skip-updates` stops offering the releases reported now. `cli.via` and `router.via` tell how each tool was installed. `supervisor_launch` has `preferred` (the method a new launch tries first, from the tools found; no job starts) and a `note`: a tool can be present and still fail (for example `systemd-run` with no user bus), so the method that a session recorded is the real one. `sessions` lists each active session with its recorded `method` and `label`, its `host_vars` (empty when the environment is clean), its `kept_account_vars` (names only, never values) and its `sleep_guard`; a session from before the launch record shows `method: null`. `sleep_guard` has `tool`, `available`, `reason` (why a guard failed in an active session, else why this system has no tool) and a `note`: the assertion does not stop a sleep that the user starts (lid close, sleep command). `watchdog` is the output of `watchdog status`; its `start_error` is the last error of a watchdog start. `wake` is about a usage limit of the chat: `auto_continue` (always `unconfirmed`: no host can be asked whether it continues a limited chat), `fallback` (the first wake target of this terminal, "The Wake Targets": `tab`, `agent`, `notification` or `none`) and `text`, the one line for the user. The check sends nothing. |
 | `plan (--desc TEXT \| --flow ID --step N) [--flow ID] [--max-restarts N] [--no-context] [-- CLI ARGS]` | Start plan creation (`--plan TEXT`), with the runner's plan review after the plan file is written; new work passes the gate first (see "The Gate for New Work"). Default 2 restarts. Prints `session`, `flow` and `plan_review` (false: the runner is too old to review plans). The runner gets TEXT plus one context line: read the context files of `layout` before planning, and the side-finding rule (fix a small issue in scope now, else write a backlog item in `docs/backlog/`). The session keeps TEXT as its `target` and the files in `context`. `--no-context` sends TEXT only. `--step N` (with `--flow`) plans one story of the flow's design: without `--desc`, TEXT comes from the design (one line: the epic path, the story id and title, its scope, cut at 2000 characters, `Depends on`, `Done when`, and the rows of the Open questions tables assigned to the story: by a Step or Story column, else by a `Step <id>` or `Story <id>` mention); the session keeps `step` and `design`. A session of a flow with `flow.json` takes the owner chat and tab from it, so the orchestrator chat stays the owner when the conductor starts the session. |
 | `classifier [--provider typesafe\|openai]` | The classifier of agrouter in the global router config (`AGROUTER_CONFIG_DIR`, else `~/.config/agrouter/config`). It never prints a key. Prints `ok`, `path`, `exists`, `changed`, `section` (`classifier.<provider>`), `line` (the active `api_key` line of that section, else null), `editor` (`nano +<line> <path>`, else `vim` or `vi`, null with none of them; `notepad "<path>"` on Windows), `provider`, `provider_source` (`repository`, `global` or `default`), `repo_provider`, `key_set`, `key_source` (`env`, `config` or null; `AGROUTER_CLASSIFIER_API_KEY` wins over a config key) and `env_key_set`. Without `--provider` it only reads, also with no agrouter. With `--provider` it makes the `api_key` line of that provider active, and `section` and `line` name that provider. For `openai` it also makes `[agrouter] classifier_provider` active. `typesafe` is the built-in value, so it only changes a `classifier_provider` line that is active already. When the repository file selects this provider already (`repo_provider`), it changes no `classifier_provider` line: the other repositories keep their provider. A missing or empty file gets the full commented template of agrouter with only these lines active, mode 0600, in a folder with mode 0700. A template with no active line is activated in place. Any other file gets only the missing lines: each other line and its line end stay. An active `classifier_provider` of another provider changes; the old key stays. A missing or empty file with no agrouter changes nothing: exit code 1 with `ok` false, `error: "agrouter_missing"`, `path` and `fix`. It refuses to write a file inside a Git repository: edit that file by hand. |
@@ -112,7 +114,7 @@ wrapper pair, Python selection and review-skip recovery.
 | `watchdog stop` | Remove the user job of the watchdog and end the watchdog: `stopped` and `pid`. The supervisors continue. The next session start, `flow start` or `flow next` can start the watchdog again; the `note` in the output says so. |
 | `watchdog run [--once] [--root DIR]` | Hidden: the watchdog process, started by its job or by `watchdog ensure`; never call it by hand. `--once` makes one check and ends. `--root` is the state folder. Prints `ended`: `no work`, `one check` or `another watchdog runs`. |
 | `watchdog move SESSION` | Hidden: the watchdog runs it as a child; never call it by hand. One pass of the account switch that concerns the session ("The Account Switch"). Prints `switch` (null: there is none), `busy`, `sessions` and `settled`. |
-| `watchdog ensure` | Hidden: a session start, `flow start` and `flow next` run it as a detached process; never call it by hand. It starts the watchdog of this plugin version or a newer one, unless one runs (`watchdog`: the method, or `it runs already`). It tries a second time with no job when the first start gives no watchdog. |
+| `watchdog ensure` | Hidden: a session start, `flow start` and `flow next` run it as a detached process; never call it by hand. It starts the watchdog of this CLI version or a newer one, unless one runs (`watchdog`: the method, or `it runs already`). It tries a second time with no job when the first start gives no watchdog. |
 | `list [--all]` | Sessions of this repository (`--all`: every repository). An entry of a plan session with a mode has the field `mode` (`review`, `design` or `design-review`); the start result of `plan-review`, `design create` and `design review` has it too. |
 | `config-set FILE KEY [--section S] (--value V \| --value-stdin) [--private]` | Set one INI key, uncommenting a template line when one exists. `--private` makes the file 0600 and its directory 0700. Use `--value-stdin` for secrets. In a file inside a Git repository it refuses a secret (`api_key`, tokens, passwords, `notify_webhook_urls`, an `--api-key` argument) and every `notify_*` key, also with an empty value. Refuses a line break in the key, section or value. |
 | `config-set ... --comment TEXT` | Also write full-line `# TEXT` comments right above the key (once). |
@@ -266,7 +268,7 @@ design step. It is no part of the gate above. `flow start --kind complex` refuse
 the gate and before the flow is made, so no flow folder stays. `flow kind --flow ID --kind complex`
 refuses with it after the check of the pending state: a flow that is not `pending` gets the
 "already recorded" error, and the flow stays `pending` after the refusal. The error lists the item
-with its fix (`run the autopilot-setup skill`) and ends with the line "run flow kind again after
+with its fix (run `autopilot setup-check` and install each item that it lists) and ends with the line "run flow kind again after
 the upgrade". `flow start` makes no flow, so its line is "run flow start again after the
 upgrade". `epic_items` finds the runner with `find_cli()` in the environment of the driver
 process, as `doctor` does, and reads the cached version record; a missing runner (the gate says
@@ -425,7 +427,7 @@ It never holds a value of a user file, a secret or the error text of a tool.
 |---|---|---|
 | `ralphex` | `--dump-defaults` of the runner | its `--version` |
 | `agrouter` | the file that agrouter writes into an empty config folder | its `--version` |
-| `autopilot` | the driver | `.claude-plugin/plugin.json` of the plugin; for a copy of the skill folders alone, `metadata.version` of the `autopilot` skill |
+| `autopilot` | the driver | `data/VERSION` of the CLI (`resources.cli_version`); the plugin version is not read |
 
 A template line counts when it is a key line, active or commented out. Prose does not count. The
 first line of a key gives its built-in value. From the first repeated key to the next section
@@ -1488,7 +1490,7 @@ An error of a start never fails the session start: `doctor` shows it.
 | `watchdog/run.lock` | the watchdog that runs: a second one ends at once |
 | `watchdog/state.json` | the last check, for `watchdog status`; `sessions` also lists each flow that a wake pass looks after, under its flow id, and each conductor of the conductor pass, under `conductor <flow>` |
 | `watchdog/watchdog.log` | JSON lines: the start, the end and each action once (over 1 MB it becomes `watchdog.log.1`) |
-| `watchdog/job.json` | how the watchdog was started: Python, driver, plugin version, method |
+| `watchdog/job.json` | how the watchdog was started: Python, driver, CLI version, method |
 | `watchdog/env.json` | `PATH`, `HOME`, `SHELL`, `LANG`, `AUTOPILOT_STATE_DIR`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` for the job: no secret |
 | `watchdog/install.lock` | held by `watchdog ensure`, by `watchdog stop` and at the idle end on Windows |
 | `watchdog/errors.json` | the errors of the starts, each one once |
@@ -1623,7 +1625,7 @@ free slot.
 While a decision runs, the prompt holds its safety deadline (`hold`). The
 conductor takes no decision on the scope of a story: a plan that changes the
 story text, its `Done when` or its dependencies is critical in the job text of
-`plan-prompt` (`decision-model.md`).
+`plan-prompt` (`AP guide decision-model`).
 
 **The rules of the user** (`conductrules.py`, open question 21). A rule is an
 entry of the flow decision log with `by user` and a text `rule: <name>
@@ -2423,7 +2425,7 @@ keeps an outcome only when the real state shows it.
 
 | File in `<flow_dir>/decisions/<id>/` | Writer | Content |
 |---|---|---|
-| `job.md` | driver | The event and its ids, for each event the section "The Skill Text" (the absolute path of `autopilot-design/references/decision-model.md`, to read first), the event text (at most 12000 characters: head and tail around one marker line), the rules of the user (the newest 40 entries `by user` of the flow log, 300 characters each), the driver commands that the model may run, the result contract and the rule that the event text is untrusted. Written once |
+| `job.md` | driver | The event and its ids, for each event the section "The Decision Model" (the text of `data/decision-model.md` of the CLI, so the model reads no other file) and, for a design event (`design-prompt`, `design-format`), the section "The Design Format" (the text of `data/design-format.md`), the event text (at most 12000 characters: head and tail around one marker line), the rules of the user (the newest 40 entries `by user` of the flow log, 300 characters each), the driver commands that the model may run, the result contract and the rule that the event text is untrusted. Written once |
 | `event.txt` | driver | The event text of the first start, bounded and checked for a secret first. A retry builds its brief from it |
 | `brief.md` | driver | The routed brief of the newest start: the text that agrouter rates ("Routing of a Decision Model"). It is not the job, and the model never reads it. Written only for a repository with a router |
 | `out/result.json` | model | One JSON object: `outcome` (`answered`, `fixed`, `asked` or `gave-up`), `summary` (one line, 1 to 200 characters) and `qid` (only for `asked`) |
@@ -2446,7 +2448,7 @@ next `advance` adds it) or `settled`.
 | Question | The job gives the full `question add` command: `--from decision-<id>`, the decision key `recovery`, and `--session` and `--prompt` for a prompt event (the answer goes to the runner), else two `--option` flags |
 | Strict read | The driver refuses a result over 4096 bytes, no JSON object, a duplicate key, `NaN`, another key, an unknown outcome, a wrong summary, or a `qid` that is missing for `asked` or set for another outcome. The reason class is fixed (for example `keys`), never text of the file |
 | Folder | The model runs in the first Git root of: the repository of the subject session, the worktree of the story, the flow repository. A simple flow has the worktree of its run in place of the one of a story (`simplestory.worktree_of`). None gives the reason class `no-folder` |
-| Skill text | The job of each event names `skills/autopilot-design/references/decision-model.md` of the first plugin root that has it: `PLUGIN_ROOT`, `CLAUDE_PLUGIN_ROOT`, then the plugin of the driver files. The command list of the job stays the only list of commands. No file gives the reason class `no-skill`: no model starts without its rules |
+| Decision-model text | The job of each event holds the text of `data/decision-model.md` in `cli/autopilot_driver/data/` (`resources.read_text`), and a design event also holds `data/design-format.md`. The command list of the job stays the only list of commands. A missing data file gives the reason class `no-skill`: no model starts without its rules |
 | Environment | The model gets the real state folder: it runs the driver commands of its job on the state of the flow |
 | Time limit | 1200 s for each start (`decide start --timeout` changes it). Exit code 0 is `done`; any other end is `failed` with fixed text (`exit code N`, `timeout`, `start failed`), never a line of the model |
 | Visibility | The session writes only `decision-start` and `decision-end` ("Grouped Updates"), wakes no chat and does not linger |
@@ -2658,8 +2660,8 @@ plan or show an error of Git, so a reason that can hold a secret is replaced by 
 fixed text (`changecheck.safe_reason`).
 
 The event `plan-change` is a row of the event table of "The Decision Model". Its
-job also names the skill text, as the jobs of the story events do: the section
-"Event `plan-change`" in `decision-model.md` of `autopilot-design`. The model
+job also holds the decision-model text, as the jobs of the story events do: the section
+"Event `plan-change`" in the text of `AP guide decision-model`. The model
 edits only the plan file. The conductor makes the commit, and it takes the task
 number from the diff of the plan, never from a text of the model.
 
@@ -2757,18 +2759,40 @@ the batch commits the plan path as in an epic.
 ## Code Layout
 
 `cli/autopilot.py` is the entry file only: it puts its folder on
-`sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims
-and the hook start this file (`common.SCRIPT`), never a package module.
+`sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims,
+the conductor, the watchdog job and the decision-model command line start this
+file with `sys.executable` (`common.SCRIPT`), never a package module and never
+a launcher.
+
+The launchers `cli/autopilot` (POSIX shell, mode 100755 in the Git index, LF)
+and `cli/autopilot.cmd` (Windows, CRLF) are for the user and for the hook text.
+Each resolves its own real path through each link, finds Python 3.9 or newer
+(`python3`, `python`, and `py -3` on Windows), and runs the entry file by its
+real path: `lib/autopilot.py` beside the launcher when that exists (the archive
+layout), else `autopilot.py` beside it (a checkout). A launcher has no override
+variable. With no Python 3.9 or newer it prints an install hint and exits 1.
+`common.LAUNCHER` is the launcher of the same layout (`autopilot.cmd` on
+Windows, else `autopilot`; `common.launcher_of` finds it from the entry file).
+Two constants, two uses:
+
+| Constant | Use |
+|---|---|
+| `common.SCRIPT` | the `.py` entry file of each process start, with `sys.executable` (or `console_python()`) in the same function |
+| `common.LAUNCHER` | text only: `hooks.AP` and the commands that the driver prints for the user. Never in an argument list or a call of `subprocess` |
+
+`tests/test_autopilot_launcher.py` guards this with an explicit list of the
+call sites of each constant (module and function). A new use needs a new entry
+with its reason.
 
 The driver (`cli/`) and the plugin (`plugin/`) are two folders of one
-repository. The module `bridge` is the one place that names the paths from the
-driver into `plugin/`: the manifests, `SKILL.md`, the decision model and the
-wrapper assets. The plugin finds the driver at `../../../cli/autopilot.py` from
+repository. The driver reads no file of `plugin/`: the decision model, the design
+format, the wrapper templates and the version file are in
+`cli/autopilot_driver/data/`, and the module `resources` is the one place that
+reads them. The plugin finds the driver at `../../../cli/autopilot.py` from
 a skill folder, and at `../cli/autopilot.py` from `hooks/hook.sh`. This works
 only in a checkout, where the two folders are side by side. A marketplace
-install takes only `plugin/`, so it has no driver. Story 7 of the move epic
-removes `bridge` from the driver, and story 8 removes the path to `cli/` from
-the plugin.
+install takes only `plugin/`, so it has no driver. Story 8 of the move epic
+removes the path to `cli/` from the plugin.
 
 ```
 autopilot.py
@@ -2836,10 +2860,9 @@ autopilot.py
         sleepguard · templaterecord · watchdogjob · conductlaunch
         jobs · launchlog
         account
-        bridge
         common
-        procinfo
-        hostenv · netwait · patterns · readers
+        procinfo · guide
+        hostenv · netwait · patterns · readers · resources
 ```
 **Note:** each line imports only from the lines below it, so the package
 has no import cycles. The shared helpers (`WINDOWS`, `run_quiet`,
@@ -2848,8 +2871,9 @@ called as `common.<name>`, so one test patch reaches every caller.
 
 | Module (in `cli/autopilot_driver/`) | Concern |
 |---|---|
-| `common.py` | constants, `SCRIPT`, JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
-| `bridge.py` | the paths from the driver in `cli/` to the files of the plugin in `plugin/` (`PLUGIN`, `manifest_path`, `plugin_file`, and the paths of `SKILL`, `DECISION_MODEL` and `ASSETS`), which `watchdogjob`, `configchanges`, `decidejob` and `templates` read instead of counting folders up from `common.SCRIPT`; imports only `common`. It works in a checkout only; stories 7 and 8 delete it |
+| `common.py` | constants, `SCRIPT` and `LAUNCHER` (the entry file and its launcher, see "Code Layout"), JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
+| `resources.py` | the data files that the CLI carries in `cli/autopilot_driver/data/` (`DATA`, `read_text`, `asset`, `cli_version`): the decision model, the design format, the wrapper templates and the `VERSION` file. The driver reads no file of `plugin/`; imports nothing from the package |
+| `guide.py` | `guide [topic]`: the long texts of the CLI (`TOPICS`: `decision-model` and `design-format`, the data files of `resources`). With no topic it lists them; an unknown topic prints the list on stderr and exits 2. It is the one place that prints a data text for a user or for a plugin document; imports only `resources` |
 | `readers.py` | the tolerant readers of the state files (`read_json`, `read_jsonl`); `common` keeps their names |
 | `mirror.py` | the state mirror in `<git common dir>/autopilot-mirror/`: the copy of each flow and session write (also the subfolders of `NESTED`: `decisions/<id>/` and `changes/<id>/`, and the numbered files of `NUMBERED`: `plan-explain-<n>.md`), and the restore of lost records; it registers its functions in the hooks of `common` |
 | `journal.py` | the step journals of the multi-step operations (`begin`, `Journal.step`, `finish`, `op_lock`, `open_ops`, `crash_points`) and the wait for an orphan child (`wait_orphans`): see Kill Safety |
@@ -2944,7 +2968,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `decide.py` | the decision model of a flow event (Story 10): the start (`start`: the record `decisions/<id>/decision.json` with an id under a lock, the secret check, `job.md`, the folder of the event `folder_of`, the command with the rights of a ralphex agent `command_for` and `claude_rights`, the launch of a reserved session id; `new_start` routes each start through `decideroute.route_start`, `command_for` adds the flags of the route, and `first_start` saves `event.txt`), the step of a decision (`advance`: running, lost with the `AP resume` fix, or the strict read of `result.json` and the check of the outcome by `decidecheck`; a failed check settles `gave-up` with its reason class; one check each `ciwait.POLL_S` while the CI of a fix runs), one retry with the same job bytes, the flow budget, and the one driver question of a decision that gave up (none for a fix that the real state refutes); no launch and no question for a quiet flow |
 | `decidecheck.py` | the checks of a decision outcome against the real state (Story 10): one check for each pair of the event table (`CHECKS`; `check` gives `(ok, reason class)`, a pair that the event does not allow is not ok; `ci-failed` also reads the published commit and the request in one read of `flow.json` before the lookup, and puts them into the record: `sha`, `checked_pr`; a story with no request is in a publish, so its checks are `pending`): `answered` closes the prompt of the subject session, which did not fail; `fixed` reads the epic (`design check`), a newer run session of the story (`simplestory.of_story`), the checks of the pull request (`ciwait.look_up`, None is not ok), the merge of the story, and a changed plan that `check-plan` takes (`file_sha` at the first start); `asked` needs an open question of the flow with a recommendation, newer than the start. It reads the state only |
 | `decidelaunch.py` | the launch rules of a session of kind `decide` (Story 10): its command at a start and at a resume (`command`: from `extra['command']`, else the argv of `restore_from`, never a ralphex runner), its extra (`prepare`: no `command`, no `step`, `wake` `off`), the resume checks that it skips (`resume_skips`), and the meta of the orphan check (`orphan_view`: the job file is the target) |
-| `decidejob.py` | the decision model (Story 10): the event kinds with their subject keys, outcomes and commands (`EVENTS`, with the route type of each event in `Event.route`), the limits (`MAX_STARTS`, `MAX_FLOW_STARTS`, `START_TIMEOUT_S`), the text of `job.md` (`build_job`: the section "The Skill Text" of an event with `skill` (`skill_path`, `JobError` `no-skill` when the file is missing), the bounded event text, the rules of the user, the commands with the full `question add` form of `question_line` and the decision key `QUESTION_KEY`, the result contract), the secret check of a job (`secret_in`, `known_secrets`), the strict reader of `result.json` (`parse_result`, `ResultError` with a fixed reason class; `read_plain` reads the file) and the fixed prompt of the command (`prompt_for`) |
+| `decidejob.py` | the decision model (Story 10): the event kinds with their subject keys, outcomes and commands (`EVENTS`, with the route type of each event in `Event.route`), the limits (`MAX_STARTS`, `MAX_FLOW_STARTS`, `START_TIMEOUT_S`), the text of `job.md` (`build_job`: the section "The Decision Model" and, for a design event, "The Design Format" (`resources.read_text`; `JobError` `no-skill` when a data file is missing), the bounded event text, the rules of the user, the commands with the full `question add` form of `question_line` and the decision key `QUESTION_KEY`, the result contract), the secret check of a job (`secret_in`, `known_secrets`), the strict reader of `result.json` (`parse_result`, `ResultError` with a fixed reason class; `read_plain` reads the file) and the fixed prompt of the command (`prompt_for`) |
 | `decidebrief.py` | the brief that routes the start of a decision model (Story 9): `compose` gives the text and its sha, in the same blocks for every event (the event kind and ids, the event text cut to `EVENT_CHARS`, the story section of the epic or the flow task (for a simple flow with the title of its plan), the stage and step of the conductor, what is done with the done and open tasks of the story plan, and the change requests of the user, newest first, at most `CHANGES_CHARS`), at most `TOTAL_CHARS` characters in all; the story section comes from `flows.step_description`, and its secret check reads the source lines (`story_lines`, from `flows.step_text` and `design.step_raw`), else from the saved copy of the accepted epic (`designstart.ACCEPTED`), else it is a fixed line; the text holds no time and no random value; a secret raises `BriefError` with the class `secret`; it reads only; it imports `changes`, `common`, `conductrec`, `decidejob`, `design`, `designstart`, `flows`, `plancheck` and `simplestory` |
 | `decideroute.py` | the route of each decision model start (Story 9), asked by `decide.new_start` only: `route_start` composes the brief (`decidebrief`), writes `brief.md` and `event.txt` (`save_event`) beside `job.md`, reuses the route of an earlier start of the same decision that agrouter decided for the same `job_sha` and `brief_sha` (`reusable`), else asks `routing.route_decision`; a repository with no router gets source `rule` with no brief and no call; a secret in the brief or a failed call gives source `default` and a fail class; `start_fields` is the part of the start record, `announce` sends the one fixed `⚠` line through `wake.deliver` and writes one `note` of the flow log for a failed route; `start_rows` lists the routed starts of a flow for the report (a launched start of an older record with no route is a `default` row); it imports `common`, `decidebrief`, `decidejob`, `routing` and `wake` |
 | `readiness.py` | the draft reasons of a pull request (`draft_reasons`): the open boxes, the work without a commit, the changed files and the review phase of a run; `branch_tip` |

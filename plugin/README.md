@@ -648,10 +648,16 @@ it. See "Which Account Is Limited" in
 `cli/autopilot.py` is a thin entry file. The code lives in the package
 `cli/autopilot_driver/` beside it, in modules of 600 lines or fewer
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
+The launchers `cli/autopilot` (POSIX) and `cli/autopilot.cmd` (Windows) find
+Python 3.9 or newer and run the entry file; `autopilot --version` prints the
+version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
+version of the plugin. `autopilot guide` lists the long texts of the CLI;
+`autopilot guide decision-model` and `autopilot guide design-format` print them.
+The CLI runs from a copy of `cli/` alone.
 
 | Modules | Concern |
 |---|---|
-| `common`, `bridge`, `readers`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the paths from the driver to the plugin files (`bridge`: for the move only, in a checkout); the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
+| `common`, `resources`, `guide`, `readers`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the data files of the CLI in `data/` (`resources`) and their print (`guide`); the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
 | `templates`, `configfile`, `docsconfig`, `updates`, `capabilities`, `doctor` | setup: config templates, atomic writes of config files, routing docs and the wrapper (`set-docs`, `upgrade-wrapper`), tool versions, host capabilities, `doctor` |
 | `setupcli`, `userconfig`, `classifier`, `notify`, `findcli`, `toolcheck`, `tools`, `gate`, `setupcheck`, `routecheck` | the setup commands: the global configs, the classifier key lines, ralphex notifications, the runner lookup, the tool checks, the gate for new work, the final check and its paid router decision |
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |
@@ -844,12 +850,12 @@ as it was.
 takes only `plugin/`, and the driver is in `cli/`. Until story 8 of the move
 epic, use a checkout (see "Install from a checkout").
 
-The driver and the plugin sit in one repository. A small module, `bridge`
-(`cli/autopilot_driver/bridge.py`), gives the driver the paths of the plugin
-files (the manifests, `SKILL.md`, the decision model and the wrapper assets).
-It works only in a checkout, where `cli/` and `plugin/` are side by side. Story
-7 removes it from the driver. Story 8 removes it from the plugin, when the
-plugin calls an installed CLI.
+The driver and the plugin sit in one repository. The driver reads no file of
+`plugin/`: its data files (the decision model, the design format, the wrapper
+templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and the
+module `resources` reads them. The plugin still finds the driver in `cli/`, next
+to `plugin/`, in a checkout. Story 8 removes that path, when the plugin calls an
+installed CLI.
 
 ### Install from a checkout
 

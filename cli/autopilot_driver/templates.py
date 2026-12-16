@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import bridge, common, configfile
+from . import common, configfile, resources
 from .common import command_kwargs, die, emit, ROUTER, state_root
 from .findcli import find_cli
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
@@ -85,7 +85,7 @@ def runner_template():
     """read_runner_template for a command: an error ends it."""
     cli = find_cli()
     if not cli:
-        die('not installed: ralphex.windows; run the autopilot-setup skill first')
+        die(f'not installed: ralphex.windows; {common.SETUP_HINT}')
     try:
         return read_runner_template(cli)
     except TemplateError as exc:
@@ -128,7 +128,7 @@ def read_router_template(program=ROUTER, env=None):
 def router_template():
     """read_router_template for a command: an error ends it."""
     if not shutil.which(ROUTER):
-        die('not installed: agrouter; run the autopilot-setup skill first')
+        die(f'not installed: agrouter; {common.SETUP_HINT}')
     try:
         return read_router_template()
     except TemplateError as exc:
@@ -287,7 +287,6 @@ def cmd_install_wrapper(args):
 
 
 def write_wrapper(args):
-    assets = bridge.plugin_file(bridge.ASSETS)
     for name in list(args.docs) + list(args.doc_dirs):
         if LINE_BREAK.search(name):
             die(f'a name with a line break is not allowed: {name!r}')
@@ -300,7 +299,7 @@ def write_wrapper(args):
         if dest.exists() and not args.force:
             die(f'{dest} exists; pass --force to replace it')
     for name in names:
-        text = (assets / name).read_text(encoding='utf-8')
+        text = resources.asset(name).read_text(encoding='utf-8')
         if name.endswith('.sh'):
             # single quotes: bash expands nothing inside, so "$" or "`" in a file name stays literal
             text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in args.docs)) \

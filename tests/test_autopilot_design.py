@@ -12,7 +12,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / 'cli/autopilot.py'
-FORMAT = ROOT / 'plugin/skills/autopilot-design/references/design-format.md'
+FORMAT = ROOT / 'cli/autopilot_driver/data/design-format.md'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autopilot_driver import design  # noqa: E402
@@ -170,7 +170,7 @@ def format_doc():
 
 
 def required_parts():
-    """{part: (what design check reads, the problem)} of "The Required Parts" of design-format.md."""
+    """{part: (what design check reads, the problem)} of "The Required Parts" of the design-format text."""
     part = format_doc().split('\n## The Required Parts\n', 1)[1].split('\n## ', 1)[0]
     rows = [line.split(' | ') for line in part.splitlines()
             if line.startswith('| ') and not line.startswith('| Part |')]
@@ -178,9 +178,8 @@ def required_parts():
 
 
 class DesignFormat(DesignFile):
-    """references/design-format.md of the autopilot-design skill: the runner writes the epic, so
-    the reference keeps the parts that `design check` reads, the story rules and the conversion
-    (Story 14: no template)."""
+    """data/design-format.md of the CLI: the runner writes the epic, so the text keeps the parts
+    that `design check` reads, the story rules and the conversion (Story 14: no template)."""
 
     def test_the_graph_and_the_note_problems_are_the_ones_of_design_check(self):
         _, problem = required_parts()['Implementation steps']

@@ -7,8 +7,10 @@ This repository holds Autopilot: a CLI driver (`cli/`) and the plugin for Claude
 ```
 autopilot/
 ├── cli/
+│   ├── autopilot           # Launcher for POSIX: finds Python 3.9+ and runs autopilot.py
+│   ├── autopilot.cmd       # Launcher for Windows: the same
 │   ├── autopilot.py        # Entry point: imports autopilot_driver.cli.main
-│   └── autopilot_driver/   # The driver package; bridge.py names the paths into plugin/
+│   └── autopilot_driver/   # The driver package; data/ holds its own text, templates and VERSION
 ├── plugin/
 │   ├── .claude-plugin/plugin.json  # Claude Code manifest
 │   ├── .codex-plugin/plugin.json   # Codex manifest, skills: "./skills/"
@@ -36,7 +38,7 @@ autopilot/
 
 Keep epics out of `docs/plans/`: the plan runner reads every file there as a plan.
 
-`cli/autopilot_driver/bridge.py` holds the paths from the driver into `plugin/`. It works only in a checkout, where `cli/` and `plugin/` are side by side.
+The driver reads no file of `plugin/`. Its data files (the decision model, the design format, the wrapper templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and `cli/autopilot_driver/resources.py` reads them.
 
 ## Skill Conventions
 
@@ -73,6 +75,7 @@ The driver started as one file and grew into a package beside a thin entry point
 | `cli/autopilot.py` | `autopilot_driver/` |
 
 - Keep the entry file at its old path: hooks, wrappers, briefings and detached processes start it. It only imports the package's `cli.main` and calls it; it defines no functions.
+- Start every process of the driver with `sys.executable` and the `.py` entry file (`common.SCRIPT`). The launchers `cli/autopilot` and `cli/autopilot.cmd` are for the user and for text (`common.LAUNCHER`, `hooks.AP`): never put a launcher in an argument list or a call of `subprocess`. `tests/test_autopilot_launcher.py` lists each use of the two constants. Keep `cli/autopilot` at LF and mode 100755, and `cli/autopilot.cmd` at CRLF (`.gitattributes`).
 - Give the package a name that differs from the entry file. A package named `autopilot` would hide `autopilot.py` on `import autopilot`.
 - Split the package by concern into small modules without import cycles. Keep the standard library only.
 - In `autopilot_driver/`, add each new module to the Code Layout diagram and table in `plugin/skills/autopilot/references/driver.md` at its import level; a layout test checks them against the imports. Write state files only through `common.atomic_write`, `write_json`, `append_jsonl` and `make_dirs`; a test fails on a raw state write outside `common`.

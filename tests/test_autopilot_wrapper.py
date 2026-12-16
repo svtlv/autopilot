@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from autopilot_driver import common, configfile, docsconfig, proberesume  # noqa: E402
+from autopilot_driver import common, configfile, docsconfig, proberesume, resources  # noqa: E402
 from unittest import mock  # noqa: E402
-ASSETS = ROOT / 'plugin/skills/autopilot-setup/assets'
+ASSETS = resources.DATA / 'assets'  # the wrapper templates, in the package of the driver
 
 FAKE_AGROUTER_RUNS_CODEX = textwrap.dedent('''\
     import subprocess, sys

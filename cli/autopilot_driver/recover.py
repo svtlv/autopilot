@@ -55,8 +55,7 @@ STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is th
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
 DESIGN_LABELS = {'design': 'design session', 'design-review': 'design review session'}
 NO_CONDUCTOR = ('no conductor runs it and it has work left: tell the user, who runs and publishes '
-                'each story that is not done by hand ("A Lost State Folder and Mirror" in '
-                'recovery.md)')
+                'each story that is not done by hand')
 
 # what a part does next
 Step = collections.namedtuple('Step', 'stage why command folder', defaults=(None, None))
@@ -316,7 +315,7 @@ class Part:
             kind = 'complex' if 'epic' in answer.lower() else 'simple'
             return Step('triage', f"{q['qid']} is answered: {answer}", f'AP flow kind --flow '
                         f'{self.flow} --kind {kind} --reason {quote(answer)}')
-        return 'ask the triage question ("Start the Flow" in orchestrator.md)'
+        return 'ask the triage question: one story (simple) or an epic (complex)'
 
     # --- the item
 

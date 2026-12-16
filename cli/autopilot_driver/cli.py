@@ -4,7 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductor, decidecli, designsession, flowdone, runcmd, setupcli, waitcli)
+    changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
+    setupcli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -62,8 +63,11 @@ def cmd_publish_flow(args):
 
 def build_parser(description=None):
     """The parser of every command; description is the help text of autopilot.py."""
-    p = argparse.ArgumentParser(prog='autopilot.py', description=description,
+    p = argparse.ArgumentParser(prog='autopilot', description=description,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('--version', action='version',
+                   version=f'autopilot {resources.cli_version() or "unknown"}',
+                   help='print the version of the CLI (the line of data/VERSION) and exit')
     sub = p.add_subparsers(dest='cmd', required=True)
     s = sub.add_parser('doctor')
     s.add_argument('--json', action='store_true')
@@ -76,6 +80,7 @@ def build_parser(description=None):
     s.add_argument('--repo-tools', metavar='FILE|-',
                    help='with --setup: the tool list of this repository (JSON, as `tools --list`)')
     s.set_defaults(fn=cmd_doctor)
+    guide.add_parser(sub)
     setupcli.add_parsers(sub)
     decidecli.add_parsers(sub)
     changecli.add_parsers(sub)

@@ -139,7 +139,7 @@ def require_tools(cli_args=()):
         if gate.router_needed(repo, gate.effective_config(repo, cli_args)):
             missing.append(ROUTER)
     if missing:
-        die(f"not installed: {', '.join(missing)}; run the autopilot-setup skill first")
+        die(f"not installed: {', '.join(missing)}; {common.SETUP_HINT}")
     return cli
 
 
@@ -384,7 +384,7 @@ def new_command(cli, kind, target, cli_args, repo, prompt, mode, existing=False)
             other = '' if executor == 'codex' else f"; Codex cannot take over: {codex['reason']}"
             die(f"{execution['reason']}{other}; {sandbox_advice(codex)}")
         else:
-            die(f"{execution['reason']}; run autopilot-setup or log in before starting")
+            die(f"{execution['reason']}; log in, or run `autopilot setup-check`, before starting")
     if executor == 'codex' and codex.get('sandbox'):
         failed = codex['sandbox']
         decisions.append(('started the Codex executor although its sandbox check failed',
@@ -478,7 +478,8 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     mode = (extra or {}).get('mode')
     review_only, design = mode == 'review', mode in DESIGN_MODES
     if design and runner_has_design(cli) is False:
-        die(f'{Path(cli).name} has no --design (v1.7.0-windows.7+): upgrade with autopilot-setup')
+        die(f'{Path(cli).name} has no --design (v1.7.0-windows.7+): '
+            'upgrade it with `autopilot tools`')
     key = (lambda t: resumematch.target_key(repo, t)) if mode == 'design-review' else str
     for s in list_sessions(repo):
         if s['alive'] and s['kind'] == kind and s.get('mode') == mode \
@@ -497,7 +498,7 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     review_native = runner_has_plan_review(cli) if kind == 'plan' and not design else None
     if review_only and review_native is False:
         die(f"{Path(cli).name} has no --plan-review (it needs v1.7.0-windows.4 or newer): "
-            'upgrade it with autopilot-setup')
+            'upgrade it with `autopilot tools`')
     # also a resume: a plan of an earlier run gets the rules now
     if kind == 'run':
         plan = Path(repo) / target

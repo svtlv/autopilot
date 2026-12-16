@@ -27,7 +27,7 @@ def write(sdir, kind, cli, review_native, decisions, record, wt):
         log_decision(sdir, kind='note', by='autopilot',
                      text='the runner has no plan review: the plan gets no review by another model',
                      reason=f'{Path(cli).name} is older than v1.7.0-windows.4; upgrade it with '
-                            'autopilot-setup')
+                            '`autopilot tools`')
     for text, reason, *noted in decisions:
         log_decision(sdir, kind=noted[0] if noted else 'decision', by='autopilot', text=text,
                      reason=reason)
