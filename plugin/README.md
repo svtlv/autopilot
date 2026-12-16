@@ -709,8 +709,14 @@ first request and continues with it after the final check.
 1. **Check** — installed and latest versions, configs, key and logins. The
    chat reads the repository and lists the tools that its build, tests and
    linters use, in any language, with the file where it found each need.
-2. **Classifier** — TypeSafe (recommended), OpenAI, or "No router" (Claude
-   Code or Codex runs directly with fixed models: no agrouter and no key).
+2. **Executor and model choice** — Claude Code or Codex, then one model
+   choice: 1. Agrouter chooses the model for each step (recommended; it needs
+   agrouter and a classifier key), or 2. fixed models (no agrouter and no key;
+   the models come from one data table of the CLI). For choice 1 setup then asks
+   for the classifier: TypeSafe (recommended) or OpenAI. A new repository must
+   name its choice, and an existing repository keeps it unless you ask to change
+   it. In a terminal, `autopilot setup` asks the same questions and writes the
+   same files; `autopilot setup check|models|repo|user` are the parts.
 3. **Tools** — one table of three groups: autopilot (`ralphex.windows`,
    `agrouter`, Git, Python), agents and publishing (`claude` or `codex`, `gh`
    or `glab`) and this repository. Setup asks before each install. When it
@@ -724,8 +730,8 @@ first request and continues with it after the final check.
    `powershell.exe` without `PSModulePath`; the install script as a fallback).
    No Go is needed; an old `go install` copy is replaced.
 4. **Repository config** — executor (Claude Code or Codex), model selection
-   (full routing, pinned model with routed effort, fixed models, or no
-   router), project docs for routing, external review and limit waiting.
+   (choice 1: full routing, or a pinned model with routed effort; choice 2:
+   fixed models, no router), project docs for routing, external review and limit waiting.
    The plan review and publishing are not settings: you steer them in the
    chat. Setup writes full configs, so a clone works for a user with no
    global config:
@@ -738,7 +744,7 @@ first request and continues with it after the final check.
    .autopilot/config                   autopilot template: response times only
    ```
    **Note:** on Windows the wrapper is `codex-agrouter.cmd` plus
-   `codex-agrouter.py`. With "No router" there is no wrapper and no
+   `codex-agrouter.py`. With choice 2 (fixed models) there is no wrapper and no
    `.agrouter/config`. These files are safe to commit; the classifier key
    stays in your global config or environment, and setup refuses to write
    it into the repository. Setup recommends committing them, because
@@ -801,7 +807,7 @@ existing flow, resume, runner restart, conductor, recovery ─► no gate
 
 | Item | Effect on new work |
 |---|---|
-| `ralphex.windows`, Git, Python, a usable agent with a login; `agrouter` and the classifier key (not with "No router"); a classifier `url`, `api_key` or unknown provider in the repository `.agrouter/config` (it belongs in your own config); the repository configs; the repository tools; a Git login with no prompt (with a remote); a removed or not valid setting; a notification setting that stops ralphex | Waits, with no time limit |
+| `ralphex.windows`, Git, Python, a usable agent with a login; `agrouter` and the classifier key (not with choice 2, fixed models); a classifier `url`, `api_key` or unknown provider in the repository `.agrouter/config` (it belongs in your own config); the repository configs; the repository tools; a Git login with no prompt (with a remote); a removed or not valid setting; a notification setting that stops ralphex | Waits, with no time limit |
 | A newer version, a push right, `gh` or `glab`, the second review model, notifications that are off, a new setting | Offered; you can skip it |
 | `epic_runner`: a `ralphex.windows` older than v1.7.0-windows.7, which cannot write an epic | Refuses only an epic (`flow kind <flow> complex`, `flow start --kind complex`), with the upgrade fix, and waits with no time limit. A SIMPLE flow and `AP plan` never wait for it. `setup-check` lists it with `needed_for: "epic"`, and `doctor --json` lists it in `setup_gate.epic` |
 
@@ -849,7 +855,7 @@ as it was.
 | Python 3.9+, git | the finder and the driver |
 | the installed `autopilot` CLI, in the range that `scripts/cli-versions.json` names | the skills and the hooks call it; `scripts/find_cli.py` finds it and checks its version |
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
-| `agrouter` (v1.0.0+ recommended) + classifier key | model routing (optional: runs work with fixed models too); v1.0.0 names who set each model and effort |
+| `agrouter` (v1.0.0+ recommended) + classifier key | model choice 1, the recommended one: agrouter chooses the model for each step. Choice 2 (fixed models) needs neither; v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
 
 ## Install

@@ -234,12 +234,12 @@ This list is the one source of names and output. The skill and `driver.md` use i
 
 ### Task 10: Update documentation
 
-- [ ] `driver.md`: the command table gets "The Setup Command List" (names, options, output fields, the two choices and the error names), the `[decision]` section and the route source `config`, and the new modules in the Code Layout
-- [ ] `AGENTS.md`: add one rule under "Large Helper Scripts" for the new modules (the fixed models live only in `data/fixed-models.json`; the routed recipe keys live in `setupwrite`; a new executor or model is a data change; no setup command reads or prints a key). Add the `setup` test files to the layout list if it names test files
-- [ ] `README.md` and `plugin/README.md`: describe Agrouter as the recommended path (it needs agrouter and a classifier key) and the fixed models as the path with no Agrouter and no key
-- [ ] the epic: correct the text of Story 9 (the bullet about a new setup, the `[decision]` bullet and the "Done when" line, so they name both choices and keep the routed fixture check), write the answer to question 9 in row 9 of the open questions table, and correct the row "Fixed models are the default of a new setup. Agrouter stays opt-in" of the decision log: Agrouter is the recommended choice, the fixed models are the alternative, decided by the owner
-- [ ] run `tests.test_agents_md`, `tests.test_autopilot_layout` and `tests.test_backlog_items`
-- [ ] move this plan to `docs/plans/completed/`
+- [x] `driver.md`: the command table gets "The Setup Command List" (names, options, output fields, the two choices and the error names), the `[decision]` section and the route source `config`, and the new modules in the Code Layout
+- [x] `AGENTS.md`: add one rule under "Large Helper Scripts" for the new modules (the fixed models live only in `data/fixed-models.json`; the routed recipe keys live in `setupwrite`; a new executor or model is a data change; no setup command reads or prints a key). Add the `setup` test files to the layout list if it names test files
+- [x] `README.md` and `plugin/README.md`: describe Agrouter as the recommended path (it needs agrouter and a classifier key) and the fixed models as the path with no Agrouter and no key
+- [x] the epic: correct the text of Story 9 (the bullet about a new setup, the `[decision]` bullet and the "Done when" line, so they name both choices and keep the routed fixture check), write the answer to question 9 in row 9 of the open questions table, and correct the row "Fixed models are the default of a new setup. Agrouter stays opt-in" of the decision log: Agrouter is the recommended choice, the fixed models are the alternative, decided by the owner
+- [x] run `tests.test_agents_md`, `tests.test_autopilot_layout` and `tests.test_backlog_items`
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 

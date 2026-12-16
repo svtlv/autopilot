@@ -5,7 +5,7 @@ A CLI that takes a coding task from idea to pull request, and recovers from cras
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and model router | 2.2.1 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.2.1 |
 
 ### [autopilot](./plugin/)
 
@@ -37,4 +37,4 @@ The plugin accepts the CLI versions in `plugin/scripts/cli-versions.json` (now `
 
 **Codex:** `$autopilot`, `$autopilot-design`, `$autopilot-plan`, `$autopilot-run`, `$autopilot-setup`
 
-**Requires:** the installed `autopilot` CLI (1.x), Python 3.9+, git, `ralphex.windows` (or `ralphex`; an epic needs v1.7.0-windows.7 or newer), and for routing `agrouter` with a classifier key; `autopilot-setup` installs the last two
+**Requires:** the installed `autopilot` CLI (1.x), Python 3.9+, git, `ralphex.windows` (or `ralphex`; an epic needs v1.7.0-windows.7 or newer), and, for the recommended model choice (Agrouter chooses the model for each step), `agrouter` with a classifier key; fixed models need neither. `autopilot setup` (terminal) and `autopilot-setup` (skill) check the tools, ask the executor and the model choice, and write the repository configs
