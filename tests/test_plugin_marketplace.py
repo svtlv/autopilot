@@ -52,8 +52,11 @@ HOST_PREFIXES = ('CLAUDE', 'ANTHROPIC', 'CODEX', 'OPENAI', 'AUTOPILOT_', 'ORCA_'
 
 
 def git(repo, *args):
+    """Run Git in a fixture with its own identity. `core.autocrlf=false` keeps the bytes: Git for
+    Windows changes the line ends in a commit, so an installed copy differs from the fixture."""
     done = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t',
-                           '-c', 'commit.gpgsign=false', '-C', str(repo), *args],
+                           '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false',
+                           '-C', str(repo), *args],
                           capture_output=True, text=True, encoding='utf-8', errors='replace',
                           timeout=60)
     if done.returncode != 0:
