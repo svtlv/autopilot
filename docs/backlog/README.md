@@ -74,6 +74,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 40. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
 41. [Do not give a resume item for a lost session with a queued stop](20261216-autopilot-resume-item-ignores-queued-stop.md) (P3).
     `flow recover` gives `AP resume`, which starts a new session with no stop. The decision model case is fixed.
+- [Make the frontmatter of each skill valid YAML](20261216-autopilot-skill-frontmatter-yaml.md) (P3).
 
 ## Later (`worth: later`)
 
