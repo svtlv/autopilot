@@ -57,7 +57,7 @@ class Data(TempCase):
 
     def test_the_data_folder_is_in_the_package_of_the_driver(self):
         self.assertEqual(resources.DATA, DATA)
-        for name in ('decision-model.md', 'design-format.md', 'VERSION'):
+        for name in ('decision-model.md', 'design-format.md', 'VERSION', 'fixed-models.json'):
             with self.subTest(name=name):
                 self.assertTrue((DATA / name).is_file())
         for name in ASSETS:

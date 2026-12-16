@@ -2877,7 +2877,7 @@ entry file
         jobs · launchlog
         account
         common
-        procinfo · guide
+        procinfo · guide · setupmodels
         hostenv · netwait · patterns · readers · resources · updateblock
 ```
 **Note:** each line imports only from the lines below it, so the package
@@ -2890,6 +2890,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `common.py` | constants, `SCRIPT` and `LAUNCHER` (the entry file and its launcher, see "Code Layout"), JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
 | `resources.py` | the data files that the CLI carries in `cli/autopilot_driver/data/` (`DATA`, `read_text`, `asset`, `cli_version`): the decision model, the design format, the wrapper templates and the `VERSION` file. The driver reads no file of `plugin/`; imports nothing from the package |
 | `guide.py` | `guide [topic]`: the long texts of the CLI (`TOPICS`: `decision-model` and `design-format`, the data files of `resources`). With no topic it lists them; an unknown topic prints the list on stderr and exits 2. It is the one place that prints a data text for a user or for a plugin document; imports only `resources` |
+| `setupmodels.py` | the two model choices of `autopilot setup` (`CHOICES`: `agrouter` and `fixed`; `LABELS` and `NEEDS`, the one source of their text) and the table of the fixed models of `data/fixed-models.json` (`table`, `for_executor`, `belongs`, `split_spec`; `ModelTableError` for a missing file or a model of the wrong family). A model change is a data change; imports only `resources` and `patterns` |
 | `readers.py` | the tolerant readers of the state files (`read_json`, `read_jsonl`); `common` keeps their names |
 | `mirror.py` | the state mirror in `<git common dir>/autopilot-mirror/`: the copy of each flow and session write (also the subfolders of `NESTED`: `decisions/<id>/` and `changes/<id>/`, and the numbered files of `NUMBERED`: `plan-explain-<n>.md`), and the restore of lost records; it registers its functions in the hooks of `common` |
 | `journal.py` | the step journals of the multi-step operations (`begin`, `Journal.step`, `finish`, `op_lock`, `open_ops`, `crash_points`) and the wait for an orphan child (`wait_orphans`): see Kill Safety |
