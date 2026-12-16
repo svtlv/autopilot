@@ -27,8 +27,9 @@ from .backlog import cmd_backlog_add, cmd_backlog_list
 from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
     cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
-    cmd_flow_start, cmd_flow_status, cmd_flow_stop)
+    cmd_flow_status, cmd_flow_stop)
 from .flowwatch import cmd_flow_list, cmd_flow_next
+from .termcmd import cmd_flow_start, cmd_flow_watch
 from .recovertext import cmd_flow_recover
 from .switchreport import cmd_watchdog_move, SessionSwitch
 from .watch import cmd_next, cmd_wait, cmd_watch_status
@@ -382,7 +383,14 @@ def build_parser(description=None):
     s.add_argument('--task', required=True, help='the task of the user, in one line')
     s.add_argument('--base', help='the base branch (default: the current branch)')
     s.add_argument('--plan', help='the plan file, when a plan file is the input of the flow')
+    s.add_argument('--watch', action='store_true',
+                   help='then watch the flow in this terminal, as flow watch does; with --plan '
+                        'the kind is simple')
     s.set_defaults(fn=cmd_flow_start)
+    s = flow.add_parser('watch', help='watch a flow in this terminal: its questions, its '
+                                      'progress and the final report')
+    s.add_argument('--flow', required=True)
+    s.set_defaults(fn=cmd_flow_watch)
     s = flow.add_parser('kind', help='record the triage result of a pending flow (once)')
     s.add_argument('--flow', required=True)
     s.add_argument('--kind', required=True, choices=KINDS,

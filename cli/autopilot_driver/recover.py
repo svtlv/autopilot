@@ -38,6 +38,7 @@ from . import (
     common, conductlaunch, conductrec, decidelaunch, flowdone, guard, journal, recoverchat,
     simplestory, switchreport)
 from .common import one_line, read_json
+from .flowcmd import answered_kind
 from .flows import (
     DONE, flow_questions, flow_sessions, PENDING, require_flow, step_id, story_label)
 from .flowwatch import worker_quiet
@@ -312,7 +313,7 @@ class Part:
             return f"it waits for the answer of {q['qid']}: AP flow next shows it"
         if q and q['state'] == 'answered':
             answer = q['answer']['summary']
-            kind = 'complex' if 'epic' in answer.lower() else 'simple'
+            kind = answered_kind(answer)
             return Step('triage', f"{q['qid']} is answered: {answer}", f'AP flow kind --flow '
                         f'{self.flow} --kind {kind} --reason {quote(answer)}')
         return 'ask the triage question: one story (simple) or an epic (complex)'

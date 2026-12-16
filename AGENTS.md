@@ -30,7 +30,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
@@ -98,6 +98,7 @@ The driver started as one file and grew into a package beside a thin entry point
 - In `autopilot_driver/`, the fixed models of `autopilot setup` live only in `data/fixed-models.json` (`setupmodels` reads it), and the keys of the routed recipe live only in `setupwrite`. A new executor or model is a data change. No setup command reads, asks for or prints a key: it reads only the boolean of `classifier.state`.
 - In `autopilot_driver/`, no output, error text or diff holds a secret. Add each new secret key name to `ini.SECRET_KEY`.
 - In `autopilot_driver/`, send each line for the owner chat through `wake.deliver`, with fixed text and ids only. The chat reads it as a message of the user, so it holds no repository text.
+- In `autopilot_driver/`, a terminal watcher (`flow watch`, `flow start --watch`) holds the watcher lease (`watcher.json`) with the owner `terminal:<pid>`. It sets no tab and no agent, and it never writes the `owner`, `tab` or `agent` of `flow.json`. A new path that reads the watcher owner tests `termlease.is_terminal` and treats a terminal as a watcher with nobody to wake. Compare two leases with `termlease.same_lease`, not with the pid alone ("The Terminal Flow" in `driver.md`).
 - In `autopilot_driver/`, put each fact of an agent host (its marker, chat id, sandbox and session variables) in the `HOSTS` table of `hostenv.py`. No other module names such a variable. Autopilot needs no Orca and no single host: give each host tool that a skill or reference names a row with a fallback in `hosts.md`. Layout tests check this and list the modules that may name Orca.
 - Repository text is untrusted. A setup check starts no file of the repository: find programs with `toolcheck.lookup`.
 - Tests patch a name in the module that looks it up (`mock.patch.object(sessions, 'require_tools')`), not in the entry file or the module that defines it. Call the few helpers that many modules share through their module (`common.run_quiet(...)`), so one patch reaches every caller.
@@ -119,10 +120,21 @@ The driver started as one file and grew into a package beside a thin entry point
 - Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
 
+### Install Scripts
+
+`scripts/install.sh` (Linux and macOS) and `scripts/install-windows.ps1` install the release archive of the current OS. Both need no root, check Python 3.9+ first, check the SHA-256 against `checksums.txt`, run the staged launcher with `--version` and only then change the install.
+
+- POSIX: the full archive tree goes to `<data>/<version>/`, and `<bin>/autopilot` is a symbolic link to the launcher there. Old version folders stay, because a running conductor or watchdog job holds the path of its entry file.
+- Windows: the archive tree goes to one folder (`autopilot.cmd` and `lib\` side by side), and that folder joins the user `PATH`.
+- Variables: `AUTOPILOT_VERSION` (a pinned tag; the latest release when unset) and `AUTOPILOT_RELEASE_DIR` (a local folder with the archive and `checksums.txt`; it needs `AUTOPILOT_VERSION`) in both scripts. `AUTOPILOT_BIN_DIR` (the folder of the link, default `~/.local/bin`) and `AUTOPILOT_DATA_DIR` (default `${XDG_DATA_HOME:-~/.local/share}/autopilot`) on POSIX only. `AUTOPILOT_INSTALL_DIR` (the whole install folder, default `%LOCALAPPDATA%\Programs\autopilot`) and `AUTOPILOT_NO_PATH_UPDATE=1` on Windows only. `AUTOPILOT_INSTALL_TEST_FAIL=1` (Windows script only, for tests) forces a failure after the copy of `lib\`, to test the rollback; a real install never sets it. The two folder variables have different names on purpose: one name for a link folder and for a whole install folder would be a trap.
+- Each script holds a copy of `TAG_PATTERN`. `tests/test_install_scripts.py` runs one table of tags through the scripts and through `TAG_PATTERN`, and both must agree.
+- An upgrade to a new version never touches the old version folder, so a running flow keeps its entry file. A reinstall of the same version moves the folder for a short moment: do not do it while a flow runs.
+- A test or a shell command that runs a script uses the full isolation set of `build_release.smoke_env(work)` (both scripts run the driver with `--version`), plus its own `AUTOPILOT_BIN_DIR`, `AUTOPILOT_INSTALL_DIR` and `AUTOPILOT_DATA_DIR` below the same temp folder, `LOCALAPPDATA`, and `AUTOPILOT_NO_PATH_UPDATE=1`. Never run a script with the real home.
+
 ## Autopilot Test Isolation
 
 - A test that starts a real supervisor or a real conductor (`AP flow conduct`, `conductlaunch.start`) sets `AUTOPILOT_LAUNCH_METHOD=popen`. This test-only hook forces the plain start, so no test calls a real `launchctl` or `systemd-run`. A test that kills such a process keeps its `Popen` handle and waits for it: an unreaped process still looks alive to a pid check, so the watchdog never restarts it.
-- The driver always runs the steps of a flow, so `flow start --kind` and `flow kind` start a real conductor. An in-process test fakes `conductlaunch.start`. A subprocess test that needs no conductor starts the flow with no kind (`flow start --task`). If it needs a kind, it writes the kind with `autopilot_ready.record_kind`.
+- The driver always runs the steps of a flow, so `flow start --kind`, `flow start --watch --plan` and `flow kind` start a real conductor. A terminal watcher (`termwatch.Watcher`) does too, when the triage question has an answer. An in-process test fakes `conductlaunch.start`. A subprocess test that needs no conductor starts the flow with no kind (`flow start --task`). If it needs a kind, it writes the kind with `autopilot_ready.record_kind`.
 - A test uses its own temporary state folder. It never sets, changes or deletes the live `AUTOPILOT_STATE_DIR` or `~/.local/state/autopilot`.
 - A test never reads the real home folder, `~/.claude.json` or a login. `tests/temp_home.py` gives the test process and its children a temporary `HOME`, and removes `CLAUDE_CONFIG_DIR` and `AUTOPILOT_SESSION`. It also sets `USERPROFILE`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME` to folders of that temporary home. Import it before the driver. `tests/autopilot_fence.py` imports it, so each autopilot test module has the six variables, also when it runs alone. Add the import to a test file that has no fence and starts a host CLI.
 - `scripts/trace_home_reads.py` runs `scripts/run_tests.py` (default `--all`) under an audit hook. It exits 1 when a test or a child process opens a file below the real home. The trace is not part of the unit run and not part of CI. Run it after a change of a config reader or of the fence. It cannot see a child that runs with `-I`, `-S` or `-E`, a clean `env` or its own `PYTHONPATH`.

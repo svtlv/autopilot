@@ -209,8 +209,8 @@ it goes on.
 | A run cannot reach its API | The supervisor. It waits up to 24 hours and starts the same step again ("The Lost Network" in `driver.md`) | Nothing. After 24 hours, the run is `failed` with the category `network`: the chat runs `AP resume <session>` when the network is on |
 | The CI checks cannot be read | `flow next`. A lookup with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
 | The conductor cannot reach the network | The conductor. A later pass tries the step again. The watchdog starts a dead conductor again ("The Conductor" in `driver.md`) | Nothing |
-| The chat ends or stops, and a session still runs | The supervisor wakes the chat when the run needs it ("Waking the Chat" in `control.md`) | Nothing. With a notification only: open the chat |
-| The chat ends or stops, and nothing of the flow runs | The watchdog. 10 minutes after the machine is awake, with the network on, it sends one line, then 3 more, 30 minutes apart ("The Idle Wake-up" in `driver.md`) | Nothing. With a notification only: open the chat. On Windows in a terminal that cannot be typed into: write "continue" |
+| The chat ends or stops, and a session still runs | The supervisor wakes the chat when the run needs it ("Waking the Chat" in `control.md`) | Nothing. With a notification only: open the chat. For a flow that only a terminal watched, run `autopilot flow watch --flow <flow>` |
+| The chat ends or stops, and nothing of the flow runs | The watchdog. 10 minutes after the machine is awake, with the network on, it sends one line, then 3 more, 30 minutes apart ("The Idle Wake-up" in `driver.md`) | Nothing. With a notification only: open the chat, or run `autopilot flow watch --flow <flow>` for a flow of a terminal. On Windows in a terminal that cannot be typed into: write "continue" |
 | No chat came after the 4 lines, or the flow had no activity for 24 hours | Nobody | Write "continue" in the chat, or run `AP flow recover --flow <flow>` in a new one |
 
 On the line `autopilot: reattach to flow <flow> (no chat watches it): ...`, run

@@ -64,9 +64,11 @@ INTEGRATION = (
     'test_autopilot_setup_flow',
     'test_autopilot_standalone',  # a copy of cli/ alone: a real run, a decision job and a conductor
     'test_autopilot_steps',  # many real Git repositories, worktrees and merges
+    'test_autopilot_termflow',  # a terminal beside a real conductor, with Git, runner and fake gh
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
     'test_autopilot_wrapper',  # runs the generated wrappers with a fake agrouter CLI
+    'test_install_scripts',  # builds the release, then runs the install scripts and the installed launcher
     # runs each command of the plugin contract against the CLI: a real Git repository, a real
     # `--version` process and the short waits of `flow next`
     'test_plugin_contract',

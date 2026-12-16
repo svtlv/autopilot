@@ -38,9 +38,9 @@ MAX_ENTRY_LINES = 40
 STANDARD_MODULES = frozenset((
     'argparse', 'ast', 'base64', 'codecs', 'collections', 'concurrent', 'contextlib', 'csv',
     'ctypes', 'dataclasses', 'datetime', 'difflib', 'email', 'errno', 'fcntl', 'functools',
-    'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath', 're',
-    'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat', 'subprocess',
-    'sys', 'tempfile', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
+    'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath',
+    'queue', 're', 'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat',
+    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
@@ -395,6 +395,18 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
         for name, text in helps:
             with self.subTest(command=name):
                 self.assertIsNone(TEST_ONLY_HOOKS.search(text))
+
+    def test_driver_md_has_the_default_of_each_poll_time(self):
+        from autopilot_driver import flowwatch, termwatch
+        text = DRIVER_DOC.read_text(encoding='utf-8')
+        hooks = text.split('### Test-Only Hooks', 1)[1].split('\n#', 1)[0]
+        for name, module, value in (
+                ('AUTOPILOT_FLOW_POLL_S', 'flowwatch.py', flowwatch.POLL_S),
+                ('AUTOPILOT_TERM_POLL_S', 'termwatch.py', termwatch.TERM_POLL_S)):
+            with self.subTest(variable=name):
+                row = next(x for x in hooks.splitlines() if x.startswith(f'| `{name}='))
+                self.assertIn(f'(default {value:g} s). `{module}` reads it.', row)
+                self.assertIn(f"'{name}'", (PACKAGE / module).read_text(encoding='utf-8'))
 
     def test_driver_md_documents_each_hook_as_test_only(self):
         text = DRIVER_DOC.read_text(encoding='utf-8')
@@ -1207,6 +1219,7 @@ REPORTS = {
         ('monitoring.md', '## Unattended Defaults')),
     'Final report': (
         ('orchestrator.md', '## End the Flow'),
+        ('driver.md', '### The Terminal Flow'),
         ('../SKILL.md', '## Step 6 — Report'),
         ('../../autopilot-design/SKILL.md', '## Step 3 — End the Flow'),
         ('../../autopilot-plan/SKILL.md', '## Step 6 — Hand Over'),
@@ -1689,6 +1702,21 @@ class OrchestratorDocs(unittest.TestCase):
         self.assertIn('"Mid-Run Requests" in `control.md`', body)
         self.assertIn('| `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it in the block, with '
                       'the other update lines', self.section('orchestrator.md', '## Watch the Flow'))
+
+    def test_the_chat_stops_its_loop_when_a_terminal_takes_over(self):
+        from autopilot_driver import termlease
+        who = {'kind': termlease.TERMINAL, 'owner': 'terminal:<pid>', 'live': True}
+        said = termlease.chat_takeover_text('<flow>', who)
+        rule = self.section('orchestrator.md', '## Watch the Flow')
+        row = '| `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: '
+        self.assertIn(row + 'do not run `flow next` again.', rule)
+        self.assertIn(said.partition(' To take')[0],
+                      self.section('driver.md', '### The Terminal Flow'))
+        for words in ('watches it now', 'AP flow next --flow <flow>'):  # the text and the rule agree
+            with self.subTest(words=words):
+                self.assertIn(words, said)
+                self.assertIn(words, rule)
+        self.assertIn('leave the flow to the terminal', rule)
 
     def test_the_skill_runs_the_flow_on_the_driver(self):
         skill = (SKILLS / 'autopilot/SKILL.md').read_text(encoding='utf-8')

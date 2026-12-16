@@ -37,4 +37,6 @@ The plugin accepts the CLI versions in `plugin/scripts/cli-versions.json` (now `
 
 **Codex:** `$autopilot`, `$autopilot-design`, `$autopilot-plan`, `$autopilot-run`, `$autopilot-setup`
 
+**Terminal:** after the setup of the repository (`autopilot setup`, or `autopilot-setup` in a chat), you need no chat to run a flow. `autopilot flow start --watch --task "<task>"` starts a flow and asks its questions in the terminal. `autopilot flow watch --flow <id>` watches a flow that exists, also one that a chat started. `Ctrl+C` ends the watch only, and the flow goes on. In a checkout, `autopilot` is [`cli/autopilot`](./cli/autopilot). See [The Terminal Path](./plugin/README.md#the-terminal-path).
+
 **Requires:** the installed `autopilot` CLI (1.x), Python 3.9+, git, `ralphex.windows` (or `ralphex`; an epic needs v1.7.0-windows.7 or newer), and, for the recommended model choice (Agrouter chooses the model for each step), `agrouter` with a classifier key; fixed models need neither. `autopilot setup` (terminal) and `autopilot-setup` (skill) check the tools, ask the executor and the model choice, and write the repository configs

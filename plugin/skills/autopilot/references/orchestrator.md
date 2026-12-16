@@ -168,6 +168,18 @@ sentences are below it. The question is the last part.
 | `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
 | `FLOW done ...` | The work is published. Write the final report. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
 | `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
+| `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: do not run `flow next` again. Say that a terminal watches the flow now. Say that `AP flow next --flow <flow>` takes it back, and that the user can ask you for that. See "A terminal takes over" below. |
+| `a newer watch took over` with no second line | Do nothing. The newer `flow next` reports. |
+
+**A terminal takes over.** The user can watch the flow in a terminal with
+`autopilot flow watch --flow <flow>`. A flow has one watcher, and the newer one
+wins. The terminal then asks the questions and prints the final report. So relay
+no question, post no update line and write no report. The conductor goes on.
+When the user asks for the flow in this chat, run `AP flow next --flow <flow>`
+again: the terminal stops, and the open question comes with `REPLAY`. A wake line
+of autopilot can come while a terminal watches: after the reset of a usage limit,
+a stopped conductor or a lost run, the flow needs a chat. Do what the line says.
+This chat then has the flow. In all other cases, leave the flow to the terminal.
 
 ## Relay a Question
 

@@ -3,7 +3,8 @@ fire that wake-up (`--fire`).
 
 A fire does these steps:
 
-1. Account check: the first step of `flow next` (the chat takes charge, the stored switch runs).
+1. Account check: the first step of `flow next` (the chat takes charge, the stored switch runs). The
+   shell of a user who watched the flow in a terminal takes no charge: no wake line goes into it.
 2. Quota probe, with the tool and the session of the wake record.
 3. Still limited: move the wake-up to the new reset. Else (also with no answer of the probe):
    settle the record and print the `flow recover` plan.
@@ -12,11 +13,11 @@ A fire of a record that has fired writes nothing and prints the plan again, so a
 output loses no plan.
 
 Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`, `flowtext`,
-`flowwatch`, `quota`, `recover`, `recovertext`, `wake` and `wakeplan`.
+`flowwatch`, `quota`, `recover`, `recovertext`, `termlease`, `wake` and `wakeplan`.
 """
 from datetime import datetime
 
-from . import acctswitch, common, flows, flowwatch, quota, recover, wakeplan
+from . import acctswitch, common, flows, flowwatch, quota, recover, termlease, wakeplan
 from .flowtext import ASK_LONG
 from .recovertext import recover_text
 from .wake import host_session_id, own_agent, own_tab
@@ -76,9 +77,10 @@ def check_account(flow):
     def switch_id():
         return ((flows.load_flow(flow) or {}).get('account_switch') or {}).get('id')
 
-    before = switch_id()
+    before, chat = switch_id(), host_session_id()
     with flowwatch.watch_lock(common.flow_dir(flow)):
-        flowwatch.take_over(flow, host_session_id(), own_tab(), own_agent())
+        if chat or termlease.holder(flow)['kind'] != termlease.TERMINAL:
+            flowwatch.take_over(flow, chat, own_tab(), own_agent())
     acctswitch.switch(flow)
     return switch_id() != before
 

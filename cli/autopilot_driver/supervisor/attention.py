@@ -1,7 +1,7 @@
 """Wake the owner chat when nobody watches and the run needs it."""
 import time
 
-from .. import decidelaunch, grouped, idlewake, wakeplan
+from .. import decidelaunch, grouped, idlewake, termlease, wakeplan
 from ..common import (
     LINGER_S, now, read_json, WAKE_AFTER_S, WAKE_CHECK_S, WAKE_EVENTS, WAKE_EVERY_S, write_json)
 from ..wake import deliver, wake_mode
@@ -90,7 +90,7 @@ class AttentionMixin:
                     'next --catch-up, then post the missed updates')
         who = f'flow {flow}' if info is not None else self.sdir.name
         how, error = deliver(record if mode == 'type' else {}, text,
-                             f'{who}: {why}. Open the chat that runs it.')
+                             f'{who}: {why}. {termlease.go_on_text(flow, info)}')
         if error:
             self.state['wake_error'] = error
         self.event('wake', how=how, why=why, **({'flow': flow} if info is not None else {}))
