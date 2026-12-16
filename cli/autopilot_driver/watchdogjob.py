@@ -16,7 +16,8 @@ A session start calls `session_start`, and so do an armed wake-up (`wakeplan.arm
 `flow next`. When no watchdog runs, that starts the detached `AP watchdog ensure`, which starts it.
 The files, in the folder watchdog/ of the state root:
 
-    job.json         how the watchdog was started: its Python, its driver and the CLI version
+    job.json         how the watchdog was started: its Python, its driver, the CLI version (`cli`)
+                     and `version`, which the old 2.2.1 plugin reads (`LEGACY_VERSION`)
     env.json         the login environment: a job starts with a poor one. It holds no secret
     install.lock     held by `ensure`, by `AP watchdog stop` and at the idle end on Windows
     errors.json      the errors of the starts, each different one once, until a start works
@@ -62,6 +63,10 @@ FIXED_TEMP = ('/tmp', '/var/tmp', '/var/folders',
 ENV_NAMES = ('PATH', 'HOME', 'SHELL', 'LANG', 'AUTOPILOT_STATE_DIR', 'CLAUDE_CONFIG_DIR',
              'CODEX_HOME')
 JOB_PATHS = ('python', 'driver')
+# `version` of each job record, the last version of the old plugin line. A chat can still run that
+# plugin: its driver replaces a job with a lower `version`, and CLI 1.0.0 is lower. So the record
+# keeps this floor, and the CLI version is in `cli`. No other code compares the two lines.
+LEGACY_VERSION = '2.2.1'
 DETACHED = 'detached'  # the method of a watchdog with no job
 RUNS = 'it runs already'
 
@@ -188,7 +193,8 @@ def version_key(text):
 
 def own_job():
     """The job record of this driver."""
-    return {'python': console_python(), 'driver': str(common.SCRIPT), 'version': cli_version()}
+    return {'python': console_python(), 'driver': str(common.SCRIPT), 'version': LEGACY_VERSION,
+            'cli': cli_version()}
 
 
 def read_job(root):
@@ -199,14 +205,14 @@ def read_job(root):
 
 
 def outdated(job):
-    """True when a start must not use this job record: none, a path is gone, or the CLI is
-    newer. The record of an equal or a newer CLI stays."""
+    """True when a start must not use this job record: none, a path is gone, the 2.2.1 plugin
+    wrote it (no `cli`), or this CLI is newer. The record of an equal or a newer CLI stays."""
     return job is None or not all(os.path.isfile(job[name]) for name in JOB_PATHS) \
-        or version_key(job.get('version')) < version_key(cli_version())
+        or 'cli' not in job or version_key(job['cli']) < version_key(cli_version())
 
 
 def needs_ensure(root):
-    """True when `ensure` has work: no watchdog runs, or it must be another one."""
+    """True when `ensure` has work: no watchdog runs, or its job is `outdated`."""
     return outdated(read_job(root)) or owner(root) is None
 
 
@@ -506,8 +512,8 @@ def start_detached(root, job, refused=None):
 
 def save_job(root, job, method, refused=None):
     common.write_json(home(root) / 'job.json', {
-        **{name: job.get(name) for name in (*JOB_PATHS, 'version')}, 'method': method,
-        'refused': refused and refused[:300]})
+        **{name: job.get(name) for name in (*JOB_PATHS, 'version', 'cli')},
+        'method': method, 'refused': refused and refused[:300]})
 
 
 def install_lock(root):
@@ -515,8 +521,8 @@ def install_lock(root):
 
 
 def ensure(root):
-    """Start a watchdog of this CLI version or of a newer one, unless one runs. An older one
-    ends first. Returns the method of the start, or RUNS."""
+    """Start a watchdog of this CLI version or of a newer one, unless one runs. An older one, or
+    one of the 2.2.1 plugin, ends first. Returns the method of the start, or RUNS."""
     require_allowed(root)
     with install_lock(root):
         if needs_ensure(root):
