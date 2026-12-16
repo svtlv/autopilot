@@ -206,7 +206,7 @@ Model and Effort are the values of the entry (`host default` is already
 text there). "Chosen by" depends on `source`: "agrouter" for `agrouter`
 (a `reused` start says "agrouter, same route as the first start"); "host
 default, because agrouter failed" and the `reason` for `default`; "rule (no
-router in this repository)" for `rule`. A `default` start also sent one `⚠`
+router in this repository)" for `rule`; "the `[decision]` model of the autopilot config" for `config`. A `default` start also sent one `⚠`
 line to the chat, so it is no surprise to the user. When the list is empty,
 write "None. No decision model started."
 

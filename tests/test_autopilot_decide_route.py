@@ -142,5 +142,90 @@ class Failed(RouteCase):
         self.assertNotIn('sk-live', stored)
 
 
+class DecisionSection(decisions.DecisionCase):
+    """A repository with no router: `[decision]` of the autopilot config picks the model."""
+
+    def setUp(self):
+        super().setUp()  # no router: the route is `rule` unless `[decision]` names a model
+        self.global_config = Path(self.tmp.name) / 'global-autopilot.config'
+        patcher = mock.patch.dict(os.environ, {'AUTOPILOT_CONFIG': str(self.global_config)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def repo_section(self, text):
+        own = self.repo / '.autopilot' / 'config'
+        own.parent.mkdir(exist_ok=True)
+        own.write_text(f'[decision]\n{text}', encoding='utf-8')
+
+    def started(self, rec):
+        [begun] = decide.read_record(self.flow, rec['id'])['starts']
+        return begun, self.launch.calls[-1]['extra']['command']['argv']
+
+    def test_claude_gets_the_model_and_the_effort_of_the_section(self):
+        self.repo_section('claude_model = sonnet:medium\n')
+        begun, argv = self.started(self.begin())
+        self.assertEqual((begun['model'], begun['effort'], begun['source']),
+                         ('sonnet', 'medium', 'config'))
+        self.assertIn('[decision] claude_model', begun['reason'])
+        self.assertEqual(argv[argv.index('--model') + 1], 'sonnet')
+        self.assertEqual(argv[argv.index('--effort') + 1], 'medium')
+
+    def test_codex_gets_its_flags(self):
+        self.config('executor = codex\ncodex_sandbox = workspace-write\n')
+        self.repo_section('codex_model = gpt-6.2-sol:medium\nclaude_model = sonnet:low\n')
+        begun, argv = self.started(self.begin())
+        self.assertEqual((begun['host'], begun['model'], begun['source']),
+                         ('codex', 'gpt-6.2-sol', 'config'))
+        self.assertEqual(argv[argv.index('-m') + 1], 'gpt-6.2-sol')
+        self.assertIn('model_reasoning_effort="medium"', argv)
+
+    def test_no_section_keeps_the_host_default(self):
+        begun, argv = self.started(self.begin())
+        self.assertEqual((begun['model'], begun['effort'], begun['source']),
+                         (None, None, 'rule'))
+        self.assertNotIn('--model', argv)
+
+    def test_the_key_of_the_other_host_is_not_used(self):
+        self.repo_section('codex_model = gpt-6.2-sol:high\n')
+        begun, argv = self.started(self.begin())  # the executor is claude
+        self.assertEqual((begun['model'], begun['source']), (None, 'rule'))
+        self.assertNotIn('--model', argv)
+
+    def test_a_value_of_the_wrong_family_gives_the_host_default(self):
+        self.repo_section('claude_model = gpt-6.2-sol:high\n')
+        begun, argv = self.started(self.begin())
+        self.assertEqual((begun['model'], begun['effort'], begun['source']),
+                         (None, None, 'rule'))
+        self.assertIn('does not name a claude model', begun['reason'])
+        self.assertNotIn('--model', argv)
+
+    def test_a_global_value_is_used_and_the_repository_value_wins(self):
+        self.global_config.write_text('[decision]\nclaude_model = haiku:low\n', encoding='utf-8')
+        begun, _ = self.started(self.begin())
+        self.assertEqual((begun['model'], begun['effort']), ('haiku', 'low'))
+        self.repo_section('claude_model = opus:high\n')
+        rec = self.begin(subject={'session': 'no-such-session', 'prompt': 'p2'})
+        begun = decide.read_record(self.flow, rec['id'])['starts'][0]
+        self.assertEqual((begun['model'], begun['effort']), ('opus', 'high'))
+
+    def test_a_value_that_is_not_a_plain_word_adds_no_flag(self):
+        self.repo_section('claude_model = sonnet --dangerous:medium\n')
+        _, argv = self.started(self.begin())
+        self.assertNotIn('--dangerous', argv)
+        self.assertNotIn('--model', argv)
+
+
+class RoutedIgnoresDecisionSection(RouteCase):
+    def test_a_routed_repository_still_asks_agrouter(self):
+        own = self.repo / '.autopilot' / 'config'
+        own.parent.mkdir(exist_ok=True)
+        own.write_text('[decision]\nclaude_model = sonnet:medium\n', encoding='utf-8')
+        rec = self.begin()
+        [begun] = self.record(rec)['starts']
+        self.assertEqual(len(self.runs), 1)
+        self.assertEqual((begun['model'], begun['effort'], begun['source']),
+                         ('claude-opus-5-5', 'high', 'agrouter'))
+
+
 if __name__ == '__main__':
     unittest.main()

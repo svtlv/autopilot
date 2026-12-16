@@ -252,8 +252,8 @@ def missing_repo_configs(repo, cfg):
                   if sec in OBSOLETE_SECTIONS}) if own.exists() else []
     if old:
         issues.append(f"the autopilot config (.autopilot/config) sets {', '.join(old)}, which "
-                      'autopilot no longer reads (only [timeouts] is configurable; names, '
-                      'updates and wake are fixed; there is no compaction step): remove them')
+                      'autopilot no longer reads (it reads only [timeouts] and [decision]; '
+                      'names, updates and wake are fixed; there is no compaction step): remove them')
     return issues
 
 

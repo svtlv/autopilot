@@ -196,6 +196,28 @@ class Parsing(unittest.TestCase):
         self.assertEqual(parsed['classifier.openai']['keys']['request_tokens']['value'], '250000')
 
 
+class DecisionSection(ChangesCase):
+    def test_an_old_autopilot_config_with_no_decision_section_needs_no_change(self):
+        """`[decision]` is a new optional section: it is no removed and no invalid key."""
+        current = templates.autopilot_template()
+        old = current[:current.index('\n[decision]')] + '\n'
+        self.assertNotIn('\n[decision]\n', old)
+        self.template['autopilot'] = old
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        own.write_text('[timeouts]\ndecide = 30m\n', encoding='utf-8')
+        self.changes()  # the record holds the old template
+        self.autopilot_version('2.1.0')
+        self.template['autopilot'] = current
+        found = [c for c in self.changes() if c['tool'] == 'autopilot']
+        self.assertEqual([c for c in found if c['kind'] in configchanges.REQUIRED], [])
+        self.assertNotIn('decision', configchanges.REQUIRED)
+
+    def test_the_decision_section_is_not_an_obsolete_section(self):
+        self.assertNotIn('decision', templates.OBSOLETE_SECTIONS)
+        self.assertIn('[decision]', templates.autopilot_template())
+
+
 class Detection(ChangesCase):
     def test_a_failed_template_read_changes_nothing(self):
         self.changes()

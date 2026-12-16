@@ -139,7 +139,7 @@ section replaces steps 1 to 4.
    classifier gets none of them. Never a key.
 5. `.autopilot/config` keeps its template defaults. Response times
    (Stage 4b) go there when the user changes them for this repository.
-   They are the only autopilot setting.
+   `[timeouts]` and `[decision]` are the two autopilot sections.
 6. Do not edit the root `.gitignore`. The runner writes
    `.ralphex/.gitignore` (`progress/`, `worktrees/`) and the router writes
    `.agrouter/.gitignore` (`logs/`). Each file ignores itself: do not commit

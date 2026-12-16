@@ -3,7 +3,9 @@
 `decide.new_start` asks `route_start` once for each start, before it reserves the session id:
 
     route_start(rec, info)
-        no router in the repository ──► source `rule`: the host default, no brief, no call, no line
+        no router in the repository ──► source `config`: the model of `[decision]` in the autopilot
+                                      config (no brief, no call, no line); else source `rule`:
+                                      the host default
         a secret in the brief ────────► source `default`, fail `secret`: no call
         same job + same brief as an earlier start that agrouter decided ──► that route, `reused`
         else ───────────────────────► `routing.route_decision` (role `decider`): agrouter decides
@@ -24,6 +26,11 @@ gets one fixed `⚠` line (`warning_line`, through `wake.deliver`) and the flow 
 line holds the flow id, the event kind and the fail class only, never repository or agrouter text.
 `warned` in the start record is saved before the line goes out, so a kill never sends two lines.
 
+`[decision]` (`decision_spec`): a repository with no router may set `claude_model` and
+`codex_model` (`model[:effort]`) in `[decision]` of the autopilot config (global, then repository).
+The key of the host that launches the decision gives the route. A value of another family gives
+the host default with source `rule` and a reason that says so. A routed repository ignores it.
+
 `start_rows` reads the routed starts of a flow for the report.
 
 Layer: below `decide`, above `decidebrief` and `routing`. It imports neither `decide` nor
@@ -32,7 +39,7 @@ Layer: below `decide`, above `decidebrief` and `routing`. It imports neither `de
 import re
 from pathlib import Path
 
-from . import common, decidebrief, decidejob, routing, wake
+from . import common, decidebrief, decidejob, routing, setupmodels, timing, wake
 
 BRIEF_FILE = 'brief.md'   # the routed brief, beside job.md
 EVENT_FILE = 'event.txt'  # the bounded event text, beside job.md
@@ -41,6 +48,8 @@ ID_RE = re.compile(r'd[0-9]+')
 ROUTE_KEYS = ('host', 'model', 'effort', 'source', 'reason', 'fail', 'brief_sha', 'job_sha',
               'reused')
 SOURCE_AGROUTER, SOURCE_DEFAULT, SOURCE_RULE = 'agrouter', 'default', 'rule'
+SOURCE_CONFIG = 'config'  # the model of `[decision]` in the autopilot config
+SECTION = 'decision'
 FAIL_SECRET = 'secret'
 FAIL_ERROR = routing.FAIL_ERROR
 SECRET_REASON = 'the brief holds a secret: agrouter was not called'
@@ -78,6 +87,32 @@ def failed_route(host, fail, reason, job_sha=None):
             'reused': False}
 
 
+def decision_spec(repo, host):
+    """The `model[:effort]` text of `<host>_model` in `[decision]` of the autopilot config (the
+    global file, then the file of the repository), or None when it is not set or not readable."""
+    try:
+        value = timing.autopilot_config(SECTION, repo).get(f'{host}_model')
+    except (OSError, ValueError):
+        return None
+    return (value or '').strip() or None
+
+
+def config_route(repo, host):
+    """The route of a repository with no router, from `[decision]`: source `config` for a model
+    that fits `host`, source `rule` with the host default and a reason for a wrong-family value,
+    and None when no value is set."""
+    spec = decision_spec(repo, host)
+    if not spec:
+        return None
+    model, effort = setupmodels.split_spec(spec)
+    key = f'[{SECTION}] {host}_model'
+    if not model or host not in setupmodels.EXECUTORS or not setupmodels.belongs(host, spec):
+        return {'model': None, 'effort': None, 'source': SOURCE_RULE, 'fail': None,
+                'reason': f'{key} does not name a {host} model: the host default runs'}
+    return {'model': model, 'effort': effort or None, 'source': SOURCE_CONFIG, 'fail': None,
+            'reason': f'the model of {key} in the autopilot config'}
+
+
 def reusable(rec, host, brief_sha):
     """The newest earlier start of the decision that agrouter decided for the same job and brief,
     as a route that is `reused`; None when there is none."""
@@ -100,7 +135,7 @@ def route_start(rec, info, host=None):
     repo = rec['folder']
     brief = brief_file(rec)
     if not routing.uses_router(repo):  # no brief and no call: the repository has no router
-        found = routing.route_decision(route_type, brief, host, repo)
+        found = config_route(repo, host) or routing.route_decision(route_type, brief, host, repo)
         return {**found, 'host': host, 'brief_sha': None, 'job_sha': rec.get('job_sha'),
                 'reused': False}
     try:

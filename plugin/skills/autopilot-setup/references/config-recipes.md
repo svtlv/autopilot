@@ -42,7 +42,7 @@ lives only in the user's global router config or the environment.
 | `~/.config/agrouter/config` (`AGROUTER_CONFIG_DIR`) | user | **API key** and classifier `url` of each provider (and the provider, for repositories without their own config) |
 | `.agrouter/config` | repository | classifier provider, Codex quota prefix, disabled CLIs, limits for this project's docs. **Never a key or a `url`.** |
 | `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times |
-| `.autopilot/config` | repository | response times for this project (the only autopilot setting) |
+| `.autopilot/config` | repository | response times (`[timeouts]`) and, with no router, the decision model (`[decision]`) for this project |
 | `~/.config/ralphex/config` (`RALPHEX_CONFIG_DIR`) | user | personal defaults (often `plan_model` and `design_model`), notifications |
 | `.ralphex/config` | repository | command, executor, models, review tool, limit waiting |
 | `.ralphex/scripts/codex-agrouter.sh` (`.cmd` + `.py` on Windows) | repository | Codex wrapper |

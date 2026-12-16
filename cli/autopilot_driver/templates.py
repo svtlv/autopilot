@@ -139,7 +139,8 @@ def autopilot_template():
     lines = ['# autopilot repository config: committed, shared by everyone who runs autopilot here.',
              '# Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)',
              '# < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.',
-             '# Only the response times are configurable: names, updates and wake are fixed.',
+             '# Autopilot reads two sections: [timeouts] and [decision]. Names, updates and wake',
+             '# are fixed.',
              '', '[timeouts]',
              '# Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the',
              '# recommended answer is taken and logged. <key>.remind sets a reminder before it.']
@@ -148,6 +149,13 @@ def autopilot_template():
         lines.append(f'# {key} = {fmt_duration(timeout)}')
         if remind:
             lines.append(f'# {key}.remind = {fmt_duration(remind)}')
+    lines += ['', '[decision]',
+              '# The model of a decision model (a failed run, a question of the plan runner, a change',
+              '# request) in a repository with no router. Value: model[:effort]. One key for each',
+              '# host: the key of the host that launches the decision is used. A repository with a',
+              '# router ignores this section: the router chooses.',
+              '# claude_model = sonnet:medium',
+              '# codex_model = gpt-6.2-sol:medium']
     return '\n'.join(lines) + '\n'
 
 
@@ -206,7 +214,8 @@ def parse_template(text):
 
 
 # sections autopilot no longer reads: the chat decides these per run
-# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts] is read
+# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts] and [decision]
+# are read
 OBSOLETE_SECTIONS = ('review', 'publish', 'updates', 'wake', 'compact', 'worktree')
 
 
