@@ -103,11 +103,11 @@ Rule for every task: a test uses its own new folder from `mktemp -d` (in Python:
 
 ### Task 5: Verify acceptance criteria
 
-- [ ] run `python3 scripts/run_tests.py` (the unit run) once
-- [ ] run `python3 scripts/trace_home_reads.py` (the whole `--all` set once; this is the explicit acceptance command of this story): no hit in the unit set and in the integration set, and the lock and kill tests pass
-- [ ] `grep` shows one lock variable (`AUTOPILOT_LOCK_STALE`) in `cli/`, `plugin/`, `tests/` and `scripts/`
-- [ ] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_autopilot_import`
-- [ ] the coverage of the changed code stays at its level (the project has no coverage gate; check that each changed branch has a test)
+- [x] run `python3 scripts/run_tests.py` (the unit run) once (done: 643 tests, 0 failed runs)
+- [x] run `python3 scripts/trace_home_reads.py` (the whole `--all` set once; this is the explicit acceptance command of this story): no hit in the unit set and in the integration set, and the lock and kill tests pass (done: 935 tests in 94 files, 0 failed runs; 4249 processes, 0 reads below the real home)
+- [x] `grep` shows one lock variable (`AUTOPILOT_LOCK_STALE`) in `cli/`, `plugin/`, `tests/` and `scripts/` (done: 17 uses, one name)
+- [x] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_autopilot_import` (done: all pass)
+- [x] the coverage of the changed code stays at its level (the project has no coverage gate; check that each changed branch has a test) (done: the lock tests of Task 1 cover the call with no stale, with stale=0 and the dead owner; the trace tests cover each hook branch)
 
 ### Task 6: Update documentation
 
