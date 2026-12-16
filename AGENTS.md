@@ -27,7 +27,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI)
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
@@ -96,7 +96,8 @@ The driver started as one file and grew into a package beside a thin entry point
 - A test that starts a real supervisor or a real conductor (`AP flow conduct`, `conductlaunch.start`) sets `AUTOPILOT_LAUNCH_METHOD=popen`. This test-only hook forces the plain start, so no test calls a real `launchctl` or `systemd-run`. A test that kills such a process keeps its `Popen` handle and waits for it: an unreaped process still looks alive to a pid check, so the watchdog never restarts it.
 - The driver always runs the steps of a flow, so `flow start --kind` and `flow kind` start a real conductor. An in-process test fakes `conductlaunch.start`. A subprocess test that needs no conductor starts the flow with no kind (`flow start --task`). If it needs a kind, it writes the kind with `autopilot_ready.record_kind`.
 - A test uses its own temporary state folder. It never sets, changes or deletes the live `AUTOPILOT_STATE_DIR` or `~/.local/state/autopilot`.
-- A test never reads the real home folder, `~/.claude.json` or a login. `tests/temp_home.py` gives the test process and its children a temporary `HOME` and removes `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `AUTOPILOT_SESSION`. Import it before the driver. `tests/autopilot_fence.py` imports it, so each autopilot test module has it, also when it runs alone. Add the import to a test file that has no fence and starts a host CLI.
+- A test never reads the real home folder, `~/.claude.json` or a login. `tests/temp_home.py` gives the test process and its children a temporary `HOME`, and removes `CLAUDE_CONFIG_DIR` and `AUTOPILOT_SESSION`. It also sets `USERPROFILE`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME` to folders of that temporary home. Import it before the driver. `tests/autopilot_fence.py` imports it, so each autopilot test module has the six variables, also when it runs alone. Add the import to a test file that has no fence and starts a host CLI.
+- `scripts/trace_home_reads.py` runs `scripts/run_tests.py` (default `--all`) under an audit hook. It exits 1 when a test or a child process opens a file below the real home. The trace is not part of the unit run and not part of CI. Run it after a change of a config reader or of the fence. It cannot see a child that runs with `-I`, `-S` or `-E`, a clean `env` or its own `PYTHONPATH`.
 - The driver mirrors its state into `<git common dir>/autopilot-mirror/`. The test-only variable `AUTOPILOT_MIRROR_FENCE` limits the mirror to the Git folders below its folder.
 - Each autopilot test module imports `tests/autopilot_fence.py`. It sets the fence to a new empty folder, so the mirror is off. Only the mirror and kill tests set the fence to the temporary folder that holds their own repository.
 - A shell command or smoke test that runs the driver sets `AUTOPILOT_MIRROR_FENCE` to its own temporary folder in the same call. A temporary state folder alone does not protect the real mirror.
@@ -121,6 +122,7 @@ python3 scripts/run_tests.py                # the unit run: every file not in IN
 python3 scripts/run_tests.py --integration  # only the INTEGRATION files
 python3 scripts/run_tests.py --all          # every file: the CI command
 python3 scripts/run_tests.py --by-class     # each test class in its own process (any set)
+python3 scripts/trace_home_reads.py         # --all under a trace: exit 1 on a read below the real home
 python3 -m unittest discover -s tests       # every test, one after the other
 ```
 

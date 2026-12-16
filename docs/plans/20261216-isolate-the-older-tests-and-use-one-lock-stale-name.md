@@ -111,7 +111,7 @@ Rule for every task: a test uses its own new folder from `mktemp -d` (in Python:
 
 ### Task 6: Update documentation
 
-- [ ] `AGENTS.md` "Autopilot Test Isolation": say that the fence sets the six variables to folders of the temporary home, and name `scripts/trace_home_reads.py` as the check to run after a change of a config reader or a fence. Write new text that says that the trace is not part of the unit run (the current `AGENTS.md` has no such statement). Add `scripts/trace_home_reads.py` to the layout diagram of `AGENTS.md` (the `scripts/` line); `tests/test_agents_md.py` checks each path that the file names, so run it
-- [ ] `AGENTS.md` "Running the Tests": add the trace command to the list of commands
-- [ ] `plugin/skills/autopilot/references/driver.md`: confirm the one hook name and the "caller keeps its stale time" text from Task 1
-- [ ] update `README.md` only if it names a changed command (expected: no change)
+- [x] `AGENTS.md` "Autopilot Test Isolation": say that the fence sets the six variables to folders of the temporary home, and name `scripts/trace_home_reads.py` as the check to run after a change of a config reader or a fence. Write new text that says that the trace is not part of the unit run (the current `AGENTS.md` has no such statement). Add `scripts/trace_home_reads.py` to the layout diagram of `AGENTS.md` (the `scripts/` line); `tests/test_agents_md.py` checks each path that the file names, so run it
+- [x] `AGENTS.md` "Running the Tests": add the trace command to the list of commands
+- [x] `plugin/skills/autopilot/references/driver.md`: confirm the one hook name and the "caller keeps its stale time" text from Task 1
+- [x] update `README.md` only if it names a changed command (expected: no change) (done: README names no changed command)
