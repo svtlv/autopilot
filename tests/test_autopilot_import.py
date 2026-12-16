@@ -23,10 +23,13 @@ OUTSIDE_READS = {
     'CLAUDE.md': 'test_agents_md reads it',
     '.ralphex/config': 'test_agents_md reads the --doc arguments of claude_args',
     '.ralphex/scripts/codex-agrouter.sh': 'test_agents_md reads the docs array of the wrapper',
-    'README.md': 'test_autopilot_release reads the plugin row and section',
+    'README.md': 'test_autopilot_release reads the plugin row and section; test_build_release '
+                 'checks that each archive holds it',
+    'LICENSE': 'test_build_release checks that each archive holds it',
     '.claude-plugin/marketplace.json': 'test_autopilot_release reads the Claude registry',
     '.agents/plugins/marketplace.json': 'test_autopilot_release reads the Codex registry',
     '.github/workflows/tests.yml': 'test_run_tests reads the CI command; this module reads the systems',
+    '.github/workflows/release.yml': 'test_release_workflow reads the permissions and the jobs',
     'docs/backlog/README.md': 'test_autopilot_release reads the index of the backlog',
     'docs/designs/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md':
         'test_backlog_items reads each item of `docs/backlog/*.md`; two items link to this epic',
@@ -34,6 +37,7 @@ OUTSIDE_READS = {
                          '(`timing.autopilot_config` through the git root)',
     'scripts/run_tests.py': 'the runner of the sets; test_run_tests imports it',
     'scripts/validate_plugins.py': 'test_validate_plugins imports it; the old-name scan reads it',
+    'scripts/build_release.py': 'test_build_release imports it and runs it as a file',
 }
 
 # The files that the old name must not appear in. `docs/` is not here: the epic and the plans

@@ -137,6 +137,17 @@ class Sections(unittest.TestCase):
         self.assertIn('docs/backlog/', body)
         self.assertIn('index line', body)
 
+    def test_release_pipeline(self):
+        body = section(self.text, 'Release Pipeline')
+        for word in ('release.yml', 'build_release.py', 'TAG_PATTERN', 'Casks/autopilot.rb',
+                     '--out', '`publish`', 'contents: read', 'workflow_dispatch',
+                     'AUTOPILOT_HOMEBREW_TEST=1', 'pull_request_target',
+                     'One archive for each OS', 'pushes a tag'):
+            self.assertIn(word, body)
+        layout = self.text.split('## Release Pipeline')[0]
+        self.assertIn('release.yml', layout)
+        self.assertIn('build_release.py', layout)
+
     def test_the_rules_of_other_plugins_are_dropped(self):
         for title in ('Marketplace Registry', 'Adding a New Plugin', 'Plugin Naming',
                       'Optional Plugin Dependencies'):
