@@ -29,6 +29,10 @@ lock). Only the items of the chat stay. A flow with work and no conductor (no co
 autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
 gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
+While the epic gate runs (`epicstage`), the text of that item and the reason of a live conductor
+name the stage: `final checks of the epic: <the last news line>`. The item is the same: no chat
+worker runs the gate.
+
 A session that the user stopped is `blocked`: only the user brings it back.
 """
 import collections
@@ -37,8 +41,8 @@ import shlex
 from pathlib import Path
 
 from . import (
-    common, conductlaunch, conductrec, decidelaunch, flowdone, guard, journal, recoverchat,
-    simplestory, switchreport)
+    common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, guard, journal,
+    recoverchat, simplestory, switchreport)
 from .common import one_line, read_json
 from .flowcmd import answered_kind
 from .flows import (
@@ -169,7 +173,8 @@ class Part:
                 return self.item(
                     'continue', self.info.get('stage'),
                     f"its conductor process is lost (record {self.data.lost.get('state')}, no "
-                    'live process): run the command in the background to start it again',
+                    'live process): run the command in the background to start it again'
+                    + at_stage(self.flow, self.info),
                     f'AP flow conduct --flow {self.flow}')
             return self.data.conducted
         if any(op['running'] for op in self.ops):
@@ -343,7 +348,13 @@ def conducted(flow, info):
         return (f"its conductor stopped ({rec['refused']}): read {log}, then run AP flow "
                 f'conduct --flow {flow}')
     return ('its conductor runs it (AP flow conduct, claim driver): the watchdog starts a lost '
-            'conductor again')
+            'conductor again' + at_stage(flow, info))
+
+
+def at_stage(flow, info):
+    """` · final checks of the epic: <news line>` while the epic gate runs, else ''."""
+    where = epicstage.place(flow, info)
+    return f' · {where}' if where else ''
 
 
 def lost_conductor(flow, info):

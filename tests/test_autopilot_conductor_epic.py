@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductci, conductend, conductepic, conductfix, conductrec, epicstory,
-    epicsync, flows, questions, remotes, steps)
+    ciwait, common, conductci, conductend, conductepic, conductfix, conductrec, epicstage,
+    epicstory, epicsync, flows, questions, remotes, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -364,6 +364,85 @@ class Restart(GateCase):
         self.is_done(self.settle())
         self.assertEqual(len(self.epics), 1)
         self.assertEqual(len(self.notes(conductepic.READY)), 1)
+
+
+class Stages(GateCase):
+    """The news lines of the gate (`epicstage`): the key `epic_stage`, each line once."""
+
+    def stages(self):
+        """The ids of the news lines in the flow log, in order."""
+        return [d['epic_stage'] for d in epicstage.entries(self.flow)]
+
+    def test_each_line_is_written_once_also_after_a_restart_of_the_conductor(self):
+        self.git.move_base({'base.txt': 'x\n'})
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(3)
+        self.assertEqual(self.stages(), ['final-checks', 'base-merged', 'waiting'])
+        self.restart()
+        self.go(3)  # the same state again: no second line
+        self.assertEqual(self.stages(), ['final-checks', 'base-merged', 'waiting'])
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.step())
+        self.restart()
+        self.step()  # a conductor that starts for a done flow adds nothing
+        self.assertEqual(self.stages(), ['final-checks', 'base-merged', 'waiting', 'ready'])
+        [merged] = [d for d in epicstage.entries(self.flow) if d['epic_stage'] == 'base-merged']
+        self.assertEqual(merged['epic_ref'], self.git.head())  # a merge commit makes a new line
+        self.assertEqual(merged['text'], conductepic.BASE_MERGED)
+        self.assertEqual(merged['by'], 'autopilot')
+
+    def test_a_fix_gives_one_line_for_its_decision_and_a_kill_in_the_gap_adds_none(self):
+        self.head_checks(run_check('FAILURE'))
+        self.go(2)
+        ref = self.ref(CI)
+        self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.head_checks(run_check('SUCCESS'))
+        with mock.patch.object(conductrec, 'update_story', side_effect=end_tests.Killed('save')), \
+                self.assertRaises(end_tests.Killed):
+            self.step()  # the line is written, and the record of the fix is lost
+        self.restart()
+        self.assertEqual(self.stages().count('checks-fixed'), 1)
+        self.assertIsNone(self.step())  # the fix is checked again, and no second line is written
+        self.assertEqual(self.stages().count('checks-fixed'), 1)
+        [line] = [d for d in epicstage.entries(self.flow) if d['epic_stage'] == 'checks-fixed']
+        self.assertEqual((line['epic_ref'], line['reason']), (ref, f'decision {ref}'))
+        self.is_done(self.settle())
+        self.assertEqual(self.stages()[-2:], ['checks-fixed', 'ready'])
+
+    def test_a_conflict_fix_and_the_wait_after_it_are_new_lines(self):
+        self.git.move_base({'README.md': 'base text\n'})
+        self.git.work({'README.md': 'epic text\n'})
+        self.step()
+        ref = self.ref(MERGE)
+        self.git.model_merges(resolve={'README.md': 'both\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base and pushed'})
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(3)
+        self.assertEqual(self.stages(), ['final-checks', 'conflict-fixed', 'waiting'])
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.stages()[-1], 'ready')
+
+    def test_a_request_that_only_the_user_can_change_is_one_line_with_the_reason(self):
+        self.head_checks(state='CLOSED')
+        self.go(4)  # the first read waits for a result, then the question: no more lines after it
+        self.assertEqual(self.stages(), ['final-checks', 'waiting', 'final-checks'])
+        start, _, user = epicstage.entries(self.flow)
+        self.assertEqual((start.get('epic_ref'), user['epic_ref']), (None, epicstage.USER))
+        self.assertIn(EPIC_PR, user['reason'])
+        self.assertEqual(self.epic_ask()[0], 'epic-user')
+
+    def test_the_view_of_the_stage_follows_the_last_line_and_a_ready_epic_says_so(self):
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(2)
+        shown = epicstage.view(epicstage.last(epicstage.entries(self.flow)))
+        self.assertEqual((shown['stage'], shown['news'], shown['ready']),
+                         ('final checks', 'waiting for the host', False))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        shown = epicstage.view(epicstage.last(epicstage.entries(self.flow)))
+        self.assertEqual((shown['news'], shown['ready']), ('ready to merge', True))
 
 
 class Manual(unittest.TestCase):

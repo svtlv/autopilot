@@ -36,19 +36,26 @@ Rules:
 - A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
   conductor passes `close=False` and closes the flow itself (`closed`, `flowdone.close_epic`).
 - A flow with a story that is not `done` has no final request: its draft stays (`NO_EPIC_PR`).
+- The news lines are notes with the key `epic_stage` (`epicstage`): `final checks`, `base merged
+  into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge` and `waiting for
+  the host`. `flow next`, `flow status`, `flow recover` and the report of a terminal read them. A
+  line is written once for each change: a restart of the conductor repeats none (the ref of a
+  fix is its decision, and the ref of a merge is its commit). A kill between a change and its line
+  can lose the line.
 - No text holds repository text. A note names ids, the request and fixed words. Nothing goes
   through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
-`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstory`,
-`epicsync`, `flowdone`, `flows`, `steps` and `common`. Only `conductstory` imports it.
+`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
+`epicstory`, `epicsync`, `flowdone`, `flows`, `steps` and `common`. Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
-    conductpush, conductrec, conductstop, epicready, epicstory, epicsync, flowdone, flows, steps)
+    conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
+    flows, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, STOP_FLOW,
     TRY_AGAIN, epic_text)
@@ -58,21 +65,22 @@ OFFLINE = 'offline'  # no question: the network is off, and the next pass tries 
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
 NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
-BASE_MERGED = 'the base is merged into the epic branch'
-CONFLICT_FIXED = 'the conflict of the epic is corrected'
-CHECKS_FIXED = 'the checks of the epic are corrected'
-READY = 'the final pull request is ready to merge'
-WAITING = 'the final pull request waits for the host'
-FINAL_CHECKS = 'the conductor checks the final pull request'
+# the text of each news line of the gate (`epicstage` has the ids and the labels)
+BASE_MERGED = epicstage.text(epicstage.BASE)
+CONFLICT_FIXED = epicstage.text(epicstage.CONFLICT)
+CHECKS_FIXED = epicstage.text(epicstage.CHECKS)
+READY = epicstage.text(epicstage.READY)
+WAITING = epicstage.text(epicstage.WAITING)
+FINAL_CHECKS = epicstage.text(epicstage.FINAL)
 
 note = conductprompt.note
 
 
-def stage(flow, text, reason, once=True):
-    """A news line of the gate: a note with fixed text and ids. once: no second note with this text
-    (a restart of the conductor never repeats it)."""
-    if not (once and conductprompt.logged(flow, kind='note', text=text)):
-        note(flow, text, reason)
+def stage(flow, key, reason, ref=None, ever=False):
+    """A news line of the gate (`epicstage.write`): a note with fixed text, ids and the key
+    `epic_stage`. It is written once for each change: a line with the id and the ref of the last
+    line is skipped, so a restart of the conductor repeats none. ever: once for the whole flow."""
+    return epicstage.write(flow, key, reason, ref=ref, ever=ever)
 
 
 def epic_record(flow):
@@ -93,7 +101,8 @@ def epic(conductor, info):
     info = flows.load_flow(flow) or info
     left = [sid for sid, step in (info.get('steps') or {}).items() if step.get('state') != 'done']
     if left:
-        stage(flow, NO_EPIC_PR, f"these stories are not done: {', '.join(sorted(left))}")
+        if not conductprompt.logged(flow, kind='note', text=NO_EPIC_PR):
+            note(flow, NO_EPIC_PR, f"these stories are not done: {', '.join(sorted(left))}")
         return True
     if info.get('state') == flows.DONE:
         return True
@@ -112,6 +121,8 @@ def epic(conductor, info):
 def gate(conductor, info, saved):
     """One pass of the gate: a fix cycle that is open, the base, the request, then its checks."""
     flow = conductor.flow
+    stage(flow, epicstage.FINAL,
+          f"the epic branch {(info.get('epic') or {}).get('branch')} and its request", ever=True)
     for step in (open_cycle, base, request):
         out = step(conductor, flows.load_flow(flow) or info)
         if out is not GO:
@@ -170,21 +181,23 @@ def cycle(conductor, event, info, files=None):
     if out == conductfix.LATER:
         return later(flow, event, story, info)
     if out == conductfix.USER:
-        stage(flow, FINAL_CHECKS, 'only the user can change the checks or the request now')
+        stage(flow, epicstage.FINAL, 'only the user can change the checks or the request now',
+              ref=epicstage.USER)
         return ask_epic(conductor, EPIC_USER)
     return out  # the result of the stop path
 
 
 def fixed(flow, event, story, info):
     """The fix of the event is done and checked: new cycles and a new CI record for the commit that
-    was checked, in one write, then the note. A kill before the write repeats the step."""
+    was checked, in one write, and the news line before it (its ref is the decision, so a kill
+    between the two repeats the step and writes no second line)."""
     sha, pr = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
         else conductfix.checked(flow, EPIC, story)
-    entry = conductfix.entry_of(story, event)
+    ref = conductfix.entry_of(story, event)['refs'][-1]
+    stage(flow, epicstage.CONFLICT if event == MERGE else epicstage.CHECKS, f'decision {ref}',
+          ref=ref)
     ci = conductci.new(pr, sha) if pr else None
     conductrec.update_story(flow, EPIC, **dict(conductend.renewed(story), ci=ci))
-    stage(flow, CONFLICT_FIXED if event == MERGE else CHECKS_FIXED,
-          f"decision {entry['refs'][-1]}", once=False)
     return None
 
 
@@ -227,7 +240,8 @@ def base(conductor, info):
     if got['result'] == epicsync.CONFLICT:
         return cycle(conductor, MERGE, info, files=got['files'])
     if got['merged']:
-        stage(flow, BASE_MERGED, f"{info['epic'].get('branch')}: {got['head']}", once=False)
+        stage(flow, epicstage.BASE, f"{info['epic'].get('branch')}: {got['head']}",
+              ref=got['head'])
     return GO
 
 
@@ -284,10 +298,11 @@ def checks(conductor, info, saved, only_ready=False):
     if only_ready:
         return wait_epic(conductor, saved['ask'])
     if kind == epicready.WAIT:
-        stage(flow, WAITING, f"{epicstory.pr_of(info)}: {verdict['why']}")
+        stage(flow, epicstage.WAITING, f"{epicstory.pr_of(info)}: {verdict['why']}")
         return None
     if kind == epicready.USER:
-        stage(flow, FINAL_CHECKS, f"{epicstory.pr_of(info)}: {verdict['why']}")
+        stage(flow, epicstage.FINAL, f"{epicstory.pr_of(info)}: {verdict['why']}",
+              ref=epicstage.USER)
         return ask_epic(conductor, EPIC_USER)
     return cycle(conductor, MERGE if kind == epicready.CONFLICT else CI, info)
 
@@ -296,7 +311,7 @@ def ready(conductor, info, saved, verdict):
     """The final request can merge: True when the flow is `done` now. A live session keeps the flow
     open: one question waits, and each pass tries the end again."""
     flow = conductor.flow
-    stage(flow, READY, f"{epicstory.pr_of(info)}: {verdict['detail'] or verdict['why']}")
+    stage(flow, epicstage.READY, f"{epicstory.pr_of(info)}: {verdict['detail'] or verdict['why']}")
     if closed(flow, info, saved):
         return True
     if saved['ask']:

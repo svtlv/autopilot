@@ -6,7 +6,8 @@ question queue is new (or is replayed to a new chat, or was reported but never s
 reminder time of the head comes, a session of the flow has notable news, a story changes its
 state, a session is lost, the conductor (the claim `driver`) renews no lease for the watch gap, a
 worker logs an implement decision that `decide = 0` made, a change request of the user
-is recorded, applied or refused (changes.update_lines), the account of the chat changes, a limit
+is recorded, applied or refused (changes.update_lines), the epic gate writes a news line
+(`epicstage`: one `◆` update line for each), the account of the chat changes, a limit
 with a known reset has no wake-up of the chat, the wake-up of the flow reaches its time, the flow
 is done (then it ends at once, with `FLOW done`), or the timeout ends.
 
@@ -26,9 +27,9 @@ first call takes the lease. It changes no owner, target or account of the flow, 
 ends its call with no write.
 
 The flow cursor (flows/<flow>/seen.json) keeps what was reported: the head, the story states,
-the closed questions, the problems, the counts of the `decide = 0` lines, the switch lines and the
-lines of the change requests (`changes`) and the limit resets whose wake-up command it gave
-(`limits`).
+the closed questions, the problems, the counts of the `decide = 0` lines, the switch lines, the
+lines of the epic gate (`epic_stages`) and of the change requests (`changes`) and the limit
+resets whose wake-up command it gave (`limits`).
 The update lines of each session continue after the chat's cursor of that session (its seen.json),
 are tagged with the story and kind, and go to flows/<flow>/to-post.json for the Stop hook. So do the
 other progress lines that the report holds in its update block (`flowtext.progress_lines`): the head
@@ -41,8 +42,8 @@ import threading
 import time
 
 from . import (
-    acctswitch, changes, chataccount, common, conductrec, grouped, qshow, switchreport, termlease,
-    waiting, wakeplan, watchdogjob)
+    acctswitch, changes, chataccount, common, conductrec, epicstage, grouped, qshow, switchreport,
+    termlease, waiting, wakeplan, watchdogjob)
 from .common import die, emit, now, read_json, session_active, write_json
 from .timing import NOT_ASKED
 from .events import event_line
@@ -65,8 +66,8 @@ CURSOR = 'seen.json'  # the flow cursor, in the flow folder
 TAKEN = 'taken'  # what a poll of a watcher gets when another watcher has the lease
 LIVE = ('running', 'waiting', 'restarting', 'starting')
 # what a done flow still reports: its last news, but no question and no problem to solve
-DONE_NEWS = ('flow_state', 'not_asked', 'switches', 'restored', 'changes', 'closed', 'steps',
-             'news')
+DONE_NEWS = ('flow_state', 'not_asked', 'switches', 'restored', 'changes', 'epic_stages', 'closed',
+             'steps', 'news')
 
 
 def flow_session_dirs(flow, cache):
@@ -173,6 +174,9 @@ class FlowWatch:
         restored = restores(self.folder)
         if restored[cur.get('restored') or 0:]:
             found['restored'] = restored[cur.get('restored') or 0:]
+        stages = epicstage.entries(flow)
+        if stages[cur.get('epic_stages') or 0:]:
+            found['epic_stages'] = stages[cur.get('epic_stages') or 0:]
         change_log = changes.lines(flow)
         change_news = changes.update_lines(flow, change_log[cur.get('changes') or 0:])
         if change_news:
@@ -243,6 +247,7 @@ class FlowWatch:
         self.last = {'info': info, 'questions': questions, 'head': head, 'steps': steps,
                      'state': state, 'not_asked': len(skipped), 'restored': len(restored),
                      'switch_lines': len(switch_lines), 'changes': len(change_log),
+                     'epic_stages': len(stages),
                      'wake_to_arm': arm, 'sessions': sessions}
         if state == DONE:  # it ends each wait at once
             return {'done': True, **{k: v for k, v in found.items() if k in DONE_NEWS}}
@@ -276,6 +281,7 @@ class FlowWatch:
         updates = [skipped_line(d) for d in found.get('not_asked') or []]
         updates += [f"♻ {d.get('text')}" for d in found.get('restored') or []]
         updates += found.get('changes') or []
+        updates += [epicstage.line(d) for d in found.get('epic_stages') or []]
         for d, meta, st, fresh in last['sessions']:
             if not found and grouped.holds(fresh):
                 held = True
@@ -331,6 +337,7 @@ class FlowWatch:
             lost=sorted(set(cur.get('lost') or []) | {x['session'] for x in out['lost']}),
             not_asked=last['not_asked'], restored=last['restored'],
             switch_lines=last['switch_lines'], changes=last['changes'],
+            epic_stages=last['epic_stages'],
             lapsed={k: v for k, v in reported_lapsed.items() if lapsed_now.get(k) == v},
             limits=sorted({*(cur.get('limits') or []), *([arm['reset']] if arm else [])})[-20:],
             held=cur.get('held') if held else None, t=now())

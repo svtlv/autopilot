@@ -10,10 +10,12 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
 The text is for the user, so it names no step of a chat. Titles, questions and reasons come from
 the repository and from models: `plain` takes out each character that can control a terminal.
 
-Layer: this module imports `decidelaunch`, `epicexplain`, `flows`, `report` and `timing`.
+Layer: this module imports `decidelaunch`, `epicexplain`, `epicstage`, `flows`, `report` and
+`timing`.
 """
 import re
 
+from . import epicstage
 from .decidelaunch import is_decide
 from .epicexplain import short
 from .flows import QUIET_STATES
@@ -187,6 +189,17 @@ def work_lines(data, info):
     return [*lines, '', 'Sessions:', *session_lines(data.get('sessions') or [])]
 
 
+def epic_state(data):
+    """` · ready to merge` when the gate found the final request ready, else ` · <the last news line
+    of the gate>: <its reason>` (the reason says when only the user can act), else ''."""
+    shown = epicstage.view(epicstage.last(data.get('decisions')))
+    if not shown:
+        return ''
+    if shown['ready']:
+        return f" · {plain(shown['news'])}"
+    return ' · ' + joined(f"not ready: {plain(shown['news'])}", brief(shown['reason']))
+
+
 def request_lines(data):
     """The pull requests with their whole links. `git.published` of an epic that has no request can
     be the line of a story, so an epic takes only `design.pr` and the links of its stories."""
@@ -194,7 +207,7 @@ def request_lines(data):
     if not design and not steps:
         return [plain((data.get('git') or {}).get('published')) or 'None. Nothing was published.']
     link = plain((design or {}).get('pr'))
-    return [f'Epic: {link}' if link else 'The epic has no pull request.'] + [
+    return [f'Epic: {link}{epic_state(data)}' if link else 'The epic has no pull request.'] + [
         f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
 
 
