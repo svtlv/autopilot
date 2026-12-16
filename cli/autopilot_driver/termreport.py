@@ -31,9 +31,14 @@ SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
 CHANGE = 'To change a decision, revise the plan and run it again, or revert the commit.'
 
 
+def safe(line):
+    """line with a space for each character that can control a terminal. Its other spaces stay."""
+    return ''.join(c if c.isprintable() else ' ' for c in line)
+
+
 def plain(text):
     """text as one line that is safe in a terminal: no escape sequence and no control character."""
-    return ' '.join(''.join(c if c.isprintable() else ' ' for c in str(text or '')).split())
+    return ' '.join(safe(str(text or '')).split())
 
 
 def brief(text, limit=TEXT_LIMIT):

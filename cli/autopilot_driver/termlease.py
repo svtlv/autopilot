@@ -31,6 +31,12 @@ def same_lease(held, me):
     return bool(held.get('pid')) and (held['pid'], held.get('owner')) == (me['pid'], me['owner'])
 
 
+def lost(held, me):
+    """True when another watcher took the lease `held` from `me`, also when its watch ended since:
+    a chat ends its watch with each report and starts the next one."""
+    return bool(held) and held.get('owner') != me['owner']
+
+
 def holder(flow):
     """Who has the watcher lease of a flow: {kind, owner, live}. The kind is `chat` or `terminal`,
     or None with no lease. A watch that ended keeps its owner, with `live` false."""

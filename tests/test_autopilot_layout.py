@@ -37,9 +37,9 @@ MAX_ENTRY_LINES = 40
 STANDARD_MODULES = frozenset((
     'argparse', 'ast', 'base64', 'codecs', 'collections', 'concurrent', 'contextlib', 'csv',
     'ctypes', 'dataclasses', 'datetime', 'difflib', 'email', 'errno', 'fcntl', 'functools',
-    'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath', 're',
-    'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat', 'subprocess',
-    'sys', 'tempfile', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
+    'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath',
+    'queue', 're', 'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat',
+    'subprocess', 'sys', 'tempfile', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {

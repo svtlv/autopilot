@@ -354,6 +354,13 @@ def holds_watch(folder, me):
     return termlease.same_lease(read_json(folder / 'watcher.json', {}) or {}, me)
 
 
+def end_watch(folder, me):
+    """End the lease `me` of a watcher whose call stopped. The lease of a newer watch stays."""
+    with watch_lock(folder):
+        if holds_watch(folder, me):
+            write_json(folder / 'watcher.json', {'pid': None, 'owner': me['owner'], 'ended': now()})
+
+
 def replaced(folder, me):
     """True when a newer watch holds the lease: another process, or another owner in this one. A
     lease that went with the state folder is written again (`superseded`). It takes watch_lock."""
@@ -402,8 +409,8 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
         if is_set(stop):
             return None
         old = read_json(folder / 'watcher.json', {}) or {}
-        if keep and old and old.get('owner') != owner:
-            return TAKEN  # also after that watch ended: its chat starts the next one
+        if keep and termlease.lost(old, me):
+            return TAKEN
         watch = FlowWatch(flow, me)  # reads the cursor after the report of the older call
         # a terminal that attaches shows everything again: its screen is empty
         replay = new_chat(old, watch.cursor, owner) or (terminal and not keep)

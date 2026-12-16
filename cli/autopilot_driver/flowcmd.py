@@ -32,6 +32,11 @@ def flow_note(flow, text, reason=None, by='autopilot'):
     log_decision(common.flow_dir(flow), kind='note', by=by, text=text, reason=reason)
 
 
+def answered_kind(summary):
+    """The flow kind that an answer to the triage question names."""
+    return 'complex' if 'epic' in summary.lower() else 'simple'
+
+
 def set_kind(flow, kind, reason=None):
     """Record the triage result of a pending flow (once): simple (one story) or complex (an epic)."""
     if kind not in KINDS:

@@ -1,6 +1,7 @@
 """The plain text of a `flow next` report (`flow_text`): one line per fact, the head question and
 its commands, and the form of the question last. `tag` names the story and kind of a session.
-`flowwatch` makes the report; nothing here reads or writes a state file.
+`flowwatch` makes the report; nothing here reads or writes a state file. A terminal (`termwatch`)
+shows `place_parts` and `news_lines`: the parts with no step of a chat.
 """
 from . import switchreport
 from .common import one_line
@@ -101,25 +102,25 @@ def wake_lines(out):
     return lines
 
 
-def flow_text(out):
-    """The `flow next` report as short plain text: one line per fact, the question last."""
-    ap, flow = 'AP', out['flow']
-    head = [f"flow {flow} · {out.get('kind')} · stage {out.get('stage')}"]
+def place_parts(out):
+    """Where the flow is, as the parts of one line: the kind and stage, the epic, the stories."""
+    parts = [f"flow {out['flow']} · {out.get('kind')} · stage {out.get('stage')}"]
     if out.get('epic'):
-        head.append(f"epic {out['epic']}")
+        parts.append(f"epic {out['epic']}")
     if (out.get('state') or 'active') != 'active':
-        head.append(out['state'])
+        parts.append(out['state'])
     stories = out.get('stories')
     if stories:
         active = ', '.join(f'{sid} {state}' for sid, state in stories['active'].items())
-        head.append(f"stories {stories['done']}/{stories['total']} done"
-                    + (f' ({active})' if active else ''))
-    waiting_now = out.get('waiting_for_you') or []
-    head += [f"waiting for you: {w['qid']} (worker {w['worker']})" for w in waiting_now]
-    others = (out.get('open_questions') or 0) - len(waiting_now)
-    if others > 0:
-        head.append(f"{others} {'more ' if waiting_now else ''}open question(s)")
-    lines = [' · '.join(head)]
+        parts.append(f"stories {stories['done']}/{stories['total']} done"
+                     + (f' ({active})' if active else ''))
+    return parts
+
+
+def news_lines(out):
+    """What happened since the last report: a line for each fact, with the command that repairs it.
+    The question and the wake-up have their own lines."""
+    ap, flow, lines = 'AP', out['flow'], []
     done, change = out.get('state') == DONE, out.get('flow_state')
     if change and not done:  # a done flow has its own last line
         lines.append('FLOW opened again: a new runner started in it' if change['from'] == DONE
@@ -150,10 +151,22 @@ def flow_text(out):
     for w in out.get('lapsed') or []:  # only the claim `driver`: a dead conductor
         lines.append(f"QUIET WORKER {w['worker']} ({place_of(w)}): no lease for "
                      f"{round(w['quiet_s'] / 60)} min · check it, then {recover}")
-    lines += wake_lines(out)
+    return lines
+
+
+def flow_text(out):
+    """The `flow next` report as short plain text: one line per fact, the question last."""
+    ap, flow = 'AP', out['flow']
+    head = place_parts(out)
+    waiting_now = out.get('waiting_for_you') or []
+    head += [f"waiting for you: {w['qid']} (worker {w['worker']})" for w in waiting_now]
+    others = (out.get('open_questions') or 0) - len(waiting_now)
+    if others > 0:
+        head.append(f"{others} {'more ' if waiting_now else ''}open question(s)")
+    lines = [' · '.join(head), *news_lines(out), *wake_lines(out)]
     if out.get('question'):
         lines += question_lines(out['question'])
-    if done:
+    if out.get('state') == DONE:
         lines.append(FLOW_DONE)
     elif out.get('heartbeat'):
         lines.append(f'NO NEWS · run {ap} flow next --flow {flow} again')

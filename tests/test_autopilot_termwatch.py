@@ -1,17 +1,26 @@
-"""The terminal watcher of a flow (`flow watch`): the final report that it prints."""
+"""The terminal watcher of a flow (`flow watch`): its loop, and the final report that it prints."""
 import copy
+import io
+import os
 from pathlib import Path
+import queue
 import sys
+import threading
+import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import common, flows, report, termreport  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
+    termreport, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
+from test_autopilot_termlease import LeaseCase  # noqa: E402
 
 FLOW = 'flow-20261201-100000-abcd'
 PR = 'https://github.com/o/r/pull/'
@@ -238,6 +247,533 @@ class ReportOfARealFlow(FlowRepo):
         self.assertNotIn('only a note', text)
         self.assertIn(f'Goal: add caching\nBranch: {self.branch}', rest)
         self.assertIn(f'3. Pull request\nOpened pull request {PR}3 (a into b)\n', rest)
+
+
+WAIT_S = 20  # the longest real wait of a step for the other thread
+
+
+class Keyboard:
+    """A fake input: `readline` blocks until the test types a line or ends the input."""
+
+    def __init__(self):
+        self.lines = queue.Queue()
+
+    def readline(self):
+        line = self.lines.get()
+        if isinstance(line, BaseException):
+            raise line
+        return line
+
+    def type(self, text):
+        self.lines.put(text + '\n')
+
+    def interrupt(self):
+        self.lines.put(KeyboardInterrupt())
+
+    def end(self):
+        self.lines.put('')
+
+
+class Screen(io.StringIO):
+    """A fake output. tty: it is a terminal, so it gets the prompt."""
+    tty = False
+
+    def isatty(self):
+        return self.tty
+
+
+class WatcherCase(LeaseCase):
+    """One watcher in this process. Its poll thread runs the next of `polls` at each poll and moves
+    the clock by one second. With no poll left it waits for the end of the watch, so the clock
+    stands still and no test depends on the speed of the machine."""
+
+    def setUp(self):
+        super().setUp()
+        self.keyboard, self.screen, self.watcher = Keyboard(), Screen(), None
+        self.launch = self.patched(mock.patch.object(
+            conductlaunch, 'start', side_effect=lambda flow, by: {'flow': flow, 'method': 'fake'}))
+
+    def patched(self, patcher):
+        self.addCleanup(patcher.stop)
+        return patcher.start()
+
+    def tick(self, seconds):
+        super().tick(seconds)
+        if not self.polls and self.watcher and threading.current_thread() is self.watcher.poller:
+            self.assertTrue(self.watcher.stop.wait(WAIT_S), 'the watch did not end')
+
+    def until(self, text):
+        """A step that waits until the screen has the text."""
+        def wait():
+            end = time.monotonic() + WAIT_S
+            while text not in self.screen.getvalue():
+                self.assertLess(time.monotonic(), end, f'{text!r} is not in:\n{self.text()}')
+                time.sleep(0.002)
+        return wait
+
+    def types(self, line):
+        return lambda: self.keyboard.type(line)
+
+    def later(self, seconds):
+        def move():
+            self.clock += seconds
+        return move
+
+    def watch(self, *polls, poll_s=60):
+        """The exit code of a watcher while its poll thread does these steps. blocked: the watch
+        ended while its reader thread still waited for a line."""
+        self.polls = list(polls)
+        self.watcher = watcher = termwatch.Watcher(self.flow, self.keyboard, self.screen, poll_s)
+        try:
+            return watcher.run()
+        finally:
+            self.assertFalse(watcher.poller.is_alive())
+            self.blocked = watcher.reader.is_alive()
+            if self.blocked:  # one process has one watcher: the next one gets the next lines
+                self.keyboard.end()
+                watcher.reader.join(WAIT_S)
+
+    def text(self):
+        return self.screen.getvalue()
+
+    def count(self, text):
+        return self.text().count(text)
+
+    def question(self, qid=None):
+        """The record of a question (default: the last one)."""
+        found = flows.flow_questions(self.flow)
+        return next(q for q in found if q['qid'] == qid) if qid else found[-1]
+
+    def answers(self, qid):
+        """The answer lines of a question in the decision log of the flow."""
+        return [d['answer'] for d in common.read_jsonl(self.folder / 'decisions.jsonl')
+                if d.get('qid') == qid and d['kind'] == 'answer']
+
+
+class Triage(WatcherCase):
+    """A flow with no kind: the question, its answer and the kind."""
+    ASK = 'One story or an epic?'
+
+    def setUp(self):
+        super().setUp()
+        self.flow = flows.start_flow(None, 'add caching', str(self.repo))['flow']
+        self.folder = common.flow_dir(self.flow)
+
+    def kind(self):
+        info = flows.load_flow(self.flow)
+        return info['kind'], (info.get('triage') or {}).get('reason')
+
+    def check_kind(self, kind, number):
+        """The flow has the kind of option `number`, recorded once, from the only question."""
+        self.assertEqual(self.kind(), (kind, termwatch.TRIAGE['options'][number - 1]))
+        self.assertEqual(len(flows.flow_questions(self.flow)), 1)
+        self.launch.assert_called_once_with(self.flow, 'flow-kind')
+        self.assertEqual(conductrec.read(self.flow)['state'], 'running')
+
+    def answered(self, choice, by='user'):
+        """The triage question is asked and answered, and nothing recorded the kind yet."""
+        self.assertIsNone(termwatch.triage_step(self.flow))
+        questions.answer(self.question()['qid'], choice=choice, by=by)
+
+    def test_the_question_is_asked_and_the_answer_records_the_kind(self):
+        for line, kind, number in (('1', 'simple', 1), ('2', 'complex', 2)):
+            with self.subTest(kind):
+                self.flow = flows.start_flow(None, 'add caching', str(self.repo))['flow']
+                self.folder, self.screen = common.flow_dir(self.flow), Screen()
+                self.launch.reset_mock()
+                self.assertEqual(self.watch(
+                    self.until(self.ASK), self.types(line), self.until('The flow starts as'),
+                    self.keyboard.interrupt), 0)
+                self.assertIn(f'flow {self.flow} · pending · stage triage\n', self.text())
+                self.assertIn('Recommended: One story: one plan, one run, one pull request',
+                              self.text())
+                self.check_kind(kind, number)
+                self.assertEqual(self.question()['answer']['by'], 'user')
+
+    def test_the_text_is_the_one_of_the_chat(self):
+        chat = (ROOT / 'plugin/skills/autopilot/references/orchestrator.md').read_text(
+            encoding='utf-8')
+        for text in (termwatch.TRIAGE['question'], *termwatch.TRIAGE['options'],
+                     f"--from {termwatch.TRIAGE['sender']} ", '--decision triage'):
+            self.assertIn(text, chat)
+
+    def test_a_question_with_no_reply_gives_one_story(self):
+        self.assertEqual(self.watch(
+            self.until(self.ASK), self.later(901), lambda: None,
+            self.until('The flow starts as one story.'), self.keyboard.interrupt), 0)
+        self.check_kind('simple', 1)
+        self.assertEqual(self.question()['answer']['by'], 'auto')
+        self.assertIn('no reply in 15 min: took "One story', self.text())
+
+    def test_an_answer_of_another_place_records_the_kind(self):
+        self.assertEqual(self.watch(
+            self.until(self.ASK), lambda: questions.answer(self.question()['qid'], choice=2),
+            *[lambda: None] * 6, self.until('The flow starts as an epic.'),
+            self.keyboard.interrupt, poll_s=3), 0)
+        self.check_kind('complex', 2)
+
+    def test_the_next_watch_goes_on_after_a_stop_behind_the_answer(self):
+        self.answered(1)
+        self.assertEqual(self.kind(), ('pending', None))
+        self.assertEqual(self.watch(self.keyboard.interrupt), 0)
+        self.check_kind('simple', 1)
+        self.assertNotIn(self.ASK, self.text())
+        self.launch.reset_mock()
+        self.assertIsNone(termwatch.triage_step(self.flow))  # nothing is left to do
+        self.launch.assert_not_called()
+
+    def test_a_stop_between_the_kind_and_the_conductor_is_repaired(self):
+        self.answered(2)
+        with mock.patch.object(flowcmd, 'start_conductor', side_effect=KeyboardInterrupt):
+            self.assertEqual(self.watch(), 0)
+        self.assertIsNone(conductrec.read(self.flow))
+        self.launch.assert_not_called()
+        self.assertEqual(self.watch(self.keyboard.interrupt), 0)
+        self.check_kind('complex', 2)
+
+    def test_a_refused_epic_leaves_the_flow_pending_and_asks_nothing_new(self):
+        with mock.patch.object(gate, 'epic_refusal', return_value='- upgrade the runner'):
+            self.assertEqual(self.watch(self.until(self.ASK), self.types('2')), 1)
+            first, self.screen = self.text(), Screen()
+            self.assertEqual(self.watch(), 1)  # the next watch
+        for text in (first, self.text()):
+            self.assertIn('- upgrade the runner\n', text)
+            self.assertIn(f'autopilot flow kind --flow {self.flow} --kind simple', text)
+        self.assertNotIn(self.ASK, self.text())
+        self.assertEqual((self.kind(), self.question()['state']), (('pending', None), 'answered'))
+        self.launch.assert_not_called()
+        self.assertEqual(self.watch(self.keyboard.interrupt), 0)  # after the repair
+        self.check_kind('complex', 2)
+
+    def test_the_kind_that_the_chat_records_in_this_moment_is_no_refusal(self):
+        self.answered(2)
+
+        def late():
+            self.edit_flow_json(self.flow, kind='simple')
+            return None
+        with mock.patch.object(gate, 'epic_refusal', late):
+            self.assertIsNone(termwatch.triage_step(self.flow))
+
+    def test_an_interrupt_in_the_triage_says_that_the_flow_waits(self):
+        self.assertEqual(self.watch(self.until(self.ASK), self.keyboard.interrupt), 0)
+        self.assertIn('The flow waits for its kind', self.text())
+        self.assertNotIn('The flow goes on', self.text())
+
+
+class Asking(WatcherCase):
+    """The questions of a flow, the typed replies and the deadline."""
+    TIMEOUT = 600  # of the policy key `choice`
+
+    def test_a_question_is_printed_and_its_timer_starts_then(self):
+        qid = self.add()
+        self.clock += 500
+        seen = []
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}: Which store?'),
+            lambda: seen.append((self.question(qid), self.clock)), self.keyboard.interrupt), 0)
+        [(q, t)] = seen
+        self.assertGreaterEqual(q['shown'], 1_000_500)
+        self.assertEqual(q['deadline'], q['shown'] + self.TIMEOUT)
+        self.assertLessEqual(q['shown'], t)
+        for line in ('  1. SQLite\n', 'Recommended: SQLite (fewer services)\n',
+                     'Default: the recommended answer is taken at '):
+            self.assertIn(line, self.text())
+        self.assertEqual(self.count(f'Question {qid}'), 1)
+
+    def test_the_next_poll_starts_after_the_question_is_marked_as_shown(self):
+        qid, calls = self.add(), []
+        next_, shown = flowwatch.flow_next, questions.shown
+
+        def slow(asked):
+            before = len(calls)
+            time.sleep(0.05)  # a poll that does not wait starts here, and reports the head again
+            self.assertEqual(len(calls), before)
+            return shown(asked)
+        with mock.patch.object(flowwatch, 'flow_next', lambda *args, **kw: (
+                calls.append(1), next_(*args, **kw))[1]), \
+                mock.patch.object(questions, 'shown', slow):
+            self.assertEqual(self.watch(
+                self.until(f'Question {qid}'), self.keyboard.interrupt), 0)
+        self.assertEqual(self.count(f'Question {qid}'), 1)
+
+    def test_a_question_with_no_reply_clears_the_prompt_and_shows_the_answer(self):
+        for tty in (True, False):
+            with self.subTest(tty=tty):
+                qid, self.screen = self.add(f'Which store (tty {tty})?'), Screen()
+                self.screen.tty = tty
+                took = f'⏱ {qid} no reply in 10 min: took "SQLite"\n'
+                self.assertEqual(self.watch(
+                    self.until(f'Question {qid}'), self.later(self.TIMEOUT), lambda: None,
+                    self.until(took), self.types('2'), self.until('No question is open'),
+                    self.keyboard.interrupt), 0)
+                self.assertEqual(self.answers(qid), ['SQLite'])
+                before = self.text().split(took)[0]
+                if tty:
+                    self.assertRegex(before, r'\n> \r +\r$')
+                else:
+                    self.assertNotIn('\r', self.text())
+                    self.assertNotIn('> ', self.text())
+
+    def test_the_replies(self):
+        qid = self.add()
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'),
+            self.types('7'), self.until('The reply is not clear: there is no option 7'),
+            self.types('wait'), self.until('You have more time. Default: the recommended'),
+            lambda: self.assertEqual(self.question(qid)['extended_s'], 1800),
+            self.types('files'), self.until(f'{qid} is answered: Files\n'),
+            self.types('1'), self.until('No question is open: the line was not used.\n'),
+            self.keyboard.interrupt), 0)
+        self.assertEqual(self.count(f'Question {qid}'), 2)  # again after the unclear reply
+        self.assertEqual(self.answers(qid), ['Files'])
+        self.assertEqual(self.question(qid)['answer']['by'], 'user')
+
+    def test_a_late_reply_never_goes_to_the_next_question(self):
+        first, second = self.add(), self.add('Which cache?')
+
+        def answered_elsewhere():
+            questions.answer(first, choice=2)
+            self.keyboard.type('1')
+            self.until(f'question {first} is answered (by user: Files)\n')()
+            self.assertEqual(self.question(second)['state'], 'open')
+        self.assertEqual(self.watch(
+            self.until(f'Question {first}'), answered_elsewhere, lambda: None,
+            self.until(f'Question {second}'), self.types('1'),
+            self.until(f'{second} is answered: SQLite'), self.keyboard.interrupt), 0)
+        self.assertEqual((self.answers(first), self.answers(second)), (['Files'], ['SQLite']))
+
+    def test_a_reply_behind_the_deadline_prints_the_end_of_the_question_once(self):
+        qid = self.add()
+
+        def late():
+            self.clock += self.TIMEOUT
+            self.keyboard.type('2')
+            self.until(f'question {qid} is answered (by auto: SQLite)\n')()
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'), late, *[lambda: None] * 4, self.keyboard.interrupt,
+            poll_s=2), 0)
+        self.assertEqual(self.answers(qid), ['SQLite'])
+        self.assertNotIn('no reply in', self.text())
+
+    def test_a_reply_that_cannot_go_out_yet_keeps_the_question(self):
+        qid = self.add()
+        with mock.patch.object(questions, 'settle', side_effect=flows.FlowError('edit it first')):
+            self.assertEqual(self.watch(
+                self.until(f'Question {qid}'), self.types('1'), self.until('edit it first\n'),
+                self.types('1'), self.until('edit it first\nedit it first\n'),
+                self.keyboard.interrupt), 0)
+
+    def test_a_reminder_is_one_line_and_a_replay_starts_no_new_timer(self):
+        qid = self.add('Accept the epic?', kind='draft', options=None, decision='design')
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'), self.later(2700), lambda: None,
+            self.until(f'Reminder: question {qid} still waits for you. Default: the'),
+            self.keyboard.interrupt), 0)
+        self.assertEqual(self.count(f'Question {qid}'), 1)
+        before = self.question(qid)
+        self.clock += 60
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'), self.keyboard.interrupt), 0)
+        self.assertEqual(self.question(qid)['deadline'], before['deadline'])
+
+    def test_the_watch_goes_on_after_the_end_of_the_input(self):
+        qid = self.add()
+        self.screen.tty = True
+
+        def stop():  # no input is left to raise the interrupt
+            self.watcher.events.put((termwatch.INTERRUPT, None))
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'), self.keyboard.end, self.until('The input ended'),
+            self.later(self.TIMEOUT), lambda: None, self.until('took "SQLite"'), stop), 0)
+        self.assertNotIn('> ', self.text().split('The input ended')[1])
+
+    def test_the_answer_lines(self):
+        base = {'qid': 'f.q1', 'state': 'answered', 'answer': {'summary': 'yes'}}
+        for more, lines in (
+                ({}, ['f.q1 is answered: yes']),
+                ({'accept_error': 'the file changed'}, [
+                    'f.q1 is answered: yes', '! f.q1: the epic was not accepted: the file changed']),
+                ({'state': 'stale', 'stale_reason': 'the session ended'},
+                 ['f.q1 is stale, nothing sent: the session ended']),
+                ({'state': 'open', 'kept_answer': {'summary': 'no'}}, [
+                    'The answer of f.q1 is kept: no. Its session is lost, and it gets the answer '
+                    'when it runs again.'])):
+            with self.subTest(lines[-1]):
+                self.assertEqual(termwatch.answer_lines({**base, **more}), lines)
+
+
+class News(WatcherCase):
+    """What happens in the flow, as lines."""
+
+    def test_the_updates_and_the_problems_name_their_command(self):
+        sdir = self.make_session(self.flow, 's1', events=[
+            {'seq': 1, 't': '10:00:00', 'kind': 'failed', 'error': 'bad \x1b[2J text'}])
+        flows.claim(self.flow, conductrec.LABEL, 'run')
+        self.clock += common.WATCH_GAP_S + 60  # its lease runs out
+
+        def lost():
+            common.write_json(sdir / 'state.json', dict(
+                common.read_json(sdir / 'state.json'), pid=-1, pid_token='gone'))
+        recover = f'run autopilot flow recover --flow {self.flow}\n'
+        with mock.patch.object(common, 'owner_gone', lambda pid, token=None: pid == -1):
+            self.assertEqual(self.watch(
+                self.until('QUIET WORKER driver (run): no lease for 4 min'), lost, lambda: None,
+                self.until('LOST session s1 (run): running but its supervisor exited'),
+                self.keyboard.interrupt), 0)
+        self.assertEqual(self.count(recover), 2)
+        self.assertIn(f'flow {self.flow} · simple · stage run\n', self.text())
+        self.assertNotIn('\x1b', self.text())
+        self.assertNotIn('AP ', self.text())
+
+    def report(self, **more):
+        return {'flow': self.flow, 'kind': 'complex', 'stage': 'steps', 'state': 'active',
+                'closed': [], 'question': None, 'wake_due': None, 'wake_to_arm': None, **more}
+
+    def test_a_story_change_a_switch_and_a_wake_up(self):
+        watcher = termwatch.Watcher(self.flow, self.keyboard, self.screen)
+        wake = {'at_iso': '10:02', 'reset_iso': '10:00'}
+        limit = {'tool': 'claude', 'reset_iso': '10:00', 'at_iso': '10:02', 'long': False}
+        switch = {'old': 'a', 'new': 'b', 'stage': 'run', 'story': '1', 'sessions': [
+            {'session': 's1', 'outcome': 'failed', 'text': 'no login', 'at': None, 'step': '1',
+             'kind': 'run', 'user_step': None, 'new_session': None}]}
+        for out in (
+                self.report(steps_changed=[{'step': '1', 'from': 'running', 'to': 'merging',
+                                            'title': 'Api'}], wake_to_arm=limit),
+                self.report(wake_due=wake, wake_to_arm=limit), self.report(wake_due=wake),
+                self.report(switches=[switch])):
+            self.assertIsNone(watcher.on_report(out))
+        self.assertEqual(self.count('stage steps'), 1)
+        self.assertIn('Story 1: Api: running → merging\n', self.text())
+        self.assertEqual(self.count(f'autopilot flow wake --flow {self.flow} --fire'), 1)
+        self.assertIn('run autopilot resume s1\n', self.text())
+        self.assertNotIn('LIMIT', self.text())
+        self.assertNotIn('AP ', self.text())
+
+
+class Ends(WatcherCase):
+    """A takeover, an interrupt, the end of the flow and an error."""
+
+    def open_lease(self, owner):
+        """The lease of a watch that still waits."""
+        self.put_lease(pid=os.getpid(), proc=common.own_token(), owner=owner)
+
+    def test_a_chat_takes_the_flow_over_and_the_terminal_answers_nothing(self):
+        qid = self.add()
+        calls, real = [], flowwatch.flow_next
+
+        def counted(*args, **kw):
+            calls.append(kw.get('owner'))
+            return real(*args, **kw)
+
+        def take():
+            with mock.patch.object(flowwatch, 'flow_next', real):
+                self.assertTrue(self.chat()['question']['replay'])
+            self.keyboard.type('2')
+        with mock.patch.object(flowwatch, 'flow_next', counted):
+            self.assertEqual(self.watch(self.until(f'Question {qid}'), take, lambda: None), 0)
+            self.assertEqual(set(calls), {self.me})
+            self.assertLessEqual(len(calls), 2)
+        self.assertTrue(self.text().endswith(
+            f'flow {self.flow}: a chat watches it now. This watch ends, and the flow goes on.\n'
+            f'To take it back, run autopilot flow watch --flow {self.flow}\n'))
+        self.assertEqual(self.count('watches it now'), 1)
+        self.assertEqual((self.question(qid)['state'], self.answers(qid)), ('open', []))
+        self.assertEqual(self.lease()['owner'], 'chat-1')
+
+    def test_a_typed_line_after_a_takeover_ends_the_watch(self):
+        qid = self.add()
+
+        def take():
+            self.open_lease('chat-1')
+            self.keyboard.type('2')
+            self.watcher.stop.wait(WAIT_S)  # the poll thread does not see the takeover first
+        self.assertEqual(self.watch(self.until(f'Question {qid}'), take), 0)
+        self.assertIn('a chat watches it now', self.text())
+        self.assertEqual(self.answers(qid), [])
+        self.assertEqual(self.lease()['owner'], 'chat-1')
+
+    def test_a_terminal_stops_a_live_chat_call_and_the_answer_is_there_once(self):
+        qid = self.add()
+        self.assertEqual(self.chat()['question']['qid'], qid)
+        questions.shown(qid)
+        codes = []
+        self.polls = [lambda: codes.append(self.watch(
+            self.until(f'Question {qid}'), self.types('2'), self.until(f'{qid} is answered'),
+            self.keyboard.interrupt))]
+        self.assertIsNone(self.chat(timeout=60))
+        self.assertEqual(codes, [0])
+        self.assertEqual(self.answers(qid), ['Files'])
+        self.assertFalse(questions.same_answer(self.question(qid), 'user', choice=1))
+
+    def test_an_interrupt_ends_the_lease_only(self):
+        qid, self.screen.tty = self.add(), True
+        before = self.files('flow.json')
+        self.assertEqual(self.watch(
+            self.until(f'Question {qid}'),
+            lambda: self.assertEqual(self.lease()['pid'], os.getpid()),
+            self.keyboard.interrupt), 0)
+        self.assertEqual(self.lease(), {'pid': None, 'owner': self.me, 'ended': self.clock})
+        self.assertEqual(self.files('flow.json'), before)
+        self.assertTrue(self.text().endswith(
+            'The watch ended. The flow goes on.\nTo watch it again, run autopilot flow watch '
+            f'--flow {self.flow}\n'))
+
+    def test_an_interrupt_leaves_the_lease_and_the_news_of_a_chat(self):
+        names, seen = ('watcher.json', 'seen.json', 'flow.json'), []
+
+        def take():
+            self.open_lease('chat-1')
+            self.add()  # news that the stopped call must not report
+            seen.append(self.files(*names))
+            self.keyboard.interrupt()
+            self.assertTrue(self.watcher.stop.wait(WAIT_S))
+        self.assertEqual(self.watch(lambda: None, take), 0)
+        self.assertEqual(self.files(*names), seen[0])
+        self.assertNotIn('Question', self.text())
+
+    def test_a_second_interrupt_does_not_stop_the_end_of_the_lease(self):
+        class Impatient(threading.Thread):
+            pressed = False
+
+            def join(self, timeout=None):
+                if not Impatient.pressed:
+                    Impatient.pressed = True
+                    raise KeyboardInterrupt
+                super().join(timeout)
+        with mock.patch.object(termwatch.threading, 'Thread', Impatient):
+            self.assertEqual(self.watch(self.keyboard.interrupt), 0)
+        self.assertTrue(Impatient.pressed)
+        self.assertIsNone(self.lease()['pid'])
+
+    def test_the_end_of_the_flow_gives_the_final_report_while_the_input_blocks(self):
+        for state, code in (('done', 0), ('stopped', 1)):
+            with self.subTest(state):
+                self.screen = Screen()
+                self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+                self.folder = common.flow_dir(self.flow)
+                self.assertEqual(self.watch(
+                    lambda: self.edit_flow_json(self.flow, state=state), lambda: None), code)
+                self.assertTrue(self.blocked and self.watcher.reader.daemon)
+                self.assertTrue(flows.load_flow(self.flow)['reported'])
+                report_text = f'Autopilot report: {self.flow}\n\n1. Decided without you\n'
+                self.assertIn(report_text, self.text())
+                self.assertIn(f'Goal: add caching\nResult: {state}\n', self.text())
+                lease, self.screen = self.lease(), Screen()
+                self.assertEqual(self.watch(), code)  # again: the report and no new lease
+                self.assertIn(report_text, self.text())
+                self.assertEqual(self.lease(), lease)
+
+    def test_an_error_of_the_poll_thread_ends_the_watch(self):
+        def broken():
+            raise common.LockTimeout('flow.lock is still locked')
+        with self.assertRaisesRegex(common.LockTimeout, 'still locked'):
+            self.watch(broken)
+        self.assertIsNone(self.lease()['pid'])
+
+    def test_an_unknown_flow_is_an_error_that_writes_nothing(self):
+        with self.assertRaisesRegex(flows.FlowError, 'unknown flow'):
+            termwatch.Watcher(FLOW, self.keyboard, self.screen).run()
+        self.assertFalse(common.flow_dir(FLOW).exists())
 
 
 if __name__ == '__main__':
