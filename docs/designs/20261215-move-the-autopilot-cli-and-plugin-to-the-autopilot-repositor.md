@@ -17,7 +17,7 @@
 | 4 | Remove the worker-path code | 2 | done | `docs/plans/20261216-remove-the-worker-path-code.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-4-remove-the-worker-path-code` | [#4](https://github.com/svtlv/autopilot/pull/4) |
 | 5 | Isolate the older tests and use one lock stale name | 4 | done | `docs/plans/20261216-isolate-the-older-tests-and-use-one-lock-stale-name.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-5-isolate-the-older-tests-and-use-one-lock` | [#6](https://github.com/svtlv/autopilot/pull/6) |
 | 6 | Restart a lost conductor in flow recover | 4 | done | `docs/plans/20261216-restart-a-lost-conductor-in-flow-recover.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-6-restart-a-lost-conductor-in-flow-recover` | [#5](https://github.com/svtlv/autopilot/pull/5) |
-| 7 | Make the CLI run on its own | 5, 6 | queued | — | — | — |
+| 7 | Make the CLI run on its own | 5, 6 | done | `docs/plans/20261216-make-the-cli-run-on-its-own.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-7-make-the-cli-run-on-its-own` | [#7](https://github.com/svtlv/autopilot/pull/7) |
 | 8 | The plugin calls the installed CLI | 7 | queued | — | — | — |
 | 9 | Terminal setup and fixed-model setup | 8 | queued | — | — | — |
 | 10 | The terminal flow | 7 | queued | — | — | — |
