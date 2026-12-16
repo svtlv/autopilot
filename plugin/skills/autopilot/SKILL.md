@@ -36,6 +36,7 @@ in full when its step begins:
 
 | Step | Instructions |
 |---|---|
+| The CLI finder (`AP`) | `../../scripts/find_cli.py` |
 | The orchestrator: start, watch, questions, change requests, recovery | `references/orchestrator.md` |
 | The epic format and the design check | `AP guide design-format` (the text of the CLI) |
 | Setup | [Autopilot Setup](../autopilot-setup/SKILL.md) |
@@ -52,6 +53,14 @@ in full when its step begins:
 | Reports for the user, final report | `references/report.md` |
 | Rate limits | `references/limits.md` |
 | Response times | `references/response-times.md` |
+
+`AP` is the installed `autopilot` command. Before the first call, run
+`python3 <skill-dir>/../../scripts/find_cli.py where` once, with `<skill-dir>` the folder of
+this `SKILL.md` (`py -3` on Windows if `python3` is missing). On exit code 0, `AP` is the
+absolute path that it prints (quote it): run that path directly, and do not run the finder
+again. On any other exit code, show the message that the finder printed on stderr, and stop.
+When the CLI fails with a Python error (for example a `SyntaxError` or a missing
+standard-library name), tell the user to update Python to the latest stable version.
 
 ## Working Unattended
 
@@ -162,9 +171,12 @@ The setting is the consent to run and to open the pull request.
 
 ## Step 5 — Watch and Relay
 
-On each return of `AP flow next`: post the tagged update lines as they
-are and relay the head question as "Showing Questions" says
-(`references/orchestrator.md`). A lost session or a dead conductor gives
+On each return of `AP flow next`: post all update lines of the return as
+they are, in order, inside ONE fenced `text` block. Add 1 to 3 short plain
+sentences below the block, and put nothing above it. Action lines (`LOST`,
+`LIMIT`, `NO NEWS`, `FLOW ...`) stay outside the block. Relay the head
+question as "Showing Questions" says (`references/orchestrator.md`). The
+question stays last. A lost session or a dead conductor gives
 `AP flow recover` ("Recover the Flow" there). The user can ask about the
 flow or have it changed at any time: a change of the plan goes to
 `AP change add` ("Change Requests" there), "stop" gives `AP flow stop`, and

@@ -203,9 +203,20 @@ Reply "done" when you finish.
 
 ### When the Driver Cannot Start
 
-The driver needs Python 3.9 or newer. When `python3` (`py -3` on Windows) is
-missing or too old, `AP tools` cannot run. Use the same steps: show each
-command, where to run it and what to do after it, then wait for "done".
+`AP` is the installed `autopilot` command. The finder step (`find_cli.py where`, "Paths" in
+`SKILL.md`) prints its path. When the finder gives no path, `AP tools` cannot run. Show the user the message that the finder printed on stderr, then wait for "done"
+with no time limit:
+
+| Exit code of `where` | Meaning | Action |
+|---|---|---|
+| 3 | no CLI is installed | Show the install commands of the message ("Autopilot CLI" in `install.md`). After "done", run `where` again |
+| 4 | the CLI is below the range of the plugin | Show the upgrade commands of the message ("Autopilot CLI" in `install.md`). After "done", run `where` again |
+| 5 | the CLI is above the range of the plugin | Tell the user to update the plugin with the commands of the message. Do not change the CLI |
+| 6 | the CLI does not answer `--version` | Show the message. Ask the user to run the command with `--version` in a terminal and to fix its error |
+
+The finder and the CLI need Python 3.9 or newer. When `python3` (`py -3` on Windows) is
+missing or too old, the finder cannot start. Use the same steps: show each command, where to
+run it and what to do after it, then wait for "done".
 
 | System | Command |
 |---|---|

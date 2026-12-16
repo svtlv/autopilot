@@ -23,8 +23,10 @@ No chat restarts a worker: `flow recover` reports a lost session and a dead
 conductor, and the watchdog starts the conductor again. `flow recover` also
 gives the chat one command to start a dead conductor.
 
-`AP` is `python3 <autopilot-skill-dir>/../../../cli/autopilot.py`
-(`driver.md`). The terms: an epic is a design document, a story is one
+`AP` is the installed `autopilot` command: the absolute path that
+`python3 <skill-dir>/../../scripts/find_cli.py where` prints once at the start (`py -3` on
+Windows; `<skill-dir>` is the folder of the active `SKILL.md`). On any other exit code, show
+the message of the finder and stop (`driver.md`). The terms: an epic is a design document, a story is one
 step of the epic and one plan, and a task is one `### Task N:` section of
 a plan (`docs-layout.md`).
 
@@ -123,23 +125,49 @@ the flow watcher lease and returns when the flow needs the chat. Routine
 updates (task, review and plan rounds, commits) come together: with the next
 important event, or after 30 minutes ("Grouped Updates" in `driver.md`).
 
+Post all update lines of one return exactly as written, in order, inside ONE
+fenced `text` code block. Add 1 to 3 short plain sentences below the block:
+what the lines mean, what comes next, and whether a question is open. Put
+nothing above the block. A question still comes last. `flow next` prints the
+update lines between two marker lines, with one instruction line, so the chat
+copies the block as it is. The `Stop` hook checks the layout once for each
+turn ("Hooks" in `control.md`). An action line stays outside the block, as
+plain text: the head line, `FLOW ...`, `LOST`, `QUIET WORKER`, `LIMIT`,
+`LONG LIMIT`, `WAKE`, `NO NEWS`, `!` and `next:`. The chat acts on these and
+may name them in its sentences.
+
+A last message with two update lines, two plain sentences and a question:
+
+````markdown
+```text
+Story 3: UserService: planning → running
+[Story 3: UserService · run] ▶ Task 1/5 started: Add the cache · claude-opus-5-5 (high) · chosen by agrouter · steps 0/40
+```
+Story 3 started its run, and its first task has begun.
+One question is open.
+
+<the question, as "Relay a Question" says>
+````
+**Note:** the update lines are in one `text` block, as written. The plain
+sentences are below it. The question is the last part.
+
 | Line | Action |
 |---|---|
-| `[Story 3: UserService · run] ...` or `[plan] ...` | Post the update line as it is. Post nothing else for it. |
+| `[Story 3: UserService · run] ...` or `[plan] ...` | Post the update line in the block, with the other update lines. |
 | `QUESTION <qid> ...` | Relay it (below). The marks `REPLAY`, `REPOST` and `NOT SHOWN` also need the full text again. |
-| `Story 3: UserService: planning → running` | Post it as one line. |
-| `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it as one line ("Change Requests"). |
-| `⏱ <qid> no reply ...` | Post it. The queue took the recommendation. |
-| `⏩ ... (decide = 0)` | Post it as one line. The run starts without the implement question. |
-| `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. |
-| `ACCOUNT CHANGED: <old> → <new> ...` | Post the block. Do not wait for the reset of the old account. See "After an Account Change". |
-| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: `flow recover` gives one `run here` item that starts it again, and the watchdog may start it first. |
-| `LIMIT (...)`, `LONG LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). For `LONG LIMIT`, ask the user first. |
-| `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). |
-| `⏸ The <tool> login does not work any more ...` | Post it. Relay the untimed question of `autopilot` ("Expired Login"). |
-| `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). |
-| `FLOW done ...` | The work is published. Write the final report. Do not run `flow next` again ("End the Flow"). |
-| `NO NEWS` | Post nothing. Run `flow next` again. |
+| `Story 3: UserService: planning → running` | Post it in the block, with the other update lines. |
+| `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it in the block, with the other update lines ("Change Requests"). |
+| `⏱ <qid> no reply ...` | Post it in the block, with the other update lines. The queue took the recommendation. |
+| `⏩ ... (decide = 0)` | Post it in the block, with the other update lines. The run starts without the implement question. |
+| `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. The flow line is outside the block. |
+| `ACCOUNT CHANGED: <old> → <new> ...` | Post it in the block, with the other update lines. Do not wait for the reset of the old account. See "After an Account Change". |
+| `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: `flow recover` gives one `run here` item that starts it again, and the watchdog may start it first. The line is outside the block. |
+| `LIMIT (...)`, `LONG LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). For `LONG LIMIT`, ask the user first. The line is outside the block. |
+| `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
+| `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
+| `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
+| `FLOW done ...` | The work is published. Write the final report. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
+| `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
 
 ## Relay a Question
 
@@ -265,7 +293,7 @@ next safe point of the story, with a decision model (`plan-change`).
   story that is not merged. A SIMPLE flow has one story: leave out `--step`.
 - The text holds no secret and no name of a secret key, and has at most 4000
   characters. Use `--text-file <file>` for a long text.
-- `flow next` shows each state once. Post each line as it is:
+- `flow next` shows each state once. Post each line in the update block, as it is:
 
 | Line | Meaning |
 |---|---|
@@ -366,7 +394,7 @@ account changed ─► AP flow next: stop ─► resume on the new account ─�
 **Note:** the driver moves the runner sessions. The chat runs the items of
 `flow recover` and shows the open question again.
 
-1. Post the block. Do not wait for the reset of the old account.
+1. Post the lines of the block in the update block, with the other update lines. Do not wait for the reset of the old account.
 2. Run `AP flow recover --flow <flow>` and do each item ("Recover the Flow").
 3. Read the line of each session in the block:
 

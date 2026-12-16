@@ -35,5 +35,21 @@ jobs:
         run: mkdir -p /d/t && printf 'TEMP=D:\\t\nTMP=D:\\t\n' >> "$GITHUB_ENV"
       - name: Validate plugins
         run: python scripts/validate_plugins.py
+      # The tests of tests/test_plugin_marketplace.py install the plugin with the real host CLIs.
+      # The versions are pinned: a new host can change its commands. An npm fault on one system must
+      # not hide the results of the other systems, so the next step tells which hosts are present.
+      - name: Install the host CLIs
+        continue-on-error: true
+        run: npm install -g @anthropic-ai/claude-code@2.1.346 @openai/codex@0.177.4
+      - name: Check the host CLIs
+        shell: bash
+        run: |
+          claude --version || echo "claude missing"
+          codex --version || echo "codex missing"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "Windows: a missing host CLI skips its tests (HOST <name>: skipped in the run log)"
+          else
+            echo "AUTOPILOT_REQUIRE_HOSTS=1" >> "$GITHUB_ENV"
+          fi
       - name: Run all tests
         run: python scripts/run_tests.py --all --retries 2

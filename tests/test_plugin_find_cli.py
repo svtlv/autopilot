@@ -1,0 +1,454 @@
+"""Story 8, task 3: the finder `plugin/scripts/find_cli.py` and the version range file.
+
+The finder keeps the safety rules of `toolcheck.lookup`: it never starts a file of the checkout. The
+first class runs one table of cases through both lookups. The second class runs the finder as a
+process with a fake `autopilot` in a temporary folder.
+
+Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` line, or an
+`autopilot.cmd` on Windows. No test starts a real CLI of the user: the process of the finder has a
+temporary `HOME` and a `PATH` of folders that a test names.
+"""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+TESTS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TESTS))
+import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the watchdog are off)
+
+ROOT = TESTS.parent
+sys.path.insert(0, str(ROOT / 'cli'))
+from autopilot_driver import toolcheck  # noqa: E402
+
+FINDER = ROOT / 'plugin/scripts/find_cli.py'
+RANGE_FILE = ROOT / 'plugin/scripts/cli-versions.json'
+SPEC = importlib.util.spec_from_file_location('find_cli', FINDER)
+find_cli = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(find_cli)
+
+POSIX = os.name != 'nt'
+NAME = 'autopilot' if POSIX else 'autopilot.cmd'
+REPO_URL = 'https://github.com/svtlv/autopilot'
+RANGE = '>=1.0.0,<2.0.0'
+WINDOWS_HOST = {'system': 'win32', 'pathext': ('.exe', '.cmd')}
+
+
+def same_case(path):
+    """The path to compare. Windows ignores the case: the finder adds `.CMD` from PATHEXT."""
+    return os.path.normcase(str(path))
+
+
+def fake_cli(folder, version='autopilot 1.2.3', version_exit=0, hang=False, exit_code=0,
+             record=None, name=None):
+    """Write a fake `autopilot` into folder. `--version` prints the version line. Any other call
+    writes its arguments and its input into the files `record` + `.args` and `.stdin`, prints a
+    line to each stream and exits with exit_code. hang: `--version` waits, with a child process."""
+    path = Path(folder) / (name or NAME)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    args_file, stdin_file = f'{record}.args', f'{record}.stdin'
+    if POSIX:
+        text = ('#!/bin/sh\nif [ "$1" = "--version" ]; then\n'
+                + ('  sleep 60 &\n  wait\n' if hang else '')
+                + f"  echo '{version}'\n  exit {version_exit}\nfi\n"
+                + (f"printf '%s\\n' \"$@\" > '{args_file}'\ncat > '{stdin_file}'\n"
+                   if record else '')
+                + f'echo "out line"\necho "err line" >&2\nexit {exit_code}\n')
+        path.write_bytes(text.encode('utf-8'))
+        path.chmod(0o755)
+    else:
+        text = ('@echo off\r\nif "%1"=="--version" (\r\n'
+                + ('  ping -n 30 127.0.0.1 >nul\r\n' if hang else '')
+                + f'  echo {version}\r\n  exit /b {version_exit}\r\n)\r\n'
+                + (f'echo %* > "{args_file}"\r\nmore > "{stdin_file}"\r\n' if record else '')
+                + f'echo out line\r\necho err line 1>&2\r\nexit /b {exit_code}\r\n')
+        path.write_bytes(text.encode('utf-8'))
+    return path
+
+
+def marker_cli(path, marker):
+    """A file that the finder must never start: it writes `marker` when it runs."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if POSIX:
+        path.write_bytes(f"#!/bin/sh\necho ran > '{marker}'\necho 'autopilot 1.2.3'\n".encode())
+        path.chmod(0o755)
+    else:
+        path.write_bytes(f'@echo off\r\necho ran > "{marker}"\r\necho autopilot 1.2.3\r\n'.encode())
+    return path
+
+
+def base_folders():
+    """The folders that every finder process may search: the shell, `git` and system commands."""
+    if POSIX:
+        found = [os.path.dirname(shutil.which(name) or '') for name in ('git', 'sh')]
+        return [f for f in dict.fromkeys(found + ['/usr/bin', '/bin']) if f]
+    system = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32')
+    return [f for f in dict.fromkeys([os.path.dirname(shutil.which('git') or ''), system]) if f]
+
+
+class TreeCase(unittest.TestCase):
+    """A temporary machine: a home folder, a repository with a work folder, and a system folder."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='ap-find-')).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.home = self.folder('users/me')
+        self.repo = self.folder('repo')
+        self.work = self.folder('repo/work')
+        self.bin = self.folder('system/bin')
+        self.other = self.folder('system/other')
+
+    def folder(self, name):
+        path = self.tmp / name
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def link(self, link, target):
+        try:
+            os.symlink(target, link, target_is_directory=Path(target).is_dir())
+        except (OSError, NotImplementedError) as exc:
+            self.skipTest(f'no links here: {exc}')
+        return link
+
+
+class Parity(TreeCase):
+    """`find_cli.lookup` and `toolcheck.lookup` give the same answer for the same machine."""
+
+    def values(self, **changes):
+        values = {'system': 'linux', 'folders': [self.bin], 'env': {}, 'home': self.home,
+                  'cwd': self.work, 'repo': self.repo, 'manager': None}
+        values.update(changes)
+        values['folders'] = [str(f) for f in values['folders']]
+        for name in ('home', 'cwd', 'repo'):
+            values[name] = values[name] and str(values[name])
+        return values
+
+    def assert_agree(self, expected, **changes):
+        """expected: (the path or None, only in the repository or the current folder)."""
+        path, only = expected
+        want = (str(path) if path else None, only)
+        values = self.values(**changes)
+        self.assertEqual(toolcheck.lookup('autopilot', toolcheck.Host(**values)), want)
+        self.assertEqual(find_cli.lookup('autopilot', find_cli.Host(**values)), want)
+
+    def test_one_table_of_cases_gives_the_same_path_in_both_lookups(self):
+        safe = fake_cli(self.bin, name='autopilot')
+        marker_cli(self.repo / 'tools/autopilot', self.tmp / 'm1')
+        marker_cli(self.work / 'bin/autopilot', self.tmp / 'm2')
+        marker_cli(self.work / 'autopilot', self.tmp / 'm3')
+        only_here = self.folder('lonely')
+        marker_cli(self.repo / 'only/autopilot', self.tmp / 'm4')
+        windows = {**WINDOWS_HOST, 'folders': [self.other]}
+        cwd_file = self.work / 'autopilot.cmd'
+        cwd_file.write_bytes(b'@echo off\r\n')
+        table = [
+            ('an absolute PATH folder', {'folders': [self.other, self.bin]}, (safe, False)),
+            ('no program', {'folders': [self.other, only_here]}, (None, False)),
+            ('a relative entry', {'folders': ['bin', self.other]}, (None, True)),
+            ('a relative entry with a safe folder after it',
+             {'folders': ['bin', self.bin]}, (safe, False)),
+            ('the dot entry', {'folders': ['.', self.other]}, (None, True)),
+            ('an empty entry', {'folders': ['', self.other]}, (None, False)),
+            ('a PATH folder in the repository', {'folders': [self.repo / 'tools']}, (None, True)),
+            ('a repository folder first, a safe folder second',
+             {'folders': [self.repo / 'tools', self.bin]}, (safe, False)),
+            ('the current folder on Windows', windows, (None, True)),
+            ('a command only in the repository, not on PATH',
+             {'folders': [self.other]}, (None, False)),
+            ('no repository: the current folder is off limits',
+             {'folders': ['bin', self.other], 'repo': None}, (None, True)),
+        ]
+        for name, changes, expected in table:
+            with self.subTest(case=name):
+                self.assert_agree(expected, **changes)
+
+    def test_a_file_that_links_into_the_repository_never_starts(self):
+        target = marker_cli(self.repo / 'real/autopilot', self.tmp / 'marker')
+        self.link(self.other / 'autopilot', target)
+        self.assert_agree((None, True), folders=[self.other, self.bin])
+
+    def test_a_folder_that_links_into_the_repository_never_starts(self):
+        marker_cli(self.repo / 'tools/autopilot', self.tmp / 'marker')
+        linked = self.link(self.tmp / 'system/linked', self.repo / 'tools')
+        self.assert_agree((None, True), folders=[linked])
+
+
+class InstallFolders(TreeCase):
+    """The folders that the install scripts use come after the PATH folders."""
+
+    def host(self, **changes):
+        values = {'system': 'linux', 'folders': [str(self.other)], 'env': {},
+                  'home': str(self.home), 'cwd': str(self.work), 'repo': str(self.repo)}
+        values.update(changes)
+        return find_cli.Host(**values)
+
+    def test_the_script_folder_of_posix_is_searched_after_path(self):
+        script = fake_cli(self.home / '.local/bin', name='autopilot')
+        self.assertEqual(find_cli.lookup('autopilot', self.host()), (str(script), False))
+        first = fake_cli(self.bin, name='autopilot')
+        self.assertEqual(find_cli.lookup('autopilot', self.host(folders=[str(self.bin)])),
+                         (str(first), False))
+
+    def test_the_script_folder_of_windows_is_searched(self):
+        local = self.folder('users/me/AppData/Local')
+        program = local / 'Programs/autopilot/autopilot.cmd'
+        program.parent.mkdir(parents=True)
+        program.write_bytes(b'@echo off\r\n')
+        host = self.host(system='win32', pathext=('.cmd',), env={'LOCALAPPDATA': str(local)})
+        self.assertEqual(find_cli.lookup('autopilot', host), (str(program), False))
+        self.assertEqual(find_cli.lookup('autopilot', self.host(system='win32', pathext=('.cmd',))),
+                         (None, False))
+
+    def test_an_install_folder_in_the_repository_never_starts(self):
+        home = self.folder('repo/me')
+        marker_cli(home / '.local/bin/autopilot', self.tmp / 'marker')
+        self.assertEqual(find_cli.lookup('autopilot', self.host(home=str(home))), (None, True))
+
+
+class VersionRange(unittest.TestCase):
+    def test_the_range_file_holds_one_range(self):
+        data = json.loads(RANGE_FILE.read_text(encoding='utf-8'))
+        self.assertEqual(data, {'cli': RANGE})
+        self.assertEqual(find_cli.read_range(str(RANGE_FILE))[0], RANGE)
+
+    def test_a_version_is_below_inside_or_above_the_range(self):
+        clauses = find_cli.parse_range(RANGE)
+        for version, state in (((0, 9, 9), 'below'), ((1, 0, 0), 'inside'), ((1, 99, 3), 'inside'),
+                               ((2, 0, 0), 'above'), ((10, 0, 0), 'above')):
+            with self.subTest(version=version):
+                self.assertEqual(find_cli.state_of(version, clauses), state)
+
+    def test_a_range_that_does_not_parse_is_refused(self):
+        for text in ('', '1.0.0', '>=x', '>=1.0.0,', '~=1.0', '>=1.0.0 <2'):
+            with self.subTest(text=text):
+                self.assertIsNone(find_cli.parse_range(text))
+
+    def test_a_bad_range_file_is_refused(self):
+        tmp = Path(tempfile.mkdtemp(prefix='ap-find-'))
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for name, text in (('none.json', None), ('bad.json', '{'), ('list.json', '[]'),
+                           ('type.json', '{"cli": 1}'), ('text.json', '{"cli": "x"}')):
+            with self.subTest(name=name):
+                path = tmp / name
+                if text is not None:
+                    path.write_text(text, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    find_cli.read_range(str(path))
+
+    def test_the_version_line_is_read(self):
+        self.assertEqual(find_cli.parse_version('autopilot 1.2.3\n'), (1, 2, 3))
+        self.assertEqual(find_cli.parse_version('warning\nautopilot 10.0.1\r\n'), (10, 0, 1))
+        for text in ('', 'autopilot unknown\n', 'autopilot\n', 'tool 1.2.3\n', 'autopilot 1.2\n'):
+            with self.subTest(text=text):
+                self.assertIsNone(find_cli.parse_version(text))
+
+
+class Commands(TreeCase):
+    """The finder as a process, and `check` with a fake CLI."""
+
+    def setUp(self):
+        super().setUp()
+        for folder in base_folders():
+            if any(os.path.isfile(os.path.join(folder, n)) for n in ('autopilot', 'autopilot.cmd',
+                                                                      'autopilot.exe')):
+                self.skipTest(f'a real autopilot is in {folder}')
+        self.record = str(self.tmp / 'record')
+
+    def env(self, folders):
+        env = {k: v for k, v in os.environ.items() if k.upper() != 'PATH'}
+        env['PATH'] = os.pathsep.join([str(f) for f in folders] + base_folders())
+        env['LOCALAPPDATA'] = str(self.tmp / 'local')
+        env['HOME'] = env['USERPROFILE'] = str(self.home)
+        return env
+
+    def finder(self, *args, folders=(), cwd=None, stdin=''):
+        return subprocess.run(
+            [sys.executable, str(FINDER), *args], cwd=str(cwd or self.work), env=self.env(folders),
+            input=stdin, capture_output=True, text=True, timeout=60)
+
+    def assert_silent(self, done, code=0):
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (code, '', ''))
+
+    def test_where_prints_the_path_of_a_cli_inside_the_range(self):
+        cli = fake_cli(self.bin)
+        done = self.finder('where', folders=[self.bin])
+        self.assertEqual((done.returncode, same_case(done.stdout.strip()), done.stderr),
+                         (0, same_case(cli), ''))
+
+    def test_where_without_a_cli_gives_the_install_message(self):
+        done = self.finder('where', folders=[self.other])
+        self.assertEqual((done.returncode, done.stdout), (3, ''))
+        for text in (REPO_URL, RANGE, 'install'):
+            self.assertIn(text, done.stderr)
+        self.assertIn('brew install --cask autopilot' if sys.platform == 'darwin'
+                      else 'scripts/install', done.stderr)
+
+    def test_the_install_message_names_the_commands_of_each_system(self):
+        brew = find_cli.install_message('darwin', RANGE)
+        script = find_cli.install_message('linux', RANGE)
+        windows = find_cli.install_message('win32', RANGE)
+        self.assertIn('brew tap svtlv/autopilot https://github.com/svtlv/autopilot.git', brew)
+        self.assertIn('brew install --cask autopilot', brew)
+        self.assertIn('curl -fsSL https://raw.githubusercontent.com/svtlv/autopilot/master/'
+                      'scripts/install.sh | sh', script)
+        self.assertNotIn('brew', script)
+        self.assertIn('irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/'
+                      'install-windows.ps1 | iex', windows)
+        for text in (brew, script, windows):
+            self.assertIn(REPO_URL, text)
+
+    def test_where_with_a_cli_below_the_range_gives_the_upgrade_message(self):
+        fake_cli(self.bin, version='autopilot 0.9.2')
+        done = self.finder('where', folders=[self.bin])
+        self.assertEqual((done.returncode, done.stdout), (4, ''))
+        for text in ('0.9.2', RANGE, 'Upgrade the CLI'):
+            self.assertIn(text, done.stderr)
+
+    def test_where_with_a_cli_above_the_range_says_to_update_the_plugin(self):
+        fake_cli(self.bin, version='autopilot 2.0.0')
+        done = self.finder('where', folders=[self.bin])
+        self.assertEqual((done.returncode, done.stdout), (5, ''))
+        for text in ('2.0.0', RANGE, 'the plugin needs a newer version: update the plugin'):
+            self.assertIn(text, done.stderr)
+
+    def test_where_with_a_version_line_that_does_not_parse(self):
+        for line in ('autopilot unknown', 'hello'):
+            with self.subTest(line=line):
+                fake_cli(self.bin, version=line)
+                done = self.finder('where', folders=[self.bin])
+                self.assertEqual((done.returncode, done.stdout), (6, ''))
+                self.assertIn('the CLI does not answer `--version`', done.stderr)
+
+    def test_where_with_a_cli_that_exits_with_an_error(self):
+        fake_cli(self.bin, version_exit=1)
+        done = self.finder('where', folders=[self.bin])
+        self.assertEqual((done.returncode, done.stdout), (6, ''))
+        self.assertIn('the CLI does not answer `--version`', done.stderr)
+
+    def test_a_cli_that_hangs_ends_with_the_whole_process_tree(self):
+        fake_cli(self.bin, hang=True)
+        host = find_cli.Host(system=sys.platform, folders=[str(self.bin)] + base_folders(),
+                             env=dict(os.environ), home=str(self.home), cwd=str(self.work))
+        start = time.monotonic()
+        with mock.patch.object(find_cli, 'VERSION_TIMEOUT_S', 1):
+            code, path, message = find_cli.check(host)
+        self.assertEqual((code, path), (6, None))
+        self.assertIn('the CLI does not answer `--version`', message)
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_run_gives_the_exit_code_the_streams_and_the_input_of_the_cli(self):
+        fake_cli(self.bin, exit_code=7, record=self.record)
+        done = self.finder('run', 'hook', 'stop', folders=[self.bin], stdin='{"hook": 1}\n')
+        self.assertEqual(done.returncode, 7)
+        self.assertIn('out line', done.stdout)
+        self.assertIn('err line', done.stderr)
+        self.assertEqual(Path(self.record + '.args').read_text().split(), ['hook', 'stop'])
+        self.assertIn('{"hook": 1}', Path(self.record + '.stdin').read_text())
+
+    def test_run_fails_open_without_a_cli_outside_the_range_or_when_the_check_fails(self):
+        self.assert_silent(self.finder('run', 'hook', 'stop', folders=[self.other]))
+        for name, version in (('below', 'autopilot 0.1.0'), ('above', 'autopilot 3.0.0'),
+                              ('no parse', 'hello')):
+            with self.subTest(name=name):
+                fake_cli(self.bin, version=version, record=self.record)
+                self.assert_silent(self.finder('run', 'hook', 'stop', folders=[self.bin]))
+                self.assertFalse(Path(self.record + '.args').exists())
+        fake_cli(self.bin, version_exit=3, record=self.record)
+        self.assert_silent(self.finder('run', 'hook', 'stop', folders=[self.bin]))
+        self.assertFalse(Path(self.record + '.args').exists())
+
+    @unittest.skipUnless(POSIX, 'Windows does not remove the current folder of a process')
+    def test_where_runs_from_a_deleted_current_folder(self):
+        cli = fake_cli(self.bin)
+        gone = self.folder('gone')
+        env = self.env([self.bin])
+        code = ('import os, subprocess, sys; os.chdir(sys.argv[1]); os.rmdir(sys.argv[1]); '
+                'sys.exit(subprocess.call([sys.executable, sys.argv[2], "where"]))')
+        done = subprocess.run([sys.executable, '-c', code, str(gone), str(FINDER)], env=env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, same_case(done.stdout.strip()), done.stderr),
+                         (0, same_case(cli), ''))
+
+    def test_the_run_of_version_has_no_path_folder_that_the_lookup_skips(self):
+        host = find_cli.Host(system='linux', folders=[str(self.bin), str(self.repo / 'tools'), 'rel'],
+                             env={'PATH': 'x', 'KEEP': '1'}, home=str(self.home),
+                             cwd=str(self.work), repo=str(self.repo))
+        env = find_cli.child_env(host)
+        self.assertEqual(env['PATH'], str(self.bin))
+        self.assertEqual(env['KEEP'], '1')
+
+    def test_a_usage_error_gives_exit_2(self):
+        for args in ((), ('wrong',), ('where', 'extra')):
+            with self.subTest(args=args):
+                done = self.finder(*args, folders=[self.bin])
+                self.assertEqual((done.returncode, done.stdout), (2, ''))
+                self.assertIn('usage', done.stderr)
+
+    def test_a_file_of_the_checkout_never_runs(self):
+        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True, capture_output=True)
+        sub = self.folder('repo/sub')
+        markers = []
+        for where in ('tools', 'sub/tools', 'sub', 'other-tools'):
+            marker = self.tmp / f'marker-{len(markers)}'
+            markers.append(marker)
+            marker_cli(self.repo / where / NAME, marker)
+        folders = [self.repo / 'tools', 'tools', '', '.', '../other-tools', self.repo / 'sub']
+        for command in (('where',), ('run', 'hook', 'stop')):
+            with self.subTest(command=command):
+                done = self.finder(*command, folders=folders, cwd=sub)
+                self.assertEqual(done.returncode, 3 if command[0] == 'where' else 0)
+                self.assertEqual(done.stdout, '')
+                for marker in markers:
+                    self.assertFalse(marker.exists(), marker)
+                if command[0] == 'where':
+                    self.assertIn('install', done.stderr)
+                    self.assertNotIn(str(self.repo), done.stderr)
+                    self.assertNotIn(str(ROOT), done.stderr)
+                else:
+                    self.assertEqual(done.stderr, '')
+
+    def test_no_message_holds_a_path_of_the_checkout(self):
+        for version in ('autopilot 0.9.0', 'autopilot 2.0.0', 'hello'):
+            fake_cli(self.bin, version=version)
+            done = self.finder('where', folders=[self.bin])
+            self.assertNotEqual(done.returncode, 0)
+            self.assertNotIn(str(ROOT), done.stderr)
+            self.assertNotIn(str(self.repo), done.stderr)
+        for system in ('darwin', 'linux', 'win32'):
+            for text in (find_cli.install_message(system, RANGE),
+                         find_cli.upgrade_message(system, '0.9.0', RANGE),
+                         find_cli.plugin_message('2.0.0', RANGE)):
+                self.assertNotIn(str(ROOT), text)
+
+    @unittest.skipUnless(POSIX, 'a folder that the PATH of Windows ignores')
+    def test_a_cli_in_the_install_folder_is_found_when_path_has_none(self):
+        cli = fake_cli(self.home / '.local/bin', name='autopilot')
+        done = self.finder('where', folders=[self.other])
+        self.assertEqual((done.returncode, same_case(done.stdout.strip())),
+                         (0, same_case(cli)))
+
+    def test_the_cli_of_the_checkout_is_inside_the_range_of_the_file(self):
+        done = subprocess.run([sys.executable, str(ROOT / 'cli/autopilot.py'), '--version'],
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        version = find_cli.parse_version(done.stdout)
+        self.assertIsNotNone(version, done.stdout)
+        _, clauses = find_cli.read_range(str(RANGE_FILE))
+        self.assertEqual(find_cli.state_of(version, clauses), 'inside')
+
+    def test_the_finder_names_no_path_of_the_driver(self):
+        text = FINDER.read_text(encoding='utf-8')
+        self.assertNotIn('autopilot.py', text)
+        self.assertNotIn('../cli', text)
+
+
+if __name__ == '__main__':
+    unittest.main()

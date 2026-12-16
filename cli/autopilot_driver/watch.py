@@ -3,7 +3,7 @@ import contextlib
 import os
 import time
 
-from . import common, grouped, guard, watchdog
+from . import common, grouped, guard, updateblock, watchdog
 from .patterns import REVIEW_ALL, REVIEW_NONE
 from .common import (
     clean_line, emit, now, one_line, read_json, read_jsonl, session_active, session_dir,
@@ -399,7 +399,8 @@ def next_text(out, sdir, worker=None):
     """The `next` report as short plain text: one line per fact, the open prompt last.
 
     For a worker (`next --worker`) the "run again" line keeps --worker, and a prompt of a
-    queue session also shows how to relay it to the flow's question queue.
+    queue session also shows how to relay it to the flow's question queue. The update lines are
+    one block for the chat (`updateblock`); a worker posts nothing, so its lines stay plain.
     """
     sid = out['session']
     ap = 'AP'
@@ -415,7 +416,8 @@ def next_text(out, sdir, worker=None):
     if model.get('model'):
         head.append(model_label(model))
     lines = [' · '.join(head)]
-    lines += out.get('updates') or []
+    updates = out.get('updates') or []
+    lines += updates if worker else updateblock.block_lines(updates)
     limit = out.get('limit')
     if limit:
         lines.append(limit_line(limit))

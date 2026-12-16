@@ -26,7 +26,7 @@ import temp_home  # noqa: E402,F401  (before the driver: no test reads the real 
 import autopilot_ready  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     capabilities, common, docsconfig, events, grouped, ini, patterns, place, plancheck, report,
-    supervisor, timing, updates, wake, watch, worktree)
+    supervisor, timing, updateblock, updates, wake, watch, worktree)
 
 
 def prepare_worktree(repo, plan, cli_args, path=None, baseline=None):
@@ -944,6 +944,44 @@ class PostedUpdates(unittest.TestCase):
         self.assertNotIn('claude evaluating', out['reason'])
         self.assertIsNone(self.stop())  # checked once: never a loop
         self.assertFalse((self.sdir / watch.TO_POST).exists())
+
+    def test_a_line_as_plain_text_blocks_once_and_a_line_in_a_block_passes(self):
+        lines = [self.CODEX_1, self.CLAUDE_1]
+        block = '\n'.join(updateblock.block_lines(lines))
+        for message, stops in ((f'Posted: {self.CODEX_1} and {self.CLAUDE_1}', True),
+                               (f'{block}\nThe run goes on.', False),
+                               (f'```text\n{self.CODEX_1}\n```\nThen\n```text\n{self.CLAUDE_1}\n```',
+                                False),
+                               (f'```text\n{self.CODEX_1}\n```\n{self.CLAUDE_1}', True)):
+            with self.subTest(message=message):
+                self.transcript.write_text('')
+                watch.note_to_post(self.sdir, lines)
+                self.chat(message)
+                out = self.stop()
+                self.assertEqual(out is not None, stops)
+                if stops:
+                    self.assertIn('not inside a code block', out['reason'])
+                    self.assertNotIn('not in the last message', out['reason'])
+                self.assertIsNone(self.stop())  # checked once
+                self.assertFalse((self.sdir / watch.TO_POST).exists())
+
+    def test_a_host_with_no_way_to_see_the_chat_fails_open(self):
+        watch.note_to_post(self.sdir, [self.CODEX_1])
+        self.assertIsNone(self.stop(transcript_path=str(self.base / 'no-transcript.jsonl')))
+        self.assertTrue((self.sdir / watch.TO_POST).exists())
+
+    def test_next_prints_the_updates_as_one_block_and_a_worker_keeps_plain_lines(self):
+        out = {'session': 's1', 'kind': 'run', 'status': 'running', 'seq': 7,
+               'updates': [self.CODEX_1, self.CLAUDE_1 + '\n   Plan: x', 'a `b` ```c```']}
+        lines = watch.next_text(out, self.sdir).splitlines()
+        first, last = lines.index(updateblock.OPEN_MARK), lines.index(updateblock.CLOSE_MARK)
+        self.assertEqual(lines[first + 1:last], [
+            '````text', self.CODEX_1, self.CLAUDE_1, '   Plan: x', 'a `b` ```c```', '````'])
+        self.assertEqual(lines[-1], 'seq 7')  # the other lines stay outside the block
+        worker = watch.next_text(out, self.sdir, 'story-1').splitlines()
+        self.assertNotIn(updateblock.OPEN_MARK, worker)
+        self.assertEqual(worker[1:4], [self.CODEX_1, self.CLAUDE_1, '   Plan: x'])
+        self.assertNotIn(updateblock.OPEN_MARK, watch.next_text(dict(out, updates=[]), self.sdir))
 
 
 class StepsSummary(unittest.TestCase):

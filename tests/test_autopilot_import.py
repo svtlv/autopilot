@@ -110,6 +110,38 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.text.count(run_all), 1)
         self.assertLess(self.text.index(validate), self.text.index(run_all))
 
+    def test_each_npm_install_pins_a_version_and_both_hosts_are_installed(self):
+        """The tests of the marketplace fixtures use the real host CLIs: a new host can change its
+        commands, so CI installs the checked versions only."""
+        installs = re.findall(r'(?m)^\s*run: (npm install\b.*)$', self.text)
+        self.assertEqual(len(installs), 1, 'one step installs the host CLIs')
+        packages = [word for word in installs[0].split()[2:] if not word.startswith('-')]
+        for package in packages:
+            with self.subTest(package=package):
+                self.assertRegex(package, r'^@?[\w.-]+(?:/[\w.-]+)?@\d+\.\d+\.\d+$')
+        self.assertEqual(sorted(re.sub(r'@\d+\.\d+\.\d+$', '', name) for name in packages),
+                         ['@anthropic-ai/claude-code', '@openai/codex'])
+        self.assertNotRegex(self.text, r'(?m)^\s*run: .*\bnpm (?:i|install|add)\b(?!.*@\d+\.\d+\.\d+)')
+
+    def test_a_missing_host_is_required_on_ubuntu_and_macos_only(self):
+        validate = self.text.index('run: python scripts/validate_plugins.py')
+        install = self.text.index('- name: Install the host CLIs')
+        check = self.text.index('- name: Check the host CLIs')
+        run_all = self.text.index('run: python scripts/run_tests.py --all')
+        self.assertLess(validate, install)
+        self.assertLess(install, check)
+        self.assertLess(check, run_all)
+        # an npm fault on one system must not hide the results of the others
+        step = self.text[install:check]
+        self.assertIn('continue-on-error: true', step)
+        step = self.text[check:run_all]
+        self.assertIn('claude --version || echo "claude missing"', step)
+        self.assertIn('codex --version || echo "codex missing"', step)
+        required = step.index('AUTOPILOT_REQUIRE_HOSTS=1')
+        self.assertIn('"$RUNNER_OS" = "Windows"', step[:required])
+        self.assertIn('>> "$GITHUB_ENV"', step[required:])
+        self.assertIn('else', step[:required])
+
     def test_the_permissions_are_read_only(self):
         found = re.search(r'^permissions:\n((?:[ ]+.*\n)+)', self.text, re.M)
         self.assertIsNotNone(found, 'no top-level permissions')
