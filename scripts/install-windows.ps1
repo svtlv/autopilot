@@ -101,7 +101,15 @@
         if ($expected.Count -ne 1 -or $expected[0] -notmatch '^[a-fA-F0-9]{64}\z') {
             throw "autopilot installer: missing or invalid checksum for $archive"
         }
-        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archivePath).Hash
+        # .NET, not Get-FileHash and Expand-Archive: both are script modules, and Windows PowerShell
+        # does not find them when PowerShell 7 started it (it inherits PSModulePath).
+        $sha256 = [System.Security.Cryptography.SHA256]::Create()
+        $stream = [System.IO.File]::OpenRead($archivePath)
+        try { $actual = [System.BitConverter]::ToString($sha256.ComputeHash($stream)).Replace("-", "") }
+        finally {
+            $stream.Dispose()
+            $sha256.Dispose()
+        }
         if ($actual -ne $expected[0]) {
             throw "autopilot installer: checksum mismatch for $archive"
         }
@@ -122,7 +130,7 @@
         }
         finally { $zip.Dispose() }
 
-        Expand-Archive -LiteralPath $archivePath -DestinationPath $extractPath -Force
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($archivePath, $extractPath)
         $sourceLauncher = Join-Path $extractPath "autopilot.cmd"
         $sourceLib = Join-Path $extractPath "lib"
         if (-not (Test-Path -LiteralPath $sourceLauncher -PathType Leaf)) {

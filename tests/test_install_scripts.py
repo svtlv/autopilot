@@ -620,6 +620,12 @@ class Ps1Text(unittest.TestCase):
         cls.data = INSTALL_PS1.read_bytes()
         cls.text = cls.data.decode('ascii')
 
+    def test_it_uses_no_command_of_a_script_module(self):
+        """Windows PowerShell that PowerShell 7 starts does not find these two commands."""
+        code = '\n'.join(self.code_lines())
+        for name in ('Get-FileHash', 'Expand-Archive'):
+            self.assertNotIn(name, code)
+
     def code_lines(self):
         return [line for line in self.text.split('\n') if line.strip() and not line.lstrip().startswith('#')]
 
