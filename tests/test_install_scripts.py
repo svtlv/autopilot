@@ -265,11 +265,19 @@ class InstallSh(InstallCase):
         bin_dir, data_dir = self.paths()
         marker = data_dir / self.version / 'marker'
         marker.write_text('old', encoding='utf-8')
-        data_dir.chmod(0o555)
-        self.addCleanup(data_dir.chmod, 0o755)
-        done = self.run_install(env)
+        # a fake `mv` that fails only for the move of the staging folder: the old folder is then
+        # already aside, and the script must put it back
+        fake = self.tree('fake bin')
+        fake.mkdir()
+        (fake / 'mv').write_text('#!/bin/sh\ncase "$1" in */.stage.*) exit 1 ;; esac\nexec /bin/mv "$@"\n',
+                                 encoding='utf-8')
+        (fake / 'mv').chmod(0o755)
+        failing = dict(env, PATH=str(fake) + os.pathsep + env['PATH'])
+        done = self.run_install(failing)
         self.assertNotEqual(done.returncode, 0)
+        self.assertIn('cannot move the new install', done.stderr)
         self.assertEqual(marker.read_text(encoding='utf-8'), 'old')
+        self.assertEqual([p.name for p in data_dir.iterdir()], [self.version])
         self.assertEqual(os.readlink(bin_dir / 'autopilot'), str(data_dir / self.version / 'autopilot'))
         self.assertEqual(self.version_of(bin_dir / 'autopilot', env), f'autopilot {self.version}')
 

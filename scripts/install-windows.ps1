@@ -141,13 +141,15 @@
         if ($onWindows) {
             $previousPreference = $ErrorActionPreference
             $ErrorActionPreference = "Continue"
+            $previousBytecode = $env:PYTHONDONTWRITEBYTECODE
             $env:PYTHONDONTWRITEBYTECODE = "1"
             try {
                 $output = @(& $sourceLauncher --version 2>&1 | ForEach-Object { "$_" })
                 $exitCode = $LASTEXITCODE
             }
             finally {
-                Remove-Item Env:\PYTHONDONTWRITEBYTECODE -ErrorAction SilentlyContinue
+                if ($null -eq $previousBytecode) { Remove-Item Env:\PYTHONDONTWRITEBYTECODE -ErrorAction SilentlyContinue }
+                else { $env:PYTHONDONTWRITEBYTECODE = $previousBytecode }
                 $ErrorActionPreference = $previousPreference
             }
             $line = ($output -join "`n").Trim()
