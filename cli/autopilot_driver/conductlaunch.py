@@ -14,9 +14,14 @@ one and exits at once (`conductor.cmd_flow_conduct`).
 lost conductor) call `start`. They must not import `conductor`, which imports `flowcmd` for the stop
 path: this module keeps that import cycle away.
 
+A plain start makes the conductor a child of the process that calls `start`. A terminal watcher and
+the watchdog live on, so a thread waits for that child: a dead child that nobody waits for still
+looks alive to a pid check, and then the watchdog starts no new conductor.
+
 Layer: it imports only `common`, `hostenv` and `jobs`.
 """
 import sys
+import threading
 
 from . import common, hostenv, jobs
 
@@ -44,6 +49,8 @@ def start(flow, by):
     sdir = folder(flow)
     env = dict(hostenv.clean_env(), AUTOPILOT_STATE_DIR=str(common.state_root()))
     job = jobs.launch_job(argv(flow, by), str(sdir), str(sdir / LOG), sdir, env)
+    if job.proc is not None:
+        threading.Thread(target=job.proc.wait, name='conductor-wait', daemon=True).start()
     return {'flow': flow, 'by': by, 'method': job.method,
             'pid': job.proc.pid if job.proc is not None else None, 'log': str(sdir / LOG),
             **({'attempts': [list(a) for a in job.attempts]} if job.attempts else {})}

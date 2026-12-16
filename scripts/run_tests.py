@@ -58,6 +58,7 @@ INTEGRATION = (
     'test_autopilot_simple_scenario',
     'test_autopilot_standalone',  # a copy of cli/ alone: a real run, a decision job and a conductor
     'test_autopilot_steps',  # many real Git repositories, worktrees and merges
+    'test_autopilot_termflow',  # a terminal beside a real conductor, with Git, runner and fake gh
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
     'test_autopilot_wrapper',  # runs the generated wrappers with a fake agrouter CLI

@@ -163,15 +163,17 @@ terminal            poll thread (flow_next, keep=True)      queue / conductor
 **Files:**
 - Create: `tests/test_autopilot_termflow.py`
 - Modify: `scripts/run_tests.py` (`INTEGRATION`, with the reason)
+- Modify: `cli/autopilot_driver/conductlaunch.py` (a thread waits for a conductor that is a child process)
 
-- [ ] The watcher runs in the test process, with a fake input and a fake output. It gets the state folder, the fence variables, `AUTOPILOT_LAUNCH_METHOD=popen` and `AUTOPILOT_WAKE=off` through `mock.patch.dict(os.environ, self.env)` (the dict that `EndToEnd` passes to its subprocesses), and `tests/autopilot_fence.py` and `tests/temp_home.py` are imported first. The `ORCA_*` variables stay unset. The conductor and the fake runner run as subprocesses with `self.env`. A fake clock in the test process does not reach them. So only the queue sweep of the watcher takes the expiry. The test patches `time` in the module that looks it up (`questions`, or `flowwatch.time`), the way `tests/test_autopilot_flowwatch.py` does. It does not replace `time.sleep`.
-- [ ] On `EndToEnd` (real conductor through `popen`, fake runner, fake gh, bare remote): start a flow with `--watch` and no plan; the triage question shows; type the answer "1" in the terminal; the plan and implement questions appear and are answered the same way. Raise the interrupt; the watcher returns 0 and the flow state stays `active`.
-- [ ] Reattach with `flow watch`, wait for the end, and read the final report with the pull request URL of the fake gh. `mark_flow` has run.
-- [ ] A flow started with `--watch --plan <file>` shows no triage question, and its first stage is `plan`.
-- [ ] A question that expires with a fake clock, started at `question shown`, clears with no input and shows the answer taken.
-- [ ] With a question open, a chat `flow next` takes over: the terminal poll count stops and the watcher prints the takeover. The reverse: a terminal `flow watch` stops a live chat call. In both runs the decision log holds one answer line for the question.
-- [ ] One POSIX-only test (skipped on Windows) starts `flow watch` as a subprocess, sends SIGINT, and checks exit code 0, an ended lease and a running flow. Keep its input open (a pipe): the test then also covers a blocked reader thread at the end of the process.
-- [ ] Run `tests.test_autopilot_termflow` and `tests.test_autopilot_layout` - must pass before task 7
+- [x] The watcher runs in the test process, with a fake input and a fake output. It gets the state folder, the fence variables, `AUTOPILOT_LAUNCH_METHOD=popen` and `AUTOPILOT_WAKE=off` through `mock.patch.dict(os.environ, self.env)` (the dict that `EndToEnd` passes to its subprocesses), and `tests/autopilot_fence.py` and `tests/temp_home.py` are imported first. The `ORCA_*` variables stay unset. The conductor and the fake runner run as subprocesses with `self.env`. A fake clock in the test process does not reach them. So only the queue sweep of the watcher takes the expiry. The test patches `time` in the module that looks it up (`questions`, or `flowwatch.time`), the way `tests/test_autopilot_flowwatch.py` does. It does not replace `time.sleep`.
+- [x] On `EndToEnd` (real conductor through `popen`, fake runner, fake gh, bare remote): start a flow with `--watch` and no plan; the triage question shows; type the answer "1" in the terminal; the plan and implement questions appear and are answered the same way. Raise the interrupt; the watcher returns 0 and the flow state stays `active`. (The run then asks for free text, which has no default. So the flow waits for the user at the interrupt, and the test has no race with the end of the run. The cases use `ScenarioCase` of `test_autopilot_simple_scenario`, which is `EndToEnd` with the fake runner and model of a SIMPLE flow.)
+- [x] Reattach with `flow watch`, wait for the end, and read the final report with the pull request URL of the fake gh. `mark_flow` has run.
+- [x] A flow started with `--watch --plan <file>` shows no triage question, and its first stage is `plan`.
+- [x] A question that expires with a fake clock, started at `question shown`, clears with no input and shows the answer taken.
+- [x] With a question open, a chat `flow next` takes over: the terminal poll count stops and the watcher prints the takeover. The reverse: a terminal `flow watch` stops a live chat call. In both runs the decision log holds one answer line for the question.
+- [x] One POSIX-only test (skipped on Windows) starts `flow watch` as a subprocess, sends SIGINT, and checks exit code 0, an ended lease and a running flow. Keep its input open (a pipe): the test then also covers a blocked reader thread at the end of the process.
+- [x] (Found and fixed: with the plain start, the conductor is a child of the terminal. A dead child that nobody waits for still looks alive to the watchdog, so no new conductor starts while the terminal watches. `conductlaunch.start` now waits for it in a thread, and one test checks this.)
+- [x] Run `tests.test_autopilot_termflow` and `tests.test_autopilot_layout` - must pass before task 7
 
 ### Task 7: Verify acceptance criteria
 
