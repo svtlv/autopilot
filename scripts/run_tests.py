@@ -56,6 +56,7 @@ INTEGRATION = (
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario
     'test_autopilot_simple_scenario',
+    'test_autopilot_standalone',  # a copy of cli/ alone: a real run, a decision job and a conductor
     'test_autopilot_steps',  # many real Git repositories, worktrees and merges
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
