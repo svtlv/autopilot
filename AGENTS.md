@@ -30,7 +30,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
@@ -118,6 +118,17 @@ The driver started as one file and grew into a package beside a thin entry point
 - The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
 - Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
+
+### Install Scripts
+
+`scripts/install.sh` (Linux and macOS) and `scripts/install-windows.ps1` install the release archive of the current OS. Both need no root, check Python 3.9+ first, check the SHA-256 against `checksums.txt`, run the staged launcher with `--version` and only then change the install.
+
+- POSIX: the full archive tree goes to `<data>/<version>/`, and `<bin>/autopilot` is a symbolic link to the launcher there. Old version folders stay, because a running conductor or watchdog job holds the path of its entry file.
+- Windows: the archive tree goes to one folder (`autopilot.cmd` and `lib\` side by side), and that folder joins the user `PATH`.
+- Variables: `AUTOPILOT_VERSION` (a pinned tag; the latest release when unset) and `AUTOPILOT_RELEASE_DIR` (a local folder with the archive and `checksums.txt`; it needs `AUTOPILOT_VERSION`) in both scripts. `AUTOPILOT_BIN_DIR` (the folder of the link, default `~/.local/bin`) and `AUTOPILOT_DATA_DIR` (default `${XDG_DATA_HOME:-~/.local/share}/autopilot`) on POSIX only. `AUTOPILOT_INSTALL_DIR` (the whole install folder, default `%LOCALAPPDATA%\Programs\autopilot`) and `AUTOPILOT_NO_PATH_UPDATE=1` on Windows only. `AUTOPILOT_INSTALL_TEST_FAIL=1` (Windows script only, for tests) forces a failure after the copy of `lib\`, to test the rollback; a real install never sets it. The two folder variables have different names on purpose: one name for a link folder and for a whole install folder would be a trap.
+- Each script holds a copy of `TAG_PATTERN`. `tests/test_install_scripts.py` runs one table of tags through the scripts and through `TAG_PATTERN`, and both must agree.
+- An upgrade to a new version never touches the old version folder, so a running flow keeps its entry file. A reinstall of the same version moves the folder for a short moment: do not do it while a flow runs.
+- A test or a shell command that runs a script uses the full isolation set of `build_release.smoke_env(work)` (both scripts run the driver with `--version`), plus its own `AUTOPILOT_BIN_DIR`, `AUTOPILOT_INSTALL_DIR` and `AUTOPILOT_DATA_DIR` below the same temp folder, `LOCALAPPDATA`, and `AUTOPILOT_NO_PATH_UPDATE=1`. Never run a script with the real home.
 
 ## Autopilot Test Isolation
 

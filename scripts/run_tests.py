@@ -66,6 +66,7 @@ INTEGRATION = (
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
     'test_autopilot_wrapper',  # runs the generated wrappers with a fake agrouter CLI
+    'test_install_scripts',  # builds the release, then runs the install scripts and the installed launcher
     # runs each command of the plugin contract against the CLI: a real Git repository, a real
     # `--version` process and the short waits of `flow next`
     'test_plugin_contract',
