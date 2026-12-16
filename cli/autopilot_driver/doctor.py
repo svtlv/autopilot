@@ -381,8 +381,7 @@ def setup_state(repo, cfg, info, covered, agent_lines, item_names, cli_args=(), 
     secrets = info['readable_secret_files']
     optional += [gate.item(f'secret_file:{path}', f'other users can read the secret in {path}',
                            f'run: chmod 600 {shlex.quote(path)}') for path in secrets]
-    configured = (info['cli_config']['global_exists'] or info['cli_config']['local_exists']
-                  or info['router_config']['global_exists'])
+    configured = gate.configured(repo, cli_args)
     problems = bool(info['setup_incomplete'] or drift or secrets or host_clis)
     return {'setup_gate': {'required': required, 'optional': optional, 'ready': not required,
                            'epic': gate.epic_items()},

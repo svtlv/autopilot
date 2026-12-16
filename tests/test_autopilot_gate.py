@@ -268,6 +268,40 @@ class RequiredItems(GateCase):
         self.assertEqual(self.names(), [])
 
 
+class ForcedChoice(GateCase):
+    """`routed` of `required_items`: the choice of `autopilot setup check --models`."""
+
+    def test_routed_false_drops_the_router_items_of_a_new_repository(self):
+        self.remove('agrouter')
+        self.assertIn('agrouter', self.names())
+        self.assertIn('classifier_key', self.names())
+        found = self.names(routed=False)
+        self.assertNotIn('agrouter', found)
+        self.assertNotIn('classifier_key', found)
+        self.assertIn('repo_config:.ralphex/config', found)
+        self.assertNotIn('repo_config:.agrouter/config', found)
+
+    def test_routed_true_keeps_them_for_a_repository_with_no_router(self):
+        self.remove('agrouter')
+        self.direct()
+        self.assertEqual(self.names(), [])
+        found = self.names(routed=True)
+        self.assertIn('agrouter', found)
+        self.assertIn('classifier_key', found)
+        self.assertIn('repo_config:.agrouter/config', found)
+
+    def test_none_keeps_the_rule_of_the_config(self):
+        self.routed()
+        self.assertEqual(self.names(), [])
+        self.assertEqual(self.names(routed=None), [])
+        self.assertEqual(gate.configured(str(self.repo)), True)
+
+    def test_a_computer_with_no_config_is_not_configured(self):
+        self.assertFalse(gate.configured(str(self.repo)))
+        self.global_ralphex('')
+        self.assertTrue(gate.configured(str(self.repo)))
+
+
 class Router(GateCase):
     def test_the_start_of_a_run_asks_for_agrouter_only_when_it_is_needed(self):
         self.remove('agrouter')

@@ -91,9 +91,12 @@ def router_needed(repo, cfg=None):
     return routes_through_router(repo, runner_settings(paths) if cfg is None else cfg)
 
 
-def repo_config_states(repo, cfg):
-    """{path: missing|partial|full} for the configs this repository needs."""
-    routed = routes_through_router(repo, cfg)
+def repo_config_states(repo, cfg, routed=None):
+    """{path: missing|partial|full} for the configs this repository needs.
+
+    routed: True or False forces whether the router config counts; None reads the config.
+    """
+    routed = routes_through_router(repo, cfg) if routed is None else routed
     return {path: config_state(Path(repo) / path, tool) for tool, path in CONFIG_DEST.items()
             if tool != 'agrouter' or routed}
 
@@ -270,6 +273,14 @@ def readable_secret_files(repo):
     return [str(path) for path in found]
 
 
+def configured(repo, cli_args=()):
+    """True when a runner config (global or of the repository) or the global router config
+    exists: the `configured` input of `setup_case`."""
+    runner = config_paths(repo, cli_args)
+    return (runner[0].exists() or bool(repo) and runner[-1].exists()
+            or router_config_paths(repo)[0].exists())
+
+
 def setup_case(required, configured, problems):
     """'new', 'problems' or 'ready'; the first match wins.
 
@@ -323,14 +334,15 @@ def router_place_items(repo, routed):
             for key, (text, fix) in fixes.items() if key in keys]
 
 
-def config_items(repo, cfg):
+def config_items(repo, cfg, routed=None):
     """A partial config is advice, not an item: runs work with it."""
     if not repo:
         return []
     tools = {path: tool for tool, path in CONFIG_DEST.items()}
     return [item(f'repo_config:{path}', f'this repository has no {path}',
                  f'run `autopilot config-init --tool {tools[path]}`')
-            for path, state in repo_config_states(repo, cfg).items() if state == 'missing']
+            for path, state in repo_config_states(repo, cfg, routed).items()
+            if state == 'missing']
 
 
 def notification_items(repo, cli_args=()):
@@ -393,18 +405,19 @@ def change_items(repo, routed, cli_args=()):
     return required, optional
 
 
-def required_items(repo, executor=None, cli_args=()):
+def required_items(repo, executor=None, cli_args=(), routed=None):
     """The open required items of the local checks; [] means that new work can start.
 
     executor: the one of this start, else the one of the effective config of the runner flags
-    cli_args. repo is None outside a repository.
+    cli_args. repo is None outside a repository. routed: True or False forces whether the router
+    items count (`autopilot setup check --models`); None keeps `router_needed`.
     """
     cfg = effective_config(repo, cli_args)
     cfg['executor'] = executor = executor or cfg.get('executor') or 'claude'
-    routed = router_needed(repo, cfg)
+    routed = router_needed(repo, cfg) if routed is None else routed
     return (tool_items(routed) + agent_items(repo, cfg, executor, cli_args)
             + key_items(repo, routed) + router_place_items(repo, routed)
-            + config_items(repo, cfg)
+            + config_items(repo, cfg, routed)
             + notification_items(repo, cli_args) + change_items(repo, routed, cli_args)[0])
 
 

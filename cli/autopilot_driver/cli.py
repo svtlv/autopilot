@@ -5,7 +5,7 @@ import sys
 
 from . import (
     changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
-    setupcli, waitcli)
+    setupcli, setupcmd, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -82,6 +82,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_doctor)
     guide.add_parser(sub)
     setupcli.add_parsers(sub)
+    setupcmd.add_parsers(sub)
     decidecli.add_parsers(sub)
     changecli.add_parsers(sub)
     s = sub.add_parser('plan')
