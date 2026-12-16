@@ -90,7 +90,9 @@ CHILD = textwrap.dedent('''\
         try:
             for windows in (False, True):
                 args = argparse.Namespace(docs=[], doc_dirs=[], force=True, windows=windows)
-                with contextlib.redirect_stdout(io.StringIO()):
+                # write_wrapper reads common.WINDOWS too: fix it, so the .sh file also comes on Windows
+                with contextlib.redirect_stdout(io.StringIO()), \\
+                        mock.patch.object(common, 'WINDOWS', windows):
                     templates.write_wrapper(args)
             files = {{path.name: path.read_bytes().decode('utf-8')
                      for path in (work / '.ralphex/scripts').iterdir()}}
