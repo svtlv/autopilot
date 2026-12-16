@@ -58,7 +58,6 @@ Path(result).write_text(json.dumps({'outcome': 'asked', 'summary': 'asked the us
                                     'qid': json.loads(out.stdout)['qid']}), encoding='utf-8')
 '''
 SECRET = 'sk-live-0123456789abcdef'
-RECOMMENDED = decide.OPTIONS[0]
 
 
 class LegacyDecision(upgrade.UpgradeCase):
@@ -122,13 +121,14 @@ class LegacyDecision(upgrade.UpgradeCase):
         return [q for q in flows.flow_questions(self.flow) if q['from'] == decide.DRIVER]
 
     def assert_gave_up(self, problem):
-        """The decision gave up, and the user has one question with a recommendation."""
+        """The decision gave up, and the user has one open question. The flow is a SIMPLE flow, so no
+        other story can go on: the question has no recommendation and no timer (Story 14)."""
         rec = self.decision()
         self.assertEqual((rec['state'], rec['outcome'], rec['problem']),
                          ('settled', 'gave-up', problem))
         [question] = self.driver_questions()
-        self.assertEqual((question['qid'], question['state'], question['recommend']['summary']),
-                         (rec['driver_question'], 'open', RECOMMENDED))
+        self.assertEqual((question['qid'], question['state'], question['recommend']),
+                         (rec['driver_question'], 'open', None))
         return question
 
     def assert_nothing_changed(self):
@@ -252,19 +252,17 @@ class GivesUp(LegacyDecision):
         self.assert_gave_up('session-failed')
         self.assertEqual(len(self.jobs()), 1)
 
-    def test_with_no_claude_the_question_takes_its_recommendation_at_its_time(self):
+    def test_with_no_claude_the_question_has_no_timer_and_stays_open(self):
         self.env['PATH'] = autopilot_fence.path_without('claude', self.env['PATH'])
         self.recover()
         question = self.assert_gave_up('no-cli')
         self.assertEqual(self.jobs(), [])
         shown = questions.shown(question['qid'])
-        self.assertGreater(shown['auto_answer_in_s'], 0)
-        deadline = flows.flow_questions(self.flow)[0]['deadline']
-        for late, state, by in ((-1, 'open', None), (1, 'answered', 'auto')):
-            with mock.patch.object(questions, 'now', return_value=deadline + late):
-                [found] = questions.list_questions(self.flow)['questions']
-            self.assertEqual((found['state'], (found['answer'] or {}).get('by')), (state, by))
-        self.assertEqual(found['answer']['summary'], RECOMMENDED)
+        self.assertEqual((shown['auto_answer_in_s'], shown['recommended']), (None, None))
+        self.assertIsNone(flows.flow_questions(self.flow)[0]['deadline'])
+        with mock.patch.object(questions, 'now', return_value=common.now() + 30 * 86400):
+            [found] = questions.list_questions(self.flow)['questions']  # a month later
+        self.assertEqual((found['state'], found['answer']), ('open', None))
 
     def test_a_job_with_a_secret_is_not_written(self):
         event = self.job.with_name('event.txt')

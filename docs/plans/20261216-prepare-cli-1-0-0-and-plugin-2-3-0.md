@@ -198,9 +198,9 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 - Delete: `docs/backlog/20261210-autopilot-decision-budget-per-story.md` (`git rm`)
 - Modify: `docs/backlog/README.md` (delete its index line and renumber the list)
 
-- [ ] Correct each place of the list above. The limit is now 30 starts for each story, with one more group for the design and the flow. Then grep `MAX_FLOW_STARTS` and "flow budget" in the repository: no hit is left outside `docs/plans/`, `docs/designs/` and `docs/backlog/`. Keep the layout tests of `driver.md` true.
-- [ ] Check that no other file links the deleted item. Fix a link that does.
-- [ ] Run `tests.test_agents_md`, `tests.test_autopilot_layout`, `tests.test_backlog_items`. Update a test that counts the backlog items or names the old limit.
+- [x] Correct each place of the list above. The limit is now 30 starts for each story, with one more group for the design and the flow. Then grep `MAX_FLOW_STARTS` and "flow budget" in the repository: no hit is left outside `docs/plans/`, `docs/designs/` and `docs/backlog/`. Keep the layout tests of `driver.md` true. (Done: `driver.md` has the new paragraph "The stop path of a story" and the budget rules; the rows of the SIMPLE questions, `epic-publish` and the fix cycle say that a timer blocks one story, or the question has no timer. `response-times.md`, `decision-model.md` and `AGENTS.md` (one new driver rule) say the same. The grep finds no old name. `tests/test_autopilot_upgrade_decision.py`, an INTEGRATION file that Task 4 broke, expects the SIMPLE question with no recommendation and no timer now.)
+- [x] Check that no other file links the deleted item. Fix a link that does. (The item is removed with `git rm` and its index line is gone; the list is renumbered 1 to 70. Only `docs/plans/` names it.)
+- [x] Run `tests.test_agents_md`, `tests.test_autopilot_layout`, `tests.test_backlog_items`. Update a test that counts the backlog items or names the old limit. (Also ran: `test_plugin_contract`, `test_autopilot_decision`, `test_autopilot_decision_job`, `test_autopilot_guide`, `test_autopilot_resources`, `test_autopilot_standalone`, `test_autopilot_upgrade_decision` and `scripts/validate_plugins.py`. All pass. No test counted the items or named the old limit.)
 
 ### Task 7: Bring the base into the epic branch (new module `epicsync.py`)
 

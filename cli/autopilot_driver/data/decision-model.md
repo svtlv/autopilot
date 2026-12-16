@@ -308,7 +308,8 @@ limit and, in a follow-up job, the answer of the user.
    fix that the answer names and then resume. Do not ask the same question
    again. For `Resume after the reset` before the reset time, write
    `gave-up`: the driver asks the user. A stop answer (`Stop the story`,
-   `Stop the flow`) starts no job: the conductor stops the flow.
+   `Stop the flow`) starts no job. Only a stop answer of the user stops the
+   flow: a timer that takes a stop answer blocks that one story only.
 6. When no resume and no question can help, write `gave-up`.
 
 ## Event `ci-failed`
@@ -339,7 +340,8 @@ the story.
 7. A job with an answer: the event text holds the lines `The last decision
    asked:` and `The answer:`. Apply the answer, then do steps 3 to 5. Do not
    ask the same question again. A stop answer (`Stop the story`, `Stop the
-   flow`) starts no job: the conductor stops the flow.
+   flow`) starts no job. Only a stop answer of the user stops the flow: a
+   timer that takes a stop answer blocks that one story only.
 8. When no fix and no question can help, write `gave-up`.
 
 ## Event `merge-conflict`
