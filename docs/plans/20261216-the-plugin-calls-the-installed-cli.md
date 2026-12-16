@@ -76,15 +76,15 @@ Answers to the open questions of this story:
 - Modify: `plugin/skills/autopilot/references/orchestrator.md` ("Watch the Flow"), `plugin/skills/autopilot/SKILL.md` ("Step 5 - Watch and Relay"), `plugin/skills/autopilot/references/monitoring.md` ("Update Formats"), `plugin/skills/autopilot/references/control.md` (the `Stop` hook row), `plugin/skills/autopilot/references/driver.md` (`flow next`, `next` and `hook` rows)
 - Modify: `tests/test_autopilot_layout.py`
 
-- [ ] in the text above the table and in the first table row of "Watch the Flow": the chat posts all update lines of one `flow next` return exactly as written, in order, inside ONE fenced `text` code block. It adds 1 to 3 short plain sentences below the block: what it means, what comes next, and whether a question is open. A question still comes last. Replace "Post nothing else for it"
-- [ ] make the table agree with the block scope (answer "c1/c2 scope"): the rows `Story 3: UserService: planning → running`, `• Change ...`, `✓ Change ...`, `✗ Change ...`, `⏱ ...`, `⏩ ...`, `ACCOUNT CHANGED ...` and `⏸ ...` say "Post it in the block, with the other update lines" and no longer "as one line". The rows of the action lines (`LOST`, `QUIET WORKER`, `LIMIT`, `WAKE`, `FLOW ...`, `NO NEWS`, `waiting for you`) keep their actions and say that the line is outside the block
-- [ ] show one example in `orchestrator.md`: the block with two update lines (one is a `Story N: a → b` line), then two plain sentences, then a question
-- [ ] say that `flow next` prints the lines already in this block between two marker lines, with one instruction line, and that the Stop hook checks the layout once per turn
-- [ ] `SKILL.md` Step 5: the same rule in two or three sentences
-- [ ] `monitoring.md` "Update Formats": replace "Add no text around the block" with the rule that 1 to 3 short plain sentences go below the block, and that nothing goes above it. Keep "Never rewrite an update line into a sentence"
-- [ ] `control.md` and `driver.md`: describe the new output and the layout check of the Stop hook (one block per turn limit stays)
-- [ ] tests in `test_autopilot_layout.py`: the table rows for the block lines say "block" and none says "as one line"; the three documents hold the same rule (one `text` block, 1 to 3 sentences below, question last) and `monitoring.md` no longer says "Add no text around the block". Keep the `GUARDED` and word-count checks passing
-- [ ] run `python3 -m unittest tests.test_autopilot_layout` - must pass before task 3
+- [x] in the text above the table and in the first table row of "Watch the Flow": the chat posts all update lines of one `flow next` return exactly as written, in order, inside ONE fenced `text` code block. It adds 1 to 3 short plain sentences below the block: what it means, what comes next, and whether a question is open. A question still comes last. Replace "Post nothing else for it"
+- [x] make the table agree with the block scope (answer "c1/c2 scope"): the rows `Story 3: UserService: planning → running`, `• Change ...`, `✓ Change ...`, `✗ Change ...`, `⏱ ...`, `⏩ ...`, `ACCOUNT CHANGED ...` and `⏸ ...` say "Post it in the block, with the other update lines" and no longer "as one line". The rows of the action lines (`LOST`, `QUIET WORKER`, `LIMIT`, `WAKE`, `FLOW ...`, `NO NEWS`, `waiting for you`) keep their actions and say that the line is outside the block
+- [x] show one example in `orchestrator.md`: the block with two update lines (one is a `Story N: a → b` line), then two plain sentences, then a question
+- [x] say that `flow next` prints the lines already in this block between two marker lines, with one instruction line, and that the Stop hook checks the layout once per turn
+- [x] `SKILL.md` Step 5: the same rule in two or three sentences
+- [x] `monitoring.md` "Update Formats": replace "Add no text around the block" with the rule that 1 to 3 short plain sentences go below the block, and that nothing goes above it. Keep "Never rewrite an update line into a sentence"
+- [x] `control.md` and `driver.md`: describe the new output and the layout check of the Stop hook (one block per turn limit stays)
+- [x] tests in `test_autopilot_layout.py`: the table rows for the block lines say "block" and none says "as one line"; the three documents hold the same rule (one `text` block, 1 to 3 sentences below, question last) and `monitoring.md` no longer says "Add no text around the block". Keep the `GUARDED` and word-count checks passing
+- [x] run `python3 -m unittest tests.test_autopilot_layout` - must pass before task 3
 
 ### Task 3: The finder script and the version range file
 

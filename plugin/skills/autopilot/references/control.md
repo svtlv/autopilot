@@ -218,15 +218,18 @@ repository needs attention, or the account of the chat changed:
 | Hook | Says or does |
 |---|---|
 | `UserPromptSubmit` | Adds context to the user's message: which run is live with no watcher (or ended unreported, or lost), how many updates were missed, and whether this chat started it. For a lost run also its last write, its open limit and the command that resumes it. After a change of the chat account, it also adds an `ACCOUNT CHANGED` line with the command that moves the work of this chat, in any repository. The hook itself moves nothing |
-| `Stop` | Only in the owner chat: blocks ending the turn while its live run has no watcher, its lost run is not resumed, or its finished run has no report, and names the command to run. It also blocks once when update lines that `AP next` gave the chat are not in the last message of the turn, and lists them: write them as the last message |
+| `Stop` | Only in the owner chat: blocks ending the turn while its live run has no watcher, its lost run is not resumed, or its finished run has no report, and names the command to run. It also blocks once when update lines that `AP next` or `AP flow next` gave the chat are not in the last message of the turn, and lists them: write them as the last message. It also blocks once, with its own reason, when a line is in the last message but outside a fenced `text` block (the update block): post the lines again in one block, as the last message, with no tool call after it |
 
-`AP next` keeps the update lines it gave the chat in `to-post.json` until
-the `Stop` hook compares them with the last message of the turn
-(`last_assistant_message` from the host, else the text after the last tool
-call in the Claude Code transcript). Only that message stays in the chat
-history. Each check clears the
-list, so it never blocks in a loop. When the host gives neither, the check
-passes.
+`AP next` and `AP flow next` print the update lines between two marker
+lines, in one fenced `text` block ("Watch the Flow" in `orchestrator.md`).
+They keep these lines in `to-post.json` until the `Stop` hook compares them
+with the last message of the turn (`last_assistant_message` from the host,
+else the text after the last tool call in the Claude Code transcript). Only
+that message stays in the chat history. The hook checks two things for each
+line: it is in the last message, and it is inside a fenced code block of that
+message. A message may hold more than one block. Each check clears the
+list, so it never blocks in a loop: the hook stops the turn at most once for
+the layout. When the host gives neither, the check passes.
 
 The owner is the chat that started the run or last watched it
 (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`). Another chat answers the user

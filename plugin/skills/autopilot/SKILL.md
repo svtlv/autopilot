@@ -162,9 +162,12 @@ The setting is the consent to run and to open the pull request.
 
 ## Step 5 — Watch and Relay
 
-On each return of `AP flow next`: post the tagged update lines as they
-are and relay the head question as "Showing Questions" says
-(`references/orchestrator.md`). A lost session or a dead conductor gives
+On each return of `AP flow next`: post all update lines of the return as
+they are, in order, inside ONE fenced `text` block. Add 1 to 3 short plain
+sentences below the block, and put nothing above it. Action lines (`LOST`,
+`LIMIT`, `NO NEWS`, `FLOW ...`) stay outside the block. Relay the head
+question as "Showing Questions" says (`references/orchestrator.md`). The
+question stays last. A lost session or a dead conductor gives
 `AP flow recover` ("Recover the Flow" there). The user can ask about the
 flow or have it changed at any time: a change of the plan goes to
 `AP change add` ("Change Requests" there), "stop" gives `AP flow stop`, and

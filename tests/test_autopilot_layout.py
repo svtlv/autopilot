@@ -1672,8 +1672,8 @@ class OrchestratorDocs(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertIn(f'| `{line}` |', body)
         self.assertIn('"Mid-Run Requests" in `control.md`', body)
-        self.assertIn('| `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it as one line',
-                      self.section('orchestrator.md', '## Watch the Flow'))
+        self.assertIn('| `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it in the block, with '
+                      'the other update lines', self.section('orchestrator.md', '## Watch the Flow'))
 
     def test_the_skill_runs_the_flow_on_the_driver(self):
         skill = (SKILLS / 'autopilot/SKILL.md').read_text(encoding='utf-8')
@@ -1689,6 +1689,106 @@ class OrchestratorDocs(unittest.TestCase):
         self.assertIn('a change of the plan goes to `AP change add`',
                       self.section('../SKILL.md', '## Step 5 — Watch and Relay'))
         self.assertIn('start no subagent for it', ' '.join(body.split()))
+
+
+class ProgressBlockDocs(unittest.TestCase):
+    """The chat posts all update lines of one return in ONE `text` block (user change c1): the
+    table of "Watch the Flow", the three documents of the chat and the references of the driver
+    say the same, and they match the markers that the CLI prints."""
+
+    text, section = RecoveryDocs.text, RecoveryDocs.section
+    # the first cell of a table row of "Watch the Flow", for the lines inside the block and for the
+    # action lines outside it
+    IN_BLOCK = ('`[Story 3: UserService · run] ...` or `[plan] ...`',
+                '`Story 3: UserService: planning → running`',
+                '`• Change ...`, `✓ Change ...`, `✗ Change ...`', '`⏱ <qid> no reply ...`',
+                '`⏩ ... (decide = 0)`', '`ACCOUNT CHANGED: <old> → <new> ...`',
+                '`⏸ The <tool> login does not work any more ...`')
+    OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`, `LONG LIMIT (...)`',
+               '`WAKE: the usage limit reset ...`', '`FLOW stopping → stopped`',
+               '`FLOW done ...`', '`NO NEWS`',
+               '`waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: '
+               '<qid>` in an update tag')
+    # the same rule in each of the three documents of the chat, as a pattern on the one-line text
+    RULE = (r'(?i)\bone (fenced )?`text` (code )?block',
+            r'1 to 3 short plain sentences below',
+            r'question (still )?(comes|stays) last')
+
+    def rows(self):
+        body = self.text('orchestrator.md').partition('\n## Watch the Flow\n')[2]
+        table = re.split(r'\n## ', body)[0]
+        rows = {}
+        for line in table.splitlines():
+            cells = [cell.strip() for cell in line.strip().strip('|').split(' | ', 1)]
+            if line.startswith('| `') and len(cells) == 2:
+                rows[cells[0]] = cells[1]
+        return rows
+
+    def documents(self):
+        return {'orchestrator.md': self.section('orchestrator.md', '## Watch the Flow'),
+                'SKILL.md': self.section('../SKILL.md', '## Step 5 — Watch and Relay'),
+                'monitoring.md': self.section('monitoring.md', '## Update Formats')}
+
+    def test_each_block_line_says_block_and_none_says_one_line(self):
+        rows = self.rows()
+        for cell in self.IN_BLOCK:
+            with self.subTest(row=cell):
+                self.assertIn(cell, rows)
+                self.assertIn('in the block', rows[cell])
+        for cell in self.OUTSIDE:
+            with self.subTest(row=cell):
+                self.assertIn(cell, rows)
+                self.assertIn('outside the block', rows[cell])
+        flat = ' '.join(rows.values()) + ' '.join(rows)
+        self.assertNotIn('as one line', flat)
+        self.assertNotIn('Post nothing else for it', flat)
+
+    def test_the_three_documents_hold_the_same_rule(self):
+        for name, body in self.documents().items():
+            for pattern in self.RULE:
+                with self.subTest(doc=name, rule=pattern):
+                    self.assertRegex(body, pattern)
+        monitoring = self.documents()['monitoring.md']
+        self.assertNotIn('Add no text around the block', monitoring)
+        self.assertIn('Put nothing above the block', monitoring)
+        self.assertIn('Never rewrite an update line into a sentence', monitoring)
+
+    def test_the_example_has_a_block_two_sentences_and_a_question(self):
+        body = self.text('orchestrator.md').partition('\n## Watch the Flow\n')[2]
+        body = re.split(r'\n## ', body)[0]
+        example = body.partition('````markdown\n')[2].partition('\n````\n')[0]
+        block, _, after = example.partition('\n```\n')
+        self.assertTrue(block.startswith('```text\n'))
+        lines = block.splitlines()[1:]
+        self.assertEqual(len(lines), 2)
+        self.assertRegex(lines[0], r'^Story \d+: .+: \w+ → \w+$')  # a story change line
+        sentences, _, question = after.strip().partition('\n\n')
+        self.assertEqual(len(re.findall(r'[.?!](\s|$)', sentences)), 2)
+        self.assertTrue(question.startswith('<the question'))
+
+    def test_the_reference_matches_the_markers_of_the_cli(self):
+        from autopilot_driver import updateblock
+        driver = self.text('driver.md')
+        for marker in (updateblock.OPEN_MARK, updateblock.CLOSE_MARK):
+            with self.subTest(marker=marker):
+                self.assertIn(marker, driver)
+        self.assertIn(updateblock.OPEN_MARK, self.section('driver.md', '## The `next` Report'))
+        self.assertIn('with `--worker` they stay plain lines', driver)
+        self.assertIn('The `Stop` hook checks the layout once for each turn',
+                      self.documents()['orchestrator.md'])
+
+    def test_control_md_describes_the_layout_check_of_the_stop_hook(self):
+        body = self.section('control.md', '### Hooks (Claude Code, Codex)')
+        for words in ('outside a fenced `text` block', 'inside a fenced code block',
+                      'at most once for the layout', 'in one block, as the last message',
+                      '`AP flow next`'):
+            with self.subTest(words=words):
+                self.assertIn(words, body)
+        row = next(r for r in self.text('driver.md').splitlines() if r.startswith('| `hook prompt'))
+        for words in ('every line of the update block', 'outside a block',
+                      'post the lines again in one `text` block'):
+            with self.subTest(words=words):
+                self.assertIn(words, row)
 
 
 class WorkerFilesGone(unittest.TestCase):
