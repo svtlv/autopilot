@@ -30,6 +30,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   ├── plans/              # Plans for the plan runner
+│   ├── releases/           # Release notes of the CLI, one file per tag (`v1.0.0.md`); the release job reads `docs/releases/<tag>.md`
 │   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; the notes of 1.0.0 (`docs/releases/v1.0.0.md`) hold a copy of them
 ├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test

@@ -434,8 +434,8 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 
 ### Task 20: Update the documentation
 
-- [ ] Check `README.md`, `plugin/README.md`, `AGENTS.md`, `driver.md` and `docs/backlog/README.md` against the final code. `CLAUDE.md` only includes `AGENTS.md`, so change `AGENTS.md`.
-- [ ] Run `python3 -m unittest tests.test_agents_md tests.test_backlog_items`.
+- [x] Check `README.md`, `plugin/README.md`, `AGENTS.md`, `driver.md` and `docs/backlog/README.md` against the final code. `CLAUDE.md` only includes `AGENTS.md`, so change `AGENTS.md`. (Done: each name in the driver rules of `AGENTS.md` (`decidebudget`, `conductanswer`, `conductstop`, `conductend.recheck`, `conductci.merge_ci`, `ciwait.merge_state`, `epicready.read`, `epicsync`, `epicstory.EPIC_ID`, `flowdone.close_epic`, `MAX_STORY_STARTS`) exists in the code. `driver.md` lists each new module (`decidebudget`, `conductanswer`, `epicsync`, `epicready`, `epicstory`, `epicstage`) in its Code Layout and table, and the grep finds no old name (`MAX_FLOW_STARTS`, `flow_starts`). Both READMEs agree with the code: the versions, the install commands and "What Is New in 2.3.0". The backlog index has no entry of the deleted budget item, and the entry of the manual `design merge` names Story 14. One gap, corrected in `AGENTS.md`: the layout lacked the folder `docs/releases/`.)
+- [x] Run `python3 -m unittest tests.test_agents_md tests.test_backlog_items`. (Done: pass. Also ran `test_helper_script_layout`, `test_autopilot_layout`, `test_release_notes`, `test_autopilot_import` (257 tests, 1 skip) and `scripts/validate_plugins.py`.)
 
 ## Post-Completion
 Owner steps, outside the plan (no story and no agent does them):
