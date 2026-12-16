@@ -24,9 +24,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductci, conductend, conductfix, conductprompt, conductpush, conductrec,
-    control,
-    decide, epicmerge, flowdone, flows, publish, questions, remotes, steps, wake)
+    ciwait, common, conductasks, conductci, conductend, conductepic, conductfix, conductprompt,
+    conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows, publish,
+    questions, remotes, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -53,6 +53,7 @@ class EndCase(fail_tests.FailCase):
     def setUp(self):
         super().setUp()
         self.publishes, self.merges, self.epics = [], [], []
+        self.epic_closes = []  # the `close` argument of each call of `design publish`
         self.epic_results = []  # what the next calls of `design publish` do instead
         self.publish_results, self.merge_results = [], []  # what the next calls do instead
         self.conflicts = {}   # story id: the conflict files of the commit in `conflict_of`
@@ -75,6 +76,7 @@ class EndCase(fail_tests.FailCase):
                 mock.patch.object(publish, 'publish_run', self.fake_publish_run),
                 mock.patch.object(epicmerge, 'merge_step', self.fake_merge_step),
                 mock.patch.object(steps, 'publish_epic', self.fake_publish_epic),
+                mock.patch.object(epicsync, 'sync', self.fake_sync),
                 mock.patch.object(remotes, 'remote_sha', self.fake_remote_sha),
                 mock.patch.object(wake, 'deliver', self.deliver),
                 mock.patch.object(sys, 'stdout', io.StringIO())):  # the log of the conductor
@@ -169,17 +171,23 @@ class EndCase(fail_tests.FailCase):
         return {'merged': True, 'state': 'done', 'cleanup': self.clean(sid),
                 'ready': flows.ready_steps(flows.load_flow(flow))}
 
-    def fake_publish_epic(self, flow, body=None, title=None):
+    def fake_sync(self, flow, info):
+        """`epicsync.sync`: the epic branch has the base already (the Git tests of the gate use a
+        real worktree)."""
+        return {'result': 'current', 'merged': False, 'pushed': False, 'files': [], 'head': 'tip'}
+
+    def fake_publish_epic(self, flow, body=None, title=None, close=True):
         """`AP design publish`: the request goes to flow.json, and a flow with no live session and
-        every story done is done."""
+        every story done is done (the conductor passes `close=False`: its gate closes the flow)."""
         self.epics.append(body)
+        self.epic_closes.append(close)
         if self.epic_results:
             return self.epic_results.pop(0)()
         if not self.has_gh:
             return {'pr': None, 'skipped': NO_GH, 'flow_done': False}
         with flows.edit_flow(flow) as info:
             info['epic'].update(pr=EPIC_PR, published_at=common.now())
-            done = flowdone.close_epic(info)
+            done = close and flowdone.close_epic(info)
         return {'pr': {'url': EPIC_PR, 'created': True}, 'skipped': None, 'flow_done': done}
 
     # helpers ------------------------------------------------------------------------------------
@@ -693,9 +701,9 @@ class Epic(EndCase):
         [q] = self.open_questions()
         self.assertEqual((q['qid'], q['from'], q['decision'], q['question']),
                          (rec['epic']['ask']['qid'], 'driver', 'recovery',
-                          conductend.epic_text(why, self.flow)))
-        self.assertEqual(q['options'], conductend.EPIC_ASKS[why][0])
-        if why in conductend.NO_TIMER:  # only the user stops the flow: no timer, free text
+                          conductasks.epic_text(why, self.flow)))
+        self.assertEqual(q['options'], conductasks.EPIC_ASKS[why][0])
+        if why in conductasks.NO_TIMER:  # only the user stops the flow: no timer, free text
             self.assertEqual((q['kind'], q['recommend']), ('question', None))
         else:
             self.assertEqual(q['recommend']['summary'], q['options'][0])
@@ -720,6 +728,7 @@ class Epic(EndCase):
         self.assertIsNone(self.step())
         self.answer(self.epic_asked('epic-publish'), TRY_AGAIN)
         self.step()
+        self.assertIsNone(self.step())  # the publish: the gate reads the final request next time
         self.is_done(self.step())
         self.assertEqual(len(self.epics), 3)
         self.assertIn('secret-base',
@@ -752,7 +761,7 @@ class Epic(EndCase):
 
     def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
         self.last_story()
-        old = questions.add(self.flow, 'driver', conductend.epic_text('epic-publish', self.flow),
+        old = questions.add(self.flow, 'driver', conductasks.epic_text('epic-publish', self.flow),
                             'design publish was refused', 'recovery', kind='choice',
                             options=[STOP_FLOW, TRY_AGAIN], recommend=1)  # an older version
         self.epic_results = [self.refused] * 3

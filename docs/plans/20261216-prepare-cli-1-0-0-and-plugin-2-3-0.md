@@ -293,17 +293,18 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
 - Modify: `tests/test_autopilot_conductor_end.py`, `tests/test_autopilot_conductor_end_git.py`, `tests/test_autopilot_conductor_kill.py` (the kill points of the new stage)
 - Modify: `plugin/skills/autopilot/references/driver.md` (the Code Layout diagram, and the code table rows of each changed module: `conductend.py` now imports `epicsync`, `epicready` and `epicstory`, so its `it imports ...` list changes; also `steps.py`, `flowdone.py`, `conductrec.py` and `conductasks.py`)
 
-- [ ] Rewrite the order of `epic`: `keep_open`; `epicsync.sync` before the publish; the publish with `close=False`; then in each pass the gate:
+- [x] Rewrite the order of `epic`: `keep_open`; `epicsync.sync` before the publish; the publish with `close=False`; then in each pass the gate:
   1. `epicsync.sync` again (fetch the base). If the base has new commits, merge and push. After each push to `epic/<slug>`, the old checks and any `none` read before it do not count: a new `ci` record starts for the new head (case g).
   2. `epicready.read` of the final request for the current head.
   3. `ready`: `flowdone.close_epic` (the flow becomes `done` only now). The note names the request.
   4. `conflict`: the cycle `merge-conflict` for `epic` (a conflict of the base merge in the worktree, or a conflict that the host reports).
   5. `failed`: the cycle `ci-failed` for `epic`. After a fix, read the conflict state and the checks again.
   6. `wait` or offline: change nothing, and read again in a later pass. `user` or no attempt left: one driver question of the epic step (`ask_epic`) with no timer, and the flow is not `done`.
-- [ ] A restart of the conductor continues at the same place: Git and the host are the state (a merge that exists is not merged again, a push that exists is not repeated, a decision that exists is found first, a question that is open is reused).
-- [ ] A manual `design publish` keeps its old result and its close (the user has no conductor then). A flow with a story that is not `done` keeps its draft and no gate, as now.
-- [ ] A repository with no `gh` or `glab`, or with no request (`conductci.no_wait`): the gate gives `ready` after the sync, and the note names the reason.
-- [ ] Write tests with the fake host and the fake models:
+  Done in the new module `conductepic.py` (the epic step moved out of `conductend.py`, which kept the 600-line limit). The CI record and the fix cycles of the epic live in `stories['epic']` (Task 10), not in new fields of the record field `epic`; that field holds only the question ({pr, ask}). `flowdone.py` and `conductrec.py` needed no change.
+- [x] A restart of the conductor continues at the same place: Git and the host are the state (a merge that exists is not merged again, a push that exists is not repeated, a decision that exists is found first, a question that is open is reused). Done: tests `Restart` of `tests/test_autopilot_conductor_epic.py`.
+- [x] A manual `design publish` keeps its old result and its close (the user has no conductor then). A flow with a story that is not `done` keeps its draft and no gate, as now. Done: `publish_epic(close=True)` is the default; the gate passes `close=False`. Test class `Manual`.
+- [x] A repository with no `gh` or `glab`, or with no request (`conductci.no_wait`): the gate gives `ready` after the sync, and the note names the reason. Done: the gate gives `ready` after the sync, with a note.
+- [x] Write tests with the fake host and the fake models:
   (a) the base moved with no conflict: merged, pushed, `done`;
   (b) the base moved with a conflict: one decision, the correction is pushed, the request can merge, `done`;
   (c) failed checks: corrected, `done`;
@@ -311,8 +312,8 @@ The order is A, B, C. The release tasks stay as the epic describes them. The rel
   (e) no checks: `done`;
   (f) a kill in the middle: one merge, one push and one decision. After the merge and after the push: a real conductor process in `tests/test_autopilot_conductor_kill.py` with `AUTOPILOT_CRASH_AT` set to each point of `epicsync.EPIC_SYNC_POINTS`; the test removes the variable, then the watchdog pass starts the conductor again. Between the decision and its record: an in-process test that patches `conductfix.save` to raise once, with no crash point;
   (g) the base moves again during the checks: the cycle runs again;
-  also: an unknown conflict state, a `none` read during a conflict and a lost network keep the flow open with no question; a stop of the flow during the gate leaves the request as it is.
-- [ ] Update the rows of `driver.md` in this task. Run the changed conductor test files and `tests.test_autopilot_layout`. They must pass before Task 12.
+  also: an unknown conflict state, a `none` read during a conflict and a lost network keep the flow open with no question; a stop of the flow during the gate leaves the request as it is. Done: `tests/test_autopilot_conductor_epic.py` (a to g and the extra cases), `EpicKill` in `tests/test_autopilot_conductor_kill.py` (real process, both points of `EPIC_SYNC_POINTS`); the fakes of `test_autopilot_conductor_end*.py` and `test_autopilot_epic_scenario.py` read the final request too.
+- [x] Update the rows of `driver.md` in this task. Run the changed conductor test files and `tests.test_autopilot_layout`. They must pass before Task 12. Done: diagram, rows and the text of "The epic step" in `driver.md`; `conductepic` in `plugin/README.md`. Tests of the changed conductor files and the layout tests pass.
 
 ### Task 12: Show the stage in `flow next`, `flow status` and `flow recover`
 

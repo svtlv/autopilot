@@ -16,7 +16,7 @@ from pathlib import Path
 import subprocess
 
 import autopilot_fence  # noqa: F401  (the fences of every autopilot test)
-from autopilot_driver import flows
+from autopilot_driver import flows, worktree as worktrees
 
 BRANCH = 'epic/digest'
 PR = 'https://github.com/o/r/pull/9'
@@ -91,6 +91,7 @@ def build(case, pr=PR):
     git(case.repo, 'push', '-q', 'origin', case.branch)
     git(case.repo, 'worktree', 'add', '-q', '-b', BRANCH, str(worktree), case.branch)
     git(worktree, 'push', '-q', '-u', 'origin', BRANCH)
+    git(case.repo, 'config', worktrees.owner_key(BRANCH), case.flow)  # this flow made the branch
     with flows.edit_flow(case.flow) as info:
         info['base_branch'] = case.branch
         info['epic'] = {'branch': BRANCH, 'worktree': str(worktree), 'remote': 'origin',

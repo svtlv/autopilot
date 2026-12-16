@@ -43,8 +43,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductci, conductend, conductor, conductrec, decide, decidejob, epicmerge,
-    flows, flowtext, jobs, publish, questions, sessions, steps, wake)
+    ciwait, common, conductasks, conductci, conductend, conductor, conductrec, decide, decidejob,
+    epicmerge, flows, flowtext, jobs, publish, questions, sessions, steps, wake)
 from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -172,7 +172,8 @@ if args[:2] == ['pr', 'view'] and 'statusCheckRollup' in args[-1]:
     with open(os.environ['FAKE_CI_CALLS'], 'a') as f:
         f.write(json.dumps([args[2], sha, verdict]) + '\\n')
     print(json.dumps({'state': pr['state'].upper(), 'statusCheckRollup': [
-        {'name': 'compile', 'status': 'COMPLETED', 'conclusion': verdict}]}))
+        {'name': 'compile', 'status': 'COMPLETED', 'conclusion': verdict}],
+        'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'headRefOid': sha}))
     sys.exit(0)
 ''' + GH[len(FAKE_PRS):]
 
@@ -358,10 +359,12 @@ class Scenario(EndGitCase):
         self.assertEqual(self.creates(), [
             (one['branch'], EPIC, False), (two['branch'], EPIC, False),
             (EPIC, self.branch, False)])
-        # the check of story 2 failed once, and a new commit on the remote passed it
+        # the check of story 2 failed once, and a new commit on the remote passed it; the gate of
+        # the epic read the final request too: the flow is `done` only after its checks passed
         checks = lines(self.ci_calls)
+        epic_pr = self.flow_json(self.flow)['epic']['pr']
         self.assertEqual(dict((url, verdict) for url, _, verdict in checks),
-                         {one['pr']: 'SUCCESS', two['pr']: 'SUCCESS'})
+                         {one['pr']: 'SUCCESS', two['pr']: 'SUCCESS', epic_pr: 'SUCCESS'})
         [broken] = {sha for _, sha, verdict in checks if verdict == 'FAILURE'}
         self.assertNotEqual(broken, two['published_sha'])
         self.assertEqual(git(self.epic, 'rev-parse', f"{two['published_sha']}^"), broken)
@@ -490,7 +493,7 @@ class Scenario(EndGitCase):
         self.assertEqual((self.gh(), lines(self.ci_calls), self.decisions()), ([], [], []))
         # the epic is on the remote, and the user decides about its pull request
         [q] = flows.flow_questions(self.flow)
-        self.assertEqual(q['options'], [conductend.FINISH, conductend.TRY_AGAIN])
+        self.assertEqual(q['options'], [conductasks.FINISH, conductend.TRY_AGAIN])
         self.assertEqual(self.flow_json(self.flow)['state'], 'active')
         questions.answer(q['qid'], choice=1)
         self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})

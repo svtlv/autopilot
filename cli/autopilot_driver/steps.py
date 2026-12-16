@@ -393,7 +393,7 @@ def epic_body(info):
             '\n\n(autopilot design publish)\n')
 
 
-def publish_epic(flow, body=None, title=None):
+def publish_epic(flow, body=None, title=None, close=True):
     """`design publish`: the final pull request from epic/<slug> into the flow's base branch.
 
     It opens as a draft while a story is not done, and a reused draft becomes ready when
@@ -404,7 +404,8 @@ def publish_epic(flow, body=None, title=None):
     a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) finds the moved design, the push
     (push_branch checks the remote) and the open request (open_pr looks it up), so it moves the
     design once, pushes once and opens one request. With every story done and its request open,
-    the flow is done (flowdone).
+    the flow is done (flowdone), unless close is false: the conductor (Story 14) closes the flow
+    itself, only when the request can merge (`conductepic`).
     """
     with git_lock(flow):
         info = require_flow(flow)
@@ -452,7 +453,7 @@ def publish_epic(flow, body=None, title=None):
             # draft count as the publish of every story
             info['epic'].update(pr=pr['url'], published_at=now(), published_all=not waiting,
                                published_waiting=waiting)
-            done = not waiting and close_epic(info)
+            done = close and not waiting and close_epic(info)
     return {'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,
             'draft': bool(pr.get('draft')) if pr else bool(waiting),

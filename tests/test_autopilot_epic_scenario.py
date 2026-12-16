@@ -270,8 +270,10 @@ class EpicCase(simple.ScenarioCase):
         self.assertEqual(sorted(creates[:3]),
                          sorted((steps[sid]['branch'], EPIC) for sid in STORIES))
         self.assertEqual(creates[3:], [(EPIC, self.branch)])
+        # the checks of each story request, and the gate reads the final request of the epic
         self.assertEqual({url: verdict for url, _, verdict in lines(self.ci_calls)},
-                         {steps[sid]['pr']: 'SUCCESS' for sid in STORIES})
+                         {**{steps[sid]['pr']: 'SUCCESS' for sid in STORIES},
+                          info['epic']['pr']: 'SUCCESS'})
         self.assertEqual((info['epic']['pr'], self.record()['epic']['pr']),
                          ('https://github.com/o/r/pull/14',) * 2)
         moved = f'docs/designs/completed/{Path(DESIGN).name}'

@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductend, conductfix, conductheal, conductprompt, conductrec, conductstop,
-    flows, questions)
+    common, conductanswer, conductend, conductepic, conductfix, conductheal, conductprompt,
+    conductrec, conductstop, flows, questions)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
@@ -219,7 +219,7 @@ class EndTimer(end_tests.EndCase):
             if out:
                 break
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual(self.notes(conductend.NO_EPIC_PR)[0]['reason'],
+        self.assertEqual(self.notes(conductepic.NO_EPIC_PR)[0]['reason'],
                          'these stories are not done: 1')
         self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
 

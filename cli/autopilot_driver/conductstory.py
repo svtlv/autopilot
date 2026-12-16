@@ -52,10 +52,10 @@ Rules:
   virtual story of a SIMPLE flow (`simplestory.SIMPLE_ID`): its texts name the flow (`name_of`).
 
 Layer: it imports `changeapply` (a story that a change request owns waits), `common`,
-`conductanswer`, `conductend`, `conductfail`, `conductheal`, `conductprompt`, `conductrec`,
-`conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`, `plancmd`, `questions`,
-`runcmd`, `simplestory`, `steps` and `watch`. Only `conductor`, `conductsimple` and `simpledecide`
-import it.
+`conductanswer`, `conductend`, `conductepic`, `conductfail`, `conductheal`, `conductprompt`,
+`conductrec`, `conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`, `plancmd`,
+`questions`, `runcmd`, `simplestory`, `steps` and `watch`. Only `conductor`, `conductsimple` and
+`simpledecide` import it.
 """
 import contextlib
 import functools
@@ -64,9 +64,9 @@ from pathlib import Path
 import sys
 
 from . import (
-    changeapply, common, conductanswer, conductend, conductfail, conductheal, conductprompt,
-    conductrec, conductstop, decide, flowdone, flows, guard, plancheck, plancmd, questions, runcmd,
-    simplestory, steps)
+    changeapply, common, conductanswer, conductend, conductepic, conductfail, conductheal,
+    conductprompt, conductrec, conductstop, decide, flowdone, flows, guard, plancheck, plancmd,
+    questions, runcmd, simplestory, steps)
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -148,7 +148,7 @@ def conduct(conductor, rec, info):
     fresh = conductrec.read(flow) or {}
     now = flows.load_flow(flow) or info  # a merge can come after the read of the pass
     if conductend.all_ended(now, fresh):
-        held = conductend.epic(conductor, now)
+        held = conductepic.epic(conductor, now)
         return conductend.finish(conductor, now) if held is True else held
     return end_pass(conductor, rec, fresh, claim_stage(fresh.get('stories') or {}))
 
