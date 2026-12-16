@@ -112,13 +112,13 @@ Rules this plan settles:
 - Modify: `scripts/run_tests.py` (`INTEGRATION`, with its reason)
 - Modify: a driver module only for a small issue that the test finds
 
-- [ ] `tests/test_autopilot_upgrade.py`: `restore` the fixture into a new folder; run the entry file of this checkout as a subprocess with the isolation variables, a fake runner and `AUTOPILOT_LAUNCH_METHOD=popen`
-- [ ] finished flow: `flow status`, `flow recover` (no item, `why` says done or finished) and `report` read it and write nothing
-- [ ] active flow: `flow recover --flow ID` gives the same kind of items as before (a lost conductor gives `AP flow conduct`; a lost session gives `resume`); then run the item (`flow conduct` or `resume`) with the fake runner until the session ends
-- [ ] check "formats and places did not change": before and after the run, (a) every file path of the fixture still exists; (b) every JSON file keeps all its keys with the same JSON type (a new key is allowed only where a table in the test lists it, with the reason); (c) each new file name matches a name that the fixture or `driver.md` lists for the 2.2.1 layout (a table in the test)
-- [ ] put the test in `INTEGRATION` of `scripts/run_tests.py` (reason: real processes with the fake runner)
-- [ ] a small issue that the test finds: fix it in this task. Any other real issue: one file in `docs/backlog/` and one index line
-- [ ] run `python3 -m unittest tests.test_autopilot_upgrade tests.test_run_tests` - must pass before task 4
+- [x] `tests/test_autopilot_upgrade.py`: `restore` the fixture into a new folder; run the entry file of this checkout as a subprocess with the isolation variables, a fake runner and `AUTOPILOT_LAUNCH_METHOD=popen`
+- [x] finished flow: `flow status`, `flow recover` (no item, `why` says done or finished) and `report` read it and write nothing
+- [x] active flow: `flow recover --flow ID` gives the same kind of items as before (a lost conductor gives `AP flow conduct`; a lost session gives `resume`); then run the item (`flow conduct` or `resume`) with the fake runner until the session ends
+- [x] check "formats and places did not change": before and after the run, (a) every file path of the fixture still exists; (b) every JSON file keeps all its keys with the same JSON type (a new key is allowed only where a table in the test lists it, with the reason); (c) each new file name matches a name that the fixture or `driver.md` lists for the 2.2.1 layout (a table in the test)
+- [x] put the test in `INTEGRATION` of `scripts/run_tests.py` (reason: real processes with the fake runner)
+- [x] a small issue that the test finds: fix it in this task. Any other real issue: one file in `docs/backlog/` and one index line
+- [x] run `python3 -m unittest tests.test_autopilot_upgrade tests.test_run_tests` - must pass before task 4
 
 ### Task 4: Recover a pending decision whose old plugin is absent
 
