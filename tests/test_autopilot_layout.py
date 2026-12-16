@@ -2075,6 +2075,58 @@ class DriverDocs(unittest.TestCase):
                              (PACKAGE / 'cli.py').read_text(encoding='utf-8'))
 
 
+class FinderDocs(unittest.TestCase):
+    """The docs that list the files of the plugin name the finder and its range file (Story 8), and
+    the docs of the hooks and of the host rows name the one way that the plugin calls the CLI."""
+
+    def test_the_docs_of_the_plugin_files_name_the_finder_and_the_range_file(self):
+        docs = {'plugin/README.md': ROOT / 'plugin/README.md', 'driver.md': DRIVER_DOC}
+        for name, path in docs.items():
+            text = path.read_text(encoding='utf-8')
+            for word in ('scripts/find_cli.py', 'scripts/cli-versions.json'):
+                with self.subTest(doc=name, word=word):
+                    self.assertIn(word, text)
+        for rel in ('scripts/find_cli.py', 'scripts/cli-versions.json'):
+            self.assertTrue((ROOT / 'plugin' / rel).is_file(), rel)
+
+    def test_the_driver_doc_says_how_a_skill_and_a_hook_find_the_cli(self):
+        text = ' '.join(DRIVER_DOC.read_text(encoding='utf-8').split())
+        for words in ('`python3 <skill-dir>/../../scripts/find_cli.py where`',
+                      'A skill runs it once and then runs the printed path directly',
+                      '`hooks/hook.sh` runs `find_cli.py run hook <event>`',
+                      'never runs a file of the repository',
+                      'The plugin reads no file of `cli/` and runs no file of the checkout'):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+
+    def test_the_hook_docs_name_the_three_events_and_the_finder(self):
+        text = ' '.join((SKILLS / 'autopilot/references/control.md').read_text(
+            encoding='utf-8').split())
+        for words in ('`UserPromptSubmit`, `Stop` and `SessionStart` hooks',
+                      '`find_cli.py run hook <event>`', 'gives no output and exit code 0',
+                      '| `SessionStart` |'):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+        hosts = (SKILLS / 'autopilot/references/hosts.md').read_text(encoding='utf-8')
+        self.assertIn('`hooks/hook.sh prompt`, `hook.sh stop` and `hook.sh session-start`', hosts)
+        self.assertIn('through the finder', hosts)
+
+    def test_the_setup_skill_guides_the_cli_install_with_the_finder_message(self):
+        install = (SKILLS / 'autopilot-setup/references/install.md').read_text(encoding='utf-8')
+        body = install.split('## Autopilot CLI', 1)[1].split('\n## ', 1)[0]
+        for words in ('brew tap svtlv/autopilot https://github.com/svtlv/autopilot.git',
+                      'brew install --cask autopilot', 'scripts/install.sh',
+                      'scripts/install-windows.ps1', '%LOCALAPPDATA%\\Programs\\autopilot'):
+            with self.subTest(words=words):
+                self.assertIn(words, body)
+        check = (SKILLS / 'autopilot-setup/references/tool-check.md').read_text(encoding='utf-8')
+        section = check.split('### When the Driver Cannot Start', 1)[1]
+        for code in ('| 3 |', '| 4 |', '| 5 |', '| 6 |'):
+            with self.subTest(code=code):
+                self.assertIn(code, section)
+        self.assertIn('`find_cli.py where`', section)
+
+
 class BacklogLinks(unittest.TestCase):
     """Every relative link in the backlog points to a file."""
     BACKLOG = ROOT / 'docs/backlog'

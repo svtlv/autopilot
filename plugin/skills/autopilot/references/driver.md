@@ -1,8 +1,8 @@
 # Driver Reference
 
-`cli/autopilot.py` (in the repository root, next to `plugin/`) wraps the plan
-runner CLI (`ralphex.windows` or `ralphex`, found on `PATH`; override with
-`AUTOPILOT_CLI`). It needs Python 3.9+ and only the standard library.
+The installed `autopilot` command (the CLI, released from the `cli/` folder of the
+repository) wraps the plan runner CLI (`ralphex.windows` or `ralphex`, found on `PATH`;
+override with `AUTOPILOT_CLI`). It needs Python 3.9+ and only the standard library.
 When it fails with a Python error (for example a `SyntaxError` or a missing
 standard-library name), tell the user to update Python to the latest stable
 version.
@@ -24,17 +24,21 @@ again ("The Watchdog").
 A flow no longer has the `WORKER NEEDED` line or a worker restart.
 
 ```
-agent ──► autopilot.py plan|run ──► detached supervisor ──► runner CLI
-  ▲                                   │  stdin pipe, fzf/editor shims
-  │                                   ▼
-  └──── autopilot.py next ◄──── state.json + output.log (session dir)
-  └──── autopilot.py answer ───► inbox/  ──► supervisor ──► CLI stdin
+agent ──► autopilot plan|run ──► detached supervisor ──► runner CLI
+  ▲                                │  stdin pipe, fzf/editor shims
+  │                                ▼
+  └──── autopilot next ◄──── state.json + output.log (session dir)
+  └──── autopilot answer ───► inbox/  ──► supervisor ──► CLI stdin
 ```
 **Note:** the agent never holds the CLI open. The supervisor keeps it alive
 between tool calls; the agent watches with `next` and replies with `answer`.
 
-Invoke it as `python3 <autopilot-skill-dir>/../../../cli/autopilot.py <command>`
-(`py -3` on Windows when `python3` is missing). Every command prints one JSON
+The skills call it as `AP <command>`. `AP` is the absolute path that
+`python3 <skill-dir>/../../scripts/find_cli.py where` prints (`py -3` on Windows when
+`python3` is missing; `<skill-dir>` is the folder of the active `SKILL.md`). The finder
+searches the `PATH` folders and the install folders, never runs a file of the repository and
+checks the version of the CLI against `scripts/cli-versions.json`. A skill runs it once and
+then runs the printed path directly. Every command prints one JSON
 object, except `config-show`, plain `doctor` and `--version`. Errors print
 `{"error": "..."}` and exit 1.
 
@@ -2763,18 +2767,19 @@ the batch commits the plan path as in an epic.
 
 ## Code Layout
 
-`cli/autopilot.py` is the entry file only: it puts its folder on
+The entry file of the CLI (`common.SCRIPT`, the `.py` file in the `cli/` folder of the
+repository) is the entry file only: it puts its folder on
 `sys.path` and calls `autopilot_driver.cli.main`. The supervisor, the shims,
 the conductor, the watchdog job and the decision-model command line start this
 file with `sys.executable` (`common.SCRIPT`), never a package module and never
 a launcher.
 
-The launchers `cli/autopilot` (POSIX shell, mode 100755 in the Git index, LF)
-and `cli/autopilot.cmd` (Windows, CRLF) are for the user and for the hook text.
+The launchers `autopilot` (POSIX shell, mode 100755 in the Git index, LF)
+and `autopilot.cmd` (Windows, CRLF) are for the user and for the hook text.
 Each resolves its own real path through each link, finds Python 3.9 or newer
 (`python3`, `python`, and `py -3` on Windows), and runs the entry file by its
-real path: `lib/autopilot.py` beside the launcher when that exists (the archive
-layout), else `autopilot.py` beside it (a checkout). A launcher has no override
+real path: `lib/` beside the launcher when that exists (the archive
+layout), else the entry file beside it (a checkout). A launcher has no override
 variable. With no Python 3.9 or newer it prints an install hint and exits 1.
 `common.LAUNCHER` is the launcher of the same layout (`autopilot.cmd` on
 Windows, else `autopilot`; `common.launcher_of` finds it from the entry file).
@@ -2793,14 +2798,16 @@ The driver (`cli/`) and the plugin (`plugin/`) are two folders of one
 repository. The driver reads no file of `plugin/`: the decision model, the design
 format, the wrapper templates and the version file are in
 `cli/autopilot_driver/data/`, and the module `resources` is the one place that
-reads them. The plugin finds the driver at `../../../cli/autopilot.py` from
-a skill folder, and at `../cli/autopilot.py` from `hooks/hook.sh`. This works
-only in a checkout, where the two folders are side by side. A marketplace
-install takes only `plugin/`, so it has no driver. Story 8 of the move epic
-removes the path to `cli/` from the plugin.
+reads them. The plugin reads no file of `cli/` and runs no file of the
+checkout: it finds the installed `autopilot` command with one finder script,
+`plugin/scripts/find_cli.py`. A skill runs `find_cli.py where` once and then the
+printed path. `hooks/hook.sh` runs `find_cli.py run hook <event>`. The finder
+reads the range of the CLI versions that the plugin accepts from
+`plugin/scripts/cli-versions.json`. A marketplace install takes only `plugin/`, and
+this works there: it needs the installed CLI.
 
 ```
-autopilot.py
+entry file
   └─► cli
         conductor
         conductsimple
@@ -3027,5 +3034,5 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `supervisor/restore.py` | the state that a new supervisor takes over from a lost one (restart counters, queued stop, limit wait, login pause, network wait, open prompt, the mark of the router warning, the epic path of a design session); a session that ended gives nothing; the event of a watchdog restart; the queue check at the first prompt of the new runner |
 
 `tests/test_autopilot_layout.py` keeps this layout: every package module has
-600 lines or fewer, `autopilot.py` has 40 lines or fewer, every module parses
+600 lines or fewer, the entry file has 40 lines or fewer, every module parses
 as Python 3.9, and every import is the standard library or the package.

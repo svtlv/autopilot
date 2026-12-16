@@ -18,7 +18,7 @@ are optional. The driver uses the same Python implementation on all platforms.
 
 | Capability | Why | When missing |
 |---|---|---|
-| Shell commands (Claude Code: `Bash`) | Every step calls the driver (`python3`, `git`, the runner) | The skills cannot work; say so and stop. |
+| Shell commands (Claude Code: `Bash`) | Every step calls the installed CLI (`autopilot`), `git` and the runner | The skills cannot work; say so and stop. |
 | Long-lived processes with network | The driver's supervisor outlives the command that starts it; models need the network; the setup checks log in to the agents and the Git remote | Run autopilot commands with full access (outside the sandbox, or with the host's escalation/approval), also `doctor`, `setup-check` and the build commands of setup. `doctor` adds a `setup_incomplete` item when the shell has no network. |
 | Reading and writing files (Claude Code: `Read`, `Write`, `Edit`, `Glob`, `Grep`) | Sibling skills and references are loaded by path; plans, epics and configs are written | Shell commands do it |
 
@@ -314,7 +314,7 @@ To give a host more than that, add these parts. Change no other code:
 | One row | `HOSTS` in `cli/autopilot_driver/hostenv.py` | The name in `doctor`, the owner chat, the sandbox facts and a clean environment for the runner |
 | The tools of the host | The tables of this file, each with its fallback | The chat uses these tools |
 | The form of its commands | "Naming the Commands" | Next steps that the user can type |
-| The hooks, when the host has them | Its plugin files: call `autopilot.py hook prompt`, `hook stop` and `hook session-start` with JSON on stdin (`session_id`, `cwd`) | The chat hears about unwatched work |
+| The hooks, when the host has them | Its plugin files: call `hooks/hook.sh prompt`, `hook.sh stop` and `hook.sh session-start` with JSON on stdin (`session_id`, `cwd`). The script runs `autopilot hook <event>` through the finder | The chat hears about unwatched work |
 
 One row has these fields. Only the first two are necessary:
 

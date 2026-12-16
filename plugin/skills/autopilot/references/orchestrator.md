@@ -23,8 +23,10 @@ No chat restarts a worker: `flow recover` reports a lost session and a dead
 conductor, and the watchdog starts the conductor again. `flow recover` also
 gives the chat one command to start a dead conductor.
 
-`AP` is `python3 <autopilot-skill-dir>/../../../cli/autopilot.py`
-(`driver.md`). The terms: an epic is a design document, a story is one
+`AP` is the installed `autopilot` command: the absolute path that
+`python3 <skill-dir>/../../scripts/find_cli.py where` prints once at the start (`py -3` on
+Windows; `<skill-dir>` is the folder of the active `SKILL.md`). On any other exit code, show
+the message of the finder and stop (`driver.md`). The terms: an epic is a design document, a story is one
 step of the epic and one plan, and a task is one `### Task N:` section of
 a plan (`docs-layout.md`).
 

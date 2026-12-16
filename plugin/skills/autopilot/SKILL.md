@@ -36,6 +36,7 @@ in full when its step begins:
 
 | Step | Instructions |
 |---|---|
+| The CLI finder (`AP`) | `../../scripts/find_cli.py` |
 | The orchestrator: start, watch, questions, change requests, recovery | `references/orchestrator.md` |
 | The epic format and the design check | `AP guide design-format` (the text of the CLI) |
 | Setup | [Autopilot Setup](../autopilot-setup/SKILL.md) |
@@ -52,6 +53,14 @@ in full when its step begins:
 | Reports for the user, final report | `references/report.md` |
 | Rate limits | `references/limits.md` |
 | Response times | `references/response-times.md` |
+
+`AP` is the installed `autopilot` command. Before the first call, run
+`python3 <skill-dir>/../../scripts/find_cli.py where` once, with `<skill-dir>` the folder of
+this `SKILL.md` (`py -3` on Windows if `python3` is missing). On exit code 0, `AP` is the
+absolute path that it prints (quote it): run that path directly, and do not run the finder
+again. On any other exit code, show the message that the finder printed on stderr, and stop.
+When the CLI fails with a Python error (for example a `SyntaxError` or a missing
+standard-library name), tell the user to update Python to the latest stable version.
 
 ## Working Unattended
 

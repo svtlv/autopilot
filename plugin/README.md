@@ -273,15 +273,15 @@ the file with `git rm` in the fixing commit.
 
 Agents run commands without a terminal and cannot keep a process open
 between calls, while the runner asks questions in a terminal picker and runs
-for hours. A small Python driver (`cli/autopilot.py`,
+for hours. A small Python driver (the installed `autopilot` command,
 standard library only) sits between them:
 
 ```
-agent ──► autopilot.py plan|run ──► detached supervisor ──► runner CLI
-  ▲                                   │  stdin pipe, fzf/editor shims
-  │                                   ▼
-  └──── autopilot.py next ◄──── state.json + output.log
-  └──── autopilot.py answer ───► inbox ───► supervisor ───► runner stdin
+agent ──► autopilot plan|run ──► detached supervisor ──► runner CLI
+  ▲                                │  stdin pipe, fzf/editor shims
+  │                                ▼
+  └──── autopilot next ◄──── state.json + output.log
+  └──── autopilot answer ───► inbox ───► supervisor ───► runner stdin
 ```
 **Note:** planning and the run both go through this path, so agrouter
 picks the model for plan creation as well as for tasks and reviews (unless
@@ -574,8 +574,11 @@ open, each reply of the chat ends with an "Open question" block.
 
 ### Hooks
 
-The plugin ships `UserPromptSubmit` and `Stop` hooks (`hooks/hooks.json`,
-the schema Claude Code and Codex share). They print nothing unless a run in
+The plugin ships `UserPromptSubmit`, `Stop` and `SessionStart` hooks (`hooks/hooks.json`,
+the schema Claude Code and Codex share). Each runs `hooks/hook.sh <event>`, which starts
+`scripts/find_cli.py run hook <event>`: the finder runs `autopilot hook <event>` from the
+installed CLI. With no CLI, or a CLI outside the range of `scripts/cli-versions.json`, a hook
+prints nothing. They print nothing unless a run in
 the repository has no chat watching it, lost its supervisor and needs a
 resume, or ended without a report. Then they
 tell the chat, and keep the chat that started the run from ending its turn
@@ -606,7 +609,7 @@ files: the same command reads them when you run it again.
 
 ### Driver Commands
 
-`AP` is `python3 cli/autopilot.py` (from the repository root). Version 2 adds
+`AP` is the installed `autopilot` command (the skills find it with `scripts/find_cli.py where`). Version 2 adds
 these commands to the v1 set (`plan`, `run`, `next`, `answer`, `publish`,
 `report`, ...); [driver.md](skills/autopilot/references/driver.md) has
 every flag.
@@ -645,10 +648,10 @@ it. See "Which Account Is Limited" in
 
 ### Code Layout
 
-`cli/autopilot.py` is a thin entry file. The code lives in the package
+The entry file of the CLI is a thin file. The code lives in the package
 `cli/autopilot_driver/` beside it, in modules of 600 lines or fewer
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
-The launchers `cli/autopilot` (POSIX) and `cli/autopilot.cmd` (Windows) find
+The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
 version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
@@ -839,7 +842,8 @@ as it was.
 
 | Need | For |
 |---|---|
-| Python 3.9+, git | the driver |
+| Python 3.9+, git | the finder and the driver |
+| the installed `autopilot` CLI, in the range that `scripts/cli-versions.json` names | the skills and the hooks call it; `scripts/find_cli.py` finds it and checks its version |
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
 | `agrouter` (v1.0.0+ recommended) + classifier key | model routing (optional: runs work with fixed models too); v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
@@ -853,9 +857,9 @@ epic, use a checkout (see "Install from a checkout").
 The driver and the plugin sit in one repository. The driver reads no file of
 `plugin/`: its data files (the decision model, the design format, the wrapper
 templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and the
-module `resources` reads them. The plugin still finds the driver in `cli/`, next
-to `plugin/`, in a checkout. Story 8 removes that path, when the plugin calls an
-installed CLI.
+module `resources` reads them. The plugin reads no file of `cli/`: it calls the
+installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against
+the range of `plugin/scripts/cli-versions.json`. It never runs a file of the checkout.
 
 ### Install from a checkout
 
@@ -869,8 +873,9 @@ cd autopilot
 claude --plugin-dir ./plugin
 ```
 
-The skills and the hook find the driver at `../cli/autopilot.py`, relative to
-`plugin/`. Do not move `plugin/` away from `cli/`.
+The skills and the hooks call the installed `autopilot` command, which the finder
+(`plugin/scripts/find_cli.py`) finds. They need no file of `cli/`, so a checkout needs the
+installed CLI too.
 
 ### Install from the marketplace (not yet available)
 
@@ -926,9 +931,8 @@ only adds one more way to wake an idle chat.
 Any other agent host that loads `SKILL.md` skills (Gemini CLI, OpenCode,
 Cursor, Copilot, ...): link the five directories in
 `plugin/skills/` side by side into the host's skills directory (they
-reference each other with `../`). Keep the clone: the skills find the driver at
-`../../../cli/autopilot.py`, so a copy outside the checkout loses it until
-story 8. Describe the task to the host, for example,
+reference each other with `../`). Keep `plugin/scripts/` beside `plugin/skills/`: each skill
+finds the installed `autopilot` command with `../../scripts/find_cli.py`. Describe the task to the host, for example,
 "Use Autopilot to add caching." The host can use any installed skill that
 explains and summarizes a file.
 

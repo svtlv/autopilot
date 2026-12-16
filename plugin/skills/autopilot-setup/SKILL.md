@@ -38,7 +38,7 @@ Resolve from the directory holding this `SKILL.md`:
 
 | Item | Path |
 |---|---|
-| Driver | `../../../cli/autopilot.py` (`AP` below = `python3 <path>`, `py -3` on Windows) |
+| CLI finder | `../../scripts/find_cli.py` (`AP` below = the absolute path that `where` prints) |
 | Tool list and tool table (Stages 1 and 3) | `references/tool-check.md` |
 | Classifier and key (Stages 2, 4 and 5) | `references/classifier-key.md` |
 | Install commands (Stage 3) | `references/install.md` |
@@ -52,11 +52,14 @@ Resolve from the directory holding this `SKILL.md`:
 | Codex wrapper templates (packaged in the CLI, installed by `AP install-wrapper`) | `AP install-wrapper` |
 | Windows scripts and PowerShell commands | `../autopilot/references/windows.md` |
 
-Read the references of a stage before that stage. When the driver fails with
-a Python error (for example a `SyntaxError` or a missing standard-library
-name), tell the user to update Python to the latest stable version. When
-Python cannot start the driver, follow "When the Driver Cannot Start" in
-`references/tool-check.md`.
+Read the references of a stage before that stage. Before the first `AP` call,
+run `python3 <skill-dir>/../../scripts/find_cli.py where` once, with `<skill-dir>` the
+folder of this `SKILL.md` (`py -3` on Windows if `python3` is missing). On exit code 0,
+`AP` is the absolute path that it prints (quote it): run that path directly, and do not
+run the finder again. On any other exit code, or when Python cannot start the finder,
+follow "When the Driver Cannot Start" in `references/tool-check.md`. When the CLI fails
+with a Python error (for example a `SyntaxError` or a missing standard-library name),
+tell the user to update Python to the latest stable version.
 
 ## Interaction Rules
 

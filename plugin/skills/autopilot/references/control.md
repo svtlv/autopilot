@@ -164,12 +164,13 @@ create a session cron job with `CronCreate` when the run starts (recurring,
 every 20 minutes at an off minute, for example `7,27,47 * * * *`):
 
 ```
-autopilot chat wake: run `python3 "<driver>" watch-status <session>`. If it is watched, or
+autopilot chat wake: run `AP watch-status <session>`. If it is watched, or
 nothing is unseen and the run is alive, end the turn with no message. Otherwise reattach
 per "Reattach" in control.md.
 ```
 
-Delete it with `CronDelete` after the final report. Cron jobs fire only
+Write the absolute path of the CLI (the output of `find_cli.py where`) in place of `AP` in
+the text of the job. Delete it with `CronDelete` after the final report. Cron jobs fire only
 while the chat is idle, live only as long as this chat, and expire after 7
 days. Skip it when the owner tab can be typed into.
 
@@ -211,12 +212,15 @@ in `recovery.md`).
 
 ### Hooks (Claude Code, Codex)
 
-The plugin's `UserPromptSubmit` and `Stop` hooks (the schema both hosts
-share) run `autopilot.py hook`. They stay silent unless a run in this
-repository needs attention, or the account of the chat changed:
+The plugin's `UserPromptSubmit`, `Stop` and `SessionStart` hooks (the schema both hosts
+share) run `hooks/hook.sh <event>`. That script starts the finder with `find_cli.py run hook <event>`,
+and the finder runs `autopilot hook <event>` from the installed CLI. A missing CLI, or a CLI
+outside the range of the plugin, gives no output and exit code 0. The hooks stay silent unless
+a run in this repository needs attention, or the account of the chat changed:
 
 | Hook | Says or does |
 |---|---|
+| `SessionStart` | Gives the same context when the chat starts or resumes: a run that no chat watches, a lost run, a run that ended unreported, and the `ACCOUNT CHANGED` line. It does not wait for the first message of the user |
 | `UserPromptSubmit` | Adds context to the user's message: which run is live with no watcher (or ended unreported, or lost), how many updates were missed, and whether this chat started it. For a lost run also its last write, its open limit and the command that resumes it. After a change of the chat account, it also adds an `ACCOUNT CHANGED` line with the command that moves the work of this chat, in any repository. The hook itself moves nothing |
 | `Stop` | Only in the owner chat: blocks ending the turn while its live run has no watcher, its lost run is not resumed, or its finished run has no report, and names the command to run. It also blocks once when update lines that `AP next` or `AP flow next` gave the chat are not in the last message of the turn, and lists them: write them as the last message. It also blocks once, with its own reason, when a line is in the last message but outside a fenced `text` block (the update block): post the lines again in one block, as the last message, with no tool call after it |
 

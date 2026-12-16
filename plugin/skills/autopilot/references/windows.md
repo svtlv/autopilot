@@ -2,13 +2,15 @@
 
 Use native Windows Python 3.9+ and Git. The driver is the same Python file
 on every platform; Git Bash and WSL are not required. Use PowerShell
-commands below when the host shell is PowerShell. Replace `<driver>` with
-the absolute path to `cli/autopilot.py`, which is `../../../cli/autopilot.py` from this skill.
+commands below when the host shell is PowerShell. `AP` is the installed `autopilot`
+command, an `autopilot.cmd` or `autopilot.exe` file. Run
+`py -3 <skill-dir>/../../scripts/find_cli.py where` once (`<skill-dir>` is the folder of
+the active `SKILL.md`). It prints the absolute path. Call that path as `AP`:
 
 ```powershell
-py -3 "<driver>" doctor --json
-py -3 "<driver>" plan --desc "Add caching"
-py -3 "<driver>" run --plan "docs/plans/cache.md"
+& "<AP>" doctor --json
+& "<AP>" plan --desc "Add caching"
+& "<AP>" run --plan "docs/plans/cache.md"
 ```
 
 When `py` is unavailable, use `python` after verifying `python --version`
@@ -73,12 +75,12 @@ reads the key without echoing it. Take `<path>` and `<section>` from
 
 ```powershell
 $key = [System.Net.NetworkCredential]::new('', (Read-Host 'Classifier key' -AsSecureString)).Password
-$key | py -3 "<driver>" config-set "<path>" api_key --section "<section>" --value-stdin --private
+$key | & "<AP>" config-set "<path>" api_key --section "<section>" --value-stdin --private
 Remove-Variable key
 ```
 
 For a key that the user pasted into the chat anyway, pipe it instead of
-`printf`: `'<key>' | py -3 "<driver>" config-set ...` with the same arguments.
+`printf`: `'<key>' | & "<AP>" config-set ...` with the same arguments.
 
 `AGROUTER_CLASSIFIER_API_KEY` overrides the key in the file. Windows keeps it
 in the user variables. The user replaces it with the first two commands, or
