@@ -10,14 +10,16 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import docsconfig  # noqa: E402
-CODEX_WRAPPER = '.ralphex/scripts/codex-agrouter.sh'
+from autopilot_driver import docsconfig, ini  # noqa: E402
+# set-docs writes the .cmd wrapper on Windows, so both are valid
+CODEX_WRAPPERS = ('.ralphex/scripts/codex-agrouter.sh', '.ralphex/scripts/codex-agrouter.cmd')
 TOP_FOLDERS = ('cli/', 'plugin/', 'tests/', 'scripts/', 'docs/', '.github/',
                '.agents/', '.claude-plugin/', '.ralphex/', '.autopilot/')
 BARE_SUFFIXES = ('.py', '.md', '.sh')
 SKIPPED_CHARS = (' ', '<', '>', '*', '$', '~')
 FENCE_RE = re.compile(r'^```.*?^```[ \t]*$', re.M | re.S)
 SPAN_RE = re.compile(r'`([^`\n]+)`')
+DOTFILE_RE = re.compile(r'\.[A-Za-z][\w.-]*')  # a root file such as .python-version
 TREE_RE = re.compile(r'^((?:│   |    )*)(?:├── |└── )(\S+)')
 
 
@@ -56,10 +58,14 @@ def span_paths(text):
             names.append(span)
         elif '/' not in span and span.endswith(BARE_SUFFIXES) and span not in BARE_SUFFIXES:
             names.append(span)
+        elif DOTFILE_RE.fullmatch(span) and span not in BARE_SUFFIXES:
+            names.append(span)
     return names
 
 
 def bare_name_exists(name, root):
+    if DOTFILE_RE.fullmatch(name):
+        return (root / name).exists()  # a root dotfile sits at the root
     return any(path.name == name and '.git' not in path.relative_to(root).parts
                for path in root.rglob(name))
 
@@ -89,6 +95,7 @@ class PathCheck(unittest.TestCase):
         self.assertIn('.agents/plugins/marketplace.json', tree_paths(text))
         self.assertIn('plugin/skills/autopilot/references/driver.md', span_paths(text))
         self.assertIn('hostenv.py', span_paths(text))
+        self.assertIn('.python-version', span_paths(text))
         self.assertNotIn('.md', span_paths(text))
 
     def test_the_checker_reports_a_missing_path(self):
@@ -100,13 +107,15 @@ class PathCheck(unittest.TestCase):
             (root / 'cli' / 'deep' / 'found.py').write_text('', encoding='utf-8')
             (root / 'sub').mkdir()
             (root / 'sub' / 'root.md').write_text('', encoding='utf-8')
+            (root / '.real-version').write_text('', encoding='utf-8')
+            (root / 'sub' / '.deep-version').write_text('', encoding='utf-8')
             text = ('```\nproject/\n├── cli/\n│   ├── real.py\n│   ├── deep/\n'
                     '│   │   └── found.py\n│   └── gone.py\n├── root.md\n└── docs/\n```\n'
                     '```\nnot a tree\n├── ignored.py\n```\n'
-                    'Read `cli/real.py`, `cli/other.py`, `ghost.md`, `found.py`, `state.json`, `a b/c`.\n')
+                    'Read `cli/real.py`, `cli/other.py`, `ghost.md`, `found.py`, `state.json`, `a b/c`, `.real-version`, `.gone-version`, `.deep-version`.\n')
             # root.md exists only in sub/: a tree entry is a full path, so it is missing
             self.assertEqual(missing_paths(text, root),
-                             ['cli/gone.py', 'root.md', 'docs/', 'cli/other.py', 'ghost.md'])
+                             ['cli/gone.py', 'root.md', 'docs/', 'cli/other.py', 'ghost.md', '.gone-version', '.deep-version'])
 
 
 class Sections(unittest.TestCase):
@@ -153,19 +162,34 @@ class DocSettings(unittest.TestCase):
         self.assertIn('AGENTS.md', docs)
         self.assertIn('README.md', docs)
 
+    def test_the_runner_uses_the_codex_wrapper(self):
+        self.assertIn(self.config_value('codex_command'), CODEX_WRAPPERS)
+
     def test_the_codex_wrapper_names_agents_md(self):
-        wrapper = docsconfig.parse_wrapper(ROOT, CODEX_WRAPPER)
+        wrapper = docsconfig.parse_wrapper(ROOT, self.config_value('codex_command'))
         self.assertIsNotNone(wrapper, 'the Codex wrapper is missing')
         self.assertIn('AGENTS.md', wrapper['docs'])
 
     def test_the_config_and_the_wrapper_agree(self):
-        self.assertIsNone(docsconfig.doc_drift(ROOT, self.claude_args(), CODEX_WRAPPER))
+        command = self.config_value('codex_command')
+        self.assertIsNone(docsconfig.doc_drift(ROOT, self.claude_args(), command))
+        wrapper = docsconfig.parse_wrapper(ROOT, command)
+        self.assertIsNotNone(wrapper, 'the Codex wrapper is missing')
+        bash = command.endswith('.sh')  # only the shell glob *.md skips hidden files
+        wrapper_docs = set(wrapper['docs']) | {
+            str(path.relative_to(ROOT)).replace('\\', '/')
+            for folder in wrapper['doc_dirs'] for path in (ROOT / folder).glob('*.md')
+            if not (bash and path.name.startswith('.'))}
+        self.assertEqual(sorted(wrapper_docs), sorted(docsconfig.claude_docs(self.claude_args())))
 
     def claude_args(self):
-        text = (ROOT / '.ralphex/config').read_text(encoding='utf-8')
-        line = next((l for l in text.splitlines() if l.startswith('claude_args')), None)
-        self.assertIsNotNone(line, '.ralphex/config has no claude_args line')
-        return line.split('=', 1)[1].strip()
+        return self.config_value('claude_args')
+
+    def config_value(self, key):
+        # ralphex reads the config like this: the last line of a key wins
+        settings = ini.runner_settings([ROOT / '.ralphex/config'])
+        self.assertIn(key, settings, f'.ralphex/config has no {key} line')
+        return settings[key]
 
 
 if __name__ == '__main__':
