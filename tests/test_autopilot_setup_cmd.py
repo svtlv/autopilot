@@ -938,6 +938,20 @@ class RoutedRepo(RepoCase):
         self.assertEqual((active['', 'executor'], active['', 'pass_claude_md']),
                          ('claude', 'false'))
 
+    def test_replace_keeps_the_routing_docs_of_claude_args(self):
+        self.routed('codex')
+        path = self.repo / '.ralphex/config'
+        text = path.read_text(encoding='utf-8')
+        old = self.active('.ralphex/config')['', 'claude_args']
+        path.write_text(text.replace(old, old.replace('--doc=README.md',
+                                                      '--doc=README.md --doc=docs/a.md')),
+                        encoding='utf-8')
+        code, result = self.routed('claude', '--replace')
+        self.assertEqual((code, result['ok']), (0, True))
+        args = self.active('.ralphex/config')['', 'claude_args']
+        self.assertIn('--doc=docs/a.md', args)
+        self.assertEqual(self.active('.ralphex/config')['', 'executor'], 'claude')
+
     def test_each_executor_gets_the_routed_files(self):
         for executor in setupmodels.EXECUTORS:
             with self.subTest(executor=executor):

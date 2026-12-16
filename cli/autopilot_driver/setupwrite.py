@@ -242,6 +242,21 @@ def routing_docs(repo):
             for names in DOC_FILES if any((Path(repo) / name).is_file() for name in names)]
 
 
+def kept_args_docs(repo, docs):
+    """The `--doc` list for `claude_args` of the routed write.
+
+    A routed `claude_args` that has docs already (`set-docs` or an earlier setup) keeps them:
+    `--replace` changes the models and the executor, not the routing docs. Otherwise `docs`.
+    """
+    path = Path(repo) / templates.CONFIG_DEST['ralphex']
+    try:
+        spans = setting_spans(read_config(path), None, 'claude_args', ralphex_items)
+    except (OSError, ValueError):
+        return docs
+    current = unquote(spans[-1][2]).strip() if spans else ''
+    return docsconfig.claude_docs(current) or docs if ' -- ' in current else docs
+
+
 def limit_patterns(text):
     """`codex_limit_patterns` of the runner template, with the shorter usage-limit pattern.
 
@@ -295,7 +310,7 @@ def write_routed(repo, executor, classifier, replace):
         and not setupdeps.tool_ok(row)
     wrapper, command = write_wrapper(repo, docs)
     ralphex = dict(ROUTED_KEYS, codex_command=command,
-                   claude_args=docsconfig.with_docs(ROUTED_CLAUDE_ARGS, docs),
+                   claude_args=docsconfig.with_docs(ROUTED_CLAUDE_ARGS, kept_args_docs(repo, docs)),
                    **EXECUTOR_KEYS[executor])
     files = [write_file(repo, 'ralphex', triples(None, ralphex), replace, ROUTED_COMMENT,
                         extra=limit_patterns),
