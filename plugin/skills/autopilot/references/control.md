@@ -103,7 +103,8 @@ run unwatched ≥ 10 min with news (task done, failure, question, end)
 **Note:** typing works with Claude Code, Codex, Gemini or any other agent
 CLI, because the wake line is an ordinary user message. While the agent is
 still limited the message fails or queues; the supervisor repeats it every
-20 minutes until a chat watches again. After the run ends it keeps trying
+20 minutes until a chat watches again. For a flow that only a terminal
+watched, the notification names `autopilot flow watch --flow <flow>`. After the run ends it keeps trying
 for up to 6 hours, until the end is reported.
 
 The wake line is `autopilot: reattach to run <session> (<why>): ...`. On

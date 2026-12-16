@@ -16,8 +16,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    chataccount, common, flows, flowwatch, hooks, idlewake, questions, switchreport, termlease,
-    wake, watch, watchdog)
+    chataccount, common, conductwatch, flows, flowwatch, hooks, idlewake, questions, switchreport,
+    termlease, wake, wakecmd, wakeplan, watch, watchdog)
+from autopilot_driver.supervisor import attention  # noqa: E402
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flowwatch import TAB, Clocked  # noqa: E402
 
@@ -131,6 +132,16 @@ class Takeover(LeaseCase):
         self.assertEqual(self.terminal(keep=True), flowwatch.TAKEN)
         self.assertEqual(self.files('watcher.json', 'seen.json', 'flow.json'), live + before[1:])
         self.assertIsNotNone(self.terminal())  # an attach takes it
+        self.chat(chat='')  # a host with no chat id
+        before = self.files('watcher.json')
+        self.assertEqual(self.terminal(keep=True), flowwatch.TAKEN)
+        self.assertEqual(self.files('watcher.json'), before)
+
+    def test_a_lease_file_that_is_lost_is_no_takeover(self):
+        self.terminal()
+        (self.folder / 'watcher.json').unlink()
+        self.assertTrue(self.terminal(keep=True)['heartbeat'])
+        self.assertEqual(self.lease()['owner'], self.me)
 
     def test_a_blocked_call_ends_one_turn_after_the_takeover(self):
         def blocked_chat():
@@ -312,6 +323,70 @@ class ChatStaysInCharge(LeaseCase):
         commands, notice = self.idle()
         self.assertEqual(commands, [])
         self.assertIn(f'Run autopilot flow watch --flow {self.flow}.', notice)
+
+    def terminal_flow(self):
+        """A flow that only a terminal watched. Returns its flow.json."""
+        self.edit_flow_json(self.flow, owner=None, tab=None, agent=None)
+        self.terminal()
+        self.end_lease()
+        return flows.load_flow(self.flow)
+
+    def test_each_notice_of_a_flow_with_no_chat_names_the_command_of_a_terminal(self):
+        info, sdir = self.terminal_flow(), self.make_session(self.flow, 's1')
+        supervisor = attention.AttentionMixin()
+        supervisor.sdir, supervisor.meta = sdir, common.read_json(sdir / 'session.json')
+        supervisor.state, supervisor.event = {}, lambda kind, **fields: None
+        supervisor.needs_chat = lambda: 'the run failed'
+        supervisor.unwatched_since = self.clock - attention.WAKE_AFTER_S
+        session = types.SimpleNamespace(id='s1', dir=sdir, meta=supervisor.meta)
+        for module, send in (
+                (wakeplan, lambda: wakeplan.send_line(self.flow, info)),
+                (conductwatch, lambda: conductwatch.give_up(self.flow, info)),
+                (watchdog, lambda: watchdog.tell(session, 'it is lost', 'no progress')),
+                (attention, supervisor.check_wake)):
+            with self.subTest(module.__name__):
+                deliver = mock.Mock(return_value=(wake.NOTIFIED, None))
+                with mock.patch.object(module, 'deliver', deliver), \
+                        mock.patch.object(module, 'wake_mode', lambda: 'type'), \
+                        mock.patch.object(attention, 'now', lambda: self.clock):
+                    send()
+                (_, line, notice), = [call[0] for call in deliver.call_args_list]
+                self.assertIn(f'flow next --flow {self.flow}', line)
+                self.assertTrue(notice.endswith(
+                    f'Run autopilot flow watch --flow {self.flow}.'), notice)
+                self.assertNotIn('flow next', notice)
+
+    def test_a_terminal_shows_a_due_wake_up_once_and_leaves_it_to_the_chat(self):
+        self.chat()
+        with mock.patch.object(wakeplan.watchdogjob, 'session_start'):
+            wakeplan.arm(self.flow, int(self.clock) + 60, 'usage limit')
+        self.clock += 120
+        self.assertTrue(self.terminal()['wake_due'])
+        start = self.clock
+        self.assertIsNone(self.terminal(timeout=5, keep=True)['wake_due'])
+        self.assertGreaterEqual(self.clock - start, 5)  # the poll waits: no busy loop
+        self.assertTrue(wakeplan.sends_left(wakeplan.read(self.flow)))  # for the watchdog
+        self.assertTrue(self.terminal()['wake_due'])  # a new terminal shows it again
+        self.assertTrue(self.chat()['wake_due'])
+        self.assertFalse(wakeplan.sends_left(wakeplan.read(self.flow)))
+
+    def test_a_fire_in_the_shell_of_the_user_makes_it_no_wake_target(self):
+        self.chat()
+        self.own_tab.return_value = None
+        shell = dict(TAB, handle='%9')
+        with mock.patch.object(wakecmd, 'own_tab', return_value=shell), \
+                mock.patch.dict(os.environ):
+            del os.environ['CLAUDE_CODE_SESSION_ID']
+            for owner, tab in (('chat-1', TAB), (None, None)):
+                with self.subTest(owner):
+                    self.edit_flow_json(self.flow, owner=owner, tab=tab)
+                    self.terminal()
+                    wakecmd.check_account(self.flow)
+                    info = flows.load_flow(self.flow)
+                    self.assertEqual((info['owner'], info['tab']), (owner, tab))
+            self.chat(chat='')  # a chat of a host with no chat id stays in charge
+            wakecmd.check_account(self.flow)
+            self.assertEqual(flows.load_flow(self.flow)['tab'], shell)
 
     def test_a_later_chat_gets_the_flow_and_its_targets(self):
         self.chat()

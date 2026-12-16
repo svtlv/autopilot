@@ -18,12 +18,12 @@ of the base: the conductor continues at the step of its record.
 
 The keys of a check result are `conductor <flow>`: the wake passes use the flow id.
 
-Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flows`, `guard`
-and `wake`. Only `watchdog` imports it.
+Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flows`, `guard`,
+`termlease` and `wake`. Only `watchdog` imports it.
 """
 import contextlib
 
-from . import common, conductlaunch, conductrec, flowdone, flows, guard
+from . import common, conductlaunch, conductrec, flowdone, flows, guard, termlease
 from .wake import deliver, wake_mode
 
 KEY = 'conductor'  # the key of a conductor in a check result: `conductor <flow>`
@@ -93,7 +93,8 @@ def give_up(flow, info):
         # Not `flow recover`: it gives no action for a flow that its conductor owns
         line = (f'autopilot: reattach to flow {flow} (its conductor stopped): run flow next '
                 f'--flow {flow}, then post the missed updates')
-        deliver(info, line, line)
+        deliver(info, line, f'flow {flow}: its conductor stopped. '
+                            f'{termlease.go_on_text(flow, info)}')
     return REFUSED, why, False
 
 

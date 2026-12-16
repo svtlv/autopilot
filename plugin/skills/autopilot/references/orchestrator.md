@@ -149,8 +149,9 @@ wins. The terminal then asks the questions and prints the final report. So relay
 no question, post no update line and write no report. The conductor goes on.
 When the user asks for the flow in this chat, run `AP flow next --flow <flow>`
 again: the terminal stops, and the open question comes with `REPLAY`. A wake line
-of autopilot means that nobody watches the flow any more: do what it says. In all
-other cases, leave the flow to the terminal.
+of autopilot can come while a terminal watches: after the reset of a usage limit,
+a stopped conductor or a lost run, the flow needs a chat. Do what the line says.
+This chat then has the flow. In all other cases, leave the flow to the terminal.
 
 ## Relay a Question
 

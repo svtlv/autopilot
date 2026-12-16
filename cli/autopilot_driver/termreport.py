@@ -113,12 +113,6 @@ def decision_lines(data):
     return [*map(decision_line, found), '', CHANGE]
 
 
-def task_of(data, info):
-    """The task as the user gave it; with no flow.json, the one of the first plan session."""
-    return info.get('task') or next(
-        (s.get('target') for s in data.get('sessions') or [] if s.get('kind') == 'plan'), None)
-
-
 def result_lines(info):
     """The state of a flow that ended, and why a stopped one stopped. No line for other flows."""
     if info.get('state') not in QUIET_STATES:
@@ -127,9 +121,13 @@ def result_lines(info):
     return [f"Result: {info['state']}" + (f' ({reason})' if reason else '')]
 
 
-def git_lines(git):
-    """The branch with its commits and changed files, and the folder of the work."""
-    if not git.get('branch'):
+def git_lines(data):
+    """The branch with its commits and changed files, and the folder of the work. No line before the
+    first run and with no epic branch: the data then has the branch that the user works on."""
+    git = data.get('git') or {}
+    started = (data.get('design') or {}).get('branch') or any(
+        s.get('kind') == 'run' for s in data.get('sessions') or [])
+    if not (started and git.get('branch')):
         return []
     commits, stat = git.get('commits'), git.get('diffstat')
     lines = ['Branch: ' + joined(
@@ -177,13 +175,13 @@ def session_lines(sessions):
 
 def work_lines(data, info):
     design, steps = data.get('design'), data.get('steps')
-    lines = [f"Goal: {brief(task_of(data, info), TASK_LIMIT) or 'no task is recorded'}",
+    lines = [f"Goal: {brief(info.get('task'), TASK_LIMIT)}",
              *result_lines(info)]
     if design:
         path = plain(design.get('path'))
         lines.append('Epic: ' + (brief(design.get('title')) or 'no title')
                      + (f' ({path})' if path else ''))
-    lines += git_lines(data.get('git') or {})
+    lines += git_lines(data)
     if steps:
         lines += ['', *story_lines(steps)]
     return [*lines, '', 'Sessions:', *session_lines(data.get('sessions') or [])]
@@ -207,18 +205,17 @@ def backlog_lines(pending):
             f"Their files are in {plain(pending['folder'])}"]
 
 
-def render(data, info=None):
+def render(data, info):
     """The final report as text. data: `report.report_data`; info: flow.json, which has the task and
     the state of the flow."""
-    info, flow = info or {}, plain(data.get('flow'))
+    flow = plain(data['flow'])
     parts = [('Decided without you', decision_lines(data)),
              ('Goal and what was done', work_lines(data, info)),
              ('Pull request', request_lines(data))]
     if data.get('backlog_pending'):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
-    lines = ['Autopilot report' + (f': {flow}' if flow else '')]
+    lines = [f'Autopilot report: {flow}']
     for number, (title, body) in enumerate(parts, 1):
         lines += ['', f'{number}. {title}', *body]
-    if flow:
-        lines += ['', f'All details: autopilot report --flow {flow}']
+    lines += ['', f'All details: autopilot report --flow {flow}']
     return '\n'.join(lines) + '\n'

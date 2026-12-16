@@ -35,6 +35,7 @@ are tagged with the story and kind, and go to flows/<flow>/to-post.json for the 
 import contextlib
 import os
 import sys
+import threading
 import time
 
 from . import (
@@ -232,7 +233,7 @@ class FlowWatch:
             found['lapsed'] = lapsed
         wake, arm = wakeplan.read(flow), None
         if state not in QUIET_STATES:  # a stopped or done flow wakes nobody
-            if wakeplan.due(wake, now()):
+            if wakeplan.due(wake, now()) and cur.get('woke') != [wake['at'], wake.get('armed')]:
                 found['wake_due'] = wake
             arm = wakeplan.to_arm(wake, [(d, meta, st) for d, meta, st, _ in sessions], now())
             if arm and arm['reset'] not in (cur.get('limits') or []):
@@ -331,6 +332,8 @@ class FlowWatch:
             lapsed={k: v for k, v in reported_lapsed.items() if lapsed_now.get(k) == v},
             limits=sorted({*(cur.get('limits') or []), *([arm['reset']] if arm else [])})[-20:],
             held=cur.get('held') if held else None, t=now())
+        if wake and termlease.is_terminal(self.me['owner']):  # it takes no wake-up: once is enough
+            cur['woke'] = [wake['at'], wake.get('armed')]
         self.updates = updates
         return out
 
@@ -369,10 +372,6 @@ def replaced(folder, me):
         or not termlease.same_lease(read_json(path) or me, me)
 
 
-def is_set(stop):
-    return stop is not None and stop.is_set()
-
-
 def take_over(flow, owner, tab, agent):
     """The chat of this call is in charge of the flow now: it is the owner, at its wake targets,
     and its account is recorded. The caller holds watch_lock, so an older call never writes its
@@ -399,14 +398,14 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
     stop: a threading.Event that another thread sets to end the call. The call then returns None,
     and writes no lease, no report and no cursor."""
     require_flow(flow)
-    folder = common.flow_dir(flow)
+    folder, stop = common.flow_dir(flow), stop or threading.Event()
     owner, tab, agent = (owner, None, None) if owner else (
         host_session_id(), own_tab(), own_agent())
     terminal = termlease.is_terminal(owner)
     login = switchreport.LoginFile()  # before the account is read: a later login changes the file
     me = {'pid': os.getpid(), 'proc': common.own_token(), 'owner': owner, 'started': now()}
     with watch_lock(folder):
-        if is_set(stop):
+        if stop.is_set():
             return None
         old = read_json(folder / 'watcher.json', {}) or {}
         if keep and termlease.lost(old, me):
@@ -420,13 +419,13 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
     if (load_flow(flow) or {}).get('state') not in QUIET_STATES:
         watchdogjob.session_start(folder)  # it wakes the chat when nobody watches any more
     if replay:  # a new chat hears about every open problem again
-        watch.cursor.update(chat=owner, lost=[], lapsed={}, limits=[],
+        watch.cursor.update(chat=owner, lost=[], lapsed={}, limits=[], woke=None,
                             switch_lines=switchreport.for_new_chat(
                                 load_flow(flow) or {}, switchreport.switch_lines(folder),
                                 watch.cursor.get('switch_lines') or 0))
     end = now() + timeout
     while True:
-        if is_set(stop):
+        if stop.is_set():
             return None
         acctswitch.switch(flow)  # with the stored account: an old process does no harm
         found = watch.check(replay)
@@ -440,7 +439,7 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
                 if holds_watch(folder, me):
                     chataccount.record_chat(flow, owner, login_only=True)
     with watch_lock(folder):
-        if is_set(stop) or not termlease.same_lease(read_json(folder / 'watcher.json') or me, me):
+        if stop.is_set() or not termlease.same_lease(read_json(folder / 'watcher.json') or me, me):
             if (found.get('question') or {}).get('reminder'):
                 unmark_reminder(flow, found['question']['qid'])
             return None
@@ -450,7 +449,7 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
         if show:
             show(out)
         watch.commit()
-        if found.get('wake_due'):
+        if found.get('wake_due') and not terminal:  # only a chat can do the work of a wake-up
             # after the report, so a kill leaves it to the watchdog; a held lock to the next call
             with contextlib.suppress(common.LockTimeout):
                 wakeplan.take(flow, me['started'])
@@ -573,4 +572,4 @@ def cmd_flow_next(args):
         print(f'flow {args.flow}: a newer watch took over; nothing to report')
         who = termlease.holder(args.flow)
         if who['kind'] == termlease.TERMINAL and not args.json:
-            print(termlease.takeover_text(args.flow, who, reader=termlease.CHAT))
+            print(termlease.chat_takeover_text(args.flow, who))

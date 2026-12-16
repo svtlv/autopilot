@@ -237,7 +237,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
 def start_kind(args):
     """The kind that `flow start` records: the one of `--kind`, or None (triage). A terminal watch
     (`--watch`) with a plan file skips the triage: a plan file is one story."""
-    if not (getattr(args, 'watch', False) and args.plan):
+    if not (args.watch and args.plan):
         return args.kind
     if args.kind == 'complex':
         raise FlowError('--watch --plan starts one story: use it with no --kind, or with '
@@ -270,7 +270,7 @@ def begin_flow(args):
     # record leaves a flow that the watchdog gives a record and a conductor (`conductwatch`)
     intent = {'conduct': True} if kind in KINDS else {}
     # no chat runs a terminal watch: a wake line must never be typed into the shell of the user
-    no_chat = dict.fromkeys(('owner', 'tab', 'agent')) if getattr(args, 'watch', False) else {}
+    no_chat = dict.fromkeys(('owner', 'tab', 'agent')) if args.watch else {}
     flow = new_flow_id()
     if intent:  # the watchdog runs before the flow exists: a stop after the write is recovered
         watchdogjob.session_start(common.flow_dir(flow))

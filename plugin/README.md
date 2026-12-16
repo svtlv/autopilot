@@ -192,8 +192,17 @@ The terminal asks the same questions, shows the progress and prints the final
 report with the pull request. It uses no model for that. `Ctrl+C` ends the watch
 only: the flow goes on, and `flow watch` shows it again. A flow has one watcher,
 and the newer one wins. So `flow watch` takes the flow from a chat, and
-`AP flow next` in a chat takes it back. See "The Terminal Flow" in
-[driver.md](skills/autopilot/references/driver.md).
+`AP flow next` in a chat takes it back.
+
+| Topic | In the terminal |
+|---|---|
+| Setup | Do the [Setup](#setup) of the repository first, in a chat. `flow start --watch` starts nothing while a required item is open, and it names each fix |
+| One story or an epic | The terminal always recommends one story, because no model judges the task. For an epic, reply `2` or add `--kind complex`. After `Ctrl+C` before this answer, the flow waits for its kind |
+| A typed line | It is only an answer. To change the work or to stop the flow, run `autopilot change add` or `autopilot flow stop` in a second terminal |
+| An epic with a failed story | The terminal prints the report, names the story and ends. Open the flow in a chat to repair it |
+| Another account | Autopilot does not see an account change of a flow with no chat. Open the flow in a chat to move its runs |
+
+See "The Terminal Flow" in [driver.md](skills/autopilot/references/driver.md).
 
 ## Clean Checkout and Clean-up
 

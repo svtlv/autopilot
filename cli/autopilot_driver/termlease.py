@@ -63,13 +63,14 @@ def attach_text(who):
     return f'{by} watched this flow. This terminal takes the watch over.'
 
 
-def takeover_text(flow, who, reader=TERMINAL):
-    """The text for a watcher that lost the lease to `who` (a `holder`). reader: the kind of the
-    watcher that lost it, so the text names the command that takes the lease back."""
-    by = f"a terminal ({who['owner']})" if who['kind'] == TERMINAL else 'a chat'
-    if reader == CHAT:
-        return (f'flow {flow}: {by} watches it now. Stop the watch loop here. To take the flow '
-                f'back, run AP flow next --flow {flow}')
-    by = by.replace('a terminal', 'another terminal')
+def takeover_text(flow, who):
+    """The text for a terminal that lost the lease to `who` (a `holder`)."""
+    by = f"another terminal ({who['owner']})" if who['kind'] == TERMINAL else 'a chat'
     return (f'flow {flow}: {by} watches it now. This watch ends, and the flow goes on.\n'
             f'To take it back, run autopilot flow watch --flow {flow}')
+
+
+def chat_takeover_text(flow, who):
+    """The text for a chat that lost the lease to the terminal `who`."""
+    return (f"flow {flow}: a terminal ({who['owner']}) watches it now. Stop the watch loop here. "
+            f'To take the flow back, run AP flow next --flow {flow}')

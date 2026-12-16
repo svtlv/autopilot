@@ -14,15 +14,18 @@ terminal waits for a reply.
   the question marked as shown. It holds no lock in that time, so a chat can take the flow over while
   the output of the terminal stands still.
 - The reader thread is a daemon that nothing joins: a blocked `readline` ends with the process.
-- A typed line goes to the question that was printed last (`asked`), never to the head of the queue.
+- A typed line goes to the question that was on the screen when the user typed it (`asked`), never to
+  the next one: the reader thread puts the question on each line, and a half-typed line goes away
+  before another question is printed.
 - `stop` ends the poll thread with no write. Only then the main thread ends the lease, when it is
   still the own one.
 
 The end of a watch is its exit code: 0 for a done flow, for `Ctrl+C` and for a takeover; 1 for a
-stopped flow and for an epic that cannot start.
+stopped flow, for an epic that cannot start and for an epic whose work ended with a story that is
+not done (its flow stays `active`).
 
-Layer: it imports `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `questions`, `report`,
-`termlease` and `termreport`.
+Layer: it imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`,
+`questions`, `report`, `termlease` and `termreport`.
 """
 import contextlib
 import os
@@ -32,13 +35,21 @@ import shutil
 import sys
 import threading
 
-from . import common, flowcmd, flowdone, flowwatch, qshow, questions, report, termlease, termreport
+try:
+    import termios
+except ImportError:  # Windows
+    termios = None
+
+from . import (
+    common, conductrec, flowcmd, flowdone, flowwatch, qshow, questions, report, termlease,
+    termreport)
 from .flows import (
     DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, require_flow, unanswered)
 from .flowtext import news_lines, place_parts, wake_lines
 
 TERM_POLL_S = float(os.environ.get('AUTOPILOT_TERM_POLL_S', 30))  # the longest `flow_next` call
 EVENT_WAIT_S = 0.5  # one wait of the main loop: Windows gives a Ctrl+C only between two waits
+CLOSE_S = 3  # a poll that needs longer to end (a busy lock) gets a line on the screen
 ENDS = (DONE, 'stopped')  # the states that end the watch with the final report
 PROMPT = '> '
 # the events of the main loop
@@ -87,6 +98,21 @@ def triage_step(flow):
         return {'refused': str(exc)}
 
 
+def unfinished(flow):
+    """The stories that are not done, {id: state}, of an epic whose work ended: every story ended,
+    so its conductor is `done`, but no pull request of the epic comes and the flow stays `active`.
+    Else {}. The record is read first: the conductor of an epic that is done ends the flow before
+    it."""
+    if (conductrec.read(flow) or {}).get('state') != 'done':
+        return {}
+    info = load_flow(flow) or {}
+    if info.get('kind') != 'complex' or info.get('state') in QUIET_STATES \
+            or flowdone.live_sessions(flow):  # the user resumed a run
+        return {}
+    return {sid: step.get('state') for sid, step in (info.get('steps') or {}).items()
+            if step.get('state') != 'done'}
+
+
 class Watcher:
     """One terminal that watches one flow. `run` gives the exit code."""
 
@@ -103,9 +129,9 @@ class Watcher:
         self.poller = threading.Thread(target=self.poll, name='flow-watch-poll')
         self.reader = threading.Thread(target=self.read, name='flow-watch-read', daemon=True)
         self.asked = None  # the question that a typed line answers
+        self.last = None  # the question that was printed last, also when it is closed
         self.told = set()  # the closed questions that a reply of the user met
         self.place = None  # the last (kind, stage) on the screen
-        self.woke = None  # the last wake-up on the screen
         self.input = True  # False after the end of the input
 
     # --- the two helper threads
@@ -129,11 +155,11 @@ class Watcher:
             self.events.put((FAILED, exc))
 
     def read(self):
-        """The reader thread: each typed line becomes an event."""
+        """The reader thread: each typed line becomes an event, with the question that it answers."""
         end = NO_INPUT
         try:
             for line in iter(self.source.readline, '') if self.source is not None else ():
-                self.events.put((LINE, line))
+                self.events.put((LINE, (self.asked, line)))
         except KeyboardInterrupt:
             end = INTERRUPT
         except (OSError, ValueError):  # a closed input, or bytes that are no text
@@ -151,7 +177,6 @@ class Watcher:
             return code
         except KeyboardInterrupt:
             self.close()
-            self.asked = None
             waits = (load_flow(self.flow) or {}).get('kind') == PENDING
             self.say('The watch ended. ' + ('The flow waits for its kind: one story or an epic.'
                                             if waits else 'The flow goes on.'),
@@ -164,7 +189,7 @@ class Watcher:
         """Start the two threads. A flow that ended has only its report, and an epic that cannot
         start has only its refusal: the exit code then."""
         state = require_flow(self.flow).get('state')
-        code = self.finish(state) if state in ENDS else self.triage()
+        code = self.finish(state) if state in ENDS or unfinished(self.flow) else self.triage()
         if code is None:
             who = termlease.holder(self.flow)
             if who['live']:  # the first poll takes the lease from it
@@ -186,7 +211,7 @@ class Watcher:
                 self.handled.release()
             return code
         if event == LINE:
-            return self.on_line(value)
+            return self.on_line(*value)
         if event == TAKEOVER:
             return self.taken_over()
         if event == INTERRUPT:
@@ -199,20 +224,40 @@ class Watcher:
         return None
 
     def close(self):
-        """Stop the poll thread, then end the lease. A second Ctrl+C does not stop this."""
+        """Stop the poll thread, then end the lease. A second Ctrl+C does not stop this. The news of
+        a report that the main loop did not handle is printed: its cursors have moved already."""
         if self.poller.ident is None:  # no watch began, so there is no lease
             return
+        self.asked = None
         self.stop.set()
         self.handled.release()
+        told = False
         while self.poller.is_alive():
             with contextlib.suppress(KeyboardInterrupt):
-                self.poller.join()
+                self.poller.join(CLOSE_S)
+                if self.poller.is_alive() and not told:
+                    told = True
+                    self.say('The watch ends after its last check of the flow. Please wait.')
         flowwatch.end_watch(common.flow_dir(self.flow), self.me)
+        with contextlib.suppress(queue.Empty):
+            while True:
+                event, value = self.events.get_nowait()
+                if event == REPORT:
+                    self.news(value)
 
     # --- what an event does
 
     def on_report(self, out):
         """Show a report of `flow_next`: the news first, then the question."""
+        self.news(out)
+        if out['state'] in ENDS or unfinished(self.flow):
+            return self.finish(out['state'])
+        if out['question']:
+            self.ask(out['question'])
+        return self.triage() if out['kind'] == PENDING else None
+
+    def news(self, out):
+        """Print what is new in a report."""
         closed = [q for q in out['closed'] if q['qid'] not in self.told or q.get('accept_error')]
         if self.asked in [q['qid'] for q in closed]:
             self.asked = None
@@ -221,16 +266,9 @@ class Watcher:
             self.place = place
             lines.append(' · '.join(place_parts(out)))
         lines += news_lines(dict(out, closed=closed))
-        if out['wake_due'] and out['wake_due'] != self.woke:
-            lines += wake_lines(dict(out, wake_to_arm=None))
-        self.woke = out['wake_due']
+        lines += wake_lines(dict(out, wake_to_arm=None))
         if lines:
-            self.say(*(CHAT_COMMAND_RE.sub('autopilot ', line) for line in lines))
-        if out['state'] in ENDS:
-            return self.finish(out['state'])
-        if out['question']:
-            self.ask(out['question'])
-        return self.triage() if out['kind'] == PENDING else None
+            self.say(*lines)
 
     def ask(self, q):
         """Print a question. `question shown` starts its timer, the first time only, and gives the
@@ -246,14 +284,22 @@ class Watcher:
             self.asked = None
             self.say(str(exc))
             return
-        self.asked = qid
+        if qid != self.last:
+            self.drop_typed()
+        self.asked = self.last = qid
         self.say('', text)
 
-    def on_line(self, line):
-        """Send a typed line to the question that was printed last."""
-        qid = self.asked
-        if qid is None:
-            self.say('No question is open: the line was not used.')
+    def drop_typed(self):
+        """Drop a half-typed line: it was for an older question. Windows has no call for this."""
+        if termios and self.source is not None:
+            with contextlib.suppress(AttributeError, OSError, ValueError, termios.error):
+                termios.tcflush(self.source.fileno(), termios.TCIFLUSH)
+
+    def on_line(self, qid, line):
+        """Send a typed line to its question: the one on the screen when the user typed it."""
+        if qid is None or qid != self.asked:
+            self.say('No question is open: the line was not used.' if self.asked is None else
+                     f'The line was typed before question {self.asked}: it was not used.')
             return None
         held = common.read_json(common.flow_dir(self.flow) / 'watcher.json', {}) or {}
         if termlease.lost(held, self.me):
@@ -305,13 +351,20 @@ class Watcher:
         """Print the final report, and mark the flow as reported."""
         self.asked = None
         self.say('', termreport.render(report.report_data(self.flow), load_flow(self.flow)))
+        left = {} if state in ENDS else unfinished(self.flow)
+        if left:
+            self.say('The work of the epic ended, but these stories are not done: '
+                     + ', '.join(f'{sid} ({why})' for sid, why in left.items())
+                     + '. Autopilot opens no pull request of the epic. Open the flow in a chat to '
+                       'repair them.')
         flowdone.mark_flow(self.flow)
         return 0 if state == DONE else 1
 
     # --- the screen
 
     def say(self, *texts):
-        """Print the texts above the prompt. No text can control the terminal.
+        """Print the texts above the prompt, with the commands of a terminal. No text can control
+        the terminal.
 
         In a terminal it first clears the line of the cursor: the prompt, and what the user typed so
         far (the terminal keeps that for the Enter key). Spaces do it on each system."""
@@ -320,7 +373,8 @@ class Watcher:
             self.out.write('\r' + ' ' * ((shutil.get_terminal_size().columns or 80) - 1) + '\r')
         for text in texts:
             for line in text.split('\n'):
-                self.out.write(termreport.safe(line).rstrip() + '\n')
+                line = CHAT_COMMAND_RE.sub('autopilot ', termreport.safe(line))
+                self.out.write(line.rstrip() + '\n')
         if terminal and self.asked and self.input:
             self.out.write(PROMPT)
         self.out.flush()

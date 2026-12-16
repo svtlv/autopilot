@@ -39,7 +39,7 @@ STANDARD_MODULES = frozenset((
     'ctypes', 'dataclasses', 'datetime', 'difflib', 'email', 'errno', 'fcntl', 'functools',
     'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath',
     'queue', 're', 'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat',
-    'subprocess', 'sys', 'tempfile', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
+    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
@@ -1691,7 +1691,7 @@ class OrchestratorDocs(unittest.TestCase):
     def test_the_chat_stops_its_loop_when_a_terminal_takes_over(self):
         from autopilot_driver import termlease
         who = {'kind': termlease.TERMINAL, 'owner': 'terminal:<pid>', 'live': True}
-        said = termlease.takeover_text('<flow>', who, reader=termlease.CHAT)
+        said = termlease.chat_takeover_text('<flow>', who)
         rule = self.section('orchestrator.md', '## Watch the Flow')
         row = '| `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: '
         self.assertIn(row + 'do not run `flow next` again.', rule)
