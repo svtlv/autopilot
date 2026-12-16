@@ -14,17 +14,17 @@
 | 1 | Import the code and the tests, and run CI on three systems | none | done | `docs/plans/20261215-import-the-code-and-the-tests-and-run-ci.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-1-import-the-code-and-the-tests-and-run-ci` | [#1](https://github.com/svtlv/autopilot/pull/1) |
 | 2 | Agent context: AGENTS.md, CLAUDE.md and the doc settings | 1 | done | `docs/plans/20261216-agent-context-agents-md-claude-md-and-the-doc-settings.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-2-agent-context-agents-md-claude-md-and-th` | [#2](https://github.com/svtlv/autopilot/pull/2) |
 | 3 | Move the open backlog items and add the Go rewrite item | 1 | done | `docs/plans/20261216-move-the-open-backlog-items-and-add-the-go-rewrite-item.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-3-move-the-open-backlog-items-and-add-the` | [#3](https://github.com/svtlv/autopilot/pull/3) |
-| 4 | Remove the worker-path code | 2 | running | `docs/plans/20261216-remove-the-worker-path-code.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-4-remove-the-worker-path-code` | — |
-| 5 | Isolate the older tests and use one lock stale name | 4 | queued | — | — | — |
-| 6 | Restart a lost conductor in flow recover | 4 | queued | — | — | — |
-| 7 | Make the CLI run on its own | 5, 6 | queued | — | — | — |
-| 8 | The plugin calls the installed CLI | 7 | queued | — | — | — |
-| 9 | Terminal setup and fixed-model setup | 8 | queued | — | — | — |
-| 10 | The terminal flow | 7 | queued | — | — | — |
-| 11 | The release pipeline | 7 | queued | — | — | — |
-| 12 | Install scripts | 11 | queued | — | — | — |
-| 13 | Upgrade from the old plugin | 7 | queued | — | — | — |
-| 14 | Prepare CLI 1.0.0 and plugin 2.3.0 | 9, 10, 12, 13 | queued | — | — | — |
+| 4 | Remove the worker-path code | 2 | done | `docs/plans/20261216-remove-the-worker-path-code.md` | `feature/move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor-4-remove-the-worker-path-code` | [#4](https://github.com/svtlv/autopilot/pull/4) |
+| 5 | Isolate the older tests and use one lock stale name | 4 | blocked | — | — | — |
+| 6 | Restart a lost conductor in flow recover | 4 | blocked | — | — | — |
+| 7 | Make the CLI run on its own | 5, 6 | blocked | — | — | — |
+| 8 | The plugin calls the installed CLI | 7 | blocked | — | — | — |
+| 9 | Terminal setup and fixed-model setup | 8 | blocked | — | — | — |
+| 10 | The terminal flow | 7 | blocked | — | — | — |
+| 11 | The release pipeline | 7 | blocked | — | — | — |
+| 12 | Install scripts | 11 | blocked | — | — | — |
+| 13 | Upgrade from the old plugin | 7 | blocked | — | — | — |
+| 14 | Prepare CLI 1.0.0 and plugin 2.3.0 | 9, 10, 12, 13 | blocked | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
