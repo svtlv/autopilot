@@ -56,7 +56,7 @@ RUNNER = textwrap.dedent(f'''\
 
 
 class SimpleCase(conductors.ProcCase):
-    """A SIMPLE flow with `driver_steps = on`, a real conductor and an old fake runner."""
+    """A SIMPLE flow, a real conductor and an old fake runner."""
 
     CLI_ARGS = []
 

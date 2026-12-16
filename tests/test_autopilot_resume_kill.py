@@ -56,8 +56,6 @@ class SupervisorKilled(kill.KillCase):
             'AUTOPILOT_CONFIG': str(self.dir / 'autopilot.config'),
             'TMUX': None, 'KITTY_LISTEN_ON': None,
             'PATH': autopilot_ready.tool_path(str(tools) + os.pathsep + os.environ['PATH'])}
-        # the test runs the sessions of its flows itself: no conductor
-        autopilot_ready.driver_off(self.env['AUTOPILOT_CONFIG'])
         kill.git_out(self.dir, 'init', '-q', '-b', 'master', str(self.repo))
         (self.repo / self.plan).parent.mkdir(parents=True)
         (self.repo / self.plan).write_text(PLAN_TEXT, encoding='utf-8')
@@ -383,7 +381,8 @@ class KilledAtAPrompt(SupervisorKilled):
     """A planning session that waits for an answer. The runner ends by itself: its input is gone."""
 
     def test_at_a_planning_question(self):
-        flow = self.cli('flow', 'start', '--kind', 'simple', '--task', 'add caching')['flow']
+        flow = self.cli('flow', 'start', '--task', 'add caching')['flow']
+        autopilot_ready.record_kind(self.state, flow)  # no conductor: the test runs the session
 
         def ask(folder, prompt):
             """The worker sends the open prompt of the session to the question queue."""

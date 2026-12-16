@@ -1,6 +1,5 @@
 """The scenario of Story 14: an epic flow goes from a task to the epic pull request on the driver,
-with no subagent and no chat. The driver runs the steps by default: no test writes the key
-`driver_steps`.
+with no subagent and no chat.
 
 `AP flow start --kind complex --task` starts the detached conductor
 (`AUTOPILOT_LAUNCH_METHOD=popen`). It runs the design session, the design check, the design-review

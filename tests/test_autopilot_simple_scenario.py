@@ -184,8 +184,8 @@ Path(result).write_text(json.dumps(dict(outcome=outcome, summary='done',
 
 
 class ScenarioCase(EndToEnd):
-    """The repository of EndToEnd (bare remote, fake ssh and gh), no key `driver_steps` (the driver
-    runs the steps by default) and the fake programs `runner` and `model`."""
+    """The repository of EndToEnd (bare remote, fake ssh and gh) and the fake programs `runner` and
+    `model`."""
 
     runner, model = RUNNER, MODEL
     wait_s = WAIT_S  # for one step of the flow

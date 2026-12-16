@@ -1742,18 +1742,17 @@ class HostAndControlDocs(unittest.TestCase):
 
 
 class DriverDocs(unittest.TestCase):
-    """driver.md: the key is on by default, no flow has a worker, and the docs of the chat name
-    the decision model and the change requests (Story 14)."""
+    """driver.md: the driver runs each flow itself, no flow has a worker, and the docs of the chat
+    name the decision model and the change requests (Story 14)."""
 
     text, section = RecoveryDocs.text, RecoveryDocs.section
-    # the texts of the old worker path and of the key off that driver.md no longer has
-    GONE = ('internal switch', 'until Story 14', 'the key off', 'driver_steps = on', 'new-worker',
-            'worker_silent', 'handed off', 'agent type', 'worker brief')
+    # the texts of the old worker path and of the key `driver_steps` that driver.md no longer has
+    GONE = ('internal switch', 'until Story 14', 'driver_steps', 'new-worker', 'worker_silent',
+            'handed off', 'agent type', 'worker brief')
 
-    def test_the_key_is_on_by_default_and_the_conductor_runs_each_flow(self):
+    def test_the_conductor_runs_each_flow_with_no_worker_of_the_chat(self):
         intro = ' '.join(self.text('driver.md').split('\n## ', 1)[0].split())
-        for words in ('The top-level key `driver_steps` is on by default',
-                      'the driver runs each flow itself, with no worker of the chat',
+        for words in ('the driver runs each flow itself, with no worker of the chat',
                       # the settled answer of Q28
                       '`flow recover` reports a lost session and a dead conductor, and the '
                       'watchdog starts the conductor again',

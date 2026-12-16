@@ -194,7 +194,7 @@ class WhatIsNew(unittest.TestCase):
     def test_part_names_each_change_of_the_release(self):
         part = whats_new()
         for word in ('design_model', 'epic_runner', 'AP change add', 'AP decide start',
-                     'AP flow conduct', 'driver_steps', 'ralphex --design',
+                     'AP flow conduct', 'ralphex --design',
                      'v1.7.0-windows.7', 'story worker'):
             with self.subTest(word=word):
                 self.assertIn(word, part)

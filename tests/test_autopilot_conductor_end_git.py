@@ -197,8 +197,8 @@ def lines(path):
 
 
 class EndGitCase(EndToEnd):
-    """The repository of EndToEnd (bare remote, fake ssh), `driver_steps = on`, the fake programs
-    of this file and a conductor object of this process."""
+    """The repository of EndToEnd (bare remote, fake ssh), the fake programs of this file and a
+    conductor object of this process."""
 
     def setUp(self):
         patcher = mock.patch.dict(os.environ, {'PATH': tool_path()})
@@ -210,7 +210,6 @@ class EndGitCase(EndToEnd):
                                                    encoding='utf-8')
         python_tool(base / 'model-clis' / 'claude', MODEL)
         request_tool(base / 'bin', 'gh', CHECKED_GH)
-        Path(self.env['AUTOPILOT_CONFIG']).write_text('driver_steps = on\n', encoding='utf-8')
         self.work_file, self.ci_calls = base / 'work.json', base / 'ci.jsonl'
         self.model_calls = base / 'model.jsonl'
         self.env.update(FAKE_WORK=str(self.work_file), FAKE_CI_CALLS=str(self.ci_calls),

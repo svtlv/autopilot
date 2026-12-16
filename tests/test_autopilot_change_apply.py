@@ -20,7 +20,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    changes, common, conductprompt, conductrec, flows, plancmd, questions, supervisor, timing)
+    changes, common, conductprompt, conductrec, flows, plancmd, questions, supervisor)
 from autopilot_driver.changeapply import REFUSED, Session, simple_target, target_of  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import SID, FakeProc, Killed  # noqa: E402
@@ -62,13 +62,7 @@ class SimpleTarget(unittest.TestCase):
 
 
 class RouteCase(story_tests.StoryCase):
-    """The three stories, driver_steps on, and the changes of a user."""
-
-    def setUp(self):
-        super().setUp()
-        key = mock.patch.object(timing, 'driver_steps', return_value=True)
-        key.start()
-        self.addCleanup(key.stop)
+    """The three stories and the changes of a user."""
 
     def add(self, story=None):
         return changes.add(self.flow, story, 'Add a column to the list')['id']
@@ -162,12 +156,6 @@ class DesignSession(DraftTests, story_tests.conductor_tests.ConductCase):
     """The design session of the flow: the stories do not exist yet."""
 
     QUESTION, name = 'Accept the epic draft?', SID
-
-    def setUp(self):
-        super().setUp()
-        key = mock.patch.object(timing, 'driver_steps', return_value=True)
-        key.start()
-        self.addCleanup(key.stop)
 
     def new_design(self):
         """The design session ends with no file, and the user starts the design again."""

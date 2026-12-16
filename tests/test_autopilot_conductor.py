@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductlaunch, conductor, conductprompt, conductrec, decide, designsession,
-    designstart, flowcmd, flows, gate, questions, timing, wake)
+    designstart, flowcmd, flows, gate, questions, wake)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import SID  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -278,9 +278,6 @@ class GateCase(FlowRepo):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def key(self, on):
-        return mock.patch.object(timing, 'driver_steps', return_value=on)
-
     def pending(self):
         return flows.start_flow(None, 'add a design step', str(self.repo))['flow']
 
@@ -290,8 +287,7 @@ class Gate(GateCase):
 
     def test_a_failed_launch_leaves_a_record_for_the_watchdog(self):
         flow = self.pending()
-        with self.key(True), mock.patch.object(conductlaunch, 'start',
-                                               side_effect=OSError('no systemd-run')):
+        with mock.patch.object(conductlaunch, 'start', side_effect=OSError('no systemd-run')):
             out = flowcmd.set_kind(flow, 'complex')
         self.assertEqual((out['kind'], out['conductor']['error']),
                          ('complex', 'OSError: no systemd-run'))

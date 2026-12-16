@@ -25,15 +25,11 @@ STEPS = {'1': 'done', '2': 'running', '3': 'queued'}
 
 
 class ChangeCase(records.TempCase):
-    """A complex flow with three stories, driver_steps on and a conductor record."""
+    """A complex flow with three stories and a conductor record."""
 
     def setUp(self):
         super().setUp()
-        self.config('on')
         self.flow()
-
-    def config(self, value):
-        self.global_config.write_text(f'driver_steps = {value}\n', encoding='utf-8')
 
     def flow(self, steps=None, conductor='running', **fields):
         steps = STEPS if steps is None else steps

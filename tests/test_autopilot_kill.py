@@ -510,10 +510,9 @@ class Harness(KillCase):
 
     def test_run_killed_ends_the_real_cli_at_a_point_and_the_state_stays_sound(self):
         repo = self.repo()
-        args = ['flow', 'start', '--kind', 'simple', '--task', 'add caching']
+        args = ['flow', 'start', '--task', 'add caching']  # no kind: no conductor
         env = dict(autopilot_ready.isolated(self.dir),
                    AUTOPILOT_CONFIG=str(self.dir / 'autopilot.config'))
-        autopilot_ready.driver_off(env['AUTOPILOT_CONFIG'])  # no conductor: the state writes only
         self.run_killed(args, 'state-write.tmp', cwd=repo, env=env)
         self.assert_state_sound()
         self.assertEqual(list(self.state.rglob('flow.json')), [])  # killed before the rename
@@ -1140,8 +1139,6 @@ class RunNewWorktree(KillCase):
                'AGROUTER_CONFIG_DIR': none, 'AUTOPILOT_CONFIG': str(folder / 'autopilot.config'),
                'PYTHONUTF8': '1', 'TMUX': None, 'KITTY_LISTEN_ON': None,
                'PATH': autopilot_ready.tool_path(str(tools) + os.pathsep + os.environ['PATH'])}
-        # the test runs the session of its flow itself: no conductor
-        autopilot_ready.driver_off(env['AUTOPILOT_CONFIG'])
         if os.name == 'nt':  # the model CLIs of the case are .py files
             env['PATHEXT'] = os.environ.get('PATHEXT', '') + os.pathsep + '.PY'
         git_out(folder, 'init', '-q', '-b', 'master', str(repo))
@@ -1154,10 +1151,10 @@ class RunNewWorktree(KillCase):
         ctx = types.SimpleNamespace(folder=folder, repo=repo, state=folder / 'state', env=env,
                                     flow=None)
         if flow:
-            res = run_cli(['flow', 'start', '--kind', 'simple', '--task', 'add caching'],
-                          ctx.state, cwd=repo, env=env)
+            res = run_cli(['flow', 'start', '--task', 'add caching'], ctx.state, cwd=repo, env=env)
             self.assertEqual(res.returncode, 0, explain(res))
             ctx.flow = json.loads(res.stdout.strip().splitlines()[-1])['flow']
+            autopilot_ready.record_kind(ctx.state, ctx.flow)  # no conductor: the test runs it
         (repo / 'docs/plans').mkdir(parents=True)
         (repo / PLAN_REL).write_text('# Plan: Add the cache\n\n### Task 1: a\n- [ ] a\n',
                                      encoding='utf-8')

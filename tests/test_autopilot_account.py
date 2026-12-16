@@ -212,7 +212,6 @@ class ChatAccountFlow(FlowRepo):
         for var in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME'):
             self.env.pop(var, None)
         self.env.update(HOME=str(self.home), USERPROFILE=str(self.home))
-        autopilot_ready.driver_off(self.env['AUTOPILOT_CONFIG'])  # no conductor: the owner only
         patcher = unittest.mock.patch.dict(os.environ, {'HOME': str(self.home),
                                                         'USERPROFILE': str(self.home)})
         patcher.start()
@@ -226,7 +225,7 @@ class ChatAccountFlow(FlowRepo):
     def start(self, chat='chat-1', **env):
         """A flow that `chat` started (the owner is the chat id, as `flow start` writes it)."""
         env = dict(self.env, **env, **({'CLAUDE_CODE_SESSION_ID': chat} if chat else {}))
-        return self.ap('flow', 'start', '--kind', 'complex', '--task', 'build the digest',
+        return self.ap('flow', 'start', '--task', 'build the digest',
                        env=env)['flow']
 
     def flow_next(self, flow, chat, **env):

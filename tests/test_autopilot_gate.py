@@ -303,7 +303,7 @@ class NewWork(GateCase):
         self.supervisor = self.patch(
             sessions, 'launch_supervisor',
             return_value=types.SimpleNamespace(pid=4242, method='popen'))
-        # `flow start` starts the conductor (driver_steps is on by default): no process here
+        # `flow start` starts the conductor: no process here
         self.conductor = self.patch(conductlaunch, 'start', side_effect=lambda flow, by: {
             'flow': flow, 'by': by, 'method': 'popen', 'pid': None})
         self.patch(runcmd, 'plan_checks')

@@ -1,9 +1,9 @@
 """The flow commands: flow start, kind, status, stop and cleanup; design check
 and step.
 
-`flow kind` records the triage result of a pending flow once. With `driver_steps = on` a flow
-that gets its kind (`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4
-and 15), started detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becomes
+`flow kind` records the triage result of a pending flow once. A flow that gets its kind
+(`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4 and 15), started
+detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becomes
 `stopping`, so start_session refuses every new runner launch of it; the runner sessions stop (at
 once, or after their current task) and the flow becomes `stopped` when no claim, no runner session
 and no Git command of it is left (settle_stop).
@@ -16,7 +16,7 @@ from . import common
 from .common import die, log_decision, now, one_line
 from . import (
     changeapply, changes, chataccount, conductlaunch, conductrec, design, gate, journal, questions,
-    simplestory, timing, waiting, watchdogjob)
+    simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
@@ -58,36 +58,32 @@ def set_kind(flow, kind, reason=None):
 
 
 def interrupted_start(flow, kind):
-    """True for an active flow that has this kind already but no conductor record, with
-    `driver_steps` on: the first `flow kind` stopped between its two writes (the kind, then the
-    record). The watchdog looks only at flows with a record, so the same call starts the
+    """True for an active flow that has this kind already but no conductor record: the first
+    `flow kind` stopped between its two writes (the kind, then the record). The watchdog looks only at flows with a record, so the same call starts the
     conductor now (it is a retry and it changes no kind). A flow of the worker path (autopilot
     2.1.0) has the kind too and no record, but it has stories, claims or sessions: the retry
     starts no conductor there, as a second design would run beside the stories of the first."""
     info = load_flow(flow) or {}
     return (info.get('kind') == kind and kind in KINDS and (info.get('state') or 'active') == 'active'
-            and timing.driver_steps(info.get('repo')) and conductrec.read(flow) is None
-            and not info.get('steps') and not info.get('workers') and not flow_sessions(flow))
+            and conductrec.read(flow) is None and not info.get('steps') and not info.get('workers') and not flow_sessions(flow))
 
 
 def note_conductor(flow, kind):
-    """Write the record `conductor.json` of a flow that gets a conductor (a simple or complex kind
-    with `driver_steps` on); no change for a pending flow or the key off. start_conductor calls
-    it again: the write is the same."""
-    if kind in KINDS and timing.driver_steps((load_flow(flow) or {}).get('repo')):
+    """Write the record `conductor.json` of a flow that gets a conductor (a simple or complex kind);
+    no change for a pending flow. start_conductor calls it again: the write is the same."""
+    if kind in KINDS:
         conductrec.update(flow)
 
 
 def start_conductor(flow, kind, by):
-    """Start the conductor of a simple or complex flow when `driver_steps` is on in the repository
-    of the flow (Stories 4 and 15); its start result, or None (a pending flow or the key off: no
-    start and no change).
+    """Start the conductor of a simple or complex flow (Stories 4 and 15); its start result, or
+    None (a pending flow: no start and no change).
 
     The record `conductor.json` and the watchdog come first: a launch that fails, or a process
     that dies before its first record write, is a lost conductor that the watchdog starts again
     (`conductwatch`). So a failed launch is a flow log line and the key `error`, not a failed
     command: the kind of the flow is recorded already."""
-    if kind not in KINDS or not timing.driver_steps((load_flow(flow) or {}).get('repo')):
+    if kind not in KINDS:
         return None
     note_conductor(flow, kind)
     watchdogjob.session_start(common.flow_dir(flow))
@@ -251,7 +247,7 @@ def cmd_flow_start(args):
         # the runner flags of the request: the conductor starts the design session with them
         # `conduct` is the launch intent, in the one write of flow.json: a stop before the
         # record leaves a flow that the watchdog gives a record and a conductor (`conductwatch`)
-        intent = {'conduct': True} if args.kind in KINDS and timing.driver_steps(repo) else {}
+        intent = {'conduct': True} if args.kind in KINDS else {}
         flow = new_flow_id()
         if intent:  # the watchdog runs before the flow exists: a stop after the write is recovered
             watchdogjob.session_start(common.flow_dir(flow))

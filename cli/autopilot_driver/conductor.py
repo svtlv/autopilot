@@ -1,8 +1,7 @@
 """The conductor of a flow (Story 4): `AP flow conduct --flow <flow>`.
 
-A detached driver process runs the stages of a flow with no worker and no chat. It is behind the
-key `driver_steps` (`timing.driver_steps`, on by default). `flowcmd` starts it through
-`conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple` (Story 15). These
+A detached driver process runs the stages of a flow with no worker and no chat. `flowcmd` starts
+it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple` (Story 15). These
 are the stages of a COMPLEX flow:
 
     design session ──► prompts (conductprompt) ──► done with the result line
@@ -27,8 +26,8 @@ again reads the record first and continues at the same step.
 
 Rules:
 - One conductor for each flow: the process holds the lock `conductor.lock` while it runs. A
-  second conductor exits at once with one JSON line (`busy`). A pending or quiet flow, a record
-  that is `done` or `stopped`, or the key off: it exits with no work (`idle`).
+  second conductor exits at once with one JSON line (`busy`). A pending or quiet flow, or a record
+  that is `done` or `stopped`: it exits with no work (`idle`).
 - It holds the claim of the label `driver` (stage `design`, then `design-review`; in the step
   `stories` `plan` or `run`) and its lease, and the `worker.json` watch lease of the design
   session or of each story session (`conductlease`), so `flow next` shows no lost worker.
@@ -538,7 +537,7 @@ def conduct(flow, by='user'):
     info = flows.load_flow(flow)
     repo = (info or {}).get('repo')
     if repo and Path(repo).is_dir():
-        os.chdir(repo)  # the repository config (driver_steps) and the design session start here
+        os.chdir(repo)  # the repository config and the design session start here
     why = idle_reason(flow, info)
     if why:
         return {'flow': flow, 'conductor': 'idle', 'reason': why}
@@ -569,10 +568,10 @@ def cmd_flow_conduct(args):
 
 def add_parsers(flow):
     """The sub-parser of `flow conduct`; flow: the `flow` sub-parsers."""
-    s = flow.add_parser('conduct', help='the conductor of a flow (driver_steps = on), with no '
-                                        'worker and no chat: a complex flow runs the design, the '
-                                        'stories with their publish, CI wait and merge, and the '
-                                        'epic pull request; a simple flow runs its one story')
+    s = flow.add_parser('conduct', help='the conductor of a flow, with no worker and no '
+                                        'chat: a complex flow runs the design, the stories with '
+                                        'their publish, CI wait and merge, and the epic pull '
+                                        'request; a simple flow runs its one story')
     s.add_argument('--flow', required=True)
     s.add_argument('--by', default='user', choices=conductlaunch.BY, help='who started it')
     s.add_argument('--env-file', help='the clean environment of a service-manager start')

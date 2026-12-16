@@ -83,7 +83,7 @@ class PathMark(EnvironmentCase):
         self.patch(sessions, 'runner_has_plan_review', return_value=True)
         self.job = self.patch(jobs, 'launch_job')
         self.patch(sessions, 'launch_supervisor', side_effect=self.launch)
-        # `flow start` starts the conductor (driver_steps is on by default): no process here
+        # `flow start` starts the conductor: no process here
         self.patch(conductlaunch, 'start', side_effect=lambda flow, by: {
             'flow': flow, 'by': by, 'method': 'popen', 'pid': None})
         self.patch(runcmd, 'plan_checks')
