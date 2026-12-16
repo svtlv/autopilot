@@ -1,0 +1,228 @@
+"""conductstop: a timer never stops the whole flow (Story 14).
+
+A driver question of a story has `Stop the flow` as its recommendation. When the timer takes it, only
+that story is blocked (its dependents with it), and the other stories go on. Only an answer by the
+user stops the flow. A question that can only stop the whole flow (the SIMPLE story, the epic step,
+the design stage, a decision with no story) has no timer.
+
+The classes start no process. They call the passes of the conductor in this process over the
+fixtures of test_autopilot_conductor_story (the stages of a story) and test_autopilot_conductor_end
+(the end stages, with a fake `gh`). The timer is `timer_answer`: the answer `by auto`.
+"""
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
+from autopilot_driver import (  # noqa: E402
+    common, conductanswer, conductend, conductfix, conductheal, conductprompt, conductrec, conductstop,
+    flows, questions)
+import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
+import test_autopilot_conductor_fail as fail_tests  # noqa: E402
+import test_autopilot_conductor_story as story_tests  # noqa: E402
+from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
+
+CI, MERGE, RETRY = conductend.CI, conductend.MERGE, conductprompt.RETRY
+STOP_FLOW = conductend.STOP_FLOW
+
+
+class StoryTimer(story_tests.StoryCase):
+    """Two stories of the flow ask a question at once (the worktree did not open)."""
+
+    def asks_of(self, sid):
+        return next(q for q in self.story_asks() if f'story {sid}.' in q['question'])
+
+    def test_the_timer_blocks_one_story_and_the_other_stories_go_on(self):
+        self.open_error = flows.FlowError('the epic branch epic/digest is gone')
+        self.advance()
+        q1, q3 = self.asks_of('1'), self.asks_of('3')
+        self.assertEqual(q1['recommend']['summary'], STOP_FLOW)
+        self.assertIn(conductstop.BLOCKS_ONLY, q1['reason'])
+        timer_answer(self.flow, q1['qid'])
+        self.assertIsNone(self.advance())  # the flow does not stop
+        steps = flows.load_flow(self.flow)['steps']
+        self.assertEqual({sid: s['state'] for sid, s in steps.items()},
+                         {'1': 'blocked', '2': 'blocked', '3': 'queued'})
+        self.assertEqual((steps['2'].get('blocked_by'), steps['3'].get('blocked_by')), (['1'], None))
+        self.assertIn('only story 1 is blocked', steps['1']['reason'])
+        self.assertIn(conductstop.command(self.flow, '1'), steps['1']['reason'])
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.record()['state']),
+                         ('active', 'running'))
+        self.advance()
+        story = self.story('1')
+        self.assertEqual((story['stage'], story['ask']), ('ended', None))
+        # story 3 goes on: its question waits, and its answer starts the worktree
+        self.assertTrue(flows.unanswered(self.asks_of('3')))
+        self.open_error = None
+        self.answer(q3, 'Try again')
+        self.advance()
+        self.advance()
+        self.assertEqual(self.states()['3'], 'planning')
+
+    def test_an_answer_by_the_user_still_stops_the_flow(self):
+        self.open_error = flows.FlowError('the epic branch epic/digest is gone')
+        self.advance()
+        timer_answer(self.flow, self.asks_of('1')['qid'])
+        self.advance()
+        self.answer(self.asks_of('3'), 'Stop the flow')  # by the user
+        out = self.advance()
+        self.assertEqual((out['conductor'], self.record()['state']), ('stopped', 'stopped'))
+
+    def test_a_cancelled_question_blocks_its_story_too(self):
+        self.open_error = flows.FlowError('the epic branch epic/digest is gone')
+        self.advance()
+        questions.cancel(self.flow, 'the user cancelled it', qid=self.asks_of('1')['qid'])
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertIn('the question ended with no answer', flows.load_flow(
+            self.flow)['steps']['1']['reason'])
+
+    def test_a_session_that_cannot_be_stopped_blocks_nothing_yet(self):
+        self.open_error = flows.FlowError('the epic branch epic/digest is gone')
+        self.advance()
+        timer_answer(self.flow, self.asks_of('1')['qid'])
+        with mock.patch.object(conductheal, 'stop_old', return_value=False):
+            self.assertIsNone(self.advance())
+        self.assertEqual(self.states()['1'], 'queued')  # the next pass tries again
+        self.advance()
+        self.assertEqual(self.states()['1'], 'blocked')
+
+
+class PromptTimer(fail_tests.FailCase):
+    """The decision of a plan prompt gives up: the timer takes `Stop the story` and blocks the story;
+    the user stops the flow."""
+
+    PROMPT = {'id': 1, 'kind': 'choice', 'question': 'Which store should the cache use?',
+              'options': ['SQLite', 'Files'], 'free_text': False}
+
+    def gave_up(self):
+        """Story 1 plans; its session waits on a prompt, and the decision for it gives up. The
+        driver question of the decision."""
+        self.advance()
+        self.advance()
+        plan = self.story('1')['plan_session']
+        sdir = self.state / 'sessions' / plan
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, status='waiting', waiting=self.PROMPT))
+        self.advance()  # a decision starts for the prompt
+        ref = conductprompt.newest_decision(
+            self.flow, 'plan-prompt', {'session': plan, 'prompt': '1'})
+        qid = self.model_gives_up(ref)
+        self.assertIsNone(self.advance())  # it waits for the driver question
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual(q['recommend']['summary'], 'Stop the story')
+        return plan, q
+
+    def test_the_timer_blocks_the_story_and_stops_its_plan_session(self):
+        plan, q = self.gave_up()
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())  # no stop of the flow
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertIn(plan, self.stops)  # its session does not wait for ever
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_answer_of_the_user_stops_the_flow(self):
+        plan, q = self.gave_up()
+        self.choose(q['qid'], 'Stop the story')
+        self.assertEqual(self.advance()['conductor'], 'stopped')
+
+
+class EndTimer(end_tests.EndCase):
+    """The limit question of a fix cycle: the timer ends the story, with no `conflicts` left."""
+
+    def limit_question(self, event):
+        """Story 1 spends both attempts of the cycle of the event; its limit question."""
+        if event == CI:
+            self.to_ci()
+            self.checks_fail()
+        else:
+            self.to_merge()
+            self.conflicts['1'] = end_tests.FILES
+        self.assertIsNone(self.advance())
+        for _ in range(conductfix.ATTEMPTS):
+            qid = self.model_gives_up(self.newest(event))
+            self.advance()
+            self.choose(qid, RETRY)
+            self.advance()
+        return self.asked(event)
+
+    def timer_blocks(self, event):
+        q = self.limit_question(event)
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())  # the flow goes on
+        step = self.step_info()
+        self.assertEqual(step['state'], 'blocked')
+        self.assertEqual([k for k in ('conflicts', 'conflict_sha') if k in step], [])
+        self.assertTrue(conductend.ended(step))
+        return step
+
+    def assert_ended(self):
+        self.advance()
+        story = self.story()
+        self.assertEqual((story['stage'], story['ask']), ('ended', None))
+        for event in (CI, MERGE):  # the cycles are closed: no attempt is open, no limit is due
+            entry = conductfix.entry_of(story, event)
+            self.assertEqual((entry['exhausted'], conductfix.used(entry)), (False, 0))
+        questions_before = len(flows.flow_questions(self.flow))
+        self.advance()  # no later pass asks or stops the same story again
+        self.assertEqual(len(flows.flow_questions(self.flow)), questions_before)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_timer_on_the_merge_conflict_question_blocks_the_story_with_no_conflicts(self):
+        self.assertEqual(self.timer_blocks(MERGE)['state'], 'blocked')
+        self.assert_ended()
+        flows.set_step(self.flow, '1', 'queued')  # a requeue starts the story again
+        self.advance()
+        self.assertNotEqual(self.stage(), 'ended')
+
+    def test_the_timer_on_the_failed_checks_question_blocks_the_story(self):
+        self.timer_blocks(CI)
+        self.assert_ended()
+
+    def test_a_kill_between_the_block_and_the_record_does_the_record_write_next(self):
+        self.timer_blocks(MERGE)
+        real = conductrec.update_story
+        killed = []
+
+        def update(flow, sid, **fields):
+            if fields.get('stage') == 'ended' and not killed:
+                killed.append(sid)
+                raise Killed('ended')
+            return real(flow, sid, **fields)
+
+        with mock.patch.object(conductrec, 'update_story', update), self.assertRaises(Killed):
+            self.advance()
+        self.assertEqual(self.stage(), 'merge')  # flow.json is blocked, the record is not ended
+        self.restart()
+        self.assert_ended()
+
+    def test_the_answer_by_the_user_stops_the_flow(self):
+        q = self.limit_question(MERGE)
+        self.answer(q, STOP_FLOW)
+        self.assertEqual(self.advance()['conductor'], 'stopped')
+        self.assertEqual(self.states()['1'], 'blocked')  # the stop path leaves the story as it is
+        self.assertTrue(conductanswer.by_of(self.open_or_answered(q)) == 'user')
+
+    def open_or_answered(self, q):
+        return conductprompt.find_question(self.flow, q['qid'])
+
+    def test_the_epic_ends_with_the_other_stories_when_one_story_is_blocked(self):
+        q = self.limit_question(CI)
+        self.others_merged()
+        timer_answer(self.flow, q['qid'])
+        for _ in range(4):
+            out = self.conductor.step()
+            if out:
+                break
+        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual(self.notes(conductend.NO_EPIC_PR)[0]['reason'],
+                         'these stories are not done: 1')
+        self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
+
+
+if __name__ == '__main__':
+    unittest.main()

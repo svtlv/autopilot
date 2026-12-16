@@ -34,7 +34,9 @@ Rules:
 - With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, a
   CI result that is no pass and no failure, and the end of a fix cycle get one driver question
   (`ask`, fixed text and ids only). `Try again` resets the cause first and clears the question after
-  it. Each other answer runs the stop path.
+  it. Each other answer runs the stop path: the user stops the flow, and the timer (or a cancel)
+  blocks that story only (`conductstop`). The question of the epic step that can only stop the flow
+  (`epic-publish`) has no timer: it waits for the user and takes free text.
 - The epic step (`epic`) marks the flow `reopened` (`flowdone.keep_open`), then publishes once
   (`flowdone.epic_published` finds an earlier publish), so only the end of the flow is left
   (`closed`). A live session keeps the flow open, and each pass tries the end again. Its question is
@@ -47,19 +49,20 @@ Rules:
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
   real flow.
 
-Layer: it imports `changeapply`, `ciwait`, `common`, `conductasks`, `conductci`, `conductfix`,
-`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `decide`, `epicmerge`, `flowdone`,
-`flows`, `questions`, `steps` and `watchdogjob`. `conductstory` and `conductsimple` import it.
+Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
+`conductfix`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `decide`,
+`epicmerge`, `flowdone`, `flows`, `questions`, `steps` and `watchdogjob`. `conductstory` and `conductsimple` import it.
 """
 import functools
 import os
 
 from . import (
-    changeapply, ciwait, common, conductci, conductfix, conductpr, conductprompt, conductpush,
-    conductrec, decide, epicmerge, flowdone, flows, questions, steps, watchdogjob)
+    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductpr, conductprompt,
+    conductpush, conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, steps,
+    watchdogjob)
 from .conductasks import (  # the texts of the driver questions live there
-    ASKS, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, FINISH, LOG, STOP_FLOW, TRY_AGAIN, WHYS, ask_text,
-    epic_text)
+    ASKS, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, FINISH, LOG, NO_TIMER, STOP_FLOW, TRY_AGAIN, WHYS,
+    ask_text, epic_text)
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
@@ -115,7 +118,8 @@ def mark_ended(flow, sid, story, step):
         drop_ask(flow, story, why)
         if step['state'] != 'done':
             conductfix.settled(flow, sid, story, why, stop=True)
-        conductrec.update_story(flow, sid, stage='ended', ask=None)
+        # the open cycles close in the same write: no later pass asks or stops the story again
+        conductrec.update_story(flow, sid, stage='ended', ask=None, fix=renewed(story)['fix'])
         note(flow, f"story {sid} is {step['state']}: the conductor ends its stages",
              'the state of the story in flow.json')
 
@@ -403,9 +407,10 @@ def ask(conductor, sid, why, result=None):
     """Ask the driver question `why` of the story once (an open one with the same text is reused).
     result: the class of `ci-other`."""
     flow = conductor.flow
-    qid = conductprompt.driver_question(flow, ask_text(why, flow, sid, result),
-                                        [STOP_FLOW, TRY_AGAIN], ASKS[why],
-                                        about=f' of story {sid}')
+    qid = conductprompt.driver_question(
+        flow, ask_text(why, flow, sid, result), [STOP_FLOW, TRY_AGAIN],
+        conductstop.reason_of(flow, sid, ASKS[why]), about=f' of story {sid}',
+        recommend=conductstop.timer(flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': None})
@@ -422,14 +427,19 @@ def drop_ask(flow, story, why):
 def wait_ask(conductor, sid, story):
     """Act on the answer to the driver question of the story. `Try again` resets the cause first (a
     new fix cycle, a new read of the checks) and clears the question after it, so a kill between
-    the two repeats the reset. Each other answer runs the stop path."""
+    the two repeats the reset. Each other answer runs the stop path (`conductstop.stop_story`): the
+    user stops the flow, and the timer blocks this story only."""
     flow, asked = conductor.flow, story['ask']
     q = conductprompt.find_question(flow, asked.get('qid'))
     if q is not None and flows.unanswered(q):
         return None
     answer, why = conductprompt.chosen(q), asked.get('why')
+    if conductanswer.free_text(q, answer):  # a question with no timer: a free reply is `Try again`
+        answer = TRY_AGAIN
     if answer != TRY_AGAIN:
-        return conductor.stop(f"the driver question {asked.get('qid')}: {answer or 'no answer'}")
+        return conductstop.stop_story(
+            conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
+            functools.partial(conductstop.reask_story, conductor, sid, asked, q))
     if why in (CI, MERGE):
         conductfix.renew(flow, sid, why)
     if why in (CI, 'ci-other'):  # the user can have pushed a fix
@@ -533,7 +543,8 @@ def ask_epic(conductor, why):
         if info.get('state') not in flows.QUIET_STATES and flowdone.flow_finished(info):
             info['reopened'] = common.now()
     qid = conductprompt.driver_question(flow, epic_text(why, flow), options, reason,
-                                        about=' of the epic')
+                                        about=' of the epic',
+                                        recommend=None if why in NO_TIMER else 1)
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     save_epic(flow, ask={'qid': qid, 'why': why})
@@ -550,12 +561,24 @@ def wait_epic(conductor, asked):
     answer = conductprompt.chosen(q)
     if answer == FINISH:
         return finish_flow(flow)
-    if answer != TRY_AGAIN:
-        return conductor.stop(f"the driver question {qid}: {answer or 'no answer'}")
+    if conductanswer.free_text(q, answer):  # no timer: a free reply counts as `Try again`
+        answer = TRY_AGAIN
+    if answer != TRY_AGAIN:  # no other story can go on: only the user stops the flow
+        return conductstop.stop_story(
+            conductor, None, f"the driver question {qid}: {answer or 'no answer'}", q,
+            functools.partial(reask_epic, flow, qid))
     save_epic(flow, ask=None)
     note(flow, f'the answer to the driver question {qid} of the epic: {answer}',
          'the conductor goes on', question=qid)
     return None
+
+
+def reask_epic(flow, qid):
+    """The question of the epic step ended with no reply of the user (a timer of an old question, or
+    a cancel): clear it, and the next pass asks again. None."""
+    save_epic(flow, ask=None)
+    note(flow, f'the driver question {qid} of the epic has no reply of the user',
+         'the conductor asks again', question=qid)
 
 
 def finish_flow(flow):

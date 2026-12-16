@@ -40,18 +40,21 @@ Rules:
   change then waits for the next question or the run. After the batch, `conductsimple` checks the
   plan.
 - With no usable place there is nothing to recommend: the driver question `NO_PLACE` has no timer,
-  and each answer that does not stop the flow looks for a place again.
+  and each answer that does not stop the flow looks for a place again. No question of the SIMPLE
+  story has a timer that stops the flow: a stop answer of a decision question without the user
+  (a timer of an old question, a cancel) is a retry, and a model question that a timer answered
+  with a stop word ends the revision with no change (Story 14).
 - A driver question has fixed text with ids only, and no line goes to the owner chat from here.
 
-Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductprompt`, `conductrec`,
-`conductstory`, `decide`, `epicexplain`, `flows`, `place`, `questions`, `simpleexplain`,
-`simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
+Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductanswer`,
+`conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `epicexplain`, `flows`,
+`place`, `questions`, `simpleexplain`, `simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
 """
 from pathlib import Path
 
 from . import (
-    changeresume, changerun, changes, common, conductprompt, conductrec, conductstory, decide,
-    epicexplain, flows, questions, simpleexplain, timing)
+    changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
+    conductstop, conductstory, decide, epicexplain, flows, questions, simpleexplain, timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
@@ -383,6 +386,9 @@ def asked(conductor, story, check, found):
         return None
     answer = conductprompt.chosen(q)
     if stops(answer):
+        if conductanswer.by_of(q) != 'user':  # a timer or a cancel never stops the flow
+            return no_change(conductor, story, check, f'the answer to the question {qid}: {answer} '
+                             'came with no reply of the user')
         return conductor.stop(f'the answer to the question {qid} of decision {ref}: {answer}')
     if not answer:
         return no_change(conductor, story, check, f'the question {qid} ended with no answer')
@@ -398,8 +404,8 @@ def gave_up(conductor, revision, found):
     q = conductprompt.find_question(flow, qid)
     if q is not None and flows.unanswered(q):
         return None
-    if conductprompt.chosen(q) != conductprompt.RETRY:
-        return conductor.stop(conductprompt.PLAN.stop_reason)
+    if not conductstop.retry(flow, SIMPLE_ID, q):  # only the user stops the flow
+        return conductstop.stop_story(conductor, SIMPLE_ID, conductprompt.PLAN.stop_reason, q)
     save(flow, revision, ref=None, after=ref)
     note(flow, f'a new decision replaces decision {ref}',
          f'the answer to the driver question {qid}: {conductprompt.RETRY}', decision=ref)

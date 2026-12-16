@@ -565,11 +565,15 @@ def ask(rec):
             and rec.get('problem') not in decidecheck.NO_QUESTION \
             and not (rec['event'] == 'review-choice' and not decidebudget.has_start(rec)) \
             and not flow_quiet(rec['flow']):  # right before: questions.add reopens
+        timed = decidebudget.timed(rec)  # no timer when no other story can go on (Story 14)
         try:
             qid = questions.add(rec['flow'], DRIVER, question_text(rec),
                                 'the decision model did not settle the event; the flow '
-                                'decision log has the reason', QUESTION_KEY,
-                                options=OPTIONS, kind='choice', recommend=1)['qid']
+                                'decision log has the reason' + (
+                                    f'. {decidebudget.BLOCKS_ONLY}' if timed else ''),
+                                QUESTION_KEY, options=OPTIONS,
+                                kind='choice' if timed else 'question',
+                                recommend=1 if timed else None)['qid']
         except (questions.QuestionError, flows.FlowError) as exc:
             log(rec, kind='note', by='autopilot',
                 text=f"no driver question for decision {rec['ref']}",

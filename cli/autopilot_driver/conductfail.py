@@ -20,7 +20,9 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
     since no model can start now. The other stories keep their starts
 
 Note: the conductor takes no decision on a failed run itself. Only the rule of the user restarts
-a run with no model; each other case goes to a decision model or to the user.
+a run with no model; each other case goes to a decision model or to the user. A stop answer of the
+user stops the flow. A timer or a cancel blocks this story only, and a story that no other story can
+replace gets the limit question with no timer (`conductstop.stop_story`).
 
 Rules:
 - The story record keeps each failed session in `failed` (`conductrec`): its decision refs, the
@@ -38,13 +40,13 @@ Rules:
   driver question of `gave-up`) is cancelled, since no one acts on its answer now.
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
-Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `decide`,
-`decidejob`, `flows`, `guard`, `questions` and `simplestory`. `changerun`, `changeresume`,
-`conductstory` and `conductsimple` import it.
+Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
+`decidebudget`, `decidejob`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
+`changeresume`, `conductstory` and `conductsimple` import it.
 """
 from . import (
-    common, conductprompt, conductrec, conductrules, decide, decidebudget, decidejob, flows, guard,
-    questions, simplestory)
+    common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget, decidejob,
+    flows, guard, questions, simplestory)
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
@@ -210,8 +212,10 @@ def asked(conductor, sid, session, st, entry, view, ask):
         return None
     answer = conductprompt.chosen(q)
     if answer and answer.strip().lower() in conductprompt.STOPS:
-        return conductor.stop(f"the answer to the question {q['qid']} of decision "
-                              f"{view['ref']}: {answer}")
+        # the user stops the flow; a timer blocks this story only, or the limit question comes
+        return conductstop.stop_story(
+            conductor, sid, f"the answer to the question {q['qid']} of decision {view['ref']}: "
+            f'{answer}', q, lambda: ask(WHY, session))
     if not entry['grant'] and (not answer or entry['answered']):
         return ask(WHY, session)  # no answer to apply, or the follow-up is used
     fields = {'answered': True, 'answer': [q.get('question') or '', answer]} if answer else {}
@@ -225,8 +229,8 @@ def gave_up(conductor, sid, session, st, entry, view, ask):
     q = conductprompt.find_question(flow, view.get('driver_question'))
     if q is not None and flows.unanswered(q):
         return None
-    if conductprompt.chosen(q) != conductprompt.RETRY:
-        return conductor.stop(STOP_REASON)
+    if not conductstop.retry(flow, sid, q):
+        return conductstop.stop_story(conductor, sid, STOP_REASON, q)
     if entry['retried'] >= decidejob.MAX_STARTS - 1 and not entry['grant']:
         return ask(WHY, session)  # the retry is used
     return begin(flow, sid, session, st, entry, ask, after=view['id'],

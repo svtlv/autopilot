@@ -18,6 +18,13 @@ not start with `trivial:`: `qshow` and `termreport` read that prefix as the answ
 entry has no key `decision`, so `conductprompt.log_trivial` and `catch_up` never take it as the line
 of a decision.
 
+What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
+`auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
+`blockable` (the story is a story of `steps`, so other stories can go on without it) and `goes_on`
+(the answer to the driver question of a decision that gave up asks for one more decision, though it
+is no `Try the decision again`: a free reply of the user, or a timer or a cancel on a story that no
+other story can replace). `conductstop` uses them for the stop path of one story.
+
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
 `prompt_state`, `LOCK_WAIT_S`) live here, since `take_answer` needs them and `conductprompt` has no
 room (600 lines).
@@ -31,6 +38,7 @@ from .watch import answer_lock, answer_pending
 LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 NO_START = 'no-start'           # the handled value of a prompt that no start was left for
+STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 
 
 def session_folder(sid):
@@ -132,3 +140,46 @@ def no_start(flow, sid, waiting, rec, key):
     answer = conductrules.no_start_answer(waiting, no_start_reason(flow, sid))
     return take_answer(flow, sid, waiting, rec, key, answer, NO_START, trivial=True) \
         if answer else None
+
+
+def by_of(q):
+    """Who answered the question q: `user`, `agent`, `auto` (the timer), else None (an open,
+    cancelled or stale question, or None)."""
+    return ((q or {}).get('answer') or {}).get('by')
+
+
+def summary_of(q):
+    """The answer summary of an answered question q, else None."""
+    if not q or q.get('state') != 'answered':
+        return None
+    return (q.get('answer') or {}).get('summary')
+
+
+def is_stop(answer):
+    """True when the reply of the user is a stop word."""
+    return (answer or '').strip().lower() in STOPS
+
+
+def blockable(flow, sid):
+    """True when story sid is a story of `steps` in flow.json: a block ends it and the other
+    stories go on. The SIMPLE story, the epic story and no story (the design stage) are not."""
+    return sid is not None and str(sid) in ((flows.load_flow(flow) or {}).get('steps') or {})
+
+
+def free_text(q, answer):
+    """True when the user gave a free reply to a question with no timer: no option of the question
+    and no stop word. It counts as `Try again`, or as the other option of the question."""
+    return by_of(q) == 'user' and (q or {}).get('recommend') is None and bool(answer) \
+        and answer not in ((q or {}).get('options') or ()) and not is_stop(answer)
+
+
+def goes_on(flow, sid, q):
+    """True when the answer to the driver question q of a decision of story sid that gave up counts
+    as `Try the decision again`, though it is another option: a free reply of the user that is no
+    stop word, or a timer or a cancel on a story that no other story can replace (`blockable`). A
+    decision with no driver question (q None) has nobody to ask: it counts as no."""
+    if q is None:
+        return False
+    if by_of(q) == 'user':
+        return free_text(q, summary_of(q))
+    return not blockable(flow, sid)

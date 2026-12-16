@@ -34,6 +34,14 @@ class Killed(BaseException):
     """A kill of the conductor at one step (no `except Exception` catches it)."""
 
 
+def timer_answer(flow, qid):
+    """The timer takes the recommendation of the open question qid: the answer `by auto`."""
+    with questions.queue_lock(flow):
+        [q] = [x for x in questions.sweep(flow) if x['qid'] == qid]
+        questions.settle(q, q['recommend'], 'auto', 'no reply: took the recommended option',
+                         waited=15)
+
+
 class FakeProc:
     """The runner of the design session: it takes the answers and never ends."""
 
@@ -161,6 +169,31 @@ class GaveUp(PromptCase):
         q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
         self.assertEqual((q['from'], q['options']), ('driver', decide.OPTIONS))
         return w, ref, qid
+
+    def test_a_decision_with_no_story_has_no_timer_and_only_the_user_stops_the_flow(self):
+        """The design stage has no other story to go on: the driver question has no timer."""
+        w, ref, qid = self.gave_up()
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual((q['kind'], q['recommend'], q['options']), ('question', None,
+                                                                    decide.OPTIONS))
+        self.assertEqual(self.handle()['did'], 'gave-up')  # it waits for the user
+        questions.answer(qid, choice=1)  # `Stop the story`, by the user
+        out = self.handle()
+        self.assertEqual((out['did'], out['by']), ('stop', 'user'))
+
+    def retried(self, reply):
+        """The user (or a cancel) answers the driver question of a decision that gave up with
+        reply(qid): the result is a retry of the same decision."""
+        w, ref, qid = self.gave_up()
+        reply(qid)
+        out = self.handle()
+        self.assertEqual((out['did'], out['old']), ('retry', ref))
+
+    def test_a_free_reply_of_the_user_is_a_retry(self):
+        self.retried(lambda qid: questions.answer(qid, text='I fixed the file, go on'))
+
+    def test_a_cancelled_question_with_no_timer_is_a_retry(self):
+        self.retried(lambda qid: questions.cancel(self.flow, 'the user cancelled it', qid=qid))
 
     def test_a_kill_after_the_new_start_starts_no_third_decision(self):
         w, ref, qid = self.gave_up()

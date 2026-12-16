@@ -16,8 +16,8 @@ or while a conflict stopped its merge:
          │                         └─► a wrong `fixed`: the checks fail again, no merge ┤
          └──────────────────────────── the next attempt ◄───────────────────────────────┘
 
-Note: one attempt is one decision model. Each stop answer runs the stop path of the conductor. The
-retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
+Note: one attempt is one decision model. Each stop answer runs the stop path of the story: the user
+stops the flow, a timer blocks this story only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
 checked and found wrong is a used attempt: the next one starts with no question.
 
 Rules:
@@ -49,13 +49,13 @@ Rules:
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
 
-Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `decide`, `decidecheck`,
-`decidejob`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
+Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
+`decidebudget`, `decidecheck`, `decidejob`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
 function (`ask`).
 """
 from . import (
-    conductheal, conductprompt, conductrec, decide, decidebudget, decidecheck, decidejob, flows,
-    questions)
+    conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
+    decidejob, flows, questions)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 ATTEMPTS = 2                   # the decisions of one cycle
@@ -186,7 +186,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:
         return attempt() if read_after(story, view) else LATER
-    return gave_up(conductor, event, view, attempt)
+    return gave_up(conductor, sid, event, view, attempt)
 
 
 def checked(flow, sid, story):
@@ -271,16 +271,19 @@ def asked(conductor, sid, event, entry, view, ask, attempt):
         return limit(conductor.flow, sid, event, entry, ask,
                      f"the question {view.get('qid')} of decision {view['ref']} has no answer")
     if answer.strip().lower() in conductprompt.STOPS:
-        return conductor.stop(f"the answer to the question {q['qid']} of decision "
-                              f"{view['ref']}: {answer}")
+        # the user stops the flow; a timer blocks this story only, or the limit question comes
+        return conductstop.stop_story(
+            conductor, sid, f"the answer to the question {q['qid']} of decision {view['ref']}: "
+            f'{answer}', q, lambda: limit(conductor.flow, sid, event, entry, ask,
+                                          f"the question {q['qid']} had no reply of the user"))
     return attempt(answer=[q.get('question') or '', answer], answered=False)
 
 
-def gave_up(conductor, event, view, attempt):
+def gave_up(conductor, sid, event, view, attempt):
     """The decision gave up: wait for its driver question. `Try the decision again` is the next
-    attempt, or FIXED when the cause is gone now; each other answer runs the stop path. A fix that
-    the driver found wrong has no question: the next attempt starts. Checks that need the user now:
-    USER."""
+    attempt, or FIXED when the cause is gone now; each other answer runs the stop path (the user
+    stops the flow, a timer blocks story sid only). A fix that the driver found wrong has no
+    question: the next attempt starts. Checks that need the user now: USER."""
     if view.get('problem') in decidecheck.REFUTED:
         return attempt()
     if view.get('problem') in decidecheck.NEEDS_USER:
@@ -288,8 +291,8 @@ def gave_up(conductor, event, view, attempt):
     q = conductprompt.find_question(conductor.flow, view.get('driver_question'))
     if q is not None and flows.unanswered(q):
         return WAIT
-    if conductprompt.chosen(q) != conductprompt.RETRY:
-        return conductor.stop(f'{event} decision stopped')
+    if not conductstop.retry(conductor.flow, sid, q):
+        return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
     if fixed:

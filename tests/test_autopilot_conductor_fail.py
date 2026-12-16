@@ -16,9 +16,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductfail, conductrec, conductstory, decide, decidejob, flows, questions,
-    simplestory)
+    common, conductfail, conductrec, conductstop, conductstory, decide, decidejob, flows,
+    questions, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
 REVIEW_LIMIT = {'status': 'failed', 'phase': 'external review',
                 'limit': {'handled_by': 'agent', 'tool': 'codex', 'resets': 'Jan 2, 09:00'}}
@@ -139,6 +140,34 @@ class SimpleFlow(FailCase):
                          ('settled', 'fixed'))
 
 
+    def test_no_decision_question_of_the_simple_story_has_a_timer(self):
+        """No other story can go on: the driver question has no timer. A stop answer that a
+        timer gave to a model question (an old question) is the limit question, not a stop."""
+        self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
+        asks = []
+
+        def handle():
+            return conductfail.handle(
+                self.conductor, self.SID, self.story(self.SID), self.run_id,
+                conductstory.state_of(self.run_id), lambda why, session=None: asks.append(why),
+                None)
+        self.assertIsNone(handle())
+        [ref] = self.refs(self.run_id, self.SID)
+        qid = self.model_gives_up(ref)
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
+        questions.answer(qid, text='please try once more')  # a free reply is a retry
+        self.assertIsNone(handle())
+        self.assertEqual(len(self.refs(self.run_id, self.SID)), 2)
+        new = self.refs(self.run_id, self.SID)[-1]
+        old = self.model_asks(new, options=('Stop the flow', 'Resume after the reset'))
+        self.assertIsNone(handle())
+        timer_answer(self.flow, old['qid'])
+        self.assertIsNone(handle())  # the timer stops nothing
+        self.assertEqual(asks, [conductfail.WHY])
+
+
 class StoryBudget(FailCase):
     """The decision starts are a budget of each story: a story that spent them gets the driver
     question, and the failed run of another story still gets its decision."""
@@ -167,6 +196,46 @@ class StoryBudget(FailCase):
         self.assertTrue(self.model_gives_up(ref))  # it gave up after its one retry
         self.assertEqual(len(self.decision(ref)['starts']), decidejob.MAX_STARTS)  # one retry
         self.assertEqual(decidejob.MAX_STARTS, 2)
+
+
+class Timer(FailCase):
+    """Story 14: a timer on a question of a failed run blocks that story only; the user stops the
+    flow."""
+
+    def gave_up(self):
+        """The failed run of story 1 gets its decision, which gives up; the driver question."""
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        qid = self.model_gives_up(ref)
+        self.advance()  # it waits for the driver question
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual((q['kind'], q['recommend']['summary']), ('choice', decide.OPTIONS[0]))
+        self.assertIn(conductstop.BLOCKS_ONLY, q['reason'])
+        return q
+
+    def test_the_timer_on_the_question_of_a_decision_that_gave_up_blocks_the_story_only(self):
+        q = self.gave_up()
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())  # no stop of the flow
+        self.assertEqual((self.states()['1'], self.states()['2'], self.states()['3']),
+                         ('blocked', 'blocked', 'planning'))  # story 3 goes on
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_answer_of_the_user_stops_the_flow(self):
+        q = self.gave_up()
+        self.choose(q['qid'], decide.OPTIONS[0])
+        self.assertEqual(self.advance()['conductor'], 'stopped')
+
+    def test_a_model_question_that_the_timer_answered_with_a_stop_word_blocks_the_story(self):
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        q = self.model_asks(ref, options=('Stop the story', 'Resume after the reset'))
+        self.advance()
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states()['1'], 'blocked')
 
 
 class Asked(FailCase):

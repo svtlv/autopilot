@@ -26,7 +26,9 @@ with the safe answer as its recommendation, no model.
 A decision model answers a trivial prompt (`answered`: the conductor logs it with `trivial:
 true`, and `flow next` shows a `⏩` line), adds the queue question of a critical one (`asked`:
 nothing more to do) or gives up (`gave-up`: `decide` adds the driver question; `Try the decision
-again` starts one new decision, `Stop the story` gives the caller the action `stop`).
+again` starts one new decision, `Stop the story` gives the caller the action `stop` with `by`: the
+user stops the flow, a timer blocks one story, see `conductstop`; a free reply of the user counts as
+a retry, and so does a timer or a cancel on a story that no other story can replace).
 
 While a decision runs, the prompt holds no safety deadline: the conductor posts the message of
 `AP extend --never` (`hold`). Else the supervisor would answer it with the fallback after 3 x the
@@ -497,9 +499,10 @@ def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
         return out_of_starts(flow, sid, waiting, rec, key, q, kind)
     if q is not None and flows.unanswered(q):
         return {'did': 'gave-up', 'key': key, 'ref': view['ref'], 'qid': qid}
-    if chosen(q) != RETRY:
+    story = decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
+    if chosen(q) != RETRY and not conductanswer.goes_on(flow, story, q):
         return {'did': 'stop', 'key': key, 'ref': view['ref'], 'qid': qid,
-                'reason': kind.stop_reason}
+                'reason': kind.stop_reason, 'by': conductanswer.by_of(q)}
     newer = find_decision(flow, sid, waiting, after=view['id'], kind=kind)
     if newer is None:
         newer = start(flow, sid, waiting, kind)

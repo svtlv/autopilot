@@ -27,37 +27,35 @@ Rules:
   work before a start: the worktree of a story in `planning`, the plan session of the story that
   `superseded` does not name, and the run session that the run-step journal marked in
   `flow.json`. A kill between a start and the record write starts no second plan or run.
-- A resume (`AP resume`) makes a new session with `restore_from`: each pass reads
-  `guard.newest` of the plan session and of the run session and stores the new id.
+- A resume (`AP resume`) makes a new session with `restore_from`: each pass reads `guard.newest`
+  of the plan session and of the run session and stores the new id.
 - The conductor takes no decision on the scope of a story: the prompts of a plan session go to
-  `conductprompt` (the rules of the user, a decision model or a queue question). A prompt of a
-  run session gets one queue question with the safe answer as its recommendation (`ask_run`).
+  `conductprompt`; a prompt of a run session gets one queue question (`ask_run`, the safe answer).
 - A plan session with a long usage limit (`limit.handled_by = agent`) is not lost: no question.
 - A failed start, a plan that `plan check` refuses or a lost plan session gets one driver
   question with fixed text and ids only (`ask`); only that story waits for its answer. A run
   that was stopped (`AP stop`) gets one too (`Stop the flow`, `I resumed the run`): the
   conductor never resumes it. A resume of the user while such a question is open (a newer
-  session of the plan or the run) cancels the question, and the conductor follows the new
-  session: the default `Stop the flow` of its timer never stops a resumed run (also a question
-  that the timer answered or that a kill left cancelled: a newer session wins over a stop).
+  session of the plan or the run) cancels it, and the conductor follows the new session: a stop
+  never stops a resumed run (also a question that the timer answered or that a kill left cancelled).
+- `Stop the flow` by the user stops the flow. The timer, or a cancel, blocks that story only
+  (`conductstop.stop_story`). A question of the SIMPLE story has no timer: it takes free text.
 - A failed or stopped run that no newer run of the story replaced (`conductfail.newer_run`) goes to
-  `conductfail`; a newer run (a resume of the model, or a run that the limit rule started) is
-  followed.
-- After each pass `conduct` sets the claim `driver` (`plan` while a story plans and no story
-  runs, else `run`) and the watch leases of the newest plan or run session of each story.
+  `conductfail`; a newer run (a resume, or a run of the limit rule) is followed.
+- After each pass `conduct` sets the claim `driver` (`plan` while a story plans and no story runs,
+  else `run`) and the watch leases of the newest plan or run session of each story.
 - The end rule (`conductend`): the record is `done` only when each story ended in `flow.json`.
-  Else it is `waiting` (`running` when a story record changed in the pass), and the process
-  polls. The rule reads `flow.json` again after the pass, so a story that a merge ended during
-  the pass gets the stage `ended` before the record is `done`.
+  Else it is `waiting` (`running` when a story record changed in the pass), and the process polls.
+  It reads `flow.json` again after the pass, so a story that a merge ended gets `ended` first.
 - The conductor reads the sessions through their `state.json` only. It calls no `wake.deliver`.
 - `conductsimple` uses `plan_session`, `watch_run`, `ask`, `wait_ask` and `end_pass` for the
-  virtual story of a SIMPLE flow (`simplestory.SIMPLE_ID`): its texts name the flow, not a story
-  (`name_of`).
+  virtual story of a SIMPLE flow (`simplestory.SIMPLE_ID`): its texts name the flow (`name_of`).
 
 Layer: it imports `changeapply` (a story that a change request owns waits), `common`,
-`conductend`, `conductfail`, `conductheal`, `conductprompt`, `conductrec`, `decide`, `flowdone`,
-`flows`, `guard`, `plancheck`, `plancmd`, `questions`, `runcmd`, `simplestory`, `steps` and
-`watch`. Only `conductor`, `conductsimple` and `simpledecide` import it.
+`conductanswer`, `conductend`, `conductfail`, `conductheal`, `conductprompt`, `conductrec`,
+`conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`, `plancmd`, `questions`,
+`runcmd`, `simplestory`, `steps` and `watch`. Only `conductor`, `conductsimple` and `simpledecide`
+import it.
 """
 import contextlib
 import functools
@@ -66,8 +64,9 @@ from pathlib import Path
 import sys
 
 from . import (
-    changeapply, common, conductend, conductfail, conductheal, conductprompt, conductrec, decide,
-    flowdone, flows, guard, plancheck, plancmd, questions, runcmd, simplestory, steps)
+    changeapply, common, conductanswer, conductend, conductfail, conductheal, conductprompt,
+    conductrec, conductstop, decide, flowdone, flows, guard, plancheck, plancmd, questions, runcmd,
+    simplestory, steps)
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -222,16 +221,15 @@ def advance(conductor, rec, info):
 def requeued(step, story):
     """True when the user queued the story again (`design step <id> --state queued`) and no pass
     saw an end state between: from `planning`, or from `failed` or `blocked` while no conductor
-    ran. Its record keeps a stage of the old work, which a queued story never has: the worktree
-    stage sets `planning` before `plan`."""
+    ran. Its record keeps a stage of the old work, which a queued story never has."""
     return (step.get('state') or 'queued') == 'queued' and story['stage'] in AFTER_WORKTREE
 
 
 def begin(flow, sid, story, again, ready=True):
-    """Write the story record of a ready story before its first step. A story that ended and
-    is queued again starts with a new plan session: the old one is superseded. A requeued story
-    that is not ready waits in the stage `worktree` for its slot. None when an old session could
-    not be stopped: the record keeps its ids, and the next pass tries again."""
+    """Write the story record of a ready story before its first step. A story that is queued
+    again starts with a new plan session (the old one is superseded) and, when not ready, waits in
+    the stage `worktree` for its slot. None when an old session could not be stopped: the next pass
+    tries again."""
     olds = conductheal.old_plans(flow, sid, story, again)
     runs = [story['run_session'], *(conductheal.old_runs(flow, sid) if again else ())]
     if not all([conductheal.stop_old(flow, sid, s) for s in dict.fromkeys((*olds, *runs))]):
@@ -338,8 +336,9 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
     waiting = st.get('waiting') if status == 'waiting' else None
     if waiting and not answer_pending(sdir, st):
         out = conductprompt.handle(flow, newest, waiting, rec, PLAN)
-        if out.get('did') == 'stop':
-            return conductor.stop(out.get('reason') or PLAN.stop_reason)
+        if out.get('did') == 'stop':  # the user stops the flow, a timer blocks this story only
+            return conductstop.stop_story(conductor, sid, out.get('reason') or PLAN.stop_reason,
+                                          by=out.get('by'))
         return None
     if status == 'done':
         return done(newest, st)
@@ -378,8 +377,7 @@ def start_plan(conductor, sid, wt, info, desc=None, block=''):
 
 
 def plan_verdict(wt, path):
-    """The verdict of `plan check` for the plan file path in the folder wt, or why there is none.
-    path None: the session named no file that the driver can take."""
+    """The verdict of `plan check` for the plan file path in the folder wt, or why there is none."""
     try:
         if path is not None and path.is_file():
             with decide.in_folder(wt):  # plan check reads the folder of the plans from Git
@@ -404,8 +402,7 @@ def plan_done(conductor, sid, wt, newest, st):
 
 
 def follow(flow, sid, field, session, newest=None):
-    """The newest session of the chain (a resume replaces session), now in the story record.
-    newest: the one that the caller found and checked already."""
+    """The newest session of the chain (a resume replaces session), now in the story record."""
     newest = newest or guard.newest(session)
     if newest != session:
         conductrec.update_story(flow, sid, **{field: newest})
@@ -445,9 +442,8 @@ def run_done(flow, sid, session):
 
 
 def watch_run(conductor, sid, story, rec, first, done, restart):
-    """Watch the run of the story that started with the session first. done(session): what follows
-    a run that ended done. restart(extra): start the run again with more runner flags
-    (`conductfail.handle`)."""
+    """Watch the run of the story that started with the session first. done(session): what follows a
+    run that ended done. restart(extra): start the run again with more runner flags."""
     flow = conductor.flow
     newest = guard.newest(first)
     st = state_of(newest)
@@ -485,9 +481,8 @@ def watch_run(conductor, sid, story, rec, first, done, restart):
 
 
 def recover_run(conductor, sid, step, story, info, opened, recorded):
-    """Finish the open run-step journal `opened` of the story (the supervisor registers, the
-    story is marked running); the run that it made, now in the story record, or None when the
-    start failed. The run of the limit rule keeps its flag."""
+    """Finish the open run-step journal `opened` of the story; the run that it made, now in the
+    story record, or None when the start failed. The run of the limit rule keeps its flag."""
     rule = conductfail.NO_REVIEW in ((opened.get('data') or {}).get('cli_args') or ())
     kept = (opened.get('params') or {}).get('plan') if runcmd.has_session(opened) else None
     first = start_run(conductor, sid, step, story, info, [conductfail.NO_REVIEW] if rule else (),
@@ -530,11 +525,13 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None):
 # the driver questions of a story ---------------------------------------------------------------
 
 def ask(conductor, sid, why, session=None, asks=ASKS, recommend=1):
-    """Ask the driver question `why` of the story once (an open one with the same text is reused);
-    only this story waits. asks: the options and the reason of each. recommend None: no timer."""
-    flow = conductor.flow
-    qid = conductprompt.driver_question(flow, ask_text(why, flow, sid, session), *asks[why],
-                                        about=f' of {name_of(sid)}', recommend=recommend)
+    """Ask the driver question `why` of the story once (an open one is reused); only this story
+    waits. asks: the options and reason of each. recommend None, or a story that no other story can
+    replace: no timer (`conductstop.timer`)."""
+    flow, (options, reason) = conductor.flow, asks[why]
+    qid = conductprompt.driver_question(
+        flow, ask_text(why, flow, sid, session), options, conductstop.reason_of(flow, sid, reason),
+        about=f' of {name_of(sid)}', recommend=recommend and conductstop.timer(flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': session})
@@ -554,8 +551,7 @@ def replaced(flow, sid, asked):
 
 
 def drop_ask(flow, sid, asked, newer):
-    """Clear the driver question of the story: the session newer replaced its session, and the
-    next pass follows newer."""
+    """Clear the driver question of the story: the session newer replaced its session."""
     conductrec.update_story(flow, sid, ask=None)
     note(flow, f"the conductor follows the session {newer} of {name_of(sid)}",
          f"it replaced the session {asked['session']} of the driver question "
@@ -579,13 +575,17 @@ def wait_ask(conductor, sid, story, replaces=()):
                          qid=asked.get('qid'))
         return drop_ask(flow, sid, asked, newer)
     answer = conductprompt.chosen(q)
+    if conductanswer.free_text(q, answer):  # a question with no timer: a free reply is `Try again`
+        answer = TRY_AGAIN
     if answer not in GO_ON:
         # a resume wins over a stop: a kill after the cancel above leaves a cancelled question,
         # and the timer can answer `Stop the flow` in the sweep of the resume (questions.rebind)
         newer = replaced(flow, sid, asked)
         if newer is not None:
             return drop_ask(flow, sid, asked, newer)
-        return conductor.stop(f"the driver question {asked.get('qid')}: {answer or 'no answer'}")
+        return conductstop.stop_story(
+            conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
+            functools.partial(conductstop.reask_story, conductor, sid, asked, q))
     fields = {'ask': None}
     if asked.get('why') == conductfail.WHY and asked.get('session'):
         conductfail.save(flow, sid, asked['session'], grant=True)  # `Try again`: one more start

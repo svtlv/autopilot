@@ -27,6 +27,7 @@ from autopilot_driver import (  # noqa: E402
     ciwait, common, conductend, conductfix, conductprompt, conductpush, conductrec, control,
     decide, epicmerge, flowdone, flows, publish, questions, remotes, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 import autopilot_fakegh  # noqa: E402  (the fake gh)
 
@@ -525,7 +526,10 @@ class Epic(EndCase):
                          (rec['epic']['ask']['qid'], 'driver', 'recovery',
                           conductend.epic_text(why, self.flow)))
         self.assertEqual(q['options'], conductend.EPIC_ASKS[why][0])
-        self.assertEqual(q['recommend']['summary'], q['options'][0])
+        if why in conductend.NO_TIMER:  # only the user stops the flow: no timer, free text
+            self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        else:
+            self.assertEqual(q['recommend']['summary'], q['options'][0])
         self.goes_on()
         return q
 
@@ -551,6 +555,47 @@ class Epic(EndCase):
         self.assertEqual(len(self.epics), 3)
         self.assertIn('secret-base',
                       self.notes('the conductor could not publish the epic')[0]['reason'])
+
+    def refused_epic(self):
+        """The publish of the epic is refused: the question of the epic step (no timer)."""
+        self.last_story()
+        self.epic_results = [self.refused] * 3
+        self.assertIsNone(self.merge_last())
+        return self.epic_asked('epic-publish')
+
+    def test_the_question_of_the_epic_step_stays_open_after_the_old_deadline(self):
+        q = self.refused_epic()
+        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
+            questions.sweep(self.flow)
+        self.assertIsNone(self.step())
+        self.assertEqual(self.epic_asked('epic-publish')['qid'], q['qid'])  # still open, no stop
+        self.assertEqual(self.flow_state(), 'active')
+
+    def test_a_free_reply_is_try_again_and_the_stop_answer_of_the_user_stops_the_flow(self):
+        q = self.refused_epic()
+        questions.answer(q['qid'], text='I pushed the base branch')
+        self.assertIsNone(self.step())
+        self.assertIsNone(self.record()['epic']['ask'])  # `Try again`: the publish runs again
+        self.assertIsNone(self.step())
+        q = self.epic_asked('epic-publish')
+        self.answer(q, STOP_FLOW)  # the user
+        self.assertEqual(self.step()['conductor'], 'stopped')
+
+    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+        self.last_story()
+        old = questions.add(self.flow, 'driver', conductend.epic_text('epic-publish', self.flow),
+                            'design publish was refused', 'recovery', kind='choice',
+                            options=[STOP_FLOW, TRY_AGAIN], recommend=1)  # an older version
+        self.epic_results = [self.refused] * 3
+        self.assertIsNone(self.merge_last())
+        self.assertEqual(self.record()['epic']['ask']['qid'], old['qid'])  # the same question
+        timer_answer(self.flow, old['qid'])
+        self.assertIsNone(self.step())  # the timer stops nothing
+        self.assertIsNone(self.record()['epic']['ask'])
+        self.assertIsNone(self.step())
+        new = self.epic_asked('epic-publish')
+        self.assertNotEqual(new['qid'], old['qid'])
+        self.assertEqual(self.flow_state(), 'active')
 
 
 if __name__ == '__main__':

@@ -11,6 +11,8 @@ decisions of no story (the design stage and the flow) form one more group with t
     story_starts(flow, story)   the starts of that story, of every decision; the flow loads once
     starts_left(flow, story)    True while the count is below the limit
     has_start(rec, info)        `starts_left` for the story of one record
+    timed(rec, info)            True when the story of the record is a story of `steps`: the driver
+                                question of its decision has a timer, which blocks that story only
 
 A plan prompt or a review choice has no `story` in its subject, so its record counts for the story
 of its session. An old record with no `story` key counts the same way, with no migration. A start
@@ -22,6 +24,7 @@ import re
 from . import common, decidecheck, decidejob, flows, simplestory
 
 FOLDER_RE = re.compile(r'd[0-9]+')  # the folder of one decision in `<flow dir>/decisions/`
+BLOCKS_ONLY = 'No reply blocks this story only.'  # the last sentence of the reason of a timed question
 
 
 def session_story(flow, sid, info):
@@ -68,3 +71,13 @@ def session_has_start(flow, sid):
     """`starts_left` for the story of the session sid: the conductor asks it before it starts a
     decision for a prompt of that session."""
     return starts_left(flow, session_story(flow, sid, flows.load_flow(flow) or {}))
+
+
+def timed(rec, info=None):
+    """True when the story of the decision record is a story of `steps` in flow.json: the driver
+    question of a decision that gave up has the timer then (its stop answer blocks that story only,
+    and the other stories go on). A decision of no story, of the SIMPLE story or of the epic has no
+    other story to go on: its question has no timer, so the flow never stops by a timer."""
+    info = (flows.load_flow(rec['flow']) or {}) if info is None else info
+    story = story_of(rec, info)
+    return story is not None and story in (info.get('steps') or {})

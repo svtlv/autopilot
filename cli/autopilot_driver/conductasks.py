@@ -22,9 +22,10 @@ ASKS = {  # why: the reason of the driver question; the options are the same for
 WHYS = tuple(ASKS)  # the driver questions of a story (the field `why` of the question)
 FINISH = 'Finish with no pull request'
 EPIC_PUBLISH, EPIC_NO_PR = 'epic-publish', 'epic-no-pr'
-EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step; a timer takes the first
+NO_TIMER = (EPIC_PUBLISH,)  # the questions of the epic step that can only stop the flow: no timer
+EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
     EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, or a session of the flow '
-                   f'is still live; {LOG}'),
+                   f'is still live; {LOG}. No other story can go on: it waits for your reply'),
     EPIC_NO_PR: ([FINISH, TRY_AGAIN], 'the integration branch is pushed, and its pull request is '
                  f'not open; {LOG}'),
 }

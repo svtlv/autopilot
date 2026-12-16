@@ -20,6 +20,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     ciwait, conductfix, conductprompt, decidejob, flows)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
 CI, MERGE, FIXED, WAIT = conductfix.CI, conductfix.MERGE, conductfix.FIXED, conductfix.WAIT
 USER, LATER = conductfix.USER, conductfix.LATER
@@ -92,6 +93,40 @@ class Limits(FixCase):
         self.two_attempts(CI)
         self.assertEqual(self.handle(), WAIT)  # the limit
         self.assertTrue(conductfix.idle(self.story('1')))
+
+
+class Timer(FixCase):
+    """Story 14: a stop answer of the timer blocks the story only; a stop answer of the user stops
+    the flow."""
+
+    def test_the_timer_on_the_question_of_a_decision_that_gave_up_blocks_the_story(self):
+        qid = self.model_gives_up(self.first())
+        self.assertEqual(self.handle(), WAIT)
+        timer_answer(self.flow, qid)
+        self.assertIsNone(self.handle())
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_answer_of_the_user_stops_the_flow(self):
+        qid = self.model_gives_up(self.first())
+        self.assertEqual(self.handle(), WAIT)
+        self.choose(qid, STOP)
+        self.assertEqual(self.handle()['conductor'], 'stopped')
+
+    def test_a_model_question_that_the_timer_answered_with_a_stop_word_blocks_the_story(self):
+        ref = self.first(MERGE)
+        q = self.model_asks(ref, options=('Stop the story', 'Ours'))
+        self.assertEqual(self.handle(MERGE), WAIT)
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.handle(MERGE))
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertEqual(self.asks, [])  # no limit question: the story ended
+
+    def test_a_stop_word_of_the_user_on_a_model_question_stops_the_flow(self):
+        q = self.model_asks(self.first(MERGE), options=('Stop the story', 'Ours'))
+        self.assertEqual(self.handle(MERGE), WAIT)
+        self.choose(q['qid'], 'Stop the story')
+        self.assertEqual(self.handle(MERGE)['conductor'], 'stopped')
 
 
 class StoryBudget(FixCase):
