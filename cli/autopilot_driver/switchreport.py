@@ -24,7 +24,7 @@ from pathlib import Path
 
 from . import account, acctswitch, chataccount, common, control, uncommitted
 from .common import one_line
-from .flows import lease_file, lease_time, story_label
+from .flows import story_label
 from .wake import host_session_id
 
 SEEN = 'switch-seen.json'  # {lines, chat, t}, in the folder of a holder with no flow
@@ -299,10 +299,3 @@ class FlowSwitch:
         why = f'the account changed, and session {name} did not start again'
         return f"{why}: {one_line(self.latest['sessions'][name].get('text'))}" \
             if outcome == acctswitch.FAILED else why
-
-    def silent(self, claim):
-        """True for a claim whose worker gave no sign of life since the switch and runs no command:
-        its subagent can be gone with the old account."""
-        lease = common.read_json(lease_file(self.flow, claim['worker']), {}) or {}
-        runs = lease.get('holding') and common.pid_alive(lease.get('pid'))
-        return not runs and lease_time(self.flow, claim) < (self.latest.get('switched_at') or 0)

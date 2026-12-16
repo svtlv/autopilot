@@ -1,6 +1,5 @@
 """The scenario of Stories 15 and 14: a SIMPLE flow goes from `flow start` to its pull request on
-the driver, with no subagent and no chat. The driver runs the steps by default (Story 14): no test
-writes the key `driver_steps`, only the class `KeyOff` writes `off`.
+the driver, with no subagent and no chat. The driver runs the steps of each flow (Story 14).
 
 Each step is a real driver command or a real process: `AP flow start` starts the detached conductor
 (`AUTOPILOT_LAUNCH_METHOD=popen`), and the conductor starts the plan session, the decision models
@@ -531,33 +530,6 @@ class NoChat(ScenarioCase):
         [run] = self.asked(q['question'])
         self.assertEqual((run['answer']['by'], run['answer']['text']), ('user', REPLY))
         self.assertEqual(self.decisions(), [('plan-prompt', 'settled', 'answered', ['rule'])] * 2)
-
-
-class KeyOff(ScenarioCase):
-    """With `driver_steps = off` (the switch of the tests of the old worker path) nothing changes:
-    a chat worker runs the flow."""
-
-    def test_no_conductor_starts_and_the_worker_asks_through_the_queue(self):
-        self.config('driver_steps = off\n')
-        out = self.ap('flow', 'start', '--kind', 'simple', '--task', TASK)
-        self.flow = out['flow']
-        self.assertEqual((out['stage'], 'conductor' in out), ('plan', False))
-        self.worker_path()
-        folder = common.flow_dir(self.flow)
-        self.assertEqual([name for name in ('conductor.json', conductlaunch.FOLDER)
-                          if (folder / name).exists()], [])
-        self.assertEqual(self.ap('flow', 'conduct', '--flow', self.flow), {
-            'flow': self.flow, 'conductor': 'idle', 'reason': 'driver_steps is off'})
-        self.assertEqual(self.runs(), ([], []))
-
-    def worker_path(self):
-        """The worker asks through the queue and the chat relays the answer."""
-        self.ap('flow', 'claim', '--flow', self.flow, '--worker', 'simple-1', '--stage', 'plan')
-        q = self.ap('question', 'add', '--flow', self.flow, '--from', 'simple-1', '--kind',
-                    'yesno', '--question', simpleexplain.QUESTION, '--recommend', '1',
-                    '--reason', 'the plan is small', '--decision', 'decide')
-        _, got = self.relay(self.flow, q['qid'], '--choice', '1')
-        self.assertEqual(got['answer']['summary'], 'yes')
 
 
 if __name__ == '__main__':

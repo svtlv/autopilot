@@ -1,5 +1,5 @@
-"""Flow state: <state>/flows/<flow>/flow.json, worker claims and leases, the step states of a
-design, the flow watcher lease and the flows of a repository."""
+"""Flow state: <state>/flows/<flow>/flow.json, the claim and the leases of the conductor, the step
+states of a design, the flow watcher lease and the flows of a repository."""
 import contextlib
 import os
 import re
@@ -124,7 +124,7 @@ def start_flow(kind, task, repo, base_branch=None, flow=None, plan=None, record=
             'created': now(), 'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
             'state_root': str(root), 'stage': FIRST_STAGE[kind], 'state': 'active',
             'design': None, 'steps': {}, 'path_rule': path_rule,
-            'workers': {}, 'restarts': {}, 'baseline': dirty_snapshot(repo),
+            'workers': {}, 'baseline': dirty_snapshot(repo),
             'git_dir': str(common.git_common_dir(repo) or '') or None, 'plan': plan and str(plan),
             **(record or {})}
     with common.file_lock(folder / 'flow.lock'):
@@ -184,16 +184,12 @@ def accept_design(flow, revision, by, qid=None):
         return dict(info['accepted_design'])
 
 
-def claim_key(stage, step):
-    return f"{stage}:{step if step is not None else '-'}"
-
-
 def claim(flow, worker, stage, step=None):
     """Record that worker works on stage (and step) of the flow, before any runner starts.
 
-    An active claim of another worker for the same step belongs to a lost worker when it has
-    the same stage or its lease lapsed: it becomes `lost` and the restart count of this stage
-    and step goes up by one. A claim of the same worker for the same stage and step renews it.
+    The conductor makes the one claim of a flow, with the label `driver` (`conductlease`). The
+    same label with the same stage and step renews its claim; another stage or step makes a new
+    claim of that label. The claim sets the stage of the flow (`steps` for a step).
     """
     if stage not in STAGES:
         raise FlowError(f"bad stage {stage!r}: use {', '.join(STAGES)}")
@@ -205,32 +201,21 @@ def claim(flow, worker, stage, step=None):
         if step is not None and steps and step not in steps:
             raise FlowError(f"flow {flow} has no step {step}; its steps: {', '.join(steps)}")
         workers = info.setdefault('workers', {})
-        restarts = info.setdefault('restarts', {})
-        key = claim_key(stage, step)
-        replaced, gone = [], {w['worker'] for w in lapsed_workers(flow, info)}
-        for label, other in workers.items():
-            if label == worker or other.get('state') != 'active' or other.get('step') != step:
-                continue
-            if other.get('stage') == stage or label in gone:
-                other.update(state='lost', ended=now(), replaced_by=worker)
-                replaced.append(label)
-        if replaced:
-            restarts[key] = restarts.get(key, 0) + 1
         mine = workers.get(worker) or {}
         if mine.get('state') == 'active' and (mine.get('stage'), mine.get('step')) == (stage, step):
             mine['renewed'] = now()
         else:
             mine = {'worker': worker, 'stage': stage, 'step': step, 'claimed': now(),
                     'claimed_iso': time.strftime('%Y-%m-%dT%H:%M:%S'), 'state': 'active'}
-        mine['restarts'] = restarts.get(key, 0)
         workers[worker] = mine
         info['stage'] = 'steps' if step is not None else stage
-    renew_lease(flow, worker, 'flow claim')
-    return dict(mine, flow=flow, replaced=replaced)
+    renew_lease(flow, worker, 'claim')
+    return dict(mine, flow=flow)
 
 
 def release(flow, worker):
-    """End the claim of worker (it finished its stage); a second release changes nothing."""
+    """End the claim of worker (the conductor ends its claim `driver`); a second call changes
+    nothing."""
     with edit_flow(flow) as info:
         mine = (info.get('workers') or {}).get(worker)
         if not mine:
@@ -427,7 +412,7 @@ def queue_summary(flow):
 
 
 def status(flow):
-    """What a new chat needs to carry on: the stage, the claims, the restarts and the steps."""
+    """What a new chat needs to carry on: the stage, the claims and the steps."""
     info = require_flow(flow)
     workers = info.get('workers') or {}
     return {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'),
@@ -435,10 +420,9 @@ def status(flow):
             'repo': info.get('repo'), 'accepted_design': info.get('accepted_design'),
             'base_branch': info.get('base_branch'), 'owner': info.get('owner'),
             'state_root': str(abs_state_root()), 'design': info.get('design'),
-            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'step', 'state', 'restarts',
-                                              'claimed_iso')} for w in workers.values()],
+            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'step', 'state', 'claimed_iso')}
+                       for w in workers.values()],
             'active_claims': sorted(k for k, w in workers.items() if w.get('state') == 'active'),
-            'restarts': info.get('restarts') or {},
             'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
             'steps': {sid: {k: s.get(k) for k in STATUS_STEP_KEYS if s.get(k) not in (None, [])}
                       for sid, s in (info.get('steps') or {}).items()},

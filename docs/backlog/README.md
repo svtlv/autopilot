@@ -10,5 +10,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    A value that someone commits there changes the result of many tests.
 2. [Make `set-docs` and `doc_drift` skip hidden Markdown files like the wrapper](20261216-set-docs-counts-hidden-markdown-files.md) (P3).
    The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
+3. [Remove the `--worker` flags of the chat commands](20261216-remove-the-worker-flags-of-the-chat-commands.md) (P3).
+   No flow starts a chat worker, but `next`, `wait`, `question wait` and others still take the flag.
 
 ## Not worth doing now (`worth: no`)

@@ -617,7 +617,6 @@ every flag.
 | `flow publish-choice` | Record that the user wants a push only, no push or a draft pull request; `publish` applies it, also after a kill |
 | `flow conduct` | The conductor of a flow: it runs each step of an epic and of a SIMPLE flow, and holds its own claim `driver`. `flow kind` and `flow start --kind` start it in the background, and the watchdog starts it again after a kill. Run it by hand only when `flow recover` says so |
 | `flow next` | The chat's watch call for the whole flow |
-| `flow claim`, `flow release` | Legacy: record the claim of a chat worker, and end it. No flow needs them: the conductor holds its own claim `driver` and releases it itself. The backlog item `20261211-autopilot-remove-the-worker-path-code.md` removes them |
 | `flow wake` | Record when the chat of a limited flow must wake (`--at`), or fire that wake-up: account check, quota probe, then the new reset or the `flow recover` plan (`--fire`) |
 | `flow cleanup` | Remove the run worktree and branches of a SIMPLE flow after the merge of its pull request |
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |

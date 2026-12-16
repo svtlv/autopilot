@@ -1,4 +1,4 @@
-"""The flow commands: flow start, kind, status, claim, release, stop and cleanup; design check
+"""The flow commands: flow start, kind, status, stop and cleanup; design check
 and step.
 
 `flow kind` records the triage result of a pending flow once. With `driver_steps = on` a flow
@@ -21,7 +21,7 @@ from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
     edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow, new_flow_id, PENDING,
-    release, run_flow_command, set_step, start_flow, step_id, with_lease, claim)
+    run_flow_command, set_step, start_flow, step_id, with_lease)
 from .gitlock import idle_git_lock
 
 
@@ -193,7 +193,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
     """`flow stop`: no new runner launch; stop the runner sessions, at once or after their task.
 
     At once: the open questions are cancelled, every live session stops and every active
-    claim becomes `stopped`. After the task: the questions and claims stay, so a worker can
+    claim becomes `stopped`. After the task: the questions and claims stay, so the conductor can
     still answer what its runner needs to reach the task boundary; settle_stop ends each
     claim when its runner session stops.
     """
@@ -294,14 +294,6 @@ def cmd_flow_cleanup(args):
 
 def cmd_flow_stop(args):
     run_flow_command(stop_flow, args.flow, args.after_task, args.by, args.reason)
-
-
-def cmd_flow_claim(args):
-    run_flow_command(claim, args.flow, args.worker, args.stage, args.step)
-
-
-def cmd_flow_release(args):
-    run_flow_command(release, args.flow, args.worker)
 
 
 def cmd_design_check(args):

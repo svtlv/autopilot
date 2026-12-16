@@ -1819,14 +1819,17 @@ class DriverDocs(unittest.TestCase):
                     self.assertIn(words, change)
 
     def test_the_commands_of_the_old_path_send_no_flow_to_them(self):
-        rows = {line.split('`')[1].split(' --')[0]: line
-                for line in self.text('driver.md').splitlines()
-                if line.startswith(('| `flow claim', '| `flow release', '| `route-agent'))}
-        self.assertEqual(sorted(rows), ['flow claim', 'flow release', 'route-agent'])
-        for command, row in rows.items():
-            with self.subTest(command=command):
-                self.assertTrue('a flow needs no call' in row or 'No flow starts a subagent' in row,
-                                row)
+        text = self.text('driver.md')
+        rows = {line.split('`')[1].split(' --')[0]: line for line in text.splitlines()
+                if line.startswith('| `route-agent')}
+        self.assertEqual(sorted(rows), ['route-agent'])
+        self.assertIn('No flow starts a subagent', rows['route-agent'])
+        # the chat worker claims are gone: no row, no parser
+        for gone in ('| `flow claim', '| `flow release'):
+            self.assertNotIn(gone, text)
+        for command in ('claim', 'release'):
+            self.assertNotIn(f"flow.add_parser('{command}'",
+                             (PACKAGE / 'cli.py').read_text(encoding='utf-8'))
 
 
 class BacklogLinks(unittest.TestCase):
