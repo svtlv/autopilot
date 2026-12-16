@@ -1836,10 +1836,8 @@ class DriverDocs(unittest.TestCase):
     def test_the_commands_of_the_old_path_send_no_flow_to_them(self):
         rows = {line.split('`')[1].split(' --')[0]: line
                 for line in self.text('driver.md').splitlines()
-                if line.startswith(('| `flow claim', '| `flow release', '| `flow handoff',
-                                    '| `route-agent'))}
-        self.assertEqual(sorted(rows), ['flow claim', 'flow handoff', 'flow release',
-                                        'route-agent'])
+                if line.startswith(('| `flow claim', '| `flow release', '| `route-agent'))}
+        self.assertEqual(sorted(rows), ['flow claim', 'flow release', 'route-agent'])
         for command, row in rows.items():
             with self.subTest(command=command):
                 self.assertTrue('a flow needs no call' in row or 'No flow starts a subagent' in row,

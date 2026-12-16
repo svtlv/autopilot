@@ -80,7 +80,7 @@ The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is 
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
 MAX_RESTARTS starts in a row that change no step field end the restarts (`refused`).
 
-`owns` tells the readers of the claims (`flow recover`, `handoff.needed`) that the claim `driver`
+`owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
 
 Layer: it imports only `common`, `flows`, `simplestory` and `timing`. The caller gives the test of a

@@ -124,7 +124,7 @@ def command_known(parser, words):
 
 BACKLOG_WORKER_CODE = '20261211-autopilot-remove-the-worker-path-code.md'
 # the rows of the legacy commands: the code still has them, and the backlog item removes them
-LEGACY_ROWS = ('| `flow claim`, `flow release` |', '| `flow handoff` |')
+LEGACY_ROWS = ('| `flow claim`, `flow release` |',)
 # the one action that the old path of a flow with no conductor record still gives
 RECOVER_ROW = '| `flow recover` |'
 WORKER_RE = re.compile(r'(?i)\bworker\b')

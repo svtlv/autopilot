@@ -24,10 +24,7 @@ A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow co
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker, and
 the watchdog starts a lost conductor again. Only the items of the chat stay.
 
-A part whose claim has a handoff (`flow handoff`) gets no `watch`, no `question wait` and, for a
-CI wait, no `merge` while the driver waits. When it is due, the item goes to a new worker under
-the same label, with the record in its brief, and counts no restart. A session that waits for the
-reset of a long limit is `blocked`: only the user brings it back early.
+A session that the user stopped is `blocked`: only the user brings it back.
 """
 import collections
 import os
@@ -36,8 +33,8 @@ import shlex
 from pathlib import Path
 
 from . import (
-    ciwait, common, conductlaunch, conductrec, decidelaunch, flowdone, guard, handoff, journal,
-    recoverchat, switchreport, wakeplan)
+    common, conductlaunch, conductrec, decidelaunch, flowdone, guard, journal, recoverchat,
+    switchreport)
 from .common import one_line, read_json
 from .flows import (
     claim_key, DONE, flow_questions, flow_sessions, lapsed_workers, lease_file, PENDING, ready_steps,
@@ -45,7 +42,7 @@ from .flows import (
 from .flowwatch import worker_quiet
 from .publish import RESULT_RE
 from .recoverbrief import brief, is_draft, session_label
-from .sessions import ENDED, REGISTER_WAIT_S, session_lost
+from .sessions import ENDED, REGISTER_WAIT_S
 from .uncommitted import resume_lost, RESUME_LOST
 from .watch import lease_live
 
@@ -57,7 +54,6 @@ CHAT_OPS = ('account-switch', 'wake')  # the chat finishes them (switch_item, wa
 STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is the story id
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
 ORCHESTRATOR = 'orchestrator'  # the chat itself: no worker runs the command
-MAX_ROUNDS = 3  # the failed runs of one part before its worker asks the user
 
 # what a part does next; no command: only the claim of the stage
 Step = collections.namedtuple('Step', 'stage why command folder', defaults=(None, None))
@@ -73,6 +69,13 @@ def quote(text):
 
 def last(items):
     return items[-1] if items else None
+
+
+def step_ended(step):
+    """True for a story with no work for a worker: merged, failed, or blocked with no merge
+    conflicts."""
+    state = step.get('state') or 'queued'
+    return state in ('done', 'failed') or state == 'blocked' and not step.get('conflicts')
 
 
 class Flow:
@@ -152,10 +155,6 @@ class Part:
                      else 'final' if self.info.get('epic') else 'design')
         self.lives = bool(alive)
         self.worker = alive['worker'] if alive else self.new_label()
-        self.handed = self.claim.get('handoff')  # its worker ended: the driver waits for it
-        self.due = self.handed and handoff.due(self.flow, self.handed, data.metas)
-        if self.handed:
-            self.lives, self.silent, self.worker = False, False, self.claim['worker']
         if self.kind == PENDING:
             self.by_chat()
 
@@ -165,7 +164,7 @@ class Part:
     def by_chat(self):
         """The chat does the work of this part itself."""
         self.worker = self.role = ORCHESTRATOR
-        self.lives, self.silent, self.handed = True, False, None
+        self.lives, self.silent = True, False
 
     def new_label(self):
         """A label that no worker of the flow has: story-3, then story-3-r1, story-3-r2."""
@@ -199,53 +198,22 @@ class Part:
         s = self.session
         if s and s['session'] in switch.blocked:
             return self.block(stage_of(s), switch.blocked[s['session']])
-        if self.handed and not self.due:
-            return self.while_driver_waits(s)
         if s and s['alive'] and not switch.why_stopped(s['session']):
             return None if self.watched(s) else self.item(
                 'continue' if self.silent else 'watch', stage_of(s),
-                self.due or f"session {s['session']} is live, but no worker watches it",
+                f"session {s['session']} is live, but no worker watches it",
                 f"AP next {s['session']} --worker {self.worker} --catch-up")
         ended = self.ended()
         if ended is not None:
             return ended
-        # after a CI wait the result of the checks decides, not the end of the published run
-        checked = bool(self.handed and self.handed.get('ci'))
-        if s and s['status'] != 'done' and not self.published_end(s) \
-                and not (checked and s['status'] in ENDED):
+        if s and s['status'] != 'done' and not self.published_end(s):
             return self.resume(s)
         todo = self.next_flow_step() if self.sid is None else self.next_story_step()
-        if checked:
-            todo = self.after_checks(todo)
-        elif todo == '' and self.handed:  # the state names no next stage: the handoff does
-            todo = Step(self.handed['stage'], self.due)
         if isinstance(todo, str):
             return todo
         if self.lives and self.busy():
             return None
         return self.item('continue' if self.lives else 'new-worker', *todo)
-
-    def while_driver_waits(self, s):
-        """The result for a handoff that is not due: no `watch` and no `question wait`. Only a
-        session that nothing brings back by itself gets its item: one that an account switch
-        could not start again, or one that is lost while the handoff waits for a question."""
-        ended = self.ended()
-        if ended is not None:
-            return ended
-        lost = s and self.handed.get('question') and session_lost(s['st'])
-        return self.resume(s) if s and (lost or self.data.switch.why_stopped(s['session'])) \
-            else None
-
-    def after_checks(self, todo):
-        """The next Step after a CI wait. The state can call the part finished (a published
-        run), but the result of the checks still needs a worker. A run that ended with no `done`
-        is published already, so the handoff says what is next. And a story merge is the next
-        step only when that result allows it."""
-        if isinstance(todo, str) or self.session and self.session['status'] != 'done':
-            return Step(self.handed['stage'], self.due)
-        if todo.stage == 'merge' and not ciwait.allows_merge(self.handed):
-            return Step(self.handed['stage'], f'{self.due}: look at the request before any merge')
-        return todo
 
     def outdated(self, op):
         """True when a newer session, which the operation did not start, carries on the work. A
@@ -261,7 +229,7 @@ class Part:
         """True when a worker watches the live session s, or did so a moment ago."""
         if lease_live(read_json(s['dir'] / 'worker.json', {}) or {}):
             return True
-        return not (self.lost or self.silent or self.handed) \
+        return not (self.lost or self.silent) \
             and worker_quiet(self.flow, s['dir'], s['st']) is None
 
     def busy(self):
@@ -271,7 +239,7 @@ class Part:
 
     def ended(self):
         """Why a story has no work for a worker, or None."""
-        if self.sid is None or not handoff.step_ended(self.step):
+        if self.sid is None or not step_ended(self.step):
             return None
         return '' if self.state == 'done' else f'{self.name()} is {self.state}'
 
@@ -299,29 +267,17 @@ class Part:
                }.get(status, f'is lost (its supervisor is gone, status {status})')
         switched = status not in ENDED and self.data.switch.why_stopped(s['session'])
         why = switched or f"{session_label(s['meta'])} {s['session']} {why}"
-        # each handoff starts a new worker, so no worker can count the recovery rounds
-        failed = sum(x['status'] == 'failed' for x in self.sessions)
-        if self.handed and status == 'failed' and failed >= MAX_ROUNDS:
-            why += (f' · {failed} runs of this part failed: ask a recovery question before any '
-                    'new start')
         return self.item('resume', stage_of(s), why, f"AP resume {s['session']}")
 
     def user_first(self, s):
         """Why a session that ended must not just resume, with the step of the user in the next
         line, or None. A stop is a choice of the user, and the idle wake-up brings the chat here
-        with no word of the user; only a handed question or CI wait tells what comes after it. A
-        long limit of a handed session waits for the user or for its reset."""
-        sid, handed = s['session'], self.handed or {}
-        label = session_label(s['meta'])
-        if s['status'] == 'stopped' and not (handed.get('question') or handed.get('ci')):
-            return (f'{label} {sid} was stopped\nStart no worker. Run AP resume {sid} only when '
-                    'the user wants this work to go on.')
-        reset = handed and wakeplan.long_limit(s['dir'], s['meta'], s['st'], common.now())
-        if not reset:
+        with no word of the user."""
+        if s['status'] != 'stopped':
             return None
-        return (f'{label} {sid} hit a usage limit that resets at {wakeplan.local_iso(reset)}\n'
-                'Start no worker. Ask the user first ("Long Limits" in references/limits.md). '
-                'After the reset, run AP flow recover again.')
+        sid = s['session']
+        return (f"{session_label(s['meta'])} {sid} was stopped\nStart no worker. Run AP resume "
+                f'{sid} only when the user wants this work to go on.')
 
     def block(self, stage, text):
         """The item that waits for the user: the reason, then the step in the lines below it."""
@@ -524,10 +480,7 @@ class Part:
                 'session': self.session['session'] if self.session else None,
                 'worker': self.worker, 'worker_lives': self.lives, 'worker_silent': self.silent,
                 'replaces': [] if self.lives else self.lost,
-                'restarts': 0 if self.lives or self.handed else restarts, **more}
-        if self.handed:
-            item.update(folder=folder or self.handed.get('folder'),
-                        handoff=dict(self.handed, due=self.due))
+                'restarts': 0 if self.lives else restarts, **more}
         first = claim if claim != command and not (
             self.lives and self.claim.get('stage') == stage) else None
         item['brief'] = brief(self, item, first)
@@ -582,7 +535,7 @@ def plan(flow):
     out.update(items=items, notes=[
         f'worker {w} has no work left: run AP flow release --flow {flow} --worker {w}'
         for part, _ in idle if part.silent or not part.lives
-        for w in part.lost + ([part.worker] if part.handed else [])])
+        for w in part.lost])
     if not items:
         out['why'] = '; '.join(text for _, text in idle if text) or \
             'no worker, session or operation is lost'

@@ -44,7 +44,7 @@ def no_wait(url, folder=None):
     no request, no support for its host, or no `gh` or `glab`. The text goes to the flow log."""
     if not url:
         return NO_REQUEST
-    if not ciwait.URL_RE.fullmatch(url):  # `ciwait.problem` names the flag of `flow handoff`
+    if not ciwait.URL_RE.fullmatch(url):
         return NO_URL
     return ciwait.problem(url, folder)
 

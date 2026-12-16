@@ -44,8 +44,6 @@ def brief(part, item, first):
              f"pull request {done['pr']}" if done['pr'] else None,
              f"accepted epic {done['accepted_design']}" if done['accepted_design'] else None,
              f"merged stories {', '.join(done['merged'])}" if done['merged'] else None]
-    note = item.get('handoff') or {}  # what the worker before this one left to the driver
-    branch = f"branch {note['branch']}" if note.get('branch') else None
     place = f"; in place of {', '.join(item['replaces'])}" if item['replaces'] else ''
     rows = [('worker', f'{part.worker} (role: {part.role}{place})'),
             ('flow', f"{part.flow}: {one_line(out['task'])}"), ('env', env),
@@ -56,8 +54,7 @@ def brief(part, item, first):
              + (f" ({draft['answer']})" if draft['answer'] else '')),
             ('open questions', ', '.join(out['open_questions'])),
             ('why', item['why']),
-            ('handoff', ' · '.join(x for x in (note.get('due'), branch) if x)),
-            ('next', note.get('next')), ('first', first), ('folder', item['folder']),
+            ('first', first), ('folder', item['folder']),
             ('run', item['command'])]
     out['text'] = '\n'.join(f'{name}: {value}' for name, value in rows if value)
     return out
