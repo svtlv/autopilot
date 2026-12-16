@@ -61,6 +61,9 @@ INTEGRATION = (
     'test_autopilot_wake',  # real driver processes that are killed at a wake
     'test_autopilot_watchdog_kill',  # a killed supervisor, then a real watchdog check
     'test_autopilot_wrapper',  # runs the generated wrappers with a fake agrouter CLI
+    # runs each command of the plugin contract against the CLI: a real Git repository, a real
+    # `--version` process and the short waits of `flow next`
+    'test_plugin_contract',
 )
 # The files (stems) whose tests take much longer than those of all other files: the number of
 # processes that share the tests of each one.
