@@ -37,7 +37,7 @@ in full when its step begins:
 | Step | Instructions |
 |---|---|
 | The orchestrator: start, watch, questions, change requests, recovery | `references/orchestrator.md` |
-| The epic format and the design check | `../autopilot-design/references/design-format.md` |
+| The epic format and the design check | the design-format text of the CLI (`data/design-format.md` in the driver package) |
 | Setup | [Autopilot Setup](../autopilot-setup/SKILL.md) |
 | Driver and monitoring | `references/driver.md`, `references/monitoring.md` |
 | Host capabilities | `references/hosts.md` |

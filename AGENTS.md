@@ -8,7 +8,7 @@ This repository holds Autopilot: a CLI driver (`cli/`) and the plugin for Claude
 autopilot/
 ├── cli/
 │   ├── autopilot.py        # Entry point: imports autopilot_driver.cli.main
-│   └── autopilot_driver/   # The driver package; bridge.py names the paths into plugin/
+│   └── autopilot_driver/   # The driver package; data/ holds its own text and templates
 ├── plugin/
 │   ├── .claude-plugin/plugin.json  # Claude Code manifest
 │   ├── .codex-plugin/plugin.json   # Codex manifest, skills: "./skills/"
@@ -36,7 +36,7 @@ autopilot/
 
 Keep epics out of `docs/plans/`: the plan runner reads every file there as a plan.
 
-`cli/autopilot_driver/bridge.py` holds the paths from the driver into `plugin/`. It works only in a checkout, where `cli/` and `plugin/` are side by side.
+The driver reads no file of `plugin/`. Its data files (the decision model, the design format, the wrapper templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and `cli/autopilot_driver/resources.py` reads them.
 
 ## Skill Conventions
 

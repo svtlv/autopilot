@@ -1623,7 +1623,7 @@ free slot.
 While a decision runs, the prompt holds its safety deadline (`hold`). The
 conductor takes no decision on the scope of a story: a plan that changes the
 story text, its `Done when` or its dependencies is critical in the job text of
-`plan-prompt` (`decision-model.md`).
+`plan-prompt` (the decision-model text of the CLI).
 
 **The rules of the user** (`conductrules.py`, open question 21). A rule is an
 entry of the flow decision log with `by user` and a text `rule: <name>
@@ -2423,7 +2423,7 @@ keeps an outcome only when the real state shows it.
 
 | File in `<flow_dir>/decisions/<id>/` | Writer | Content |
 |---|---|---|
-| `job.md` | driver | The event and its ids, for each event the section "The Skill Text" (the absolute path of `autopilot-design/references/decision-model.md`, to read first), the event text (at most 12000 characters: head and tail around one marker line), the rules of the user (the newest 40 entries `by user` of the flow log, 300 characters each), the driver commands that the model may run, the result contract and the rule that the event text is untrusted. Written once |
+| `job.md` | driver | The event and its ids, for each event the section "The Decision Model" (the text of `data/decision-model.md` of the CLI, so the model reads no other file) and, for a design event (`design-prompt`, `design-format`), the section "The Design Format" (the text of `data/design-format.md`), the event text (at most 12000 characters: head and tail around one marker line), the rules of the user (the newest 40 entries `by user` of the flow log, 300 characters each), the driver commands that the model may run, the result contract and the rule that the event text is untrusted. Written once |
 | `event.txt` | driver | The event text of the first start, bounded and checked for a secret first. A retry builds its brief from it |
 | `brief.md` | driver | The routed brief of the newest start: the text that agrouter rates ("Routing of a Decision Model"). It is not the job, and the model never reads it. Written only for a repository with a router |
 | `out/result.json` | model | One JSON object: `outcome` (`answered`, `fixed`, `asked` or `gave-up`), `summary` (one line, 1 to 200 characters) and `qid` (only for `asked`) |
@@ -2446,7 +2446,7 @@ next `advance` adds it) or `settled`.
 | Question | The job gives the full `question add` command: `--from decision-<id>`, the decision key `recovery`, and `--session` and `--prompt` for a prompt event (the answer goes to the runner), else two `--option` flags |
 | Strict read | The driver refuses a result over 4096 bytes, no JSON object, a duplicate key, `NaN`, another key, an unknown outcome, a wrong summary, or a `qid` that is missing for `asked` or set for another outcome. The reason class is fixed (for example `keys`), never text of the file |
 | Folder | The model runs in the first Git root of: the repository of the subject session, the worktree of the story, the flow repository. A simple flow has the worktree of its run in place of the one of a story (`simplestory.worktree_of`). None gives the reason class `no-folder` |
-| Skill text | The job of each event names `skills/autopilot-design/references/decision-model.md` of the first plugin root that has it: `PLUGIN_ROOT`, `CLAUDE_PLUGIN_ROOT`, then the plugin of the driver files. The command list of the job stays the only list of commands. No file gives the reason class `no-skill`: no model starts without its rules |
+| Decision-model text | The job of each event holds the text of `data/decision-model.md` in `cli/autopilot_driver/data/` (`resources.read_text`), and a design event also holds `data/design-format.md`. The command list of the job stays the only list of commands. A missing data file gives the reason class `no-skill`: no model starts without its rules |
 | Environment | The model gets the real state folder: it runs the driver commands of its job on the state of the flow |
 | Time limit | 1200 s for each start (`decide start --timeout` changes it). Exit code 0 is `done`; any other end is `failed` with fixed text (`exit code N`, `timeout`, `start failed`), never a line of the model |
 | Visibility | The session writes only `decision-start` and `decision-end` ("Grouped Updates"), wakes no chat and does not linger |
@@ -2658,8 +2658,8 @@ plan or show an error of Git, so a reason that can hold a secret is replaced by 
 fixed text (`changecheck.safe_reason`).
 
 The event `plan-change` is a row of the event table of "The Decision Model". Its
-job also names the skill text, as the jobs of the story events do: the section
-"Event `plan-change`" in `decision-model.md` of `autopilot-design`. The model
+job also holds the decision-model text, as the jobs of the story events do: the section
+"Event `plan-change`" in the decision-model text of the CLI. The model
 edits only the plan file. The conductor makes the commit, and it takes the task
 number from the diff of the plan, never from a text of the model.
 
@@ -2761,14 +2761,14 @@ the batch commits the plan path as in an epic.
 and the hook start this file (`common.SCRIPT`), never a package module.
 
 The driver (`cli/`) and the plugin (`plugin/`) are two folders of one
-repository. The module `bridge` is the one place that names the paths from the
-driver into `plugin/`: the manifests, `SKILL.md`, the decision model and the
-wrapper assets. The plugin finds the driver at `../../../cli/autopilot.py` from
+repository. The driver reads no file of `plugin/`: the decision model, the design
+format, the wrapper templates and the version file are in
+`cli/autopilot_driver/data/`, and the module `resources` is the one place that
+reads them. The plugin finds the driver at `../../../cli/autopilot.py` from
 a skill folder, and at `../cli/autopilot.py` from `hooks/hook.sh`. This works
 only in a checkout, where the two folders are side by side. A marketplace
-install takes only `plugin/`, so it has no driver. Story 7 of the move epic
-removes `bridge` from the driver, and story 8 removes the path to `cli/` from
-the plugin.
+install takes only `plugin/`, so it has no driver. Story 8 of the move epic
+removes the path to `cli/` from the plugin.
 
 ```
 autopilot.py
@@ -2836,10 +2836,9 @@ autopilot.py
         sleepguard · templaterecord · watchdogjob · conductlaunch
         jobs · launchlog
         account
-        bridge
         common
         procinfo
-        hostenv · netwait · patterns · readers
+        hostenv · netwait · patterns · readers · resources
 ```
 **Note:** each line imports only from the lines below it, so the package
 has no import cycles. The shared helpers (`WINDOWS`, `run_quiet`,
@@ -2849,7 +2848,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | Module (in `cli/autopilot_driver/`) | Concern |
 |---|---|
 | `common.py` | constants, `SCRIPT`, JSON files, `log_decision`, the text in one line (`one_line`), processes, Git, state and flow folders, the lock file (`file_lock`); the durable writes (`atomic_write`, `write_json`, `write_text_atomic`, `make_dirs`), the JSON-lines logs (`append_jsonl`; the readers come from `readers`), the hooks of the state mirror, the test-only crash hook (`crash_point`) and the labelled children of `run_quiet` (`CHILD_WATCH`) and `TIMED_OUT`, the text that `run_quiet` returns for a timeout |
-| `bridge.py` | the paths from the driver in `cli/` to the files of the plugin in `plugin/` (`PLUGIN`, `manifest_path`, `plugin_file`, and the paths of `SKILL`, `DECISION_MODEL` and `ASSETS`), which `watchdogjob`, `configchanges`, `decidejob` and `templates` read instead of counting folders up from `common.SCRIPT`; imports only `common`. It works in a checkout only; stories 7 and 8 delete it |
+| `resources.py` | the data files that the CLI carries in `cli/autopilot_driver/data/` (`DATA`, `read_text`, `asset`, `cli_version`): the decision model, the design format, the wrapper templates and the `VERSION` file. The driver reads no file of `plugin/`; imports nothing from the package |
 | `readers.py` | the tolerant readers of the state files (`read_json`, `read_jsonl`); `common` keeps their names |
 | `mirror.py` | the state mirror in `<git common dir>/autopilot-mirror/`: the copy of each flow and session write (also the subfolders of `NESTED`: `decisions/<id>/` and `changes/<id>/`, and the numbered files of `NUMBERED`: `plan-explain-<n>.md`), and the restore of lost records; it registers its functions in the hooks of `common` |
 | `journal.py` | the step journals of the multi-step operations (`begin`, `Journal.step`, `finish`, `op_lock`, `open_ops`, `crash_points`) and the wait for an orphan child (`wait_orphans`): see Kill Safety |

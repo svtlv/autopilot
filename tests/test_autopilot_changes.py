@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, configchanges, configvalid, configwrite, gate, templaterecord, templates)
+    cli, common, configchanges, configvalid, configwrite, gate, resources, templaterecord,
+    templates)
 
 FIXTURES = ROOT / 'tests/fixtures'
 EXE = '.cmd' if os.name == 'nt' else ''
@@ -30,7 +31,6 @@ VERSIONS = {'ralphex.windows': 'ralphex v1.7.0-windows.5', 'agrouter': 'agrouter
             'codex': 'codex-cli 0.169.0', 'claude': '2.1.0 (Claude Code)', 'git': 'git 2.44.0'}
 NEXT = {'ralphex.windows': 'ralphex v1.7.0-windows.6', 'agrouter': 'agrouter v1.1.0'}
 SECRETS = ('sk-user-classifier-key', '110201543:AAH-user-token', 'model-of-the-user')
-MANIFEST = configchanges.MANIFEST  # of the plugin, read before a test patches it
 # the answers of a tool that loads its config, as the real tools give them
 VALID = {
     'ralphex': ('ralphex v1.7.0-windows.5\n', 'error: must run from repository root (no .git '
@@ -82,9 +82,10 @@ class ChangesCase(unittest.TestCase):
                          'autopilot': templates.autopilot_template()}
         for name in self.versions:
             self.program(name)
-        self.manifest = self.tmp / 'plugin.json'
+        self.data = self.tmp / 'data'  # the data folder of the CLI: only its VERSION file
+        self.data.mkdir()
+        self.patch(resources, 'DATA', new=self.data)
         self.autopilot_version('2.0.0')
-        self.patch(configchanges, 'MANIFEST', new=self.manifest)
         self.patch(common, 'run_quiet', side_effect=self.run_tool)
         self.patch(configvalid, 'run_tool', side_effect=self.load_config)
         self.patch(templates, 'read_runner_template',
@@ -138,7 +139,7 @@ class ChangesCase(unittest.TestCase):
         return text
 
     def autopilot_version(self, version):
-        self.manifest.write_text(json.dumps({'version': version}), encoding='utf-8')
+        (self.data / 'VERSION').write_text(version + '\n', encoding='utf-8')
 
     def upgrade(self, name, version, template=None):
         """A new version of one tool: another file, another version line, maybe a new template."""
@@ -210,12 +211,10 @@ class Detection(ChangesCase):
         self.template['ralphex'] = fixture('ralphex-template-new')
         self.assertEqual(self.slots(self.changes()), [CHOICE, DEFAULT, NEW_NAME])
 
-    def test_a_copy_of_the_skill_folders_alone_gives_the_same_version(self):
-        version = json.loads(MANIFEST.read_text(encoding='utf-8'))['version']
-        with mock.patch.object(configchanges, 'MANIFEST', ROOT / 'no-plugin/plugin.json'):
-            self.assertEqual(configchanges.autopilot_version(), version)
-            with mock.patch.object(configchanges, 'SKILL', ROOT / 'no-plugin/SKILL.md'):
-                self.assertIsNone(configchanges.autopilot_version())
+    def test_the_version_of_autopilot_is_the_version_of_the_cli(self):
+        self.assertEqual(configchanges.autopilot_version(), '2.0.0')  # the VERSION file of the test
+        (self.data / 'VERSION').unlink()
+        self.assertIsNone(configchanges.autopilot_version())  # no file: no version, no change
 
 
 class Record(ChangesCase):

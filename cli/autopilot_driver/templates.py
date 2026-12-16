@@ -7,7 +7,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import bridge, common, configfile
+from . import common, configfile, resources
 from .common import command_kwargs, die, emit, ROUTER, state_root
 from .findcli import find_cli
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
@@ -287,7 +287,6 @@ def cmd_install_wrapper(args):
 
 
 def write_wrapper(args):
-    assets = bridge.plugin_file(bridge.ASSETS)
     for name in list(args.docs) + list(args.doc_dirs):
         if LINE_BREAK.search(name):
             die(f'a name with a line break is not allowed: {name!r}')
@@ -300,7 +299,7 @@ def write_wrapper(args):
         if dest.exists() and not args.force:
             die(f'{dest} exists; pass --force to replace it')
     for name in names:
-        text = (assets / name).read_text(encoding='utf-8')
+        text = resources.asset(name).read_text(encoding='utf-8')
         if name.endswith('.sh'):
             # single quotes: bash expands nothing inside, so "$" or "`" in a file name stays literal
             text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in args.docs)) \

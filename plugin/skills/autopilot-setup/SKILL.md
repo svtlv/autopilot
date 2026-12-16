@@ -49,7 +49,7 @@ Resolve from the directory holding this `SKILL.md`:
 | Final check (Stage 7) | `references/final-check.md` |
 | Questions after a new version | `references/config-updates.md` |
 | Reconfiguring | `references/reconfigure.md` |
-| Codex wrapper templates (installed by `AP install-wrapper`) | `assets/codex-agrouter.sh`, `assets/codex-agrouter.cmd`, `assets/codex-agrouter.py` |
+| Codex wrapper templates (packaged in the CLI, installed by `AP install-wrapper`) | `AP install-wrapper` |
 | Windows scripts and PowerShell commands | `../autopilot/references/windows.md` |
 
 Read the references of a stage before that stage. When the driver fails with

@@ -66,8 +66,8 @@ change request of the user ─► the run stops after its task ─► conductor
 against a copy of the old one and commits the plan. A finished task that is
 gone refuses the change, and the old plan comes back.
 
-The job file names this reference in its section "The Skill Text". Read this
-file first, then do the job.
+This text is the section "The Decision Model" of the job file. Read it first,
+then do the job.
 
 ## The Job Rules
 

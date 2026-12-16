@@ -12,11 +12,10 @@ from the cache and a template only when that version is not the recorded one.
 import contextlib
 import hashlib
 import os
-import re
 import shutil
 import sys
 
-from . import bridge, common, configvalid, templaterecord, templates
+from . import common, configvalid, resources, templaterecord, templates
 from .common import die, emit, ROUTER
 from .findcli import find_cli
 from .ini import cli_config_paths, router_config_paths
@@ -28,21 +27,11 @@ CHECKED = ('ralphex', 'agrouter')  # the tools whose own load can prove a value 
 REQUIRED = ('removed', 'invalid')
 ANSWERS = ('applied', 'keep')
 NOTHING = {'value': None, 'text': ''}
-MANIFEST = bridge.manifest_path(bridge.CLAUDE)  # it names the autopilot version
-# the same version for a host that gets only the skill folders, with no plugin manifest (hosts.md)
-SKILL = bridge.plugin_file(bridge.SKILL)
-SKILL_VERSION = re.compile(r'(?m)^metadata:\n(?:  .*\n)*?  version: "([^"]+)"$')
 
 
 def autopilot_version():
-    version = common.read_json(MANIFEST, {}).get('version')
-    if version:
-        return version
-    try:
-        found = SKILL_VERSION.search(SKILL.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
-        return None
-    return found.group(1) if found else None
+    """The version of the CLI (`resources.cli_version`), or None when it has no version file."""
+    return resources.cli_version()
 
 
 def installed(tool):

@@ -5,6 +5,7 @@ import base64
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -15,7 +16,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import decidejob  # noqa: E402
+from autopilot_driver import decidejob, resources  # noqa: E402
 from autopilot_driver.decidejob import ResultError, parse_result, secret_in  # noqa: E402
 
 SUBJECTS = {
@@ -63,26 +64,76 @@ def subject_of(event):
 
 
 class SkillTextTest(unittest.TestCase):
-    """Story 4: the job of `design-prompt` and `design-format` names the decision-model text.
-    Story 11: so does the job of `plan-prompt`, `review-choice` and `run-failed`. Story 13: and
-    the job of `plan-change`. Story 12: and the job of `ci-failed` and `merge-conflict`."""
+    """The job of each event with `skill` holds the decision-model text (Story 7): the model reads
+    no file outside its job. A design event also holds the design-format text."""
 
-    def setUp(self):
-        patcher = unittest.mock.patch.dict(os.environ)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        for name in decidejob.ROOT_VARS:
-            os.environ.pop(name, None)
+    DECISION = '## The Decision Model\n'
+    FORMAT = '## The Design Format\n'
 
-    def test_a_missing_reference_fails_the_job_build(self):
+    def test_the_job_holds_the_decision_model_text(self):
+        model = resources.read_text('decision-model.md').rstrip()
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                text = job(event=event, subject=subject_of(event))
+                self.assertIn(self.DECISION, text)
+                self.assertIn(model, text)
+                self.assertNotIn('## The Skill Text', text)
+
+    def test_only_a_design_event_holds_the_design_format(self):
+        design = resources.read_text('design-format.md').rstrip()
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                text = job(event=event, subject=subject_of(event))
+                self.assertEqual(self.FORMAT in text, event in DESIGN_EVENTS)
+                self.assertEqual(design in text, event in DESIGN_EVENTS)
+
+    def test_the_commands_of_the_events_stay_the_only_list(self):
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                text = job(event=event, subject=subject_of(event))
+                self.assertNotIn(' guide', text)  # no `guide` command in a job
+                commands = text.split('## The Commands', 1)[1].split('## The Result Contract')[0]
+                for words in decidejob.EVENTS[event].commands:
+                    self.assertIn(decidejob.command_line(words), commands)
+
+    def test_a_job_names_no_file_of_the_plugin(self):
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                text = job(event=event, subject=subject_of(event))
+                self.assertNotIn('autopilot-design/references', text)
+                self.assertNotIn('PLUGIN_ROOT', text)
+
+    def test_a_missing_data_file_fails_the_job_build(self):
         empty = Path(tempfile.mkdtemp(prefix='ap-skill-'))
-        with unittest.mock.patch.object(decidejob, 'plugin_roots', lambda: [empty]):
+        self.addCleanup(lambda: empty.rmdir())
+        with unittest.mock.patch.object(resources, 'DATA', empty):
             for event in SKILL_EVENTS:
                 with self.subTest(event=event), \
                         self.assertRaises(decidejob.JobError) as caught:
                     job(event=event, subject=subject_of(event))
                 self.assertEqual(caught.exception.reason, 'no-skill')
-            # each event has the skill text now: no event builds without the reference
+
+    def test_a_missing_design_format_stops_only_a_design_event(self):
+        folder = Path(tempfile.mkdtemp(prefix='ap-skill-'))
+        self.addCleanup(lambda: shutil.rmtree(folder, True))
+        (folder / 'decision-model.md').write_text('# model\n', encoding='utf-8')
+        with unittest.mock.patch.object(resources, 'DATA', folder):
+            for event in SKILL_EVENTS:
+                with self.subTest(event=event):
+                    if event in DESIGN_EVENTS:
+                        with self.assertRaises(decidejob.JobError):
+                            job(event=event, subject=subject_of(event))
+                    else:
+                        self.assertIn('# model', job(event=event, subject=subject_of(event)))
+
+    def test_a_text_with_a_long_fence_keeps_its_fence_closed(self):
+        folder = Path(tempfile.mkdtemp(prefix='ap-skill-'))
+        self.addCleanup(lambda: shutil.rmtree(folder, True))
+        (folder / 'decision-model.md').write_text('# model\n```` four\n', encoding='utf-8')
+        with unittest.mock.patch.object(resources, 'DATA', folder):
+            text = job(event='plan-prompt')
+        section = text.split(self.DECISION, 1)[1]
+        self.assertIn('`````markdown\n# model\n```` four\n`````\n', section)
 
 
 class SecretTest(unittest.TestCase):

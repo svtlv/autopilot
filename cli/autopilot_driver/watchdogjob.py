@@ -16,7 +16,7 @@ A session start calls `session_start`, and so do an armed wake-up (`wakeplan.arm
 `flow next`. When no watchdog runs, that starts the detached `AP watchdog ensure`, which starts it.
 The files, in the folder watchdog/ of the state root:
 
-    job.json         how the watchdog was started: its Python, its driver and the plugin version
+    job.json         how the watchdog was started: its Python, its driver and the CLI version
     env.json         the login environment: a job starts with a poor one. It holds no secret
     install.lock     held by `ensure`, by `AP watchdog stop` and at the idle end on Windows
     errors.json      the errors of the starts, each different one once, until a start works
@@ -47,7 +47,7 @@ import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from . import bridge, common, hostenv, jobs
+from . import common, hostenv, jobs, resources
 
 SWITCH = 'AUTOPILOT_WATCHDOG'  # test only: any value switches the watchdog off
 LABEL_PREFIX = 'autopilot-watchdog-'
@@ -176,13 +176,9 @@ def console_python():
         else sys.executable
 
 
-def plugin_version():
-    """The version in the manifest of this plugin; None for a driver with no manifest."""
-    for folder in bridge.MANIFEST_FOLDERS:
-        manifest = common.read_json(bridge.manifest_path(folder))
-        if isinstance(manifest, dict) and manifest.get('version'):
-            return str(manifest['version'])
-    return None
+def cli_version():
+    """The version of this CLI (`resources.cli_version`); None for a driver with no version file."""
+    return resources.cli_version()
 
 
 def version_key(text):
@@ -192,7 +188,7 @@ def version_key(text):
 
 def own_job():
     """The job record of this driver."""
-    return {'python': console_python(), 'driver': str(common.SCRIPT), 'version': plugin_version()}
+    return {'python': console_python(), 'driver': str(common.SCRIPT), 'version': cli_version()}
 
 
 def read_job(root):
@@ -203,10 +199,10 @@ def read_job(root):
 
 
 def outdated(job):
-    """True when a start must not use this job record: none, a path is gone, or the plugin is
-    newer. The record of an equal or a newer plugin stays."""
+    """True when a start must not use this job record: none, a path is gone, or the CLI is
+    newer. The record of an equal or a newer CLI stays."""
     return job is None or not all(os.path.isfile(job[name]) for name in JOB_PATHS) \
-        or version_key(job.get('version')) < version_key(plugin_version())
+        or version_key(job.get('version')) < version_key(cli_version())
 
 
 def needs_ensure(root):
@@ -303,7 +299,7 @@ def command(root, job):
     return [job['python'], job['driver'], 'watchdog', 'run', '--root', str(root)]
 
 
-# a plugin update can remove the driver: then the job ends with code 0, so launchd does not start
+# an update can remove the driver: then the job ends with code 0, so launchd does not start
 # it again and again until the next session start repairs it
 ONLY_WHEN_THERE = '[ -x "$0" ] && [ -f "$1" ] || exit 0; exec "$0" "$@"'
 
@@ -519,7 +515,7 @@ def install_lock(root):
 
 
 def ensure(root):
-    """Start a watchdog of this plugin version or of a newer one, unless one runs. An older one
+    """Start a watchdog of this CLI version or of a newer one, unless one runs. An older one
     ends first. Returns the method of the start, or RUNS."""
     require_allowed(root)
     with install_lock(root):
