@@ -90,7 +90,7 @@ class StartFlow(FlowRepo):
 
     def args(self, *words, task='add caching'):
         args = cli.build_parser().parse_args(['flow', 'start', '--task', task, *words])
-        args.cli_args = ['--codex']
+        args.cli_args = ['--tasks-only']  # a flag that needs no Codex: CI has none
         return args
 
     def begin(self, *words):
@@ -131,7 +131,7 @@ class StartFlow(FlowRepo):
                 out, info = self.begin(*words)
                 self.assertEqual(out, self.result(out['flow'], kind, stage))
                 self.assertEqual((info['cli_args'], info.get('conduct', False)),
-                                 (['--codex'], kind != 'pending'))
+                                 (['--tasks-only'], kind != 'pending'))
                 self.assertEqual(self.launch.call_count, int(kind != 'pending'))
                 code, printed = self.command(self.args(*words))
                 self.assertEqual((code, printed), (0, self.result(printed['flow'], kind, stage)))

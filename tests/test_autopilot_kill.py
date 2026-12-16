@@ -82,6 +82,16 @@ def explain(res):
     return f'exit {res.returncode}\nstdout: {res.stdout[-3000:]}\nstderr: {res.stderr[-3000:]}'
 
 
+def read_state(path):
+    """The bytes of a state file. Windows refuses a read while a live process replaces the file."""
+    for _ in range(50):
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            time.sleep(0.1)
+    return path.read_bytes()
+
+
 def state_problems(state_dir):
     """What a kill left unsound: an empty or bad JSON file, a bad line inside a log.
 
@@ -93,7 +103,7 @@ def state_problems(state_dir):
         if not path.is_file() or path.name.startswith('.'):
             continue
         if path.suffix == '.json':
-            raw = path.read_bytes()
+            raw = read_state(path)
             try:
                 if not raw.strip():
                     raise ValueError('empty file')
@@ -101,7 +111,7 @@ def state_problems(state_dir):
             except ValueError as exc:
                 problems.append(f'{path}: {exc}')
         elif path.suffix == '.jsonl':
-            for n, line in enumerate(path.read_bytes().split(b'\n')[:-1], 1):
+            for n, line in enumerate(read_state(path).split(b'\n')[:-1], 1):
                 try:
                     whole = isinstance(json.loads(line.decode('utf-8')), dict)
                 except ValueError:
