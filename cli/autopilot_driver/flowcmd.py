@@ -13,7 +13,7 @@ from pathlib import Path
 import time
 
 from . import common
-from .common import die, log_decision, now, one_line
+from .common import log_decision, now, one_line
 from . import (
     changeapply, changes, chataccount, conductlaunch, conductrec, design, gate, journal, questions,
     simplestory, waiting, watchdogjob)
@@ -27,6 +27,11 @@ from .gitlock import idle_git_lock
 
 def flow_note(flow, text, reason=None, by='autopilot'):
     log_decision(common.flow_dir(flow), kind='note', by=by, text=text, reason=reason)
+
+
+def answered_kind(summary):
+    """The flow kind that an answer to the triage question names."""
+    return 'complex' if 'epic' in summary.lower() else 'simple'
 
 
 def set_kind(flow, kind, reason=None):
@@ -229,46 +234,66 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
                     'stopped'}
 
 
-def cmd_flow_start(args):
+def start_kind(args):
+    """The kind that `flow start` records: the one of `--kind`, or None (triage). A terminal watch
+    (`--watch`) with a plan file skips the triage: a plan file is one story."""
+    if not (args.watch and args.plan):
+        return args.kind
+    if args.kind == 'complex':
+        raise FlowError('--watch --plan starts one story: use it with no --kind, or with '
+                        '--kind simple')
+    return 'simple'
+
+
+def begin_flow(args):
+    """Start the flow of `flow start` and return its result.
+
+    A request that cannot start raises FlowError, so a caller in the same process goes on. Only an
+    open setup item ends the command, in the gate, before anything is made."""
     repo = common.git_root()
     if not repo:
-        die('not inside a git repository')
+        raise FlowError('not inside a git repository')
     task = one_line(args.task)
     if not task:
-        die('--task is empty')
+        raise FlowError('--task is empty')
     plan = Path(args.plan).resolve() if args.plan else None
     if plan and not plan.is_file():
-        die(f'--plan: no such file: {args.plan}')
+        raise FlowError(f'--plan: no such file: {args.plan}')
+    kind = start_kind(args)
     # a new flow is new work: before the first change, with the runner flags of the request
     cli_args = list(getattr(args, 'cli_args', ()))
     gate.require_ready(repo, cli_args)
-    if args.kind == 'complex':  # before the flow is made: a refusal leaves no flow folder
+    if kind == 'complex':  # before the flow is made: a refusal leaves no flow folder
         gate.require_epic()
+    # `cli_args`: the conductor starts the design session with the runner flags of the request.
+    # `conduct` is the launch intent, in the one write of flow.json: a stop before the
+    # record leaves a flow that the watchdog gives a record and a conductor (`conductwatch`)
+    intent = {'conduct': True} if kind in KINDS else {}
+    # no chat runs a terminal watch: a wake line must never be typed into the shell of the user
+    no_chat = dict.fromkeys(('owner', 'tab', 'agent')) if args.watch else {}
+    flow = new_flow_id()
+    if intent:  # the watchdog runs before the flow exists: a stop after the write is recovered
+        watchdogjob.session_start(common.flow_dir(flow))
+    info = start_flow(kind, task, repo, base_branch=args.base, plan=plan, flow=flow,
+                      record={'cli_args': cli_args, **intent, **no_chat}, path_rule=True)
+    note_conductor(info['flow'], info['kind'])
+    # a switch before the first `flow next` is then a switch too
+    if info['owner']:
+        chataccount.record_chat(info['flow'], info['owner'])
+    watchdogjob.session_start(common.flow_dir(info['flow']))  # it wakes an idle flow
+    conductor = start_conductor(info['flow'], info['kind'], 'flow-start')
+    return {'flow': info['flow'], 'kind': info['kind'], 'stage': info['stage'],
+            'repo': info['repo'], 'base_branch': info['base_branch'],
+            'state_root': info['state_root'],
+            'flow_dir': str(common.flow_dir(info['flow'])),
+            'baseline_files': len(info['baseline']),
+            'env': f"AUTOPILOT_STATE_DIR={info['state_root']}",
+            **({'conductor': conductor} if conductor else {})}
 
-    def start():
-        # the runner flags of the request: the conductor starts the design session with them
-        # `conduct` is the launch intent, in the one write of flow.json: a stop before the
-        # record leaves a flow that the watchdog gives a record and a conductor (`conductwatch`)
-        intent = {'conduct': True} if args.kind in KINDS else {}
-        flow = new_flow_id()
-        if intent:  # the watchdog runs before the flow exists: a stop after the write is recovered
-            watchdogjob.session_start(common.flow_dir(flow))
-        info = start_flow(args.kind, task, repo, base_branch=args.base, plan=plan, flow=flow,
-                          record={'cli_args': cli_args, **intent}, path_rule=True)
-        note_conductor(info['flow'], info['kind'])
-        # a switch before the first `flow next` is then a switch too
-        if info['owner']:
-            chataccount.record_chat(info['flow'], info['owner'])
-        watchdogjob.session_start(common.flow_dir(info['flow']))  # it wakes an idle flow
-        conductor = start_conductor(info['flow'], info['kind'], 'flow-start')
-        return {'flow': info['flow'], 'kind': info['kind'], 'stage': info['stage'],
-                'repo': info['repo'], 'base_branch': info['base_branch'],
-                'state_root': info['state_root'],
-                'flow_dir': str(common.flow_dir(info['flow'])),
-                'baseline_files': len(info['baseline']),
-                'env': f"AUTOPILOT_STATE_DIR={info['state_root']}",
-                **({'conductor': conductor} if conductor else {})}
-    run_flow_command(start)
+
+def cmd_flow_start(args):
+    """`flow start` with no --watch (`termcmd` has the one with it)."""
+    run_flow_command(begin_flow, args)
 
 
 def cmd_flow_kind(args):

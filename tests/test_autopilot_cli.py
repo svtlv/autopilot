@@ -13,7 +13,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
-from autopilot_driver import cli, wake  # noqa: E402
+from autopilot_driver import cli, termcmd, wake  # noqa: E402
 
 
 class Notify(unittest.TestCase):
@@ -50,6 +50,27 @@ class Notify(unittest.TestCase):
         self.assertEqual(self.run_main('sent'), (0, {'sent': True, 'status': 'sent'}))
         self.assertEqual(self.run_main('no-tool'), (1, {'sent': False, 'status': 'no-tool'}))
         self.assertEqual(self.run_main('failed'), (1, {'sent': False, 'status': 'failed'}))
+
+
+class TerminalFlow(unittest.TestCase):
+    """The parsers of `flow start --watch` and `flow watch`."""
+
+    def parse(self, *words):
+        return cli.build_parser().parse_args(['flow', *words])
+
+    def test_flow_start_takes_the_flag_and_flow_watch_takes_a_flow(self):
+        for words, watch in (([], False), (['--watch'], True), (['--watch', '--plan', 'p'], True)):
+            with self.subTest(words):
+                args = self.parse('start', '--task', 'x', *words)
+                self.assertEqual((args.watch, args.fn), (watch, termcmd.cmd_flow_start))
+        args = self.parse('watch', '--flow', 'flow-1')
+        self.assertEqual((args.flow, args.fn), ('flow-1', termcmd.cmd_flow_watch))
+
+    def test_flow_watch_needs_a_flow(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as end:
+            self.parse('watch')
+        self.assertEqual(end.exception.code, 2)
+        self.assertIn('--flow', err.getvalue())
 
 
 if __name__ == '__main__':

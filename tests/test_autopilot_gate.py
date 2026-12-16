@@ -349,7 +349,8 @@ class NewWork(GateCase):
             'run --new-worktree': (runcmd.cmd_run, {'new_worktree': True, **run})}
         if flow is None:
             found['flow start'] = (flowcmd.cmd_flow_start, {
-                'task': 'add caching', 'plan': None, 'kind': 'complex', 'base': None})
+                'task': 'add caching', 'plan': None, 'kind': 'complex', 'base': None,
+                'watch': False})
         return {name: (fn, argparse.Namespace(**args)) for name, (fn, args) in found.items()}
 
     def made(self):

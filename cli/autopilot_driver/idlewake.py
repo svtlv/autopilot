@@ -30,7 +30,7 @@ Layer: above `wakeplan`, below `watchdog`, which gives it the sessions.
 """
 import contextlib
 
-from . import common, flows, guard, netwait, wakeplan
+from . import common, flows, guard, netwait, termlease, wakeplan
 from .flowdone import flow_finished
 from .quotadisk import epoch
 from .wake import deliver, wake_mode
@@ -189,8 +189,8 @@ def send_line(flow, info):
     the line as a message of the user."""
     return deliver(info, f'autopilot: reattach to flow {flow} (no chat watches it): run flow recover '
                          f'--flow {flow}, then flow next --flow {flow}',
-                   f'flow {flow}: no chat watches it, and work is left. Open the chat that runs '
-                   'it.')[0]
+                   f'flow {flow}: no chat watches it, and work is left. '
+                   f'{termlease.go_on_text(flow, info)}')[0]
 
 
 def pass_flow(flow, sessions, t):

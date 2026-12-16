@@ -22,7 +22,7 @@ the details of the same points.
 | Report | Style | Made in |
 |---|---|---|
 | Explanation of an epic (design) or a plan | Explain and summarize. Link to the full Markdown file | `orchestrator.md`, `driver.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `monitoring.md` |
-| Final report | Explain and summarize in the parts of "Layout" below. "Decided without you" stays first | `orchestrator.md`, `../SKILL.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `../../autopilot-run/SKILL.md` |
+| Final report | Explain and summarize in the parts of "Layout" below. "Decided without you" stays first | `orchestrator.md`, `driver.md`, `../SKILL.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `../../autopilot-run/SKILL.md` |
 | Report of a setup | Explain and summarize | `preflight.md`, `../../autopilot-setup/SKILL.md`, `../../autopilot-setup/references/final-check.md` |
 | Report of a failure or a recovery | Explain and summarize | `recovery.md` |
 | Report of a limit | Explain and summarize | `limits.md` |
@@ -40,6 +40,8 @@ the details of the same points.
   draft summary if the review needs user input.
 - A question after a report is still the last part of the message ("Showing a
   Question" in `hosts.md`).
+- In a terminal, the driver prints the final report from a fixed template, with
+  no model. The content rules are the same ("The Terminal Flow" in `driver.md`).
 
 ## The Final Report
 

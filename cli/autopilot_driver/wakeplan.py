@@ -43,7 +43,8 @@ import contextlib
 from datetime import datetime
 import time
 
-from . import account, chataccount, common, flows, guard, journal, quotadisk, watchdogjob
+from . import (
+    account, chataccount, common, flows, guard, journal, quotadisk, termlease, watchdogjob)
 from .quotadisk import epoch
 from .wake import deliver, wake_mode
 
@@ -467,8 +468,8 @@ def send_line(flow, info):
     reads the line as a message of the user."""
     return deliver(info, f'autopilot: wake flow {flow} (the reset time of its usage limit '
                          f'passed): run flow wake --flow {flow} --fire, then flow next --flow '
-                         f'{flow}', f'flow {flow}: its usage limit reset. Open the chat that '
-                         'runs it.')[0]
+                         f'{flow}', f'flow {flow}: its usage limit reset. '
+                         f'{termlease.go_on_text(flow, info)}')[0]
 
 
 def pass_flow(flow, sessions, finished, t):
