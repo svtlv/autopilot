@@ -167,7 +167,9 @@ The setting is the consent to run and to open the pull request.
    dependencies are merged. The approved epic is the consent: a story plan
    has no implement-or-stop question.
 4. When every story is done, the conductor opens one pull request from
-   `epic/<slug>` into the base branch.
+   `epic/<slug>` into the base branch. It merges the base into `epic/<slug>`,
+   corrects a conflict and failed checks, and ends the flow `done` only when
+   that request can merge ("The epic step" in `references/driver.md`).
 
 ## Step 5 — Watch and Relay
 
@@ -195,6 +197,10 @@ in `question wait` ("Inline Mode" in `references/orchestrator.md`).
 Always report, whatever happened: done, failed after recovery, stopped,
 or ended at triage or at the epic. Follow "Reports for the User" in
 `references/report.md` and the parts below it, with `AP report --flow <flow>`.
+Write the report of an epic only when its final request is ready to merge
+(`FLOW done`). A conflict, a failed check or a push on the epic branch is work
+to do, not an open item and not a question. If one appears between `done` and
+the report, correct it first ("End the Flow" in `references/orchestrator.md`).
 The report has two main parts: first every
 decision made without the user (`without_user`), then the goal and what
 was done. A COMPLEX flow adds the "Epic" line and the "Stories" table.

@@ -54,6 +54,13 @@ main parts, in this order:
 
 Keep all other content short. "Reports for the User" above has the style.
 
+An epic gets its final report only when its final pull request is ready to
+merge: the flow is `done` and `AP flow status` shows `epic_stage.ready`. A
+conflict, a failed check or a necessary push on `epic/<slug>` is work to do,
+not an open item of the report and not a question. If one appears between
+`done` and the report, correct it first, then write the report ("End the Flow"
+in `orchestrator.md`).
+
 ## Gather
 
 ```
@@ -136,7 +143,7 @@ which task stopped and why, at the top.
 
 **Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration>
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
-**Pull request:** <link> into <base> (a draft with its reasons, or ready) | pushed only: <reason> | not published: <reason>
+**Pull request:** <link> into <base> (a draft with its reasons, or ready) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
 **Worktree:** <path> (kept for review; after the merge: `AP flow cleanup --flow <flow>` for a flow with a pull request, else `git worktree remove <path>`), only for a run in a new worktree
 **Account change:** <time> · <old> → <new> · <stage>, <stories> · <N> sessions moved; one line for each entry of `switches`, none when the list is empty
 **Limit wait:** <waited_min> min · <armed> → <fired> · <reason>; one line for each entry of `waits` ("did not fire" in place of the minutes and the fire time when `fired` is null), none when the list is empty

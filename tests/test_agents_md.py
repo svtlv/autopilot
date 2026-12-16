@@ -149,6 +149,24 @@ class Sections(unittest.TestCase):
         self.assertIn('release.yml', layout)
         self.assertIn('build_release.py', layout)
 
+    def test_the_driver_rules_of_the_story_merge_and_the_epic_gate(self):
+        rules = {line for line in self.text.splitlines() if line.startswith('- In `autopilot_driver/`, ')}
+        restart = next(rule for rule in rules if rule.startswith(
+            '- In `autopilot_driver/`, a restart path makes no commit'))
+        for word in ('Two exceptions', '`changerun`', '`epicsync`', 'merges it into `epic/<slug>`',
+                     'pushes it', 'also after a restart of the conductor', 'no rebase',
+                     'no force push', 'no write to the base branch'):
+            with self.subTest(restart=word):
+                self.assertIn(word, restart)
+        self.assertNotIn('One exception', restart)
+        merge = next(rule for rule in rules if 'a story merges only after the checks' in rule)
+        for word in ('`conductend.recheck`', '`ciwait.merge_state`', '`conductepic`',
+                     '`epicready.read`', '`flowdone.close_epic`', '`close=False`',
+                     '`steps.publish_epic`', 'a rebase, a force push, a write to the base branch',
+                     '`epicstory.EPIC_ID`', 'has no timer'):
+            with self.subTest(merge=word):
+                self.assertIn(word, merge)
+
     def test_the_rules_of_other_plugins_are_dropped(self):
         for title in ('Marketplace Registry', 'Adding a New Plugin', 'Plugin Naming',
                       'Optional Plugin Dependencies'):

@@ -2352,20 +2352,27 @@ new path.
 A flow whose work is finished is `done` (`flowdone.py`). It needs no watcher.
 
 ```
-          design publish · publish · flow done
+   epic gate · design publish · publish · flow done
  active ───────────────────────────────────────▶ done
    ▲                                               │
    └──────────── a runner starts in it ────────────┘
                  (`reopened` in flow.json)
 ```
-**Note:** the publish ends the flow. A new runner, also one of `resume`, opens it
-again.
+**Note:** the publish ends the flow. For an epic of the conductor, the end comes only when
+the final request can merge. A new runner, also one of `resume`, opens it again.
 
 | What ends the flow | When |
 |---|---|
-| `design publish` | Every story is `done`, and the final pull request exists |
+| The epic gate of the conductor (`conductepic`) | Every story is `done`, the final pull request exists, and it can merge into the base: no conflict, and its checks passed or the repository has no checks ("The epic step"). `flow next` ends with `FLOW done` and `◆ ready to merge` |
+| `design publish` by hand | Every story is `done`, and the final pull request exists (a user has no conductor then: no gate) |
 | `publish` of a SIMPLE flow | The status of the run is `done`, and the publish ended. This counts for mode `pr`, `push` and `off`, for a repository with no remote or no request tool, and for a run with no new commit |
 | `flow done` | At once |
+
+The chat writes the final report of an epic only at `FLOW done`: the request is
+ready to merge then. A conflict, a failed check or a push on `epic/<slug>` is
+work to do, not an open item and not a question. If one appears between `done`
+and the report, the chat corrects it first and then writes the report ("End the
+Flow" in `orchestrator.md`).
 
 A `failed` or `stopped` run does not end its flow, also with a draft pull
 request. A failed push, a pull request that was not created and a publish that
