@@ -4,6 +4,10 @@
 there too. A test must never read the real login or the real config of the developer. So the import
 of this module gives the test process, and each process that it starts, a fresh `HOME`.
 
+The config variables go below the new home too: `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`,
+`AUTOPILOT_CONFIG` and `CODEX_HOME`. This replaces a value that the person set. So no test reads
+the real config of the router, the runner, autopilot or Codex.
+
 `AUTOPILOT_TEST_HOME` holds the folder. A child process that imports this module again sees that it
 already runs in the temporary home and does nothing.
 
@@ -18,7 +22,14 @@ from pathlib import Path
 
 MARK = 'AUTOPILOT_TEST_HOME'
 # variables that lead away from the home folder, or name the runner session that runs the tests
-REMOVED = ('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'AUTOPILOT_SESSION')
+REMOVED = ('CLAUDE_CONFIG_DIR', 'AUTOPILOT_SESSION')
+# config variables set below the new home: name -> path parts below the home
+CONFIG_PATHS = {
+    'AGROUTER_CONFIG_DIR': ('.config', 'agrouter'),
+    'RALPHEX_CONFIG_DIR': ('.config', 'ralphex'),
+    'AUTOPILOT_CONFIG': ('.config', 'autopilot', 'config'),
+    'CODEX_HOME': ('.codex',),
+}
 GIT_CONFIG = '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n'
 
 
@@ -37,6 +48,8 @@ def use(environ=os.environ):
     (Path(path) / '.gitconfig').write_text(GIT_CONFIG, encoding='utf-8')
     for name in ('HOME', 'USERPROFILE', MARK):
         environ[name] = path
+    for name, parts in CONFIG_PATHS.items():
+        environ[name] = str(Path(path, *parts))
     for name in REMOVED:
         environ.pop(name, None)
     return path

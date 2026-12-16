@@ -3,8 +3,10 @@ import argparse
 import ast
 import inspect
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -378,6 +380,20 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
         for name in ('AUTOPILOT_CRASH_AT', 'AUTOPILOT_END_STAGES', 'AUTOPILOT_LOCK_STALE',
                      'AUTOPILOT_MIRROR_FENCE', 'AUTOPILOT_NET_CHECK', 'AUTOPILOT_WATCHDOG'):
             self.assertIn(f'`{name}=', hooks)
+
+
+class OneLockStaleName(unittest.TestCase):
+    """The lock stale time has one variable. The old name is built from two parts, so this file
+    does not hold it."""
+
+    def test_the_old_lock_stale_name_is_gone(self):
+        old = re.compile(r'\bAUTOPILOT_LOCK_' + r'STALE_S\b')
+        root = ROOT
+        for folder in ('cli', 'plugin', 'tests', 'scripts'):
+            for path in sorted((root / folder).rglob('*')):
+                if path.is_file() and path.suffix in {'.py', '.md', '.json', '.sh', '.toml'}:
+                    with self.subTest(path=str(path.relative_to(root))):
+                        self.assertIsNone(old.search(path.read_text(encoding='utf-8')))
 
 
 def help_texts(parser, name):
@@ -1847,6 +1863,68 @@ class BacklogLinks(unittest.TestCase):
                     # the runner moves a finished plan to completed/ after the last test run
                     moved = target.parent / 'completed' / target.name
                     self.assertTrue(target.exists() or moved.exists())
+
+
+class TestFence(unittest.TestCase):
+    """Each autopilot test module runs in its own temporary home with its own config folders."""
+    TESTS = ROOT / 'tests'
+    SIX = ('HOME', 'USERPROFILE', 'AGROUTER_CONFIG_DIR', 'RALPHEX_CONFIG_DIR', 'AUTOPILOT_CONFIG',
+           'CODEX_HOME')
+    PROBE = ('import json, os, sys; sys.path.insert(0, sys.argv[1]); import autopilot_fence; '
+             'print(json.dumps({k: os.environ.get(k) for k in sys.argv[2:]}))')
+
+    def imports(self, path):
+        names = set()
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            if isinstance(node, ast.Import):
+                names.update(alias.name.split('.')[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names.add(node.module.split('.')[0])
+        return names
+
+    def fenced(self, name, seen=None):
+        """True when the test module `name` imports the fence or the temporary home, also by
+        another module of `tests/`."""
+        seen = set() if seen is None else seen
+        if name in seen:
+            return False
+        seen.add(name)
+        if name in ('autopilot_fence', 'temp_home'):
+            return True
+        path = self.TESTS / (name + '.py')
+        return path.is_file() and any(self.fenced(other, seen) for other in self.imports(path))
+
+    def test_each_autopilot_test_module_has_the_fence(self):
+        missing = [path.name for path in sorted(self.TESTS.glob('test_autopilot*.py'))
+                   if not self.fenced(path.stem)]
+        self.assertEqual(missing, [])
+
+    def run_probe(self, env):
+        done = subprocess.run([sys.executable, '-c', self.PROBE, str(self.TESTS), *self.SIX],
+                              env=env, capture_output=True, text=True, check=True)
+        return json.loads(done.stdout)
+
+    def base_env(self):
+        return {k: v for k, v in os.environ.items() if k not in self.SIX + ('AUTOPILOT_TEST_HOME',)}
+
+    def test_the_six_variables_point_below_the_temporary_home(self):
+        env = self.base_env()
+        for name in self.SIX:  # the parent sets each variable to a fake "real" path
+            env[name] = str(Path(tempfile.gettempdir()) / 'not-the-test-home' / name)
+        values = self.run_probe(env)
+        home = Path(values['HOME'])
+        self.assertNotIn('not-the-test-home', values['HOME'])
+        self.assertEqual(values['USERPROFILE'], values['HOME'])
+        for name in self.SIX[2:]:
+            with self.subTest(name=name):
+                self.assertIn(home, Path(values[name]).parents)
+
+    def test_a_child_of_a_fenced_process_keeps_the_variables(self):
+        first = self.run_probe(self.base_env())
+        env = self.base_env()
+        env.update(first)
+        env['AUTOPILOT_TEST_HOME'] = first['HOME']
+        self.assertEqual(self.run_probe(env), first)
 
 
 if __name__ == '__main__':

@@ -99,18 +99,17 @@ class StageKill(simple_proc.SimpleCase, step_tests.EpicRepo):
         self.gates, self.marks = common.make_dirs(base / 'gates'), common.make_dirs(base / 'marks')
         self.starts_file, self.holder = base / 'starts', base / 'entry.py'
         self.holder.write_text(ENTRY.format(scripts=str(conductors.SCRIPTS)), encoding='utf-8')
-        for patcher in (
-                mock.patch.dict(os.environ, {
-                    # a kill can leave a lock file: the next process takes it after this time, in
-                    # place of 60 s. (AUTOPILOT_LOCK_STALE also changes the lock of the conductor,
-                    # which a new one takes at once.)
-                    'AUTOPILOT_LOCK_STALE_S': str(kill.STALE_S),
-                    'FAKE_GATES': str(self.gates), 'FAKE_HOLD_MARK': str(self.marks),
-                    'FAKE_STARTS': str(self.starts_file),
-                    'FAKE_PR_STATE': str(base / 'prs.json')}),
-                mock.patch.object(common, 'LOCK_STALE_S', kill.STALE_S)):  # of this process
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.dict(os.environ, {
+            # a kill can leave a lock file: the next process takes it after this time, in place of
+            # 60 s. This process reads the variable at each call too, so no patch of
+            # common.LOCK_STALE_S is needed. (A caller with its own stale time, such as the lock of
+            # the conductor, keeps it: a new conductor takes that lock at once.)
+            'AUTOPILOT_LOCK_STALE': str(kill.STALE_S),
+            'FAKE_GATES': str(self.gates), 'FAKE_HOLD_MARK': str(self.marks),
+            'FAKE_STARTS': str(self.starts_file),
+            'FAKE_PR_STATE': str(base / 'prs.json')})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     # the kills ----------------------------------------------------------------------------------
 

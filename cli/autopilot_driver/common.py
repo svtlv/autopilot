@@ -57,7 +57,7 @@ WATCH_GAP_S = float(os.environ.get('AUTOPILOT_WATCH_GAP_S', 180))
 # file_lock: the longest wait for a lock, and the age after which the lock of an exited
 # owner is taken over (the lock of a live owner is never taken over)
 LOCK_WAIT_S = float(os.environ.get('AUTOPILOT_LOCK_WAIT_S', 900))
-LOCK_STALE_S = float(os.environ.get('AUTOPILOT_LOCK_STALE_S', 60))
+LOCK_STALE_S = 60
 EMPTY_LOCK_S = 1  # an empty lock file that is younger: its owner writes it right now
 RELEASE_TRIES = 500  # Windows: the tries, 10 ms apart, to remove the own lock file
 FLOW_ID_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
@@ -539,13 +539,13 @@ def file_lock(path, wait=None, stale=None, poll=0.05):
     time. A lock older than stale seconds is taken over only when its owner process has exited
     (or its pid belongs to another process now), so a slow owner (a long push) keeps it. An
     empty or torn lock file counts from its change time. Raises LockTimeout after wait seconds.
-    The lock is not reentrant. AUTOPILOT_LOCK_STALE (test-only) sets the stale time.
+    The lock is not reentrant. A caller that gives stale keeps it. With no stale, the test-only
+    variable AUTOPILOT_LOCK_STALE (read at each call) or LOCK_STALE_S sets the stale time.
     """
     path = Path(path)
     wait = LOCK_WAIT_S if wait is None else wait
-    stale = LOCK_STALE_S if stale is None else stale
-    if os.environ.get('AUTOPILOT_LOCK_STALE'):
-        stale = float(os.environ['AUTOPILOT_LOCK_STALE'])
+    if stale is None:
+        stale = float(os.environ.get('AUTOPILOT_LOCK_STALE') or LOCK_STALE_S)
     make_dirs(path.parent)
     token = json.dumps({'pid': os.getpid(), 'proc': own_token(), 'thread': threading.get_ident(),
                         'started': time.time(), 'id': secrets.token_hex(4)})
