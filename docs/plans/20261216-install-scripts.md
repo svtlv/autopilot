@@ -85,11 +85,11 @@ Open question 13, "Where do the scripts install the files?": answered below.
 
 ### Task 3: Verify acceptance criteria
 
-- [ ] check the done-when lines: a dry-run archive from `build_release.build` installs from a local folder through each script, and the installed `autopilot --version` prints `autopilot <version>` (POSIX in the sh tests, Windows in the PowerShell test)
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run the integration file of this story: `python3 -m unittest tests.test_install_scripts` (do not run `--integration` or `--all`: CI runs them)
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] if the work found a real issue outside this scope, record it as one file in `docs/backlog/` with one index line, and do not fix it
+- [x] check the done-when lines: a dry-run archive from `build_release.build` installs from a local folder through each script, and the installed `autopilot --version` prints `autopilot <version>` (POSIX in the sh tests, Windows in the PowerShell test) (done: sh tests pass; the PowerShell tests skip here as no pwsh is on PATH, CI checks them)
+- [x] run the unit run: `python3 scripts/run_tests.py` (802 tests, 0 failed)
+- [x] run the integration file of this story: `python3 -m unittest tests.test_install_scripts` (do not run `--integration` or `--all`: CI runs them)
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] (none found) if the work found a real issue outside this scope, record it as one file in `docs/backlog/` with one index line, and do not fix it
 
 ### Task 4: Update documentation
 
