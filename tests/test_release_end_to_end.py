@@ -356,7 +356,9 @@ class TheFlow(InstalledCase):
                 done = subprocess.run(['ps', '-o', 'command=', '-p', str(pid)],
                                       capture_output=True, text=True)
                 line = done.stdout.strip()
-                if line and line != '<defunct>':  # a process that ended and that nobody waited for
+                # a process that ended and that nobody waited for: `<defunct>` on macOS, and
+                # `[python] <defunct>` on Linux
+                if line and not line.endswith('<defunct>'):
                     commands.append((pid, line))
         return commands
 
