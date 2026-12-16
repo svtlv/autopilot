@@ -59,13 +59,15 @@ def set_kind(flow, kind, reason=None):
 
 def interrupted_start(flow, kind):
     """True for an active flow that has this kind already but no conductor record: the first
-    `flow kind` stopped between its two writes (the kind, then the record). The watchdog looks only at flows with a record, so the same call starts the
-    conductor now (it is a retry and it changes no kind). A flow of the worker path (autopilot
-    2.1.0) has the kind too and no record, but it has stories, claims or sessions: the retry
-    starts no conductor there, as a second design would run beside the stories of the first."""
+    `flow kind` stopped between its two writes (the kind, then the record). The watchdog looks
+    only at flows with a record, so the same call starts the conductor now (it is a retry and it
+    changes no kind). A flow of the worker path (autopilot 2.1.0) has the kind too and no record,
+    but it has stories, claims or sessions: the retry starts no conductor there, as a second
+    design would run beside the stories of the first."""
     info = load_flow(flow) or {}
     return (info.get('kind') == kind and kind in KINDS and (info.get('state') or 'active') == 'active'
-            and conductrec.read(flow) is None and not info.get('steps') and not info.get('workers') and not flow_sessions(flow))
+            and conductrec.read(flow) is None and not info.get('steps')
+            and not info.get('workers') and not flow_sessions(flow))
 
 
 def note_conductor(flow, kind):

@@ -151,7 +151,7 @@ session. They block nothing: report them, and ask nothing.
 
 The watchdog is a plain process that looks at each session every 2 minutes.
 It resumes a lost session with `AP resume`, so a run continues also when no
-chat and no worker is alive. It also sends the wake line of a limited flow
+chat is alive. It also sends the wake line of a limited flow
 ("Wake the Chat at the Reset" in `limits.md`) and of a flow that no chat watches
 ("Sleep and Network Loss" below).
 
@@ -181,7 +181,7 @@ rows are final: the watchdog does not try that session again.
 Progress of a run is a finished task, a new commit or a finished phase.
 Progress of a planning session is a finished phase, the plan file, a review
 round or an answered question. Progress starts the count again. A resume by
-a worker or the user keeps the count and adds nothing to it.
+the chat or the user keeps the count and adds nothing to it.
 
 `AP watchdog status` shows whether the watchdog runs, its last check and the
 sessions and flows that it looks after. The log is `watchdog/watchdog.log` in the
@@ -275,7 +275,7 @@ resume changed the folder of that CLI.
 The driver keeps a copy of each flow and session record in
 `<git common dir>/autopilot-mirror/` ("The State Mirror" in `driver.md`).
 Run any command of the flow from the repository (`AP flow status`,
-`AP flow next`, a worker command). When `flow.json` or `session.json` is
+`AP flow next`, any other flow command). When `flow.json` or `session.json` is
 missing, the command restores it first, with the other lost records. A
 flow brings its sessions too. `flow status`, `flow next`, `report` and
 `design merge` also restore a session folder that is lost alone.

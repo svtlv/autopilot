@@ -18,7 +18,7 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autopilot_driver import (  # noqa: E402
-    account, acctswitch, common, flows, flowwatch, hooks, questions, watch)
+    account, acctswitch, common, conductrec, flows, flowwatch, hooks, questions, watch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -177,6 +177,25 @@ class FlowNext(Clocked):
         self.assertEqual(common.read_json(folder / 'seen.json'), cursor)
         out = self.next()
         self.assertEqual((out['question']['qid'], out['question']['reminder']), (qid, True))
+
+
+class LostConductor(Clocked):
+    """The one `QUIET WORKER` line that stays: the claim `driver` of a conductor with no lease."""
+
+    def lapse(self, label):
+        flows.claim(self.flow, label, 'run')
+        self.clock += common.WATCH_GAP_S + 60  # its lease runs out
+
+    def test_a_conductor_with_no_lease_is_reported_once(self):
+        self.lapse(conductrec.LABEL)
+        out = self.next()
+        self.assertEqual([w['worker'] for w in out['lapsed']], [conductrec.LABEL])
+        self.assertIn('QUIET WORKER driver (run)', flowwatch.flow_text(out))
+        self.assertEqual(self.next()['lapsed'], [])  # the same lapse is not reported again
+
+    def test_a_claim_of_another_label_is_never_reported(self):
+        self.lapse('chat-worker')
+        self.assertEqual(self.next()['lapsed'], [])
 
 
 class AccountHook(Clocked):

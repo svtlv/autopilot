@@ -52,7 +52,6 @@ INTEGRATION = (
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
-    'test_autopilot_recover',  # real operations that are killed, then recovered
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario

@@ -196,8 +196,11 @@ class Part:
         return s['session'] != mine and not (op['kind'] == 'run-step' and self.state == 'planning')
 
     def watched(self, s):
-        """True when a watcher holds the live session s, or did so a moment ago."""
-        if lease_live(read_json(s['dir'] / 'worker.json', {}) or {}):
+        """True when a watcher holds the live session s (the watch of the chat is watcher.json,
+        that of a decision model or a kept `--worker` call is worker.json), or did so a moment
+        ago."""
+        if any(lease_live(read_json(s['dir'] / name, {}) or {})
+               for name in ('watcher.json', 'worker.json')):
             return True
         return worker_quiet(self.flow, s['dir'], s['st']) is None
 

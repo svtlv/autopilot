@@ -1,7 +1,7 @@
-"""`AP route-agent`: pick the model and effort of a worker subagent through agrouter.
+"""`AP route-agent`: pick the model and effort of a subagent through agrouter.
 
-Story 16. Before a worker starts, the orchestrator writes its brief to a file and runs
-`AP route-agent`. The command asks agrouter for a decision (decision mode: it prints JSON and
+Story 16. No flow starts a subagent now, and the command stays for a host that does. Before a
+subagent starts, the host writes its brief to a file and runs `AP route-agent`. The command asks agrouter for a decision (decision mode: it prints JSON and
 starts nothing), maps the answer to the options of the host and prints one JSON line. The flow
 never stops because of routing: a failure, an unknown value or a missing tool gives the host
 default (`model` and `effort` are null) and exit code 0.

@@ -290,7 +290,7 @@ def build_parser(description=None):
     s.add_argument('--role', required=True, type=role_name,
                    help='worker role name, e.g. planner (never a story id)')
     s.add_argument('--type', required=True, choices=ROUTE_TYPES, help='brief type')
-    s.add_argument('--brief-file', required=True, help='the worker brief (not parsed here)')
+    s.add_argument('--brief-file', required=True, help='the brief of the subagent (not parsed here)')
     s.add_argument('--host', required=True, choices=ROUTE_HOSTS)
     s.set_defaults(fn=cmd_route_agent)
     s = sub.add_parser('layout')

@@ -4,6 +4,7 @@ A lost session is a fake one whose supervisor pid is dead. No chat worker runs a
 each item is one that the chat runs itself. Nothing here starts a runner.
 """
 import json
+import os
 from pathlib import Path
 import shlex
 import sys
@@ -176,9 +177,11 @@ class RecoverText(unittest.TestCase):
             self.item('resume', 'Story 2: Api', 'run', 'session s2 is lost',
                       command='AP resume s2'),
             self.item('watch', 'Story 4', 'run', 'session s4 is live, but nothing watches it',
-                      command='AP next s4 --catch-up')]}
+                      command='AP next s4 --catch-up'),
+            self.item('continue', None, 'triage', 'triage is not recorded',
+                      command='AP flow kind --flow flow-1 --kind simple')]}
         self.assertEqual(recovertext.recover_text(out).splitlines(), [
-            'flow flow-1 · complex · stage steps · 4 to recover',
+            'flow flow-1 · complex · stage steps · 5 to recover',
             '1. BLOCKED (run): exact resume lost: x',
             '   Do a.',
             '   Then b.',
@@ -188,7 +191,9 @@ class RecoverText(unittest.TestCase):
             '3. RESUME Story 2: Api (run): session s2 is lost',
             '   run here: AP resume s2',
             '4. WATCH Story 4 (run): session s4 is live, but nothing watches it',
-            '   run here: AP next s4 --catch-up'])
+            '   run here: AP next s4 --catch-up',
+            '5. CONTINUE (triage): triage is not recorded',
+            '   run here: AP flow kind --flow flow-1 --kind simple'])
 
     def test_no_item_gives_one_line_with_the_reason(self):
         out = {'flow': 'flow-1', 'kind': 'simple', 'stage': 'run', 'why': 'it is done', 'items': []}
@@ -331,6 +336,12 @@ class KeptItems(Recover):
         self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
         self.change(s, 'state.json', status='stopped')
         self.check(self.one(self.flow), action='blocked')
+
+    def test_a_live_session_that_the_chat_watches_gives_no_watch_item(self):
+        s = self.add_session(self.flow, live=True)
+        self.check(self.one(self.flow), action='watch', session=s)
+        common.write_json(self.sdir(s) / 'watcher.json', {'pid': os.getpid(), 'started': common.now()})
+        self.none(self.flow)
 
     def test_a_flow_that_is_done_or_stopped_has_nothing_to_recover(self):
         for state in ('done', 'stopped'):

@@ -1,8 +1,8 @@
 """The conductor of a flow (Story 4): `AP flow conduct --flow <flow>`.
 
 A detached driver process runs the stages of a flow with no worker and no chat. `flowcmd` starts
-it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple` (Story 15). These
-are the stages of a COMPLEX flow:
+it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple`
+(Story 15). These are the stages of a COMPLEX flow:
 
     design session ──► prompts (conductprompt) ──► done with the result line
          │                                              │

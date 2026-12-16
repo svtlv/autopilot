@@ -12,5 +12,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
 3. [Remove the `--worker` flags of the chat commands](20261216-remove-the-worker-flags-of-the-chat-commands.md) (P3).
    No flow starts a chat worker, but `next`, `wait`, `question wait` and others still take the flag.
+4. [Remove the step of the claim and end the claims of old chat workers](20261216-remove-the-step-of-the-claim-and-end-old-worker-claims.md) (P3).
+   `flows.claim` is only called with no step now, and an old flow can still show a chat worker as `working`.
 
 ## Not worth doing now (`worth: no`)
