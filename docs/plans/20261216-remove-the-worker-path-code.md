@@ -144,12 +144,12 @@ The backlog item `20261211-autopilot-remove-the-worker-path-code` is in the `cc-
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] run `grep -rniE "driver_steps|driver_off|flow handoff|flow claim|flow release|WORKER NEEDED" cli plugin tests scripts AGENTS.md README.md docs/backlog`. No hit may name the value `off` (`driver_steps = off`, `the key off`). A hit that says a thing "no longer exists" is allowed. A hit in a negative guard list of `tests/test_autopilot_layout.py` (`WORKER_WORDS`, `WORKER_PHRASES`, `GONE` and the `gone` lists, for example `AP flow release`, `flow release`, `'driver_steps'`) is allowed. Read each hit and decide
-- [ ] confirm `route-agent` works: `python3 -m unittest tests.test_autopilot_routing` and the `route-agent` checks of `tests.test_autopilot_layout`
-- [ ] run `python3 scripts/run_tests.py` (the unit run) in a shell with the isolation variables of "Autopilot Test Isolation": it must pass
-- [ ] run the integration files that the plan changed, one by one (`python3 -m unittest tests.test_autopilot_<name>`): they must pass. The deleted files (`test_autopilot_handoff`, `test_autopilot_e2e`, and `test_autopilot_wake_e2e` if deleted) are in no list of `scripts/run_tests.py`
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] check that no module imports a deleted module (import `autopilot_driver.cli` from `cli/` in a new `mktemp -d` folder with the test isolation variables)
+- [x] run `grep -rniE "driver_steps|driver_off|flow handoff|flow claim|flow release|WORKER NEEDED" cli plugin tests scripts AGENTS.md README.md docs/backlog`. No hit may name the value `off` (`driver_steps = off`, `the key off`). A hit that says a thing "no longer exists" is allowed. A hit in a negative guard list of `tests/test_autopilot_layout.py` (`WORKER_WORDS`, `WORKER_PHRASES`, `GONE` and the `gone` lists, for example `AP flow release`, `flow release`, `'driver_steps'`) is allowed. Read each hit and decide (done: every hit is a "no longer exists" sentence, a negative guard list or the backlog item that names the removed commands; no hit names the value `off`)
+- [x] confirm `route-agent` works: `python3 -m unittest tests.test_autopilot_routing` and the `route-agent` checks of `tests.test_autopilot_layout` (done: `tests.test_autopilot_routing` and `tests.test_autopilot_layout` pass)
+- [x] run `python3 scripts/run_tests.py` (the unit run) in a shell with the isolation variables of "Autopilot Test Isolation": it must pass (done: 595 tests in 70 files, 0 failed)
+- [x] run the integration files that the plan changed, one by one (`python3 -m unittest tests.test_autopilot_<name>`): they must pass. The deleted files (`test_autopilot_handoff`, `test_autopilot_e2e`, and `test_autopilot_wake_e2e` if deleted) are in no list of `scripts/run_tests.py` (done: account, flowwatch, recover, flowcmd, mirror, kill, conductor_kill, conductor_end_git, simple_scenario, epic_scenario, watchdog_kill, conductor_simple_kill, decision_kill and resume_kill pass; the deleted files are in no list)
+- [x] run `python3 scripts/validate_plugins.py` (done: 5 skills validated for both hosts)
+- [x] check that no module imports a deleted module (import `autopilot_driver.cli` from `cli/` in a new `mktemp -d` folder with the test isolation variables) (done: all 136 modules of `autopilot_driver` import; no `handoff` or `recoverbrief` import is left)
 
 ### Task 8: Update documentation
 
