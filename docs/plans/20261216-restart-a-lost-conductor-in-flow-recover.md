@@ -84,11 +84,11 @@ This is Story 6 of the epic `docs/designs/20261215-move-the-autopilot-cli-and-pl
 
 ### Task 3: Verify acceptance criteria
 
-- [ ] run `python3 -m unittest tests.test_autopilot_recover tests.test_autopilot_wake`. Do not run the integration files `test_autopilot_conductor_kill`, `test_autopilot_kill` and `test_autopilot_watchdog_kill` locally: none of them calls `flow recover` or `recover.plan`, and AGENTS.md says to run an integration file only when it tests the changed code. The CI `--all` run covers the epic criterion "the kill and recover tests pass"
-- [ ] run the unit run once: `python3 scripts/run_tests.py` - must pass
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] check that the done, stopped and quiet cases print the same text as before (the tests of task 1 hold the strings)
-- [ ] check with `git status` that no file outside `cli/`, `plugin/`, `tests/` and `docs/` changed, and that any new backlog file has one index line in `docs/backlog/README.md`
+- [x] run `python3 -m unittest tests.test_autopilot_recover tests.test_autopilot_wake`. Do not run the integration files `test_autopilot_conductor_kill`, `test_autopilot_kill` and `test_autopilot_watchdog_kill` locally: none of them calls `flow recover` or `recover.plan`, and AGENTS.md says to run an integration file only when it tests the changed code. The CI `--all` run covers the epic criterion "the kill and recover tests pass"
+- [x] run the unit run once: `python3 scripts/run_tests.py` - must pass
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] check that the done, stopped and quiet cases print the same text as before (the tests of task 1 hold the strings)
+- [x] check with `git status` that no file outside `cli/`, `plugin/`, `tests/` and `docs/` changed, and that any new backlog file has one index line in `docs/backlog/README.md`
 
 ### Task 4: Update project documents
 
