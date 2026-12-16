@@ -4,14 +4,15 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
-from . import common, configfile, resources
-from .common import command_kwargs, die, emit, ROUTER, state_root
-from .findcli import find_cli
+from . import common, configfile, resources, toolcheck
+from .common import CLI_NAMES, command_kwargs, die, emit, ROUTER, state_root
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
-                  ini_set, is_private, key_as_read, lock_repo, redact)
+                  ini_set, is_private, key_as_read, lock_repo, ralphex_items, read_config, redact)
 from .timing import fmt_duration, POLICY
 
 
@@ -38,12 +39,34 @@ def config_state(path, tool):
     path = Path(path)
     if not path.exists():
         return 'missing'
-    head = path.read_text(encoding='utf-8', errors='replace').splitlines()[:5]
+    try:  # the bounded reader: a link to a pipe or a device never blocks, and is no template
+        head = read_config(path).splitlines()[:5]
+    except (OSError, ValueError):
+        return 'partial'
     return 'full' if any(l.strip().startswith(TEMPLATE_MARK[tool]) for l in head) else 'partial'
 
 
-def active_with_comments(text):
+def ralphex_with_comments(text):
+    """active_with_comments as ralphex reads its config: `key: value`, quotes and a [DEFAULT]
+    section (the keys of it are top keys) count. The comment is the # lines right above."""
+    lines = config_lines(text)
+    out = []
+    for start, _, section, key, value in ralphex_items(text):
+        if key is None:
+            continue
+        notes = []
+        for above in reversed(lines[:start]):
+            if not above.strip() or above.strip()[0] not in '#;':
+                break
+            notes.append(above.strip().lstrip('#;').strip())
+        out.append((section, key, value, '\n'.join(reversed(notes)) or None))
+    return out
+
+
+def active_with_comments(text, tool=None):
     """[(section, key, value, comment)] for active keys; comment = the # lines right above."""
+    if tool == 'ralphex':
+        return ralphex_with_comments(text)
     out, section, notes = [], None, []
     for raw in text.splitlines():
         line = raw.strip()
@@ -68,11 +91,37 @@ class TemplateError(Exception):
     """A tool gave no config template; the text says why."""
 
 
-def read_runner_template(program):
-    """The runner's embedded default config, as `--dump-defaults` writes it."""
+def safe_host():
+    """The machine of the lookup of a template program (the PATH of this process)."""
+    env = dict(os.environ)
+    endings = tuple(e for e in env.get('PATHEXT', '').split(';') if e)
+    return toolcheck.Host(system=sys.platform, folders=env.get('PATH', '').split(os.pathsep),
+                          env=env, home=str(Path.home()), cwd=os.getcwd(), repo=common.git_root(),
+                          pathext=endings or toolcheck.PATHEXT)
+
+
+def safe_runner(host):
+    """The plan runner that a template run may start: AUTOPILOT_CLI first, else ralphex.windows or
+    ralphex. A file of the repository (or a link into it) never counts. None without one."""
+    override = host.env.get('AUTOPILOT_CLI')
+    names = CLI_NAMES
+    if override:
+        folder, name = os.path.split(override)
+        if folder:  # the runner starts in the repository root
+            host = replace(host, folders=[os.path.abspath(
+                os.path.join(host.repo or host.cwd, folder))])
+        names = (name,)
+    return next(filter(None, (toolcheck.lookup(name, host)[0] for name in names)), None)
+
+
+def read_runner_template(program, env=None):
+    """The runner's embedded default config, as `--dump-defaults` writes it.
+
+    program and env: the runner and the environment of the caller, else those of this process.
+    """
     tmp = state_root() / f'dump-{secrets.token_hex(4)}'
     try:
-        code, out = common.run_quiet([program, '--dump-defaults', str(tmp)], timeout=60)
+        code, out = common.run_quiet([program, '--dump-defaults', str(tmp)], timeout=60, env=env)
         src = tmp / 'config'
         if code != 0 or not src.exists():
             raise TemplateError(f'--dump-defaults failed: {out[-300:]}')
@@ -83,11 +132,12 @@ def read_runner_template(program):
 
 def runner_template():
     """read_runner_template for a command: an error ends it."""
-    cli = find_cli()
+    host = safe_host()
+    cli = safe_runner(host)
     if not cli:
         die(f'not installed: ralphex.windows; {common.SETUP_HINT}')
     try:
-        return read_runner_template(cli)
+        return read_runner_template(cli, toolcheck.child_env(host))
     except TemplateError as exc:
         die(str(exc))
 
@@ -127,10 +177,12 @@ def read_router_template(program=ROUTER, env=None):
 
 def router_template():
     """read_router_template for a command: an error ends it."""
-    if not shutil.which(ROUTER):
+    host = safe_host()
+    router = toolcheck.lookup(ROUTER, host)[0]  # the file of the safe lookup, never of the repository
+    if not router:
         die(f'not installed: agrouter; {common.SETUP_HINT}')
     try:
-        return read_router_template()
+        return read_router_template(router, toolcheck.child_env(host))
     except TemplateError as exc:
         die(str(exc))
 
@@ -139,7 +191,8 @@ def autopilot_template():
     lines = ['# autopilot repository config: committed, shared by everyone who runs autopilot here.',
              '# Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)',
              '# < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.',
-             '# Only the response times are configurable: names, updates and wake are fixed.',
+             '# Autopilot reads two sections: [timeouts] and [decision]. Names, updates and wake',
+             '# are fixed.',
              '', '[timeouts]',
              '# Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the',
              '# recommended answer is taken and logged. <key>.remind sets a reminder before it.']
@@ -148,6 +201,13 @@ def autopilot_template():
         lines.append(f'# {key} = {fmt_duration(timeout)}')
         if remind:
             lines.append(f'# {key}.remind = {fmt_duration(remind)}')
+    lines += ['', '[decision]',
+              '# The model of a decision model (a failed run, a question of the plan runner, a change',
+              '# request) in a repository with no router. Value: model[:effort]. One key for each',
+              '# host: the key of the host that launches the decision is used. A repository with a',
+              '# router ignores this section: the router chooses.',
+              '# claude_model = sonnet:medium',
+              '# codex_model = gpt-6.2-sol:medium']
     return '\n'.join(lines) + '\n'
 
 
@@ -206,7 +266,8 @@ def parse_template(text):
 
 
 # sections autopilot no longer reads: the chat decides these per run
-# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts] is read
+# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts] and [decision]
+# are read
 OBSOLETE_SECTIONS = ('review', 'publish', 'updates', 'wake', 'compact', 'worktree')
 
 
@@ -229,23 +290,61 @@ def cmd_config_init(args):
     return write_config_init(args, dest)
 
 
-def write_config_init(args, dest):
-    state = config_state(dest, args.tool)
-    if state != 'missing' and not args.force and not (args.merge and state == 'partial'):
-        emit({'ok': True, 'tool': args.tool, 'file': str(dest), 'created': False,
-              'state': state})
-        return
-    kept = [item for item in active_with_comments(dest.read_text(encoding='utf-8'))
-            if not (args.tool == 'autopilot' and item[0] in OBSOLETE_SECTIONS)] \
-        if state == 'partial' and args.merge else []
+class ConfigRefused(Exception):
+    """write_config_file refused a write; the text says why and holds no secret value."""
+
+
+def merged_items(dest, tool, state=None):
+    """The active keys of a partial file that a merge keeps: [(section, key, value, comment)]."""
+    if (state or config_state(dest, tool)) != 'partial':
+        return []
+    try:
+        text = read_config(dest)
+    except (OSError, ValueError) as error:  # a pipe, a device, a large or a binary file
+        raise ConfigRefused(f'refusing to merge {dest}: it cannot be read as a config file: '
+                            f'{error}') from error
+    return [item for item in active_with_comments(text, tool)
+            if not (tool == 'autopilot' and item[0] in OBSOLETE_SECTIONS)]
+
+
+def merge_refusal(dest, kept):
+    """The text that says why a merge of `kept` into `dest` is refused, or None: a repository
+    file that holds a secret or a notify_* key is committed, so the merge never writes it."""
     private = [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
                for sec, k, value, _ in kept if is_private(k, value)]
     if private and in_repository(dest):
-        die(f'refusing to merge {dest}: it holds {", ".join(private)}, and repository configs '
-            'are committed; move each of these lines to the global config, then run the same '
-            'command again')
+        return (f'refusing to merge {dest}: it holds {", ".join(private)}, and repository '
+                'configs are committed; move each of these lines to the global config, then '
+                'run the same command again')
+    return None
+
+
+def merge_would_refuse(dest, tool):
+    """The refusal text that `write_config_file(dest, tool, merge=True)` would give, else None.
+    It writes nothing, so a caller can check every file before the first write."""
+    try:
+        return merge_refusal(dest, merged_items(dest, tool))
+    except ConfigRefused as error:
+        return str(error)
+
+
+def write_config_file(dest, tool, merge=False, force=False):
+    """Write the full commented template of `tool` to `dest`; return the result as a dict.
+
+    A file that exists is left alone unless `force`, or `merge` on a partial (hand-written)
+    file. A merge keeps every active key of the old file (with the comment lines above it),
+    saves the old file in `state_root()/config-backups` and refuses (ConfigRefused) a repository
+    file that holds a secret or a notify_* key. The caller holds config_lock when needed.
+    """
+    state = config_state(dest, tool)
+    if state != 'missing' and not force and not (merge and state == 'partial'):
+        return {'ok': True, 'tool': tool, 'file': str(dest), 'created': False, 'state': state}
+    kept = merged_items(dest, tool, state) if merge else []
+    refusal = merge_refusal(dest, kept)
+    if refusal:
+        raise ConfigRefused(refusal)
     text = comment_out_values({'ralphex': runner_template, 'agrouter': router_template,
-                               'autopilot': autopilot_template}[args.tool]())
+                               'autopilot': autopilot_template}[tool]())
     for section, key, value, comment in kept:
         text = ini_set(text, key, value, section, comment)
     if kept:
@@ -259,10 +358,17 @@ def write_config_init(args, dest):
         configfile.write_atomic(backup, dest.read_bytes(), private=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
     configfile.write_atomic(dest, text)
-    emit({'ok': True, 'tool': args.tool, 'file': str(dest), 'created': True, 'state': 'full',
-          'merged': [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
-                     for sec, k, _, _ in kept],
-          'backup': str(backup) if kept else None})
+    return {'ok': True, 'tool': tool, 'file': str(dest), 'created': True, 'state': 'full',
+            'merged': [f'[{sec}] {key_as_read(k)}' if sec else key_as_read(k)
+                       for sec, k, _, _ in kept],
+            'backup': str(backup) if kept else None}
+
+
+def write_config_init(args, dest):
+    try:
+        emit(write_config_file(dest, args.tool, args.merge, args.force))
+    except ConfigRefused as exc:
+        die(str(exc))
 
 
 def sh_literal(value):
@@ -286,33 +392,61 @@ def cmd_install_wrapper(args):
     return write_wrapper(args)
 
 
-def write_wrapper(args):
-    for name in list(args.docs) + list(args.doc_dirs):
+class WrapperRefused(Exception):
+    """install_wrapper_at refused a write; the text says why."""
+
+
+def wrapper_names(windows):
+    """The wrapper files below `.ralphex/scripts`: the .cmd and .py pair on Windows, else .sh."""
+    return ['codex-agrouter.cmd', 'codex-agrouter.py'] if windows or common.WINDOWS \
+        else ['codex-agrouter.sh']
+
+
+def install_wrapper_at(repo, docs, doc_dirs, windows=False, force=False, missing_only=False):
+    """Write the Codex wrapper below `repo/.ralphex/scripts` (never below the current folder).
+
+    Return `{ok, files, written, codex_command}` with paths relative to `repo`: `files` holds
+    every wrapper file, `written` those that this call wrote. A wrapper file that exists is a
+    refusal (WrapperRefused) unless `force`. missing_only writes only the files that are missing
+    and keeps the others (a retry after a partial install). The caller holds config_lock.
+    """
+    for name in list(docs) + list(doc_dirs):
         if LINE_BREAK.search(name):
-            die(f'a name with a line break is not allowed: {name!r}')
-    dest_dir = Path('.ralphex/scripts')
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    windows = args.windows or common.WINDOWS
-    names = ['codex-agrouter.cmd', 'codex-agrouter.py'] if windows else ['codex-agrouter.sh']
+            raise WrapperRefused(f'a name with a line break is not allowed: {name!r}')
+    dest_dir = Path(repo) / '.ralphex/scripts'
+    names = wrapper_names(windows)
     for name in names:
         dest = dest_dir / name
-        if dest.exists() and not args.force:
-            die(f'{dest} exists; pass --force to replace it')
+        if dest.exists() and not force and not missing_only:
+            raise WrapperRefused(f'{dest} exists; pass --force to replace it')
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    written = []
     for name in names:
+        if missing_only and (dest_dir / name).exists():
+            continue
         text = resources.asset(name).read_text(encoding='utf-8')
         if name.endswith('.sh'):
             # single quotes: bash expands nothing inside, so "$" or "`" in a file name stays literal
-            text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in args.docs)) \
-                       .replace('__DOC_DIRS__', '\n'.join(f'  {sh_literal(d)}' for d in args.doc_dirs))
+            text = text.replace('__DOCS__', '\n'.join(f'  {sh_literal(d)}' for d in docs)) \
+                       .replace('__DOC_DIRS__', '\n'.join(f'  {sh_literal(d)}' for d in doc_dirs))
             text = re.sub(r'\(\n\n\)', '()', text)
         elif name.endswith('.py'):
-            text = text.replace('DOCS = []', f'DOCS = {args.docs!r}', 1) \
-                       .replace('DOC_DIRS = []', f'DOC_DIRS = {args.doc_dirs!r}', 1)
+            text = text.replace('DOCS = []', f'DOCS = {list(docs)!r}', 1) \
+                       .replace('DOC_DIRS = []', f'DOC_DIRS = {list(doc_dirs)!r}', 1)
         dest = dest_dir / name
         # through a temporary file: a failed write (disk full) keeps the old wrapper whole
         configfile.write_atomic(dest, text.replace('\r\n', '\n').replace('\n', '\r\n')
-                            if name.endswith('.cmd') else text, newline='')
+                                if name.endswith('.cmd') else text, newline='')
         if name.endswith('.sh'):
             dest.chmod(0o755)
-    command = str(dest_dir / names[0]).replace('\\', '/')
-    emit({'ok': True, 'files': [str(dest_dir / n) for n in names], 'codex_command': command})
+        written.append(f'.ralphex/scripts/{name}')
+    return {'ok': True, 'files': [f'.ralphex/scripts/{n}' for n in names], 'written': written,
+            'codex_command': f'.ralphex/scripts/{names[0]}'}
+
+
+def write_wrapper(args):
+    try:
+        result = install_wrapper_at('.', args.docs, args.doc_dirs, args.windows, args.force)
+    except WrapperRefused as exc:
+        die(str(exc))
+    emit(result)

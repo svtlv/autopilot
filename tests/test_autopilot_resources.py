@@ -57,7 +57,7 @@ class Data(TempCase):
 
     def test_the_data_folder_is_in_the_package_of_the_driver(self):
         self.assertEqual(resources.DATA, DATA)
-        for name in ('decision-model.md', 'design-format.md', 'VERSION'):
+        for name in ('decision-model.md', 'design-format.md', 'VERSION', 'fixed-models.json'):
             with self.subTest(name=name):
                 self.assertTrue((DATA / name).is_file())
         for name in ASSETS:
@@ -188,8 +188,9 @@ class Wrapper(TempCase):
 
     def test_the_windows_files_are_the_rendered_assets(self):
         folder, found = self.write(windows=True)
-        self.assertEqual(found['files'], ['.ralphex/scripts/codex-agrouter.cmd'.replace('/', os.sep),
-                                          '.ralphex/scripts/codex-agrouter.py'.replace('/', os.sep)])
+        # the paths are relative to the repository, with `/` on each system
+        self.assertEqual(found['files'], ['.ralphex/scripts/codex-agrouter.cmd',
+                                          '.ralphex/scripts/codex-agrouter.py'])
         for name in ('codex-agrouter.cmd', 'codex-agrouter.py'):
             with self.subTest(name=name):
                 written = (folder / '.ralphex/scripts' / name).read_bytes()

@@ -270,7 +270,7 @@ Model" in `driver.md`).
 The driver routes each start with agrouter: the model and the effort for
 this event, with no cache between starts ("Routing of a Decision Model" in
 `driver.md`). A repository with "No router" makes no agrouter call: the
-model runs with the host default (source `rule`).
+model runs with the model of `[decision]` in the autopilot config (source `config`), else with the host default (source `rule`).
 
 A route that fails sends one `⚠` line to the chat:
 

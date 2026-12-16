@@ -685,8 +685,8 @@ ALLOWED_RAW_WRITES = {
     ('supervisor/core.py', '__init__'): 'output.log: the output stream of the runner',
     ('supervisor/survive.py', 'reopen_log'): 'output.log again after a loss of the state folder',
     ('templates.py', 'read_router_template'): 'a temporary folder',
-    ('templates.py', 'write_config_init'): 'config files and their backups',
-    ('templates.py', 'write_wrapper'): 'the routing wrapper scripts',
+    ('templates.py', 'write_config_file'): 'config files and their backups',
+    ('templates.py', 'install_wrapper_at'): 'the routing wrapper scripts',
 }
 WRITE_CALLS = {'write_text', 'write_bytes', 'mkdir', 'makedirs', 'copyfile', 'copy', 'copy2',
                'copytree'}

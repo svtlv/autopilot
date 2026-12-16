@@ -1,13 +1,15 @@
 # Classifier and Key (Setup Stages 2, 4 and 5)
 
 Which classifier routes the calls, and how its key gets into the global
-config of agrouter.
+config of agrouter. This is choice 1 of the setup: `AP setup repo --models
+agrouter` writes its repository configs, and the key stays a step of the
+user.
 
 ```
 2 ask ─┬─ TypeSafe or OpenAI ─► 3 install agrouter ─► 4 AP classifier --provider ─► 5 ask for the key
        │                                                                             │ "done"
        │                                                  key_set false: ask again ◄─┴─► key_set true: next
-       └─ "No router" ─► 3 no agrouter ─► 4 direct recipe ─► check again (no Stage 5)
+       └─ choice 2 ─► 3 no agrouter ─► 4 fixed models ─► check again (no Stage 5)
 ```
 **Note:** Stage 2 only asks. The write comes after agrouter is installed.
 Setup waits at the key until it is set. `AP` is the driver ("Paths" in
@@ -17,13 +19,18 @@ Setup waits at the key until it is set. `AP` is the driver ("Paths" in
 
 Run `AP classifier`. It only reads, and it never prints a key.
 
-**A new user** (no key and no router config) gets three options:
+Stage 2 asks the model choice first. This question belongs to choice 1
+("1. Agrouter chooses the model for each step (Recommended)"). Choice 2
+("2. Fixed models, no Agrouter and no key") has no classifier and no key.
+
+**A new user** (no key and no router config) gets two options:
 
 | Option | Effect |
 |---|---|
 | TypeSafe (Recommended) | agrouter chooses the model and the effort with a TypeSafe key |
 | OpenAI | the same with an OpenAI key |
-| No router | Claude Code or Codex runs directly with fixed models: no agrouter and no key |
+
+The answer is the value of `--classifier` for `AP setup repo`.
 
 When `repo_provider` is set, this repository names its provider already, and
 its file wins. Name `.agrouter/config` and mark that provider
@@ -32,8 +39,8 @@ its file wins. Name `.agrouter/config` and mark that provider
 
 Only ask, and keep the answer for the later stages. Do not run
 `AP classifier --provider` now: it needs the template of agrouter, and
-Stage 3 installs agrouter. "No router" is a setting of one repository, so
-do not offer it outside a Git repository.
+Stage 3 installs agrouter. The model choice is a setting of one repository,
+so do not offer it outside a Git repository.
 
 **An existing user** sees the current `provider`, where it comes from
 (`provider_source`) and if a key is set. Ask which one:
@@ -43,10 +50,10 @@ do not offer it outside a Git repository.
 | Keep it (default) | nothing changes; with `key_set` false, Stage 5 asks for the key |
 | Change its key | Stage 5 |
 | Change the provider | "Change the Provider", then Stage 5 |
-| No router | "No Router" in `repo-config.md` |
+| Switch to choice 2 | "Choice 2: Fixed Models" in `repo-config.md`, and "Change the Choice" in `reconfigure.md` |
 
-With the `key` argument there is no Stage 4. So after a "No router" pick,
-follow "No Router" in `repo-config.md` at once.
+With the `key` argument there is no Stage 4. So after a pick of choice 2,
+follow "Choice 2: Fixed Models" in `repo-config.md` at once.
 
 ## Write the Provider (Stage 4)
 
@@ -75,7 +82,7 @@ adds only the key line, so the other repositories keep their provider.
 
 ## Ask for the Key (Stage 5)
 
-Skip this stage after "No router", and when a key is set and the user keeps
+Skip this stage after choice 2, and when a key is set and the user keeps
 it.
 
 First run `AP classifier`. Do "Write the Provider" now when `line` is null, or
@@ -93,6 +100,9 @@ Put your <TypeSafe or OpenAI> key into this file.
 Run the command in your own terminal, save the file, then reply "done".
 ```
 
+The user types the key in their own terminal. Setup never asks for the key
+in the chat and never prints it.
+
 - When `editor` is null, give the file and the line for any editor.
 - On Windows, the command opens Notepad. Tell the user the line number.
 - Send a push notification (`AP notify --text T` with no push tool), and end
@@ -107,7 +117,7 @@ After "done", run `AP doctor --json` and read `router_config.key_set`:
 | `false` | say that the key is still missing. Run `AP classifier` again for the current line, show the same question and wait for "done". Repeat until `key_set` is true |
 
 Setup never continues without the key. There is no "later" and no skip. A
-user who wants no key chooses "No router": follow "No Router" in
+user who wants no key chooses choice 2: follow "Choice 2: Fixed Models" in
 `repo-config.md`.
 
 The other way is `AGROUTER_CLASSIFIER_API_KEY` in the shell profile or the

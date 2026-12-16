@@ -361,11 +361,11 @@ def plan_review_pick(executor, offered, external_tool='codex', revised=0, what='
         f"{o['option']}: {o['reason']}" for o in options[:2]))
 
 
-def runner_has_plan_review(cli):
-    """True when the runner reviews plans itself; None when its version cannot be read."""
+def runner_has_plan_review(cli, env=None):
+    """True when the runner reviews plans itself; None when its version cannot be read (env: the run's)."""
     if os.environ.get('AUTOPILOT_PLAN_REVIEW') in ('0', '1'):  # tests and unusual builds
         return os.environ['AUTOPILOT_PLAN_REVIEW'] == '1'
-    version = runner_version(tool_info(cli)['version'] if cli else None)
+    version = runner_version(tool_info(cli, env)['version'] if cli else None)
     return None if version is None else version >= PLAN_REVIEW_MIN
 
 
@@ -377,10 +377,10 @@ def design_supported(version_text):
     return None if version is None else version >= DESIGN_MIN
 
 
-def runner_has_design(cli):
-    """design_supported for the version record of `cli`; an override needs no record."""
+def runner_has_design(cli, env=None):
+    """design_supported for the version record of `cli` (env: the run's); an override needs none."""
     override = os.environ.get('AUTOPILOT_DESIGN') in ('0', '1')
-    return design_supported(None if override or not cli else tool_info(cli)['version'])
+    return design_supported(None if override or not cli else tool_info(cli, env)['version'])
 
 
 def base_command(command):

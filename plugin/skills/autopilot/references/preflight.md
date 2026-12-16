@@ -126,7 +126,7 @@ Do not offer to continue: a required item has no skip, and no default is
 taken. Setup shows the steps of the user, waits for "done" and checks again
 until each required item is ready. When the user did the steps without
 setup and says "done", run the check again and show only what is still
-missing. The user can change the setup instead ("No router", or a
+missing. The user can change the setup instead (choice 2, fixed models, or a
 correction of the tool list). Then run the check again.
 
 ## An Update

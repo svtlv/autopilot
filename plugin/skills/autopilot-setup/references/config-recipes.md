@@ -1,5 +1,11 @@
 # Config Recipes
 
+The routed recipes below are choice 1 of the setup ("1. Agrouter chooses the
+model for each step"). `AP setup repo --models agrouter` writes them, so
+setup does not write them by hand. The text stays here as the reference for
+the keys and for a change by hand. Choice 2 ("2. Fixed models, no Agrouter
+and no key") has its own recipe: `AP setup repo --models fixed`.
+
 ## Reference Layout
 
 Two setups, chosen by the executor (question 1 in `repo-config.md`):
@@ -28,7 +34,7 @@ repo/
 │   ├── .gitignore                written by ralphex (progress/, worktrees/)
 │   └── scripts/codex-agrouter.sh Codex through the router, committed, executable
 ├── .autopilot/
-│   └── config                    full commented template: [timeouts] only, committed
+│   └── config                    full commented template: [timeouts] and [decision], committed
 ├── .agrouter/
 │   ├── config                    full commented template: provider, quota prefix, CLIs, limits; no key, committed
 │   └── .gitignore                written by agrouter (logs/)
@@ -42,7 +48,7 @@ lives only in the user's global router config or the environment.
 | `~/.config/agrouter/config` (`AGROUTER_CONFIG_DIR`) | user | **API key** and classifier `url` of each provider (and the provider, for repositories without their own config) |
 | `.agrouter/config` | repository | classifier provider, Codex quota prefix, disabled CLIs, limits for this project's docs. **Never a key or a `url`.** |
 | `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times |
-| `.autopilot/config` | repository | response times for this project (the only autopilot setting) |
+| `.autopilot/config` | repository | response times (`[timeouts]`) and, with no router, the decision model (`[decision]`) for this project |
 | `~/.config/ralphex/config` (`RALPHEX_CONFIG_DIR`) | user | personal defaults (often `plan_model` and `design_model`), notifications |
 | `.ralphex/config` | repository | command, executor, models, review tool, limit waiting |
 | `.ralphex/scripts/codex-agrouter.sh` (`.cmd` + `.py` on Windows) | repository | Codex wrapper |
@@ -66,8 +72,8 @@ exists from `AP doctor --json` (`cli_config`, `router_config` and
 |---|---|---|---|---|---|
 | ralphex | global | `~/.config/ralphex/config` | yes / no | ralphex, or `AP notifications` | no: personal values and notifications |
 | ralphex | repository | `.ralphex/config` | yes / no | `AP config-init --tool ralphex` | yes |
-| agrouter | global | `~/.config/agrouter/config` | yes / no | `AP classifier --provider`, or agrouter | yes, for the key; no with "No router" or with the key in the environment |
-| agrouter | repository | `.agrouter/config` | yes / no | `AP config-init --tool agrouter` | yes; no with "No router" |
+| agrouter | global | `~/.config/agrouter/config` | yes / no | `AP classifier --provider`, or agrouter | yes, for the key; no with choice 2 or with the key in the environment |
+| agrouter | repository | `.agrouter/config` | yes / no | `AP config-init --tool agrouter` | yes; no with choice 2 |
 | autopilot | global | `~/.config/autopilot/config` | yes / no | the response times step (Stage 4b) | no: personal response times |
 | autopilot | repository | `.autopilot/config` | yes / no | `AP config-init --tool autopilot` | yes |
 
@@ -200,7 +206,7 @@ what is left unset.
 
 Specs must name the executor's own models: Claude names (`opus`,
 `sonnet`, `claude-...`) for the Claude executor, Codex names
-(`gpt-6.1-sol:high`) for the Codex executor, from `AP catalog` filtered to
+(`gpt-6.2-sol:high`) for the Codex executor, from `AP catalog` filtered to
 that CLI. For Codex, efforts are `low`, `medium`, `high`, `xhigh`.
 
 | Mode | Spec example | Classifier asked |
@@ -209,12 +215,13 @@ that CLI. For Codex, efforts are `low`, `medium`, `high`, `xhigh`.
 | Pinned model | `opus:` | effort |
 | Pinned effort | `:high` | model |
 | Fixed | `opus:high` | nothing (availability and quota still checked) |
-| No router | `opus:high`, with the direct recipe ("No Router" in `repo-config.md`) | nothing; no agrouter and no key |
+| Choice 2 (fixed models) | `opus:high`, with the recipe of `AP setup repo --models fixed` ("Choice 2: Fixed Models" in `repo-config.md`) | nothing; no agrouter and no key |
 
 Note: an empty `review_model` falls back to `task_model`, and an empty
 `design_model` falls back to `plan_model`; `:` routes either one.
 Names come from `AP catalog`. For Codex, specs resolve against
-`codex_model`/`codex_reasoning_effort`.
+`codex_model`/`codex_reasoning_effort`. The fixed models of `AP setup models`
+are the same kind of spec.
 
 ## Choosing Docs
 
@@ -398,7 +405,7 @@ git add .ralphex/config .ralphex/scripts .agrouter/config .autopilot/config
 git commit -m "Add ralphex, agrouter and autopilot configs"
 ```
 
-With "No router", leave out `.agrouter/config`, and `.ralphex/scripts` when
+With choice 2, leave out `.agrouter/config`, and `.ralphex/scripts` when
 setup installed no wrapper. The `.gitignore` files inside `.ralphex/` and
 `.agrouter/` come from the tools. Each one ignores itself, so do not add
 it: `git add` reports an error. The alternative is keeping the files local

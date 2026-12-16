@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    capabilities, cli, common, conductlaunch, control, flows, gate, ini, jobs, routecheck,
+    capabilities, cli, common, conductlaunch, control, doctor, flows, gate, ini, jobs, routecheck,
     runcmd, plancmd, sessions, setupcheck, templates, toolcheck, tools)
 from test_autopilot_gate import EXE, GateCase, KEY  # noqa: E402
 
@@ -631,6 +631,24 @@ class LaunchWithAnUncheckedLogin(FakeTools):
             self.assertIsNone(error, command)
             self.assertEqual((meta['executor'], notes), ('codex', []))
             self.assertEqual(meta['executor_fallback_reason'], capabilities.CLAUDE_UNCHECKED)
+
+
+class DecisionSectionIssues(GateCase):
+    """`doctor` and the sections of the autopilot config: `[decision]` is read, the rest is not."""
+
+    def issues(self, text):
+        self.direct()
+        self.repo_config('.autopilot/config', text)
+        return [i for i in doctor.missing_repo_configs(str(self.repo), {})
+                if 'autopilot config' in i]
+
+    def test_a_decision_section_is_no_issue(self):
+        self.assertEqual(self.issues('[decision]\nclaude_model = sonnet:medium\n'), [])
+
+    def test_an_obsolete_section_names_both_sections_that_autopilot_reads(self):
+        [issue] = self.issues('[wake]\nmode = on\n')
+        self.assertIn('[wake] mode', issue)
+        self.assertIn('[timeouts] and [decision]', issue)
 
 
 if __name__ == '__main__':

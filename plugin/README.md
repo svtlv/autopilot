@@ -81,7 +81,7 @@ the driver does each step. `AP` is the driver; see
 | Ralphex design step | The plan runner writes the epic (`ralphex --design`) and reviews it (`--design-review`). `AP design create` and `AP design review` start these sessions. | [Skills](#skills), [Driver Commands](#driver-commands) |
 | Epic gate | An epic needs `ralphex.windows` v1.7.0-windows.7 or newer. With an older runner, `AP setup-check` shows the item `epic_runner` and the flow refuses an epic. SIMPLE flows are not affected. | [The Gate for New Work](#the-gate-for-new-work), [Requirements](#requirements) |
 | Design model | The new key `design_model` of `.ralphex/config` pins the model of the design sessions. Setup offers it. | [Setup](#setup) |
-| Routing of a decision model | When the repository has a router, agrouter routes each start of a decision model. A retry of the same job, brief and executor reuses an earlier route that agrouter gave. If the executor changed (for example from Claude to Codex), agrouter routes the retry again. A failed route is not reused: the retry asks agrouter again. Without a router, the model starts with the host default. When the route fails, the model starts with the host default. The chat gets one `⚠` line with a fixed reason. | [How It Works](#how-it-works) |
+| Routing of a decision model | When the repository has a router, agrouter routes each start of a decision model. A retry of the same job, brief and executor reuses an earlier route that agrouter gave. If the executor changed (for example from Claude to Codex), agrouter routes the retry again. A failed route is not reused: the retry asks agrouter again. Without a router, the model starts with the `[decision]` model of the autopilot config for its host (source `config`), else the host default. When the route fails, the model starts with the host default. The chat gets one `⚠` line with a fixed reason. | [How It Works](#how-it-works) |
 | No story worker agent | The agent `autopilot:story-worker` is removed. No flow starts a subagent, and the line `WORKER NEEDED` is gone. A lost session or a dead conductor is a case for `flow recover` and the watchdog. | [The Conductor and Its Chat](#the-conductor-and-its-chat), [The Watchdog](#the-watchdog) |
 | Four fixes | A wrapped line of agent text no longer gives a false `⚠ failed` update. The reason of an agrouter warning stays in the update line. `AP extend` on a held prompt moves the timer of its queue question, and `AP next` does not call a held prompt `still needs input`. A missing `--text-file` gives an error line, not a traceback. | [How Questions Are Shown](#how-questions-are-shown) |
 
@@ -199,7 +199,7 @@ and the newer one wins. So `flow watch` takes the flow from a chat, and
 
 | Topic | In the terminal |
 |---|---|
-| Setup | Do the [Setup](#setup) of the repository first, in a chat. `flow start --watch` starts nothing while a required item is open, and it names each fix |
+| Setup | Do the [Setup](#setup) of the repository first, with `autopilot setup` or in a chat. `flow start --watch` starts nothing while a required item is open, and it names each fix |
 | One story or an epic | The terminal always recommends one story, because no model judges the task. For an epic, reply `2` or add `--kind complex`. After `Ctrl+C` before this answer, the flow waits for its kind |
 | A typed line | It is only an answer. To change the work or to stop the flow, run `autopilot change add` or `autopilot flow stop` in a second terminal |
 | An epic with a failed story | The terminal prints the report, names the story and ends. Open the flow in a chat to repair it |
@@ -343,7 +343,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | Where the implementation runs | Autopilot checks the checkout first. When you planned on the default branch, it recommends a new worktree in the shared workspaces folder (`~/Projects/workspaces/<repo>/<Summary>`, named after the plan title; an existing worktree for the branch is reused, whatever tool made it), so your checkout never switches branch and stays free for more planning. The plan, the repository configs and every file changed during the flow move there in one commit, and your checkout gets those files back as committed. Files you changed before the flow stay in your checkout. The runner folders `.ralphex/progress/` and `.ralphex/worktrees/` never move. When you are already in a worktree or on a feature branch, it recommends staying there, because ralphex makes worktrees only from the default branch. No reply in 60 minutes means the recommended place; `decide = 0` takes it at once. A plans folder in `.gitignore` stops the run with a message: plans are committed with the run. |
 | Implement without asking | Set `decide = 0` (also `0s`, `now`) under `[timeouts]`, or choose "Implement without asking" in setup. The run starts right after the plan review, in the recommended place. The chat posts one line, `⏩ Implement <story or plan> → implement in <place> (decide = 0)`, and the report lists it with the decisions made without you. `autopilot-run` then asks no start question. The design-review question of an epic stays. The default asks. |
 | Which model runs each step | Every task and review line names the model, the effort and who chose them: agrouter, a config key (for example `review_model = :high in .ralphex/config`), a run flag, or the CLI default. The model and effort come from agrouter's log (`.agrouter/logs/agrouter.log`) for every step; ralphex's output is only a fallback. agrouter v1.0.0 or newer says who set each field, and autopilot uses that before the config. The final report has the same data per step. |
-| Which model runs a decision model | Each start of a decision model (a failed run, a question of the plan runner, a change request) asks agrouter, with one exception: a retry with the same job, brief and executor reuses an earlier answer that agrouter gave, with no new call. agrouter rates a brief that the driver builds from the real work: the event, the story section of the epic, the stage, what is done and your change requests. A failed route is never reused. If the route fails, the model starts with the host default and you get one `⚠` line with a fixed reason (`timeout`, `error`, `no-decision`, `config` or `secret`). The driver finds a secret in the brief before it calls agrouter: it sends nothing and gives the reason `secret`. A repository with "No router" gets the host default with no call and no line. The final report lists the model, the effort and the source (`agrouter`, `default` or `rule`) of each start. |
+| Which model runs a decision model | Each start of a decision model (a failed run, a question of the plan runner, a change request) asks agrouter, with one exception: a retry with the same job, brief and executor reuses an earlier answer that agrouter gave, with no new call. agrouter rates a brief that the driver builds from the real work: the event, the story section of the epic, the stage, what is done and your change requests. A failed route is never reused. If the route fails, the model starts with the host default and you get one `⚠` line with a fixed reason (`timeout`, `error`, `no-decision`, `config` or `secret`). The driver finds a secret in the brief before it calls agrouter: it sends nothing and gives the reason `secret`. A repository with "No router" makes no call and sends no line: it gets the model of the `[decision]` section of the autopilot config for the host that launches the decision (source `config`), else the host default (source `rule`). The final report lists the model, the effort and the source (`agrouter`, `default`, `config` or `rule`) of each start. |
 | A review round is retried | ralphex.windows v1.7.0-windows.5 or newer keeps one session per review round. After a rate-limit wait, a transient API error or a session timeout, the round continues that session and does not repeat its research. This works for `claude`, `agrouter exec claude` and plain `codex`. A Codex review through the router wrapper needs v1.7.0-windows.6, and so does a restarted ralphex ("The Session Resume" below). Setup shows which applies to your repository. |
 | Branch, folder and pull request names | Autopilot follows a convention and never asks for a ticket. The branch is `{type}/{slug}`: `feature/user-service`, or `bugfix/login-timeout` when the plan names a fix. The pull request title is the plan title, for example `Add the user service`. The convention is fixed. To use one specific name for a run, say it in the chat. Autopilot shows the names in the decide question. |
 | A long step | Every 30 minutes without news, a step gets a "still running" line with the time since the last output and since the agent last wrote its transcript. A run is stalled only when both are old. |
@@ -354,7 +354,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
 | Driver gives up (fatal error, restart limit) | The agent recovers on its own: known fixes (worktree instead of a dirty tree, a restart in the worktree that the run already has, config fixes, router bypass when the key fails) or a diagnosed code/plan fix committed on the run's branch, then starts again. Up to 3 rounds; never destructive git commands. |
 | Trivial questions | Autopilot asks you only the critical questions: the decision to implement, the architecture, new dependencies, security, scope and real trade-offs. It answers trivial ones at once with its recommendation and posts one `⏩` line: the plan review questions, names, and choices the codebase already settles. When in doubt, it asks. The final report lists each trivial answer. |
-| You don't answer | Each critical question has a recommended answer, chosen with a reason, and a response time that fits it: 10 min for planner questions, 15 min for triage, 30 min for the plan draft, 60 min for the epic draft, the design review and the decision to implement (each question is shown again once before it ends; say "wait" for more). Then the recommendation is taken and the work continues to the end. `decide = 0` means: do not ask about implementation. Response times are the only autopilot setting: set them in the repository's `.autopilot/config` (committed) or your `~/.config/autopilot/config`. Installing software and credentials always wait for you. |
+| You don't answer | Each critical question has a recommended answer, chosen with a reason, and a response time that fits it: 10 min for planner questions, 15 min for triage, 30 min for the plan draft, 60 min for the epic draft, the design review and the decision to implement (each question is shown again once before it ends; say "wait" for more). Then the recommendation is taken and the work continues to the end. `decide = 0` means: do not ask about implementation. Set the response times (`[timeouts]`) and the models of the decision model of a repository with no router (`[decision]`) in the repository's `.autopilot/config` (committed) or your `~/.config/autopilot/config`. Installing software and credentials always wait for you. |
 | You ask about or change the run mid-way | The chat that started it stays in charge: it answers from the log and the branch's commits while the run continues. Code, plan or model changes go through a safe point: "pause after this task", change, "resume". `resume` refuses while ticked work has no commit, and lists the files to commit or discard. |
 | The chat hits its own usage limit, or you open a new chat | The run continues by itself. When no chat has watched for 10 minutes and there is news, the supervisor types a wake line into the chat's terminal tab (tmux, WezTerm, kitty, iTerm2 or an Orca tab), which works for Claude Code, Codex or any other agent CLI. For a flow in an Orca chat with no tab, it sends the line with `orca agent send`. Otherwise it shows a desktop notification. The chat then posts the updates you missed. For a flow, the wake line is `autopilot: reattach to flow <flow>`, one per flow, and the chat continues with `AP flow next`. |
 | You change the account of the chat | Another `CLAUDE_CONFIG_DIR` or `CODEX_HOME`, or a new `/login`, at any stage and with or without a limit. Autopilot moves the runs of the old account to the new one at once and does not wait for the old reset. See "After an Account Change" below. |
@@ -696,9 +696,9 @@ The CLI runs from a copy of `cli/` alone.
 
 | Modules | Concern |
 |---|---|
-| `common`, `resources`, `guide`, `readers`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the data files of the CLI in `data/` (`resources`) and their print (`guide`); the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
+| `common`, `resources`, `guide`, `readers`, `gitpath`, `mirror`, `procinfo`, `journal`, `patterns`, `timing`, `limits`, `ini` | constants, processes, Git, locks, durable writes; the data files of the CLI in `data/` (`resources`) and their print (`guide`); the readers of state files; the state mirror; process start tokens and command lines; step journals of multi-step operations (kill safety); runner output patterns; response times; usage limits; INI configs |
 | `templates`, `configfile`, `docsconfig`, `updates`, `capabilities`, `doctor` | setup: config templates, atomic writes of config files, routing docs and the wrapper (`set-docs`, `upgrade-wrapper`), tool versions, host capabilities, `doctor` |
-| `setupcli`, `userconfig`, `classifier`, `notify`, `findcli`, `toolcheck`, `tools`, `gate`, `setupcheck`, `routecheck` | the setup commands: the global configs, the classifier key lines, ralphex notifications, the runner lookup, the tool checks, the gate for new work, the final check and its paid router decision |
+| `setupcli`, `setupcmd`, `setupdeps`, `setupmodels`, `setupwrite`, `userconfig`, `classifier`, `notify`, `findcli`, `toolcheck`, `tools`, `gate`, `setupcheck`, `routecheck` | the setup commands: the global configs, `autopilot setup`, its dependency check and its repository write, the two model choices and the table of the fixed models, the classifier key lines, ralphex notifications, the runner lookup, the tool checks, the gate for new work, the final check and its paid router decision |
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |
 | `plancheck`, `sessions`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `readiness`, `control`, `resumematch` | plans and runs: `check-plan`, session start and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the reasons for a draft, stop and resume, the checks of the session resume |
 | `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `termreport`, `termwatch`, `termcmd`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, its text for a terminal, the terminal watcher of a flow, its commands, agrouter log lines per session |
@@ -741,8 +741,14 @@ first request and continues with it after the final check.
 1. **Check** — installed and latest versions, configs, key and logins. The
    chat reads the repository and lists the tools that its build, tests and
    linters use, in any language, with the file where it found each need.
-2. **Classifier** — TypeSafe (recommended), OpenAI, or "No router" (Claude
-   Code or Codex runs directly with fixed models: no agrouter and no key).
+2. **Executor and model choice** — Claude Code or Codex, then one model
+   choice: 1. Agrouter chooses the model for each step (recommended; it needs
+   agrouter and a classifier key), or 2. fixed models (no agrouter and no key;
+   the models come from one data table of the CLI). For choice 1 setup then asks
+   for the classifier: TypeSafe (recommended) or OpenAI. A new repository must
+   name its choice, and an existing repository keeps it unless you ask to change
+   it. In a terminal, `autopilot setup` asks the same questions and writes the
+   same files; `autopilot setup check|models|repo|user` are the parts.
 3. **Tools** — one table of three groups: autopilot (`ralphex.windows`,
    `agrouter`, Git, Python), agents and publishing (`claude` or `codex`, `gh`
    or `glab`) and this repository. Setup asks before each install. When it
@@ -756,8 +762,8 @@ first request and continues with it after the final check.
    `powershell.exe` without `PSModulePath`; the install script as a fallback).
    No Go is needed; an old `go install` copy is replaced.
 4. **Repository config** — executor (Claude Code or Codex), model selection
-   (full routing, pinned model with routed effort, fixed models, or no
-   router), project docs for routing, external review and limit waiting.
+   (choice 1: full routing, or a pinned model with routed effort; choice 2:
+   fixed models, no router), project docs for routing, external review and limit waiting.
    The plan review and publishing are not settings: you steer them in the
    chat. Setup writes full configs, so a clone works for a user with no
    global config:
@@ -767,10 +773,10 @@ first request and continues with it after the final check.
    .ralphex/scripts/codex-agrouter.sh  Codex through agrouter
    .agrouter/config                    router template: classifier provider, Codex quota prefix,
                                        disabled CLIs, long-context limits (TypeSafe with docs)
-   .autopilot/config                   autopilot template: response times only
+   .autopilot/config                   autopilot template: response times and, with no router, the decision model
    ```
    **Note:** on Windows the wrapper is `codex-agrouter.cmd` plus
-   `codex-agrouter.py`. With "No router" there is no wrapper and no
+   `codex-agrouter.py`. With choice 2 (fixed models) there is no wrapper and no
    `.agrouter/config`. These files are safe to commit; the classifier key
    stays in your global config or environment, and setup refuses to write
    it into the repository. Setup recommends committing them, because
@@ -833,7 +839,7 @@ existing flow, resume, runner restart, conductor, recovery ─► no gate
 
 | Item | Effect on new work |
 |---|---|
-| `ralphex.windows`, Git, Python, a usable agent with a login; `agrouter` and the classifier key (not with "No router"); a classifier `url`, `api_key` or unknown provider in the repository `.agrouter/config` (it belongs in your own config); the repository configs; the repository tools; a Git login with no prompt (with a remote); a removed or not valid setting; a notification setting that stops ralphex | Waits, with no time limit |
+| `ralphex.windows`, Git, Python, a usable agent with a login; `agrouter` and the classifier key (not with choice 2, fixed models); a classifier `url`, `api_key` or unknown provider in the repository `.agrouter/config` (it belongs in your own config); the repository configs; the repository tools; a Git login with no prompt (with a remote); a removed or not valid setting; a notification setting that stops ralphex | Waits, with no time limit |
 | A newer version, a push right, `gh` or `glab`, the second review model, notifications that are off, a new setting | Offered; you can skip it |
 | `epic_runner`: a `ralphex.windows` older than v1.7.0-windows.7, which cannot write an epic | Refuses only an epic (`flow kind <flow> complex`, `flow start --kind complex`), with the upgrade fix, and waits with no time limit. A SIMPLE flow and `AP plan` never wait for it. `setup-check` lists it with `needed_for: "epic"`, and `doctor --json` lists it in `setup_gate.epic` |
 
@@ -881,7 +887,7 @@ as it was.
 | Python 3.9+, git | the finder and the driver |
 | the installed `autopilot` CLI, in the range that `scripts/cli-versions.json` names | the skills and the hooks call it; `scripts/find_cli.py` finds it and checks its version |
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
-| `agrouter` (v1.0.0+ recommended) + classifier key | model routing (optional: runs work with fixed models too); v1.0.0 names who set each model and effort |
+| `agrouter` (v1.0.0+ recommended) + classifier key | model choice 1, the recommended one: agrouter chooses the model for each step. Choice 2 (fixed models) needs neither; v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
 
 ## Install

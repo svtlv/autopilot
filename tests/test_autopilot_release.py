@@ -360,10 +360,10 @@ class BacklogAndConfig(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r'^(\d+)\. \[', readme, re.MULTILINE)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
 
-    def test_the_autopilot_template_has_only_the_timeouts_section(self):
+    def test_the_autopilot_template_has_the_timeouts_and_decision_sections(self):
         text = templates.autopilot_template()
         parsed = templates.parse_template(text)
-        self.assertEqual([name for name in parsed if name], ['timeouts'])
+        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision'])
 
 
 if __name__ == '__main__':

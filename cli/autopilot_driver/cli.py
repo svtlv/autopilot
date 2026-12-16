@@ -5,7 +5,7 @@ import sys
 
 from . import (
     changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
-    setupcli, waitcli)
+    setupcli, setupcmd, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -83,6 +83,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_doctor)
     guide.add_parser(sub)
     setupcli.add_parsers(sub)
+    setupcmd.add_parsers(sub)
     decidecli.add_parsers(sub)
     changecli.add_parsers(sub)
     s = sub.add_parser('plan')
@@ -429,10 +430,9 @@ def build_parser(description=None):
     s.add_argument('--timeout', type=int, default=6900)
     s.add_argument('--json', action='store_true', help='the full report instead of text')
     s.set_defaults(fn=cmd_flow_next)
-    s = flow.add_parser('recover', help='after a kill: one action for each lost session and '
-                                        'unfinished operation, and one command that starts a '
-                                        'lost conductor (it only gives a decision model a new '
-                                        'job when its old plugin is gone)')
+    s = flow.add_parser('recover', help='after a kill: one action for each lost session, unfinished '
+                                        'operation and lost conductor (it changes nothing, except a '
+                                        'new job for a decision whose old plugin is gone)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)
