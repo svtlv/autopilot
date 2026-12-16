@@ -110,8 +110,8 @@ Add the build and release pipeline of the CLI. `scripts/build_release.py` builds
 
 ### Task 6: Update documentation
 
-- [ ] update `AGENTS.md` only if Task 5 shows a rule that the tests need (the section is written in Task 4)
-- [ ] move this plan to `docs/plans/completed/`
+- [x] update `AGENTS.md` only if Task 5 shows a rule that the tests need (the section is written in Task 4; Task 5 showed no new rule, so no change)
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 Items that need CI or the owner (no checkbox work for the agent):
