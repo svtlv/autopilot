@@ -17,8 +17,8 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    account, acctswitch, chataccount, cli, common, conductrec, flows, journal, questions,
-    recover, recovertext)
+    account, acctswitch, chataccount, cli, common, conductlaunch, conductrec, flows, journal,
+    questions, recover, recovertext)
 from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -215,18 +215,87 @@ class DesignStage(Recover):
             questions.answer(qid, action=action, by='user', **kw)
         return qid
 
-    def test_a_lost_conductor_gives_no_item_only_the_reason(self):
-        """The claim `driver` of a conductor: the watchdog starts it again."""
+    def test_a_lost_conductor_gives_one_item_that_starts_it_again(self):
+        """The claim `driver` of a conductor: the chat or the watchdog starts it again."""
         self.claim(self.flow, 'driver', 'design')
         conductrec.update(self.flow, state='waiting', stage='design')
-        out = self.recover(self.flow)
-        self.assertEqual(out['items'], [])
-        self.assertIn('its conductor runs it', out['why'])
+        item = self.one(self.flow)
+        self.check(item, action='continue', step=None, command=f'AP flow conduct --flow {self.flow}')
 
     def test_a_flow_with_work_and_no_conductor_gives_no_item_only_the_reason(self):
         out = self.recover(self.flow)
         self.assertEqual(out['items'], [])
         self.assertIn('no conductor runs it', out['why'])
+
+
+class LostConductor(Recover):
+    """A conductor record with work left and a dead process: one item that starts it again."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = unittest.mock.patch.object(
+            conductlaunch, 'start', side_effect=AssertionError('flow recover starts nothing'))
+        self.start = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def record(self, flow, state='running', **fields):
+        conductrec.update(flow, state=state, pid=self.dead, token='old', **fields)
+
+    def lost(self, flow):
+        item = self.one(flow)
+        self.check(item, action='continue', step=None, command=f'AP flow conduct --flow {flow}')
+        args = cli.build_parser().parse_args(ap_words(item['command']))
+        self.assertEqual((args.flow, args.by), (flow, 'user'))
+        self.assertIn('its conductor process is lost', item['why'])
+        self.start.assert_not_called()
+        return item
+
+    def test_a_running_record_with_a_dead_process(self):
+        flow = self.epic()
+        self.record(flow, 'running', stage='stories')
+        self.lost(flow)
+        self.assertIn(f'run here: AP flow conduct --flow {flow}',
+                      recovertext.recover_text(recover.plan(flow)))
+
+    def test_a_waiting_record_with_a_dead_process(self):
+        flow = self.epic()
+        self.record(flow, 'waiting')
+        self.lost(flow)
+
+    def test_the_stories_of_an_epic_give_no_item(self):
+        flow = self.epic()
+        self.record(flow)
+        self.assertEqual([i['step'] for i in self.recover(flow)['items']], [None])
+
+    def test_a_simple_flow_gives_the_same_item(self):
+        flow = self.simple()
+        self.record(flow)
+        self.lost(flow)
+
+    def test_a_live_conductor_gives_no_item(self):
+        flow = self.epic()
+        conductrec.update(flow, state='running', pid=os.getpid(), token=common.own_token())
+        self.assertIn('its conductor runs it', self.none(flow))
+
+    def test_a_refused_conductor_gives_no_item(self):
+        flow = self.epic()
+        self.record(flow, refused='the watchdog started the conductor 3 times with no progress')
+        self.assertIn('its conductor stopped', self.none(flow))
+
+    def test_a_done_or_stopped_record_gives_no_item(self):
+        for state in ('done', 'stopped'):
+            with self.subTest(state=state):
+                flow = self.epic()
+                self.record(flow, state)
+                self.assertIn('no conductor runs it', self.none(flow))
+
+    def test_a_quiet_flow_keeps_its_output(self):
+        for state in ('stopped', 'done'):
+            with self.subTest(state=state):
+                flow = self.epic()
+                self.record(flow)
+                self.edit_flow_json(flow, state=state)
+                self.assertEqual(self.none(flow), f'it is {state}')
 
 
 class Triage(Recover):

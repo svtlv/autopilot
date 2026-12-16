@@ -245,7 +245,8 @@ def pending(flow, finished, info=None):
 def owns(flow, finished, info=None):
     """True when the conductor owns the work of the flow: its record is not `done` or `stopped` (a
     live or lost conductor, also one that the watchdog gave up: `refused`). No chat worker starts
-    for a part of such a flow."""
+    for a part of such a flow. A lost conductor gives `flow recover` one item (the command that
+    starts it again); the watchdog also starts it."""
     info = info if info is not None else flows.load_flow(flow)
     if not simplestory.has_work(info, finished):
         return False
