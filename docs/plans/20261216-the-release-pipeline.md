@@ -96,9 +96,9 @@ Add the build and release pipeline of the CLI. `scripts/build_release.py` builds
 - Modify: `AGENTS.md`
 - Modify: `tests/test_agents_md.py`
 
-- [ ] add `release.yml` and `build_release.py` to the layout block comments (do not add `Casks/` as a tree entry: the folder does not exist yet and the path check would fail); add a section "Release Pipeline" with the rules: the archive layout and names, one archive for each OS, `Casks/autopilot.rb` comes only from the release pull request (never edit it by hand), `build_release.py` writes below `--out` only, the tag format has one source (`TAG_PATTERN`), the permission rule (read at workflow level, write only in `publish`, which runs only for a pushed tag), the dry run on a pull request and by hand, the Homebrew test runs only in CI (`AUTOPILOT_HOMEBREW_TEST=1`) and never on a developer machine, and the owner steps (allow Actions to open pull requests, push the tag, merge the cask pull request); no story or agent pushes a tag
-- [ ] add a `Sections` test in `tests/test_agents_md.py` for the new section (key words and the path check still pass)
-- [ ] run `python3 -m unittest tests.test_agents_md` - must pass before task 5
+- [x] add `release.yml` and `build_release.py` to the layout block comments (do not add `Casks/` as a tree entry: the folder does not exist yet and the path check would fail); add a section "Release Pipeline" with the rules: the archive layout and names, one archive for each OS, `Casks/autopilot.rb` comes only from the release pull request (never edit it by hand), `build_release.py` writes below `--out` only, the tag format has one source (`TAG_PATTERN`), the permission rule (read at workflow level, write only in `publish`, which runs only for a pushed tag), the dry run on a pull request and by hand, the Homebrew test runs only in CI (`AUTOPILOT_HOMEBREW_TEST=1`) and never on a developer machine, and the owner steps (allow Actions to open pull requests, push the tag, merge the cask pull request); no story or agent pushes a tag
+- [x] add a `Sections` test in `tests/test_agents_md.py` for the new section (key words and the path check still pass)
+- [x] run `python3 -m unittest tests.test_agents_md` - must pass before task 5
 
 ### Task 5: Verify acceptance criteria
 

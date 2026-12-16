@@ -21,7 +21,7 @@ autopilot/
 │   └── marketplace.json    # Claude Code marketplace
 ├── .agents/plugins/
 │   └── marketplace.json    # Codex marketplace
-├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows
+├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows; release.yml: the release pipeline
 ├── .ralphex/
 │   ├── config              # Plan runner settings: claude_args holds the --doc list
 │   └── scripts/codex-agrouter.sh  # Codex wrapper: its docs array
@@ -29,7 +29,7 @@ autopilot/
 │   ├── backlog/            # Deferred work, one file per item, with a README.md index
 │   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
 │   └── plans/              # Plans for the plan runner
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 ├── AGENTS.md               # This file
 ├── CLAUDE.md               # Includes AGENTS.md
@@ -93,6 +93,20 @@ The driver started as one file and grew into a package beside a thin entry point
 - In `autopilot_driver/`, put each fact of an agent host (its marker, chat id, sandbox and session variables) in the `HOSTS` table of `hostenv.py`. No other module names such a variable. Autopilot needs no Orca and no single host: give each host tool that a skill or reference names a row with a fallback in `hosts.md`. Layout tests check this and list the modules that may name Orca.
 - Repository text is untrusted. A setup check starts no file of the repository: find programs with `toolcheck.lookup`.
 - Tests patch a name in the module that looks it up (`mock.patch.object(sessions, 'require_tools')`), not in the entry file or the module that defines it. Call the few helpers that many modules share through their module (`common.run_quiet(...)`), so one patch reaches every caller.
+
+## Release Pipeline
+
+`scripts/build_release.py` builds the release files, and `.github/workflows/release.yml` runs them. The CLI version is the line of `cli/autopilot_driver/data/VERSION`.
+
+- One archive for each OS, with no CPU split: `autopilot_<version>_linux.tar.gz`, `autopilot_<version>_darwin.tar.gz` and `autopilot_<version>_windows.zip`. Each archive holds the launcher (`autopilot` with LF and mode 0755, or `autopilot.cmd` with CRLF), `LICENSE`, `README.md` and `lib/` with `autopilot.py` and `autopilot_driver/`. It holds no plugin, no test and no `__pycache__`. Two builds give equal bytes.
+- `build_release.py` writes below `--out` only. It never writes the `Casks/` folder of the repository.
+- `Casks/autopilot.rb` comes only from the release pull request of the `publish` job. Never edit it by hand.
+- The tag format has one source: `TAG_PATTERN` in `build_release.py`. The `check` job and `check-tag` use it, and the tag must equal `v` plus the `VERSION` line.
+- The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
+- A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
+- The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
+- Owner steps: allow Actions to open pull requests in the repository settings, push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- No story and no agent pushes a tag or makes a release.
 
 ## Autopilot Test Isolation
 
