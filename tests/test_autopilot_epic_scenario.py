@@ -19,6 +19,14 @@ real Git. Only these programs are fakes:
               pushed commit (test_autopilot_conductor_end_git)
     ssh       serves the bare remote for `git@github.com:o/r.git` (the fixture EpicRepo)
 
+The classes `LargerThanTheOldLimit` and `OneStorySpendsItsStarts` test the budget of Story 14 (the
+decision starts for each story). The runner then also runs its plan review (FAKE_PLAN_REVIEW: the
+reviewer pick and the findings question), and the decision model answers both. An epic of 14
+stories with three prompts each needs 42 starts, more than the old limit of 30 for the whole flow,
+and ends `done` with no question for the user. In the other case, the old decision records of one
+story use up its 30 starts: the driver starts no model for its prompts, and the other stories
+change nothing.
+
 Note: no program of this computer with the name gh, glab, claude, codex or agrouter is on the PATH
 of these tests (`tool_path`, `autopilot_route.path_without_router`). The fence turns the end stages
 off; `ScenarioCase` turns them on again and keeps `AUTOPILOT_DESIGN=1`.
@@ -27,6 +35,7 @@ The SIMPLE flow has the same two tests in test_autopilot_simple_scenario. The ki
 are in test_autopilot_conductor_kill. This file starts real processes and makes real repositories,
 so it is in INTEGRATION of scripts/run_tests.py.
 """
+from collections import Counter
 from pathlib import Path
 import re
 import sys
@@ -37,7 +46,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import conductrec, epicexplain, flows  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, conductrec, decide, decidebudget, decidejob, epicexplain, flows)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, git  # noqa: E402
@@ -46,6 +56,7 @@ from test_autopilot_steps import EPIC, request_tool  # noqa: E402
 
 TASK = 'build the digest platform'
 FLOW_S = 600  # for the whole flow: three stories with their sessions, decisions and merges
+MANY_S = 900  # for the epic of 14 stories
 STORIES = ('1', '2', '3')
 DRAFTS = ('Accept the epic draft?', 'Accept the plan draft?')
 # three stories: 2 depends on 1, and 3 runs beside 1. The design store comes from the answer of the
@@ -67,7 +78,16 @@ EPIC_TEXT = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler cata
 
 ''', COMPLETE, flags=re.S).replace('Each service owns its data;', 'Each service owns its data in '
                                    'STORE;')
-RUNNER = f'''\
+
+
+def runner_for(epic_text):
+    """The fake runner program with this epic text for its design step. The text goes in as ASCII
+    (`!a`): Python 3.9 reads a source line of a few thousand bytes in chunks and can cut a
+    multi-byte character in two (`Non-UTF-8 code`). With FAKE_PLAN_REVIEW, the
+    plan session also runs the plan review of the runner: the reviewer pick, then the findings
+    question. With FAKE_NO_QUESTION it asks no planner question: the plan session has the draft,
+    the reviewer pick and the findings question as its three prompts."""
+    return f'''\
 import json, os, re, shutil, subprocess, sys
 from pathlib import Path
 args = [a for a in sys.argv[1:] if a != '--no-color']
@@ -99,11 +119,32 @@ def review(noun, text):
         sys.exit(1)
 
 
+def plan_review(plan):
+    # the review loop of the runner (plan_review_phase.go): the reviewer, the findings, the revision
+    pick = ask('Review the plan before implementation?',
+               ['External reviewer', 'Same agent', 'Skip review'])
+    out('REVIEWER: ' + pick)
+    if pick == 'Skip review':
+        out('[26-01-01 10:00:03] plan review skipped')
+        return
+    out('\\n--- plan review round 1 ---\\n')
+    out('[26-01-01 10:00:03] plan review findings:')
+    out('[26-01-01 10:00:03]   1. MAJOR: Task 1 - no test step')
+    picked = ask('Which findings should be applied?', ['All findings', 'None'])
+    out('SELECTED: ' + picked)
+    if picked == 'None':
+        out('[26-01-01 10:00:03] no findings selected, plan left unchanged')
+        return
+    out('[26-01-01 10:00:03] applying selected findings to the plan...')
+    plan.write_text(plan.read_text(encoding='utf-8') + '- [ ] test it\\n', encoding='utf-8')
+    out('[26-01-01 10:00:04] plan revised')
+
+
 with open(os.environ['FAKE_RUNS'], 'a', encoding='utf-8') as calls:
     calls.write(json.dumps({{'argv': args, 'cwd': os.getcwd()}}) + '\\n')
 if args[0] == '--design':
     out('--- plan iteration 1 ---')
-    text = {EPIC_TEXT!r}.replace('STORE', ask('Which digest store?', ['Postgres', 'SQLite']))
+    text = {epic_text!a}.replace('STORE', ask('Which digest store?', ['Postgres', 'SQLite']))
     out('design draft ready for review')
     review('Design', text)
     epic = Path({DESIGN!r})
@@ -115,13 +156,16 @@ if args[0] == '--design':
 if args[0] == '--plan':
     sid = re.match(r'Story (\\w+) ', args[1]).group(1)
     out('--- plan iteration 1 ---')
-    tool = ask(f'Which test tool for story {{sid}}?', ['pytest', 'unittest'])
+    tool = 'pytest' if os.environ.get('FAKE_NO_QUESTION') else ask(
+        f'Which test tool for story {{sid}}?', ['pytest', 'unittest'])
     text = (f'# Plan: Story {{sid}}\\n\\n### Task 1: Write the code\\n\\n'
             f'- [ ] write src/story{{sid}}.py\\n- [ ] test it with {{tool}}\\n')
     review('Plan', text)
     plan = Path('docs/plans', f'20261210-story-{{sid}}.md')
     plan.parent.mkdir(parents=True, exist_ok=True)
     plan.write_text(text, encoding='utf-8')
+    if os.environ.get('FAKE_PLAN_REVIEW'):
+        plan_review(plan)
     out('plan creation completed in 1s, created ' + plan.as_posix())
     sys.exit(0)
 plan = Path(args[0])
@@ -136,6 +180,25 @@ plan.write_text(plan.read_text().replace('- [ ]', '- [x]'))
 subprocess.run(['git', 'add', '-A'], check=True, capture_output=True)
 subprocess.run(['git', 'commit', '-qm', f'Task 1: story {{sid}}'], check=True, capture_output=True)
 '''
+
+
+RUNNER = runner_for(EPIC_TEXT)
+
+
+def many_text(count, wave):
+    """An epic of `count` stories in waves: the first `wave` stories depend on nothing, and each
+    later story depends on the story `wave` places before it (so `wave` plan sessions at most run
+    at the same time)."""
+    blocks = ''.join(
+        f'### Story {n} — Part {n}\n**Depends on:** {n - wave if n > wave else "none"}\n\n'
+        f'- **Done when:** part {n} is done.\n\n' for n in range(1, count + 1))
+    return re.sub(r'### Story 1 .*?(?=## 5\.)', lambda _: blocks, COMPLETE, flags=re.S).replace(
+        'Each service owns its data;', 'Each service owns its data in STORE;')
+
+
+MANY, WAVE = 14, 7  # the stories of the large epic, and the stories of its first wave
+MANY_IDS = tuple(str(n) for n in range(1, MANY + 1))
+MANY_RUNNER = runner_for(many_text(MANY, WAVE))
 
 
 class EpicCase(simple.ScenarioCase):
@@ -278,6 +341,157 @@ class NoChat(EpicCase):
         self.assertEqual(self.asked_questions(), sorted([
             ('Accept the epic draft?', 'auto'), (epicexplain.QUESTION, 'auto'),
             *[('Accept the plan draft?', 'auto')] * 3, (q['question'], 'user')]))
+        self.assert_no_worker()
+
+
+class DecisionBudget(EpicCase):
+    """Story 14: the decision starts are counted for each story, not for the whole flow. The fake
+    runner runs the plan review of the runner (FAKE_PLAN_REVIEW): the reviewer pick, then the
+    findings question. The chat never calls `flow next`, so a timer takes each draft."""
+
+    def setUp(self):
+        super().setUp()
+        timer = simple.TIMER_S
+        self.env.update(FAKE_PLAN_REVIEW='1', AUTOPILOT_TIMEOUTS=f'draft={timer}s,runtime={timer}s')
+
+    def records(self):
+        """The decision records of the flow, oldest first."""
+        root = decide.decisions_dir(self.flow)
+        return [common.read_json(d / 'decision.json') for d in sorted(
+            root.iterdir(), key=lambda d: int(d.name[1:])) if decide.ID_RE.fullmatch(d.name)]
+
+    def starts_of(self, story):
+        """The decision starts of a story (None: of the design and the flow)."""
+        return decidebudget.story_starts(self.flow, story)
+
+    def questions_by(self):
+        """(question, who answered) of each question of the flow, as a count."""
+        return Counter((q['question'], (q.get('answer') or {}).get('by'))
+                       for q in flows.flow_questions(self.flow))
+
+    def assert_done(self, ids):
+        """The flow is done: each story is done and its file is in the epic branch."""
+        info = self.flow_json(self.flow)
+        self.assertEqual((info['state'], set(info['workers'])), (flows.DONE, {conductrec.LABEL}))
+        self.assertEqual({sid: step['state'] for sid, step in info['steps'].items()},
+                         dict.fromkeys(ids, 'done'))
+        epic = self.epic_wt(self.flow)
+        for sid in ids:
+            self.assertEqual(git(epic, 'show', f'{EPIC}:src/story{sid}.py'), f"STORY = '{sid}'")
+        return info
+
+
+class LargerThanTheOldLimit(DecisionBudget):
+    """14 stories with three prompts each (the plan draft, the reviewer pick and the findings
+    question): 42 starts for the stories, more than the old limit of 30 for the whole flow. The
+    timer of each draft takes `accept`, so no question reaches the user."""
+
+    runner = MANY_RUNNER
+    wait_s = MANY_S
+
+    def test_an_epic_with_many_stories_runs_to_its_end(self):
+        self.env.update(FAKE_NO_QUESTION='1', AUTOPILOT_TIMEOUTS=f'design={simple.TIMER_S}s,'
+                        f'draft={simple.TIMER_S}s')
+        self.begin()
+        self.ended()
+        self.unwatched_answers(*DRAFTS, epicexplain.QUESTION)  # before the first `flow next`
+        self.assert_done(MANY_IDS)  # no story is blocked
+        # no question reaches the user: the timer took each draft and the design review
+        self.assertEqual(self.questions_by(), Counter({
+            ('Accept the epic draft?', 'auto'): 1, (epicexplain.QUESTION, 'auto'): 1,
+            ('Accept the plan draft?', 'auto'): MANY}))
+        # 42 starts for 14 stories, and no decision settles `budget` (or anything else but its
+        # outcome): the draft of a story is `asked`, the two review prompts are `answered`
+        recs = self.records()
+        self.assertEqual(Counter(r['event'] for r in recs), Counter(
+            {'design-prompt': 2, 'plan-prompt': MANY, 'review-choice': 2 * MANY}))
+        for rec in recs:
+            with self.subTest(decision=rec['ref']):
+                self.assertEqual((rec['state'], rec['problem'], len(rec['starts'])),
+                                 ('settled', None, 1))
+                self.assertEqual(rec['outcome'], 'asked' if rec['event'] == 'plan-prompt'
+                                 or rec['qid'] else 'answered')
+        story_starts = sum(len(r['starts']) for r in recs if r['event'] != 'design-prompt')
+        self.assertEqual(story_starts, 3 * MANY)
+        self.assertGreater(story_starts, decidejob.MAX_STORY_STARTS)  # the old limit of the flow
+        for sid in MANY_IDS:
+            self.assertEqual(self.starts_of(sid), 3, sid)  # far below `MAX_STORY_STARTS`
+        self.assertEqual(self.starts_of(None), 2)  # the design decisions: a group of their own
+        self.assertEqual(len(lines(self.model_calls)), len(recs))
+        self.assertFalse([e for e in self.log() if 'no decision start' in (e.get('reason') or '')])
+        self.assertEqual([len(found) for found in self.starts()], [1, MANY, MANY])
+        self.assert_no_worker()
+
+
+class OneStorySpendsItsStarts(DecisionBudget):
+    """One story of three has spent its `MAX_STORY_STARTS` starts (old records in the flow, so no
+    30 models start). Its prompts get no model: the planner question goes to the queue with its
+    safe answer, the draft keeps `accept`, the reviewer pick takes its default and the findings
+    question takes "All findings". The other two stories change nothing: they use their own
+    starts, and the flow ends `done`. (Task 3 of Story 14: a prompt with no start left starts no
+    decision, so none settles `budget` here. `decide.start` settles `gave-up/budget` for a call
+    that comes anyway: `StoryBudget` in test_autopilot_decision.)"""
+
+    SPENT = '1'
+
+    def spend(self, story):
+        """The old records of the story: its starts are used up. Their refs."""
+        refs = []
+        for _ in range(decidejob.MAX_STORY_STARTS // decidejob.MAX_STARTS):
+            rec = decide.new_record(self.flow, 'run-failed', {'story': story, 'session': 'old'}, 60)
+            rec.update(state='settled', outcome='fixed',
+                       starts=[{'source': 'rule', 'problem': None}] * decidejob.MAX_STARTS)
+            decide.save(rec)
+            refs.append(rec['ref'])
+        return refs
+
+    def test_a_story_with_no_start_left_gets_no_model_and_no_other_story_changes(self):
+        self.begin()
+        draft = self.question('Accept the epic draft?')  # the user holds the stories back
+        old = self.spend(self.SPENT)
+        self.assertEqual(self.starts_of(self.SPENT), decidejob.MAX_STORY_STARTS)
+        self.assertFalse(decidebudget.starts_left(self.flow, self.SPENT))
+        self.answer(draft, '--action', 'accept')
+        self.answer(self.question(epicexplain.QUESTION), '--choice', '1')
+        self.ended()
+        info = self.assert_done(STORIES)  # the spent story did its work too
+        # no model for the spent story: its records are the old ones, and no start is added
+        recs = self.records()
+        self.assertEqual([r['ref'] for r in recs if decidebudget.story_of(r, info) == self.SPENT],
+                         old)
+        self.assertEqual(self.starts_of(self.SPENT), decidejob.MAX_STORY_STARTS)
+        # the other stories: the planner question, the draft and the two review prompts, each with
+        # one start
+        for sid in ('2', '3'):
+            with self.subTest(story=sid):
+                found = [r for r in recs if decidebudget.story_of(r, info) == sid]
+                self.assertEqual(Counter(r['event'] for r in found),
+                                 Counter({'plan-prompt': 2, 'review-choice': 2}))
+                self.assertEqual([len(r['starts']) for r in found], [1] * 4)
+                self.assertTrue(decidebudget.starts_left(self.flow, sid))
+        self.assertEqual(Counter(r['event'] for r in recs if r['event'] != 'run-failed'),
+                         Counter({'design-prompt': 2, 'plan-prompt': 4, 'review-choice': 4}))
+        self.assertEqual(len(lines(self.model_calls)), 10)  # the design and 2 stories
+        # the prompts of the spent story: the planner question is in the queue with its safe answer
+        # (the timer took it), the draft keeps `accept` (the timer took it too)
+        mine = [q for q in flows.flow_questions(self.flow) if q.get('session') and decidebudget
+                .session_story(self.flow, q['session'], info) == self.SPENT]
+        self.assertEqual(sorted((q['decision'], q['kind'], q['recommend']['choice'],
+                                 q['answer']['by']) for q in mine),
+                         [('draft', 'draft', 1, 'auto'), ('runtime', 'question', 1, 'auto')])
+        [asked] = [q for q in mine if q['decision'] == 'runtime']
+        self.assertIn(f'story {self.SPENT}', asked['reason'])
+        self.assertEqual(self.questions_by()[('Accept the epic draft?', 'user')], 1)
+        self.assertEqual(self.questions_by()[(epicexplain.QUESTION, 'user')], 1)
+        self.assertEqual(sum(n for (_, by), n in self.questions_by().items() if by == 'user'), 2)
+        # the reviewer pick (and the findings question that it offers) took the driver answer once,
+        # with a fixed reason and no decision of its own
+        answered = [e for e in self.log(trivial=True) if 'no decision start' in e['reason']]
+        self.assertTrue(answered)
+        for entry in answered:
+            self.assertEqual((entry['by'], entry['reason'], 'decision' in entry),
+                             ('autopilot', f'no decision start is left for story {self.SPENT}',
+                              False))
         self.assert_no_worker()
 
 

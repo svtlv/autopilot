@@ -172,6 +172,13 @@ elif event in ('plan-prompt', 'design-prompt'):  # the planner question of a ses
     subprocess.run([*driver, 'answer', session, '--prompt', prompt, '--choice', '2', '--by',
                     'agent', '--reason', 'no new service'], check=True, capture_output=True)
     outcome = 'answered'
+elif event == 'review-choice':  # the reviewer pick or the findings question (Story 14)
+    [session], [prompt] = find('^- session: (.+)$', job), find('^- prompt: (.+)$', job)
+    driver = find('^- `"(.+?)" "(.+?)" answer`$', job)
+    [number] = find('^(\\\\d+)\\\\) (?:Same agent|All findings)$', job)
+    subprocess.run([*driver, 'answer', session, '--prompt', prompt, '--choice', number, '--by',
+                    'agent', '--reason', 'review the plan'], check=True, capture_output=True)
+    outcome = 'answered'
 else:  # plan-change
     [file] = find('^- file: (.+)$', job)
     with open(file, 'a', encoding='utf-8') as plan:
