@@ -537,7 +537,8 @@ class FileLockTakeOver(TempDir):
         with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '60'}):
             with common.file_lock(self.lock, wait=0.2, stale=0):  # not the 60 s of the variable
                 pass
-            self.lock.write_text(json.dumps({'pid': 999999999, 'started': time.time() - 2}))
+        self.lock.write_text(json.dumps({'pid': 999999999, 'started': time.time() - 2}))
+        with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '1'}):
             with self.assertRaises(common.LockTimeout):  # the variable does not shorten a stale
                 with common.file_lock(self.lock, wait=0.2, stale=60):
                     pass

@@ -66,7 +66,7 @@ def _chain():
         spec = importlib.machinery.PathFinder.find_spec('sitecustomize', rest)
         if spec and spec.loader:
             spec.loader.exec_module(importlib.util.module_from_spec(spec))
-    except ImportError:
+    except Exception:  # a failing next sitecustomize must not stop the hook
         pass
 
 

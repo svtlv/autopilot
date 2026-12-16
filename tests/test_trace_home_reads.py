@@ -88,7 +88,7 @@ class Hook(Folders):
 
     def test_a_python_module_is_not_logged(self):
         module = Path(json.__file__)
-        home = Path(sys.base_prefix).parent  # a home that holds the Python install
+        home = Path(sys.base_prefix)  # a home that is the Python install (never the root folder)
         (_, hits), _ = self.trace(f'import json; open({str(module)!r}).read()', home=home)
         self.assertNotIn(str(module), [h[0] for h in hits])
 
@@ -125,6 +125,17 @@ class Script(Folders):
         done, home = self.run_script(READER)
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         self.assertIn(f'HIT {home / "secret.txt"}', done.stdout)
+
+    def test_a_failing_test_without_a_read_fails_the_run(self):
+        done, _ = self.run_script('''
+            import unittest
+
+            class Broken(unittest.TestCase):
+                def test_fail(self):
+                    self.fail('on purpose')
+            ''')
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotIn('HIT ', done.stdout)
 
     def test_a_clean_run_passes(self):
         done, _ = self.run_script(CLEAN)
