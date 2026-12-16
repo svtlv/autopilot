@@ -584,10 +584,12 @@ Claude Code and Codex both have this event, with the same input. The hooks print
 the repository has no chat watching it, lost its supervisor and needs a
 resume, or ended without a report. Then they
 tell the chat, and keep the chat that started the run from ending its turn
-without a watcher. The `Stop` hook also holds that chat back once when an
+without a watcher. The `Stop` hook also holds that chat back once in two cases. An
 update line (with the model, effort and who chose them) that `AP next` gave
 it is not in the last message of the turn: only that message stays in the
-chat history. For an active flow, both hooks direct the chat to `AP flow
+chat history. Or the line is present but outside the one `text` block that
+`AP flow next` marks between two marker lines (see "Update Formats" in
+[monitoring.md](skills/autopilot/references/monitoring.md)). For an active flow, both hooks direct the chat to `AP flow
 next --flow <flow>`, also before any runner session exists (in triage or
 at the epic), so a new chat can continue the flow. Codex runs them after
 you trust them in its hook review. Hosts without hooks still get the typed

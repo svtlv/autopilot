@@ -226,8 +226,12 @@ def machine(environ=None):
     """The Host of this process."""
     env = dict(os.environ if environ is None else environ)
     endings = tuple(e for e in env.get('PATHEXT', '').split(';') if e)
+    try:
+        cwd = os.getcwd()
+    except OSError:  # the current folder was deleted
+        cwd = os.path.expanduser('~')
     host = Host(system=sys.platform, folders=env.get('PATH', '').split(os.pathsep), env=env,
-                home=os.path.expanduser('~'), cwd=os.getcwd(), pathext=endings or PATHEXT)
+                home=os.path.expanduser('~'), cwd=cwd, pathext=endings or PATHEXT)
     return host._replace(repo=git_root(host))
 
 

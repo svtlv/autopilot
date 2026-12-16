@@ -155,4 +155,4 @@ python3 scripts/validate_plugins.py
 python3 scripts/run_tests.py   # the unit run; --all is the CI command
 ```
 
-In a checkout, the plugin finds the driver at `../cli/autopilot.py`. A marketplace install takes only `plugin/`, so it has no driver yet. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).
+In a checkout, the plugin reads no file of `cli/`. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds, so install the CLI first. A marketplace install takes only `plugin/` and needs the same CLI. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).

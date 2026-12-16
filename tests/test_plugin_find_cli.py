@@ -359,6 +359,24 @@ class Commands(TreeCase):
         self.assert_silent(self.finder('run', 'hook', 'stop', folders=[self.bin]))
         self.assertFalse(Path(self.record + '.args').exists())
 
+    def test_where_runs_from_a_deleted_current_folder(self):
+        cli = fake_cli(self.bin)
+        gone = self.folder('gone')
+        env = self.env([self.bin])
+        code = ('import os, subprocess, sys; os.chdir(sys.argv[1]); os.rmdir(sys.argv[1]); '
+                'sys.exit(subprocess.call([sys.executable, sys.argv[2], "where"]))')
+        done = subprocess.run([sys.executable, '-c', code, str(gone), str(FINDER)], env=env,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout.strip(), done.stderr), (0, str(cli), ''))
+
+    def test_the_run_of_version_has_no_path_folder_that_the_lookup_skips(self):
+        host = find_cli.Host(system='linux', folders=[str(self.bin), str(self.repo / 'tools'), 'rel'],
+                             env={'PATH': 'x', 'KEEP': '1'}, home=str(self.home),
+                             cwd=str(self.work), repo=str(self.repo))
+        env = find_cli.child_env(host)
+        self.assertEqual(env['PATH'], str(self.bin))
+        self.assertEqual(env['KEEP'], '1')
+
     def test_a_usage_error_gives_exit_2(self):
         for args in ((), ('wrong',), ('where', 'extra')):
             with self.subTest(args=args):
