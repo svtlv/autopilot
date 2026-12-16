@@ -107,7 +107,8 @@ The driver started as one file and grew into a package beside a thin entry point
 - The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
 - The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
 - The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
-- Owner steps: allow Actions to open pull requests in the repository settings, push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
+- Owner steps: allow Actions to open pull requests in the repository settings, protect the `v*` tags with a ruleset (no update, no delete), push the tag, and merge the cask pull request. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
 - No story and no agent pushes a tag or makes a release.
 
 ## Autopilot Test Isolation

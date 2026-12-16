@@ -123,7 +123,7 @@ def problems(text, writers):
             continue
         if job['permissions'] != WRITER_PERMISSIONS:
             found.append(f"{name} has the permissions {job['permissions']}")
-        if TAG_CONDITION not in job['if'] or PUSH_CONDITION not in job['if']:
+        if [part.strip() for part in job['if'].split('&&')] != [PUSH_CONDITION, TAG_CONDITION]:
             found.append(f'{name} does not need a pushed tag')
         missing = writers[name] - set(job['needs'])
         if missing:
@@ -167,6 +167,10 @@ class ParserAndRules(unittest.TestCase):
         self.assertIn('publish does not need a pushed tag', problems(text, self.WRITERS))
         no_if = text.replace("    if: github.event_name == 'push'\n", '')
         self.assertIn('publish does not need a pushed tag', problems(no_if, self.WRITERS))
+
+    def test_an_or_condition_of_a_write_job_fails(self):
+        text = good_text().replace(' && startsWith', ' || startsWith')
+        self.assertIn('publish does not need a pushed tag', problems(text, self.WRITERS))
 
     def test_a_write_job_that_misses_a_needed_job_fails(self):
         self.assertEqual(problems(good_text(), {'publish': {'build', 'smoke'}}),
@@ -284,6 +288,45 @@ class RealWorkflows(unittest.TestCase):
         self.assertIn('gh pr create --base master', text)
         self.assertIn("if: ${{ !contains(github.ref_name, '-') }}", text)  # no cask for a pre-release
         self.assertLess(text.index('gh release create'), text.index('gh pr create'))
+
+    def test_the_publish_job_checks_the_tag_and_can_resume(self):
+        text = self.release['jobs'][WRITER]['text']
+        # the tag must still point to the tested commit before anything is published
+        self.assertIn('git ls-remote origin', text)
+        self.assertIn('GITHUB_SHA', text)
+        self.assertLess(text.index('git ls-remote origin'), text.index('gh release create'))
+        # a retry after a failed cask pull request skips the release that exists
+        self.assertIn('gh release view "$TAG"', text)
+        self.assertIn('gh pr list --head "$branch"', text)
+        # a draft of a failed upload is no release: it is deleted, and the release is made again
+        self.assertIn('--json isDraft', text)
+        self.assertIn('draft=$(gh release view "$TAG" --json isDraft', text)  # a failed lookup stops
+        self.assertIn('$2 == ref "^{}"', text)  # the tag check matches the full ref name
+        # the cask branch check matches the full ref name, not the tail of `try/homebrew-1.0.0`
+        self.assertIn('--heads origin "refs/heads/$branch"', text)
+        self.assertIn("$2 == ref { found = 1 }", text)
+        # a retry that skips the release checks that the published files equal this build
+        self.assertIn('gh release download "$TAG"', text)
+        self.assertIn('cmp -s "$file"', text)
+        self.assertLess(text.index('gh release download "$TAG"'), text.index('skip the creation'))
+        self.assertIn('gh release delete "$TAG"', text)
+        # only a draft that the workflow made is deleted: the draft of a maintainer stops the job
+        self.assertIn('--json author', text)
+        self.assertLess(text.index('--json author'), text.index('gh release delete "$TAG"'))
+        self.assertIn('"$author" != "github-actions[bot]"', text)
+        # a closed pull request that is not merged stops the job; the reused branch holds the cask
+        self.assertIn('--json state,isCrossRepository', text)
+        self.assertIn("grep -qE '^(OPEN|MERGED)$'", text)
+        self.assertIn('closed and not merged', text)
+        # no rename detection: a file moved to the cask path shows its old path too
+        self.assertIn('git diff --name-only --no-renames "origin/master...origin/$branch"', text)
+        # a closed pull request stops the job only while its branch exists (GitHub keeps the closed pull request)
+        self.assertLess(text.index('branch_exists=true'), text.index('closed and not merged'))
+        self.assertIn('[ "$branch_exists" = true ]', text)
+        self.assertIn('cmp -s - dist/Casks/autopilot.rb', text)
+        # only a pull request of this repository into master stops the cask pull request
+        self.assertIn('--base master', text)
+        self.assertIn('isCrossRepository == false', text)
 
     def test_the_text_uses_the_version_file_and_utf8(self):
         self.assertIn('python-version-file: .python-version', self.release_text)

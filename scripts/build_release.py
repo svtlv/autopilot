@@ -203,10 +203,49 @@ def cask_text(version, shas, base_url=DEFAULT_BASE_URL):
             'end\n')
 
 
+def inside_folder(target, folder):
+    """True when `target` is `folder` or lies below it. The names are compared without case, and an
+    existing path by identity (`samefile`), so two names of one folder match on any file system."""
+    if target == folder or folder in target.parents:
+        return True
+    # a name that differs only in case may reach the folder on a case-insensitive file system, also
+    # before the folder exists: refuse it on every system (a folder `casks` is no use here)
+    folded, reserved = [part.casefold() for part in target.parts], [part.casefold() for part in folder.parts]
+    if folded[:len(reserved)] == reserved:
+        return True
+    if not folder.exists():
+        return False
+    for candidate in [target] + list(target.parents):
+        try:
+            if candidate.exists() and os.path.samefile(candidate, folder):
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def build(out, base_url=DEFAULT_BASE_URL):
     """Write the archives, `checksums.txt` and the cask below `out`. The written paths."""
     version = read_version()
     out = Path(out)
+    reserved = (ROOT / CASK).parent.resolve()
+    paths = [out / archive_name(version, os_name) for os_name in OS_NAMES] + [out / CHECKSUMS, out / CASK]
+    root = out.resolve()
+    seen = {}
+    for path in [out] + paths:
+        target = path.resolve()  # follows a symbolic link, so a link into `Casks/` is caught
+        if inside_folder(target, reserved):
+            raise ReleaseError(f'the output path {path} would write into {reserved}: '
+                               'only the release pull request writes the cask of the repository')
+        if path != out and root not in target.parents:
+            raise ReleaseError(f'the output path {path} leaves the output folder {root}')
+        if path != out:
+            if target in seen:
+                raise ReleaseError(f'the output paths {seen[target]} and {path} are the same file')
+            seen[target] = path
+            if target.is_file() and target.stat().st_nlink > 1:
+                # a hard link shares its data with another path: a write would change that file too
+                raise ReleaseError(f'the output path {path} has more than one hard link')
     out.mkdir(parents=True, exist_ok=True)
     written, shas = [], {}
     for os_name in OS_NAMES:

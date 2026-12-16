@@ -182,6 +182,87 @@ class Repeatable(Built):
         after = {path.name: path.read_bytes() for path in casks.rglob('*') if path.is_file()}
         self.assertEqual(before, after)
 
+    def test_an_output_folder_that_reaches_the_casks_folder_of_the_repository_is_refused(self):
+        casks = ROOT / 'Casks'
+        before = {path.name: path.read_bytes() for path in casks.rglob('*') if path.is_file()}
+        for out in (ROOT, ROOT / 'dist' / '..', casks.parent / 'Casks' / '..'):
+            with self.subTest(out=str(out)):
+                with self.assertRaises(build_release.ReleaseError):
+                    build_release.build(out)
+        after = {path.name: path.read_bytes() for path in casks.rglob('*') if path.is_file()}
+        self.assertEqual(before, after)
+
+    def test_a_link_in_the_output_folder_that_reaches_the_casks_folder_is_refused(self):
+        casks = ROOT / 'Casks'
+        before = {path.name: path.read_bytes() for path in casks.rglob('*') if path.is_file()}
+        for name in ('checksums.txt', f'autopilot_{self.version}_linux.tar.gz'):
+            with self.subTest(name=name):
+                out = Path(tempfile.mkdtemp(dir=self.tmp))
+                try:
+                    (out / name).symlink_to(casks / 'autopilot.rb')
+                except (OSError, NotImplementedError):
+                    self.skipTest('no symbolic links on this system')
+                with self.assertRaises(build_release.ReleaseError):
+                    build_release.build(out)
+                self.assertEqual([path.name for path in out.iterdir()], [name])
+        after = {path.name: path.read_bytes() for path in casks.rglob('*') if path.is_file()}
+        self.assertEqual(before, after)
+
+    def test_a_link_in_the_output_folder_that_leaves_it_is_refused(self):
+        target = Path(tempfile.mkdtemp(dir=self.tmp)) / 'other.txt'
+        target.write_text('keep', encoding='utf-8')
+        out = Path(tempfile.mkdtemp(dir=self.tmp))
+        try:
+            (out / 'checksums.txt').symlink_to(target)
+        except (OSError, NotImplementedError):
+            self.skipTest('no symbolic links on this system')
+        with self.assertRaises(build_release.ReleaseError):
+            build_release.build(out)
+        self.assertEqual(target.read_text(encoding='utf-8'), 'keep')
+
+    def test_two_output_paths_that_resolve_to_one_file_are_refused(self):
+        out = Path(tempfile.mkdtemp(dir=self.tmp))
+        archive = out / f'autopilot_{self.version}_linux.tar.gz'
+        archive.write_text('keep', encoding='utf-8')
+        try:
+            (out / 'checksums.txt').symlink_to(archive)
+        except (OSError, NotImplementedError):
+            self.skipTest('no symbolic links on this system')
+        with self.assertRaises(build_release.ReleaseError):
+            build_release.build(out)
+        self.assertEqual(archive.read_text(encoding='utf-8'), 'keep')
+
+    def test_an_output_file_with_a_second_hard_link_is_refused(self):
+        other = Path(tempfile.mkdtemp(dir=self.tmp)) / 'other.txt'
+        other.write_text('keep', encoding='utf-8')
+        out = Path(tempfile.mkdtemp(dir=self.tmp))
+        try:
+            os.link(other, out / 'checksums.txt')
+        except (OSError, NotImplementedError, AttributeError):
+            self.skipTest('no hard links on this system')
+        with self.assertRaises(build_release.ReleaseError):
+            build_release.build(out)
+        self.assertEqual(other.read_text(encoding='utf-8'), 'keep')
+
+    def test_another_case_of_the_casks_folder_is_refused(self):
+        root = Path(tempfile.mkdtemp(dir=self.tmp))
+        (root / 'Casks').mkdir()
+        if not (root / 'casks').exists():
+            self.skipTest('the file system tells the case of a name apart')
+        with mock.patch.object(build_release, 'ROOT', root):
+            with self.assertRaises(build_release.ReleaseError):
+                build_release.build(root / 'casks')
+        self.assertEqual(list((root / 'Casks').iterdir()), [])
+
+    def test_another_case_of_the_casks_folder_is_refused_before_the_folder_exists(self):
+        root = Path(tempfile.mkdtemp(dir=self.tmp))
+        with mock.patch.object(build_release, 'ROOT', root):
+            for name in ('casks', 'CASKS'):
+                with self.subTest(name=name):
+                    with self.assertRaises(build_release.ReleaseError):
+                        build_release.build(root / name)
+        self.assertEqual(list(root.iterdir()), [])
+
 
 class Checksums(Built):
     def test_the_file_has_one_sorted_line_for_each_archive(self):
