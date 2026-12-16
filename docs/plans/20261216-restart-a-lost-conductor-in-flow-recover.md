@@ -92,8 +92,8 @@ This is Story 6 of the epic `docs/designs/20261215-move-the-autopilot-cli-and-pl
 
 ### Task 4: Update project documents
 
-- [ ] check `AGENTS.md`: the rule about the claim label `driver` already says "no chat starts a worker for it"; change it only if it says that `flow recover` gives no item for a lost conductor
-- [ ] do not edit the epic file by hand if the driver marks Story 6 as done at merge
+- [x] check `AGENTS.md`: the rule about the claim label `driver` already says "no chat starts a worker for it"; change it only if it says that `flow recover` gives no item for a lost conductor (checked: no change needed)
+- [x] do not edit the epic file by hand if the driver marks Story 6 as done at merge (not edited)
 
 ## Post-Completion
 - A manual check in a real chat: kill a real conductor, run `AP flow recover --flow <flow>`, run the given command, and watch `flow next`. This needs a real flow, so the plan does not run it.
