@@ -128,9 +128,13 @@ class JobCase(unittest.TestCase):
         return watchdogjob.ensure(self.root)
 
     def record(self, **fields):
-        """job.json of an earlier start."""
-        common.write_json(watchdogjob.home(self.root) / 'job.json',
-                          {**self.old, 'version': '2.1.0', 'method': 'launchd', **fields})
+        """job.json of an earlier start of this CLI. cli=None: a job of the 2.2.1 plugin, which
+        wrote no such key."""
+        job = {**self.old, 'version': watchdogjob.LEGACY_VERSION,
+               'cli': watchdogjob.cli_version(), 'method': 'launchd', **fields}
+        if job['cli'] is None:
+            del job['cli']
+        common.write_json(watchdogjob.home(self.root) / 'job.json', job)
 
     def job(self):
         return watchdogjob.read_job(self.root)
@@ -234,17 +238,18 @@ class LoginEnvironment(JobCase):
 
 
 class RepairAndUpgrade(JobCase):
-    """Which plugin the watchdog comes from, after an update."""
+    """Which CLI the watchdog comes from, after an update (test_autopilot_upgrade_watchdog.py has
+    the update from the 2.2.1 plugin)."""
 
     def test_a_process_with_another_start_token_is_never_ended(self):
         path = watchdogjob.run_lock(self.root)
         self.ends = set()
         # this pid belongs to another process now: the watchdog is gone
-        self.record(version='2.0.0')
+        self.record(cli='2.0.0')
         guards.lock_by(path, os.getpid(), 'another start')
         self.assertEqual(self.ensure('linux'), 'systemd')
         # nobody knows which process it is
-        self.record(version='2.0.0')
+        self.record(cli='2.0.0')
         guards.lock_by(path, os.getpid(), None)
         with self.assertRaisesRegex(watchdogjob.WatchdogError, 'does not end'):
             self.ensure('linux')
@@ -252,7 +257,8 @@ class RepairAndUpgrade(JobCase):
 
 
 class CliVersion(unittest.TestCase):
-    """The version of the job record: the version of the CLI, from its VERSION file."""
+    """The versions of the job record: the version of the CLI, from its VERSION file, and the last
+    version of the old plugin line."""
 
     def test_the_version_file_gives_it(self):
         folder = guards.temp_folder(self)
@@ -264,7 +270,8 @@ class CliVersion(unittest.TestCase):
 
     def test_the_job_record_holds_the_version_of_the_cli_and_no_plugin_manifest(self):
         self.assertEqual(watchdogjob.cli_version(), resources.cli_version())
-        self.assertEqual(watchdogjob.own_job()['version'], resources.cli_version())
+        job = watchdogjob.own_job()
+        self.assertEqual((job['version'], job['cli']), ('2.2.1', resources.cli_version()))
 
 
 class Commands(JobCase):
@@ -280,6 +287,15 @@ class Commands(JobCase):
         self.assertIn('the watchdog does not start', found['start_error']['error'])
         self.assertEqual(len(watchdogjob.start_errors(self.root)), 1)
         self.assertFalse(found['running'])
+
+    def test_the_status_shows_a_job_of_the_cli_and_one_of_the_221_plugin(self):
+        for version in ('2.1.0', None):
+            with self.subTest(cli=version):
+                self.record(cli=version)
+                found, code = self.ap('status')
+                self.assertEqual((found['job'], code), (self.job(), 0))
+                self.assertEqual((found['job']['version'], found['job'].get('cli')),
+                                 ('2.2.1', version))
 
     def test_stop_removes_the_job_and_ends_the_watchdog(self):
         expected = {'darwin': ['bootout', 'print'],

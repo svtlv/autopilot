@@ -1,0 +1,122 @@
+{
+ "status": "waiting",
+ "seq": 7,
+ "events": [
+  {
+   "seq": 1,
+   "t": "12:00:53",
+   "kind": "started",
+   "attempt": 1
+  },
+  {
+   "seq": 2,
+   "t": "12:00:53",
+   "kind": "section",
+   "section": "plan iteration 1",
+   "phase": "planning"
+  },
+  {
+   "seq": 3,
+   "t": "12:00:54",
+   "kind": "waiting",
+   "prompt": {
+    "kind": "question",
+    "question": "Which cache backend?",
+    "options": [
+     "Redis",
+     "In-memory, local"
+    ],
+    "free_text": true,
+    "asked_at": 1797415254.223688,
+    "policy_key": "question",
+    "queue": true,
+    "deadline": null,
+    "remind_at": null,
+    "reminded": false,
+    "id": 3
+   }
+  },
+  {
+   "seq": 4,
+   "t": "12:00:54",
+   "kind": "extended",
+   "seconds": null
+  },
+  {
+   "seq": 5,
+   "t": "12:00:55",
+   "kind": "answered",
+   "summary": "In-memory, local",
+   "by": "agent",
+   "reason": "no new service"
+  },
+  {
+   "seq": 6,
+   "t": "12:00:56",
+   "kind": "waiting",
+   "prompt": {
+    "kind": "draft",
+    "question": "Review the plan draft",
+    "actions": [
+     "accept",
+     "revise",
+     "edited",
+     "reject"
+    ],
+    "draft_file": "@STATE@/sessions/20261216-120052-plan-1310/draft.md",
+    "edited_file": "@REPO@/docs/plans/autopilot-draft.20261216-120052-plan-1310.MD",
+    "asked_at": 1797415256.0182002,
+    "policy_key": "draft",
+    "queue": true,
+    "deadline": null,
+    "remind_at": null,
+    "reminded": false,
+    "id": 6
+   }
+  },
+  {
+   "seq": 7,
+   "t": "12:00:56",
+   "kind": "extended",
+   "seconds": null
+  }
+ ],
+ "pid": 2147483646,
+ "attempt": 1,
+ "restarts": [],
+ "started": 1797415253.1091971,
+ "last_seq": 7,
+ "task_log": {},
+ "pid_token": "a process of 2.2.1 that is gone",
+ "updated": 1797415256.298107,
+ "waiting": {
+  "kind": "draft",
+  "question": "Review the plan draft",
+  "actions": [
+   "accept",
+   "revise",
+   "edited",
+   "reject"
+  ],
+  "draft_file": "@STATE@/sessions/20261216-120052-plan-1310/draft.md",
+  "edited_file": "@REPO@/docs/plans/autopilot-draft.20261216-120052-plan-1310.MD",
+  "asked_at": 1797415256.0182002,
+  "policy_key": "draft",
+  "queue": true,
+  "deadline": null,
+  "remind_at": null,
+  "reminded": false,
+  "id": 6
+ },
+ "child_pid": 2147483646,
+ "child_token": "a process of 2.2.1 that is gone",
+ "spawning": false,
+ "section": "plan iteration 1",
+ "phase": "planning",
+ "answered_at": 1797415255.973919,
+ "repo_draft": {
+  "path": "@REPO@/docs/plans/autopilot-draft.20261216-120052-plan-1310.MD",
+  "sha256": "661b0ff7bcf9907a9c3a67b26a952988ca5c8b43ea57786ee00317084af1a2af"
+ },
+ "draft_edit_file": "@REPO@/docs/plans/autopilot-draft.20261216-120052-plan-1310.MD"
+}

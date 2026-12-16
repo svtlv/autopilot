@@ -1,0 +1,5 @@
+{"t": "2026-12-16 12:00:52", "kind": "note", "by": "autopilot", "text": "account: default", "reason": "the supervisor and the runner run under this account"}
+{"t": "2026-12-16 12:00:52", "kind": "decision", "by": "autopilot", "text": "added --wait=900s", "reason": "wait_on_limit is not set: let the runner wait on rate limits and retry the same step instead of exiting"}
+{"t": "2026-12-16 12:00:54", "kind": "note", "by": "autopilot", "text": "more time to answer: no auto-answer", "reason": "Which cache backend?"}
+{"t": "2026-12-16 12:00:55", "kind": "answer", "by": "agent", "prompt": "question", "question": "Which cache backend?", "options": ["Redis", "In-memory, local"], "answer": "In-memory, local", "reason": "no new service"}
+{"t": "2026-12-16 12:00:56", "kind": "note", "by": "autopilot", "text": "more time to answer: no auto-answer", "reason": "Review the plan draft"}

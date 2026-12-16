@@ -43,6 +43,11 @@ class BoundsTest(unittest.TestCase):
         self.assertTrue(text.endswith(tail))
         self.assertIn(str(len(text) - decidejob.TEXT_LIMIT), marker)
         self.assertNotIn('M', out)
+        self.assertEqual(decidejob.bounded(out), out)  # a second cut would give a wrong number
+
+    def test_a_marker_in_a_long_text_does_not_stop_the_cut(self):
+        text = decidejob.TEXT_MARKER.format(n=7) + '\n' + 'x' * 20000
+        self.assertLess(len(decidejob.bounded(text)), decidejob.TEXT_LIMIT + decidejob.CUT_ROOM)
 
 
 class JobTest(unittest.TestCase):

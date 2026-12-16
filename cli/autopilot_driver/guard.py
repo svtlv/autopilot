@@ -217,3 +217,18 @@ def newest(session, metas=None):
     """The newest session of the chain of session: session itself when nothing resumes it."""
     metas = session_metas() if metas is None else metas
     return max(chain(session, metas), key=lambda sid: age_key(sid, metas.get(sid)))
+
+
+def stop_request(sdir):
+    """True when the inbox holds a stop that the supervisor did not read: at once, or after the
+    task (with no later cancel)."""
+    queued = False
+    for path in sorted((sdir / 'inbox').glob('*.json')):
+        msg = common.read_json(path)
+        if not isinstance(msg, dict):
+            continue
+        if msg.get('stop'):
+            return True
+        if 'stop_after_task' in msg:
+            queued = bool(msg['stop_after_task'])
+    return queued

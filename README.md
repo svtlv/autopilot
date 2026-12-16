@@ -21,7 +21,7 @@ codex plugin marketplace add svtlv/autopilot
 codex plugin add autopilot@svtlv-autopilot
 ```
 
-**Update.** Update the marketplace, then the plugin:
+**Update.** From the 2.2.1 plugin, follow [Upgrade From the 2.2.1 Plugin](./docs/upgrade-from-2.2.1.md): install the CLI first, and keep your active flows. Then update the marketplace and the plugin:
 
 ```bash
 claude plugin marketplace update svtlv-autopilot

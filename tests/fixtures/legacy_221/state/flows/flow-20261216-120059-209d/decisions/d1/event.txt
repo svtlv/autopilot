@@ -1,0 +1,4 @@
+The plan session 20261216-120059-plan-0624 waits on its prompt 3 (question).
+Question: Which cache backend?
+1) Redis
+2) In-memory, local

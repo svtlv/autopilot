@@ -1,0 +1,48 @@
+{
+ "pid": 2147483646,
+ "token": "a process of 2.2.1 that is gone",
+ "state": "waiting",
+ "stage": null,
+ "step": null,
+ "design_session": null,
+ "superseded": [],
+ "handled": {
+  "20261216-120052-plan-1310:3:61f01b776b392a2e9987039dd6ffa840d3daa008": "flow-20261216-120051-e454.d1",
+  "20261216-120052-plan-1310:6:5c225926127f95124877617750c5d152a1f3977c": "flow-20261216-120051-e454.q1"
+ },
+ "check": null,
+ "explain": null,
+ "review_qid": null,
+ "ask": null,
+ "stories": {
+  "simple": {
+   "stage": "plan",
+   "plan_session": "20261216-120052-plan-1310",
+   "plan_file": null,
+   "run_session": null,
+   "superseded": [],
+   "ask": null,
+   "limit_rule": null,
+   "decision": null,
+   "failed": {},
+   "ci": null,
+   "fix": {},
+   "title": null,
+   "goal": null,
+   "places": [],
+   "place": null,
+   "explain": null,
+   "question": null,
+   "revisions": 0,
+   "revise": null,
+   "published": null
+  }
+ },
+ "epic": null,
+ "changes": {},
+ "stop_reason": null,
+ "restarts": 0,
+ "restart_mark": null,
+ "refused": null,
+ "updated": 1797415257.869161
+}

@@ -1,0 +1,149 @@
+{
+ "id": "d1",
+ "ref": "flow-20261216-120051-e454.d1",
+ "flow": "flow-20261216-120051-e454",
+ "event": "plan-prompt",
+ "story": null,
+ "subject": {
+  "session": "20261216-120052-plan-1310",
+  "prompt": "3"
+ },
+ "state": "settled",
+ "created": 1797415254.3864992,
+ "timeout_s": 1200,
+ "job": "@STATE@/flows/flow-20261216-120051-e454/decisions/d1/job.md",
+ "job_sha": "5256fd353b1b9ad97f9770fc859cc9ee6fa3a4162ecfd9367dd40fe79802b650",
+ "folder": "@REPO@",
+ "command": {
+  "argv": [
+   "@BIN@/claude",
+   "-p",
+   "Read the decision job file @STATE@/flows/flow-20261216-120051-e454/decisions/d1/job.md and do exactly what it says. Write the result file that the job names, then stop.",
+   "--add-dir",
+   "@STATE@/flows/flow-20261216-120051-e454/decisions/d1/out"
+  ],
+  "cli_args": [],
+  "executor": "claude",
+  "runner_command": "claude",
+  "policy": {
+   "question": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "planner clarifying question"
+   },
+   "choice": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "planner multiple choice"
+   },
+   "yesno": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "planner yes/no"
+   },
+   "draft": {
+    "timeout": 1800,
+    "remind_before": 600,
+    "about": "plan draft review"
+   },
+   "text": {
+    "timeout": null,
+    "remind_before": null,
+    "about": "free-text prompt without a safe default"
+   },
+   "runtime": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "runner prompt during execution (the run is blocked)"
+   },
+   "decide": {
+    "timeout": 3600,
+    "remind_before": 900,
+    "about": "implement or stop after the plan explanation; 0: do not ask"
+   },
+   "run_start": {
+    "timeout": 1800,
+    "remind_before": 600,
+    "about": "start a standalone run"
+   },
+   "limit": {
+    "timeout": 1800,
+    "remind_before": null,
+    "about": "long rate limit: switch executor or wait"
+   },
+   "recovery": {
+    "timeout": 900,
+    "remind_before": null,
+    "about": "recovery step that needs a choice"
+   },
+   "preflight": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "preflight choice (worktree, spec override, doc drift, session)"
+   },
+   "plan_pick": {
+    "timeout": null,
+    "remind_before": null,
+    "about": "which plan to run when several exist"
+   },
+   "plan_check": {
+    "timeout": 900,
+    "remind_before": null,
+    "about": "redesign a plan the runner cannot run well"
+   },
+   "plan_review": {
+    "timeout": 1800,
+    "remind_before": null,
+    "about": "any changes to the finished plan (plan-only flow)"
+   },
+   "review_pick": {
+    "timeout": 600,
+    "remind_before": null,
+    "about": "the runner's plan review: External reviewer, Same agent or Skip review"
+   },
+   "review_apply": {
+    "timeout": 900,
+    "remind_before": null,
+    "about": "which of the runner's plan review findings to apply"
+   },
+   "triage": {
+    "timeout": 900,
+    "remind_before": null,
+    "about": "one story or an epic: the path of a new task"
+   },
+   "design": {
+    "timeout": 3600,
+    "remind_before": 900,
+    "about": "design (epic) draft review"
+   }
+  }
+ },
+ "starts": [
+  {
+   "session": "20261216-120054-decide-5d23",
+   "time": 1797415254.452985,
+   "end": 1797415256.969949,
+   "problem": null,
+   "host": "claude",
+   "model": null,
+   "effort": null,
+   "source": "rule",
+   "reason": "this repository uses no router: agrouter was not called",
+   "fail": null,
+   "brief_sha": null,
+   "job_sha": "5256fd353b1b9ad97f9770fc859cc9ee6fa3a4162ecfd9367dd40fe79802b650",
+   "reused": false,
+   "warned": false,
+   "newest": "20261216-120054-decide-5d23",
+   "status": "done"
+  }
+ ],
+ "outcome": "answered",
+ "summary": "the local store needs no new service",
+ "qid": null,
+ "file_sha": null,
+ "check": "ok",
+ "problem": null,
+ "driver_question": null,
+ "fix": null
+}

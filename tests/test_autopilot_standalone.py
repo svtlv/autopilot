@@ -427,7 +427,7 @@ class TheChildScript(StandaloneCase):
         self.assertEqual(out['version'], version)
         for job in (out['job'], out['own']):
             self.assertEqual(job['driver'], str(self.driver))
-            self.assertEqual(job['version'], version)
+            self.assertEqual((job['version'], job['cli']), ('2.2.1', version))
             if WINDOWS:  # pythonw.exe stands for python.exe
                 self.assertEqual(Path(job['python']).stem.lower().rstrip('w'),
                                  Path(sys.executable).stem.lower().rstrip('w'))

@@ -321,8 +321,10 @@ status, a stop, another model) follows "Mid-Run Requests" in `control.md`.
 ## Recover the Flow
 
 `AP flow recover --flow <flow>` reads the state and changes nothing, so it
-is always safe. A part of the flow that its conductor runs gets no item. A
-lost conductor gives one item for the flow: the command that starts it again.
+is always safe. One exception: a decision model whose job names a gone
+plugin path gets a new `job.md` and starts again. A part of the flow that
+its conductor runs gets no item. A lost conductor gives one item for the
+flow: the command that starts it again.
 
 ```
 LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
@@ -344,7 +346,7 @@ runs the command of an item or asks the user. A lost conductor gives a
 | `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after 3 starts with no progress. Read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. For a lost conductor the command is `AP flow conduct --flow <flow>`: run it in the background, like the `refused` row. A second start is harmless (the process lock). |
 | `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
-| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
+| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
 
 On `nothing to recover` with another reason, run `flow next` again: it
 reports a lost session after 3 minutes. Write no command by hand and add no

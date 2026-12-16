@@ -100,6 +100,10 @@ other skills are in [Skills](#skills).
 
 ### Upgrade Notes
 
+These notes are for the update from 2.1.0 to 2.2.0. For the update from 2.2.1
+to the CLI, active flows continue: see
+[Upgrade From the 2.2.1 Plugin](https://github.com/svtlv/autopilot/blob/master/docs/upgrade-from-2.2.1.md).
+
 1. The chat contract changed. The chat starts a flow, watches
    `AP flow next`, shows the queue questions and takes the change
    requests. It starts no subagent.
@@ -121,7 +125,7 @@ sleep and a change of account. It adds no config key. The config stays
 |---|---|---|
 | Limit recovery | At a usage limit of Claude Code or Codex, the chat sleeps until the reset. Then `AP flow wake` wakes it. Every autopilot process resumes at its exact step. | [After a Kill](#after-a-kill), [The Session Resume](#the-session-resume) |
 | State mirror | The driver keeps a copy of its state in the Git folder. `AP flow rebuild` brings a lost flow back from it. | [Lost State](#lost-state) |
-| Recovery plan | `AP flow recover` names the one action that continues a flow after a kill. It changes nothing. `AP resume` starts a lost session again. | [After a Kill](#after-a-kill) |
+| Recovery plan | `AP flow recover` names the one action that continues a flow after a kill. It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again. `AP resume` starts a lost session again. | [After a Kill](#after-a-kill) |
 | Watchdog | A user job restarts a lost supervisor. `AP watchdog status` shows it and `AP watchdog stop` ends it. | [The Watchdog](#the-watchdog) |
 | Account check and switch | `AP account` shows the account of the environment. `AP quota-probe` asks if it is free. A flow follows a change of account at any stage. | [After an Account Change](#after-an-account-change) |
 | Ralphex session resume | A restarted runner continues its own session, also through the generated Codex wrapper. | [The Session Resume](#the-session-resume) |
@@ -375,8 +379,10 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` only reads the state. It finds each lost session,
-conductor and command, and says what continues it. The watchdog starts a lost
+**Note:** `flow recover` only reads the state. One exception: a decision model
+whose job names a gone plugin path gets a new `job.md` and starts again. The
+command finds each lost session, conductor and command, and says what continues
+it. The watchdog starts a lost
 conductor again, and `flow recover` gives one command that starts it too.
 
 A session is lost when its supervisor is dead but the session did not end.
@@ -453,7 +459,7 @@ starts the watchdog when none runs.
 | You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
-| The plugin is updated | The next session start replaces the older watchdog. The runs continue. |
+| The CLI is updated | The next session start replaces the older watchdog, also one of the 2.2.1 plugin. The runs continue. |
 | The watchdog does not have a login variable of the run, or has another value | It starts nothing. You get one wake line or notification. |
 
 A user job does not have the variables of your shell. The driver records the
@@ -655,7 +661,7 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor gives one `continue` item (`AP flow conduct`). It changes nothing |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |
@@ -703,7 +709,7 @@ The CLI runs from a copy of `cli/` alone.
 | `guard`, `watchdog`, `watchdogjob`, `conductwatch` | the watchdog: the guard record and the progress of a session, the checks and restarts, the user job on each system, the restart of a lost conductor |
 | `wakeplan`, `wakecmd`, `waitcli`, `idlewake` | the wake-up at a limit reset: the wake record of a flow, `flow wake` and its parser; the wake-up of an idle flow |
 | `grouped`, `ciwait`, `loginwait`, `netwait` | less model use and the waits: held updates, the CI checks, the login status and its question, the network error of a CLI and the network check |
-| `decide`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
+| `decide`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qnudge`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the notification and the nudge process, `extend` of a held prompt, the sessions that wait for you |
 | `supervisor/` | the detached supervisor: `core`, `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `decision` (the one attempt of a decision model) |
 | `cli` | the argparse parser and `main` |

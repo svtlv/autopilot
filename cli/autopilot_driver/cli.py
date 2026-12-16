@@ -431,7 +431,8 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_next)
     s = flow.add_parser('recover', help='after a kill: one action for each lost session and '
                                         'unfinished operation, and one command that starts a '
-                                        'lost conductor (changes nothing)')
+                                        'lost conductor (it only gives a decision model a new '
+                                        'job when its old plugin is gone)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)

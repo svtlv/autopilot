@@ -1,0 +1,50 @@
+{
+ "flow": "flow-20261216-120042-16b1",
+ "kind": "simple",
+ "task": "add the cache",
+ "owner": null,
+ "tab": null,
+ "agent": null,
+ "repo": "@REPO@",
+ "base_branch": "main",
+ "created": 1797415242.902167,
+ "created_iso": "2026-12-16T12:00:42",
+ "state_root": "@STATE@",
+ "stage": "publish",
+ "state": "done",
+ "design": null,
+ "steps": {},
+ "path_rule": true,
+ "workers": {
+  "driver": {
+   "worker": "driver",
+   "stage": "publish",
+   "step": null,
+   "claimed": 1797415247.54367,
+   "claimed_iso": "2026-12-16T12:00:47",
+   "state": "released",
+   "restarts": 0,
+   "ended": 1797415249.414197
+  }
+ },
+ "restarts": {},
+ "baseline": {
+  "docs/plans/20261201-cache.md": "5e93130e7325c55e"
+ },
+ "git_dir": "@REPO@/.git",
+ "plan": "@REPO@/docs/plans/20261201-cache.md",
+ "cli_args": [],
+ "conduct": true,
+ "updated": 1797415250.750176,
+ "publish": {
+  "pr": "https://github.com/o/r/pull/1",
+  "branch": "feature/cache",
+  "base": "main",
+  "remote": "origin",
+  "session": "20261216-120045-run-b713",
+  "done": true
+ },
+ "done_at": 1797415249.3880289,
+ "ends": 1,
+ "reported": 1797415250.7501729
+}
