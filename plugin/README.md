@@ -352,7 +352,7 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
 ```
 **Note:** `flow recover` only reads the state. It finds each lost session,
 conductor and command, and says what continues it. The watchdog starts a lost
-conductor again.
+conductor again, and `flow recover` gives one command that starts it too.
 
 A session is lost when its supervisor is dead but the session did not end.
 `AP resume` then also restores the state of the lost supervisor:
@@ -622,7 +622,7 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item. It changes nothing |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor gives one `continue` item (`AP flow conduct`). It changes nothing |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |

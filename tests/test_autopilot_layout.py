@@ -515,7 +515,8 @@ RECOVER_ACTIONS = ('finish-op', 'watch', 'resume', 'continue', 'blocked')
 # writes each one
 RECOVER_WORDS = {'run here': 'recovertext.py', 'nothing to recover': 'recovertext.py',
                  'its conductor runs it': 'recover.py', 'its conductor stopped': 'recover.py',
-                 'no conductor runs it': 'recover.py'}
+                 'no conductor runs it': 'recover.py',
+                 'AP flow conduct --flow': 'recover.py'}
 # the texts for a chat worker of the old path: the orchestrator names none of them
 WORKER_WORDS = ('start worker', 'lives: send it this brief', 'was silent since the account change',
                 'start no new worker', 'flow release')
@@ -1768,12 +1769,12 @@ class DriverDocs(unittest.TestCase):
         self.assertIn('No chat starts a worker for it', stages)
         self.assertIn('`20261211-autopilot-requeue-after-the-conductor-ended.md`', stages)
 
-    def test_flow_recover_gives_no_worker_item_for_a_flow_of_the_conductor(self):
+    def test_flow_recover_gives_no_worker_item_but_one_start_for_a_lost_conductor(self):
         row = next(line for line in self.text('driver.md').splitlines()
                    if line.startswith('| `flow recover --flow ID'))
         for words in ('`its conductor runs it`', '`its conductor stopped`',
                       'reports a lost session and a dead conductor', 'Only the items of the chat '
-                      'stay'):
+                      'stay', '`AP flow conduct --flow ID`', 'a lost conductor'):
             with self.subTest(words=words):
                 self.assertIn(words, row)
                 if words.startswith('`its'):

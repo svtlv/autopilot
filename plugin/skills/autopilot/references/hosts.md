@@ -127,7 +127,7 @@ Each feature of a long run works without a tool of one host:
 
 | Feature | Claude Code | Codex | Another host or terminal |
 |---|---|---|---|
-| Start of a dead conductor ("Recover the Flow" in `orchestrator.md`) | The watchdog starts it again. The chat starts no subagent | The same | The same. It needs no chat and no host tool |
+| Start of a dead conductor ("Recover the Flow" in `orchestrator.md`) | The watchdog starts it again. The chat starts no subagent | The same | The same. It needs no chat and no host tool. `flow recover` also gives the user one command to start it: `AP flow conduct --flow <flow>` |
 | A decision of the flow ("The Decision Model" above) | The driver starts `claude -p` or `codex exec` | The same | The same CLI of the executor |
 | Grouped updates of `flow next` | `flow next` in the background | Poll the same process | `flow next` in short chunks. The driver groups in each case |
 | Pause on an expired login ("Expired Login" in `orchestrator.md`) | Relay the question; the user runs `claude auth login` | The same; the user runs `codex login` | The same. The script sends a desktop notification on macOS and Linux |
