@@ -440,6 +440,12 @@ class KeptItems(Recover):
         common.write_json(inbox / '2.json', {'stop_after_task': False})  # a later cancel
         self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
 
+    def test_a_failed_session_with_a_stop_request_in_its_inbox_still_resumes(self):
+        s = self.add_session(self.flow, status='failed')  # only a lost session asks the user
+        common.make_dirs(self.sdir(s) / 'inbox')
+        common.write_json(self.sdir(s) / 'inbox' / '1.json', {'stop': True})
+        self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
+
     def test_a_live_session_that_the_chat_watches_gives_no_watch_item(self):
         s = self.add_session(self.flow, live=True)
         self.check(self.one(self.flow), action='watch', session=s)
