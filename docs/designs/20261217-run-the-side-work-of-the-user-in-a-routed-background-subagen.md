@@ -11,12 +11,12 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Remove the worker flags and the claim step | none | running | `docs/plans/20261217-remove-the-worker-flags-and-the-claim-step.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-1-remove-the-worker-flags-and-the-claim-st` | [#17](https://github.com/svtlv/autopilot/pull/17) |
+| 1 | Remove the worker flags and the claim step | none | done | `docs/plans/20261217-remove-the-worker-flags-and-the-claim-step.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-1-remove-the-worker-flags-and-the-claim-st` | [#17](https://github.com/svtlv/autopilot/pull/17) |
 | 2 | Fix the resume item and the User-Agent | none | done | `docs/plans/20261217-verify-the-resume-item-and-the-user-agent.md` | `bugfix/run-the-side-work-of-the-user-in-a-routed-background-subagen-2-fix-the-resume-item-and-the-user-agent` | [#18](https://github.com/svtlv/autopilot/pull/18) |
-| 3 | The side-work record and its work place | 1 | queued | — | — | — |
-| 4 | Routing, status, report and recovery of side work | 3 | queued | — | — | — |
-| 5 | Prepare CLI 1.1.0 | 1, 2, 4 | queued | — | — | — |
-| 6 | The chat rule and the plugin minimum 1.1.0 | 5 | queued | — | — | — |
+| 3 | The side-work record and its work place | 1 | blocked | — | — | — |
+| 4 | Routing, status, report and recovery of side work | 3 | blocked | — | — | — |
+| 5 | Prepare CLI 1.1.0 | 1, 2, 4 | blocked | — | — | — |
+| 6 | The chat rule and the plugin minimum 1.1.0 | 5 | blocked | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
