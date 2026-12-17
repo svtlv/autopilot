@@ -277,6 +277,16 @@ class DocsMatchTheDriver(unittest.TestCase):
                     build_parser().parse_args(argv)
                 self.assertEqual(raised.exception.code, 2)
 
+    def test_no_command_takes_the_worker_flag(self):
+        def walk(parser, path):
+            for a in parser._actions:
+                self.assertNotIn('--worker', a.option_strings, ' '.join(path))
+                if isinstance(a.choices, dict):
+                    for name, sub in a.choices.items():
+                        if isinstance(sub, argparse.ArgumentParser):
+                            walk(sub, path + [name])
+        walk(build_parser(), ['autopilot'])
+
     def parser_of(self, words):
         found = self.top.get(words[0])
         if found is not None and len(words) > 1:

@@ -31,7 +31,6 @@ def report(sdir, st, since):
     alive = not common.owner_gone(st.get('pid'), st.get('pid_token'))
     status, waiting = st.get('status'), st.get('waiting')
     fresh = before_unsaved_prompt(st, events_since(sdir, st, since))
-    shown = fresh
     if answer_pending(sdir, st):
         status, waiting = 'running', None
     if status in ('running', 'waiting', 'restarting', 'starting') and not alive:
@@ -43,8 +42,8 @@ def report(sdir, st, since):
     return {
         'session': sdir.name, 'kind': meta.get('kind'), 'target': meta.get('target'),
         'status': status, 'seq': max([st.get('seq', 0)] + [e.get('seq', 0) for e in fresh]),
-        'new_events': [dict(e, line=event_line(e)) for e in shown],
-        'updates': [event_line(e) for e in shown if event_line(e)],
+        'new_events': [dict(e, line=event_line(e)) for e in fresh],
+        'updates': [event_line(e) for e in fresh if event_line(e)],
         'phase': st.get('phase'), 'section': st.get('section'), 'tasks': st.get('tasks'),
         'waiting': waiting, 'plan_file': st.get('plan_file'), 'epic_file': st.get('epic_file'),
         'flow': meta.get('flow'),
