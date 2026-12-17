@@ -125,5 +125,5 @@ Decisions settled in this plan:
 
 ### Task 7: Update documentation
 
-- [ ] check `README.md` and `plugin/README.md` for a text that names `--worker` or the old claim step; fix it
-- [ ] update `AGENTS.md` only if a rule names the removed code (the conductor rules name `flows.worker_lease`, which stays; its first-release text names plugin 2.3.0 as history and stays)
+- [x] check `README.md` and `plugin/README.md` for a text that names `--worker` or the old claim step; fix it (nothing to fix: only the new 2.4.0 text names them)
+- [x] update `AGENTS.md` only if a rule names the removed code (the conductor rules name `flows.worker_lease`, which stays; its first-release text names plugin 2.3.0 as history and stays)
