@@ -31,7 +31,7 @@ FENCE = 'AUTOPILOT_MIRROR_FENCE'
 MIRRORED = {
     'flows': ('flow.json', ('flow.json', 'decisions.jsonl', 'backlog.json', 'seen.json',
                             'accepted-design.md', 'wake.json', 'conductor.json',
-                            'changes.jsonl', 'epic-explain.md', 'pr-body.md'),
+                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
                                   'switch.json', 'chat-account.json', 'draft.md'), ('ops',)),

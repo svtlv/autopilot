@@ -22,7 +22,7 @@ from test_autopilot_flows import DRIVER, FlowRepo, git  # noqa: E402
 from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 from autopilot_driver import (  # noqa: E402
-    common, flows, mirror, rebuild, supervisor, watch, worktree)
+    common, flows, mirror, rebuild, side, supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -96,6 +96,27 @@ class Restore(MirrorRepo):
         for other in (1, None):  # a newer watch, running or ended
             common.write_json(path, {'pid': other})
             self.assertTrue(watch.superseded(path, me, path.with_suffix('.lock')))
+
+
+class SideRecord(MirrorRepo):
+    """Story 3: `side.json` is a mirrored file; the brief and the result are not."""
+
+    def test_the_side_record_comes_back_but_the_brief_and_the_result_do_not(self):
+        flow = self.new_flow()
+        with flows.edit_flow(flow) as info:  # a kind, so the flow takes a task
+            info['kind'] = 'simple'
+        out = side.start(flow, 'Read the zebra-quartz logs.\n', 'codex')
+        side.result_path(flow, out['id']).write_text('walrus-lantern\n', encoding='utf-8')
+        copy = self.mirror / 'flows' / flow / side.RECORD
+        self.assertTrue(copy.is_file())
+        self.assertEqual(common.read_json(copy)['tasks'][out['id']]['route'], {'host': 'codex'})
+        self.assertNotIn('zebra-quartz', copy.read_text(encoding='utf-8'))
+        self.assertFalse((self.mirror / 'flows' / flow / 'side').exists())
+        self.lose_state()
+        listed = side.list_tasks(flow)  # the lost folder comes back from the mirror
+        self.assertEqual([(t['id'], t['state'], t['route']) for t in listed],
+                         [(out['id'], 'running', {'host': 'codex'})])
+        self.assertFalse(side.task_dir(flow, out['id']).joinpath('brief.md').exists())
 
 
 class LossCheck(MirrorRepo):
