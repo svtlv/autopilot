@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (capabilities, cli, common, gate, gitpath, ini,  # noqa: E402
-                              setupcmd, setupdeps, setupmodels, setupwrite, templates, timing, toolcheck,
+                              resources, setupcmd, setupdeps, setupmodels, setupwrite, templates, timing, toolcheck,
                               tools, updates)
 
 TOOLS = ('ralphex.windows', 'agrouter', 'git', 'gh', 'claude', 'codex')
@@ -1313,6 +1313,37 @@ class GitLookup(SetupCase):
             (other / 'git.cmd').chmod(0o755)
             os.environ['PATH'] = os.pathsep.join([str(folder), str(other)])
             self.assertEqual(gitpath.trusted_git(str(folder)), str(other / 'git.cmd'))
+
+
+class LatestRelease(unittest.TestCase):
+    """The release lookup names the CLI in its User-Agent and opens no real connection."""
+
+    RELEASES = [{'tag_name': 'v9.0.0-windows.1', 'draft': True},
+                {'tag_name': 'v8.0.0'},
+                {'tag_name': 'v7.0.0-windows.2'}]
+
+    def lookup(self, **kwargs):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.read.return_value = json.dumps(self.RELEASES).encode()
+        with mock.patch.object(updates.urllib.request, 'urlopen', return_value=reply) as opener:
+            tag = updates.latest_release('owner/repo', **kwargs)
+        return tag, opener.call_args[0][0]
+
+    def test_the_header_names_the_cli_and_its_version(self):
+        tag, req = self.lookup(contains='-windows')
+        self.assertEqual(tag, 'v7.0.0-windows.2')   # the draft and the miss are skipped
+        self.assertEqual(req.get_header('User-agent'),
+                         f'autopilot-cli/{resources.cli_version()}')
+        self.assertEqual(req.get_header('Accept'), 'application/vnd.github+json')
+
+    def test_a_missing_cli_version_sends_the_name_only(self):
+        with mock.patch.object(resources, 'cli_version', return_value=None):
+            _, req = self.lookup()
+        self.assertEqual(req.get_header('User-agent'), 'autopilot-cli')
+
+    def test_a_network_error_gives_none(self):
+        with mock.patch.object(updates.urllib.request, 'urlopen', side_effect=OSError('down')):
+            self.assertIsNone(updates.latest_release('owner/repo'))
 
 
 if __name__ == '__main__':

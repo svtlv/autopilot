@@ -258,12 +258,16 @@ class Part:
     def user_first(self, s):
         """Why a session that ended must not just resume, with the step of the user in the next
         line, or None. A stop is a choice of the user, and the idle wake-up brings the chat here
-        with no word of the user."""
-        if s['status'] != 'stopped':
-            return None
-        sid = s['session']
-        return (f"{session_label(s['meta'])} {sid} was stopped\nRun AP resume "
-                f'{sid} only when the user wants this work to go on.')
+        with no word of the user. A lost session whose inbox holds a stop request (an `AP stop`
+        that a kill cut) is the same: `AP resume` would start a new session with no stop."""
+        sid, label = s['session'], session_label(s['meta'])
+        if s['status'] == 'stopped':
+            return (f'{label} {sid} was stopped\nRun AP resume '
+                    f'{sid} only when the user wants this work to go on.')
+        if s['status'] not in ENDED and guard.stop_request(s['dir']):
+            return (f'{label} {sid} is lost and its inbox holds a stop request\nAsk the user. '
+                    f'Run AP resume {sid} only when the user wants this work to go on.')
+        return None
 
     def block(self, stage, text):
         """The item that waits for the user: the reason, then the step in the lines below it."""
