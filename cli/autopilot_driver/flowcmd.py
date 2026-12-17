@@ -17,7 +17,7 @@ from . import common
 from .common import log_decision, now, one_line
 from . import (
     changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, gate, journal,
-    questions, simplestory, waiting, watchdogjob)
+    questions, side, simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
@@ -206,6 +206,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
             raise FlowError(f'flow {flow} is stopped already')
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
+    side.mark_stopped(flow)  # a side task is no claim: the flow stop marks it, the chat stops it
     flow_note(flow, 'flow stop' + (' after the current task' if after_task else ''),
               reason, by=by)
     sessions = []

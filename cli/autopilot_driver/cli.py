@@ -5,7 +5,7 @@ import sys
 
 from . import (
     changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
-    setupcli, setupcmd, waitcli)
+    setupcli, setupcmd, sidecli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -86,6 +86,7 @@ def build_parser(description=None):
     setupcmd.add_parsers(sub)
     decidecli.add_parsers(sub)
     changecli.add_parsers(sub)
+    sidecli.add_parsers(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
     s.add_argument('--max-restarts', type=int, default=2)

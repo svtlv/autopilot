@@ -5,12 +5,16 @@ session of the flow or with this command inside it stays, and so does everything
 remote branch has a commit that is not merged. The worktree goes without --force, then the
 remote branch, then the local branch with -d. Each part is safe to run again, so a kill
 between two of them is finished by the same command.
+
+A side task of kind `worktree` (`side`) has its own clean-up, `remove_side`: only a `done` task,
+the same checks of the folder, and a branch that no other branch holds a commit of stays. It
+deletes the branch with `git update-ref -d <ref> <sha>`: Git fails the delete when the tip moved.
 """
 import json
 import os
 from pathlib import Path
 
-from . import common
+from . import common, side
 from .backlog import same_path
 from .flows import FlowError, edit_flow, flow_sessions, record_step, require_flow
 from .gitlock import git_lock
@@ -19,6 +23,7 @@ from .layout import inside
 from .publish import pr_tool
 from .remotes import git_remote, remote_sha, view_argv
 from .routerlog import KEPT_LOG
+from .sideplace import branch_tip, unique_commits
 from .steps import git, is_ancestor, require_step, tail, untracked_configs
 from .worktree import RUNNER_PROGRESS, branch_owner, porcelain_paths, worktree_of
 
@@ -210,7 +215,29 @@ def pr_state(repo, host, url):
 
 
 def clean_flow(flow):
-    """`flow cleanup`: remove the run worktree of a simple flow when its pull request is merged.
+    """`flow cleanup`: remove the side worktrees that are `done`, then the run worktree of a
+    simple flow when its pull request is merged.
+
+    A flow with side tasks gets the key `side` (one result for each worktree that was tried).
+    When the run part has nothing to remove or cannot say (`FlowError`), such a flow still gets
+    the side result with the key `run_error`; a flow with no side task gets the error as before.
+    """
+    require_flow(flow)
+    sides = clean_sides(flow)
+    has_tasks = bool(side.tasks_of(flow))
+    try:
+        out = clean_run(flow)
+    except FlowError as exc:
+        if not has_tasks:
+            raise
+        return {'flow': flow, 'side': sides, 'run_error': str(exc)}
+    if has_tasks:
+        out['side'] = sides
+    return out
+
+
+def clean_run(flow):
+    """The run part of `flow cleanup`.
 
     A squash or rebase merge leaves no ancestor, so the remote branch also counts as merged
     when its tip is the head commit of the merged request.
@@ -252,3 +279,134 @@ def clean_flow(flow):
         with edit_flow(flow) as info:
             info['run'].update(worktree_removed=True, **({'cleaned': True} if out['done'] else {}))
     return dict(out, flow=flow, pr=url, state=state)
+
+
+# the worktrees of side tasks -----------------------------------------------------------------
+
+def side_result(task, folder, **fields):
+    work = task.get('work') or {}
+    return {'id': task['id'], 'removed': False, 'done': False, 'worktree': folder,
+            'branch': work.get('branch'), 'local_branch': 'kept', 'kept': [], **fields}
+
+
+def side_reasons(flow, task, registered, folder):
+    """([reasons to keep the worktree and the branch], [files to delete before the removal],
+    the tip of the branch that the checks read, or None)."""
+    work = task['work']
+    repo, branch = work['repo'], work['branch']
+    reasons, copies = [], []
+    if registered and Path(registered).is_dir():
+        if same_path(registered, require_flow(flow)['repo']):
+            reasons.append('it is the checkout of the flow')
+        elif same_path(registered, repo):
+            reasons.append('it is the main checkout of the repository')
+        else:
+            reasons, copies = folder_blockers(flow, repo, registered)
+    elif folder and Path(folder).is_dir():
+        reasons.append(f'the folder does not have {branch} checked out')
+    tip = branch_tip(repo, branch)
+    if tip:
+        try:
+            unique = unique_commits(repo, branch, tip)
+        except FlowError as exc:
+            reasons.append(str(exc))
+        else:
+            if unique:
+                reasons.append(f'the branch {branch} has {unique} commit(s) that no other branch '
+                               f'holds ({tip[:12]})')
+    return reasons, copies, tip
+
+
+def remove_side(flow, task):
+    """Remove the worktree and the local branch of a `done` side task of kind `worktree`.
+
+    Returns {id, removed (the worktree folder is gone), done (nothing is left), worktree, branch,
+    local_branch ('deleted', 'gone' or 'kept'), kept: [reasons]}; a task of another state or kind
+    is not touched (done, nothing removed). It never raises for a refusal: the reasons are in the
+    result and in one `recovery` decision line. A worktree folder that someone deleted by hand is
+    no reason: its entry is pruned. The branch goes only when no other branch holds a commit of it
+    and its tip is the one that the check read (`git update-ref -d` with that commit fails when the
+    tip moved), so a branch with work never goes. Run it under `git_lock`; a second run after a
+    kill finishes the job.
+    """
+    work = task.get('work') or {}
+    if task.get('state') != 'done' or work.get('kind') != 'worktree' \
+            or not (work.get('repo') and work.get('branch')):
+        return side_result(task, work.get('path'), done=True)
+    repo, branch, sid = work['repo'], work['branch'], task['id']
+    if task.get('cleaned'):
+        return side_result(task, work.get('path'), removed=True, done=True, already=True,
+                           local_branch='gone')
+    registered = worktree_of(repo, branch)
+    stuck = False
+    if registered and not Path(registered).is_dir():  # deleted by hand: drop its entry
+        git(repo, 'worktree', 'prune')
+        registered = worktree_of(repo, branch)
+        stuck = bool(registered)
+    folder = registered or work.get('path')
+    reasons, copies, tip = side_reasons(flow, task, registered, folder)
+    if stuck:
+        reasons.insert(0, 'git worktree prune kept the entry of the missing folder')
+    out = side_result(task, folder, removed=not stuck and not (folder and Path(folder).is_dir()))
+
+    def keep():
+        out['kept'] = reasons
+        what = f'the worktree {folder} and the branch' if not out['removed'] else 'the branch'
+        log_once(flow, 'recovery', branch, f'Kept {what} {branch} of side task {sid}: '
+                 f"{'; '.join(reasons)}", 'the clean-up removes nothing that can hold work; fix '
+                 'the cause, then run side clean again')
+        return out
+
+    if reasons:
+        return keep()
+    if registered:
+        for name in copies:  # git worktree remove refuses untracked files
+            (Path(folder) / name).unlink()
+        code, msg = git(repo, 'worktree', 'remove', registered, timeout=120)
+        if code != 0:
+            reasons.append(f'git worktree remove failed: {tail(msg)}')
+            return keep()
+        out['removed'] = True
+        common.crash_point('cleanup.side-removed')
+    side.update_task(flow, sid, worktree_removed=True)
+    if tip:
+        # the lease: Git deletes the branch only while its tip is the commit that the check read
+        code, msg = git(repo, 'update-ref', '-d', f'refs/heads/{branch}', tip)
+        if code != 0 and branch_tip(repo, branch):
+            reasons.append(f'the branch {branch} moved since the check: {tail(msg)}')
+            return keep()
+        out['local_branch'] = 'deleted' if code == 0 else 'gone'
+    else:
+        out['local_branch'] = 'gone'
+    out['done'] = True
+    side.update_task(flow, sid, cleaned=common.now())
+    return out
+
+
+def clean_side(flow, sid):
+    """`side clean`: the clean-up of one task. Only a `done` task is cleaned. A task with no
+    worktree of the driver (kind `none` or `dir`) has nothing to remove: it is never touched."""
+    require_flow(flow)
+    task = side.get(flow, sid)
+    if task['state'] != 'done':
+        raise FlowError(f"side task {sid} is {task['state']}: close it with side done first, "
+                        'then clean it')
+    work = task.get('work') or {}
+    if work.get('kind') != 'worktree':
+        return {'flow': flow, **side_result(task, work.get('path'), done=True),
+                'note': 'nothing to remove: the task has no worktree of the driver'}
+    with git_lock(flow):
+        return {'flow': flow, **remove_side(flow, side.get(flow, sid))}
+
+
+def clean_sides(flow):
+    """The clean-up of every `done` task of kind `worktree` that is not cleaned yet, under the
+    Git lock of the flow: the list of the results of `remove_side`."""
+    def todo():
+        return [t for t in side.tasks_of(flow).values() if t.get('state') == 'done'
+                and (t.get('work') or {}).get('kind') == 'worktree' and not t.get('cleaned')]
+
+    if not todo():
+        return []
+    with git_lock(flow):
+        return [remove_side(flow, task) for task in todo()]

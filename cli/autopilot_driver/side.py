@@ -113,6 +113,13 @@ def get(flow, sid):
     return task
 
 
+def update_task(flow, sid, **fields):
+    """Set fixed fields of one task under the lock (`cleanup.remove_side` records `cleaned`)."""
+    with edit(flow) as tasks:
+        if sid in tasks:
+            tasks[sid].update(fields)
+
+
 def _new_task(sid, host, work, checkout):
     return {'id': sid, 'state': 'starting', 'work': work, 'route': {'host': host},
             'started': common.now(), 'ended': None, 'done': None, 'result_size': None,
