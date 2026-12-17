@@ -739,7 +739,19 @@ The full module table and the import order are in "Code Layout" in
 
 ## Setup
 
-Start setup in the form of your host:
+You do not have to run setup first. Give Autopilot a task: it checks the
+setup before each new task.
+
+| Way | What to do | What happens |
+|---|---|---|
+| With the first task | `/autopilot:autopilot <task>` (Codex: `$autopilot <task>`) | When a required item is missing, the chat offers to run setup. After setup it continues with your task. When all is ready, the task starts |
+| Separately | The setup skill, in the form of your host (below) | Setup only. Use it to prepare a repository before the first task, or to change the models, the executor or the notifications |
+| In a terminal | `autopilot setup`, before the first task | `autopilot flow start` does not open setup. It starts nothing while a required item is open, and it names each fix |
+
+**Note:** the design, plan and run skills check the setup in the same way. See
+[The Gate for New Work](#the-gate-for-new-work).
+
+To run setup separately, start it in the form of your host:
 
 | Host | Start setup |
 |---|---|

@@ -47,10 +47,10 @@ Install the CLI first. Then install the plugin, if you want to use a chat.
  1. CLI ──► Homebrew or install script
  2. Dependencies ──► Ralphex, and Agrouter or fixed models
  3. Plugin (chat path only) ──► one marketplace, in Claude Code or Codex
- 4. Setup of the repository ──► autopilot setup
+ 4. Setup of the repository ──► autopilot setup (a chat can do it at the first task)
 ```
 
-**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is only for a chat.
+**Note:** steps 1, 2 and 4 are for the terminal path too. Step 3 is only for a chat. In a chat you can skip step 4: the first task starts the setup when it is necessary ([Use It](#use-it)).
 
 ### Install the CLI
 
@@ -106,14 +106,16 @@ You can run a flow from a terminal or from a chat. Both use the same CLI and the
 
 ```
  terminal:  autopilot setup ──► autopilot flow start --watch --task "<task>" ──► pull request
- chat:      /autopilot:autopilot-setup ──► /autopilot:autopilot <task> ──► pull request
+ chat:      /autopilot:autopilot <task> ──► setup, only when it is not complete ──► pull request
 ```
 
-**Note:** a flow that a chat started can move to a terminal with `autopilot flow watch --flow <id>`, and back.
+**Note:** in a chat, the setup is part of the first task. In a terminal, you run it first. A flow that a chat started can move to a terminal with `autopilot flow watch --flow <id>`, and back.
 
-**Terminal:** run `autopilot setup` once for the repository. Then `autopilot flow start --watch --task "<task>"` starts a flow and asks its questions in the terminal. `autopilot flow watch --flow <id>` watches a flow that exists, also one that a chat started. `Ctrl+C` ends the watch only, and the flow goes on. In a checkout, `autopilot` is [`cli/autopilot`](./cli/autopilot). See [The Terminal Path](./plugin/README.md#the-terminal-path).
+**Terminal:** run `autopilot setup` once for the repository. A terminal start does not open the setup: when a required item is missing, it starts nothing and names each fix. After the setup, `autopilot flow start --watch --task "<task>"` starts a flow and asks its questions in the terminal. `autopilot flow watch --flow <id>` watches a flow that exists, also one that a chat started. `Ctrl+C` ends the watch only, and the flow goes on. In a checkout, `autopilot` is [`cli/autopilot`](./cli/autopilot). See [The Terminal Path](./plugin/README.md#the-terminal-path).
 
-**Chat:** run `/autopilot:autopilot-setup` in Claude Code, or `$autopilot-setup` in Codex, once for the repository. Then use the skills of the list above.
+**Chat:** run `/autopilot:autopilot <task>` in Claude Code, or `$autopilot <task>` in Codex. You do not have to run the setup first. Autopilot checks it before each new task. When a required item is missing, it offers to run the setup, and then it continues with your task. When the setup is complete, the task starts.
+
+You can also run the setup separately, with `/autopilot:autopilot-setup` or `$autopilot-setup`. Do this to prepare a repository before the first task, or to change the models, the executor or the notifications. See [Setup](./plugin/README.md#setup).
 
 ## Update
 
