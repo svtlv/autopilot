@@ -424,6 +424,22 @@ class KeptItems(Recover):
         self.change(s, 'state.json', status='stopped')
         self.check(self.one(self.flow), action='blocked')
 
+    def test_a_lost_session_with_a_stop_request_in_its_inbox_asks_the_user(self):
+        s = self.add_session(self.flow)
+        inbox = self.sdir(s) / 'inbox'
+        common.make_dirs(inbox)
+        for n, msg in enumerate(({'stop': True}, {'stop_after_task': True}), 1):
+            path = inbox / f'{n}.json'
+            common.write_json(path, msg)
+            item = self.one(self.flow)
+            self.check(item, action='blocked', command=None)
+            self.assertIn('inbox holds a stop request', item['why'])
+            self.assertIn(f'AP resume {s}', item['user_step'])
+            path.unlink()
+        common.write_json(inbox / '1.json', {'stop_after_task': True})
+        common.write_json(inbox / '2.json', {'stop_after_task': False})  # a later cancel
+        self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
+
     def test_a_live_session_that_the_chat_watches_gives_no_watch_item(self):
         s = self.add_session(self.flow, live=True)
         self.check(self.one(self.flow), action='watch', session=s)
