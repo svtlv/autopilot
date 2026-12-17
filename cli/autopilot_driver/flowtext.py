@@ -80,11 +80,6 @@ def form_lines(q):
     return [f'----- text to show ({note}) -----', q['text'], '----- end of text -----']
 
 
-def place_of(w):
-    """The stage of a `QUIET WORKER` line, with its story."""
-    return w['stage'] + (f", Story {w['step']}" if w.get('step') is not None else '')
-
-
 def wake_lines(out):
     """The line of a wake-up that reached its time, and of a limit that has none armed."""
     ap, flow, lines = 'AP', out['flow'], []
@@ -171,7 +166,7 @@ def news_lines(out, block=False):
         lines.append(f"LOST session {s['session']} ({tag(s, out)[1:-1]}): "
                      f"{s['status']} but its supervisor exited · log: {s['log']} · {recover}")
     for w in out.get('lapsed') or []:  # only the claim `driver`: a dead conductor
-        lines.append(f"QUIET WORKER {w['worker']} ({place_of(w)}): no lease for "
+        lines.append(f"QUIET WORKER {w['worker']} ({w['stage']}): no lease for "
                      f"{round(w['quiet_s'] / 60)} min · check it, then {recover}")
     return lines
 

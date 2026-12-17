@@ -184,31 +184,32 @@ def accept_design(flow, revision, by, qid=None):
         return dict(info['accepted_design'])
 
 
-def claim(flow, worker, stage, step=None):
-    """Record that worker works on stage (and step) of the flow, before any runner starts.
+def claim(flow, worker, stage):
+    """Record that worker works on stage of the flow, before any runner starts.
 
     The conductor makes the one claim of a flow, with the label `driver` (`conductlease`). The
-    same label with the same stage and step renews its claim; another stage or step makes a new
-    claim of that label. The claim sets the stage of the flow (`steps` for a step).
+    same label with the same stage renews its claim; another stage makes a new claim of that
+    label. A claim of a label ends every other active claim of the flow (`released`): so an old
+    claim of a chat worker ends at the first conductor claim.
     """
     if stage not in STAGES:
         raise FlowError(f"bad stage {stage!r}: use {', '.join(STAGES)}")
     if not worker or not worker.strip():
         raise FlowError('worker label is empty')
-    worker, step = worker.strip(), step_id(step)
+    worker = worker.strip()
     with edit_flow(flow) as info:
-        steps = info.get('steps') or {}
-        if step is not None and steps and step not in steps:
-            raise FlowError(f"flow {flow} has no step {step}; its steps: {', '.join(steps)}")
         workers = info.setdefault('workers', {})
         mine = workers.get(worker) or {}
-        if mine.get('state') == 'active' and (mine.get('stage'), mine.get('step')) == (stage, step):
+        if mine.get('state') == 'active' and mine.get('stage') == stage:
             mine['renewed'] = now()
         else:
-            mine = {'worker': worker, 'stage': stage, 'step': step, 'claimed': now(),
+            mine = {'worker': worker, 'stage': stage, 'claimed': now(),
                     'claimed_iso': time.strftime('%Y-%m-%dT%H:%M:%S'), 'state': 'active'}
+        for label, other in workers.items():
+            if label != worker and other.get('state') == 'active':
+                other.update(state='released', ended=now())
         workers[worker] = mine
-        info['stage'] = 'steps' if step is not None else stage
+        info['stage'] = stage
     renew_lease(flow, worker, 'claim')
     return dict(mine, flow=flow)
 
@@ -425,7 +426,7 @@ def status(flow):
             'repo': info.get('repo'), 'accepted_design': info.get('accepted_design'),
             'base_branch': info.get('base_branch'), 'owner': info.get('owner'),
             'state_root': str(abs_state_root()), 'design': info.get('design'),
-            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'step', 'state', 'claimed_iso')}
+            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'state', 'claimed_iso')}
                        for w in workers.values()],
             'active_claims': sorted(k for k, w in workers.items() if w.get('state') == 'active'),
             'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
@@ -536,7 +537,7 @@ def lapsed_workers(flow, info=None):
             continue
         quiet = now() - lease_time(flow, dict(w, worker=label))
         if quiet > common.WATCH_GAP_S:
-            out.append({'worker': label, 'stage': w.get('stage'), 'step': w.get('step'),
+            out.append({'worker': label, 'stage': w.get('stage'),
                         'quiet_s': int(quiet), 'since': lease_time(flow, dict(w, worker=label))})
     return out
 

@@ -11,7 +11,7 @@ flows.py does not import it: there is no import cycle.
 """
 from . import common
 from .common import read_json
-from .flows import flow_questions, lease_file, status, step_id, unanswered
+from .flows import flow_questions, lease_file, status, unanswered
 
 WAIT_COMMAND = 'question wait'
 
@@ -56,16 +56,6 @@ def waiting_map(flow, open_=None):
         if q.get('session') and q['session'] not in sessions and session_waits(q):
             sessions[q['session']] = q['qid']
     return workers, sessions
-
-
-def waiting_stories(info, workers):
-    """{story id: question id} of the stories whose worker waits (by the step of its claim)."""
-    claims, found = (info or {}).get('workers') or {}, {}
-    for label, qid in workers.items():
-        step = (claims.get(label) or {}).get('step')
-        if step is not None:
-            found.setdefault(step_id(step), qid)
-    return found
 
 
 def status_view(flow):

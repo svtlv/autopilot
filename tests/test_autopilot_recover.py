@@ -70,9 +70,9 @@ class Recover(FlowState):
         info['steps'][sid].update(state=state, **fields)
         self.edit_flow_json(flow, steps=info['steps'])
 
-    def claim(self, flow, worker, stage, step=None):
+    def claim(self, flow, worker, stage):
         """The claim of a worker (the conductor: `driver`), with a lease that ended long ago."""
-        flows.claim(flow, worker, stage, step)
+        flows.claim(flow, worker, stage)
         old = common.now() - common.WATCH_GAP_S - 60
         info = self.flow_json(flow)
         info['workers'][worker].update(claimed=old, renewed=old)

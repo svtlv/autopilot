@@ -98,7 +98,6 @@ class Flow:
     def __init__(self, flow):
         self.flow, self.info = flow, require_flow(flow)
         self.steps = self.info.get('steps') or {}
-        self.workers = self.info.get('workers') or {}
         self.conducted = conducted(flow, self.info)  # why no item starts a part, or None
         self.lost = lost_conductor(flow, self.info)  # the record of a conductor to start again
         self.no_conductor = None if self.conducted or not simplestory.has_work(
@@ -133,11 +132,11 @@ class Flow:
                 'running': bool(owner) and not common.owner_gone(owner[1], owner[3])}
 
     def story_of(self, q):
-        """The story of a question: of its session, else of the claim of its sender."""
+        """The story of a question: the story of its session, else none."""
         for s in self.sessions:
             if s['session'] == q.get('session'):
                 return s['step']
-        return step_id((self.workers.get(q.get('from')) or {}).get('step'))
+        return None
 
 
 class Part:
