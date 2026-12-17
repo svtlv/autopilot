@@ -65,10 +65,10 @@ Done when: both new tests pass and the two backlog files are gone.
 - Modify: `tests/test_autopilot_layout.py`
 - Modify: `tests/test_autopilot_setup_cmd.py`
 
-- [ ] in `updates.latest_release`, send `User-Agent: autopilot-cli/<version>` with `resources.cli_version()`. When `cli_version()` returns None, send `autopilot-cli` with no version. The new import of `resources` in `updates.py` needs no change to `driver.md`: `resources` sits on the lowest line of the layout diagram, below `updates`, and the `updates.py` row of the module table lists no imports
-- [ ] remove the entry `('updates', 'autopilot-skill')` from `PLUGIN_NAME_ALLOWED` in `tests/test_autopilot_layout.py`. Fix the comment above the dict if it names this entry
-- [ ] add a small test class in `tests/test_autopilot_setup_cmd.py` with a fake `urlopen` (`mock.patch.object(updates.urllib.request, 'urlopen')`): it returns a JSON list of releases, and the test reads the `Request` that the fake got. Check the header `User-Agent` equals `autopilot-cli/<resources.cli_version()>`, check `Accept`, and check the tag that `latest_release` returns (a draft and a `contains` miss are skipped). Check that an `OSError` from the fake gives None. Patch `resources.cli_version` to return None and check that the header `User-Agent` equals `autopilot-cli` with no version. No test opens a real connection
-- [ ] run `python3 -m unittest tests.test_autopilot_layout tests.test_autopilot_setup_cmd` - must pass before task 3
+- [x] in `updates.latest_release`, send `User-Agent: autopilot-cli/<version>` with `resources.cli_version()`. When `cli_version()` returns None, send `autopilot-cli` with no version. The new import of `resources` in `updates.py` needs no change to `driver.md`: `resources` sits on the lowest line of the layout diagram, below `updates`, and the `updates.py` row of the module table lists no imports
+- [x] remove the entry `('updates', 'autopilot-skill')` from `PLUGIN_NAME_ALLOWED` in `tests/test_autopilot_layout.py`. Fix the comment above the dict if it names this entry
+- [x] add a small test class in `tests/test_autopilot_setup_cmd.py` with a fake `urlopen` (`mock.patch.object(updates.urllib.request, 'urlopen')`): it returns a JSON list of releases, and the test reads the `Request` that the fake got. Check the header `User-Agent` equals `autopilot-cli/<resources.cli_version()>`, check `Accept`, and check the tag that `latest_release` returns (a draft and a `contains` miss are skipped). Check that an `OSError` from the fake gives None. Patch `resources.cli_version` to return None and check that the header `User-Agent` equals `autopilot-cli` with no version. No test opens a real connection
+- [x] run `python3 -m unittest tests.test_autopilot_layout tests.test_autopilot_setup_cmd` - must pass before task 3
 
 ### Task 3: remove the two backlog items
 

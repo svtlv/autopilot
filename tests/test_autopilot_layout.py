@@ -442,8 +442,6 @@ PLUGIN_NAME_PARTS = (
 # needs a reason. A module that reads the installed plugin of a host (`.claude-plugin`,
 # `.codex-plugin`, `plugin.json`) is listed here by module and constant; none does now
 PLUGIN_NAME_ALLOWED = {
-    ('updates', 'autopilot-skill'): 'the User-Agent value that the release server already sees '
-                                    '(a rename is outside Story 7)',
     ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
                             '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
 }
