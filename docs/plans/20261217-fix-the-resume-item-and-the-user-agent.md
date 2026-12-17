@@ -77,10 +77,10 @@ Done when: both new tests pass and the two backlog files are gone.
 - Delete: `docs/backlog/20261216-autopilot-user-agent-names-the-skill.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] remove both files with `git rm`
-- [ ] remove the index lines of items 41 and 69 (and their note lines) from `docs/backlog/README.md`, then renumber the later items so the numbers stay in one sequence
-- [ ] check that no file still links to the two removed files (`grep -rn` for the two names outside `docs/plans/completed/` and `docs/designs/`); fix a live link, leave a completed plan as it is
-- [ ] run `python3 -m unittest tests.test_agents_md tests.test_autopilot_backlog` (the tests that read `docs/backlog/`) - must pass before task 4
+- [x] remove both files with `git rm`
+- [x] remove the index lines of items 41 and 69 (and their note lines) from `docs/backlog/README.md`, then renumber the later items so the numbers stay in one sequence
+- [x] check that no file still links to the two removed files (`grep -rn` for the two names outside `docs/plans/completed/` and `docs/designs/`); fix a live link, leave a completed plan as it is
+- [x] run `python3 -m unittest tests.test_agents_md tests.test_autopilot_backlog` (the tests that read `docs/backlog/`) - must pass before task 4
 
 ### Task 4: Verify acceptance criteria
 
