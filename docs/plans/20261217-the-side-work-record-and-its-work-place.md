@@ -98,12 +98,12 @@ Routing (agrouter, type `side`), `flow next`, `flow status`, `report` and `flow 
 **Files:**
 - Modify: `tests/test_autopilot_side.py` (or a new `tests/test_autopilot_side_scenario.py`)
 
-- [ ] one test in a new `mktemp -d` folder: a flow in repository A with a branch `other`, a story worktree and a run worktree (made with Git, files of a run in them); a second repository B; a folder outside Git
-- [ ] start four tasks through the CLI (`cli.main` with a temp state folder): no work place; `--worktree --base other`; `--worktree --repo B`; `--dir` on the folder outside Git; check the printed result file and work place of each
-- [ ] check that the task with no work place made no worktree and no branch (`git worktree list` and `git branch` equal their old lists in A)
-- [ ] write each result file; `list` shows each task `ended` with no text; `show` and `done` each; `clean` the worktrees; check the worktrees and branches `side/<flow>-<id>` are gone, the `--dir` folder is untouched, and the files and worktrees of the run and of the story (hash of each file, `git status`, `git worktree list`) did not change
-- [ ] `--dir` refuses the run worktree, a story worktree and the checkout of the flow; a result with a secret is not printed; a dirty worktree and an unmerged branch survive `clean_flow`; the strings of the brief and the result appear in no state file except `brief.md` and `result.txt`
-- [ ] run `python3 -m unittest tests.test_autopilot_side tests.test_autopilot_side_place tests.test_autopilot_side_clean` - must pass before task 5
+- [x] one test in a new `mktemp -d` folder: a flow in repository A with a branch `other`, a story worktree and a run worktree (made with Git, files of a run in them); a second repository B; a folder outside Git
+- [x] start four tasks through the CLI (`cli.main` with a temp state folder): no work place; `--worktree --base other`; `--worktree --repo B`; `--dir` on the folder outside Git; check the printed result file and work place of each
+- [x] check that the task with no work place made no worktree and no branch (`git worktree list` and `git branch` equal their old lists in A)
+- [x] write each result file; `list` shows each task `ended` with no text; `show` and `done` each; `clean` the worktrees; check the worktrees and branches `side/<flow>-<id>` are gone, the `--dir` folder is untouched, and the files and worktrees of the run and of the story (hash of each file, `git status`, `git worktree list`) did not change
+- [x] `--dir` refuses the run worktree, a story worktree and the checkout of the flow; a result with a secret is not printed; a dirty worktree and an unmerged branch survive `clean_flow`; the strings of the brief and the result appear in no state file except `brief.md` and `result.txt`
+- [x] run `python3 -m unittest tests.test_autopilot_side tests.test_autopilot_side_place tests.test_autopilot_side_clean` - must pass before task 5
 
 ### Task 5: Documents, contract and layout tests
 
