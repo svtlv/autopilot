@@ -100,10 +100,10 @@ Decisions settled in this plan:
 - Delete: `docs/backlog/20261216-remove-the-worker-flags-of-the-chat-commands.md`, `docs/backlog/20261216-remove-the-step-of-the-claim-and-end-old-worker-claims.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] remove backlog items 67 and 68 (files and README lines); keep the other numbers as they are (see "Decisions settled")
-- [ ] run `grep -n -- '--worker\|worker-seen\|with_lease' plugin/skills/autopilot/references/driver.md` and remove each text that is left; the grep must find nothing
-- [ ] update the tests that check these texts or lists: the backlog list of `test_backlog_items.py`, any `CONTRACT` entry that no document uses, and each layout or release guard that still names a removed item; keep each guard that forbids `--worker` in a plugin document
-- [ ] run `python3 -m unittest tests.test_autopilot_layout tests.test_plugin_contract tests.test_backlog_items tests.test_autopilot_release` - must pass before task 5
+- [x] remove backlog items 67 and 68 (files and README lines); renumbered the last two items to 67 and 68, because `test_backlog_items.py` and `test_autopilot_release.py` need a list with no gap
+- [x] run `grep -n -- '--worker\|worker-seen\|with_lease' plugin/skills/autopilot/references/driver.md` and remove each text that is left; the grep must find nothing
+- [x] update the tests that check these texts or lists: the backlog list of `test_backlog_items.py`, any `CONTRACT` entry that no document uses, and each layout or release guard that still names a removed item; keep each guard that forbids `--worker` in a plugin document
+- [x] run `python3 -m unittest tests.test_autopilot_layout tests.test_plugin_contract tests.test_backlog_items tests.test_autopilot_release` - must pass before task 5
 
 ### Task 5: Raise the plugin to 2.4.0
 
