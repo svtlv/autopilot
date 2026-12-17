@@ -108,8 +108,6 @@ def build_parser(description=None):
     s.add_argument('--any', action='store_true', help='also return on phase changes')
     s.add_argument('--catch-up', action='store_true',
                    help='start after the last event a wait reported (reattaching)')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='a flow worker watches: worker lease and cursor, not the chat\'s')
     s.set_defaults(fn=cmd_wait)
     s = sub.add_parser('next')
     s.add_argument('session')
@@ -117,9 +115,6 @@ def build_parser(description=None):
     s.add_argument('--json', action='store_true', help='the full wait report instead of text')
     s.add_argument('--catch-up', action='store_true',
                    help='reattach: also return an open prompt an earlier watch reported')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='a flow worker watches: worker lease and cursor, no owner change, no '
-                        'update lines for the chat')
     s.set_defaults(fn=functools.partial(cmd_next, switch=SessionSwitch))
     s = sub.add_parser('watch-status')
     s.add_argument('session', nargs='?')
@@ -228,8 +223,6 @@ def build_parser(description=None):
                    help='open as a draft (also when the run did not finish its tasks or reviews)')
     s.add_argument('--step', help='the story of the run: the PR goes into the integration '
                                   'branch of the epic (default: the step of the session)')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_publish_flow)
     s = sub.add_parser('place')
     s.add_argument('--plan', help='the plan file (an uncommitted plan does not count as dirty)')
@@ -319,8 +312,6 @@ def build_parser(description=None):
     s.add_argument('--related', action='append', help='related work, one per flag')
     s.add_argument('--flow', help='the flow: one item per key in all worktrees of the flow')
     s.add_argument('--step', help='the design step of this worktree (default: from flow.json)')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_backlog_add)
     s = backlog.add_parser('list', help='the items of docs/backlog, or of a flow with --flow')
     s.add_argument('--flow')
@@ -329,9 +320,7 @@ def build_parser(description=None):
     design = s.add_subparsers(dest='design_cmd', required=True)
     s = design.add_parser('check', help='check a design (epic) file: sections, steps, dependencies')
     s.add_argument('file')
-    s.add_argument('--flow', help='the flow of --worker')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
+    s.add_argument('--flow', help='the flow of the check (no effect)')
     s.set_defaults(fn=cmd_design_check)
     designsession.add_parsers(design)
     s = design.add_parser('step', help='set the state of one design step (story) of a flow')
@@ -343,37 +332,27 @@ def build_parser(description=None):
     s.add_argument('--plan', help='the plan file of the step')
     s.add_argument('--session', help='the runner session of the step')
     s.add_argument('--pr', help='the pull request of the step')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_design_step)
     s = design.add_parser('start', help='make the integration branch epic/<slug> and its '
                                         'worktree with the design; queue every story')
     s.add_argument('file', help='the design (epic) file')
     s.add_argument('--flow', required=True)
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_design_start)
     s = design.add_parser('worktree', help='reserve a story and make its branch and worktree '
                                            'from the integration branch')
     s.add_argument('step', help='the story id, for example 3 or 6a')
     s.add_argument('--flow', required=True)
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_design_worktree)
     s = design.add_parser('merge', help='merge the published commit of a story into the '
                                         'integration branch and push it')
     s.add_argument('step', help='the story id')
     s.add_argument('--flow', required=True)
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_design_merge)
     s = design.add_parser('publish', help='open the final pull request of the epic into the '
                                           'base branch')
     s.add_argument('--flow', required=True)
     s.add_argument('--body-file', help='pull request description (Markdown)')
     s.add_argument('--title', help='pull request title (default: the design title)')
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_design_publish)
     s = sub.add_parser('flow')
     flow = s.add_subparsers(dest='flow_cmd', required=True)
@@ -479,8 +458,6 @@ def build_parser(description=None):
     s.add_argument('qid')
     # below the 10-minute command limit of Claude Code
     s.add_argument('--timeout', type=int, default=540)
-    s.add_argument('--worker', metavar='LABEL',
-                   help='the flow worker that runs this: renews its lease while it runs')
     s.set_defaults(fn=cmd_question_wait)
     s = question.add_parser('answer', help='answer a question; a session question goes to its '
                                            'prompt')

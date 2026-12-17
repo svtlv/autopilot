@@ -34,7 +34,7 @@ chat record nothing. These places observe:
 - `flow start`, when it has a chat id.
 - `flow next` (`flowwatch.flow_next`): that chat becomes the owner first, so the account of a new
   chat is recorded here. While it waits, it records only a new login in the same folders.
-- `next` of a session with no flow, without `--worker` (`switchreport.SessionSwitch`): that chat
+- `next` of a session with no flow (`switchreport.SessionSwitch`): that chat
   becomes the owner first too.
 - The hooks `session-start` and `prompt` (`hooks.cmd_hook`; `prompt` is the user-prompt-submit
   event of the host), for each flow and chain that the chat owns. The hook never writes on `stop`.

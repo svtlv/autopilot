@@ -22,7 +22,7 @@ from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
     edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow, new_flow_id, PENDING,
-    run_flow_command, set_step, start_flow, step_id, with_lease)
+    run_flow_command, set_step, start_flow, step_id)
 from .gitlock import idle_git_lock
 
 
@@ -324,12 +324,10 @@ def cmd_flow_stop(args):
 
 
 def cmd_design_check(args):
-    """design check FILE; with --worker it renews that worker's lease in --flow."""
-    with with_lease(args, getattr(args, 'flow', None), 'design check'):
-        design.cmd_design_check(args)
+    """design check FILE."""
+    design.cmd_design_check(args)
 
 
 def cmd_design_step(args):
-    with with_lease(args, args.flow, 'design step'):
-        run_flow_command(set_step, args.flow, args.step, args.state, reason=args.reason,
-                         plan=args.plan, session=args.session, pr=args.pr)
+    run_flow_command(set_step, args.flow, args.step, args.state, reason=args.reason,
+                     plan=args.plan, session=args.session, pr=args.pr)

@@ -217,7 +217,7 @@ class Part:
 
     def watched(self, s):
         """True when a watcher holds the live session s (the watch of the chat is watcher.json,
-        that of a decision model or a kept `--worker` call is worker.json), or did so a moment
+        that of a decision model is worker.json), or did so a moment
         ago."""
         if any(lease_live(read_json(s['dir'] / name, {}) or {})
                for name in ('watcher.json', 'worker.json')):

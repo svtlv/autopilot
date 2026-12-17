@@ -7,7 +7,7 @@ from . import common
 from .common import FLOW_ID_RE, die, emit, one_line, read_json, write_json
 from .layout import BACKLOG_DIR, BACKLOG_HEADINGS, BACKLOG_README
 from .worktree import dirty_snapshot, flow_baseline
-from .flows import load_flow, step_id, with_lease
+from .flows import load_flow, step_id
 
 WORTH = tuple(BACKLOG_HEADINGS)  # yes, later, no: also the order of the README headings
 PRIORITIES = ('P1', 'P2', 'P3')
@@ -471,11 +471,10 @@ def cmd_backlog_add(args):
     repo = common.git_root()
     if not repo:
         die('not inside a git repository')
-    with with_lease(args, args.flow, 'backlog add'):
-        try:
-            emit(add_item(repo, fields, flow=args.flow, step=args.step))
-        except common.LockTimeout as exc:
-            die(str(exc))
+    try:
+        emit(add_item(repo, fields, flow=args.flow, step=args.step))
+    except common.LockTimeout as exc:
+        die(str(exc))
 
 
 def item_exists(flow, entry, epic):

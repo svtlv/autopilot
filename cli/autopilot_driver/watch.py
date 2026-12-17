@@ -3,7 +3,7 @@ import contextlib
 import os
 import time
 
-from . import common, grouped, guard, updateblock, watchdog
+from . import common, guard, updateblock, watchdog
 from .patterns import REVIEW_ALL, REVIEW_NONE
 from .common import (
     clean_line, emit, now, one_line, read_json, read_jsonl, session_active, session_dir,
@@ -13,11 +13,11 @@ from .limits import limit_view
 from .wake import host_session_id, own_tab
 from .sessions import in_repo, session_lost
 from .events import current_run, event_line, model_label
-from .flows import flow_questions, load_flow, story_label, watcher_state, worker_lease
+from .flows import flow_questions, load_flow, story_label, watcher_state
 
 
-def report(sdir, st, since, with_routine=True):
-    """The state of a session and its events after since (with_routine: also the routine ones)."""
+def report(sdir, st, since):
+    """The state of a session and its events after since."""
     meta = read_json(sdir / 'session.json', {})
     log = sdir / 'output.log'
     activity = []
@@ -31,7 +31,7 @@ def report(sdir, st, since, with_routine=True):
     alive = not common.owner_gone(st.get('pid'), st.get('pid_token'))
     status, waiting = st.get('status'), st.get('waiting')
     fresh = before_unsaved_prompt(st, events_since(sdir, st, since))
-    shown = fresh if with_routine else [e for e in fresh if not grouped.routine(e)]
+    shown = fresh
     if answer_pending(sdir, st):
         status, waiting = 'running', None
     if status in ('running', 'waiting', 'restarting', 'starting') and not alive:
@@ -159,8 +159,8 @@ def watch_status(sdir, everyone=None):
     see after_loss).
 
     A session of a flow with flow.json is watched by the flow's chat through `flow next`: only
-    the flow watcher lease counts, and the owner is the flow's owner. A worker lease
-    (worker.json, from `next --worker`) is shown as `worker_watched` and never counts as a chat.
+    the flow watcher lease counts, and the owner is the flow's owner. The worker lease
+    (worker.json, from the conductor) is shown as `worker_watched` and never counts as a chat.
     """
     meta = read_json(sdir / 'session.json', {}) or {}
     st = read_json(sdir / 'state.json', {}) or {}
@@ -251,11 +251,6 @@ WAIT_QUIET = {'section', 'started', 'answered', 'auto-answer', 'waiting', 'limit
               'transient', 'extended', 'wake', 'sleep-guard', 'prompt-restored'}
 
 
-def seen_file(worker):
-    """The cursor of a watch: the chat's (seen.json) or the worker's (worker-seen.json)."""
-    return 'worker-seen.json' if worker else 'seen.json'
-
-
 def superseded(path, me, lock):
     """True when a newer watch holds the lease at path. A lease that is gone went with the
     state folder (leases are not mirrored): this watch writes it again and goes on."""
@@ -269,7 +264,7 @@ def superseded(path, me, lock):
     return held.get('pid') != me['pid']
 
 
-def watch(sdir, cursor, timeout, any_event=False, worker=None, taken=None, until=None):
+def watch(sdir, cursor, timeout, any_event=False, taken=None, until=None):
     """Block until something needs the agent; return the report, or None when superseded.
 
     cursor() gives (since, prompt_after). It runs under the watch lock, which also covers the
@@ -279,29 +274,24 @@ def watch(sdir, cursor, timeout, any_event=False, worker=None, taken=None, until
     so one prompt wakes the chat once; after that the watch goes on until a reminder, an
     auto-answer or another event arrives.
 
-    With worker (a flow worker label) the watch holds the worker lease (worker.json) instead
-    of the chat's watcher lease, keeps the owner and tab of the session, moves the worker's
-    own cursor (worker-seen.json) and renews the worker's flow lease while it waits. A routine
-    event (grouped) does not end its wait and is not in its report: the flow's chat gets it.
-    With any_event it gets every event.
+    The watch holds the chat's watcher lease (watcher.json) and moves the chat's cursor
+    (seen.json). With any_event it also returns on phase changes.
 
     taken() runs once, under the watch lock, after the chat became the owner of the session.
     until() runs at each poll, before the state is read: True ends the wait, False goes on
     whatever the state says, None leaves it to the state.
     """
     end = now() + timeout
-    with_routine = any_event or not worker  # a worker leaves the routine events to the chat
-    lease = 'worker.json' if worker else 'watcher.json'
+    lease = 'watcher.json'
     lock = (sdir / lease).with_suffix('.lock')
     tab = own_tab()
     # one watcher per run: a newer wait replaces an older one, which then exits quietly
     with common.file_lock(lock):
         since, prompt_after = cursor()
-        me = {'pid': os.getpid(), 'owner': host_session_id(), 'since': since, 'started': now(),
-              **({'worker': worker} if worker else {})}
+        me = {'pid': os.getpid(), 'owner': host_session_id(), 'since': since, 'started': now()}
         write_json(sdir / lease, me)
         meta = read_json(sdir / 'session.json', {}) or {}
-        if not worker and meta and ((me['owner'] and meta.get('owner') != me['owner'])
+        if meta and ((me['owner'] and meta.get('owner') != me['owner'])
                                     or (tab and meta.get('tab') != tab)):
             # the chat that watches now is the one in charge, in the tab it runs in; written
             # under the lock, so an older watch never writes over a newer one. A new chat with
@@ -311,40 +301,36 @@ def watch(sdir, cursor, timeout, any_event=False, worker=None, taken=None, until
             write_json(sdir / 'session.json', meta)
         if taken:
             taken()
-    with worker_lease(meta.get('flow'), worker, 'watch'):
-        while True:
-            if not (sdir / 'state.json').exists():
-                common.on_missing(sdir)  # a lost state folder: the mirror brings it back
-            report_now = until() if until else None
-            st = read_json(sdir / 'state.json', {}) or {}
-            fresh = [e for e in st.get('events', []) if e['seq'] > since]
-            prompt = st.get('waiting') or {}
-            new_prompt = st.get('status') == 'waiting' and not answer_pending(sdir, st) and (
-                prompt_after is None or prompt.get('id', 0) > prompt_after)
-            ended = st.get('status') in ('done', 'failed', 'stopped')
-            if report_now is None:
-                report_now = new_prompt or ended \
-                    or common.owner_gone(st.get('pid'), st.get('pid_token')) \
-                    and st.get('status') != 'starting' \
-                    or any(e['kind'] not in WAIT_QUIET
-                           and (with_routine or not grouped.routine(e))
-                           for e in fresh) or any_event and fresh
-            if report_now or now() >= end:
-                break
-            if superseded(sdir / lease, me, lock):
-                return None
-            time.sleep(1)
+    while True:
+        if not (sdir / 'state.json').exists():
+            common.on_missing(sdir)  # a lost state folder: the mirror brings it back
+        report_now = until() if until else None
+        st = read_json(sdir / 'state.json', {}) or {}
+        fresh = [e for e in st.get('events', []) if e['seq'] > since]
+        prompt = st.get('waiting') or {}
+        new_prompt = st.get('status') == 'waiting' and not answer_pending(sdir, st) and (
+            prompt_after is None or prompt.get('id', 0) > prompt_after)
+        ended = st.get('status') in ('done', 'failed', 'stopped')
+        if report_now is None:
+            report_now = new_prompt or ended \
+                or common.owner_gone(st.get('pid'), st.get('pid_token')) \
+                and st.get('status') != 'starting' \
+                or any(e['kind'] not in WAIT_QUIET
+                       for e in fresh) or any_event and fresh
+        if report_now or now() >= end:
+            break
+        if superseded(sdir / lease, me, lock):
+            return None
+        time.sleep(1)
     with common.file_lock(lock):
         if (read_json(sdir / lease) or me).get('pid') != os.getpid():
             return None
         # keep when the watch ended: the chat starts the next one in a moment, and the hooks
         # must not call that normal gap "no chat is watching"
-        write_json(sdir / lease, {'pid': None, 'owner': me['owner'], 'ended': now(),
-                                  **({'worker': worker} if worker else {})})
-        out = report(sdir, st, since, with_routine)
+        write_json(sdir / lease, {'pid': None, 'owner': me['owner'], 'ended': now()})
+        out = report(sdir, st, since)
         if since <= out['seq']:  # it reported everything between since and seq
-            write_json(sdir / seen_file(worker), {'seq': out['seq'], 't': now(),
-                                                  **({'worker': worker} if worker else {})})
+            write_json(sdir / 'seen.json', {'seq': out['seq'], 't': now()})
     out['heartbeat'] = not [e for e in out['new_events'] if e['kind'] not in WAIT_QUIET] \
         and not new_prompt and out['status'] not in ('done', 'failed', 'stopped', 'lost')
     return out
@@ -353,17 +339,16 @@ def watch(sdir, cursor, timeout, any_event=False, worker=None, taken=None, until
 def cmd_wait(args):
     """Block until something needs the agent: a new prompt, a notable event, the end, or timeout."""
     sdir = session_dir(args.session)
-    worker = getattr(args, 'worker', None)
 
     def cursor():
         since = args.since
         if args.catch_up:
-            since = (read_json(sdir / seen_file(worker), {}) or {}).get('seq', 0)
+            since = (read_json(sdir / 'seen.json', {}) or {}).get('seq', 0)
         if since is None:
             since = (read_json(sdir / 'state.json', {}) or {}).get('seq', 0)
         return since, args.since
 
-    out = watch(sdir, cursor, args.timeout, args.any, worker=worker)
+    out = watch(sdir, cursor, args.timeout, args.any)
     if out is None:
         emit({'session': sdir.name, 'superseded': True,
               'note': 'a newer wait watches this run; nothing to report'})
@@ -377,10 +362,10 @@ def limit_line(limit):
         + (f" · resets {clock(limit['resets_in_s'])}" if limit.get('resets_in_s') else '')
 
 
-def loss_lines(out, worker=None):
+def loss_lines(out):
     """The lines of `next` about a lost session (after_loss): the last write, and what to run."""
     def then(session):
-        return f'AP next {session}' + (f' --worker {worker}' if worker else '')
+        return f'AP next {session}'
     new, lines = out.get('resumed_as'), []
     if out.get('status') == 'lost':
         lines.append(f"last write: {out.get('last_write') or 'unknown'}")
@@ -395,16 +380,14 @@ def loss_lines(out, worker=None):
     return lines
 
 
-def next_text(out, sdir, worker=None):
+def next_text(out, sdir):
     """The `next` report as short plain text: one line per fact, the open prompt last.
 
-    For a worker (`next --worker`) the "run again" line keeps --worker, and a prompt of a
-    queue session also shows how to relay it to the flow's question queue. The update lines are
-    one block for the chat (`updateblock`); a worker posts nothing, so its lines stay plain.
+    The update lines are one block for the chat (`updateblock`).
     """
     sid = out['session']
     ap = 'AP'
-    again = f'{ap} next {sid}' + (f' --worker {worker}' if worker else '')
+    again = f'{ap} next {sid}'
     story = f" · {out['story']}" if out.get('story') else ''
     head = [f"session {sid}{story} · {out.get('kind')} · {out.get('status')}"]
     if out.get('section'):
@@ -417,7 +400,7 @@ def next_text(out, sdir, worker=None):
         head.append(model_label(model))
     lines = [' · '.join(head)]
     updates = out.get('updates') or []
-    lines += updates if worker else updateblock.block_lines(updates)
+    lines += updateblock.block_lines(updates)
     limit = out.get('limit')
     if limit:
         lines.append(limit_line(limit))
@@ -490,14 +473,6 @@ def next_text(out, sdir, worker=None):
             lines.append(f'{reply} --yes | --no')
         else:
             lines.append(f'{reply} --text "..."')
-        if w.get('queue') and out.get('flow'):
-            numbered = w['kind'] in ('yesno', 'draft') or (w['kind'] != 'text' and w.get('options'))
-            recommend = '--recommend N' if numbered else '--recommend-text "..."'
-            details = f' --details-file "{w["problems_file"]}"' if w.get('problems_file') else ''
-            lines.append(f"relay: {ap} question add --flow {out['flow']} --from "
-                         f"{worker or '<worker>'} --session {sid} --prompt {w.get('id')} "
-                         f'--question "..." {recommend} --reason "..." --decision '
-                         f"{w.get('policy_key') or 'question'}{details}")
     elif status == 'done':
         lines.append('DONE' + (f" · plan file: {out['plan_file']}" if out.get('plan_file') else '')
                      + (f" · epic file: {out['epic_file']}" if out.get('epic_file') else ''))
@@ -505,7 +480,7 @@ def next_text(out, sdir, worker=None):
         lines.append(f'{status.upper()}' + (f": {out['last_error']}" if out.get('last_error') else ''))
         lines += [f'  error: {e}' for e in out.get('recent_errors') or []]
         lines.append(f"log: {out.get('log')}")
-        lines += loss_lines(out, worker)
+        lines += loss_lines(out)
     lines.append(f"seq {out.get('seq')}")
     return '\n'.join(lines)
 
@@ -525,19 +500,18 @@ def cmd_next(args, switch=None):
     tracks --since. It returns on a prompt the chat has not seen, a notable event, the end,
     or after --timeout (default 115 min, under the 2 h limit of background commands).
 
-    switch(sdir, worker): follows an account switch in this call (switchreport.SessionSwitch,
+    switch(sdir): follows an account switch in this call (switchreport.SessionSwitch,
     which cli gives: this module cannot import it).
     """
     sdir = session_dir(args.session)
-    worker = getattr(args, 'worker', None)
-    follow = switch(sdir, worker) if switch else None
+    follow = switch(sdir) if switch else None
 
     def cursor():
-        since = (read_json(sdir / seen_file(worker), {}) or {}).get('seq', 0)
+        since = (read_json(sdir / 'seen.json', {}) or {}).get('seq', 0)
         # reattaching (a new chat, after a limit): an open prompt an earlier chat saw counts too
         return since, None if args.catch_up else since
 
-    out = watch(sdir, cursor, args.timeout, worker=worker, taken=follow and follow.taken,
+    out = watch(sdir, cursor, args.timeout, taken=follow and follow.taken,
                 until=follow and follow.poll)
     if out is None:
         print(f'session {sdir.name}: a newer watch took over; nothing to report')
@@ -551,9 +525,8 @@ def cmd_next(args, switch=None):
     if story:  # the update lines of a story session name the story: "[Story 3: UserService]"
         out['story'] = story
         out['updates'] = [f'[{story}] {u}' for u in out.get('updates') or []]
-    if not worker:  # update lines are for the chat: a worker posts nothing to the user
-        note_to_post(sdir, out.get('updates'))
-    print(next_text(out, sdir, worker))
+    note_to_post(sdir, out.get('updates'))
+    print(next_text(out, sdir))
 
 
 TO_POST = 'to-post.json'  # update lines `next` gave the chat, until the Stop hook checks them

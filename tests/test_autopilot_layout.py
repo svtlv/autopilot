@@ -1,6 +1,8 @@
 """The autopilot driver stays a thin entry file over a package of small, portable modules."""
 import argparse
 import ast
+import contextlib
+import io
 import inspect
 import json
 import os
@@ -266,6 +268,14 @@ def named_commands():
 class DocsMatchTheDriver(unittest.TestCase):
     def setUp(self):
         self.top = subparsers(build_parser())
+
+    def test_the_watch_commands_refuse_the_worker_flag(self):
+        for argv in (['next', 's1', '--worker', 'w'], ['wait', 's1', '--worker', 'w'],
+                     ['question', 'wait', 'f.q1', '--worker', 'w']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    build_parser().parse_args(argv)
+                self.assertEqual(raised.exception.code, 2)
 
     def parser_of(self, words):
         found = self.top.get(words[0])
@@ -1851,7 +1861,7 @@ class ProgressBlockDocs(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, driver)
         self.assertIn(updateblock.OPEN_MARK, self.section('driver.md', '## The `next` Report'))
-        self.assertIn('with `--worker` they stay plain lines', driver)
+        self.assertNotIn('with `--worker` they stay plain lines', driver)
         self.assertIn('The `Stop` hook checks the layout once for each turn',
                       self.documents()['orchestrator.md'])
 

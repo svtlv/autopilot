@@ -7,8 +7,8 @@ lines its chat has seen (`unseen` gives the others), so each one is reported onc
 
 - `flow next`: the count is `switch_lines` of the flow cursor. `flowwatch` puts the switches into
   its report and prints `block_lines`. `LoginFile` tells it that the login can be a new one.
-- `next` (`SessionSwitch`): a worker, and the chat of a flow session, get only the new id of a
-  session that moved. The chat of a session with no flow has no `flow next`, so it gets the block
+- `next` (`SessionSwitch`): the chat of a flow session gets only the new id of a session that
+  moved. The chat of a session with no flow has no `flow next`, so it gets the block
   here; the count is in `switch-seen.json` of the holder.
 
 A new chat hears again about a switch that is not settled (`for_new_chat`).
@@ -162,14 +162,14 @@ class LoginFile:
 # --- next
 
 class SessionSwitch:
-    """The account switch in one `next` call of session `sdir`; worker: the label of a worker."""
+    """The account switch in one `next` call of session `sdir`."""
 
-    def __init__(self, sdir, worker=None):
-        self.sdir, self.worker = Path(os.path.abspath(sdir)), (worker or '').strip()
+    def __init__(self, sdir):
+        self.sdir = Path(os.path.abspath(sdir))
         self.holder = chataccount.holder_of(self.sdir)
         self.moving = False  # at the last poll
         # the chat of a session with no flow hears about the switch here
-        self.tells_chat = isinstance(self.holder, Path) and not self.worker
+        self.tells_chat = isinstance(self.holder, Path)
         self.lines, self.news = [], []
 
     def taken(self):
@@ -199,14 +199,11 @@ class SessionSwitch:
         return True if self.news else None
 
     def may_run(self):
-        """True when there is a switch, and the chat owns the holder or the worker has a claim. The
-        pass takes the account from the holder, so an old process can run it too."""
+        """True when there is a switch, and the chat owns the holder. The pass takes the account
+        from the holder, so an old process can run it too."""
         info = chataccount.pending(self.holder)
         if not info or os.environ.get('AUTOPILOT_SESSION'):  # a runner never stops itself
             return False
-        claim = (info.get('workers') or {}).get(self.worker) or {}
-        if claim.get('state') == 'active':
-            return True
         return chataccount.owns(self.holder, info, host_session_id())
 
     def add_to(self, out):
@@ -218,8 +215,7 @@ class SessionSwitch:
         lines = block_lines(self.news)
         if newer:
             record = (common.read_json(newer / 'session.json', {}) or {}).get('account')
-            worker = f' --worker {self.worker}' if self.worker else ''
-            again = f'AP next {newer.name}{worker} --catch-up'
+            again = f'AP next {newer.name} --catch-up'
             lines = lines or [f'ACCOUNT CHANGED: session {name} continues as {newer.name} on '
                               f'{account.describe(record)}']
             lines.append(f'next: run {again}')

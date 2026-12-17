@@ -331,7 +331,7 @@ CONTRACT = {
                       'files', ['--cli', '--from', '--report', '--stop', '--to']),
     ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request', ['--body-file']),
     ('question', 'add'): run(['--decision', '--details-file', '--flow', '--from', '--option',
-                              '--prompt', '--question', '--reason', '--recommend', '--session'],
+                              '--question', '--reason', '--recommend'],
                              **{'': ['qid', 'flow', 'state', 'from', 'kind', 'question', 'options',
                                      'recommended', 'reason', 'decision', 'position', 'head',
                                      'never_expires']}),

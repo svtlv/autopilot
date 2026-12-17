@@ -53,11 +53,11 @@ class LostCase(watchdogs.CheckCase):
         self.check()
         return guard.newest(OLD)
 
-    def next(self, session=OLD, worker=None):
+    def next(self, session=OLD):
         """The lines of AP next."""
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            watch.cmd_next(argparse.Namespace(session=session, worker=worker, timeout=0,
+            watch.cmd_next(argparse.Namespace(session=session, timeout=0,
                                               catch_up=False, json=False))
         return out.getvalue().splitlines()
 
@@ -96,6 +96,18 @@ class WatchStatus(LostCase):
         self.assertEqual((old['resume'], old['resume_problem'], old['no_resume'],
                           old['needs_resume']), (None, None, f'{NEW} is newer', False))
         self.assertEqual(self.line('no resume'), f'no resume needed: {NEW} is newer')
+
+
+class NextLeases(LostCase):
+
+    def test_next_holds_the_chat_lease_and_moves_the_chat_cursor(self):
+        self.session()
+        self.next()
+        sdir = common.session_dir(OLD)
+        self.assertIn('ended', common.read_json(sdir / 'watcher.json'))
+        self.assertIsNotNone(common.read_json(sdir / 'seen.json'))
+        self.assertFalse((sdir / 'worker.json').exists())
+        self.assertFalse((sdir / 'worker-seen.json').exists())
 
 
 class RunHooks(LostCase):

@@ -27,7 +27,7 @@ from .qshow import never_expires, prompt_shape
 from .flowdone import reopen
 from .flows import (
     DONE, FlowError, flow_questions, load_flow, renew_lease, require_flow, run_flow_command,
-    story_label, unanswered, with_lease)
+    story_label, unanswered)
 
 KINDS = ('question', 'choice', 'yesno', 'draft')  # `text` comes only from a session prompt
 NEEDS_RECOMMENDATION = ('choice', 'yesno', 'draft')
@@ -588,12 +588,7 @@ def cmd_question_extend(args):
 
 
 def cmd_question_wait(args):
-    m = QID_RE.fullmatch(args.qid or '')
-    if not m:  # a bad id: the error of the queue, not of the lease
-        run_flow_command(wait, args.qid, args.timeout)
-        return
-    with with_lease(args, m['flow'], 'question wait'):
-        run_flow_command(wait, args.qid, args.timeout)
+    run_flow_command(wait, args.qid, args.timeout)
 
 
 def cmd_question_list(args):

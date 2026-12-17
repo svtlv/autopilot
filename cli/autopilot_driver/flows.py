@@ -194,7 +194,7 @@ def claim(flow, worker, stage, step=None):
     if stage not in STAGES:
         raise FlowError(f"bad stage {stage!r}: use {', '.join(STAGES)}")
     if not worker or not worker.strip():
-        raise FlowError('--worker is empty')
+        raise FlowError('worker label is empty')
     worker, step = worker.strip(), step_id(step)
     with edit_flow(flow) as info:
         steps = info.get('steps') or {}
@@ -562,14 +562,3 @@ def run_flow_command(fn, *args, **kwargs):
         emit(fn(*args, **kwargs))
     except (FlowError, common.LockTimeout) as exc:
         die(str(exc))
-
-
-def with_lease(args, flow, command):
-    """worker_lease for the --worker label of args (no label: no lease).
-
-    A label without a flow ends the command with an error: the lease belongs to a flow.
-    """
-    worker = getattr(args, 'worker', None)
-    if worker and not flow:
-        die(f'--worker {worker} needs a flow: give --flow ID (a worker lease belongs to a flow)')
-    return worker_lease(flow, worker, command)
