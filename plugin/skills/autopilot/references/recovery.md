@@ -52,7 +52,7 @@ the account first, then the quota ("Check the Account First" in `limits.md`).
 | `watch` | The session still runs. Watch it with the given `AP next` command. |
 | `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). |
 | `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow, or `AP flow conduct --flow <flow>` for a dead conductor (run it in the background). |
-| `blocked` | The user must do a step first ("Exact Resume Lost"). A session that the user stopped waits for "resume". |
+| `blocked` | The user must do a step first ("Exact Resume Lost"). A session that the user stopped waits for "resume". So does a lost session whose inbox holds a stop request: run `AP resume` only when the user wants the work to go on. |
 
 The watchdog resumes a lost session too, without the chat ("The Watchdog"
 below). Do not wait for it: only one new session starts.
