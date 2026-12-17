@@ -3184,7 +3184,7 @@ Git lock of the flow.
 | the folder has changes or untracked files, a live session of the flow works in it, or the command runs inside it (`folder_blockers`) |
 | the folder is the checkout of the flow or the main checkout of the repository |
 | the folder does not have the branch checked out |
-| the branch has a commit that no other branch holds, local or remote-tracking (`git rev-list <branch> --not --exclude=refs/heads/<branch> --branches --remotes` is not empty) |
+| the branch has a commit that no other branch holds, local or remote-tracking (`git rev-list <branch> --not --exclude=<branch> --branches --remotes` is not empty) |
 | the tip of the branch moved between the check and the delete |
 
 The answer to "when is the branch safe to delete" (open question 2): the local

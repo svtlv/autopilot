@@ -181,6 +181,24 @@ class RemoveSide(CleanCase):
         self.assertIn('1 commit(s) that no other branch holds', out['kept'][0])
         self.assertTrue(any('Kept the branch' in d['text'] for d in self.decisions()))
 
+    def test_a_failed_worktree_remove_keeps_the_task_uncleaned(self):
+        sid, folder, branch = self.worktree_task()
+        real = cleanup.git
+
+        def fail_remove(repo, *args, **kwargs):
+            if args[:2] == ('worktree', 'remove'):
+                return 1, 'fatal: cannot remove'
+            return real(repo, *args, **kwargs)
+        with mock.patch.object(cleanup, 'git', fail_remove):
+            out = self.clean(sid)
+        self.assertEqual((out['removed'], out['done']), (False, False))
+        self.assertIn('git worktree remove failed', out['kept'][0])
+        self.assertTrue(folder.is_dir())
+        self.assertIn(branch, self.branches())  # `+` marks a branch of a worktree
+        task = side.tasks_of(self.flow)[sid]
+        self.assertIsNone(task.get('cleaned'))
+        self.assertFalse(task.get('worktree_removed'))
+
     def test_a_folder_deleted_by_hand_is_pruned_and_its_branch_removed(self):
         sid, folder, branch = self.worktree_task()
         shutil.rmtree(folder)

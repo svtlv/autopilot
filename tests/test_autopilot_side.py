@@ -126,7 +126,7 @@ class StateMachine(SideCase):
 
     def test_a_result_file_that_changed_a_moment_ago_keeps_the_task_running(self):
         self.start()
-        path = self.result('s1', age=0)
+        path = self.result('s1', age=-30)  # still ahead of the clock: never settled, also on a slow machine
         self.assertEqual(side.refresh(self.flow), [])
         self.refused(side.show, self.flow, 's1', text='changed a moment ago')
         self.refused(side.done, self.flow, 's1', text='changed a moment ago')
@@ -149,6 +149,26 @@ class StateMachine(SideCase):
         self.assertEqual(side.show(self.flow, 's1')['text'], RESULT)
         self.refused(side.show, self.flow, 's9', text='unknown side task')
         self.refused(side.show, self.flow, 'x1', text='bad side task id')
+
+    def test_show_refuses_a_stopped_task_whose_result_file_is_empty(self):
+        self.start()
+        self.result('s1', text='')
+        side.mark_stopped(self.flow)
+        self.refused(side.show, self.flow, 's1', text='no result yet')
+
+    def test_a_flow_that_stops_between_the_check_and_the_record_takes_no_task(self):
+        real = side.check_flow
+        calls = []
+
+        def stop_after_first_check(flow, info):
+            real(flow, info)
+            if not calls:  # the check before the lock: `flow stop` comes right after it
+                calls.append(1)
+                self.set_flow(kind='simple', state='stopping')
+
+        with mock.patch.object(side, 'check_flow', stop_after_first_check):
+            self.refused(self.start, text='is stopping')
+        self.assertEqual(side.tasks_of(self.flow), {})
 
     def test_a_bad_brief_host_or_flow_writes_nothing(self):
         self.refused(side.start, self.flow, BRIEF, 'gemini', text='bad host')

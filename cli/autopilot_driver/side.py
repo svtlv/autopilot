@@ -217,6 +217,7 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     work = plan_place(flow, info, worktree, repo, base, dir_)
     checkout = checkout_state(info)
     with edit(flow) as tasks:
+        check_flow(flow, require_flow(flow))  # `flow stop` marks the tasks after it sets the state
         sid = f's{max(map(_number, tasks), default=0) + 1}'
         if work['kind'] == 'worktree':
             work['branch'] = sideplace.branch_name(flow, sid)
@@ -331,7 +332,7 @@ def show(flow, sid):
     info = require_flow(flow)
     refresh(flow)
     task = get(flow, sid)
-    if task['state'] in OPEN or not result_path(flow, sid).is_file():
+    if task['state'] in OPEN or not written(flow, sid):
         raise FlowError(waiting_reason(flow, task))
     text, size = read_result(flow, sid)
     secret = holds_secret(text, info['repo'])
