@@ -1,0 +1,75 @@
+{
+ "status": "waiting",
+ "seq": 4,
+ "events": [
+  {
+   "seq": 1,
+   "t": "12:01:00",
+   "kind": "started",
+   "attempt": 1
+  },
+  {
+   "seq": 2,
+   "t": "12:01:00",
+   "kind": "section",
+   "section": "plan iteration 1",
+   "phase": "planning"
+  },
+  {
+   "seq": 3,
+   "t": "12:01:01",
+   "kind": "waiting",
+   "prompt": {
+    "kind": "question",
+    "question": "Which cache backend?",
+    "options": [
+     "Redis",
+     "In-memory, local"
+    ],
+    "free_text": true,
+    "asked_at": 1797415261.58478,
+    "policy_key": "question",
+    "queue": true,
+    "deadline": null,
+    "remind_at": null,
+    "reminded": false,
+    "id": 3
+   }
+  },
+  {
+   "seq": 4,
+   "t": "12:01:01",
+   "kind": "extended",
+   "seconds": null
+  }
+ ],
+ "pid": 2147483646,
+ "attempt": 1,
+ "restarts": [],
+ "started": 1797415260.537292,
+ "last_seq": 4,
+ "task_log": {},
+ "pid_token": "a process of 2.2.1 that is gone",
+ "updated": 1797415261.9370189,
+ "waiting": {
+  "kind": "question",
+  "question": "Which cache backend?",
+  "options": [
+   "Redis",
+   "In-memory, local"
+  ],
+  "free_text": true,
+  "asked_at": 1797415261.58478,
+  "policy_key": "question",
+  "queue": true,
+  "deadline": null,
+  "remind_at": null,
+  "reminded": false,
+  "id": 3
+ },
+ "child_pid": 2147483646,
+ "child_token": "a process of 2.2.1 that is gone",
+ "spawning": false,
+ "section": "plan iteration 1",
+ "phase": "planning"
+}

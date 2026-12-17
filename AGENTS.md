@@ -1,0 +1,225 @@
+# Autopilot
+
+This repository holds Autopilot: a CLI driver (`cli/`) and the plugin for Claude Code and Codex (`plugin/`) that starts and watches it. The plugin holds the skills and the documents that the skills read. The driver runs each step of a flow in the background.
+
+## Repository Layout
+
+```
+autopilot/
+├── cli/
+│   ├── autopilot           # Launcher for POSIX: finds Python 3.9+ and runs autopilot.py
+│   ├── autopilot.cmd       # Launcher for Windows: the same
+│   ├── autopilot.py        # Entry point: imports autopilot_driver.cli.main
+│   └── autopilot_driver/   # The driver package; data/ holds its own text, templates and VERSION
+├── plugin/
+│   ├── .claude-plugin/plugin.json  # Claude Code manifest
+│   ├── .codex-plugin/plugin.json   # Codex manifest, skills: "./skills/"
+│   ├── hooks/              # hook.sh and hooks.json (UserPromptSubmit, Stop and SessionStart)
+│   ├── scripts/            # find_cli.py (the finder) and cli-versions.json (the CLI versions that the plugin accepts)
+│   ├── skills/             # The five skills; references/ hold the documents
+│   └── README.md           # Plugin documentation
+├── .claude-plugin/
+│   └── marketplace.json    # Claude Code marketplace
+├── .agents/plugins/
+│   └── marketplace.json    # Codex marketplace
+├── .github/workflows/      # tests.yml: CI on Ubuntu, macOS and Windows; release.yml: the release pipeline
+├── .ralphex/
+│   ├── config              # Plan runner settings: claude_args holds the --doc list
+│   └── scripts/codex-agrouter.sh  # Codex wrapper: its docs array
+├── docs/
+│   ├── backlog/            # Deferred work, one file per item, with a README.md index
+│   ├── designs/            # Epics (multi-plan designs); never inside docs/plans/
+│   ├── plans/              # Plans for the plan runner
+│   ├── releases/           # Release notes of the CLI, one file per tag (`v1.0.0.md`); the release job reads `docs/releases/<tag>.md`
+│   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; the notes of 1.0.0 (`docs/releases/v1.0.0.md`) hold a copy of them
+├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
+├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
+│   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
+│   └── fixtures/legacy_221/  # State folder of the real 2.2.1 driver; only scripts/make_legacy_fixture.py writes it
+├── AGENTS.md               # This file
+├── CLAUDE.md               # Includes AGENTS.md
+└── README.md               # Overview
+```
+
+Keep epics out of `docs/plans/`: the plan runner reads every file there as a plan.
+
+The driver reads no file of `plugin/`. Its data files (the decision model, the design format, the wrapper templates and the `VERSION` file) are in `cli/autopilot_driver/data/`, and `cli/autopilot_driver/resources.py` reads them.
+
+The plugin reads no file of `cli/` and runs no file of the checkout. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds and checks against the range in `plugin/scripts/cli-versions.json`. A marketplace install takes only `plugin/`.
+
+## Skill Conventions
+
+These rules apply to all skills in `plugin/skills/`:
+
+- **Description (frontmatter):** Use third person with specific trigger phrases: `"This skill should be used when the user asks to 'create X', 'fix Y'..."`.
+- **Body:** Write in the imperative or infinitive form (`To do X, run Y`). Never use the second person (`You should...`).
+- **Length:** Keep `SKILL.md` lean (1,500–2,000 words). Move detailed reference material to `references/` files.
+- **Progressive disclosure:** `SKILL.md` covers the workflow. The `references/` files hold detailed API docs, patterns and examples.
+- **User-invoked skills:** Include `argument-hint` and `allowed-tools` for Claude slash commands. Codex uses `$skill-name` and its available tools. Keep shared instructions usable without the Skill or AskUserQuestion tool of Claude. Store version information under `metadata`.
+- **Reports:** Link each report for the user to "Reports for the User" in `plugin/skills/autopilot/references/report.md`. Add a new report to that table and to `REPORTS` in `tests/test_autopilot_layout.py`.
+- **Worker guard:** Add each new `.md` under `plugin/skills/` to `GUARDED` in `tests/test_autopilot_layout.py`. No guarded doc names the old worker path (`WORKER_PHRASES` there): the conductor runs each step.
+- **CLI calls:** A skill finds the CLI only through the finder: it runs `find_cli.py where` once, from the active skill folder, and then runs the printed absolute path as `AP`. No skill or document of `plugin/` names `cli/autopilot.py` or any other `python3 <path>` form. A hook runs only the path of the finder (`find_cli.py run hook <event>`). Read the accepted CLI versions only through the finder.
+- **Contract:** Each CLI command or option that a document of `plugin/` uses has an entry in `CONTRACT` of `tests/test_plugin_contract.py`. Add the entry in the same change as the document. The test fails on a use with no entry and on an entry with no use.
+- **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
+
+## Plan Rules
+
+- A test uses its own new folder from `mktemp -d` (in Python: `tempfile.mkdtemp`). It never deletes or writes the autopilot state folder, a flow file or another worktree. A shell command that runs the driver also runs in a new `mktemp -d` folder, with the isolation variables of "Autopilot Test Isolation".
+- Fix a small issue inside the scope of the plan now. Record any other real issue as one file in `docs/backlog/` (format in `docs/backlog/README.md`) with one index line in `docs/backlog/README.md`, and do not fix it.
+
+## Python Version
+
+`.python-version` holds the development Python. CI runs only that version (`python-version-file` in `.github/workflows/tests.yml` and `.github/workflows/release.yml`); change it only when the project moves to another Python. Keep helpers backward compatible with the documented minimum (`Python 3.9+`): `tests/test_autopilot_layout.py` parses the autopilot driver as Python 3.9. A skill that runs a Python helper tells the user to update Python to the latest stable version when the helper fails with a Python error.
+
+## Path Portability
+
+Never hardcode absolute paths inside hook commands or MCP server configs. Hook commands may use `${CLAUDE_PLUGIN_ROOT}` (also supplied by Codex for compatibility). Scripts should accept `${PLUGIN_ROOT}` first and fall back to `${CLAUDE_PLUGIN_ROOT}` or their own file location. Skill shell commands must resolve helpers from the active skill path because these environment variables are not guaranteed outside hooks. Codex hooks require trust review in the host before running.
+
+The finder is the one place that finds the CLI. `hook.sh` only finds a Python and starts `plugin/scripts/find_cli.py run hook <event>`: the shell never sees the path of the CLI. The finder follows the lookup rules of `toolcheck.lookup`: it searches the absolute `PATH` folders and the install folders, and it skips a relative or empty `PATH` entry, a folder in the repository, a link into the repository and, on Windows, the current folder. It never runs a file of the checkout. It uses the standard library only and runs on Python 3.9 (`tests/test_autopilot_layout.py` parses it as 3.9). `plugin/scripts/cli-versions.json` is the one file that holds the accepted range of CLI versions. Change it only with the finder tests (`tests/test_plugin_find_cli.py`), and only when the plugin works with the new range.
+
+## Large Helper Scripts
+
+The driver started as one file and grew into a package beside a thin entry point. Keep this shape for any helper script that grows large:
+
+| Entry point | Package |
+|---|---|
+| `cli/autopilot.py` | `autopilot_driver/` |
+
+- Keep the entry file at its old path: hooks, wrappers, briefings and detached processes start it. It only imports the package's `cli.main` and calls it; it defines no functions.
+- Start every process of the driver with `sys.executable` and the `.py` entry file (`common.SCRIPT`). The launchers `cli/autopilot` and `cli/autopilot.cmd` are for the user and for text (`common.LAUNCHER`, `hooks.AP`): never put a launcher in an argument list or a call of `subprocess`. `tests/test_autopilot_launcher.py` lists each use of the two constants. Keep `cli/autopilot` at LF and mode 100755, and `cli/autopilot.cmd` at CRLF (`.gitattributes`).
+- Give the package a name that differs from the entry file. A package named `autopilot` would hide `autopilot.py` on `import autopilot`.
+- Split the package by concern into small modules without import cycles. Keep the standard library only.
+- In `autopilot_driver/`, add each new module to the Code Layout diagram and table in `plugin/skills/autopilot/references/driver.md` at its import level; a layout test checks them against the imports. Write state files only through `common.atomic_write`, `write_json`, `append_jsonl` and `make_dirs`; a test fails on a raw state write outside `common`.
+- In `autopilot_driver/`, add each new flow or session record that must survive a lost state folder to `mirror.MIRRORED`; a folder of subfolders of plain files (such as `decisions/<id>/`) goes into `mirror.NESTED`. Call `common.on_removed(path)` before the driver deletes a mirrored file or a session folder. Call `common.on_missing(folder)` before the driver treats a missing `flow.json` or `session.json` as unknown.
+- In `autopilot_driver/`, a new path that restarts, moves or wakes a flow skips a `done` flow: test `flows.QUIET_STATES` or `flowdone.flow_finished`.
+- In `autopilot_driver/`, a decision model (session kind `decide`) has no ralphex runner, no usage limit and no story `step`. A new path of the watchdog, `resume`, `flow recover`, the account switch or the supervisor that assumes one of them handles this kind (`decidelaunch.is_decide`, or the `decision` key of its meta).
+- In `autopilot_driver/`, a decision model start routes in `decide.new_start` only (`decideroute.route_start`), and nothing else caches a route. A test that starts a decision uses `tests/autopilot_route.py` (no router, no call, no line) unless it tests the route: that test uses a fake agrouter.
+- In `autopilot_driver/`, the decision starts are counted for each story (`decidebudget.story_starts`, limit `decidejob.MAX_STORY_STARTS`), and the decisions of no story (the design and the flow) are one more group. A new path that starts a decision checks `decidebudget.starts_left` first. A story with no start left starts no model and sends no trivial prompt to the user (`conductanswer.no_start`). A timer never stops the whole flow: a new path that takes a stop answer calls `conductstop.stop_story`, which blocks one story. Only the stop answer of the user stops the flow. A question that no other story can replace (the SIMPLE story, the epic story, the epic step, the design stage, a decision with no story) has no timer (`decidebudget.timed`, `conductstop.timer`). One exception: `epic-no-pr` keeps its timer, because its recommendation (`Finish with no pull request`) ends a flow that has no request to merge (`conductasks.NO_TIMER` lists the epic questions with no timer).
+- In `autopilot_driver/`, the claim label `driver` (`conductrec.LABEL`) belongs to the conductor (`AP flow conduct`). A new path of `flow next`, `flow recover` or the watchdog that reads a lapsed claim or an unwatched session checks `conductrec` first: the watchdog restarts a lost conductor (`conductwatch`), and no chat starts a worker for it.
+- In `autopilot_driver/`, a watchdog job of the CLI keeps `version` at `watchdogjob.LEGACY_VERSION`; the CLI version is `cli`. No other code compares a CLI version with a version of the old plugin line.
+- In `autopilot_driver/`, filter the paths of each new file move or commit with `worktree.without_runner`. Commit only your own paths (`worktree.staged_paths`).
+- In `autopilot_driver/`, a restart path makes no commit and no fetch, pull, rebase or merge of the base: the ralphex session resume needs the same inputs (see "The Session Resume" in `plugin/skills/autopilot/references/limits.md`). Two exceptions. (1) A batch of change requests (`changerun`) commits the plan path only, after a stop after a task. It makes no fetch, pull, rebase or merge. (2) The epic gate (`epicsync`) fetches the base, merges it into `epic/<slug>` with a normal merge commit and pushes it, also after a restart of the conductor. It runs only when each story ended, so no session resume needs the old inputs. It makes no rebase, no force push and no write to the base branch.
+- In `autopilot_driver/`, a story merges only after the checks of the commit that it merges: a story whose conflict a push repaired goes back to the stage `ci` (`conductend.recheck`, `conductci.merge_ci`), and a result `none` counts as "no checks" only with a clean merge state (`ciwait.merge_state`). The conductor makes an epic `done` only through its gate (`conductepic`): `epicready.read` must say `ready` (no conflict, and the checks of the head of `epic/<slug>` passed or the repository has no checks) before `flowdone.close_epic` runs. The conductor passes `close=False` to `steps.publish_epic`; only the manual `design publish` closes the flow. The gate merges the base into `epic/<slug>` and pushes it (`epicsync`): never a rebase, a force push, a write to the base branch or a merge of the final request. The epic is the virtual story `epicstory.EPIC_ID` of `conductor.json`, with no entry in `steps`: a new conductor path that reads `steps` leaves it out. A conflict or failed checks of the final request are work for the fix cycle, not a question: the user is asked only when the attempts are used or only the user can act, and that question has no timer.
+- In `autopilot_driver/`, a batch of change requests owns its story ("Change Requests" in `driver.md`). A new conductor path that acts on a story in the stage `plan` or `run` checks `changeapply.owns` first.
+- In `autopilot_driver/`, a SIMPLE flow on the conductor is the one virtual story `simplestory.SIMPLE_ID` (`simple`) of `conductor.json`, with no entry in the `steps` of `flow.json`. A new conductor path that reads `steps` handles it: use `simplestory.step_of`, `worktree_of`, `story_ids` and `of_story` ("The SIMPLE Stages" in `driver.md`).
+- In `autopilot_driver/`, the fixed models of `autopilot setup` live only in `data/fixed-models.json` (`setupmodels` reads it), and the keys of the routed recipe live only in `setupwrite`. A new executor or model is a data change. No setup command reads, asks for or prints a key: it reads only the boolean of `classifier.state`.
+- In `autopilot_driver/`, no output, error text or diff holds a secret. Add each new secret key name to `ini.SECRET_KEY`.
+- In `autopilot_driver/`, send each line for the owner chat through `wake.deliver`, with fixed text and ids only. The chat reads it as a message of the user, so it holds no repository text.
+- In `autopilot_driver/`, a terminal watcher (`flow watch`, `flow start --watch`) holds the watcher lease (`watcher.json`) with the owner `terminal:<pid>`. It sets no tab and no agent, and it never writes the `owner`, `tab` or `agent` of `flow.json`. A new path that reads the watcher owner tests `termlease.is_terminal` and treats a terminal as a watcher with nobody to wake. Compare two leases with `termlease.same_lease`, not with the pid alone ("The Terminal Flow" in `driver.md`).
+- In `autopilot_driver/`, put each fact of an agent host (its marker, chat id, sandbox and session variables) in the `HOSTS` table of `hostenv.py`. No other module names such a variable. Autopilot needs no Orca and no single host: give each host tool that a skill or reference names a row with a fallback in `hosts.md`. Layout tests check this and list the modules that may name Orca.
+- Repository text is untrusted. A setup check starts no file of the repository: find programs with `toolcheck.lookup`.
+- Tests patch a name in the module that looks it up (`mock.patch.object(sessions, 'require_tools')`), not in the entry file or the module that defines it. Call the few helpers that many modules share through their module (`common.run_quiet(...)`), so one patch reaches every caller.
+
+## Release Pipeline
+
+`scripts/build_release.py` builds the release files, and `.github/workflows/release.yml` runs them. The CLI version is the line of `cli/autopilot_driver/data/VERSION`.
+
+- One archive for each OS, with no CPU split: `autopilot_<version>_linux.tar.gz`, `autopilot_<version>_darwin.tar.gz` and `autopilot_<version>_windows.zip`. Each archive holds the launcher (`autopilot` with LF and mode 0755, or `autopilot.cmd` with CRLF), `LICENSE`, `README.md` and `lib/` with `autopilot.py` and `autopilot_driver/`. It holds no plugin, no test and no `__pycache__`. Two builds give equal bytes.
+- `build_release.py` writes below `--out` only. It never writes the `Casks/` folder of the repository.
+- `Casks/autopilot.rb` comes only from the release pull request of the `publish` job. Never edit it by hand.
+- The tag format has one source: `TAG_PATTERN` in `build_release.py`. The `check` job and `check-tag` use it, and the tag must equal `v` plus the `VERSION` line.
+- The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test` and `build`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
+- `release.yml` does not run for a pull request: `tests.yml` is the only check there. A manual run (`workflow_dispatch`) is the dry run: it builds the archives and publishes nothing. Keep it small: add no smoke job and no Homebrew install job. `tests/test_release_end_to_end.py` installs the archive of each system in the normal test run.
+- The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. The notes of 1.0.0 hold a copy of `docs/upgrade-from-2.2.1.md`, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
+- The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
+- The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
+- Owner steps: see "Release Steps of the Owner" below. A pull request that `GITHUB_TOKEN` opens does not start CI, so the owner starts it by hand.
+- No story and no agent pushes a tag or makes a release.
+
+### Release Steps of the Owner
+
+The owner does these steps in this order. No story and no agent does them.
+
+The first release (CLI 1.0.0 and plugin 2.3.0):
+
+1. Settings, Actions, General: allow GitHub Actions to create pull requests. The job `publish` needs this to open the cask pull request.
+2. Settings, Rules: add a tag ruleset for `v*` with the rules "restrict updates" and "restrict deletions".
+3. Merge the story pull requests, so that `master` holds `data/VERSION` 1.0.0, the plugin 2.3.0, `docs/releases/v1.0.0.md` and `docs/upgrade-from-2.2.1.md`. CI must pass on `master`.
+4. Run `python3 scripts/build_release.py check-tag v1.0.0` in a clean checkout of `master`. It must pass.
+5. Push the tag from the head of `master`: `git tag v1.0.0` and `git push origin v1.0.0`. Never move or delete a pushed tag.
+6. Wait for the jobs `check`, `test`, `build` and `publish`. A failed job can run again: `publish` resumes from the release and the branch that exist.
+7. Find the release `v1.0.0`: three archives, `checksums.txt` and the notes of `docs/releases/v1.0.0.md` with the generated notes.
+8. The job `publish` opens the pull request `homebrew-1.0.0` with `Casks/autopilot.rb`. Start its CI by hand (close and reopen the pull request), then merge it. Never edit the cask by hand.
+9. Open the pull request of `svtlv/cc-stuff` with the two entries of `docs/releases/v1.0.0.md` (the Claude entry and the Codex entry, with no `ref`, `version` or `sha`). In the same pull request, remove the old local `./autopilot` entries and the Autopilot files of `cc-stuff`. Merge it.
+10. Run `claude plugin install autopilot@svtlv-cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` by hand once, and record the result.
+
+A later CLI release:
+
+1. Set the new version in `cli/autopilot_driver/data/VERSION`: a patch for a fix, a minor for a new command or option, a major for a removed or changed command, option or output field that a released plugin uses.
+2. Write `docs/releases/<tag>.md` with the changes that matter to a user. The workflow adds generated notes.
+3. A new major version also needs a new range in `plugin/scripts/cli-versions.json`, with `tests/test_plugin_find_cli.py`, and a new plugin release.
+4. Merge to `master` with CI green. Then do steps 4 to 8 of the first release with the new tag (`v` plus the `VERSION` line). A tag with a suffix (`v1.1.0-rc1`) makes a pre-release and opens no cask pull request.
+5. The marketplaces follow `master`, so a CLI release needs no change in `cc-stuff`.
+
+A later plugin release:
+
+1. Raise the plugin version in `plugin/.claude-plugin/plugin.json`, in `plugin/.codex-plugin/plugin.json`, in `metadata.version` of each `SKILL.md` and in the table of `README.md`. A pull request that changes `plugin/` always raises it: Claude Code reads only a new version. `tests/test_release_versions.py` and `scripts/validate_plugins.py` check that all of them agree.
+2. Merge to `master`. This is the release: it has no tag and no change in `cc-stuff`, and a marketplace entry never holds a `version`, `sha` or `ref`.
+3. A change of the plugin that needs a new CLI command merges only after that CLI release. The same pull request raises the minimum in `plugin/scripts/cli-versions.json`.
+
+### Install Scripts
+
+`scripts/install.sh` (Linux and macOS) and `scripts/install-windows.ps1` install the release archive of the current OS. Both need no root, check Python 3.9+ first, check the SHA-256 against `checksums.txt`, run the staged launcher with `--version` and only then change the install.
+
+- POSIX: the full archive tree goes to `<data>/<version>/`, and `<bin>/autopilot` is a symbolic link to the launcher there. Old version folders stay, because a running conductor or watchdog job holds the path of its entry file.
+- Windows: the archive tree goes to one folder (`autopilot.cmd` and `lib\` side by side), and that folder joins the user `PATH`.
+- Variables: `AUTOPILOT_VERSION` (a pinned tag; the latest release when unset) and `AUTOPILOT_RELEASE_DIR` (a local folder with the archive and `checksums.txt`; it needs `AUTOPILOT_VERSION`) in both scripts. `AUTOPILOT_BIN_DIR` (the folder of the link, default `~/.local/bin`) and `AUTOPILOT_DATA_DIR` (default `${XDG_DATA_HOME:-~/.local/share}/autopilot`) on POSIX only. `AUTOPILOT_INSTALL_DIR` (the whole install folder, default `%LOCALAPPDATA%\Programs\autopilot`) and `AUTOPILOT_NO_PATH_UPDATE=1` on Windows only. `AUTOPILOT_INSTALL_TEST_FAIL=1` (Windows script only, for tests) forces a failure after the copy of `lib\`, to test the rollback; a real install never sets it. The two folder variables have different names on purpose: one name for a link folder and for a whole install folder would be a trap.
+- Each script holds a copy of `TAG_PATTERN`. `tests/test_install_scripts.py` runs one table of tags through the scripts and through `TAG_PATTERN`, and both must agree.
+- An upgrade to a new version never touches the old version folder, so a running flow keeps its entry file. A reinstall of the same version moves the folder for a short moment: do not do it while a flow runs.
+- A test or a shell command that runs a script uses the full isolation set of `build_release.smoke_env(work)` (both scripts run the driver with `--version`), plus its own `AUTOPILOT_BIN_DIR`, `AUTOPILOT_INSTALL_DIR` and `AUTOPILOT_DATA_DIR` below the same temp folder, `LOCALAPPDATA`, and `AUTOPILOT_NO_PATH_UPDATE=1`. Never run a script with the real home.
+
+## Autopilot Test Isolation
+
+- A test that starts a real supervisor or a real conductor (`AP flow conduct`, `conductlaunch.start`) sets `AUTOPILOT_LAUNCH_METHOD=popen`. This test-only hook forces the plain start, so no test calls a real `launchctl` or `systemd-run`. A test that kills such a process keeps its `Popen` handle and waits for it: an unreaped process still looks alive to a pid check, so the watchdog never restarts it.
+- The driver always runs the steps of a flow, so `flow start --kind`, `flow start --watch --plan` and `flow kind` start a real conductor. A terminal watcher (`termwatch.Watcher`) does too, when the triage question has an answer. An in-process test fakes `conductlaunch.start`. A subprocess test that needs no conductor starts the flow with no kind (`flow start --task`). If it needs a kind, it writes the kind with `autopilot_ready.record_kind`.
+- A test uses its own temporary state folder. It never sets, changes or deletes the live `AUTOPILOT_STATE_DIR` or `~/.local/state/autopilot`.
+- A test never reads the real home folder, `~/.claude.json` or a login. `tests/temp_home.py` gives the test process and its children a temporary `HOME`, and removes `CLAUDE_CONFIG_DIR` and `AUTOPILOT_SESSION`. It also sets `USERPROFILE`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME` to folders of that temporary home. Import it before the driver. `tests/autopilot_fence.py` imports it, so each autopilot test module has the six variables, also when it runs alone. Add the import to a test file that has no fence and starts a host CLI.
+- `scripts/trace_home_reads.py` runs `scripts/run_tests.py` (default `--all`) under an audit hook. It exits 1 when a test or a child process opens a file below the real home. The trace is not part of the unit run and not part of CI. Run it after a change of a config reader or of the fence. It cannot see a child that runs with `-I`, `-S` or `-E`, a clean `env` or its own `PYTHONPATH`.
+- The driver mirrors its state into `<git common dir>/autopilot-mirror/`. The test-only variable `AUTOPILOT_MIRROR_FENCE` limits the mirror to the Git folders below its folder.
+- Each autopilot test module imports `tests/autopilot_fence.py`. It sets the fence to a new empty folder, so the mirror is off. Only the mirror and kill tests set the fence to the temporary folder that holds their own repository.
+- A shell command or smoke test that runs the driver sets `AUTOPILOT_MIRROR_FENCE` to its own temporary folder in the same call. A temporary state folder alone does not protect the real mirror.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_WATCHDOG=off`, so no test starts a watchdog or touches a real user job. Only a test with a fake job manager, a temporary home folder and a temporary state folder may patch `watchdogjob.auto_start_allowed`. A shell command or smoke test that runs the driver sets `AUTOPILOT_WATCHDOG=off` too.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_NET_CHECK=on`: the network check passes and opens no connection. A test of a lost network patches the check or sets `off`. A shell command or smoke test that runs the driver sets `AUTOPILOT_NET_CHECK=on` too.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_DESIGN=1`: the runner has the design step, so no fake runner refuses an epic. A test of the version check or of an old runner removes it (`mock.patch.dict`). A shell command or smoke test that runs the driver with a fake old runner unsets it.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_END_STAGES=off`: the conductor runs no publish, CI wait or merge for a state root in a temp folder. A test of the end stages removes it (`mock.patch.dict`). A shell command or smoke test that runs `AP flow conduct` sets `AUTOPILOT_END_STAGES=off` too, unless it has its own bare remote and a fake `gh`.
+- `tests/autopilot_fence.py` also removes each `ORCA_*` variable and the `orca` command of the `PATH`, so no test sends a line to the real chat. Only a test of the Orca targets adds a fake `orca`. A shell command or smoke test that runs the driver unsets `ORCA_AGENT_SESSION_ID`, `ORCA_CLI_COMMAND` and `ORCA_TERMINAL_HANDLE`, and sets `AUTOPILOT_WAKE=off`.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_WAKE=off`: no test types a line into a tab, calls `orca agent send` or shows a notice. A test of a line mocks `wake.deliver` and sets `AUTOPILOT_WAKE=type` itself.
+- A test never replaces `time.sleep` itself: the wait for a subprocess calls it too. Use `own_sleep` of `tests/test_autopilot_guard.py`, which replaces it in one module.
+- The driver refuses new work while a required setup item is open. A test that runs `flow start`, `plan`, `plan-review` or `run` as new work uses `tests/autopilot_ready.py`.
+- A test that keeps the real `PATH` sets `autopilot_ready.NO_SANDBOX_CHECK`, so no real `codex sandbox` starts.
+- A test or smoke command sets `HOME`, `USERPROFILE`, `CODEX_HOME`, `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR` and `AUTOPILOT_CONFIG` to temporary paths.
+- Never run `setup-check --routing` or `notifications --test` with real configs. The first costs money. The second sends a message.
+- Never run `probe account-resume` with real profiles. It costs money and writes session files into both profiles. Test it with fake CLIs.
+- A test of the decision model (`decide.py`) uses a fake `claude` or `codex` on `PATH`, `AUTOPILOT_LAUNCH_METHOD=popen` and its own state folder. No real model starts.
+
+## Running the Tests
+
+```bash
+python3 scripts/run_tests.py                # the unit run: every file not in INTEGRATION
+python3 scripts/run_tests.py --integration  # only the INTEGRATION files
+python3 scripts/run_tests.py --all          # every file: the CI command
+python3 scripts/run_tests.py --by-class     # each test class in its own process (any set)
+python3 scripts/trace_home_reads.py         # --all under a trace: exit 1 on a read below the real home
+python3 -m unittest discover -s tests       # every test, one after the other
+```
+
+- `scripts/run_tests.py` runs each `tests/test_*.py` in its own process with its own temporary folder. By default, at most 4 run at a time (`--jobs N`). It prints the full log of each file that fails. The totals line names the set that ran: `unit`, `integration` or `all`.
+- `INTEGRATION` in `scripts/run_tests.py` lists the slow test files, each with its reason: the tests start real processes (a supervisor, a runner, a fake CLI) and wait for them, kill or restart them, run end to end, or make many real Git repositories. A new test file that starts real processes goes into `INTEGRATION` with its reason. Do not split a file between the sets.
+- `.github/workflows/tests.yml` runs `--all` on Ubuntu, macOS and Windows, on each push to master and each pull request (also into `epic/*`). Each system has one job. If Windows takes more than 15 minutes, remove slow tests first. `--shard K/N` runs every Nth test of each file, so several machines can share the tests.
+- After each task and before its commit, run only the test files of the changed modules (`python3 -m unittest tests.test_<module>`). Also run an integration file when it tests the changed code and it is the only one that does. Run the unit run (`python3 scripts/run_tests.py`) once, in the last verify step of a plan or before a pull request. Do not run `--all` or `--integration` locally unless the user asks. The full suite runs in CI on the pull request, and a story merges only when CI passes.
+- Keep the suite small: the tests cover about 90% of the autopilot code. Add a test for a new behavior or a fixed bug, not for each wording or each value of the same branch. Always keep a test of a kill and its recovery, a lock, a publish, a merge and a secret.
+- `SPLIT` in `scripts/run_tests.py` names a file whose tests take much longer than those of the other files, and the number of processes that share them. A long kill matrix uses `@in_parts(N)` of `tests/test_autopilot_kill.py`, so N tests share its crash points.
+- `tests/test_agents_md.py` checks this file: each path that it names exists (`missing_paths`), `CLAUDE.md` includes it, and `.ralphex/config` and the Codex wrapper pass it as a doc. Fix a path here when the check fails. To add or rename a project document, run the `set-docs` command of `cli/autopilot.py` and list every document (see `python3 cli/autopilot.py set-docs -h`). It changes both lists together: never edit the `claude_args` list or the wrapper `docs` array by hand.
+- The test files run at the same time. So a test shares no file, process name or other resource with another test file, and it passes when its file or its class runs alone.
+- Put a test class that fails only under load in `ALONE` of `scripts/run_tests.py`, with the reason in a comment. Do not skip the test, and do not raise a time limit in it.
+
+## Testing a Plugin Locally
+
+```bash
+claude --plugin-dir ./plugin
+claude plugin validate ./plugin
+python3 scripts/validate_plugins.py
+python3 scripts/run_tests.py   # the unit run; --all is the CI command
+```
+
+In a checkout, the plugin reads no file of `cli/`. It calls the installed `autopilot` command, which `plugin/scripts/find_cli.py` finds, so install the CLI first. A marketplace install takes only `plugin/` and needs the same CLI. Verify skills load by asking questions that match their trigger phrases, or running `/autopilot:<skill>` in Claude Code or `$<skill>` in Codex. For host format references, see [Claude manifests](https://code.claude.com/docs/en/plugins-reference) and [Codex packaging](https://developers.openai.com/plugins/build/plugins).

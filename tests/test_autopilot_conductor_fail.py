@@ -1,0 +1,288 @@
+"""conductfail: the failed runs of the story stages (Story 11).
+
+The classes start no process. They call `conductstory.advance` in this process over the fixture of
+test_autopilot_conductor_story: a complex flow after `design start`, fake starts of the story
+stages, and the fake decision launch with a fake `claude` on the program lookup (the test writes
+the end and the result.json of each decision model by hand). `wake.deliver` refuses each call.
+"""
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
+from autopilot_driver import (  # noqa: E402
+    common, conductfail, conductrec, conductstop, conductstory, decide, decidejob, flows,
+    questions, simplestory)
+import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
+
+REVIEW_LIMIT = {'status': 'failed', 'phase': 'external review',
+                'limit': {'handled_by': 'agent', 'tool': 'codex', 'resets': 'Jan 2, 09:00'}}
+
+
+class FailCase(story_tests.StoryCase):
+    """A story whose run ended failed, and the fake decision model."""
+
+    def fail_run(self, sid='1', **fields):
+        """Advance story sid to its run, then the run ends failed."""
+        run = self.to_run(sid)
+        fields = fields or {'status': 'failed'}
+        self.end(run, **dict(fields, last_error='the runner exited with code 1'))
+        return run
+
+    def entry(self, session, sid='1'):
+        return conductfail.entry_of(self.story(sid), session)
+
+    def refs(self, session, sid='1'):
+        return self.entry(session, sid)['refs']
+
+    def run_failed(self):
+        root = decide.decisions_dir(self.flow)
+        found = [common.read_json(d / 'decision.json') for d in sorted(root.iterdir())
+                 if decide.ID_RE.fullmatch(d.name)] if root.is_dir() else []
+        return [rec for rec in found if rec.get('event') == conductfail.EVENT]
+
+    def model_ends(self, ref, result):
+        """The decision model of ref ends with result (its result.json)."""
+        view = self.decision(ref)
+        sdir = self.folder(view['session'])
+        common.write_json(sdir / 'state.json',
+                          dict(common.read_json(sdir / 'state.json'), status='done'))
+        decide.result_file(self.flow, view['id']).write_text(json.dumps(result),
+                                                             encoding='utf-8')
+
+    def model_asks(self, ref, options=('Resume after the reset', 'Stop the story')):
+        """The model adds a critical question with a recommendation and ends `asked`."""
+        q = questions.add(self.flow, f'decision-{ref}', 'Resume the run of story 1 at the reset?',
+                          'the reset is far away', 'recovery', options=list(options),
+                          kind='choice', recommend=1)
+        self.model_ends(ref, {'outcome': 'asked', 'qid': q['qid'], 'summary': 'ask the user'})
+        return q
+
+    def model_gives_up(self, ref):
+        """Each start of the decision ends `gave-up`: decide retries once, then it settles with
+        its driver question."""
+        for _ in range(decidejob.MAX_STARTS):
+            if self.decision(ref)['state'] == 'settled':
+                break
+            self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+            decide.advance(ref)
+        view = self.decision(ref)
+        self.assertEqual((view['state'], view['outcome']), ('settled', 'gave-up'))
+        return view['driver_question']
+
+    def choose(self, qid, option):
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        questions.answer(qid, choice=q['options'].index(option) + 1)
+
+    def spend(self, sid):
+        """Old decisions of story sid that used each decision start of its budget, so no model
+        starts: the record holds the starts, and no process runs."""
+        rec = decide.new_record(self.flow, 'plan-prompt',
+                                {'story': sid, 'session': 'no-such-session', 'prompt': 'p0'}, 60)
+        start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
+        decide.save(dict(rec, starts=[dict(start) for _ in range(decidejob.MAX_STORY_STARTS)],
+                         state='settled', outcome='gave-up'))
+
+
+class Decisions(FailCase):
+    """A failed run gets one `run-failed` decision; its outcome decides what comes next."""
+
+    def test_a_new_run_of_the_story_is_followed_too(self):
+        run = self.fail_run()
+        new = self.session(self.new_id('run', '1'), 'run', '1', self.worktree('1'))
+        self.advance()
+        self.assertEqual(self.story('1')['run_session'], new)
+        self.assertEqual(self.run_failed(), [])
+
+
+class SimpleFlow(FailCase):
+    """Story 15: the failed run of a SIMPLE flow, whose sessions have no `step`."""
+
+    SID = simplestory.SIMPLE_ID
+
+    def setUp(self):
+        super().setUp()
+        with flows.edit_flow(self.flow) as info:
+            info.update(kind='simple', steps={}, design=None)
+        self.run_id = self.session(self.new_id('run', None), 'run', None, self.repo)
+        conductrec.update_story(self.flow, self.SID, stage='run', run_session=self.run_id)
+
+    def handle(self):
+        """`conductfail.handle` for the failed run, as a stage of the flow calls it."""
+        def refuse(*args):
+            raise AssertionError(f'no question and no new run: {args}')
+        return conductfail.handle(self.conductor, self.SID, self.story(self.SID), self.run_id,
+                                  conductstory.state_of(self.run_id), refuse, refuse)
+
+    def test_a_failed_run_gets_one_decision_and_its_resume_is_found(self):
+        self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
+        self.session(self.new_id('run', '1'), 'run', '1', self.repo)  # a run of another kind
+        self.assertIsNone(conductfail.newer_run(self.flow, self.SID, self.run_id))
+        self.assertIsNone(self.handle())
+        self.assertIsNone(self.handle())
+        [ref] = self.refs(self.run_id, self.SID)
+        rec = self.decision(ref)
+        self.assertEqual((rec['event'], rec['subject'], rec['folder']), (
+            conductfail.EVENT, {'story': self.SID, 'session': self.run_id},
+            str(self.repo.resolve())))
+        self.assertEqual(len(self.run_failed()), 1)
+        new = self.resume(self.run_id, 'run')  # the model ran AP resume
+        self.assertEqual(conductfail.newer_run(self.flow, self.SID, self.run_id), new)
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'resumed the run'})
+        self.assertIsNone(self.handle())
+        self.assertEqual((self.decision(ref)['state'], self.decision(ref)['outcome']),
+                         ('settled', 'fixed'))
+
+
+    def test_no_decision_question_of_the_simple_story_has_a_timer(self):
+        """No other story can go on: the driver question has no timer. A stop answer that a
+        timer gave to a model question (an old question) is the limit question, not a stop."""
+        self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
+        asks = []
+
+        def handle():
+            return conductfail.handle(
+                self.conductor, self.SID, self.story(self.SID), self.run_id,
+                conductstory.state_of(self.run_id), lambda why, session=None: asks.append(why),
+                None)
+        self.assertIsNone(handle())
+        [ref] = self.refs(self.run_id, self.SID)
+        qid = self.model_gives_up(ref)
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
+        questions.answer(qid, text='please try once more')  # a free reply is a retry
+        self.assertIsNone(handle())
+        self.assertEqual(len(self.refs(self.run_id, self.SID)), 2)
+        new = self.refs(self.run_id, self.SID)[-1]
+        old = self.model_asks(new, options=('Stop the flow', 'Resume after the reset'))
+        self.assertIsNone(handle())
+        timer_answer(self.flow, old['qid'])
+        self.assertIsNone(handle())  # the timer stops nothing
+        self.assertEqual(asks, [conductfail.WHY])
+
+
+class StoryBudget(FailCase):
+    """The decision starts are a budget of each story: a story that spent them gets the driver
+    question, and the failed run of another story still gets its decision."""
+
+    def test_a_story_with_no_start_left_asks_and_another_story_starts_its_decision(self):
+        self.advance()  # the worktrees
+        self.advance()  # the plan sessions
+        for sid in ('1', '3'):
+            self.end_plan(sid)
+        self.advance()  # the plan check
+        self.advance()  # the runs
+        runs = {sid: self.story(sid)['run_session'] for sid in ('1', '3')}
+        for run in runs.values():
+            self.end(run, status='failed', last_error='the runner exited with code 1')
+        self.spend('1')
+        self.advance()
+        [q] = self.story_asks()
+        self.assertIn('story 1 of flow', q['question'])
+        self.assertIn('no decision start left', q['question'])
+        self.assertEqual(q['options'], [conductstory.STOP_FLOW, conductstory.RESUMED])
+        self.assertEqual(self.story('1')['ask']['why'], conductfail.BUDGET)
+        self.assertEqual(self.refs(runs['1'], '1'), [])
+        [ref] = self.refs(runs['3'], '3')  # the budget of story 3 is not spent
+        self.assertEqual(self.decision(ref)['subject']['story'], '3')
+        self.assertEqual([rec['subject']['story'] for rec in self.run_failed()], ['3'])
+        self.assertTrue(self.model_gives_up(ref))  # it gave up after its one retry
+        self.assertEqual(len(self.decision(ref)['starts']), decidejob.MAX_STARTS)  # one retry
+        self.assertEqual(decidejob.MAX_STARTS, 2)
+
+
+class Timer(FailCase):
+    """Story 14: a timer on a question of a failed run blocks that story only; the user stops the
+    flow."""
+
+    def gave_up(self):
+        """The failed run of story 1 gets its decision, which gives up; the driver question."""
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        qid = self.model_gives_up(ref)
+        self.advance()  # it waits for the driver question
+        q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
+        self.assertEqual((q['kind'], q['recommend']['summary']), ('choice', decide.OPTIONS[0]))
+        self.assertIn(conductstop.BLOCKS_ONLY, q['reason'])
+        return q
+
+    def test_the_timer_on_the_question_of_a_decision_that_gave_up_blocks_the_story_only(self):
+        q = self.gave_up()
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())  # no stop of the flow
+        self.assertEqual((self.states()['1'], self.states()['2'], self.states()['3']),
+                         ('blocked', 'blocked', 'planning'))  # story 3 goes on
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_the_stop_answer_of_the_user_stops_the_flow(self):
+        q = self.gave_up()
+        self.choose(q['qid'], decide.OPTIONS[0])
+        self.assertEqual(self.advance()['conductor'], 'stopped')
+
+    def test_a_model_question_that_the_timer_answered_with_a_stop_word_blocks_the_story(self):
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        q = self.model_asks(ref, options=('Stop the story', 'Resume after the reset'))
+        self.advance()
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states()['1'], 'blocked')
+
+
+class Asked(FailCase):
+    """`asked`: the queue question waits; its answer starts one follow-up decision."""
+
+    def asked(self):
+        """The decision of the failed run asks the user; the conductor sees its outcome."""
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        q = self.model_asks(ref)
+        self.advance()
+        self.assertEqual(self.decision(ref)['outcome'], 'asked')
+        return run, ref, q
+
+    def test_a_kill_before_the_record_write_finds_the_follow_up(self):
+        run, ref, q = self.asked()
+        self.choose(q['qid'], 'Resume after the reset')
+        real = conductfail.save
+        with mock.patch.object(conductfail, 'save', side_effect=story_tests.Killed('save')):
+            with self.assertRaises(story_tests.Killed):
+                self.advance()
+        with mock.patch.object(conductfail, 'save', real):
+            self.advance()
+        self.assertEqual((len(self.refs(run)), len(self.run_failed())), (2, 2))
+
+
+class LimitRule(FailCase):
+    """A long limit in the external review: `rule: skip-review` starts the run again with no
+    external review; with no rule, or for a limit of another kind, `run-failed`."""
+
+    def rule(self, text='rule: skip-review'):
+        common.log_decision(common.flow_dir(self.flow), kind='decision', by='user', text=text)
+
+    def test_a_failed_restart_gives_the_run_start_question(self):
+        self.fail_run(**REVIEW_LIMIT)
+        self.rule()
+
+        def refuse(*args, **kwargs):
+            common.die('the setup gate refuses the run')
+        with mock.patch.object(story_tests.runcmd, 'start_run', refuse), \
+                story_tests.contextlib.redirect_stdout(story_tests.io.StringIO()):
+            self.advance()
+        [q] = self.story_asks()
+        self.assertIn('could not start the run of story 1', q['question'])
+        self.assertIsNone(self.story('1')['limit_rule'])
+
+
+if __name__ == '__main__':
+    unittest.main()

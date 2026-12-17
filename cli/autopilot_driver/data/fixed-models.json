@@ -1,0 +1,28 @@
+{
+  "claude": {
+    "phases": {
+      "plan_model": "opus:high",
+      "design_model": "opus:high",
+      "task_model": "opus:medium",
+      "review_model": "sonnet:medium"
+    },
+    "decision": "sonnet:medium",
+    "review": {
+      "codex_model": "gpt-6.2-sol",
+      "codex_reasoning_effort": "high"
+    }
+  },
+  "codex": {
+    "phases": {
+      "plan_model": "gpt-6.2-sol:high",
+      "design_model": "gpt-6.2-sol:high",
+      "task_model": "gpt-6.2-sol:medium",
+      "review_model": "gpt-6.2-sol:medium"
+    },
+    "decision": "gpt-6.2-sol:medium",
+    "review": {
+      "codex_model": "gpt-6.2-sol",
+      "codex_reasoning_effort": "high"
+    }
+  }
+}

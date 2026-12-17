@@ -1,0 +1,9 @@
+The plan session 20261216-120052-plan-1310 waits on its prompt 6 (draft).
+Question: Review the plan draft
+1) accept
+2) revise
+3) edited
+4) reject
+Task: add a faster cache
+Review file: "@REPO@/docs/plans/autopilot-draft.20261216-120052-plan-1310.MD"
+Runner copy: "@STATE@/sessions/20261216-120052-plan-1310/draft.md"

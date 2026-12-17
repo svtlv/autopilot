@@ -1,0 +1,14 @@
+{
+  "name": "svtlv-autopilot",
+  "owner": {
+    "name": "svtlv"
+  },
+  "plugins": [
+    {
+      "name": "autopilot",
+      "source": "./plugin",
+      "description": "Drive a task to a pull request with a background driver: triage, plan or epic design, parallel stories, supervised runs with auto-restarts, backlog items; guided runner and router setup"
+    }
+  ],
+  "description": "Autopilot plugin for Claude Code and Codex"
+}

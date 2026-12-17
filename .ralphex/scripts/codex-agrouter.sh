@@ -13,6 +13,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # project docs, relative to the repository root
 docs=(
   'README.md'
+  'AGENTS.md'
 )
 # every *.md in these directories is added too, so new docs are picked up automatically
 doc_dirs=()

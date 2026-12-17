@@ -1,0 +1,38 @@
+{
+  "description": "Keeps the chat that started an autopilot run in charge of it: tells a chat about runs nobody is watching, or about a change of its account, when the user writes or when a session starts, and stops the owner chat from ending its turn without a watcher or without posting the update lines it was given. Uses the SessionStart, UserPromptSubmit and Stop schema shared by Claude Code and Codex. Each hook calls the installed autopilot command through the finder script, and does nothing when the command is missing.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh\" session-start",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh\" prompt",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.sh\" stop",
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}

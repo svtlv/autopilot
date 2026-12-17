@@ -1,0 +1,208 @@
+name: Release
+
+# A pushed tag `v*` makes the release. A manual run is the dry run: it builds and publishes nothing.
+# A pull request does not run this workflow: `tests.yml` tests it.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PYTHONUTF8: '1'
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Check the format of the tag and its version
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/build_release.py check-tag "$TAG"
+      - name: Check that the tag points to a commit of master
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          git fetch origin master
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || {
+            echo "the release tag must point to a commit on master" >&2
+            exit 1
+          }
+
+  test:
+    name: Test the tag
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Run all tests
+        run: python scripts/run_tests.py --all --retries 2
+
+  build:
+    name: Build the archives
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Test the build script
+        run: python -m unittest tests.test_build_release
+      - name: Build the archives, the checksums and the cask
+        run: python scripts/build_release.py build --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    name: Publish the release
+    needs: [check, test, build]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - name: Set the identity of the bot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          gh auth setup-git
+      - name: Check that the tag still points to the tested commit
+        run: |
+          refs=$(git ls-remote origin "refs/tags/$TAG^{}" "refs/tags/$TAG")
+          # ls-remote also matches the end of a ref name: keep only the full ref name
+          remote=$(printf '%s\n' "$refs" | awk -v ref="refs/tags/$TAG" '$2 == ref "^{}" { peeled = $1 } $2 == ref { direct = $1 } END { print (peeled != "" ? peeled : direct) }')
+          if [ "$remote" != "$GITHUB_SHA" ]; then
+            echo "The tag $TAG points to $remote, not to the tested commit $GITHUB_SHA." >&2
+            exit 1
+          fi
+      - name: Create the release
+        run: |
+          files=(dist/autopilot_*_linux.tar.gz dist/autopilot_*_darwin.tar.gz dist/autopilot_*_windows.zip dist/checksums.txt)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            draft=$(gh release view "$TAG" --json isDraft --jq .isDraft) || {
+              echo "The lookup of the release $TAG failed: stop." >&2
+              exit 1
+            }
+            if [ "$draft" != "true" ]; then
+              # the cask holds the checksums of this build: the published files must be the same bytes
+              published=$(mktemp -d)
+              gh release download "$TAG" --dir "$published" --pattern 'autopilot_*' --pattern checksums.txt
+              for file in "${files[@]}"; do
+                if ! cmp -s "$file" "$published/$(basename "$file")"; then
+                  echo "The release $TAG has no file $(basename "$file"), or the file differs from this build." >&2
+                  exit 1
+                fi
+              done
+              echo "The release $TAG exists with the same files: skip the creation (a retry of the cask pull request)."
+              exit 0
+            fi
+            # delete only a draft that the workflow made: a draft of a maintainer holds notes and files
+            author=$(gh release view "$TAG" --json author --jq .author.login) || {
+              echo "The lookup of the author of the release $TAG failed: stop." >&2
+              exit 1
+            }
+            if [ "$author" != "github-actions[bot]" ]; then
+              echo "The release $TAG is a draft of $author, not of this workflow: publish it or delete it, then run the job again." >&2
+              exit 1
+            fi
+            echo "The release $TAG is a draft from a failed run: delete it and create it again."
+            gh release delete "$TAG" --yes
+          fi
+          args=(--generate-notes --verify-tag)
+          notes="docs/releases/$TAG.md"
+          if [ -f "$notes" ]; then
+            args+=(--notes-file "$notes")
+          fi
+          if [[ "$TAG" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$TAG" "${files[@]}" "${args[@]}"
+      - name: Open the pull request of the cask
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: |
+          version="${TAG#v}"
+          branch="homebrew-$version"
+          states=$(gh pr list --head "$branch" --base master --state all --json state,isCrossRepository --jq '.[] | select(.isCrossRepository == false) | .state') || {
+            echo "The lookup of the pull requests of $branch failed: stop." >&2
+            exit 1
+          }
+          if printf '%s\n' "$states" | grep -qE '^(OPEN|MERGED)$'; then
+            echo "A pull request of $branch is open or merged: nothing to do."
+            exit 0
+          fi
+          git fetch origin master
+          # ls-remote also matches the end of a ref name: keep only the full ref name
+          if git ls-remote --heads origin "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref { found = 1 } END { exit !found }'; then
+            branch_exists=true
+          else
+            branch_exists=false
+          fi
+          # GitHub keeps a closed pull request after its branch is deleted: only a branch that still exists stops the job
+          if [ -n "$states" ] && [ "$branch_exists" = true ]; then
+            echo "The pull request of $branch is closed and not merged: the cask is not on master. Reopen it or delete the branch, then run the job again." >&2
+            exit 1
+          fi
+          if [ "$branch_exists" = true ]; then
+            # reuse the branch only when it holds exactly the generated cask
+            git fetch origin "+refs/heads/$branch:refs/remotes/origin/$branch"
+            changed=$(git diff --name-only --no-renames "origin/master...origin/$branch")
+            if [ "$changed" != "Casks/autopilot.rb" ] || ! git show "origin/$branch:Casks/autopilot.rb" | cmp -s - dist/Casks/autopilot.rb; then
+              echo "The branch $branch exists, but it differs from the generated cask: delete it, then run the job again." >&2
+              exit 1
+            fi
+            echo "The branch $branch holds the generated cask: reuse it."
+          else
+            git switch -c "$branch" origin/master
+            mkdir -p Casks
+            cp dist/Casks/autopilot.rb Casks/autopilot.rb
+            git add Casks/autopilot.rb
+            git commit -m "chore: update the Homebrew cask to $version"
+            git push origin "$branch"
+          fi
+          gh pr create --base master --head "$branch" \
+            --title "chore: update the Homebrew cask to $version" \
+            --body "Update \`Casks/autopilot.rb\` for release $TAG. The release workflow made it."
