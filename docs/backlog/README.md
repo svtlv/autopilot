@@ -106,14 +106,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A value that someone commits there changes the result of many tests.
 65. [Make `set-docs` and `doc_drift` skip hidden Markdown files like the wrapper](20261216-set-docs-counts-hidden-markdown-files.md) (P3).
     The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
-66. [Remove the `--worker` flags of the chat commands](20261216-remove-the-worker-flags-of-the-chat-commands.md) (P3).
-    No flow starts a chat worker, but `next`, `wait`, `question wait` and others still take the flag.
-67. [Remove the step of the claim and end the claims of old chat workers](20261216-remove-the-step-of-the-claim-and-end-old-worker-claims.md) (P3).
-    `flows.claim` is only called with no step now, and an old flow can still show a chat worker as `working`.
-68. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
+66. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
-69. [Make the Hook test of test_plugin_calls_cli stable under load](20261217-plugin-calls-cli-hook-test-fails-under-load.md) (P3).
+67. [Make the Hook test of test_plugin_calls_cli stable under load](20261217-plugin-calls-cli-hook-test-fails-under-load.md) (P3).
     The `prompt` event test fails with a JSON error at a machine load of about 31.
+68. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
+    The finder gives `--version` 4 seconds; under a high load the hook prints nothing and the test fails.
 
 ## Not worth doing now (`worth: no`)
 

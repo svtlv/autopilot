@@ -1,6 +1,8 @@
 """The autopilot driver stays a thin entry file over a package of small, portable modules."""
 import argparse
 import ast
+import contextlib
+import io
 import inspect
 import json
 import os
@@ -266,6 +268,24 @@ def named_commands():
 class DocsMatchTheDriver(unittest.TestCase):
     def setUp(self):
         self.top = subparsers(build_parser())
+
+    def test_the_watch_commands_refuse_the_worker_flag(self):
+        for argv in (['next', 's1', '--worker', 'w'], ['wait', 's1', '--worker', 'w'],
+                     ['question', 'wait', 'f.q1', '--worker', 'w']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    build_parser().parse_args(argv)
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_no_command_takes_the_worker_flag(self):
+        def walk(parser, path):
+            for a in parser._actions:
+                self.assertNotIn('--worker', a.option_strings, ' '.join(path))
+                if isinstance(a.choices, dict):
+                    for name, sub in a.choices.items():
+                        if isinstance(sub, argparse.ArgumentParser):
+                            walk(sub, path + [name])
+        walk(build_parser(), ['autopilot'])
 
     def parser_of(self, words):
         found = self.top.get(words[0])
@@ -620,7 +640,7 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertIn('route-agent', text)
         for flag in ('--flow', '--role', '--type', '--brief-file', '--host'):
             self.assertIn(flag, text)
-        for value in ('watch', 'plan', 'run', 'review'):
+        for value in ('plan', 'run', 'review'):
             self.assertIn(value, text)
         self.assertNotIn('route-agent', self.text('orchestrator.md'))
         parser = subparsers(build_parser())['route-agent']
@@ -631,8 +651,8 @@ class RouteAgentDocs(unittest.TestCase):
     def test_the_allowed_types_in_the_docs_are_the_types_of_the_parser(self):
         parser = subparsers(build_parser())['route-agent']
         action = next(a for a in parser._actions if '--type' in a.option_strings)
-        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run', 'watch'])
-        self.assertIn('watch\\|plan\\|run\\|review', self.text('driver.md'))
+        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run'])
+        self.assertIn('plan\\|run\\|review', self.text('driver.md'))
 
     def test_the_orchestrator_names_the_route_of_each_decision_model(self):
         text = ' '.join(self.text('orchestrator.md').split())
@@ -642,14 +662,13 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertNotIn('first brief decides', text)
         self.assertIn('--timeout 60', text)  # the watcher of a host with no background command
 
-    def test_the_watch_rule_is_in_the_references(self):
-        for name in ('orchestrator.md', 'driver.md'):
-            with self.subTest(doc=name):
-                text = self.text(name).replace('\n', ' ')
-                self.assertIn('watch', text)
+    def test_no_reference_names_the_watch_rule_of_route_agent(self):
         driver = self.text('driver.md')
-        self.assertIn('`haiku`', driver)
-        self.assertIn('gpt-6-luna', driver)
+        row = next(r for r in driver.splitlines() if r.startswith('| `route-agent'))
+        for word in ('Type `watch`', 'gpt-6-luna', 'the watch rule', '`watch` rule'):
+            self.assertNotIn(word, row)
+        self.assertNotIn('the watch rule', driver)
+        self.assertNotIn('--type watch', driver)
 
 
 # what each item of `flow recover` can ask for; recover.py and recovertext.py write these words
@@ -1849,7 +1868,7 @@ class ProgressBlockDocs(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, driver)
         self.assertIn(updateblock.OPEN_MARK, self.section('driver.md', '## The `next` Report'))
-        self.assertIn('with `--worker` they stay plain lines', driver)
+        self.assertNotIn('with `--worker` they stay plain lines', driver)
         self.assertIn('The `Stop` hook checks the layout once for each turn',
                       self.documents()['orchestrator.md'])
 

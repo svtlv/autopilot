@@ -54,7 +54,7 @@ from pathlib import Path
 
 from .flows import (
     DONE, FlowError, QUIET_STATES, edit_flow, flow_sessions, lapsed_workers, lease_file, load_flow,
-    queue_summary, require_flow, run_flow_command, session_entry, step_id, unanswered,
+    queue_summary, require_flow, run_flow_command, session_entry, unanswered,
     watcher_state)
 from .flowcmd import settle_stop
 from .flowdone import WORK_LEFT
@@ -277,7 +277,6 @@ class FlowWatch:
         self.moves, held = [], False
         workers, waiting_sessions = waiting.waiting_map(
             self.flow, [q for q in last['questions'] if unanswered(q)])
-        stories = waiting.waiting_stories(last['info'], workers)
         updates = [skipped_line(d) for d in found.get('not_asked') or []]
         updates += [f"♻ {d.get('text')}" for d in found.get('restored') or []]
         updates += found.get('changes') or []
@@ -286,9 +285,7 @@ class FlowWatch:
             if not found and grouped.holds(fresh):
                 held = True
                 continue
-            step = step_id(meta.get('step'))
-            label = tag(meta, last['info'],
-                        waiting_sessions.get(d.name) or (stories.get(step) if step else None))
+            label = tag(meta, last['info'], waiting_sessions.get(d.name))
             lines = [f'{label} {line}' for line in (event_line(e) for e in fresh) if line]
             updates += lines
             if fresh:

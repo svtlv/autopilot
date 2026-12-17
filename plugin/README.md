@@ -55,6 +55,20 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.4.0
+
+Version 2.4.0 removes the old chat-worker path from the CLI. The conductor
+runs each step, so no chat command needs a worker label.
+
+| Change | What it does | Details |
+|---|---|---|
+| No worker flag | No chat command takes a worker flag now. `next`, `wait`, `question wait`, `design` and `publish` run for the chat of the flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| No `watch` type in `route-agent` | The command `route-agent` accepts the types `plan`, `run` and `review`. | [driver.md](skills/autopilot/references/driver.md) |
+| Old claims end | A claim has no step. A claim of an old chat worker ends at the first conductor claim. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+
+**Note:** the minimum CLI version stays 1.0.0 (`cli-versions.json` is not
+changed). An active flow continues after the upgrade.
+
 ## What Is New in 2.3.0
 
 Version 2.3.0 is the first plugin release with a separate CLI. The CLI
@@ -924,7 +938,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.3.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.4.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.0.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.0.0`): the Homebrew cask and the install scripts. The commands

@@ -12,7 +12,7 @@ from .worktree import branch_owner, porcelain_paths, without_runner
 from .place import default_branch, pr_title, run_work
 from .backlog import publish_backlog, same_path
 from .flowdone import close_run
-from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id, with_lease
+from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
 from .gitlock import git_guard, publish_lock
 from .remotes import git_remote, remote_host, remote_sha, repo_args, safe_url
 
@@ -180,10 +180,8 @@ def story_target(meta, args):
 
 
 def cmd_publish(args):
-    """publish RUN_SESSION; with --worker it renews that worker's lease while it pushes."""
-    meta = read_json(session_dir(args.session) / 'session.json', {}) or {}
-    with with_lease(args, meta.get('flow'), 'publish'):
-        publish_run(args)
+    """publish RUN_SESSION."""
+    publish_run(args)
 
 
 def publish_run(args):

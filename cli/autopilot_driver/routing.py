@@ -24,12 +24,9 @@ Settled answers of Story 16 (built in, no config key):
 - Q25, there is no cache (Story 9 replaced the flow cache `routes.json`, key `host|role|type`).
   Each call asks agrouter again, so a brief that differs from an earlier one gets its own route.
   The one reuse is the retry of a decision model start with the same job and brief (`decideroute`).
-- A worker of type `watch` only waits. It skips agrouter: the cheapest model, effort `low`
-  (`haiku` for Claude, `gpt-6-luna` for Codex), only when the router catalog enables it. The
-  catalog has no prices, so the two names are fixed here.
 - A repository that uses no router (`gate.router_needed`, the "No router" setup) gets the host
   default with no agrouter call, also when the user has a global classifier key. The check comes
-  after the watch rule and before the call, so a switch of the router takes effect at once.
+  before the call, so a switch of the router takes effect at once.
 - The agrouter call has a fixed timeout of 20 seconds, so a hung router delays a worker start
   by that time at most.
 - An effort passes only when the router catalog lists it for that model.
@@ -63,11 +60,9 @@ from .gate import router_needed
 from .ini import cli_config_paths, runner_settings
 
 HOSTS = ('claude', 'codex')
-TYPES = ('watch', 'plan', 'run', 'review')
+TYPES = ('plan', 'run', 'review')
 ROLE_RE = re.compile(r'[a-z][a-z0-9-]*')
 FAMILIES = ('opus', 'sonnet', 'haiku', 'fable')
-CHEAPEST = {'claude': 'haiku', 'codex': 'gpt-6-luna'}  # the catalog has no prices
-WATCH_EFFORT = 'low'
 TIMEOUT_S = 20
 DEFAULT_SOURCE = 'host-default'
 # the fail classes of a route that fell back to the host default
@@ -140,18 +135,6 @@ def catalog_or_none(repo):
         return router_catalog(repo)[0]
     except (OSError, ValueError):
         return None
-
-
-def watch_route(host, catalog):
-    """The watch rule: no agrouter call, the cheapest model when the catalog enables it."""
-    model = CHEAPEST[host]
-    entry = catalog_entry(catalog, host, model)
-    if not entry:
-        return host_default(f'{model} is not enabled in the router catalog (or the catalog '
-                            'is not readable)', source='rule', by='rule')
-    return {'model': model, 'effort': pick_effort(entry, WATCH_EFFORT), 'source': 'rule',
-            'by': 'rule', 'reason': 'watch-only worker: cheapest model, no agrouter call',
-            'fail': None}
 
 
 def uses_router(repo):
@@ -311,12 +294,9 @@ def readable_brief(brief):
 def route_agent(kind, brief, host, repo, full_id=False):
     """Route one worker start; always returns a dict with model, effort, source, by, reason.
 
-    There is no cache: each call asks agrouter again (a watch worker and a repository with no
-    router make no call).
+    There is no cache: each call asks agrouter again (a repository with no router makes no call).
     """
     catalog = catalog_or_none(repo)
-    if kind == 'watch':
-        return watch_route(host, catalog)
     if not uses_router(repo):
         return host_default('this repository uses no router: agrouter was not called', by='rule')
     path = readable_brief(brief)
@@ -330,13 +310,13 @@ def route_decision(event_type, brief_path, host, repo):
     """Route the start of a decision model (role `decider`): a dict with `model`, `effort`,
     `source`, `reason` and `fail`.
 
-    event_type is the route type of the event (`plan`, `run` or `review`; never `watch`).
+    event_type is the route type of the event (`plan`, `run` or `review`).
     `source` is `agrouter` (decided), `default` (a failed call: the host default, and `fail` is
     the class: `timeout`, `error`, `no-decision` or `config`) or `rule` (a repository with no
     router: the host default, no call and no fail class). The router check comes first. There is
     no cache.
     """
-    if event_type not in TYPES or event_type == 'watch':
+    if event_type not in TYPES:
         raise ValueError(f'a decision model has no route type {event_type!r}')
     route = route_agent(event_type, brief_path, host, repo, full_id=True)
     source = 'rule' if route['by'] == 'rule' else (

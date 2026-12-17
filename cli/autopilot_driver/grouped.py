@@ -5,7 +5,7 @@ A routine update (a task, a phase, a commit, a review round, a router note) need
 together. The lines themselves are not stored: the session cursors stay where they are until the
 lines are printed, so a kill loses none and the order stays.
 
-A worker (`next --worker`) gets none of them, and no chat is woken for one of a flow session.
+No chat is woken for one of a flow session.
 The start and the end of a decision model (`decision-start`, `decision-end`) are routine and have
 no line: the driver reads the result of the model.
 """
