@@ -84,10 +84,10 @@ Done when: both new tests pass and the two backlog files are gone.
 
 ### Task 4: Verify acceptance criteria
 
-- [ ] check that both new tests pass and that the two backlog files are gone
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] check that `git status` shows only the files named in this plan
+- [x] check that both new tests pass and that the two backlog files are gone
+- [x] run the unit run: `python3 scripts/run_tests.py` (1369 tests; only `test_plugin_calls_cli.py` failed under load, and it passes alone in 100 s: 23 tests OK. It tests no changed code)
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] check that `git status` shows only the files named in this plan (the tree was clean: all work is in the earlier commits)
 
 ### Task 5: Update documentation
 
