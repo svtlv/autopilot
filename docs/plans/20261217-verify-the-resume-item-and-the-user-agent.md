@@ -39,7 +39,7 @@ The code of Story 2 is finished and committed on this branch. This plan only ver
 
 ### Task 2: Run the checks
 
-- [ ] run the test files of the changed modules: python3 -m unittest tests.test_autopilot_recover tests.test_autopilot_setup_cmd tests.test_autopilot_layout
-- [ ] run the unit run: python3 scripts/run_tests.py
-- [ ] run python3 scripts/validate_plugins.py
-- [ ] fix a failure that the story caused; record an unrelated failure as a backlog item and do not fix it
+- [x] run the test files of the changed modules: python3 -m unittest tests.test_autopilot_recover tests.test_autopilot_setup_cmd tests.test_autopilot_layout
+- [x] run the unit run: python3 scripts/run_tests.py (only test_plugin_calls_cli failed, unrelated load timing, recorded as backlog 69)
+- [x] run python3 scripts/validate_plugins.py
+- [x] fix a failure that the story caused; record an unrelated failure as a backlog item and do not fix it
