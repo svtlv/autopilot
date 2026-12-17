@@ -69,11 +69,11 @@ Decisions settled in this plan:
 - Modify: `plugin/skills/autopilot/references/driver.md` (the `route-agent` row and each text of the `watch` rule)
 - Modify tests: `tests/test_autopilot_routing.py`, `tests/test_autopilot_layout.py`, `tests/test_plugin_contract.py` (if its `CONTRACT` entry names the type)
 
-- [ ] remove `watch` from `TYPES`, delete `watch_route`, the `kind == 'watch'` branch and the `watch` check in the event route; update the module docstring
-- [ ] change the `--type` choices and help of `route-agent` in `cli.py` to `plan|run|review`
-- [ ] in `driver.md`, update the `route-agent` row: types `plan|run|review`, no `watch` rule, no mention of the old item that removes the command (the layout test near line 637 asserts `watch\|plan\|run\|review` in `driver.md`)
-- [ ] update the tests: `test_autopilot_routing.py` (remove the `watch` rule cases at lines 148-162; add a test that `--type watch` is refused), `test_autopilot_layout.py` (the loop over `('watch', 'plan', 'run', 'review')` near line 625, the assert on `['plan', 'review', 'run', 'watch']` near line 636, the assert on `watch\|plan\|run\|review` near line 637 and `test_the_watch_rule_is_in_the_references` near line 647: change them to the three types, and replace the last test with a check that no reference names the `watch` rule)
-- [ ] run `python3 -m unittest tests.test_autopilot_routing tests.test_autopilot_layout tests.test_plugin_contract` - must pass before task 3
+- [x] remove `watch` from `TYPES`, delete `watch_route`, the `kind == 'watch'` branch and the `watch` check in the event route; update the module docstring
+- [x] change the `--type` choices and help of `route-agent` in `cli.py` to `plan|run|review`
+- [x] in `driver.md`, update the `route-agent` row: types `plan|run|review`, no `watch` rule, no mention of the old item that removes the command (the layout test near line 637 asserts `watch\|plan\|run\|review` in `driver.md`)
+- [x] update the tests: `test_autopilot_routing.py` (remove the `watch` rule cases at lines 148-162; add a test that `--type watch` is refused), `test_autopilot_layout.py` (the loop over `('watch', 'plan', 'run', 'review')` near line 625, the assert on `['plan', 'review', 'run', 'watch']` near line 636, the assert on `watch\|plan\|run\|review` near line 637 and `test_the_watch_rule_is_in_the_references` near line 647: change them to the three types, and replace the last test with a check that no reference names the `watch` rule)
+- [x] run `python3 -m unittest tests.test_autopilot_routing tests.test_autopilot_layout tests.test_plugin_contract` - must pass before task 3
 
 ### Task 3: Remove the claim step and end old claims
 

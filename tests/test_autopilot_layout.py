@@ -632,7 +632,7 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertIn('route-agent', text)
         for flag in ('--flow', '--role', '--type', '--brief-file', '--host'):
             self.assertIn(flag, text)
-        for value in ('watch', 'plan', 'run', 'review'):
+        for value in ('plan', 'run', 'review'):
             self.assertIn(value, text)
         self.assertNotIn('route-agent', self.text('orchestrator.md'))
         parser = subparsers(build_parser())['route-agent']
@@ -643,8 +643,8 @@ class RouteAgentDocs(unittest.TestCase):
     def test_the_allowed_types_in_the_docs_are_the_types_of_the_parser(self):
         parser = subparsers(build_parser())['route-agent']
         action = next(a for a in parser._actions if '--type' in a.option_strings)
-        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run', 'watch'])
-        self.assertIn('watch\\|plan\\|run\\|review', self.text('driver.md'))
+        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run'])
+        self.assertIn('plan\\|run\\|review', self.text('driver.md'))
 
     def test_the_orchestrator_names_the_route_of_each_decision_model(self):
         text = ' '.join(self.text('orchestrator.md').split())
@@ -654,14 +654,13 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertNotIn('first brief decides', text)
         self.assertIn('--timeout 60', text)  # the watcher of a host with no background command
 
-    def test_the_watch_rule_is_in_the_references(self):
-        for name in ('orchestrator.md', 'driver.md'):
-            with self.subTest(doc=name):
-                text = self.text(name).replace('\n', ' ')
-                self.assertIn('watch', text)
+    def test_no_reference_names_the_watch_rule_of_route_agent(self):
         driver = self.text('driver.md')
-        self.assertIn('`haiku`', driver)
-        self.assertIn('gpt-6-luna', driver)
+        row = next(r for r in driver.splitlines() if r.startswith('| `route-agent'))
+        for word in ('Type `watch`', 'gpt-6-luna', 'the watch rule', '`watch` rule'):
+            self.assertNotIn(word, row)
+        self.assertNotIn('the watch rule', driver)
+        self.assertNotIn('--type watch', driver)
 
 
 # what each item of `flow recover` can ask for; recover.py and recovertext.py write these words
