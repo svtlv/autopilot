@@ -1,21 +1,11 @@
 name: Release
 
-# A pull request or a manual run is the dry run: it builds and tests, and it publishes nothing.
-# Only a pushed tag `v*` runs the job `publish`.
+# A pushed tag `v*` makes the release. A manual run is the dry run: it builds and publishes nothing.
+# A pull request does not run this workflow: `tests.yml` tests it.
 on:
   push:
     tags:
       - 'v*'
-  pull_request:
-    paths:
-      - 'cli/**'
-      - 'scripts/build_release.py'
-      - '.github/workflows/release.yml'
-      - 'Casks/**'
-      - 'LICENSE'
-      - 'README.md'
-      - 'tests/**'
-      - '.python-version'
   workflow_dispatch:
 
 permissions:
@@ -95,49 +85,9 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  smoke:
-    name: Smoke test on ${{ matrix.os }}
-    needs: [build]
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: .python-version
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: dist
-      - name: Unpack the archive of this system and run it
-        run: python scripts/build_release.py smoke dist
-
-  homebrew:
-    name: Homebrew install test
-    needs: [build]
-    runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      AUTOPILOT_HOMEBREW_TEST: '1'
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version-file: .python-version
-      - name: Install the cask from a local tap
-        run: python -m unittest tests.test_release_homebrew
-
   publish:
     name: Publish the release
-    needs: [check, test, build, smoke, homebrew]
+    needs: [check, test, build]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15

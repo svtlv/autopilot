@@ -3,12 +3,10 @@
 
     python3 scripts/build_release.py build [--out DIR] [--base-url URL]
     python3 scripts/build_release.py check-tag TAG
-    python3 scripts/build_release.py smoke DIST
 
 build      write one archive for each OS, `checksums.txt` and `Casks/autopilot.rb` below --out
            (default `dist`). The build is repeatable: two builds give equal bytes.
 check-tag  fail when TAG is not `v` + a semantic version, or when it differs from `v` + VERSION
-smoke      unpack the archive of this OS from DIST in a new folder and run `autopilot --version`
 
 The version is the line of `cli/autopilot_driver/data/VERSION`. The script writes below --out only:
 it never writes the `Casks/` folder of the repository (the release pull request does). It uses the
@@ -22,11 +20,8 @@ import io
 import os
 from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
-import shutil
-import subprocess
 import sys
 import tarfile
-import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,16 +49,12 @@ MODE_RUN = 0o755
 SKIPPED_DIRS = ('__pycache__',)
 SKIPPED_NAMES = ('.DS_Store',)
 SKIPPED_SUFFIXES = ('.pyc', '.pyo')
-# the files that the unpacked archive must hold, besides its launcher
-EXPECTED = ('LICENSE', 'README.md', 'lib/autopilot.py', 'lib/autopilot_driver/__init__.py',
-            'lib/autopilot_driver/data/VERSION')
 CHECKSUMS = 'checksums.txt'
 CASK = 'Casks/autopilot.rb'
-# the variables that a smoke run sets to its own folder (see "Autopilot Test Isolation" of AGENTS.md)
+# the fixed variables of `smoke_env` (see "Autopilot Test Isolation" of AGENTS.md)
 SMOKE_FIXED = {'AUTOPILOT_WATCHDOG': 'off', 'AUTOPILOT_NET_CHECK': 'on', 'AUTOPILOT_WAKE': 'off',
                'PYTHONUTF8': '1'}
 SMOKE_REMOVED = ('CLAUDE_CONFIG_DIR', 'AUTOPILOT_SESSION', 'AUTOPILOT_DRIVER_DIR', 'PYTHONPATH')
-SMOKE_TIMEOUT_S = 120
 
 
 class ReleaseError(Exception):
@@ -310,7 +301,7 @@ def unpack(archive, dest):
 
 
 def smoke_env(work):
-    """The environment of the smoke run: every home and state path is below the folder `work`."""
+    """The environment of a test run of the release files: every home and state path is below the folder `work`."""
     env = {name: value for name, value in os.environ.items()
            if not name.startswith('ORCA_') and name not in SMOKE_REMOVED}
     home = work / 'home'
@@ -326,37 +317,6 @@ def smoke_env(work):
     return env
 
 
-def smoke(dist):
-    """Unpack the archive of this OS from `dist`, check its files and run `--version`. The line."""
-    version = read_version()
-    os_name = current_os()
-    archive = Path(dist) / archive_name(version, os_name)
-    if not archive.is_file():
-        raise ReleaseError(f'no archive: {archive}')
-    work = Path(tempfile.mkdtemp(prefix='ap-smoke-')).resolve()
-    try:
-        unpacked = work / 'unpacked'
-        names = unpack(archive, unpacked)
-        launcher = LAUNCHER[os_name]
-        for name in (launcher,) + EXPECTED:
-            if name not in names:
-                raise ReleaseError(f'{archive.name} has no {name}')
-        if any(name.startswith(('plugin/', 'tests/')) for name in names):
-            raise ReleaseError(f'{archive.name} holds a plugin or test file')
-        if os_name != 'windows' and not os.access(unpacked / launcher, os.X_OK):
-            raise ReleaseError(f'{launcher} is not executable')
-        done = subprocess.run([str(unpacked / launcher), '--version'], cwd=str(work),
-                              env=smoke_env(work), capture_output=True, text=True,
-                              timeout=SMOKE_TIMEOUT_S)
-        line = done.stdout.strip()
-        if done.returncode != 0 or line != f'{PROJECT} {version}':
-            raise ReleaseError(f'{launcher} --version gave exit {done.returncode} and '
-                               f'"{line}" {done.stderr.strip()}')
-        return line
-    finally:
-        shutil.rmtree(work, ignore_errors=True)  # only the folder that this run made
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     commands = parser.add_subparsers(dest='command', required=True)
@@ -366,18 +326,14 @@ def main(argv=None):
                               help='the URL folder of the archives in the cask')
     tag_parser = commands.add_parser('check-tag', help='check the format and the version of a tag')
     tag_parser.add_argument('tag')
-    smoke_parser = commands.add_parser('smoke', help='run the archive of this OS from DIST')
-    smoke_parser.add_argument('dist')
     args = parser.parse_args(argv)
     try:
         if args.command == 'build':
             for path in build(args.out, args.base_url):
                 print(path)
-        elif args.command == 'check-tag':
-            print(f'tag {args.tag} is valid for version {check_tag(args.tag)}')
         else:
-            print(smoke(args.dist))
-    except (ReleaseError, OSError, subprocess.SubprocessError) as error:
+            print(f'tag {args.tag} is valid for version {check_tag(args.tag)}')
+    except (ReleaseError, OSError) as error:
         print(f'build_release: {error}', file=sys.stderr)
         return 1
     return 0

@@ -19,7 +19,7 @@ TAG_CONDITION = "startsWith(github.ref, 'refs/tags/v')"
 PUSH_CONDITION = "github.event_name == 'push'"
 WRITER = 'publish'
 WRITER_PERMISSIONS = {'contents': 'write', 'pull-requests': 'write'}
-WRITER_NEEDS = {'check', 'test', 'build', 'smoke', 'homebrew'}
+WRITER_NEEDS = {'check', 'test', 'build'}
 
 
 def strip_comment(line):
@@ -173,8 +173,8 @@ class ParserAndRules(unittest.TestCase):
         self.assertIn('publish does not need a pushed tag', problems(text, self.WRITERS))
 
     def test_a_write_job_that_misses_a_needed_job_fails(self):
-        self.assertEqual(problems(good_text(), {'publish': {'build', 'smoke'}}),
-                         ["publish does not need ['smoke']"])
+        self.assertEqual(problems(good_text(), {'publish': {'build', 'check'}}),
+                         ["publish does not need ['check']"])
 
     def test_a_second_write_job_fails(self):
         text = good_text() + ('  extra:\n    permissions:\n      contents: write\n'
@@ -224,16 +224,15 @@ class RealWorkflows(unittest.TestCase):
         self.assertIn(PUSH_CONDITION, job['if'])
         self.assertIn(TAG_CONDITION, job['if'])
 
-    def test_the_jobs_are_the_six_of_the_design(self):
+    def test_the_jobs(self):
         self.assertEqual(set(self.release['jobs']),
-                         {'check', 'test', 'build', 'smoke', 'homebrew', 'publish'})
+                         {'check', 'test', 'build', 'publish'})
 
     def test_the_triggers(self):
         triggers = self.release['triggers']
-        self.assertEqual(set(triggers), {'push', 'pull_request', 'workflow_dispatch'})
+        self.assertEqual(set(triggers), {'push', 'workflow_dispatch'})
         self.assertIn("'v*'", '\n'.join(triggers['push'][1]))
         self.assertIn('tags:', '\n'.join(triggers['push'][1]))
-        self.assertIn("'cli/**'", '\n'.join(triggers['pull_request'][1]))
 
     def test_the_tag_jobs_run_only_on_a_tag(self):
         jobs = self.release['jobs']
@@ -254,22 +253,6 @@ class RealWorkflows(unittest.TestCase):
                 self.assertEqual(job['text'].count('uses: actions/checkout@'),
                                  job['text'].count('persist-credentials: false'))
                 self.assertIn('uses: actions/checkout@', job['text'])
-
-    def test_the_smoke_matrix_has_the_three_systems(self):
-        job = self.release['jobs']['smoke']
-        found = re.search(r'^\s+os: \[([^\]]*)\]$', job['text'], re.M)
-        self.assertIsNotNone(found, 'no os matrix')
-        self.assertEqual({name.strip() for name in found.group(1).split(',')},
-                         {'ubuntu-latest', 'windows-latest', 'macos-latest'})
-        self.assertEqual(job['runs-on'], '${{ matrix.os }}')
-        self.assertIn('build_release.py smoke dist', job['text'])
-        self.assertIn('name: dist', job['text'])
-
-    def test_the_homebrew_job_runs_on_macos(self):
-        job = self.release['jobs']['homebrew']
-        self.assertTrue(job['runs-on'].startswith('macos-'))
-        self.assertIn("AUTOPILOT_HOMEBREW_TEST: '1'", job['text'])
-        self.assertIn('python -m unittest tests.test_release_homebrew', job['text'])
 
     def test_the_publish_job_makes_the_release_and_the_cask_pull_request(self):
         text = self.release['jobs'][WRITER]['text']

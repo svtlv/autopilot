@@ -150,7 +150,7 @@ class Sections(unittest.TestCase):
         body = section(self.text, 'Release Pipeline')
         for word in ('release.yml', 'build_release.py', 'TAG_PATTERN', 'Casks/autopilot.rb',
                      '--out', '`publish`', 'contents: read', 'workflow_dispatch',
-                     'AUTOPILOT_HOMEBREW_TEST=1', 'pull_request_target',
+                     'pull_request_target',
                      'One archive for each OS', 'pushes a tag'):
             self.assertIn(word, body)
         layout = self.text.split('## Release Pipeline')[0]
@@ -476,7 +476,7 @@ class OwnerReleaseSteps(unittest.TestCase):
     def test_the_first_release_names_each_step_in_order(self):
         marks = ('create pull requests', '`v*`', 'restrict updates', 'restrict deletions',
                  'Merge the story pull requests', 'check-tag v1.0.0`', 'git tag v1.0.0',
-                 'git push origin v1.0.0', '`check`, `test`, `build`, `smoke`, `homebrew` and `publish`',
+                 'git push origin v1.0.0', '`check`, `test`, `build` and `publish`',
                  '`homebrew-1.0.0`', 'Start its CI by hand', 'merge it',
                  'svtlv/cc-stuff', 'docs/releases/v1.0.0.md', 'claude plugin install autopilot@svtlv-cc-stuff',
                  'codex plugin add autopilot@svtlv-cc-stuff')

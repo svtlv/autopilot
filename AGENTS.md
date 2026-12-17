@@ -118,9 +118,8 @@ The driver started as one file and grew into a package beside a thin entry point
 - `build_release.py` writes below `--out` only. It never writes the `Casks/` folder of the repository.
 - `Casks/autopilot.rb` comes only from the release pull request of the `publish` job. Never edit it by hand.
 - The tag format has one source: `TAG_PATTERN` in `build_release.py`. The `check` job and `check-tag` use it, and the tag must equal `v` plus the `VERSION` line.
-- The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test`, `build`, `smoke` and `homebrew`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
-- A pull request and a manual run (`workflow_dispatch`) are the dry run: they build and test the archives and publish nothing.
-- The Homebrew install test (`tests/test_release_homebrew.py`) runs only in CI, with `AUTOPILOT_HOMEBREW_TEST=1`. Never run it on a developer machine.
+- The permission rule: `release.yml` and `tests.yml` have `contents: read` at workflow level. Only the job `publish` has write permission (`contents: write` and `pull-requests: write`), and it runs only for a pushed tag after `check`, `test` and `build`. `tests/test_release_workflow.py` checks this. Never use `pull_request_target`.
+- `release.yml` does not run for a pull request: `tests.yml` is the only check there. A manual run (`workflow_dispatch`) is the dry run: it builds the archives and publishes nothing. Keep it small: add no smoke job and no Homebrew install job. `tests/test_release_end_to_end.py` installs the archive of each system in the normal test run.
 - The job `publish` uses `docs/releases/<tag>.md` as the release notes when the file exists, and adds generated notes. The notes of 1.0.0 hold a copy of `docs/upgrade-from-2.2.1.md`, so that file has no relative link. A tag with a suffix (`v1.0.0-rc1`) makes a pre-release and opens no cask pull request.
 - The tag must point to a commit on `master`: the `check` job fails otherwise. A tag run also runs the full test suite on Ubuntu before `publish`.
 - The job `publish` checks that the remote tag still points to the tested commit, and a retry resumes from the release and the cask branch that exist. `build` refuses an `--out` folder that reaches `Casks/`.
@@ -138,7 +137,7 @@ The first release (CLI 1.0.0 and plugin 2.3.0):
 3. Merge the story pull requests, so that `master` holds `data/VERSION` 1.0.0, the plugin 2.3.0, `docs/releases/v1.0.0.md` and `docs/upgrade-from-2.2.1.md`. CI must pass on `master`.
 4. Run `python3 scripts/build_release.py check-tag v1.0.0` in a clean checkout of `master`. It must pass.
 5. Push the tag from the head of `master`: `git tag v1.0.0` and `git push origin v1.0.0`. Never move or delete a pushed tag.
-6. Wait for the jobs `check`, `test`, `build`, `smoke`, `homebrew` and `publish`. A failed job can run again: `publish` resumes from the release and the branch that exist.
+6. Wait for the jobs `check`, `test`, `build` and `publish`. A failed job can run again: `publish` resumes from the release and the branch that exist.
 7. Find the release `v1.0.0`: three archives, `checksums.txt` and the notes of `docs/releases/v1.0.0.md` with the generated notes.
 8. The job `publish` opens the pull request `homebrew-1.0.0` with `Casks/autopilot.rb`. Start its CI by hand (close and reopen the pull request), then merge it. Never edit the cask by hand.
 9. Open the pull request of `svtlv/cc-stuff` with the two entries of `docs/releases/v1.0.0.md` (the Claude entry and the Codex entry, with no `ref`, `version` or `sha`). In the same pull request, remove the old local `./autopilot` entries and the Autopilot files of `cc-stuff`. Merge it.

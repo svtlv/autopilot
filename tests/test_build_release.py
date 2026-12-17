@@ -1,9 +1,8 @@
-"""scripts/build_release.py: the archives, the checksums, the cask, the tag check and the smoke run.
+"""scripts/build_release.py: the archives, the checksums, the cask and the tag check.
 
 The test builds into new folders from `tempfile.mkdtemp` and deletes only those. It writes no
-`Casks/` folder in the repository, no state folder and nothing in the real home: the smoke run
-gets its own temporary home and state paths. The version is no constant here: it is the line of
-`cli/autopilot_driver/data/VERSION`.
+`Casks/` folder in the repository, no state folder and nothing in the real home. The version is
+no constant here: it is the line of `cli/autopilot_driver/data/VERSION`.
 """
 import contextlib
 import hashlib
@@ -444,94 +443,7 @@ class CurrentOs(unittest.TestCase):
                     build_release.current_os()
 
 
-class Smoke(Built):
-    def test_the_archive_of_this_os_unpacks_and_prints_the_version(self):
-        line = build_release.smoke(self.out)
-        self.assertEqual(line, f'autopilot {self.version}')
-
-    def test_the_command_prints_the_line(self):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
-            code = build_release.main(['smoke', str(self.out)])
-        self.assertEqual((code, out.getvalue()), (0, f'autopilot {self.version}\n'))
-
-    def test_the_run_removes_only_its_own_folder(self):
-        made = []
-        real = tempfile.mkdtemp
-
-        def record(*args, **kwargs):
-            made.append(real(*args, **kwargs))
-            return made[-1]
-
-        with mock.patch.object(tempfile, 'mkdtemp', record):
-            build_release.smoke(self.out)
-        self.assertEqual(len(made), 1)
-        self.assertFalse(Path(made[0]).exists())
-        self.assertTrue(self.out.is_dir())
-        self.assertTrue(self.archive(build_release.current_os()).is_file())
-
-    def test_a_missing_archive_fails(self):
-        empty = self.tmp / 'empty'
-        empty.mkdir()
-        with self.assertRaisesRegex(build_release.ReleaseError, 'no archive'):
-            build_release.smoke(empty)
-
-    def test_an_archive_without_a_needed_file_fails(self):
-        os_name = build_release.current_os()
-        dist = self.tmp / 'short'
-        dist.mkdir()
-        entries = [entry for entry in build_release.collect(os_name) if entry[0] != 'README.md']
-        data = (build_release.zip_bytes(entries) if os_name == 'windows'
-                else build_release.tar_gz_bytes(entries))
-        (dist / build_release.archive_name(self.version, os_name)).write_bytes(data)
-        with self.assertRaisesRegex(build_release.ReleaseError, 'has no README.md'):
-            build_release.smoke(dist)
-
-    def bad_dist(self, name, entries):
-        os_name = build_release.current_os()
-        dist = self.tmp / name
-        dist.mkdir()
-        data = (build_release.zip_bytes(entries) if os_name == 'windows'
-                else build_release.tar_gz_bytes(entries))
-        (dist / build_release.archive_name(self.version, os_name)).write_bytes(data)
-        return dist
-
-    def test_an_archive_with_a_plugin_file_fails(self):
-        entries = build_release.collect(build_release.current_os()) + [('plugin/x', b'x', 0o644)]
-        with self.assertRaisesRegex(build_release.ReleaseError, 'plugin or test file'):
-            build_release.smoke(self.bad_dist('plugin', entries))
-
-    @unittest.skipIf(os.name == 'nt', 'a Windows launcher has no exec bit')
-    def test_a_launcher_that_is_not_executable_fails(self):
-        launcher = build_release.LAUNCHER[build_release.current_os()]
-        entries = [(name, data, 0o644 if name == launcher else mode)
-                   for name, data, mode in build_release.collect(build_release.current_os())]
-        with self.assertRaisesRegex(build_release.ReleaseError, 'not executable'):
-            build_release.smoke(self.bad_dist('plain', entries))
-
-    @unittest.skipIf(os.name == 'nt', 'the fake launcher is a shell script')
-    def test_a_wrong_version_line_or_exit_code_fails(self):
-        launcher = build_release.LAUNCHER[build_release.current_os()]
-        for body in (b'#!/bin/sh\necho autopilot 0.0.0\n', b'#!/bin/sh\nexit 3\n'):
-            entries = [(name, body if name == launcher else data, mode)
-                       for name, data, mode in build_release.collect(build_release.current_os())]
-            with self.subTest(body=body):
-                with self.assertRaisesRegex(build_release.ReleaseError, 'gave exit'):
-                    build_release.smoke(self.bad_dist('bad-' + str(len(body)), entries))
-
-    def test_the_command_fails_with_exit_1_on_a_timeout(self):
-        err = io.StringIO()
-        timeout = subprocess.TimeoutExpired('x', 1)
-        with mock.patch.object(subprocess, 'run', side_effect=timeout), \
-                contextlib.redirect_stderr(err):
-            code = build_release.main(['smoke', str(self.out)])
-        self.assertEqual(code, 1)
-
-    def test_an_archive_of_another_version_is_not_used(self):
-        with mock.patch.object(build_release, 'read_version', return_value='9.9.9'):
-            with self.assertRaisesRegex(build_release.ReleaseError, 'no archive'):
-                build_release.smoke(self.out)
-
+class IsolatedEnvironment(Built):
     def test_the_environment_is_isolated(self):
         work = self.tmp / 'env'
         work.mkdir()
