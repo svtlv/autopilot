@@ -110,11 +110,11 @@ Decisions settled in this plan:
 **Files:**
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, `plugin/skills/*/SKILL.md` (five files, `metadata.version`), `README.md` (table and the diagram line), `plugin/README.md` (the status line of "Install" and a new section "What Is New in 2.4.0"), `tests/test_release_versions.py`, `tests/test_agents_md.py`
 
-- [ ] set `2.4.0` in both manifests, in the `metadata.version` of the five skills, in the table of `README.md` (the plugin row, the diagram line and the plugin row of the skills table) and in the install status of `plugin/README.md`; keep `plugin/scripts/cli-versions.json` as it is (minimum CLI 1.0.0)
-- [ ] add a short section "What Is New in 2.4.0" above "What Is New in 2.3.0" in `plugin/README.md`: no `--worker` flag, no `watch` type of `route-agent`, an old chat-worker claim ends at the first conductor claim, the minimum CLI stays 1.0.0
-- [ ] in `tests/test_agents_md.py` (lines 510-512), change the manifest assertion to `2.4.0` (`manifest['version']`); keep `plugin 2.3.0` in the first-release steps, because `AGENTS.md` holds that text as history and this plan does not change it
-- [ ] set `PLUGIN_VERSION = '2.4.0'` and its docstring in `tests/test_release_versions.py`; this pin is the check for open question 1
-- [ ] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_release_versions tests.test_plugin_find_cli tests.test_agents_md` - must pass before task 6
+- [x] set `2.4.0` in both manifests, in the `metadata.version` of the five skills, in the table of `README.md` (the plugin row, the diagram line and the plugin row of the skills table) and in the install status of `plugin/README.md`; keep `plugin/scripts/cli-versions.json` as it is (minimum CLI 1.0.0)
+- [x] add a short section "What Is New in 2.4.0" above "What Is New in 2.3.0" in `plugin/README.md`: no `--worker` flag, no `watch` type of `route-agent`, an old chat-worker claim ends at the first conductor claim, the minimum CLI stays 1.0.0
+- [x] in `tests/test_agents_md.py` (lines 510-512), change the manifest assertion to `2.4.0` (`manifest['version']`); keep `plugin 2.3.0` in the first-release steps, because `AGENTS.md` holds that text as history and this plan does not change it
+- [x] set `PLUGIN_VERSION = '2.4.0'` and its docstring in `tests/test_release_versions.py`; this pin is the check for open question 1
+- [x] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_release_versions tests.test_plugin_find_cli tests.test_agents_md` - must pass before task 6
 
 ### Task 6: Verify acceptance criteria
 

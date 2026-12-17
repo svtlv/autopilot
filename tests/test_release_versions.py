@@ -1,7 +1,7 @@
 """The versions of the release and the frontmatter of the skills (Story 14).
 
 Two checks that no other test has:
-- The plugin version (2.3.0) is the same in both manifests, in the `metadata` of the five skills and
+- The plugin version (2.4.0) is the same in both manifests, in the `metadata` of the five skills and
   in the table of `README.md`. The CLI version (1.0.0) is in its range and its tag passes.
   `scripts/validate_plugins.py` already checks that the two manifests agree and that no marketplace
   entry pins a version, so this file does not repeat that.
@@ -28,7 +28,7 @@ import validate_plugins  # noqa: E402
 from autopilot_driver import watchdogjob  # noqa: E402
 
 PLUGIN = ROOT / 'plugin'
-PLUGIN_VERSION = '2.3.0'
+PLUGIN_VERSION = '2.4.0'
 CLI_VERSION = '1.0.0'
 CLI_TAG = 'v1.0.0'
 MANIFESTS = (PLUGIN / '.claude-plugin/plugin.json', PLUGIN / '.codex-plugin/plugin.json')
