@@ -129,5 +129,5 @@ Routing (agrouter, type `side`), `flow next`, `flow status`, `report` and `flow 
 
 ### Task 7: Update documentation
 
-- [ ] update `AGENTS.md` with one rule for `autopilot_driver/`: the side record holds no free text, `done` keeps a side worktree, and only `remove_side` (checks of `folder_blockers` and `unique_commits`) removes it; a path that reads `side.json` calls `common.on_missing` first
-- [ ] update `README.md` only if the overview lists commands (check; skip if not)
+- [x] update `AGENTS.md` with one rule for `autopilot_driver/`: the side record holds no free text, `done` keeps a side worktree, and only `remove_side` (checks of `folder_blockers` and `unique_commits`) removes it; a path that reads `side.json` calls `common.on_missing` first (one rule after the SIMPLE flow rule; the path reads through `side.tasks_of`, which calls `common.on_missing`)
+- [x] update `README.md` only if the overview lists commands (checked: it lists install, setup and the terminal start only, no driver command set; skipped - no change needed)
