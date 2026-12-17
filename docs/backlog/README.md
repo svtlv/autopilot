@@ -112,6 +112,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The CLI runs with no plugin, so the name of a skill is not true for the program that sends it.
 68. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
+69. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
+    The finder gives `--version` 4 seconds; under a high load the hook prints nothing and the test fails.
 
 ## Not worth doing now (`worth: no`)
 

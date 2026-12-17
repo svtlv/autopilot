@@ -118,10 +118,10 @@ Decisions settled in this plan:
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] run `grep -rn -- '--worker' cli plugin` and confirm no command and no document of `plugin/` names the flag (history texts in `docs/` stay, and `assertNotIn` guards in `tests/` stay)
-- [ ] confirm `flows.claim` has no `step` and the dead readers are gone (`waiting_stories`, `place_of`, the claim fallback of `story_of`, the step test of `settle_stop`)
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 scripts/validate_plugins.py`
+- [x] run `grep -rn -- '--worker' cli plugin` and confirm no command and no document of `plugin/` names the flag (history texts in `docs/` stay, and `assertNotIn` guards in `tests/` stay)
+- [x] confirm `flows.claim` has no `step` and the dead readers are gone (`waiting_stories`, `place_of`, the claim fallback of `story_of`, the step test of `settle_stop`)
+- [x] run the unit run: `python3 scripts/run_tests.py` (1368 of 1369 tests pass; `test_plugin_calls_cli` fails only under a machine load near 30, also on the commit before this plan, and passes with a longer finder time limit; recorded as backlog item 69)
+- [x] run `python3 scripts/validate_plugins.py`
 
 ### Task 7: Update documentation
 
