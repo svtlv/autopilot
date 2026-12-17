@@ -95,7 +95,7 @@ class RemoveSide(CleanCase):
                 before = len(self.decisions())
                 self.clean(sid)  # the same result adds no second line
                 self.assertEqual(len(self.decisions()), before)
-                self.assertIn(f'Kept the worktree {folder}', self.decisions()[-1]['text'])
+                self.assertIn(f'Kept the worktree {folder.as_posix()}', self.decisions()[-1]['text'])
 
     def test_a_branch_with_a_commit_that_no_other_branch_holds_is_kept(self):
         sid, folder, branch = self.worktree_task()
@@ -202,7 +202,7 @@ class RemoveSide(CleanCase):
     def test_a_folder_deleted_by_hand_is_pruned_and_its_branch_removed(self):
         sid, folder, branch = self.worktree_task()
         shutil.rmtree(folder)
-        self.assertIn(str(folder), self.worktrees())  # Git still lists it
+        self.assertIn(folder.as_posix(), self.worktrees())  # Git still lists it
         out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch'], out['kept']),
                          (True, True, 'deleted', []))
@@ -365,7 +365,7 @@ class Commands(CleanCase):
 
     def brief_file(self, text=BRIEF, name='brief.txt'):
         path = self.tmp / name
-        path.write_text(text, encoding='utf-8')
+        path.write_bytes(text.encode('utf-8'))
         return str(path)
 
     def side(self, *argv):
@@ -399,7 +399,7 @@ class Commands(CleanCase):
         self.side('start', '--flow', self.flow, '--brief-file', self.brief_file(), '--host',
                   'claude')
         final = self.tmp / 'final.txt'
-        final.write_text(RESULT, encoding='utf-8')
+        final.write_bytes(RESULT.encode('utf-8'))
         closed = self.side('done', '--flow', self.flow, '--id', 's1', '--result-file', str(final))
         self.assertEqual((closed[0], closed[1][0]['state']), (0, 'done'))
         self.assertEqual(side.result_path(self.flow, 's1').read_text(encoding='utf-8'), RESULT)

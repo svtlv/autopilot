@@ -226,7 +226,7 @@ class MakeWorktree(PlaceCase):
         self.assertEqual(git(made['path'], 'rev-parse', 'HEAD'), base)
         self.assertEqual(git(made['path'], 'branch', '--show-current'), branch)
         self.assertFalse((Path(made['path']) / 'later.txt').exists())
-        self.assertIn(made['path'], git(self.repo, 'worktree', 'list'))
+        self.assertIn(Path(made['path']).as_posix(), git(self.repo, 'worktree', 'list'))
 
     def test_a_taken_folder_name_gets_a_number(self):
         base = git(self.repo, 'rev-parse', 'HEAD')

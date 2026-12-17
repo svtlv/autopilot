@@ -67,7 +67,7 @@ class SideCase(unittest.TestCase):
         """Write the result file of a task, as the subagent does, `age` seconds old."""
         path = side.result_path(self.flow, sid)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding='utf-8')
+        path.write_bytes(text.encode('utf-8'))  # bytes: no CRLF on Windows
         then = time.time() - age
         os.utime(path, (then, then))
         return path
@@ -276,7 +276,7 @@ class Results(SideCase):
 class FinalMessage(SideCase):
     def message(self, text):
         path = self.tmp / 'final.txt'
-        path.write_text(text, encoding='utf-8')
+        path.write_bytes(text.encode('utf-8'))
         return str(path)
 
     def test_done_with_a_result_file_writes_the_result_and_closes_the_task(self):
@@ -415,7 +415,7 @@ class LostStart(SideCase):
         self.assertEqual(task['work']['kind'], 'worktree')
         folder = self.repo.with_name('repo-side-s1')
         self.assertTrue(folder.is_dir())
-        self.assertIn(str(folder), git(self.repo, 'worktree', 'list', '--porcelain'))
+        self.assertIn(folder.as_posix(), git(self.repo, 'worktree', 'list', '--porcelain'))
         self.assertTrue((side.task_dir(self.flow, 's1') / 'brief.md').is_file())
         self.assertFalse((self.folder / 'side.lock').exists())  # the lock is free again
         # the next task counts on

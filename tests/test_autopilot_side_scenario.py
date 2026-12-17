@@ -110,13 +110,13 @@ class Scenario(unittest.TestCase):
 
     def start(self, n, *options, host='claude'):
         path = self.tmp / f'brief-{n}.txt'
-        path.write_text(brief_of(n), encoding='utf-8')
+        path.write_bytes(brief_of(n).encode('utf-8'))
         return self.side('start', '--brief-file', str(path), '--host', host, *options)[0]
 
     def write_result(self, out, n, text=None):
         """The result file of a task, as the subagent writes it, a minute old."""
         path = Path(out['result_file'])
-        path.write_text(text or result_of(n), encoding='utf-8')
+        path.write_bytes((text or result_of(n)).encode('utf-8'))
         then = time.time() - 60
         os.utime(path, (then, then))
 
