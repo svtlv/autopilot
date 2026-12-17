@@ -91,5 +91,5 @@ Done when: both new tests pass and the two backlog files are gone.
 
 ### Task 5: Update documentation
 
-- [ ] search `plugin/skills/autopilot/references/` (`driver.md`, recover-related text) for a list of the cases that give a `resume` or `blocked` item. Add the stop request in the inbox of a lost session there if a list exists. If a plugin document changes, raise the plugin version in all places that the release rules list
-- [ ] update AGENTS.md only if an internal rule changed (none expected)
+- [x] search `plugin/skills/autopilot/references/` (`driver.md`, recover-related text) for a list of the cases that give a `resume` or `blocked` item. Add the stop request in the inbox of a lost session there if a list exists. If a plugin document changes, raise the plugin version in all places that the release rules list (done in `driver.md` (`flow recover` row) and `recovery.md` (`blocked` row). No version raise here: the epic raises the plugin one time to 2.4.0, in story 1)
+- [x] update AGENTS.md only if an internal rule changed (none changed)
