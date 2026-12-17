@@ -121,11 +121,11 @@ Routing (agrouter, type `side`), `flow next`, `flow status`, `report` and `flow 
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] run the unit run: `python3 scripts/run_tests.py`
-- [ ] run `python3 scripts/trace_home_reads.py` only if a test fence or a config reader changed (not expected)
-- [ ] check each "Done when" item of the story against the tests (four work places, result files, list, clean, no touch of run files and worktrees, no worktree for none, refused `--dir`, no clean of `--dir`, a secret not printed, dirty and unmerged kept, no free text in `side.json`)
-- [ ] check that every new module is at most 600 lines and parses as Python 3.9 (`tests/test_autopilot_layout.py`)
-- [ ] record any other real issue as one file in `docs/backlog/` with one index line
+- [x] run the unit run: `python3 scripts/run_tests.py` (98 of 99 files pass, all the side, layout, agents and release-version files among them; the one failure is `test_plugin_calls_cli.Hook.test_the_real_cli_answers_through_the_hook`, which fails only under a machine load of 16 to 30 because the finder gives `--version` 4 seconds, passes alone, and is already in the backlog (items 67 and 68))
+- [x] run `python3 scripts/trace_home_reads.py` only if a test fence or a config reader changed (skipped - no fence, `temp_home` or config reader changed in this story)
+- [x] check each "Done when" item of the story against the tests (four work places, result files, list, clean, no touch of run files and worktrees, no worktree for none, refused `--dir`, no clean of `--dir`, a secret not printed, dirty and unmerged kept, no free text in `side.json`) (all in `tests/test_autopilot_side_scenario.py`, `test_autopilot_side_clean.py` and `test_autopilot_side.py`)
+- [x] check that every new module is at most 600 lines and parses as Python 3.9 (`tests/test_autopilot_layout.py`) (`side.py` 452, `sideplace.py` 167, `sidecli.py` 103 lines; the layout test passes)
+- [x] record any other real issue as one file in `docs/backlog/` with one index line (none new: the only issue seen is the known load flake that the backlog already holds)
 
 ### Task 7: Update documentation
 
