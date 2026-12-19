@@ -499,9 +499,9 @@ class OwnerReleaseSteps(unittest.TestCase):
                 self.assertIn(word, text)
 
     def test_the_tag_and_the_versions_of_the_steps_are_the_real_ones(self):
+        # The first-release steps name the fixed tag v1.0.0; the current version has its own notes.
+        self.assertIn('v1.0.0', self.steps['first'])
         version = build_release.read_version()
-        self.assertEqual(version, '1.0.0')
-        self.assertIn(f'v{version}', self.steps['first'])
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(build_release.main(['check-tag', f'v{version}']), 0)
