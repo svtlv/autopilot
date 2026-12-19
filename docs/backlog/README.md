@@ -110,6 +110,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
 67. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
     The finder gives `--version` 4 seconds; under a high load (about 31) the hook prints nothing and the test fails with a JSON error.
+68. [Update the lines of `plugin/README.md` that name CLI 1.0.0 as the current CLI](20261219-plugin-readme-names-cli-1-0-0.md) (P3).
+    Story 6 raises the plugin minimum to 1.1.0 and must change these lines too.
 
 ## Not worth doing now (`worth: no`)
 
