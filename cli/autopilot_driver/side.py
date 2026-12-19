@@ -12,7 +12,9 @@ The brief and the result are text of the user. They stay in files of the task fo
 
     id        `s<N>`, counted under the lock of the record
     work      the work place: kind `none`, `worktree` (path, repo, base, base_sha, branch) or `dir`
-    route     `{host}`; the model and the effort of the route come with the routing of side work
+    route     `{host, model, effort, source}`: fixed words only, never the text of agrouter. `start`
+              routes the brief (type `side`) after the task is `running`; a kill during the call
+              leaves a `running` task with the host only (the host default)
     result    `side/<id>/result.txt`: the subagent writes it as its last act. A file that is not
               empty and has not changed for QUIET_S seconds ends the task (`refresh`)
     secret    the result holds a secret or the name of a secret key (`show` prints no text then)
@@ -22,7 +24,7 @@ with the worktree that `flow stop`, `done` and `clean` find again. The driver ne
 `side.json` or a folder `side/<id>/`: a task that cannot start is taken out of the record only.
 `done` keeps a worktree; `cleanup.remove_side` removes it.
 
-Layer: it imports `common`, `flows`, `sideplace`, `worktree`, `decidejob` and `ini`. `cleanup`,
+Layer: it imports `common`, `flows`, `routing`, `sideplace`, `worktree`, `decidejob` and `ini`. `cleanup`,
 `flowcmd` and `sidecli` import it, so it never imports them.
 """
 import contextlib
@@ -30,7 +32,7 @@ import json
 import os
 import re
 
-from . import common, decidejob, ini, sideplace
+from . import common, decidejob, ini, routing, sideplace
 from .backlog import same_path
 from .flows import PENDING, QUIET_STATES, FlowError, require_flow
 from .worktree import bytes_state, dirty_snapshot, without_runner
@@ -242,10 +244,30 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     if task['state'] != 'running':  # `flow stop` came while the work place was made
         raise FlowError(f'flow {flow} stopped while side task {sid} started: the task is '
                         f"{task['state']}; start no subagent for it")
+    task = _route_task(flow, sid, host, info['repo']) or tasks_of(flow).get(sid) or task
     out = {'flow': flow, **public(flow, task), 'brief_file': str(task_dir(flow, sid) / BRIEF)}
     if work['kind'] == 'none':
         out['checkout'] = CHECKOUT_NOTE
     return out
+
+
+def _route_task(flow, sid, host, repo):
+    """Route the brief of the running task (type `side`), store the route and write its log line.
+    Returns the task, or None when it is gone or no longer `running`. The call holds no lock: a
+    kill during it leaves a `running` task with no route. The route and the line hold fixed words
+    only: the `reason` of agrouter can hold its stderr, so it never reaches them."""
+    route = routing.route_agent(routing.SIDE, task_dir(flow, sid) / BRIEF, host, repo)
+    decided = route['source'] == 'agrouter'
+    fixed = 'routed by agrouter' if decided else 'host default'
+    with edit(flow) as tasks:
+        task = tasks.get(sid)
+        if task is None or task['state'] != 'running':
+            return None
+        task['route'] = {'host': host, 'model': route['model'], 'effort': route['effort'],
+                         'source': route['source']}
+        stored = dict(task)
+    routing.log_route(flow, f'side-{sid}', routing.SIDE, host, route, reason=fixed)
+    return stored
 
 
 def _roll_back(flow, sid):

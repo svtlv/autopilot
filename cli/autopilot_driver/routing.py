@@ -42,6 +42,10 @@ Settled answers of Story 16 (built in, no config key):
   agrouter sends the doc text to the classifier of the user. Paths of the global config of the
   user may point anywhere (shared docs).
 
+Story 4 adds the type `side`: `side.start` routes the brief of a side task through `route_agent`
+and writes its line with `log_route` (role `side-<id>`, a fixed `reason`). `route_decision` takes
+only `DECISION_TYPES`, so a decision model never gets the type `side`.
+
 Layer: this module sits above `gate`. It imports `gate`, `capabilities`, `classifier`,
 `docsconfig`, `hostenv`, `ini`, `toolcheck` and `common`.
 """
@@ -60,7 +64,9 @@ from .gate import router_needed
 from .ini import cli_config_paths, runner_settings
 
 HOSTS = ('claude', 'codex')
-TYPES = ('plan', 'run', 'review')
+SIDE = 'side'  # the route type of a side task (Story 4); a decision model never gets it
+DECISION_TYPES = ('plan', 'run', 'review')
+TYPES = DECISION_TYPES + (SIDE,)
 ROLE_RE = re.compile(r'[a-z][a-z0-9-]*')
 FAMILIES = ('opus', 'sonnet', 'haiku', 'fable')
 TIMEOUT_S = 20
@@ -316,7 +322,7 @@ def route_decision(event_type, brief_path, host, repo):
     router: the host default, no call and no fail class). The router check comes first. There is
     no cache.
     """
-    if event_type not in TYPES:
+    if event_type not in DECISION_TYPES:
         raise ValueError(f'a decision model has no route type {event_type!r}')
     route = route_agent(event_type, brief_path, host, repo, full_id=True)
     source = 'rule' if route['by'] == 'rule' else (
@@ -325,15 +331,23 @@ def route_decision(event_type, brief_path, host, repo):
             'reason': route['reason'], 'fail': route['fail']}
 
 
+def log_route(flow, role, type_, host, route, reason=None):
+    """Write the `kind: route` line of one routed start to the flow log. The log is a record: a
+    failed write never stops the caller. `reason` replaces the reason of the route (a side task
+    writes a fixed line, never the text of agrouter)."""
+    try:
+        common.log_decision(common.flow_dir(flow, create=True), kind='route',
+                            by=route['by'], role=role, type=type_, host=host,
+                            model=route['model'], effort=route['effort'],
+                            source=route['source'],
+                            reason=route['reason'] if reason is None else reason, session=None)
+    except OSError:
+        pass
+
+
 def cmd_route_agent(args):
     repo = common.git_root() or str(Path.cwd())
     route = route_agent(args.type, args.brief_file, args.host, repo)
-    try:  # the log is a record: a failed write never stops the worker start
-        common.log_decision(common.flow_dir(args.flow, create=True), kind='route',
-                            by=route['by'], role=args.role, type=args.type, host=args.host,
-                            model=route['model'], effort=route['effort'],
-                            source=route['source'], reason=route['reason'], session=None)
-    except OSError:
-        pass
+    log_route(args.flow, args.role, args.type, args.host, route)
     common.emit({'model': route['model'], 'effort': route['effort'],
                  'source': route['source'], 'reason': route['reason']})
