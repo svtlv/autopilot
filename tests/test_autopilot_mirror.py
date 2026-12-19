@@ -21,6 +21,7 @@ import test_autopilot  # noqa: E402  (the fake runner; a name import would run i
 from test_autopilot_flows import DRIVER, FlowRepo, git  # noqa: E402
 from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
+import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     common, flows, mirror, rebuild, side, supervisor, watch, worktree)
 
@@ -102,6 +103,7 @@ class SideRecord(MirrorRepo):
     """Story 3: `side.json` is a mirrored file; the brief and the result are not."""
 
     def test_the_side_record_comes_back_but_the_brief_and_the_result_do_not(self):
+        autopilot_route.no_router(self)  # `side.start` routes the brief: no real agrouter
         flow = self.new_flow()
         with flows.edit_flow(flow) as info:  # a kind, so the flow takes a task
             info['kind'] = 'simple'
@@ -109,13 +111,15 @@ class SideRecord(MirrorRepo):
         side.result_path(flow, out['id']).write_text('walrus-lantern\n', encoding='utf-8')
         copy = self.mirror / 'flows' / flow / side.RECORD
         self.assertTrue(copy.is_file())
-        self.assertEqual(common.read_json(copy)['tasks'][out['id']]['route'], {'host': 'codex'})
+        self.assertEqual(common.read_json(copy)['tasks'][out['id']]['route'],
+                         {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})
         self.assertNotIn('zebra-quartz', copy.read_text(encoding='utf-8'))
         self.assertFalse((self.mirror / 'flows' / flow / 'side').exists())
         self.lose_state()
         listed = side.list_tasks(flow)  # the lost folder comes back from the mirror
         self.assertEqual([(t['id'], t['state'], t['route']) for t in listed],
-                         [(out['id'], 'running', {'host': 'codex'})])
+                         [(out['id'], 'running',
+                           {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})])
         self.assertFalse(side.task_dir(flow, out['id']).joinpath('brief.md').exists())
 
 

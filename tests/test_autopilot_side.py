@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+import autopilot_route  # noqa: E402
 from autopilot_driver import cli, common, flows, side  # noqa: E402
 from autopilot_driver.flows import FlowError  # noqa: E402
 
@@ -52,6 +53,7 @@ class SideCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='ap-side-')).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        autopilot_route.no_router(self)  # `start` routes the brief: no real agrouter
         self.state = self.tmp / 'state'
         env = mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state), **GIT_ID})
         env.start()
@@ -94,7 +96,7 @@ class StateMachine(SideCase):
         out = self.start()
         self.assertEqual((out['id'], out['state']), ('s1', 'running'))
         self.assertEqual(out['work']['kind'], 'none')
-        self.assertEqual(out['route'], {'host': 'claude'})
+        self.assertEqual(out['route'], {'host': 'claude', 'model': None, 'effort': None, 'source': 'host-default'})
         self.assertEqual(out['result_file'], str(self.folder / 'side' / 's1' / 'result.txt'))
         self.assertEqual(Path(out['brief_file']).read_text(encoding='utf-8'), BRIEF)
         self.assertIn('change no file', out['checkout'])

@@ -390,7 +390,7 @@ class Commands(CleanCase):
         self.assertEqual((code, len(lines)), (0, 1))
         started = lines[0]
         self.assertEqual((started['id'], started['state'], started['route']),
-                         ('s1', 'running', {'host': 'codex'}))
+                         ('s1', 'running', {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'}))
         self.assertEqual(started['work']['kind'], 'worktree')
         self.assertTrue(Path(started['work']['path']).is_dir())
         listed = self.side('list', '--flow', self.flow)[1][0]

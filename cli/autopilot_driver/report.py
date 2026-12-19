@@ -4,7 +4,7 @@ import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, switchreport
+from . import chataccount, common, decideroute, side, switchreport
 from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
@@ -249,6 +249,21 @@ def flow_parts(flow, info, sessions):
             'backlog_pending': pending, 'questions': questions}
 
 
+def side_rows(flow):
+    """One row for each side task of the flow: the fixed fields of `side.public`, and the fixed
+    line `CHECKOUT_WARNING` when the checkout changed. No brief and no result text. A report of a
+    session with no flow, or of a flow with no record, has no row."""
+    if not flow:
+        return []
+    rows = []
+    for task in side.tasks_of(flow).values():
+        row = side.public(flow, task)
+        if row.get('checkout_changed'):
+            row['warning'] = side.CHECKOUT_WARNING
+        rows.append(row)
+    return rows
+
+
 def report_data(flow, session=None):
     """Everything that happened in a flow (or one session), for the final report.
 
@@ -300,8 +315,9 @@ def report_data(flow, session=None):
     git = flow_git(info, repo, metas, decisions) if repo else {}
     linked = [{'session': d.name, 'step': m.get('step')} for d, m in zip(dirs, metas)]
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
-            'without_user': without_user, 'switches': switches, 'subagents': subagents, 'git': git,
-            'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
+            'without_user': without_user, 'switches': switches, 'subagents': subagents,
+            'side': side_rows(flow),
+            'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}
 
 

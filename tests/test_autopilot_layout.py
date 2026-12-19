@@ -640,7 +640,7 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertIn('route-agent', text)
         for flag in ('--flow', '--role', '--type', '--brief-file', '--host'):
             self.assertIn(flag, text)
-        for value in ('plan', 'run', 'review'):
+        for value in ('plan', 'run', 'review', 'side'):
             self.assertIn(value, text)
         self.assertNotIn('route-agent', self.text('orchestrator.md'))
         parser = subparsers(build_parser())['route-agent']
@@ -651,8 +651,8 @@ class RouteAgentDocs(unittest.TestCase):
     def test_the_allowed_types_in_the_docs_are_the_types_of_the_parser(self):
         parser = subparsers(build_parser())['route-agent']
         action = next(a for a in parser._actions if '--type' in a.option_strings)
-        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run'])
-        self.assertIn('plan\\|run\\|review', self.text('driver.md'))
+        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run', 'side'])
+        self.assertIn('plan\\|run\\|review\\|side', self.text('driver.md'))
 
     def test_the_orchestrator_names_the_route_of_each_decision_model(self):
         text = ' '.join(self.text('orchestrator.md').split())
@@ -742,6 +742,9 @@ class RecoveryDocs(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertIn(f"'{action}'", code)
                 self.assertIn(f'`{action}`', body)
+        # the action of a side task comes from recoverchat.py
+        self.assertIn("'side'", (PACKAGE / 'recoverchat.py').read_text(encoding='utf-8'))
+        self.assertIn('`side`', body)
         table = self.section('recovery.md', '## Flows, Workers and Conflicts')
         for problem in ('The chat ends while the flow runs', '`LOST session`',
                         '`flow next` reports `QUIET WORKER`'):

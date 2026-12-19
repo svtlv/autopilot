@@ -226,6 +226,14 @@ class Claims(FlowRepo):
         self.assertEqual(out['ended_claims'], ['driver'])
         self.assertEqual(out['state'], 'stopped')
 
+    def test_a_stopping_flow_keeps_its_claim_while_a_session_is_live(self):
+        flows.claim(self.flow, 'driver', 'run')
+        self.edit_flow_json(self.flow, state='stopping')
+        with unittest.mock.patch.object(flowcmd, 'live_steps', return_value={None}):
+            out = flowcmd.settle_stop(self.flow)
+        self.assertEqual((out['ended_claims'], out['state']), ([], 'stopping'))
+        self.assertEqual(self.flow_json(self.flow)['workers']['driver']['state'], 'active')
+
 
 if __name__ == '__main__':
     unittest.main()
