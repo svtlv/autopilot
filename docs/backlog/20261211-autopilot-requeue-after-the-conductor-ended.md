@@ -3,9 +3,9 @@ worth: yes
 added: 2026-12-11
 where: cli/autopilot_driver/conductrec.py:245
 finding_key: autopilot-requeue-after-the-conductor-ended
-priority: P3
+priority: P0
 ---
-# Start the conductor again for a story that the user queues after the conductor ended
+# Retry and continue until the final pull request is ready
 
 ## Evidence
 
@@ -23,11 +23,13 @@ Found in Task 6 of Story 14 (plan [`20261211-autopilot-story-14-rewrite-the-orch
 
 ## Acceptance criteria
 
-- [ ] A story that goes back to `queued` while the conductor record is `done` opens the record again (`state: running`, the step `stories`) and starts the conductor, as `flow kind` does. Or `design step --state queued` refuses with a text that names the right command.
-- [ ] The conductor starts the story at `worktree` with a new plan session, and runs the end stages and the epic step again: the epic pull request takes the new merge.
-- [ ] `flow recover` for such a flow gives no worker item.
-- [ ] `driver.md` ("The Story Stages") and `recovery.md` describe the path with no worker.
-- [ ] A test queues a failed story again after the record is `done` and checks the new record and the start, with a fake `conductlaunch.start`.
+- [ ] Keep working until the final epic or feature pull request is ready for review. Preserve the existing branches, commits and pull requests when a worker or chat ends. Do not merge the final pull request without approval.
+- [ ] Treat merge conflicts as work for Autopilot. Resume an unfinished merge without discarding staged changes. Resolve conflicts, run the applicable checks, and proceed without a routine owner decision.
+- [ ] When CI cannot obtain a runner, retry the affected job up to two times with a delay. If it still cannot run, stop waiting on that canceled or unavailable run and continue the work. Keep this result distinct from a test failure. Do not mark a check as passed or bypass a required check or branch rule.
+- [ ] Recheck required checks before merge. If a required check still cannot run, leave the pull request open and report what is outstanding. Continue work that does not depend on that check.
+- [ ] When a story returns to `queued` after the conductor ended, start a conductor on the same flow. A temporary limit or an unanswered routine question must not silently end the whole flow. Record the next retry or give the exact blocker when no safe step remains.
+- [ ] The final report lists conflicts resolved, CI retries, canceled or unavailable runs that the driver stopped waiting for, the checks that passed, and any checks or approvals still required.
+- [ ] Test recovery after a conflict, two CI runner retries, a canceled run, and a requeue after the conductor ended. Verify that each flow either reaches its final pull request or reports a blocker that requires owner action. Verify that an explicit owner stop still stops the flow.
 
 ## Related work
 
