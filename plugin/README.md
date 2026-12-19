@@ -7,7 +7,8 @@ autopilot drives the [ralphex](https://github.com/svtlv/ralphex) plan runner
 or Codex. In version 2 a background driver, the conductor, does the work
 of a flow. The chat starts the flow and watches it. It shows you the
 critical questions one at a time, takes your change requests and writes the
-final report. It starts no subagent.
+final report. It starts no subagent for a step of the flow. It starts a
+background subagent only for side work that you ask for.
 
 ```
  task ─► chat: triage ─► AP flow kind ─► conductor (AP flow conduct, a background process)
@@ -17,10 +18,12 @@ final report. It starts no subagent.
                                                        └─► one pull request into the base ───────────────┤
  you ◄──► chat ◄── AP flow next ◄── update lines · queue questions ◄──────────────────────────────────────┘
  you ──► chat ──► AP change add ──► the conductor applies the change at the next safe point
+ you ──► chat ──► AP side start ──► background subagent (side work, beside the flow)
 ```
 **Note:** the chat starts the flow with `AP flow start` and `AP flow kind`.
 Then it watches `AP flow next`, shows the update lines and the queue
-questions, and takes the change requests. The conductor does each step and
+questions, and takes the change requests. It sends side work to a background
+subagent with `AP side start`. The conductor does each step and
 keeps it on disk, so a lost chat or a killed conductor loses no work. Triage
 picks the path. A SIMPLE flow is one plan, run and publish. The publish opens a pull request when you choose it and a host tool is present. A COMPLEX
 flow first writes an epic (a design document), then runs one plan per
@@ -84,7 +87,7 @@ from the same repository, and each has its own release.
 
 | Change | What it does | Details |
 |---|---|---|
-| The CLI is a separate part | The driver is now the installed `autopilot` command (CLI 1.0.0). The plugin holds no copy of it. A skill finds the command through `find_cli.py` and accepts the CLI versions in `plugin/scripts/cli-versions.json` (now `>=1.0.0,<2.0.0`). Install the CLI first. | [Install](#install) |
+| The CLI is a separate part | The driver is now the installed `autopilot` command (CLI 1.0.0). The plugin holds no copy of it. A skill finds the command through `find_cli.py` and accepts the CLI versions in `plugin/scripts/cli-versions.json` (`>=1.0.0,<2.0.0` in 2.3.0). Install the CLI first. | [Install](#install) |
 | The decision budget is for each story | The driver counts the decision starts for each story (at most 30 for each story), and the design and the flow form one more group. A story with no start left sends no trivial prompt to you: the driver takes the safe answer. A timer that ends blocks that one story. It never stops the whole flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
 | A story merges after the checks of its commit | The conductor merges a story only after the checks of the commit that it merges have passed, or the repository has no checks. A conflict that a push repaired goes back to the checks first. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
 | An epic is ready to merge before its flow ends | The conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks, and pushes. The flow is `done` only when the final pull request can merge. The final report comes only then. | [The End of a Flow](#the-end-of-a-flow) |
@@ -407,8 +410,9 @@ commits) come together: with the next important event, or after 30 minutes.
 In hosts that notify on background commands (Claude Code) the monitor runs
 in the background, so you can keep chatting during a run; elsewhere it runs
 in the foreground with commentary updates (see the table under Install).
-The conductor does the work in each host, so a host with no subagents needs
-no other path.
+The conductor does the work of the flow in each host, so a host with no subagents needs
+no other path for it. Side work differs: such a host does a side task in the chat, then
+closes it with `AP side done --result-file` (see `references/hosts.md`, "Side Work").
 
 ### After a Kill
 

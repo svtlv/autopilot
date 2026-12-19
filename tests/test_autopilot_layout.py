@@ -2311,7 +2311,7 @@ class SideWorkDocs(unittest.TestCase):
     def test_the_brief_items(self):
         body = self.body()
         for phrase in ('new `mktemp -d` folder, outside each repository and outside the state folder',
-                       'the words of the user', 'the work place that `AP side start` printed',
+                       'the words of the user', 'A `--worktree` path exists only after',
                        'the tools or agents that the user named',
                        'no merge, no push and no other outside action',
                        'the expected result, and the order to write the result file as the last act',

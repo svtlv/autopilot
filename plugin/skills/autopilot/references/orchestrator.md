@@ -352,7 +352,8 @@ work.
 repository and outside the state folder. It holds:
 
 - the words of the user, as they wrote them;
-- the work place that `AP side start` printed;
+- the work place: the `--dir` folder. A `--worktree` path exists only after
+  `AP side start`, so step 2 passes it in the prompt of the subagent;
 - the tools or agents that the user named (for example `hermes`);
 - the limits: no merge, no push and no other outside action that the user did
   not ask for. The limits are a rule of the brief, not a barrier;
@@ -365,8 +366,8 @@ repository and outside the state folder. It holds:
    with the work place option. `--host` is required: it takes only `claude` or
    `codex`. Pass the host that this chat runs on. The output holds the `id`,
    the work place and the route.
-2. Start the subagent in the background, with the brief file and the result
-   path. Pass the model of the route, and the effort when the host takes it
+2. Start the subagent in the background, with the brief file, the result
+   path and the work place that `start` printed. Pass the model of the route, and the effort when the host takes it
    ("Side Work" in `hosts.md`). A `null` model or effort, or the source
    `host-default`, means pass nothing for it.
 3. Run `AP flow next --flow <flow>` again. The watch never stops for a side
