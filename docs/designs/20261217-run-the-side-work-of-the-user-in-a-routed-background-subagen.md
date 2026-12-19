@@ -16,7 +16,7 @@
 | 3 | The side-work record and its work place | 1 | done | `docs/plans/20261217-verify-the-side-work-record-and-its-work-place.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-3-the-side-work-record-and-its-work-place` | [#19](https://github.com/svtlv/autopilot/pull/19) |
 | 4 | Routing, status, report and recovery of side work | 3 | done | `docs/plans/20261219-routing-status-report-and-recovery-of-side-work.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-4-routing-status-report-and-recovery-of-si` | [#23](https://github.com/svtlv/autopilot/pull/23) |
 | 5 | Prepare CLI 1.1.0 | 1, 2, 4 | done | `docs/plans/20261219-prepare-cli-1-1-0.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-5-prepare-cli-1-1-0` | [#24](https://github.com/svtlv/autopilot/pull/24) |
-| 6 | The chat rule and the plugin minimum 1.1.0 | 5 | queued | — | — | — |
+| 6 | The chat rule and the plugin minimum 1.1.0 | 5 | done | `docs/plans/20261219-chat-rule-and-plugin-minimum-1-1-0.md` | `feature/run-the-side-work-of-the-user-in-a-routed-background-subagen-6-the-chat-rule-and-the-plugin-minimum-1-1` | [#25](https://github.com/svtlv/autopilot/pull/25) |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
