@@ -2361,6 +2361,48 @@ class SideWorkDocs(unittest.TestCase):
         control = self.section('control.md', '## Mid-Run Requests')
         self.assertIn('the watch of the flow goes on', control)
 
+    def raw_side_work(self):
+        """The lines of "## Side Work" in hosts.md, with the line breaks (for the tables)."""
+        return self.text('hosts.md').partition('\n## Side Work\n')[2].partition('\n## ')[0]
+
+    def test_the_host_rows_of_side_work(self):
+        hosts = self.text('hosts.md')
+        row = next(line for line in hosts.splitlines() if line.startswith('| Subagents '))
+        self.assertIn('A flow uses no subagent: its conductor runs each step', row)
+        self.assertIn('"Side Work" below', row)
+        self.assertTrue(row.rstrip().endswith('| The chat does the same work itself |'))
+        body = self.raw_side_work()
+        rows = list(fallback_rows(body))
+        self.assertEqual(len(rows), 3)
+        joined = '\n'.join(rows)
+        self.assertIn('`Agent`', rows[0])
+        self.assertIn('`wait_agent`', rows[1])
+        self.assertIn('The `SIDE <id> ended` line', joined)
+        for case in ('| Claude Code |', '| Codex |', '| A host with no subagents |'):
+            with self.subTest(case=case):
+                self.assertIn(case, body)
+        # the wait tool stands in the End signal cell, not in the Fallback cell
+        codex = next(line for line in body.splitlines() if line.startswith('| Codex |'))
+        self.assertNotIn('wait_agent', codex.rstrip().rpartition('|')[0].rpartition('|')[2])
+        self.assertIn('Agent', '\n'.join(fallback_rows(hosts)))
+        self.assertIn('wait_agent', '\n'.join(fallback_rows(hosts)))
+
+    def test_the_host_option_and_the_fallback_of_a_host_with_no_subagents(self):
+        body = ' '.join(self.raw_side_work().split())
+        self.assertIn('`--host` is required, and `side start` takes only `claude` or `codex`', body)
+        self.assertIn('also when it has no subagent tool', body)
+        part = body.partition('A host with no subagents does these steps in this order:')[2]
+        self.assertLess(part.index('`AP side start --flow <flow> --brief-file <file> --host <its host>`'),
+                        part.index('Do the work in the work place that `side start` printed'))
+        self.assertLess(part.index('Do the work in the work place'),
+                        part.index('`AP side done --flow <flow> --id <id> --result-file <file>`'))
+        self.assertIn('A failed route, or the source `host-default`, means no model and no effort',
+                      body)
+        row = next(line for line in self.raw_side_work().splitlines()
+                   if line.startswith('| A host with no subagents |'))
+        self.assertTrue(row.rstrip().endswith(
+            '| The chat does the task itself, then closes it with `--result-file` |'))
+
 
 class TestFence(unittest.TestCase):
     """Each autopilot test module runs in its own temporary home with its own config folders."""
