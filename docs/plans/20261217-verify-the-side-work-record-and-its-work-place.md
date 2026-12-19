@@ -54,6 +54,6 @@ Result of the check (Task 1):
 
 - [x] run python3 -m unittest tests.test_autopilot_side tests.test_autopilot_side_clean tests.test_autopilot_side_place tests.test_autopilot_side_scenario (110 tests, OK)
 - [x] run python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout tests.test_autopilot_mirror tests.test_autopilot_flowcmd (188 tests, OK)
-- [x] run python3 scripts/run_tests.py (the unit run) and make it pass (two full runs on a machine with load average 20 to 35: each run had one different failed file, test_run_tests and test_plugin_calls_cli; both files pass alone and together, and the Hook class passes on master, so the cause is load, not the branch)
+- [x] run python3 scripts/run_tests.py (the unit run) and make it pass (two full runs on a machine with load average 20 to 35: each run had one different failed file, test_run_tests and test_plugin_calls_cli; both files pass alone and together, and the Hook failure also happens on the commit before Story 1, so the cause is load, not the branch; it is in docs/backlog/20261217-hook-test-fails-under-load.md)
 - [x] run python3 scripts/validate_plugins.py and make it pass
-- [x] if a check fails, fix the cause inside the scope of this plan, or record it in docs/backlog/ (no code fault found: the failures were load timeouts that pass on a re-run, so no change and no backlog item)
+- [x] if a check fails, fix the cause inside the scope of this plan, or record it in docs/backlog/ (no code fault found: the failures were load timeouts that pass on a re-run, so no code change; the Hook failure already has the backlog item above)

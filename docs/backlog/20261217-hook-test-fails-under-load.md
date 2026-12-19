@@ -9,7 +9,7 @@ priority: P3
 
 ## Evidence
 
-`Hook.test_the_real_cli_answers_through_the_hook` runs the real CLI through `hook.sh`. The finder gives `--version` 4 seconds (`VERSION_TIMEOUT_S` in `plugin/scripts/find_cli.py`). On a machine with a load average near 30, `--version` takes 3 to 6 seconds. The finder then fails open, the hook prints nothing and the test fails with a JSON error. The same test fails on the commit before the plan "Remove the worker flags and the claim step". With `VERSION_TIMEOUT_S = 30` it passes.
+`Hook.test_the_real_cli_answers_through_the_hook` runs the real CLI through `hook.sh`. The finder gives `--version` 4 seconds (`VERSION_TIMEOUT_S` in `plugin/scripts/find_cli.py`). On a machine with a load average near 30, `--version` takes 3 to 6 seconds. The finder then fails open, the hook prints nothing and the test fails with a JSON error. The same test fails on the commit before the plan "Remove the worker flags and the claim step". With `VERSION_TIMEOUT_S = 30` it passes. It fails with `JSONDecodeError: Expecting value` at a load of about 31, also when the file runs alone.
 
 ## Acceptance criteria
 

@@ -65,6 +65,17 @@ def keep_router_logs(flow, folder):
             common.atomic_write(sdir / KEPT_LOG, log.read_bytes())
 
 
+def drop_copies(folder, names):
+    """Delete the config copies before `git worktree remove`; the text of the first failure, or
+    None. A locked or read-only file is a reason to keep the folder, not a crash."""
+    for name in names:  # git worktree remove refuses untracked files
+        try:
+            (Path(folder) / name).unlink()
+        except OSError as exc:
+            return f'cannot delete {name}: {exc.strerror or exc}'
+    return None
+
+
 def folder_blockers(flow, repo, folder):
     """(reasons to keep the worktree folder, the files to delete before the removal: config
     copies and untracked runner logs)."""
@@ -144,11 +155,11 @@ def remove_work(flow, repo, branch, recorded, remote, merged, home, label):
         return keep()
     if registered:
         keep_router_logs(flow, folder)
-        for name in copies:  # git worktree remove refuses untracked files
-            (Path(folder) / name).unlink()
-        code, msg = git(repo, 'worktree', 'remove', registered, timeout=120)
+        failed = drop_copies(folder, copies)
+        code, msg = (1, failed) if failed else git(repo, 'worktree', 'remove', registered,
+                                                  timeout=120)
         if code != 0:
-            reasons.append(f'git worktree remove failed: {tail(msg)}')
+            reasons.append(failed or f'git worktree remove failed: {tail(msg)}')
             return keep()
     out['removed'] = True
     common.crash_point('cleanup.removed')
@@ -360,11 +371,11 @@ def remove_side(flow, task):
     if reasons:
         return keep()
     if registered:
-        for name in copies:  # git worktree remove refuses untracked files
-            (Path(folder) / name).unlink()
-        code, msg = git(repo, 'worktree', 'remove', registered, timeout=120)
+        failed = drop_copies(folder, copies)
+        code, msg = (1, failed) if failed else git(repo, 'worktree', 'remove', registered,
+                                                  timeout=120)
         if code != 0:
-            reasons.append(f'git worktree remove failed: {tail(msg)}')
+            reasons.append(failed or f'git worktree remove failed: {tail(msg)}')
             return keep()
         out['removed'] = True
         common.crash_point('cleanup.side-removed')

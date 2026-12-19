@@ -97,6 +97,19 @@ class RemoveSide(CleanCase):
                 self.assertEqual(len(self.decisions()), before)
                 self.assertIn(f'Kept the worktree {folder.as_posix()}', self.decisions()[-1]['text'])
 
+    def test_a_config_copy_that_cannot_be_deleted_keeps_the_worktree(self):
+        sid, folder, branch = self.worktree_task()
+        (folder / 'copy.cfg').write_text('x\n', encoding='utf-8')
+        with mock.patch.object(cleanup, 'folder_blockers', return_value=([], ['copy.cfg'])), \
+                mock.patch.object(Path, 'unlink', side_effect=PermissionError(13, 'locked')):
+            out = self.clean(sid)  # no traceback: the file is the reason to keep everything
+        self.assertEqual((out['removed'], out['done'], out['local_branch']),
+                         (False, False, 'kept'))
+        self.assertIn('cannot delete copy.cfg', out['kept'][0])
+        self.assertTrue(folder.is_dir())
+        self.assertIn(branch, self.branches())
+        self.assertIsNone(side.tasks_of(self.flow)[sid]['cleaned'])
+
     def test_a_branch_with_a_commit_that_no_other_branch_holds_is_kept(self):
         sid, folder, branch = self.worktree_task()
         tip = commit(folder)
