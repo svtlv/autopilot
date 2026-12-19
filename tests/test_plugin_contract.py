@@ -204,7 +204,8 @@ RUN_COMMANDS = {
     ('--version',), ('flow', 'start'), ('flow', 'list'), ('flow', 'next'), ('flow', 'kind'),
     ('flow', 'stop'), ('flow', 'status'), ('question', 'add'), ('question', 'shown'),
     ('question', 'answer'), ('question', 'list'), ('question', 'extend'), ('change', 'add'),
-    ('change', 'show'), ('change', 'list'),
+    ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'), ('side', 'show'),
+    ('side', 'done'), ('side', 'clean'),
     ('backlog', 'add'), ('design', 'check'), ('config-show',), ('config-summary',),
     ('config-init',), ('config-set',), ('config-unset',), ('config-changes',), ('layout',),
     ('place',), ('policy',), ('catalog',), ('plan-rev',), ('list',), ('log',), ('watch-status',),
@@ -366,6 +367,20 @@ CONTRACT = {
     ('setup', 'user'): run(['--init', '--json'], **{'': [
         'ok', 'path', 'exists', 'created', 'layers', 'layers[].path', 'layers[].scope',
         'layers[].exists']}),
+    ('side', 'clean'): run(['--flow', '--id'], **{'': [
+        'flow', 'id', 'removed', 'done', 'worktree', 'branch', 'local_branch', 'kept', 'note']}),
+    ('side', 'done'): run(['--flow', '--id', '--result-file'], **{'': [
+        'flow', 'already', 'id', 'state', 'work', 'route', 'done', 'result_size',
+        'checkout_changed', 'result_file']}),
+    ('side', 'list'): run(['--flow'], **{'': [
+        'flow', 'tasks', 'tasks[].id', 'tasks[].state', 'tasks[].work', 'tasks[].route',
+        'tasks[].result_file', 'tasks[].stale']}),
+    ('side', 'show'): run(['--flow', '--id'], **{'': [
+        'flow', 'id', 'state', 'result_size', 'secret', 'result_file', 'text', 'cut']}),
+    ('side', 'start'): run(['--base', '--brief-file', '--dir', '--flow', '--host', '--repo',
+                            '--worktree'], **{'': [
+        'flow', 'id', 'state', 'work', 'work.kind', 'work.path', 'work.branch', 'route',
+        'route.host', 'started', 'result_file', 'brief_file', 'stale', 'checkout']}),
     ('setup-check',): parse(f'{LIVE}: `--routing` calls a model and costs money',
                             ['--repo-tools', '--routing']),
     ('skip-review',): parse(f'{LIVE}: stops the external review of a live session'),
@@ -424,6 +439,8 @@ class Scene:
         self.cfg = tmp / 'cfg/ralphex.conf'
         self.evidence = tmp / 'evidence.md'
         self.setup_repo = tmp / 'setup-repo'  # a new Git repository for the `setup` steps
+        self.brief = tmp / 'side-brief.md'  # the brief of the side task
+        self.side = self.side_result = None  # the id and the result file of the side task
 
 
 def ap_step(path, variant, argv, **extra):
@@ -503,6 +520,13 @@ STEPS = [
     ap_step(('flow', 'list'), '', lambda s: ['flow', 'list']),
     ap_step(('hook',), 'session_start', lambda s: ['hook', 'session-start'], stdin=True,
             before=lambda test, s: test.unwatched_flow(s)),
+    ap_step(('side', 'start'), '', lambda s: ['side', 'start', '--flow', s.flow, '--brief-file',
+                                              str(s.brief), '--host', 'claude']),
+    ap_step(('side', 'list'), '', lambda s: ['side', 'list', '--flow', s.flow]),
+    ap_step(('side', 'show'), '', lambda s: ['side', 'show', '--flow', s.flow, '--id', s.side],
+            before=lambda test, s: test.side_result(s)),
+    ap_step(('side', 'done'), '', lambda s: ['side', 'done', '--flow', s.flow, '--id', s.side]),
+    ap_step(('side', 'clean'), '', lambda s: ['side', 'clean', '--flow', s.flow, '--id', s.side]),
     ap_step(('flow', 'stop'), '', lambda s: ['flow', 'stop', '--flow', s.flow, '--reason',
                                              'the contract test ends']),
 ]
@@ -848,6 +872,7 @@ class EachRunEntryRuns(Sandbox):
         self.scene = Scene(self.tmp, self.repo, self.state)
         self.scene.cfg.parent.mkdir(exist_ok=True)
         self.scene.evidence.write_text('The helper breaks on an empty list.\n', encoding='utf-8')
+        self.scene.brief.write_text('Count the open tasks of the plan.\n', encoding='utf-8')
         self.scene.plan.parent.mkdir(parents=True, exist_ok=True)
         self.scene.plan.write_text(PLAN, encoding='utf-8')
 
@@ -872,6 +897,14 @@ class EachRunEntryRuns(Sandbox):
             'waiting': {'id': prompt, 'kind': 'yesno', 'question': f'Go on ({prompt})?',
                         'options': ['yes', 'no'], 'phase': 'run'}})
         scene.session = sdir.name
+
+    def side_result(self, scene):
+        """The subagent wrote its result as its last act, and the file is older than the quiet time
+        of the driver (`side.QUIET_S`), so `side show` reads it."""
+        path = Path(scene.side_result)
+        path.write_text('There are 2 open tasks.\n', encoding='utf-8')
+        old = common.now() - 60
+        os.utime(path, (old, old))
 
     def second_question(self, scene):
         """A new open question (the first one is answered) for the step that moves its deadline."""
@@ -921,6 +954,8 @@ class EachRunEntryRuns(Sandbox):
             scene.flow = data['flow']
         if step['path'] == ('question', 'add'):
             scene.qid = data['qid']
+        if step['path'] == ('side', 'start'):
+            scene.side, scene.side_result = data['id'], data['result_file']
 
     def test_each_step_runs_and_gives_its_fields(self):
         scene, seen = self.scene, set()
