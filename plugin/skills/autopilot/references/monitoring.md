@@ -294,6 +294,7 @@ above stays the same:
 | `ACCOUNT CHANGED` with a `next:` line | `ACCOUNT CHANGED` with one line for each session ("After an Account Change" in `orchestrator.md`) |
 | — | `Story 3: UserService: planning → running` goes in the block. `FLOW stopping → stopped` stays outside it |
 | — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each in the block, with the other update lines ("Change Requests" in `orchestrator.md`) |
+| — | `SIDE s1 started ...`, `SIDE s1 ended ...`: the line stays outside the block. `ended` means `AP side show`, relay, then `AP side done` ("Side Work" in `orchestrator.md`) |
 | — | `LIMIT`, `LONG LIMIT`, `WAKE`: the wake-up at a limit reset ("The Wake Path" in `orchestrator.md`) |
 
 `flow next` holds routine lines for up to 30 minutes ("Grouped Updates" in
@@ -309,6 +310,11 @@ When the user asks for the status ("status of all stories", "how far is
 it?"), read `AP flow status --flow <flow>` and the plan of each running
 story. Answer always in this layout, also after a context compaction or in
 a new chat. Do not design another one.
+
+Name each side task under the stories table, with the id, the state and the
+work place (`s1 · running · worktree`): read the `side` list of
+`AP flow status`. Leave the line out when the flow has no side task. Show no
+brief and no result text there ("Side Work" in `orchestrator.md`).
 
 ````markdown
 2 of the 6 stories are done, and 2 are running. There are no open questions.

@@ -133,8 +133,8 @@ update lines between two marker lines, with one instruction line, so the chat
 copies the block as it is. The `Stop` hook checks the layout once for each
 turn ("Hooks" in `control.md`). An action line stays outside the block, as
 plain text: the head line, `FLOW ...`, `LOST`, `QUIET WORKER`, `LIMIT`,
-`LONG LIMIT`, `WAKE`, `NO NEWS`, `!` and `next:`. The chat acts on these and
-may name them in its sentences.
+`LONG LIMIT`, `WAKE`, `NO NEWS`, `SIDE`, `!` and `next:`. The chat acts on
+these and may name them in its sentences.
 
 A last message with two update lines, two plain sentences and a question:
 
@@ -157,6 +157,7 @@ sentences are below it. The question is the last part.
 | `QUESTION <qid> ...` | Relay it (below). The marks `REPLAY`, `REPOST` and `NOT SHOWN` also need the full text again. |
 | `Story 3: UserService: planning → running` | Post it in the block, with the other update lines. |
 | `• Change ...`, `✓ Change ...`, `✗ Change ...` | Post it in the block, with the other update lines ("Change Requests"). |
+| `SIDE s1 started ...`, `SIDE s1 ended ...` | `started` ends no wait: the chat only runs `flow next` again. `ended` means a side task has a result: run `AP side show`, relay the result, then run `AP side done` ("Side Work"). The line is outside the block. |
 | `⏱ <qid> no reply ...` | Post it in the block, with the other update lines. The queue took the recommendation. |
 | `⏩ ... (decide = 0)` | Post it in the block, with the other update lines. The run starts without the implement question. |
 | `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. The flow line is outside the block. |
@@ -318,6 +319,96 @@ A line for the whole flow, and each line of a SIMPLE flow, has `flow` in
 place of `Story <id>`. The reason classes and the safe points are in "Change
 Requests" in `driver.md`. A request that is not a change of the plan (a
 status, a stop, another model) follows "Mid-Run Requests" in `control.md`.
+
+## Side Work
+
+The user can ask for work that is not a step of the flow and not a change of
+a plan: a fix in another repository, a search for the cause of a warning, a
+change of a config file. The chat sends it to a background subagent and goes
+on with the watch of the flow. The record, the work place and the route come
+from the side commands of the driver ("Side Work" in `driver.md`).
+
+```
+message of the user during a flow
+  ├─ reply, status, stop, a task with no file change and a few reads ─► the chat answers
+  ├─ change of the plan of a story ──────────────────────────────────► AP change add
+  └─ any other task ─► brief file ─► AP side start ─► background subagent
+                         │                              │ writes the result file as its last act
+                         ▼                              ▼
+              AP flow next goes on          SIDE s1 ended ─► AP side show ─► relay ─► AP side done
+```
+**Note:** the chat works alone only when the task needs no file change and at
+most a few reads. A change of a plan always goes to `AP change add`
+("Change Requests"). The chat starts no subagent for the flow: only for side
+work.
+
+| Work place | Option | Use |
+|---|---|---|
+| none (default) | no option | A task that reads, searches or asks. The brief tells the subagent to change no file of the repository of the flow |
+| worktree | `--worktree [--repo <path>] [--base <ref>]` | A task that changes files in the repository of the flow. Also use it for another repository (`--repo`) |
+| folder | `--dir <path>` | A folder that exists, for example the folder of another repository |
+
+**The brief.** Write it to a file in a new `mktemp -d` folder, outside each
+repository and outside the state folder. It holds:
+
+- the words of the user, as they wrote them;
+- the work place that `AP side start` printed;
+- the tools or agents that the user named (for example `hermes`);
+- the limits: no merge, no push and no other outside action that the user did
+  not ask for. The limits are a rule of the brief, not a barrier;
+- the expected result, and the order to write the result file as the last act;
+- no secret: the driver refuses one.
+
+**The steps:**
+
+1. Run `AP side start --flow <flow> --brief-file <file> --host <claude|codex>`
+   with the work place option. `--host` is required: it takes only `claude` or
+   `codex`. Pass the host that this chat runs on. The output holds the `id`,
+   the work place and the route.
+2. Start the subagent in the background, with the brief file and the result
+   path. Pass the model of the route, and the effort when the host takes it
+   ("Side Work" in `hosts.md`). A `null` model or effort, or the source
+   `host-default`, means pass nothing for it.
+3. Run `AP flow next --flow <flow>` again. The watch never stops for a side
+   task.
+4. On `SIDE <id> ended` (or the notification of the host), run
+   `AP side show --flow <flow> --id <id>`, then relay the result in a few
+   lines: what changed, the checks, the open decisions. A result with
+   `secret: true` has no text: say so.
+5. Run `AP side done --flow <flow> --id <id>`. When the subagent wrote no file,
+   give its final message with `--result-file <file>`.
+
+`side done` keeps a side worktree. Run `AP side clean --flow <flow> --id <id>`
+only when the user has no more use for it.
+
+**The question of a subagent.** A subagent cannot ask the user during its run.
+The brief tells it to stop when it needs a decision, and to write one line
+`QUESTION: <text>` as the first line of the result file. The chat never sends a
+message into a running subagent. Do these steps in this order:
+
+1. `AP side show` reads the `QUESTION:` line.
+2. Ask the user as one question at a time, after any open question of the flow
+   and never instead of it.
+3. Run `AP side done` for the asking task. It is `ended`, so it closes.
+4. Run a new `AP side start` for the follow-up, with the answer in its new
+   brief.
+
+A task with no work place, or with `--dir`, starts again with the same work
+place. A task with `--worktree` made a worktree that `side done` keeps: the
+follow-up uses `--dir <path of that worktree>` (the path that the first
+`side start` printed), and its brief says that the folder holds the partial
+work. Never use a second `--worktree` for it: it starts again from the base and
+loses the partial work. Run `AP side clean` for the first task only after the
+follow-up is `done`.
+
+**A host with no subagent tool.** The chat still runs `AP side start ... --host
+<its host>`, so the record, the work place, the route and the report stay. Then
+it does the task itself in the work place that `start` printed, and runs
+`AP side done --flow <flow> --id <id> --result-file <file>`. The chat goes on
+with `flow next` between the steps of a long task.
+
+The status of the flow names each side task ("The Status of All Stories" in
+`monitoring.md`).
 
 ## Recover the Flow
 
