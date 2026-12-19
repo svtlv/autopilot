@@ -259,11 +259,13 @@ class Versions(unittest.TestCase):
         version = build_release.read_version()
         self.assertEqual(version, CLI_VERSION)
         accepted = json.loads((PLUGIN / validate_plugins.RANGE_FILE).read_text(encoding='utf-8'))
-        self.assertEqual(accepted, {'cli': '>=1.0.0,<2.0.0'})
+        self.assertEqual(accepted, {'cli': '>=1.1.0,<2.0.0'})
         low, high = (validate_plugins.version_of(m.group(2)) for m in
                      (validate_plugins.CLAUSE_RE.fullmatch(part) for part in accepted['cli'].split(',')))
         self.assertLessEqual(low, validate_plugins.version_of(version))
         self.assertLess(validate_plugins.version_of(version), high)
+        # the minimum is the CLI of this release
+        self.assertEqual(low, validate_plugins.version_of(CLI_VERSION))
 
     def test_the_tag_of_the_cli_passes_and_another_tag_fails(self):
         self.assertEqual(build_release.check_tag(CLI_TAG), CLI_VERSION)

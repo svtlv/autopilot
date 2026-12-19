@@ -85,7 +85,7 @@ The plugin comes from one of two marketplaces. Add only one of them. Both market
 | `svtlv-cc-stuff` | `claude plugin marketplace add svtlv/cc-stuff` and `claude plugin install autopilot@svtlv-cc-stuff` | `codex plugin marketplace add svtlv/cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` |
 | `svtlv-autopilot` (this repository) | `claude plugin marketplace add svtlv/autopilot` and `claude plugin install autopilot@svtlv-autopilot` | `codex plugin marketplace add svtlv/autopilot` and `codex plugin add autopilot@svtlv-autopilot` |
 
-The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.0.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
+The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.1.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
 
 ### Dependencies
 

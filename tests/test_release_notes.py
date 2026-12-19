@@ -85,6 +85,9 @@ def json_blocks(text):
     return [json.loads(body) for lang, body in FENCE_RE.findall(text) if lang == 'json']
 
 
+V1_0_0_RANGE = '>=1.0.0,<2.0.0'
+
+
 def notes_files():
     """The two notes files that the checks of `Notes` run over."""
     return [RELEASES / 'v1.0.0.md', RELEASES / 'v1.1.0.md']
@@ -156,8 +159,11 @@ class SideNotes(unittest.TestCase):
     def test_the_range_of_the_plugin_is_the_real_one(self):
         accepted = json.loads((ROOT / 'plugin/scripts/cli-versions.json').read_text(
             encoding='utf-8'))['cli']
+        self.assertEqual(accepted, '>=1.1.0,<2.0.0')
         self.assertIn(f'`{accepted}`', self.text)
         self.assertIn('the plugin 2.3.0 uses none of the removed flags', self.text.lower())
+        self.assertIn('refuses the CLI 1.0.0', self.text)
+        self.assertIn('pushes the tag `v1.1.0` at once after the story pull requests merge', self.text)
 
     def test_each_side_command_of_the_notes_is_in_the_parser(self):
         found = {words[1] for words, _ in upgrade_doc.commands(self.text)
@@ -283,10 +289,9 @@ class Content(unittest.TestCase):
         self.parts = sections(self.text)
 
     def test_the_two_versions_and_the_range(self):
-        accepted = json.loads((ROOT / 'plugin/scripts/cli-versions.json').read_text(
-            encoding='utf-8'))['cli']
+        # v1.0.0.md is history: it holds the range of its own release, not the range now
         for fact in ('`autopilot 1.0.0`', 'the tag `v1.0.0`', '| Plugin | 2.3.0 | No tag.',
-                     f'`{accepted}`'):
+                     f'`{V1_0_0_RANGE}`'):
             with self.subTest(fact=fact):
                 self.assertIn(fact, self.text)
 
