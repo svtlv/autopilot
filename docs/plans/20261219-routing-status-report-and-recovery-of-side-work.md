@@ -181,11 +181,11 @@ Other decisions:
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] "Done when" check: tests with a fake agrouter show the route in `decisions.jsonl` (task 1), the lines in `flow status` and the report (tasks 2 and 3) and the recovery item (task 4). A test of an open question and of an update line next to a side line passes.
-- [ ] Run the unit run once: `python3 scripts/run_tests.py`. It must pass. If a file fails only under load, run it alone before you report a failure.
-- [ ] Run `python3 scripts/validate_plugins.py`.
-- [ ] Run `python3 scripts/trace_home_reads.py` only if a config reader or the fence changed. Expect no change.
-- [ ] Check that no test wrote to the real state folder or the real home, and that no real `agrouter` ran.
+- [x] "Done when" check: tests with a fake agrouter show the route in `decisions.jsonl` (task 1), the lines in `flow status` and the report (tasks 2 and 3) and the recovery item (task 4). A test of an open question and of an update line next to a side line passes.
+- [x] Run the unit run once: `python3 scripts/run_tests.py`. It must pass. If a file fails only under load, run it alone before you report a failure. (1494 tests; `test_plugin_calls_cli` failed once under load average 40 and passed alone)
+- [x] Run `python3 scripts/validate_plugins.py`.
+- [x] Run `python3 scripts/trace_home_reads.py` only if a config reader or the fence changed. Expect no change. (skipped - no config reader or fence changed)
+- [x] Check that no test wrote to the real state folder or the real home, and that no real `agrouter` ran.
 
 ### Task 7: Update documentation
 
