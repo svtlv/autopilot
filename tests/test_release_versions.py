@@ -259,7 +259,7 @@ class Versions(unittest.TestCase):
         version = build_release.read_version()
         self.assertEqual(version, CLI_VERSION)
         accepted = json.loads((PLUGIN / validate_plugins.RANGE_FILE).read_text(encoding='utf-8'))
-        self.assertEqual(accepted, {'cli': '>=1.0.0,<2.0.0'})
+        self.assertEqual(accepted, {'cli': '>=1.1.0,<2.0.0'})
         low, high = (validate_plugins.version_of(m.group(2)) for m in
                      (validate_plugins.CLAUSE_RE.fullmatch(part) for part in accepted['cli'].split(',')))
         self.assertLessEqual(low, validate_plugins.version_of(version))

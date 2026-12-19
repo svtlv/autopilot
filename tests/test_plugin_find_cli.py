@@ -37,7 +37,7 @@ SPEC.loader.exec_module(find_cli)
 POSIX = os.name != 'nt'
 NAME = 'autopilot' if POSIX else 'autopilot.cmd'
 REPO_URL = 'https://github.com/svtlv/autopilot'
-RANGE = '>=1.0.0,<2.0.0'
+RANGE = '>=1.1.0,<2.0.0'
 WINDOWS_HOST = {'system': 'win32', 'pathext': ('.exe', '.cmd')}
 
 
@@ -221,7 +221,8 @@ class VersionRange(unittest.TestCase):
 
     def test_a_version_is_below_inside_or_above_the_range(self):
         clauses = find_cli.parse_range(RANGE)
-        for version, state in (((0, 9, 9), 'below'), ((1, 0, 0), 'inside'), ((1, 99, 3), 'inside'),
+        for version, state in (((0, 9, 9), 'below'), ((1, 0, 0), 'below'), ((1, 0, 9), 'below'),
+                               ((1, 1, 0), 'inside'), ((1, 99, 3), 'inside'),
                                ((2, 0, 0), 'above'), ((10, 0, 0), 'above')):
             with self.subTest(version=version):
                 self.assertEqual(find_cli.state_of(version, clauses), state)
@@ -311,6 +312,22 @@ class Commands(TreeCase):
         self.assertEqual((done.returncode, done.stdout), (4, ''))
         for text in ('0.9.2', RANGE, 'Upgrade the CLI'):
             self.assertIn(text, done.stderr)
+
+    def test_where_with_cli_1_0_0_gives_the_upgrade_message_like_0_9_2(self):
+        fake_cli(self.bin, version='autopilot 1.0.0')
+        old = self.finder('where', folders=[self.bin])
+        self.assertEqual((old.returncode, old.stdout), (4, ''))
+        for text in ('1.0.0', RANGE, 'Upgrade the CLI'):
+            self.assertIn(text, old.stderr)
+
+    def test_where_with_a_cli_inside_the_range_prints_its_path(self):
+        for version in ('1.1.0', '1.2.3'):
+            with self.subTest(version=version):
+                fake = fake_cli(self.bin, version=f'autopilot {version}')
+                done = self.finder('where', folders=[self.bin])
+                self.assertEqual(done.returncode, 0)
+                self.assertEqual(same_case(Path(done.stdout.strip()).name),
+                                 same_case(Path(fake).name))
 
     def test_where_with_a_cli_above_the_range_says_to_update_the_plugin(self):
         fake_cli(self.bin, version='autopilot 2.0.0')

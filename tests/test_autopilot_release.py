@@ -96,6 +96,10 @@ EPIC_BACKLOG_ITEMS = (
     '20261209-autopilot-missing-text-file-traceback.md',
     '20261207-autopilot-use-ralphex-design-step.md',
 )
+SIDE_WORK_BACKLOG_ITEMS = (
+    '20261213-autopilot-side-work-subagents.md',
+    '20261219-plugin-readme-names-cli-1-0-0.md',
+)
 
 
 def whats_new(heading=NEW_HEADING):
@@ -165,7 +169,7 @@ class WhatIsNew(unittest.TestCase):
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
         self.assertLess(text.index(CURRENT_HEADING), text.index(RELEASE_HEADING))
         part = whats_new(CURRENT_HEADING)
-        for word in ('route-agent', 'conductor claim', 'worker flag', '1.0.0'):
+        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)
@@ -382,6 +386,15 @@ class BacklogAndConfig(unittest.TestCase):
         folder = ROOT / 'docs/backlog'
         readme = (folder / 'README.md').read_text(encoding='utf-8')
         for name in EPIC_BACKLOG_ITEMS:
+            with self.subTest(item=name):
+                self.assertFalse((folder / name).exists())
+                self.assertNotIn(name, readme)
+
+    def test_the_side_work_item_and_the_readme_item_are_gone_with_their_lines(self):
+        """Story 6 built the side work and changed the README lines of the CLI version."""
+        folder = ROOT / 'docs/backlog'
+        readme = (folder / 'README.md').read_text(encoding='utf-8')
+        for name in SIDE_WORK_BACKLOG_ITEMS:
             with self.subTest(item=name):
                 self.assertFalse((folder / name).exists())
                 self.assertNotIn(name, readme)

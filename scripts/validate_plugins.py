@@ -189,7 +189,7 @@ def validate_range(plugin):
     text = data.get('cli') if isinstance(data, dict) else None
     check(isinstance(text, str), f'{RANGE_FILE}: needs {{"cli": ">=X.Y.Z,<X.Y.Z"}}')
     clauses = [CLAUSE_RE.fullmatch(part.strip()) for part in text.split(',')]
-    check(all(clauses), f'{RANGE_FILE}: {text!r} is not a range such as ">=1.0.0,<2.0.0"')
+    check(all(clauses), f'{RANGE_FILE}: {text!r} is not a range such as ">=1.1.0,<2.0.0"')
     low = [version_of(m[2]) for m in clauses if m[1] in ('>=', '>')]
     high = [version_of(m[2]) for m in clauses if m[1] in ('<=', '<')]
     check(len(clauses) == 2 and len(low) == 1 and len(high) == 1,

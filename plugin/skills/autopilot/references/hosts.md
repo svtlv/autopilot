@@ -47,7 +47,7 @@ a nested `claude` or `codex` never believes it runs inside the host.
 | Chat id in the environment (Claude Code: `CLAUDE_CODE_SESSION_ID`; Codex: `CODEX_THREAD_ID`) | Tells the owner chat from another chat; the hooks and `flow next` then see a change of its account | A flow or session with no owner counts every `flow next` and `next` call as its chat. With no hooks, the account check is the start of the next `flow next` or `next` ("Check the Account First" in `limits.md`). To continue the work of a chat with an id in a host without one, log in to the new account, then run `AP stop <session>` and `AP resume <session>` |
 | Loading an Autopilot skill by name (Claude Code: the Skill tool, Codex: `$name`) | Setup and other steps that call an Autopilot skill | Follow the linked instructions for that skill |
 | Selecting an external skill from a plain-language request | Reports and other external tasks | Follow the applicable Autopilot reference |
-| Subagents (Claude Code: the Agent tool in the background; Codex: subagents) | Only a read-only helper of the chat: the diagnosis of a failure (`recovery.md`), a large report walkthrough, the release lookups of setup. A flow uses no subagent: its conductor runs each step | The chat does the same work itself |
+| Subagents (Claude Code: the Agent tool in the background; Codex: subagents) | A read-only helper of the chat: the diagnosis of a failure (`recovery.md`), a large report walkthrough, the release lookups of setup. Also the background subagent of a side task ("Side Work" below). A flow uses no subagent: its conductor runs each step | The chat does the same work itself |
 
 The conductor and a decision model never talk to the user and never use a
 question tool: they send each critical question to the flow's queue, and the
@@ -58,6 +58,38 @@ A turn that ends while a session runs is fine only when something will wake
 the agent again (a completion notice). Without one, keep the turn active
 with foreground `next` calls until the session ends; the run itself
 continues either way, and `list`/`next` reattach later.
+
+## Side Work
+
+A side task is work of the user that is not a step of the flow and not a change
+of a plan ("Side Work" in `orchestrator.md`). The chat starts it with
+`AP side start`, runs it in a background subagent and goes on with
+`AP flow next`. The conductor of the flow still starts no subagent.
+
+| Host | Start | End signal | Fallback |
+|---|---|---|---|
+| Claude Code | The `Agent` tool in the background, with the model of the route and, when the tool takes it, the effort. Pass `--host claude` to `side start` | The `SIDE <id> ended` line of `flow next`, and faster the background-task notification | The subagent wrote no result file: give its final message with `AP side done --flow <flow> --id <id> --result-file <file>` |
+| Codex | A subagent with the model and the effort of the route. Pass `--host codex` to `side start` | The `SIDE <id> ended` line of `flow next`, and the wait tool of the host, `wait_agent` | The same as Claude Code |
+| A host with no subagents | None. `side start` still takes `--host claude` or `--host codex`: pass the host that the chat runs on | The chat ends the task itself | The chat does the task itself, then closes it with `--result-file` |
+
+`--host` is required, and `side start` takes only `claude` or `codex`. So the
+chat always passes the host that it runs on, also when it has no subagent
+tool. The route, the model and the brief depend on that value.
+
+A host with no subagents does these steps in this order:
+
+1. `AP side start --flow <flow> --brief-file <file> --host <its host>`. The
+   record, the work place, the route and the report stay.
+2. Do the work in the work place that `side start` printed: the `--worktree`
+   folder, the `--dir` folder, or the chat folder for no work place.
+3. `AP side done --flow <flow> --id <id> --result-file <file>`. The task is
+   still `running` and has no result file. The file holds the same few lines
+   as the result of a subagent.
+
+The chat goes on with `flow next` between the steps of a long task.
+
+A failed route, or the source `host-default`, means no model and no effort:
+pass nothing for them. The same holds for a `null` model or effort.
 
 ## The Decision Model
 
