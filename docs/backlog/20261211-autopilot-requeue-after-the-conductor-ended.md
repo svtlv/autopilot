@@ -29,7 +29,7 @@ The watchdog restarted the conductor. The same decision record was readable afte
 
 The Story 10 review also stopped earlier. The decision log says the review model received option numbers but could not see the findings they referred to. The timer then blocked the story. Include the actual findings in the decision input, not only the available answers.
 
-A second conductor in the same recovery window failed with the same exception during `decide.advance`. It had already read the reference in `catch_up`. The decision was readable after recovery. Handle failures at both the initial lookup and the advance call. Do not assume that a successful first read makes a second read safe.
+A second conductor in the same recovery window failed with the same exception during `decide.advance`. It had already read the reference in `catch_up`. The decision was readable after recovery. Handle failures at both the initial lookup and the advance call. Do not assume that a successful first read makes a second read safe. A replacement conductor later exited during `decide.advance` on a different past review decision. The CLI could read that decision after the exit. Test repeated failures across restarts, not only a single failed lookup.
 
 ### Recovery investigation: merge, publication, and CI
 
