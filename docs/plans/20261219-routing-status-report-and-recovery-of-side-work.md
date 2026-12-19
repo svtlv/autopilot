@@ -101,22 +101,22 @@ Other decisions:
 - Modify: `cli/autopilot_driver/side.py` (a pure `seen_state`), `cli/autopilot_driver/waiting.py`, `cli/autopilot_driver/flowwatch.py`, `cli/autopilot_driver/flowtext.py`
 - Create: `tests/test_autopilot_side_views.py`
 
-- [ ] In `side.py`, add a pure function `seen_state(flow, task, now=None)`. It gives `ended` for a `running` task whose result file is settled (`settled_size`), else the state of the task. It writes nothing. Recovery and the views use it.
-- [ ] `waiting.status_view` adds `side`: the tasks from `side.list_tasks(flow)` (`id`, `state`, `work`, `route`, times, `stale`, no text). A flow with no tasks gets `[]`.
-- [ ] Update the module docstring of `waiting.py`: it no longer imports only `common` and `flows`, it also imports `side`. Check that `side` imports nothing that imports `waiting`.
-- [ ] `FlowWatch.check` calls `side.refresh(flow)` for a flow that is not in `QUIET_STATES`. It compares the tasks with `cursor['side']` (id → the state reported).
+- [x] In `side.py`, add a pure function `seen_state(flow, task, now=None)`. It gives `ended` for a `running` task whose result file is settled (`settled_size`), else the state of the task. It writes nothing. Recovery and the views use it.
+- [x] `waiting.status_view` adds `side`: the tasks from `side.list_tasks(flow)` (`id`, `state`, `work`, `route`, times, `stale`, no text). A flow with no tasks gets `[]`.
+- [x] Update the module docstring of `waiting.py`: it no longer imports only `common` and `flows`, it also imports `side`. Check that `side` imports nothing that imports `waiting`.
+- [x] `FlowWatch.check` calls `side.refresh(flow)` for a flow that is not in `QUIET_STATES`. It compares the tasks with `cursor['side']` (id → the state reported).
   - A task `ended` and not yet reported as `ended` goes to `found['side']`, which ends the wait.
   - A task `running` with no entry goes to the start list of `self.last`. It ends no wait.
-- [ ] `FlowWatch.report` puts both lists into `out['side']` as `{id, state}` (`ended` or `running`).
+- [x] `FlowWatch.report` puts both lists into `out['side']` as `{id, state}` (`ended` or `running`).
   - It updates `cursor['side']` and drops ids that are not in the record.
   - It counts `out['side']` in the `heartbeat` rule, so a report with a side line is not `NO NEWS`.
   - `DONE_NEWS` stays as it is: a done flow reports no side line.
-- [ ] `flow_next` resets `cursor['side']` to `{}` on a replay (a new chat), like `lost` and `lapsed`.
-- [ ] `flowtext.news_lines` adds one fixed line for each `out['side']` entry, after the `LOST` and `QUIET WORKER` lines:
+- [x] `flow_next` resets `cursor['side']` to `{}` on a replay (a new chat), like `lost` and `lapsed`.
+- [x] `flowtext.news_lines` adds one fixed line for each `out['side']` entry, after the `LOST` and `QUIET WORKER` lines:
   - `SIDE s1 started · the watch goes on`
   - `SIDE s1 ended · its result waits: run AP side show --flow F --id s1, tell the user, then run AP side done --flow F --id s1`
   - The lines hold no repository text and no result text. They are not in the update block and not in `to_check`.
-- [ ] Write the tests in `tests/test_autopilot_side_views.py` (the fixture of `test_autopilot_flowwatch.py`, a temporary state folder, no conductor, `no_router`):
+- [x] Write the tests in `tests/test_autopilot_side_views.py` (the fixture of `test_autopilot_flowwatch.py`, a temporary state folder, no conductor, `no_router`):
   - `flow status` lists each task by id with the route and the state, and holds no brief or result text (a marker word in both files never appears)
   - a result file that settles moves the task to `ended` and the end line comes once, and the end line ends a `flow next --timeout` wait at once
   - the start line comes with the next report and ends no wait
@@ -124,7 +124,7 @@ Other decisions:
   - a routine update line and an ended task are in the same report, so the side task delays no update line
   - a new chat (replay) gets the line of each `running` and each `ended` task again
   - a `done` task and a done flow give no line
-- [ ] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_flowwatch tests.test_autopilot_side tests.test_autopilot_termwatch` - must pass before task 3.
+- [x] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_flowwatch tests.test_autopilot_side tests.test_autopilot_termwatch` - must pass before task 3.
 
 ### Task 3: Show side tasks in the report
 

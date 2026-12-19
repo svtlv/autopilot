@@ -168,6 +168,11 @@ def news_lines(out, block=False):
     for w in out.get('lapsed') or []:  # only the claim `driver`: a dead conductor
         lines.append(f"QUIET WORKER {w['worker']} ({w['stage']}): no lease for "
                      f"{round(w['quiet_s'] / 60)} min · check it, then {recover}")
+    for t in out.get('side') or []:  # fixed text and the id only: no brief, no result text
+        lines.append(
+            f"SIDE {t['id']} ended · its result waits: run {ap} side show --flow {flow} --id "
+            f"{t['id']}, tell the user, then run {ap} side done --flow {flow} --id {t['id']}"
+            if t['state'] == 'ended' else f"SIDE {t['id']} started · the watch goes on")
     return lines
 
 

@@ -312,6 +312,27 @@ def refresh(flow):
     return moved
 
 
+def seen_state(flow, task, now=None):
+    """The state of a task as `refresh` would leave it: `ended` for a `running` task whose result
+    file is settled, else the state of the record. It writes nothing (recovery and the views)."""
+    if task.get('state') == 'running' and settled_size(flow, task['id'], now):
+        return 'ended'
+    return task.get('state')
+
+
+def news(flow, reported):
+    """(ids, ended, starts) for `flow next`: the ids of the record; the tasks `ended` that the
+    state in `reported` ({id: state}) does not name as `ended`; the `running` tasks it does not
+    name at all. It moves a task with a settled result file to `ended` (`refresh`)."""
+    refresh(flow)
+    tasks = tasks_of(flow)
+    ended = [sid for sid, t in tasks.items()
+             if t.get('state') == 'ended' and reported.get(sid) != 'ended']
+    starts = [sid for sid, t in tasks.items()
+              if t.get('state') == 'running' and sid not in reported]
+    return list(tasks), ended, starts
+
+
 def read_result(flow, sid):
     """(text, size): the first READ_BYTES of the result file as text, and its size in bytes."""
     path = result_path(flow, sid)
