@@ -16,12 +16,12 @@ import unittest.mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import autopilot_ready  # noqa: E402
-import autopilot_route  # noqa: E402
 
 import test_autopilot  # noqa: E402  (the fake runner; a name import would run its tests)
 from test_autopilot_flows import DRIVER, FlowRepo, git  # noqa: E402
 from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
+import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     common, flows, mirror, rebuild, side, supervisor, watch, worktree)
 
