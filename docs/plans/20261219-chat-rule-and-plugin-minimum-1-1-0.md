@@ -128,11 +128,11 @@ One more decision of this plan (the epic leaves it open): a subagent cannot ask 
 
 ### Task 5: Verify acceptance criteria
 
-- [ ] run the unit run: `python3 scripts/run_tests.py` (the layout, contract, version and finder tests must pass)
-- [ ] run `python3 scripts/validate_plugins.py`, and `claude plugin validate ./plugin` when `claude` is on the `PATH`
-- [ ] run `python3 scripts/build_release.py check-tag v1.1.0` (it must still pass)
-- [ ] check that `docs/backlog/20261213-autopilot-side-work-subagents.md` is gone and that `docs/backlog/README.md`, `plugin/` and `tests/` do not name it. The epic `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md` (lines 8 and 211) and this plan name it as history: leave them out of the check (for example `grep -rn 20261213-autopilot-side-work-subagents docs/backlog plugin tests`)
-- [ ] check that `AGENTS.md` needs no change (no new module, no new `.md`); change it only if a rule changed
+- [x] run the unit run: `python3 scripts/run_tests.py` (the layout, contract, version and finder tests must pass)
+- [x] run `python3 scripts/validate_plugins.py`, and `claude plugin validate ./plugin` when `claude` is on the `PATH`
+- [x] run `python3 scripts/build_release.py check-tag v1.1.0` (it must still pass)
+- [x] check that `docs/backlog/20261213-autopilot-side-work-subagents.md` is gone and that `docs/backlog/README.md`, `plugin/` and `tests/` do not name it. The epic `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md` (lines 8 and 211) and this plan name it as history: leave them out of the check (for example `grep -rn 20261213-autopilot-side-work-subagents docs/backlog plugin tests`) (checked: the file is gone; the only hit is the removal test in `tests/test_autopilot_release.py`, which must name the file to prove it is gone)
+- [x] check that `AGENTS.md` needs no change (no new module, no new `.md`); change it only if a rule changed
 
 ## Post-Completion
 - The owner pushes the tag `v1.1.0` from `master` after the merge, as "Release Steps of the Owner" says. Until then, the plugin 2.4.0 refuses CLI 1.0.0. No story and no agent pushes the tag.
