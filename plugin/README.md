@@ -63,7 +63,7 @@ runs each step, so no chat command needs a worker label.
 | Change | What it does | Details |
 |---|---|---|
 | No worker flag | No chat command takes a worker flag now. `next`, `wait`, `question wait`, `design` and `publish` run for the chat of the flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
-| No `watch` type in `route-agent` | The command `route-agent` accepts the types `plan`, `run` and `review`. | [driver.md](skills/autopilot/references/driver.md) |
+| No `watch` type in `route-agent` | The command `route-agent` accepts the types `plan`, `run`, `review` and `side`. A decision model never gets `side`. | [driver.md](skills/autopilot/references/driver.md) |
 | Old claims end | A claim has no step. A claim of an old chat worker ends at the first conductor claim. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
 
 **Note:** the minimum CLI version stays 1.0.0 (`cli-versions.json` is not

@@ -171,13 +171,13 @@ Other decisions:
 - Modify: `plugin/skills/autopilot/references/driver.md`, `plugin/README.md` (the `route-agent` types)
 - Modify: `docs/backlog/` (only if a real new issue came up)
 
-- [ ] In the table of commands, update the rows of `flow status` (the `side` list), `flow next` (the two `SIDE` lines, the cursor key `side`, the end line ends the wait), `flow recover` (the `side` item and the `blocked` item, and that `recover` still writes nothing), `report` (the `side` field and the `side-<id>` routes in `subagents`) and `route-agent` (the type `side`).
-- [ ] In "Side Work": remove the sentence that says the routing and the views come with Story 4. Update the `route` row of the record table (`host`, `model`, `effort`, `source`; no `reason`). Add a short section "Routing, Views and Recovery" with a table of the four views and what each shows. Record the answers to questions 4 and 5 and the rule that a side task never hides a question and never delays an update line.
-- [ ] Update the text that says `route-agent` accepts only `plan`, `run` and `review`: the `route-agent` row of `driver.md`, line 66 of `plugin/README.md` and the docstring of `routing.py` (task 1). They name the type `side` too, and say that a decision model never gets it.
-- [ ] Update the module table of `driver.md` (`side.py` imports `routing`; `routing.py`, `waiting.py`, `flowwatch.py`, `flowtext.py`, `report.py`, `recoverchat.py` and `recover.py` rows) and the Code Layout diagram only where the layout test needs it. This story adds no module.
-- [ ] Check that no document names a new option without a `CONTRACT` entry. Add an entry in `tests/test_plugin_contract.py` only when the test asks for it.
-- [ ] Do not raise the plugin version.
-- [ ] Run `python3 -m unittest tests.test_autopilot_layout tests.test_plugin_contract tests.test_agents_md tests.test_release_versions` and `python3 scripts/validate_plugins.py` - must pass.
+- [x] In the table of commands, update the rows of `flow status` (the `side` list), `flow next` (the two `SIDE` lines, the cursor key `side`, the end line ends the wait), `flow recover` (the `side` item and the `blocked` item, and that `recover` still writes nothing), `report` (the `side` field and the `side-<id>` routes in `subagents`) and `route-agent` (the type `side`).
+- [x] In "Side Work": remove the sentence that says the routing and the views come with Story 4. Update the `route` row of the record table (`host`, `model`, `effort`, `source`; no `reason`). Add a short section "Routing, Views and Recovery" with a table of the four views and what each shows. Record the answers to questions 4 and 5 and the rule that a side task never hides a question and never delays an update line.
+- [x] Update the text that says `route-agent` accepts only `plan`, `run` and `review`: the `route-agent` row of `driver.md`, line 66 of `plugin/README.md` and the docstring of `routing.py` (task 1). They name the type `side` too, and say that a decision model never gets it.
+- [x] Update the module table of `driver.md` (`side.py` imports `routing`; `routing.py`, `waiting.py`, `flowwatch.py`, `flowtext.py`, `report.py`, `recoverchat.py` and `recover.py` rows) and the Code Layout diagram only where the layout test needs it. This story adds no module.
+- [x] Check that no document names a new option without a `CONTRACT` entry. Add an entry in `tests/test_plugin_contract.py` only when the test asks for it.
+- [x] Do not raise the plugin version.
+- [x] Run `python3 -m unittest tests.test_autopilot_layout tests.test_plugin_contract tests.test_agents_md tests.test_release_versions` and `python3 scripts/validate_plugins.py` - must pass.
 
 ### Task 6: Verify acceptance criteria
 
