@@ -65,9 +65,16 @@ runs each step, so no chat command needs a worker label.
 | No worker flag | No chat command takes a worker flag now. `next`, `wait`, `question wait`, `design` and `publish` run for the chat of the flow. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
 | No `watch` type in `route-agent` | The command `route-agent` accepts the types `plan`, `run`, `review` and `side`. A decision model never gets `side`. | [driver.md](skills/autopilot/references/driver.md) |
 | Old claims end | A claim has no step. A claim of an old chat worker ends at the first conductor claim. | [The Conductor and Its Chat](#the-conductor-and-its-chat) |
+| Side work | `side start`, `side show`, `side done`, `side list` and `side clean` run a task of the user in a background subagent. The task has no work place, a side worktree (`--worktree`) or a folder (`--dir`). | [orchestrator.md](skills/autopilot/references/orchestrator.md) |
+| The rule of the chat | The chat answers a small task itself, sends a change of a plan to `change add` and sends any other task to a background subagent. The watch of the flow never stops. | [orchestrator.md](skills/autopilot/references/orchestrator.md) |
+| `SIDE` lines | `flow next` prints `SIDE s1 started` and `SIDE s1 ended` as action lines outside the update block. | [driver.md](skills/autopilot/references/driver.md) |
+| Side items in recovery | `flow recover` lists a side task that is running or ended. | [driver.md](skills/autopilot/references/driver.md) |
+| The `side` field of the report | The final report names each side task by id and state, with fixed text only. | [driver.md](skills/autopilot/references/driver.md) |
+| Clean-up of side worktrees | `side clean` removes a side worktree only after the checks for open work and unique commits. `side done` keeps it. | [driver.md](skills/autopilot/references/driver.md) |
 
-**Note:** the minimum CLI version stays 1.0.0 (`cli-versions.json` is not
-changed). An active flow continues after the upgrade.
+**Note:** the minimum CLI version is now 1.1.0 (`cli-versions.json` is
+changed), because the side commands are new in the CLI 1.1.0. An active flow
+continues after the upgrade.
 
 ## What Is New in 2.3.0
 
@@ -724,7 +731,7 @@ The entry file of the CLI is a thin file. The code lives in the package
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
-version of the CLI (`data/VERSION`, now `1.0.0`), which is separate from the
+version of the CLI (`data/VERSION`, now `1.1.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
 `autopilot guide decision-model` and `autopilot guide design-format` print them.
 The CLI runs from a copy of `cli/` alone.
@@ -940,9 +947,9 @@ as it was.
 ## Install
 
 **Status:** the plugin (2.4.0) installs from a marketplace, and it needs the
-installed `autopilot` CLI (1.0.0 or a later 1.x). A marketplace install takes
+installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
-release (tag `v1.0.0`): the Homebrew cask and the install scripts. The commands
+release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands
 to install the CLI, the plugin and the dependencies are in the
 [README of the repository](../README.md#install).
 
@@ -956,7 +963,7 @@ the range of `plugin/scripts/cli-versions.json`. It never runs a file of the che
 ### The CLI That the Plugin Needs
 
 The plugin accepts the CLI versions in the range of `plugin/scripts/cli-versions.json`
-(now `>=1.0.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
+(now `>=1.1.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
 `python3 <skill-dir>/../../scripts/find_cli.py where` once (`py -3` on Windows). The
 finder checks `autopilot --version` against the range and then prints the absolute path of
 the CLI, which the skill uses as `AP`. When the CLI is not usable, the finder prints a message

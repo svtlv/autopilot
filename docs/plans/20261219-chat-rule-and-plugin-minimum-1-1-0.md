@@ -115,16 +115,16 @@ One more decision of this plan (the epic leaves it open): a subagent cannot ask 
 - Modify: `docs/backlog/README.md` (remove the two index lines, renumber the list)
 - Modify: `tests/test_autopilot_release.py` (class `BacklogAndConfig`)
 
-- [ ] `plugin/README.md`: change these lines (numbers are from the file now; read it again before the edit):
+- [x] `plugin/README.md`: change these lines (numbers are from the file now; read it again before the edit):
   - line 69, the Note of "What Is New in 2.4.0": the minimum CLI is now 1.1.0 (`cli-versions.json` is changed)
   - line 727: "now `1.0.0`" becomes `1.1.0`
   - lines 943 to 945, the "Install" status: "1.0.0 or a later 1.x" becomes "1.1.0 or a later 1.x", and the tag `v1.0.0` becomes `v1.1.0`
   - line 959, "The CLI That the Plugin Needs": "now `>=1.0.0,<2.0.0`" becomes "now `>=1.1.0,<2.0.0`"
   - lines 75 and 80 stay as they are. Both are in "What Is New in 2.3.0", which is history: they say what 2.3.0 did when CLI 1.0.0 was the CLI. Lines 379 and 937 name agrouter v1.0.0, not the CLI: they stay too
   - the backlog item `20261219-plugin-readme-names-cli-1-0-0.md` lists lines 75 and 80 as lines to change. This plan decides that they stay as history, so removing the item is consistent: its other lines (727, 943 to 945, 959) and the "What Is New in 2.4.0" rows are done here. Say so in the commit message
-- [ ] "What Is New in 2.4.0": add rows for the `side` commands, the rule of the chat, the `SIDE` lines of `flow next`, the side items of `flow recover`, the `side` field of the report and the clean-up of side worktrees; the Note says the minimum CLI is now 1.1.0
-- [ ] remove the two backlog files and their README lines; renumber the list. `tests/test_autopilot_release.py` class `BacklogAndConfig` already checks that each item has an index line, that each link of the index resolves to a file, and that the numbers count from one with no gap. Add no new link test. Add one small test there, in the style of `test_the_five_items_of_the_epic_are_gone_with_their_lines`: the two full file names are gone from the folder and from the index
-- [ ] run `tests.test_autopilot_release`, `tests.test_autopilot_layout`, `tests.test_validate_plugins`, `tests.test_release_versions` and `python3 scripts/validate_plugins.py`
+- [x] "What Is New in 2.4.0": add rows for the `side` commands, the rule of the chat, the `SIDE` lines of `flow next`, the side items of `flow recover`, the `side` field of the report and the clean-up of side worktrees; the Note says the minimum CLI is now 1.1.0
+- [x] remove the two backlog files and their README lines; renumber the list. `tests/test_autopilot_release.py` class `BacklogAndConfig` already checks that each item has an index line, that each link of the index resolves to a file, and that the numbers count from one with no gap. Add no new link test. Add one small test there, in the style of `test_the_five_items_of_the_epic_are_gone_with_their_lines`: the two full file names are gone from the folder and from the index
+- [x] run `tests.test_autopilot_release`, `tests.test_autopilot_layout`, `tests.test_validate_plugins`, `tests.test_release_versions` and `python3 scripts/validate_plugins.py`
 
 ### Task 5: Verify acceptance criteria
 
