@@ -149,13 +149,13 @@ Other decisions:
 - Modify: `cli/autopilot_driver/recoverchat.py`, `cli/autopilot_driver/recover.py` (docstring only)
 - Modify: `tests/test_autopilot_side_views.py`, `tests/test_autopilot_recover.py` (only if a count of items changes)
 
-- [ ] Add `side_items(data, chat)` to `recoverchat.items`, after the wake item and before the decision items. It reads `side.tasks_of(data.flow)` and `side.seen_state`. It gives one item for each task and writes nothing.
+- [x] Add `side_items(data, chat)` to `recoverchat.items`, after the wake item and before the decision items. It reads `side.tasks_of(data.flow)` and `side.seen_state`. It gives one item for each task and writes nothing.
   - A task `ended` (also a `running` task with a settled result file) and not `done`: action `side`. The reason is fixed: `side task s1 has a result that no chat relayed: show it to the user, then close it`. The command is `AP side show --flow F --id s1`. The `why` names `AP side done --flow F --id s1` as the step after it.
   - A task `running` past the limit of time (`side.stale`): a `blocked` item (`chat.block`). The reason is fixed: `side task s1 is running with no sign of life for N min`. The next step tells the chat to check the subagent with its host, and, when the subagent is lost, to ask the user whether to start the task again or to close it with `AP side done --flow F --id s1 --result-file FILE`.
   - A `starting`, `stopped` or `done` task gives no item. A stopped flow or a done flow gives no item (`plan` returns first). A `stopping` flow keeps only `watch` items.
-- [ ] Make sure that `recover_text` prints the new action with its folder-free `run here` line, and that `flow wake --fire` prints the same plan.
-- [ ] Update the docstring of `recover.py` and `recoverchat.py`: the new items and the action `side`.
-- [ ] Add tests (temporary state folder, fake clock through the `mtime` of files):
+- [x] Make sure that `recover_text` prints the new action with its folder-free `run here` line, and that `flow wake --fire` prints the same plan.
+- [x] Update the docstring of `recover.py` and `recoverchat.py`: the new items and the action `side`.
+- [x] Add tests (temporary state folder, fake clock through the `mtime` of files):
   - an `ended` task gives one `side` item with the show command
   - a `running` task with a settled result file also gives that item, and `recover` wrote nothing (the record is unchanged)
   - a `running` task that is older than `STALE_S` gives one `blocked` item with fixed text
@@ -163,7 +163,7 @@ Other decisions:
   - a `done` task and a `stopped` flow give no item
   - two tasks give two items
   - no result text or brief text is in any item
-- [ ] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_recover tests.test_autopilot_wake` (use the real name of the wake test file if it differs) - must pass before task 5.
+- [x] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_recover tests.test_autopilot_wake` (use the real name of the wake test file if it differs) - must pass before task 5.
 
 ### Task 5: Update the documents
 

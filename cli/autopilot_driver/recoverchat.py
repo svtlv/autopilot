@@ -6,21 +6,24 @@ the chat runs the command of each item, so no worker takes part.
     switch_item     the account switch: a call of the chat moves the sessions that are left
     queue_item      the queue answers that a kill stopped
     wake_item       a `flow wake` that a kill stopped
+    side_items      each side task (`side`) with a result that no chat relayed (action `side`), and
+                    each `running` task with no sign of life (a blocked item). Both read the
+                    record and write nothing: `side.seen_state` sees a settled result file
     decision_items  each lost decision model (a session of kind decide): `AP resume <session>`,
                     or a blocked item when its inbox holds a stop request that a kill cut.
                     A decision model that ended gets no item: the driver reads its result
 
 Layer: below `recover`, which imports it; it never imports `recover`.
 """
-from . import guard
+from . import common, guard, side
 from .sessions import session_lost
 
 
 def items(data, chat):
-    """The items of the chat, in this order: the switch, the queue, the wake-up, then the lost
-    decision models."""
+    """The items of the chat, in this order: the switch, the queue, the wake-up, the side tasks,
+    then the lost decision models."""
     found = [switch_item(data, chat), queue_item(data, chat), wake_item(data, chat),
-             *decision_items(data, chat)]
+             *side_items(data, chat), *decision_items(data, chat)]
     return [x for x in found if isinstance(x, dict)]
 
 
@@ -53,6 +56,30 @@ def wake_item(data, chat):
         return None
     return chat.item('finish-op', data.info.get('stage'), 'a kill stopped the record of a wake-up',
                      f"AP flow wake --flow {data.flow} --at {(op.get('params') or {}).get('at')}")
+
+
+def side_items(data, chat):
+    """One item for each side task that needs the chat, oldest first, with fixed text and ids only.
+    An `ended` task (also a `running` one with a settled result file) that is not `done`: the chat
+    shows the result to the user, then closes the task. A `running` task past `side.STALE_S`: a
+    blocked item, because only the host knows whether the subagent lives. Other states give none.
+    It writes nothing."""
+    found = []
+    flow, stage = data.flow, data.info.get('stage')
+    for sid, task in side.tasks_of(flow).items():
+        if side.seen_state(flow, task) == 'ended':
+            found.append(chat.item(
+                'side', stage, f'side task {sid} has a result that no chat relayed: show it to the '
+                f'user, then close it with AP side done --flow {flow} --id {sid}',
+                f'AP side show --flow {flow} --id {sid}'))
+        elif side.stale(flow, task):
+            minutes = int((common.now() - side.last_sign(flow, task)) // 60)
+            found.append(chat.block(stage, (
+                f'side task {sid} is running with no sign of life for {minutes} min\n'
+                'Check the subagent with the host. When it is lost, ask the user whether to start '
+                f'the task again or to close it with AP side done --flow {flow} --id {sid} '
+                '--result-file FILE.')))
+    return found
 
 
 def decision_items(data, chat):

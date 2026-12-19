@@ -17,7 +17,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import test_autopilot_side as base  # noqa: E402  (a module import: no test runs twice)
 import test_autopilot_side_route as route_base  # noqa: E402  (a module import: the fake agrouter)
 from autopilot_driver import (  # noqa: E402
-    common, flows, flowtext, flowwatch, questions, report, side, waiting)
+    common, flows, flowtext, flowwatch, questions, recover, recovertext, report, side, waiting)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
@@ -235,6 +235,97 @@ class Report(route_base.RouteCase):
         self.assertEqual(rows[tree['id']]['work']['path'], tree['work']['path'])
         self.assertEqual(rows[folder['id']]['work']['kind'], 'dir')
         self.assertEqual(rows[folder['id']]['work']['path'], str(free))
+
+
+class Recovery(ViewCase):
+    """The items of `flow recover` for side tasks: fixed text and ids, and no write."""
+
+    def items(self):
+        return recover.plan(self.flow)['items']
+
+    def side_items(self):
+        return [i for i in self.items() if i['action'] in ('side', 'blocked')]
+
+    def age(self, sid, seconds):
+        """Make the newest sign of life of a task `seconds` old: its start and its files."""
+        then = time.time() - seconds
+        side.update_task(self.flow, sid, started=then)
+        for path in side.task_dir(self.flow, sid).iterdir():
+            os.utime(path, (then, then))
+
+    def test_an_ended_task_gives_one_side_item_with_the_show_command(self):
+        sid = self.run_task()
+        self.end_task(sid)
+        side.refresh(self.flow)
+        [item] = self.side_items()
+        self.assertEqual(item['action'], 'side')
+        self.assertEqual(item['command'], f'AP side show --flow {self.flow} --id {sid}')
+        self.assertIn(f'AP side done --flow {self.flow} --id {sid}', item['why'])
+        self.assertIn(f'side task {sid} has a result that no chat relayed', item['why'])
+
+    def test_a_running_task_with_a_settled_result_gives_that_item_and_writes_nothing(self):
+        sid = self.run_task()
+        self.end_task(sid)
+        before = self.record_text()
+        [item] = self.side_items()
+        self.assertEqual(item['action'], 'side')
+        self.assertEqual(self.record_text(), before)
+        self.assertEqual(self.state_of(sid), 'running')
+
+    def test_a_running_task_past_the_limit_gives_one_blocked_item(self):
+        sid = self.run_task()
+        self.age(sid, side.STALE_S + 600)
+        [item] = self.side_items()
+        self.assertEqual((item['action'], item['command']), ('blocked', None))
+        self.assertEqual(item['why'], f'side task {sid} is running with no sign of life for '
+                                      f'{(side.STALE_S + 600) // 60} min')
+        self.assertIn(f'AP side done --flow {self.flow} --id {sid} --result-file FILE',
+                      item['user_step'])
+
+    def test_a_young_running_task_gives_no_item(self):
+        sid = self.run_task()
+        self.age(sid, side.STALE_S - 600)
+        self.assertEqual(self.side_items(), [])
+
+    def test_a_done_a_starting_and_a_stopped_task_give_no_item(self):
+        done, stopped = self.run_task(), self.run_task()
+        self.end_task(done)
+        side.done(self.flow, done)
+        side.update_task(self.flow, stopped, state='stopped')
+        self.assertEqual(self.side_items(), [])
+
+    def test_a_stopped_flow_gives_no_item(self):
+        sid = self.run_task()
+        self.end_task(sid)
+        self.set_flow(state='stopped')
+        self.assertEqual(self.items(), [])
+
+    def test_two_tasks_give_two_items_in_the_order_of_the_ids(self):
+        first, second = self.run_task(), self.run_task()
+        self.end_task(first)
+        self.age(second, side.STALE_S + 600)
+        found = self.side_items()
+        self.assertEqual([i['action'] for i in found], ['side', 'blocked'])
+        self.assertIn(first, found[0]['why'])
+        self.assertIn(second, found[1]['why'])
+
+    def test_no_item_and_no_text_of_the_plan_holds_a_brief_or_a_result(self):
+        first, second = self.run_task(), self.run_task()
+        self.end_task(first)
+        self.age(second, side.STALE_S + 600)
+        text = repr(self.items()) + recovertext.recover_text(recover.plan(self.flow))
+        self.assertIn(f'side task {first} has a result', text)
+        self.assertIn(f'side task {second} is running', text)
+        self.assertNotIn(BRIEF_MARK, text)
+        self.assertNotIn(RESULT_MARK, text)
+
+    def test_recover_text_prints_the_side_action_with_its_run_here_line(self):
+        sid = self.run_task()
+        self.end_task(sid)
+        text = recovertext.recover_text(recover.plan(self.flow))
+        self.assertIn(f'SIDE ({recover.plan(self.flow)["stage"]}): side task {sid} has a result',
+                      text)
+        self.assertIn(f'run here: AP side show --flow {self.flow} --id {sid}', text)
 
 
 if __name__ == '__main__':
