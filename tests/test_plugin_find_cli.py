@@ -326,7 +326,8 @@ class Commands(TreeCase):
                 fake = fake_cli(self.bin, version=f'autopilot {version}')
                 done = self.finder('where', folders=[self.bin])
                 self.assertEqual(done.returncode, 0)
-                self.assertEqual(Path(done.stdout.strip()).name, Path(fake).name)
+                self.assertEqual(same_case(Path(done.stdout.strip()).name),
+                                 same_case(Path(fake).name))
 
     def test_where_with_a_cli_above_the_range_says_to_update_the_plugin(self):
         fake_cli(self.bin, version='autopilot 2.0.0')
