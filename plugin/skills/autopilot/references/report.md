@@ -88,6 +88,21 @@ choose is the text `host default`, not null);
 and, on the run's branch, the commits and a diffstat against the default
 branch. Also read the final plan file (it may have moved to `<plans_dir>/completed/`).
 
+The route lines of the report include each side task (`role` `side-<id>`,
+`type` `side`, a fixed `reason`). `side` has one row for each side task of the
+flow (empty when there is none). A row holds fixed fields only, never the brief
+or the result text:
+
+| Field | Holds |
+|---|---|
+| `id`, `state` | the task id (`s1`) and its state (`running`, `ended`, `done` or `stopped`) |
+| `work` | `kind` (`none`, `worktree` or `dir`), `path`, `repo`, `base`, `base_sha`, `branch` |
+| `route` | `host`, `model`, `effort`, `source` |
+| `started`, `ended`, `done` | times |
+| `result_size`, `secret`, `result_file`, `stale` | size and path of the result, no text |
+| `checkout_changed`, `warning` | `warning` is a fixed line, only when the checkout changed |
+| `cleaned`, `worktree_removed` | the state of the kept worktree |
+
 A flow adds these fields. `design` is null and `steps` is empty for a SIMPLE
 flow:
 

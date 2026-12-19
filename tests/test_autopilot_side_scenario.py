@@ -23,6 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+import autopilot_route  # noqa: E402
 import test_autopilot_side as base  # noqa: E402
 from autopilot_driver import cleanup, cli, flows, side  # noqa: E402
 
@@ -57,6 +58,7 @@ class Scenario(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix='ap-side-scenario-')).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        autopilot_route.no_router(self)  # `start` routes the brief: no real agrouter
         self.state = self.tmp / 'state'
         env = mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.state), **GIT_ID})
         env.start()
@@ -154,7 +156,7 @@ class Scenario(unittest.TestCase):
         self.assertEqual(on_other['work'], {
             'kind': 'worktree', 'path': str(place_a), 'repo': str(self.a), 'base': 'other',
             'base_sha': git(self.a, 'rev-parse', 'other'), 'branch': f'side/{self.flow}-s2'})
-        self.assertEqual(on_other['route'], {'host': 'codex'})
+        self.assertEqual(on_other['route'], {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})
         self.assertEqual(git(place_a, 'rev-parse', 'HEAD'), git(self.a, 'rev-parse', 'other'))
         self.assertTrue((place_a / 'other.txt').is_file())
 

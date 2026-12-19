@@ -173,7 +173,10 @@ class TypeWatch(RouteCase):
             self.route(role='watcher', kind='watch')
         self.assertIn('invalid choice', err.getvalue())
         self.assertEqual(self.runs, [])
-        self.assertEqual(routing.TYPES, ('plan', 'run', 'review'))
+        self.assertEqual(routing.TYPES, ('plan', 'run', 'review', 'side'))
+        self.assertEqual(routing.DECISION_TYPES, ('plan', 'run', 'review'))
+        with self.assertRaises(ValueError):  # a decision model never gets the type `side`
+            routing.route_decision('side', str(self.brief), 'claude', str(self.tmp))
 
 
 class DecisionRoute(RouteCase):

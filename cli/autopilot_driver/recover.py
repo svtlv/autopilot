@@ -17,8 +17,10 @@ The chat runs the command of each item itself: no chat worker runs a part of a f
 
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
-queue or in `flow wake`, and of a lost decision model (recoverchat). A decision model (a session
-of kind decide) is no session of a part.
+queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
+model (a session of kind decide) is no session of a part. A side task gives the action `side` (its
+result waits: `AP side show`, then `AP side done`) or, when it is `running` with no sign of life,
+a `blocked` item. Both are fixed text with ids; the plan writes nothing for them.
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
