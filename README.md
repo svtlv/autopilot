@@ -7,7 +7,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.0.0 | Tag `v1.0.0`. Install it with Homebrew or an install script. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.1.0 | Tag `v1.1.0`. Install it with Homebrew or an install script. |
 | Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.4.0 | No tag. A merged version bump is a release. |
 
 ```
@@ -15,7 +15,7 @@ Autopilot has two parts. They have separate versions and separate releases.
      │
      ├─ chat path ──► plugin 2.4.0 (skills) ──calls──┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.0.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.1.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.0.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.0.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.1.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.1.0`.
 
 ### Install the Plugin
 
