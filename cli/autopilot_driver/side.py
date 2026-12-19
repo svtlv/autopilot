@@ -244,7 +244,10 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     if task['state'] != 'running':  # `flow stop` came while the work place was made
         raise FlowError(f'flow {flow} stopped while side task {sid} started: the task is '
                         f"{task['state']}; start no subagent for it")
-    task = _route_task(flow, sid, host, info['repo']) or tasks_of(flow).get(sid) or task
+    task = _route_task(flow, sid, host, info['repo'])
+    if task is None:  # `flow stop` or `done` came while agrouter was called
+        raise FlowError(f'side task {sid} was closed while its model was routed; '
+                        'start no subagent for it')
     out = {'flow': flow, **public(flow, task), 'brief_file': str(task_dir(flow, sid) / BRIEF)}
     if work['kind'] == 'none':
         out['checkout'] = CHECKOUT_NOTE

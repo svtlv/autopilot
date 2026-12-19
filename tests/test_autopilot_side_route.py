@@ -122,6 +122,17 @@ class Routed(RouteCase):
         self.assertEqual(seen['state'], 'running')
         self.assertFalse(seen['lock'])
 
+    def test_a_stop_during_the_call_refuses_the_start(self):
+        real = routing.route_agent
+
+        def stop_then_route(*args, **kwargs):
+            side.mark_stopped(self.flow)  # `flow stop` comes while agrouter is called
+            return real(*args, **kwargs)
+        with mock.patch.object(routing, 'route_agent', stop_then_route):
+            self.refused(self.start, base.BRIEF, text='start no subagent')
+        self.assertEqual(self.state_of('s1'), 'stopped')
+        self.assertEqual(self.route_lines(), [])
+
     def lock_held(self):
         """True when a second take of the record lock times out."""
         try:

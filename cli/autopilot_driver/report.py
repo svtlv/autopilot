@@ -255,10 +255,9 @@ def side_rows(flow):
     session with no flow, or of a flow with no record, has no row."""
     if not flow:
         return []
-    now = common.now()
     rows = []
     for task in side.tasks_of(flow).values():
-        row = side.public(flow, task, now)
+        row = side.public(flow, task)
         if row.get('checkout_changed'):
             row['warning'] = side.CHECKOUT_WARNING
         rows.append(row)
@@ -316,7 +315,8 @@ def report_data(flow, session=None):
     git = flow_git(info, repo, metas, decisions) if repo else {}
     linked = [{'session': d.name, 'step': m.get('step')} for d, m in zip(dirs, metas)]
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
-            'without_user': without_user, 'switches': switches, 'subagents': subagents, 'side': side_rows(flow),
+            'without_user': without_user, 'switches': switches, 'subagents': subagents,
+            'side': side_rows(flow),
             'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}
 

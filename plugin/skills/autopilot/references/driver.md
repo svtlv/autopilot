@@ -3072,9 +3072,9 @@ The user can ask for work beside the flow: a question about the code, a small
 check, a change in another repository. The chat does this work in a background
 subagent and gives the result to the user (Story 3 of the epic "Run the side
 work of the user in a routed background subagent"). The driver keeps the
-record and the work place. It starts no subagent. Story 4 adds the routing of
-the model (`agrouter`, the type `side`), and the views and the recovery of the
-task ("Routing, Views and Recovery").
+record and the work place. It starts no subagent. It also routes the model
+(`agrouter`, the type `side`) and gives the views and the recovery of the task
+("Routing, Views and Recovery").
 
 ```
 side start ─► starting ─► running ─► ended ─► done ─► side clean
@@ -3113,7 +3113,7 @@ words, numbers, hashes and paths. It never holds the brief or the result.
 |---|---|
 | `id`, `state` | `s<N>`; `starting`, `running`, `ended`, `done` or `stopped` |
 | `work` | `kind` (`none`, `worktree` or `dir`), `path`, `repo`, `base`, `base_sha`, `branch` |
-| `route` | `{"host", "model", "effort", "source"}`: fixed words only (`source` is `agrouter`, `rule` or `host-default`; a `null` model or effort is the host default). It never holds the `reason` text of agrouter. No route (a kill during the call) means the host default |
+| `route` | `{"host", "model", "effort", "source"}`: fixed words only (`source` is `agrouter` or `host-default`; a `null` model or effort is the host default). It never holds the `reason` text of agrouter. No route (a kill during the call) means the host default |
 | `started`, `ended`, `done` | times (epoch seconds) |
 | `result_size`, `secret` | the size of the result file; true when `show` found a secret in it |
 | `checkout_state`, `checkout_changed` | the hash of the changed files of the flow checkout at `start` (runner folders left out), and the flag that `done` sets |
