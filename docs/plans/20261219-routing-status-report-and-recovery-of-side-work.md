@@ -132,16 +132,16 @@ Other decisions:
 - Modify: `cli/autopilot_driver/report.py`, `plugin/skills/autopilot/references/report.md`
 - Modify: `tests/test_autopilot_side_views.py`, `tests/test_autopilot_report.py` (only if an exact-key test needs it)
 
-- [ ] `report_data` adds `side`: one row for each task of the flow (empty list when there is none, when `flow` is `None` (a `report --session` with no flow), and for a flow with no `flow.json`). Guard on `flow` before `side.tasks_of(flow)`, because `common.flow_dir(None)` raises. A row holds the fixed fields of `side.public` (id, state, work kind and branch, route, times, `result_size`, `secret`, `checkout_changed`, `cleaned`, `worktree_removed`). It adds the fixed line `CHECKOUT_WARNING` as `warning` when `checkout_changed` is true. It holds no brief and no result text.
-- [ ] The route of each task also reaches `subagents`: the `kind: route` lines of the flow log already pass through it. The `role` `side-<id>` links the two.
-- [ ] `report.md`: add the `side` field to the list of report fields and one short table of its row fields. Add no new `.md` file.
-- [ ] Add tests:
+- [x] `report_data` adds `side`: one row for each task of the flow (empty list when there is none, when `flow` is `None` (a `report --session` with no flow), and for a flow with no `flow.json`). Guard on `flow` before `side.tasks_of(flow)`, because `common.flow_dir(None)` raises. A row holds the fixed fields of `side.public` (id, state, work kind and branch, route, times, `result_size`, `secret`, `checkout_changed`, `cleaned`, `worktree_removed`). It adds the fixed line `CHECKOUT_WARNING` as `warning` when `checkout_changed` is true. It holds no brief and no result text.
+- [x] The route of each task also reaches `subagents`: the `kind: route` lines of the flow log already pass through it. The `role` `side-<id>` links the two.
+- [x] `report.md`: add the `side` field to the list of report fields and one short table of its row fields. Add no new `.md` file.
+- [x] Add tests:
   - the report shows the route of a side task in `subagents` and the row in `side`, with fixed text only
   - a task with a changed checkout has the warning line
   - a flow with no side task has `side == []`, and a report of a session with no flow (`flow` is `None`) has `side == []` and does not raise
   - the `reason` of a side route in `subagents` is the fixed line, also when the agrouter call failed with stderr text
   - a kept worktree and a `--dir` task show their kind and path
-- [ ] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_report tests.test_autopilot_lost_report tests.test_autopilot_layout` - must pass before task 4.
+- [x] Run `python3 -m unittest tests.test_autopilot_side_views tests.test_autopilot_report tests.test_autopilot_lost_report tests.test_autopilot_layout` - must pass before task 4.
 
 ### Task 4: Recovery items of side tasks
 

@@ -15,7 +15,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import test_autopilot_side as base  # noqa: E402  (a module import: no test runs twice)
-from autopilot_driver import common, flows, flowtext, flowwatch, questions, side, waiting  # noqa: E402
+import test_autopilot_side_route as route_base  # noqa: E402  (a module import: the fake agrouter)
+from autopilot_driver import (  # noqa: E402
+    common, flows, flowtext, flowwatch, questions, report, side, waiting)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
@@ -178,6 +180,61 @@ class Lines(ViewCase):
         self.assertEqual(out['state'], 'done')
         self.assertEqual(out['side'], [])
         self.assertEqual(self.side_lines(out), [])
+
+
+class Report(route_base.RouteCase):
+    """The side tasks in `report_data`: fixed text only."""
+
+    def data(self):
+        return report.report_data(self.flow)
+
+    def test_the_report_shows_the_route_in_subagents_and_the_row_in_side(self):
+        sid = self.start(f'Find the {BRIEF_MARK} error.\n')['id']
+        self.result(sid, f'The {RESULT_MARK} step fails.\n')
+        out = self.data()
+        [route] = [r for r in out['subagents'] if r['role'] == f'side-{sid}']
+        self.assertEqual((route['type'], route['host'], route['source']),
+                         ('side', 'claude', 'agrouter'))
+        [row] = out['side']
+        self.assertEqual((row['id'], row['route']['source']), (sid, 'agrouter'))
+        self.assertEqual(row['work']['kind'], 'none')
+        self.assertNotIn('warning', row)
+        text = repr(out)
+        self.assertNotIn(BRIEF_MARK, text)
+        self.assertNotIn(RESULT_MARK, text)
+
+    def test_a_task_with_a_changed_checkout_has_the_warning_line(self):
+        sid = self.start()['id']
+        self.result(sid)
+        (self.repo / 'new.txt').write_text('a file of the subagent\n', encoding='utf-8')
+        side.done(self.flow, sid)
+        [row] = self.data()['side']
+        self.assertTrue(row['checkout_changed'])
+        self.assertEqual(row['warning'], side.CHECKOUT_WARNING)
+
+    def test_a_flow_with_no_task_and_a_report_with_no_flow_have_no_row(self):
+        self.assertEqual(self.data()['side'], [])
+        self.assertEqual(report.side_rows(None), [])
+        self.assertEqual(report.side_rows('flow-20260101-000000-0000'), [])
+
+    def test_the_reason_of_a_side_route_is_fixed_also_after_a_failed_call(self):
+        self.answers.append((7, f'stderr {route_base.MARKER}'))
+        self.start()
+        self.start()
+        routes = [r for r in self.data()['subagents'] if r['type'] == 'side']
+        self.assertEqual([r['reason'] for r in routes], ['host default', 'routed by agrouter'])
+        self.assertNotIn(route_base.MARKER, repr(self.data()))
+
+    def test_a_kept_worktree_and_a_dir_task_show_their_kind_and_path(self):
+        free = self.tmp / 'free'
+        free.mkdir()
+        tree = self.start(worktree=True)
+        folder = self.start(dir_=str(free))
+        rows = {r['id']: r for r in self.data()['side']}
+        self.assertEqual(rows[tree['id']]['work']['kind'], 'worktree')
+        self.assertEqual(rows[tree['id']]['work']['path'], tree['work']['path'])
+        self.assertEqual(rows[folder['id']]['work']['kind'], 'dir')
+        self.assertEqual(rows[folder['id']]['work']['path'], str(free))
 
 
 if __name__ == '__main__':
