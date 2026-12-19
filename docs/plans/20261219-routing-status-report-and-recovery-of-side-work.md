@@ -189,9 +189,9 @@ Other decisions:
 
 ### Task 7: Update documentation
 
-- [ ] Check `plugin/README.md`: the types of `route-agent` are updated in task 5. Update it for the status, report or recovery output of side work only if it describes them. Do not raise the version.
-- [ ] Update `AGENTS.md` only if a rule changed. Add one rule line to the `side.json` rule if needed: a view shows ids and fixed text, and a route holds fixed words only.
-- [ ] Do not edit the epic file `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. The conductor records the state of the story there.
+- [x] Check `plugin/README.md`: the types of `route-agent` are updated in task 5. Update it for the status, report or recovery output of side work only if it describes them. Do not raise the version.
+- [x] Update `AGENTS.md` only if a rule changed. Add one rule line to the `side.json` rule if needed: a view shows ids and fixed text, and a route holds fixed words only.
+- [x] Do not edit the epic file `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. The conductor records the state of the story there.
 
 ## Post-Completion
 - The owner reviews the pull request of Story 4. No story and no agent pushes a tag or makes a release.
