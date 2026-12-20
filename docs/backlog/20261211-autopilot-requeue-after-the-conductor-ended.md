@@ -3,9 +3,9 @@ worth: yes
 added: 2026-12-11
 where: cli/autopilot_driver/conductrec.py:245
 finding_key: autopilot-requeue-after-the-conductor-ended
-priority: P3
+priority: P0
 ---
-# Start the conductor again for a story that the user queues after the conductor ended
+# Retry and continue until the final pull request is ready
 
 ## Evidence
 
@@ -21,13 +21,27 @@ Story 12 found the gap (a re-queued failed story after the conductor ended has n
 
 Found in Task 6 of Story 14 (plan [`20261211-autopilot-story-14-rewrite-the-orchestrator-and-the-docs-and-turn-the-driver-on.md`](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/plans/completed/20261211-autopilot-story-14-rewrite-the-orchestrator-and-the-docs-and-turn-the-driver-on.md)).
 
+### Recovery investigation: interrupted decision lookup
+
+On December 19, 2026, the svtlv conductor exited with `DecisionError: unknown decision` while it processed a past review decision. `conductprompt.catch_up` reads the decision record without handling that exception. The read failure stopped the entire conductor, not only the affected review.
+
+The watchdog restarted the conductor. The same decision record was readable after the restart and showed a settled answer. The cause of the earlier read failure is not known. The error can mean a missing record or a record the reader could not parse. Do not assume that the record was deleted.
+
+The Story 10 review also stopped earlier. The decision log says the review model received option numbers but could not see the findings they referred to. The timer then blocked the story. Include the actual findings in the decision input, not only the available answers.
+
+A separate job to complete the merge had made a local merge commit, but GitHub still showed the previous PR head at the time of this investigation. Verify the local commit, remote PR head, CI, and integration branch separately. A local commit does not prove that the merge finished.
+
 ## Acceptance criteria
 
-- [ ] A story that goes back to `queued` while the conductor record is `done` opens the record again (`state: running`, the step `stories`) and starts the conductor, as `flow kind` does. Or `design step --state queued` refuses with a text that names the right command.
-- [ ] The conductor starts the story at `worktree` with a new plan session, and runs the end stages and the epic step again: the epic pull request takes the new merge.
-- [ ] `flow recover` for such a flow gives no worker item.
-- [ ] `driver.md` ("The Story Stages") and `recovery.md` describe the path with no worker.
-- [ ] A test queues a failed story again after the record is `done` and checks the new record and the start, with a fake `conductlaunch.start`.
+- [ ] Keep working until the final epic or feature pull request is ready for review. Preserve the existing branches, commits and pull requests when a worker or chat ends. Do not merge the final pull request without approval.
+- [ ] Treat merge conflicts as work for Autopilot. Resume an unfinished merge without discarding staged changes. Resolve conflicts, run the applicable checks, and proceed without a routine owner decision.
+- [ ] When CI cannot obtain a runner, retry the affected job up to two times with a delay. If it still cannot run, stop waiting on that canceled or unavailable run and continue the work. Keep this result distinct from a test failure. Do not mark a check as passed or bypass a required check or branch rule.
+- [ ] Recheck required checks before merge. If a required check still cannot run, leave the pull request open and report what is outstanding. Continue work that does not depend on that check.
+- [ ] When a story returns to `queued` after the conductor ended, start a conductor on the same flow. A temporary limit or an unanswered routine question must not silently end the whole flow. Record the next retry or give the exact blocker when no safe step remains.
+- [ ] When a past decision record is missing or unreadable, retry the lookup and check the state mirror. If the record remains unavailable, record the failure for that review and continue unrelated ready stories. Use the source review to recover the affected decision. Do not guess an answer, repeat an action already recorded, or terminate the conductor. Test a transient read failure, a permanently missing record, and a later successful read.
+- [ ] Give the decision model the actual review findings, with their identifiers and text. If the findings are not available, recover them from the plan session or report that blocker. A list of option numbers alone is not enough.
+- [ ] The final report lists conflicts resolved, CI retries, canceled or unavailable runs that the driver stopped waiting for, the checks that passed, and any checks or approvals still required.
+- [ ] Test recovery after a conflict, two CI runner retries, a canceled run, and a requeue after the conductor ended. Verify that each flow either reaches its final pull request or reports a blocker that requires owner action. Verify that an explicit owner stop still stops the flow.
 
 ## Related work
 

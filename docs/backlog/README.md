@@ -2,65 +2,68 @@
 
 Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linked records hold the requirements and priority decisions. A fixed item is removed with `git rm` in the commit that fixes it.
 
-## Actionable (`worth: yes`)
+## First: flow completion (`worth: yes`)
 
-1. [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md) (P2).
+1. [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md) (P0).
+   Resolve conflicts, retry missing CI runners, and recover unfinished flows.
+
+## Next (`worth: yes`)
+
+2. [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md) (P2).
    Feature step 2 needs background partner mode. Keep the optional dependency and response-time limit.
-2. [Use TypeSafe Jev for flow decisions](20261201-autopilot-jev-flow-decisions.md) (P2).
+3. [Use TypeSafe Jev for flow decisions](20261201-autopilot-jev-flow-decisions.md) (P2).
    Feature step 4: start with the triage recommendation. A classifier failure must not block the flow.
-3. [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md) (P2).
-4. [Do not skip a ticked task whose commit is missing after a runner crash](20261206-autopilot-restart-skips-uncommitted-task.md) (P2).
-5. [Merge the story commits that came after the publish with a manual `design merge`](20261209-autopilot-design-merge-after-publish-commits.md) (P2).
+4. [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md) (P2).
+5. [Do not skip a ticked task whose commit is missing after a runner crash](20261206-autopilot-restart-skips-uncommitted-task.md) (P2).
+6. [Merge the story commits that came after the publish with a manual `design merge`](20261209-autopilot-design-merge-after-publish-commits.md) (P2).
    A fix after `published_sha` can stay outside the epic. The conductor checks it already (`conductpush.behind`). Keep the required publication check separate from the CI check below.
-6. [Check the CI result before a manual `design merge`](20261206-autopilot-design-merge-checks-ci.md) (P2).
+7. [Check the CI result before a manual `design merge`](20261206-autopilot-design-merge-checks-ci.md) (P2).
    The conductor merges a story only after the checks of its commit (Story 14). The manual command does not.
-7. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
+8. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
    With no account switch, the session can move to the account of the command.
-8. [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md) (P2).
+9. [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md) (P2).
    A send error can contain a webhook URL. Keep this requirement separate from the repository classifier guard.
-9. [Count an answer in the session inbox as not final in the prompt check of a decision](20261210-autopilot-decision-check-inbox-answer.md) (P2).
+10. [Count an answer in the session inbox as not final in the prompt check of a decision](20261210-autopilot-decision-check-inbox-answer.md) (P2).
    A correct answer of a decision model can settle `gave-up` before the supervisor reads its inbox.
-10. [Resume a run of the conductor at the reset of a long usage limit](20261210-autopilot-conductor-resume-limit-at-reset.md) (P2).
+11. [Resume a run of the conductor at the reset of a long usage limit](20261210-autopilot-conductor-resume-limit-at-reset.md) (P2).
     With no chat, a story run that fails on a long limit gets only a `run-failed` question, not a resume at the reset.
-11. [Show the flow live in the orchestrator chat, for each host](20261210-autopilot-live-flow-view-in-chat.md) (P2).
+12. [Show the flow live in the orchestrator chat, for each host](20261210-autopilot-live-flow-view-in-chat.md) (P2).
     One snapshot feeds a Claude Code mod, a live Orca board, a Codex status line and `AP flow top`, with no model tokens.
-12. [Show the flow in a live terminal view (AP flow top)](20261210-autopilot-flow-top-terminal-view.md) (P2).
-13. [End an agent process that hangs after its session ended](20261213-autopilot-agent-hangs-after-its-session.md) (P2).
+13. [Show the flow in a live terminal view (AP flow top)](20261210-autopilot-flow-top-terminal-view.md) (P2).
+14. [End an agent process that hangs after its session ended](20261213-autopilot-agent-hangs-after-its-session.md) (P2).
     The runner waits for a `claude -p` that does not exit. With no chat, the flow then waits with no end.
-14. [Add a Telegram notifier](20261214-autopilot-telegram-notifier.md) (P2).
+15. [Add a Telegram notifier](20261214-autopilot-telegram-notifier.md) (P2).
     A driver process like the watchdog sends questions, results and problems through a Telegram bot, as ralphex does, and answers a read-only `/status` command.
-15. [Validate effective settings before a run](20261215-autopilot-validate-settings-before-run.md) (P2).
+16. [Validate effective settings before a run](20261215-autopilot-validate-settings-before-run.md) (P2).
     Check the settings the run will use and suggest a fix for each invalid setting.
-16. [Apply recommendations to routine questions throughout a flow](20261215-autopilot-answer-routine-questions.md) (P2).
+17. [Apply recommendations to routine questions throughout a flow](20261215-autopilot-answer-routine-questions.md) (P2).
     Apply safe recommendations immediately, including in preflight and during implementation.
-17. [Send a desktop notification on Windows](20261206-autopilot-windows-desktop-notification.md) (P3).
-18. [Wait for an orphan pull request create in `design publish`](20261206-autopilot-design-publish-orphan-create.md) (P3).
-19. [Let `design merge` take a stopped story that has a ready pull request](20261206-autopilot-design-merge-stopped-story.md) (P3).
+18. [Send a desktop notification on Windows](20261206-autopilot-windows-desktop-notification.md) (P3).
+19. [Wait for an orphan pull request create in `design publish`](20261206-autopilot-design-publish-orphan-create.md) (P3).
+20. [Let `design merge` take a stopped story that has a ready pull request](20261206-autopilot-design-merge-stopped-story.md) (P3).
     `publish` records `published_status` as `stopped`, but `check_run` needs `done`. This is not the later-commit requirement above.
-20. [Add a prompt-free `agrouter quota` command](20261206-agrouter-prompt-free-quota-command.md) (P3).
+21. [Add a prompt-free `agrouter quota` command](20261206-agrouter-prompt-free-quota-command.md) (P3).
     The new command needs the separate agrouter usage-reply fix. Then add the caller step in autopilot.
-21. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
-22. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
-23. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
-24. [Do not start a program of the repository folder on Windows](20261207-autopilot-windows-current-folder-lookup.md) (P3).
-25. [Take the URL of a new pull request only from its own line](20261209-autopilot-request-url-of-a-notice.md) (P3).
-26. [Show a notification when the iTerm session of the chat is gone](20261209-autopilot-iterm-missing-session.md) (P3).
-27. [Do not read an unwrapped agent line that starts with `ERROR:` as a runner failure](20261209-autopilot-agent-error-line-false-update.md) (P3).
+22. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
+23. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
+24. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
+25. [Do not start a program of the repository folder on Windows](20261207-autopilot-windows-current-folder-lookup.md) (P3).
+26. [Take the URL of a new pull request only from its own line](20261209-autopilot-request-url-of-a-notice.md) (P3).
+27. [Show a notification when the iTerm session of the chat is gone](20261209-autopilot-iterm-missing-session.md) (P3).
+28. [Do not read an unwrapped agent line that starts with `ERROR:` as a runner failure](20261209-autopilot-agent-error-line-false-update.md) (P3).
     Unittest output gives a false `⚠` update. A marker on runner lines in ralphex could fix it.
-28. [Keep an answer that comes before the driver checks the outcome `asked`](20261211-autopilot-answer-before-asked-check.md) (P3).
+29. [Keep an answer that comes before the driver checks the outcome `asked`](20261211-autopilot-answer-before-asked-check.md) (P3).
     A fast answer to the question of a decision model settles `gave-up`, and the answer is lost.
-29. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
+30. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
     Its 2 s question deadline passes before the `recommend` process starts, also when the test runs alone.
-30. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
+31. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
     The conductor can merge with no pull request, but `design start` refuses such a repository.
-31. [Check the worktree of a requeued story for an open merge](20261210-autopilot-requeue-open-merge.md) (P3).
+32. [Check the worktree of a requeued story for an open merge](20261210-autopilot-requeue-open-merge.md) (P3).
     A stopped fix model can leave a merge open, and the new plan starts on top of it.
-32. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
+33. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
     A rebuild with no mirror writes no conductor record, so `flow recover` gives worker items again.
-33. [Let the conductor continue a flow that autopilot 2.1.0 started](20261212-autopilot-adopt-a-flow-from-2-1-0.md) (P3).
+34. [Let the conductor continue a flow that autopilot 2.1.0 started](20261212-autopilot-adopt-a-flow-from-2-1-0.md) (P3).
     A flow from before the upgrade has no conductor record, so the chat runs its stories by hand.
-34. [Start the conductor again for a story that the user queues after the conductor ended](20261211-autopilot-requeue-after-the-conductor-ended.md) (P3).
-    A `done` conductor record never starts again, so a failed story queued later has no conductor.
 35. [Let a flow start from an existing epic file, such as a converted svtlv design](20261211-autopilot-converted-epic-has-no-flow.md) (P3).
     The conductor starts an epic only from a task, so `autopilot-design --convert` ends with a ready file and no flow.
 36. [Check the headers of a real design session against a real ralphex log](20261209-autopilot-design-session-headers.md) (P3).
