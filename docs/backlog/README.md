@@ -2,12 +2,10 @@
 
 Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linked records hold the requirements and priority decisions. A fixed item is removed with `git rm` in the commit that fixes it.
 
-## First: flow completion (`worth: yes`)
+## Actionable (`worth: yes`)
 
-1. [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md) (P0).
+1. [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md) (P1).
    Resolve conflicts, retry missing CI runners, and recover unfinished flows.
-
-## Next (`worth: yes`)
 
 2. [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md) (P2).
    Feature step 2 needs background partner mode. Keep the optional dependency and response-time limit.
@@ -73,9 +71,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 38. [Keep the NoChat epic scenario alive after a restart of its fake runner](20261213-autopilot-epic-scenario-repeated-prompt.md) (P3).
     The fake asks its prompt again after a restart, and the test answers only once.
 39. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
-
-## Actionable (`worth: yes`)
-
 - [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
 - [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
 - [Act on the answer of a fix question that used the last attempt](20261217-autopilot-fix-answer-after-last-attempt.md) (P2).
