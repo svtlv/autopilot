@@ -3,7 +3,7 @@
 ## Overview
 Remove the old chat-worker path from the driver (`cli/autopilot_driver/`). No command takes `--worker` after this plan. `flows.claim` loses its `step`, and an old chat-worker claim ends at the first conductor claim. The plugin goes to 2.4.0 one time, because `driver.md` changes. The minimum CLI stays 1.0.0.
 
-This is story 1 of the epic `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. It fixes backlog items 67 and 68.
+This is story 1 of the epic `docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. It fixes backlog items 67 and 68.
 
 ## Context
 - Files involved (driver): `cli.py`, `flows.py`, `watch.py`, `switchreport.py`, `flowcmd.py`, `flowwatch.py`, `flowtext.py`, `waiting.py`, `recover.py`, `questions.py`, `routing.py`, `grouped.py`, `chataccount.py`, `backlog.py`, `epicmerge.py`, `steps.py`, `publish.py`, `designstart.py`.

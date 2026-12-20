@@ -4,7 +4,7 @@
 The code of Story 2 is finished and committed on this branch. This plan only verifies it. Task 1 compares the branch with the acceptance criteria of Story 2 in the epic and corrects only a gap that it finds. Task 2 runs the checks. No code of the story is written again, and the completed plan stays unchanged.
 
 ## Context
-- Epic: docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md, section "### Story 2"
+- Epic: docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md, section "### Story 2"
 - Completed plan (read only): docs/plans/completed/20261217-fix-the-resume-item-and-the-user-agent.md
 - Files changed by the story: cli/autopilot_driver/recover.py, cli/autopilot_driver/updates.py, tests/test_autopilot_recover.py, tests/test_autopilot_setup_cmd.py, tests/test_autopilot_layout.py (PLUGIN_NAME_ALLOWED), plugin/skills/autopilot/references/driver.md and recovery.md, docs/backlog/README.md
 - Rule for every task: a test uses its own new folder from mktemp -d. It never deletes or writes the autopilot state folder, a flow file or another worktree.

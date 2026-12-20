@@ -1,7 +1,7 @@
 # Fix the resume item of a lost session with a stop request, and the User-Agent of the release lookup
 
 ## Overview
-Story 2 of the epic `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. It makes two small fixes and removes the two backlog items that asked for them.
+Story 2 of the epic `docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. It makes two small fixes and removes the two backlog items that asked for them.
 
 1. `flow recover` gives a `blocked` item, not `resume`, for a lost session whose inbox holds a stop request (`guard.stop_request`). Today `AP resume` starts a new session with no stop, so the stop of the user is lost.
 2. `updates.latest_release` sends `User-Agent: autopilot-cli/<version>` (from `resources.cli_version()`), not `autopilot-skill`. The entry leaves `PLUGIN_NAME_ALLOWED`.

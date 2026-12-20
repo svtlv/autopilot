@@ -1,7 +1,7 @@
 # Routing, status, report and recovery of side work (Story 4)
 
 ## Overview
-Story 4 of the epic `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md` adds four things to the side work of Story 3:
+Story 4 of the epic `docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md` adds four things to the side work of Story 3:
 
 - `side start` routes the brief with the type `side` through agrouter.
 - `flow status`, `flow next`, `report` and `flow recover` show each side task by id, with fixed text only.
@@ -191,7 +191,7 @@ Other decisions:
 
 - [x] Check `plugin/README.md`: the types of `route-agent` are updated in task 5. Update it for the status, report or recovery output of side work only if it describes them. Do not raise the version.
 - [x] Update `AGENTS.md` only if a rule changed. Add one rule line to the `side.json` rule if needed: a view shows ids and fixed text, and a route holds fixed words only.
-- [x] Do not edit the epic file `docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. The conductor records the state of the story there.
+- [x] Do not edit the epic file `docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md`. The conductor records the state of the story there.
 
 ## Post-Completion
 - The owner reviews the pull request of Story 4. No story and no agent pushes a tag or makes a release.

@@ -8,7 +8,7 @@ Answers to the two open questions of the story. Record them in the check; change
 - Q3: a running task has no sign of life after the limit of the flow wait setting. The cut length of side show is 4,000 characters.
 
 ## Context
-- Epic: docs/designs/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md, section "### Story 3" and the sections "Work place, worktree and clean-up" and "Security".
+- Epic: docs/designs/completed/20261217-run-the-side-work-of-the-user-in-a-routed-background-subagen.md, section "### Story 3" and the sections "Work place, worktree and clean-up" and "Security".
 - Changed modules: the side modules of cli/autopilot_driver/, cleanup.py, mirror.py, the flow stop code, plugin/skills/autopilot/references/driver.md.
 - Changed tests: tests/test_autopilot_side.py, tests/test_autopilot_side_clean.py, tests/test_autopilot_side_place.py, tests/test_autopilot_side_scenario.py, tests/test_plugin_contract.py, tests/test_autopilot_layout.py, tests/test_autopilot_mirror.py, tests/test_autopilot_flowcmd.py.
 - Rule for every task: a test uses its own new folder from mktemp -d and never deletes or writes the autopilot state folder, a flow file or another worktree. A shell command that runs the driver uses the isolation variables of "Autopilot Test Isolation" in AGENTS.md.
