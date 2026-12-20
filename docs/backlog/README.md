@@ -74,6 +74,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The fake asks its prompt again after a restart, and the test answers only once.
 39. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
 
+## Actionable (`worth: yes`)
+
+- [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
+- [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
+- [Act on the answer of a fix question that used the last attempt](20261217-autopilot-fix-answer-after-last-attempt.md) (P2).
+
 ## Later (`worth: later`)
 
 40. [Log a missing session after a second resume on the new account](20261208-autopilot-gone-session-after-second-resume.md) (P3).
