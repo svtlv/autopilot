@@ -39,6 +39,10 @@ A second conductor in the same recovery window failed with the same exception du
 - After both Scheduler suites passed on the resolved commit, Autopilot published it. `design merge` still refused because the stop timer had removed the stored conflict reference from the blocked story. Restoring the historical conflict reference let `design merge` complete, update the remote epic branch, and release the dependent stories. A user must not have to edit a flow record to resume this stage.
 - The temporary recovery helper had a shell syntax error. Its syntax check stopped it before it ran tests or wrote to GitHub. The corrected helper ran both Scheduler suites. This was a recovery-tool error, not a driver error.
 
+### Recovery investigation: final epic publication
+
+On December 19, all six Autopilot story PRs merged into the epic branch. The conductor could not merge the base branch into the epic branch because the epic worktree had uncommitted changes. It asked whether to stop or try again. The worktree later became clean, but the question stayed open and the conductor did not open the final PR. The question listed possible causes instead of showing the recorded blocker.
+
 ## Acceptance criteria
 
 - [ ] Keep working until the final epic or feature pull request is ready for review. Preserve the existing branches, commits and pull requests when a worker or chat ends. Do not merge the final pull request without approval.
@@ -50,6 +54,7 @@ A second conductor in the same recovery window failed with the same exception du
 - [ ] Give the decision model the actual review findings, with their identifiers and text. If the findings are not available, recover them from the plan session or report that blocker. A list of option numbers alone is not enough.
 - [ ] Record progress at the conflict, test, publication, and merge stages. After a timeout, resume at the first incomplete stage on the verified commit. Keep existing test results only if they apply to that exact commit. Test a timeout between local commit and publication, and a conflict-stop timer followed by publication of a tested resolution. The latter must merge without a manual state edit.
 - [ ] Retry temporary PR creation failures with a limit and delay. Look for an existing PR for the same branch before each retry. Do not repeat a finished plan or run to retry publication.
+- [ ] If uncommitted changes block final PR publication, preserve them and report the exact files and failed stage. Recheck the worktree with a retry limit and delay. When it becomes clean, retry the base merge and open or reuse the final PR without a routine stop-or-retry question. Test that all story results remain in the final PR and that an explicit owner stop still takes effect. Ask the owner only if a decision is necessary to proceed safely.
 - [ ] Apply an accepted retry decision even when the code-fix budget is exhausted. A CI job that did not get a runner must not consume a code-fix attempt. Respect the separate runner retry limit.
 - [ ] The final report lists conflicts resolved, CI retries, canceled or unavailable runs that the driver stopped waiting for, the checks that passed, and any checks or approvals still required.
 - [ ] Test recovery after a conflict, two CI runner retries, a canceled run, and a requeue after the conductor ended. Verify that each flow either reaches its final pull request or reports a blocker that requires owner action. Verify that an explicit owner stop still stops the flow.
