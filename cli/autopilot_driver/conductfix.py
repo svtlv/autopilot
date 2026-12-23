@@ -241,7 +241,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     if not used(entry):  # a new cycle: the outcome of the old one does not count
         return attempt()
     ref = entry['refs'][-1]
-    rec = decide.read_safe(*decide.parse_ref(ref))[0] if gone else None
+    rec = decide.read_current(ref) if gone else None
     if rec and decidetries.due(rec) and gone():
         view = decide.advance(ref, abandon=True)  # the user ended the cause during the delay
         return FIXED if view.get('state') == 'settled' else WAIT  # WAIT: a resume runs
@@ -264,9 +264,10 @@ def checked(flow, sid, story):
     """(commit, request) that the newest `ci-failed` decision read before it checked the fix, or
     the published ones now when no decision has them (the cause went away). A publish after the
     check is no part of it: the merge refuses another commit or another request. None when the
-    record cannot be read now: its commit is not known, so the caller waits."""
+    record cannot be read now: its commit is not known, so the caller waits. The decision that took
+    the place of a lost one counts (`decide.current`)."""
     ref = (entry_of(story, CI)['refs'] or [None])[-1]
-    rec = decide.read_safe(*decide.parse_ref(ref))[0] if ref else {}
+    rec = decide.read_current(ref) if ref else {}
     if rec is None:
         return None
     if rec.get('sha'):
@@ -281,7 +282,7 @@ def keep_sha(view):
     """Put the commit and the request that a check of the retry read (`sha`, `checked_pr` of the
     view) into the saved decision: `checked` reads them there, so a publish after the check is no
     part of the checked fix. False when the record cannot be read now: nothing is written."""
-    flow, did = decide.parse_ref(view['ref'])
+    flow, did = decide.parse_ref(decide.current(view['ref']))
     with decide.record_lock(flow, did):
         rec = decide.read_safe(flow, did)[0]
         if rec is None:

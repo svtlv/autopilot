@@ -1,4 +1,5 @@
-"""A past decision whose record cannot be read: the read, its tries, the budget and the callers.
+"""A past decision whose record cannot be read: the read, its tries, the budget, the callers and the
+one recovery of a record that is lost.
 
 No test starts a process of the driver. The decision model is the fake launch of
 test_autopilot_decision, and a caller runs in this process over the fixture of its own test file. A
@@ -23,9 +24,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, decide,
-    decidebudget, decidecli, decidelost, decidestore, epicstory, flows, mirror, publish, readers,
-    retry)
+    common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
+    decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
+    epicstory, flows, mirror, publish, questions, readers, remotes, retry)
+import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_fix as fix_tests  # noqa: E402
@@ -43,9 +45,21 @@ class Lost:
     def setUp(self):
         super().setUp()
         self.limits()
-        patcher = own_sleep(readers, lambda seconds: None)  # `read_json` tries a bad file again
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.stops, self.stop_fails = [], False
+        for patcher in (own_sleep(readers, lambda seconds: None),  # `read_json` tries a file again
+                        # a session of the fixture has the pid of this process: no real stop
+                        mock.patch.object(control, 'stop_session', self.stop_session)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def stop_session(self, sdir, **_):
+        """A fake `control.stop_session`: the session ends, or the stop fails."""
+        if self.stop_fails:
+            raise flows.FlowError('another command moves the session now')
+        path = Path(sdir) / 'state.json'
+        common.write_json(path, dict(common.read_json(path), status='stopped'))
+        self.stops.append(Path(sdir).name)
+        return {'ok': True, 'session': Path(sdir).name, 'status': 'stopped'}
 
     def limits(self, **values):
         autopilot_fence.limits(self, **{'decision_retry_delay': '0s', 'record_retry_delay': '0s',
@@ -71,6 +85,22 @@ class Lost:
             if how == 'denied':
                 path.rmdir()
             path.write_bytes(raw)
+
+    def lose(self, ref, *others):
+        """The record of ref, and the other files of its folder, are gone for good. The next failed
+        read is the last one, so the recovery comes at once."""
+        self.limits(record_retries=0)
+        for name in ('decision.json', *others):
+            self.path(ref).with_name(name).unlink()
+
+    def pointer(self, ref):
+        return decidelaunch.pointer(*decide.parse_ref(ref))
+
+    def lost_problems(self, ref):
+        """[(state, action)] of the newest note of each problem of the lost decision ref."""
+        flow, did = decide.parse_ref(ref)
+        return [(note['state'], note['action']) for note in retry.problems(flow).values()
+                if (note['class'], note['cause']) == ('decision', did)]
 
     def tries(self, ref):
         """The used tries of the record of ref, for each subject."""
@@ -121,6 +151,7 @@ class Advance(Lost, decisions.DecisionCase):
         return mock.patch.object(common, 'now', return_value=time.time() + seconds)
 
     def test_a_short_failure_gives_unreadable_and_the_next_pass_reads_again(self):
+        self.limits(record_retries=3)
         rec = self.begin(subject={'session': 's1', 'prompt': 'p1', 'story': '2'})
         for number, how in enumerate(('missing', 'damaged', 'denied'), start=1):
             with self.subTest(how=how):
@@ -156,7 +187,8 @@ class Advance(Lost, decisions.DecisionCase):
     def test_a_spent_entry_adds_no_try_and_a_new_limit_applies(self):
         self.limits(record_retries=1)
         rec = self.begin()
-        with self.unreadable(rec['ref']):
+        with self.unreadable(rec['ref']), mock.patch.object(  # the recovery has its own tests
+                decidelost, 'recover', lambda rec, *_: decidelost.view(rec, 'unreadable')):
             for _ in range(4):
                 self.assertEqual(self.advance(rec)['state'], 'unreadable')
             self.assertEqual(self.tries(rec['ref']), 2)
@@ -237,7 +269,7 @@ class Mirrored(Lost, decisions.DecisionCase):
     def restores(self):
         return [(e['kind'], e['reason']) for e in self.flow_log('autopilot') if e.get('restored')]
 
-    def lose(self, how):
+    def lose_record(self, how):
         """The record is lost for good; its bytes before the loss."""
         path = self.path(self.rec['ref'])
         raw = path.read_bytes()
@@ -250,7 +282,7 @@ class Mirrored(Lost, decisions.DecisionCase):
         path = self.path(self.rec['ref'])
         for how in ('missing', 'damaged'):
             with self.subTest(how=how):
-                raw = self.lose(how)
+                raw = self.lose_record(how)
                 bad = path.read_bytes() if how == 'damaged' else None
                 if how == 'missing':
                     self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
@@ -269,6 +301,7 @@ class Mirrored(Lost, decisions.DecisionCase):
         self.assertEqual(len(self.advance(self.rec)['starts']), 2)  # today's path: a new start
 
     def test_an_access_error_replaces_no_file(self):
+        self.limits(record_retries=3)
         with self.unreadable(self.rec['ref'], 'denied') as path:
             for _ in range(3):
                 view = self.advance(self.rec)
@@ -277,13 +310,13 @@ class Mirrored(Lost, decisions.DecisionCase):
             self.assertEqual((path.is_dir(), self.restores()), (True, []))
         self.assertEqual(self.advance(self.rec)['state'], 'running')
 
-    def test_with_no_copy_in_the_mirror_the_decision_stays_unreadable(self):
-        self.lose('missing')
+    def test_with_no_copy_in_the_mirror_the_recovery_comes(self):
+        self.lose_record('missing')
         [copy] = self.fence.glob(f'**/{mirror.MIRROR_DIR}/flows/{self.flow}/decisions/d1/'
                                  'decision.json')
         copy.unlink()
-        for _ in range(3):
-            self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+        self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+        self.assertEqual(self.advance(self.rec)['state'], 'unrecovered')  # it has no real session
         self.assertEqual((self.restores(), self.path(self.rec['ref']).exists()), ([], False))
 
     def test_a_lost_folder_of_the_decision_gives_its_new_start_the_same_job(self):
@@ -296,6 +329,25 @@ class Mirrored(Lost, decisions.DecisionCase):
         view = self.advance(self.rec)
         self.assertEqual((view['state'], len(view['starts'])), ('running', 2))
         self.assertEqual(Path(self.rec['job']).read_bytes(), job)
+
+
+    def test_a_lost_pointer_comes_back_and_the_old_record_stays_inactive(self):
+        self.make_session(self.flow, 's1', status='waiting')
+        path = self.folder('s1') / 'state.json'
+        common.write_json(path, dict(common.read_json(path), waiting={'id': 'p1'}))
+        rec = self.begin(subject={'session': 's1', 'prompt': 'p1'})
+        raw = self.path(rec['ref']).read_bytes()
+        with mock.patch.object(mirror, 'restore_record', return_value=False):  # no valid copy
+            self.lose(rec['ref'])
+            new = self.advance(rec)
+        self.assertEqual((new['id'], new['recovery']), ('d3', rec['ref']))
+        self.path(rec['ref']).write_bytes(raw)
+        self.path(rec['ref']).with_name('replaced.json').unlink()
+        with self.assertRaisesRegex(flows.FlowError, 'replaces that decision'):
+            control.check_resume(self.folder(rec['session']), self.meta(rec['session']))
+        self.assertEqual(self.pointer(rec['ref'])['ref'], new['ref'])
+        decide.repair_flow(self.flow)
+        self.assertEqual((self.advance(rec)['ref'], len(self.launch.calls)), (new['ref'], 3))
 
 
 class Budget(Lost, decisions.DecisionCase):
@@ -361,6 +413,236 @@ class ClosedPrompt(Lost, prompt_tests.PromptCase):
                          ('settled', True, 1))
 
 
+class RecoverPrompt(Lost, prompt_tests.PromptCase):
+    """The recovery of a decision of a prompt whose record never comes back."""
+
+    def setUp(self):
+        super().setUp()
+        self.prompt = self.ask()
+        self.ref = self.handle()['ref']
+        self.old = self.decision(self.ref)['session']
+
+    def advance(self, **kw):
+        return decide.advance(self.ref, **kw)
+
+    def close_prompt(self):
+        common.atomic_write(self.sdir / 'inbox' / '1.json', json.dumps(
+            {'send': '1\n', 'summary': 'SQLite', 'by': 'user', 'prompt_id': self.prompt['id']}))
+        self.sup.process_inbox()
+
+    def assert_ended(self, state, action):
+        """The recovery ended with no new decision: one problem, no old model, and no second one."""
+        for _ in range(2):  # the second one is a restart
+            self.assertEqual(self.advance()['state'], state)
+        self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1'], 1))
+        [(kept, shown)] = self.lost_problems(self.ref)
+        self.assertEqual(kept, 'solved' if state == 'closed' else 'open')
+        self.assertEqual(shown, action)
+        self.assertNotEqual(common.read_json(self.folder(self.old) / 'state.json')['status'],
+                            'running')
+
+    def test_an_open_prompt_starts_one_new_decision_that_counts_as_a_start(self):
+        text = decidejob.parse_job(Path(self.decision(self.ref)['job']).read_text('utf-8'))['text']
+        self.lose(self.ref)
+        for _ in range(2):  # the second one is a restart of the conductor
+            out = self.handle()
+            self.assertEqual((out['did'], out['ref'], out['state']),
+                             ('decision', self.ref, 'running'))
+        new = self.advance()
+        self.assertEqual((new['id'], new['event'], new['recovery'], self.decision_refs()),
+                         ('d2', 'design-prompt', self.ref, ['d1', 'd2']))
+        self.assertIn(text, Path(new['job']).read_text('utf-8'))
+        self.assertEqual((self.stops, len(self.launch.calls)), ([self.old], 2))
+        self.assertEqual(decidebudget.story_starts(self.flow, None), 2)
+        self.assertEqual(self.lost_problems(self.ref), [])
+        # only the lost decision leads to it: another one with the same event and subject does not
+        self.assertIsNone(conductprompt.find_decision(self.flow, prompt_tests.SID, self.prompt))
+        self.end(new, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        for _ in range(2):
+            new = self.advance()
+            self.end(new, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        self.assertEqual((new['state'], new['ref'], self.driver_questions()),
+                         ('unrecovered', f'{self.flow}.d2', []))
+        self.assertEqual(self.lost_problems(self.ref),
+                         [('open', f'AP question list --flow {self.flow}')])
+
+    def test_a_closed_prompt_writes_one_problem_and_starts_no_model(self):
+        self.close_prompt()
+        self.lose(self.ref)
+        for _ in range(2):
+            self.assertEqual(conductprompt.catch_up(self.flow, self.record(), kind=self.KIND), [])
+        self.assert_ended('closed', None)
+
+    def test_a_prompt_that_the_real_state_shows_closed_needs_no_decision(self):
+        self.close_prompt()
+        self.lose(self.ref)
+        self.assert_ended('closed', None)
+
+    def test_a_lost_job_gives_the_source_to_the_open_prompt(self):
+        self.lose(self.ref, 'job.md')
+        self.assertEqual(self.handle()['state'], 'running')
+        self.assertIn('Which store should the cache use?',
+                      Path(self.advance()['job']).read_text('utf-8'))
+
+    def test_no_job_and_no_open_prompt_is_no_source(self):
+        self.lose(self.ref, 'job.md')
+        self.assert_ended('unrecovered', f'AP question list --flow {self.flow}')
+
+    def test_a_session_that_is_gone_is_a_source_that_is_gone(self):
+        self.lose(self.ref)
+        (self.sdir / 'session.json').unlink()
+        self.assert_ended('unrecovered', f'AP question list --flow {self.flow}')
+
+    def test_an_answer_in_the_inbox_starts_no_model(self):
+        self.lose(self.ref)
+        common.write_json(self.sdir / 'answered.json', {'prompt_id': self.prompt['id']})
+        for _ in range(2):
+            view = self.advance()
+            self.assertEqual((view['state'], view['problem']), ('unreadable', 'answer'))
+        self.close_prompt()
+        self.assert_ended('closed', None)
+
+    def test_a_kill_after_the_new_start_starts_no_second_one_also_with_no_start_left(self):
+        self.lose(self.ref)
+        self.limits(record_retries=0, story_decision_starts=2)
+        real = decidestore.save_pointer
+
+        def killed(flow, did, data):
+            if data['state'] == 'replaced':
+                raise KeyboardInterrupt
+            real(flow, did, data)
+        with mock.patch.object(decidestore, 'save_pointer', killed), \
+                self.assertRaises(KeyboardInterrupt):
+            self.advance()
+        self.assertEqual(self.pointer(self.ref)['state'], 'pending')
+        with self.assertRaisesRegex(flows.FlowError, 'record of its decision was lost'):
+            control.check_resume(self.folder(self.old), self.meta(self.old))
+        self.assertEqual((self.advance()['id'], self.pointer(self.ref)['state']), ('d2', 'replaced'))
+        self.assertEqual(len(self.launch.calls), 2)
+
+    def test_with_no_start_left_the_recovery_ends(self):
+        self.lose(self.ref)
+        self.limits(record_retries=0, story_decision_starts=1)
+        self.assert_ended('unrecovered', f'AP question list --flow {self.flow}')
+
+    def test_the_old_record_that_comes_back_before_the_start_is_used(self):
+        raw = self.path(self.ref).read_bytes()
+        self.lose(self.ref)
+
+        def starts_left(*_):
+            self.path(self.ref).write_bytes(raw)
+            return True
+        with mock.patch.object(decidebudget, 'starts_left', starts_left):
+            view = self.advance()
+        # the driver stopped its model, not the user: it gets its retry
+        self.assertEqual((view['id'], view['state'], [s['problem'] for s in view['starts']]),
+                         ('d1', 'running', [decidelost.STOPPED, None]))
+        self.assertEqual((self.pointer(self.ref)['state'], self.decision_refs()), ('old', ['d1']))
+        control.check_resume(self.folder(view['session']), self.meta(view['session']))
+
+    def test_the_questions_of_the_lost_decision_are_cancelled(self):
+        driver = self.model_gives_up(self.ref)
+        model = questions.add(self.flow, f'decision-{self.ref}', 'Which side?', 'both', 'recovery')
+        other = questions.add(self.flow, decide.DRIVER, f'About decision {self.ref}2 (event x)?',
+                              'another decision', 'recovery')
+        self.lose(self.ref)
+        self.assertEqual(self.handle()['state'], 'running')
+        states = {q['qid']: q['state'] for q in flows.flow_questions(self.flow)}
+        self.assertEqual([states[qid] for qid in (driver, model['qid'], other['qid'])],
+                         ['cancelled', 'cancelled', 'open'])
+
+    def test_an_old_model_that_does_not_stop_ends_the_recovery_with_no_new_model(self):
+        self.lose(self.ref)
+        self.limits(record_retries=2)
+        self.stop_fails = True
+        retry.failed(self.flow, 'record', 'flow', 'd1', 'read-1')
+        for number in (2, 3):
+            retry.failed(self.flow, 'record', 'flow', 'd1', f'read-{number}')
+        for state in ('unreadable', 'unreadable', 'unrecovered', 'unrecovered'):
+            view = self.advance()
+            self.assertEqual((view['state'], view['session']), (state, self.old))
+        self.assertEqual(self.lost_problems(self.ref), [('open', f'AP stop {self.old}')])
+        self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1'], 1))
+
+    def test_a_pass_during_the_delay_of_the_stop_tries_no_stop(self):
+        self.lose(self.ref)
+        self.limits(record_retries=1, record_retry_delay='5m')
+        for number in (1, 2):
+            retry.failed(self.flow, 'record', 'flow', 'd1', f'read-{number}')
+        self.stop_fails = True
+        self.assertEqual(self.advance()['problem'], 'stop')
+        self.stop_fails = False
+        self.assertEqual((self.advance()['problem'], self.stops), ('stop', []))
+        with mock.patch.object(common, 'now', return_value=time.time() + 301):
+            self.assertEqual(self.advance()['state'], 'running')
+        self.assertEqual(self.stops, [self.old])
+
+    def test_a_caller_that_needs_no_result_is_remembered(self):
+        raw = self.path(self.ref).read_bytes()
+        self.path(self.ref).unlink()
+        self.assertEqual(self.advance(abandon=True)['state'], 'unreadable')
+        self.path(self.ref).write_bytes(raw)
+        self.advance()
+        self.assertTrue(self.decision(self.ref)['abandoned'])  # the record is back
+        self.lose(self.ref)
+        self.assert_ended('closed', None)
+
+    def test_a_quiet_flow_keeps_the_recovery_open(self):
+        self.lose(self.ref)
+        with mock.patch.object(decide, 'flow_quiet', return_value=True):
+            view = self.advance()
+        self.assertEqual((view['state'], view['problem'], self.pointer(self.ref)['state']),
+                         ('unreadable', 'quiet', 'pending'))
+        self.assertEqual(self.advance()['id'], 'd2')
+
+    def test_a_damaged_pointer_finds_the_new_decision(self):
+        self.lose(self.ref)
+        self.advance()
+        self.path(self.ref).with_name('replaced.json').write_text('{', encoding='utf-8')
+        self.assertEqual((self.advance()['id'], len(self.launch.calls)), ('d2', 2))
+
+
+class RecoverPlanChange(Lost, decisions.DecisionCase):
+    """The plan of a change request shows whether the lost decision did its work."""
+
+    PLAN = '# Plan: x\n\n## Overview\nx\n\n### Task 1: one\n\n- [ ] a\n- [ ] run the tests\n'
+
+    def setUp(self):
+        super().setUp()
+        self.plan = self.repo / 'docs' / 'plans' / 'x.md'
+        self.plan.parent.mkdir(parents=True, exist_ok=True)
+        self.plan.write_text(self.PLAN, encoding='utf-8')
+        self.subject = {'story': '1', 'file': 'docs/plans/x.md'}
+        self.rec = self.begin('plan-change', self.subject)
+
+    def test_a_plan_with_the_change_needs_no_decision(self):
+        self.plan.write_text(self.PLAN.replace('- [ ] a', '- [ ] a\n- [ ] b'), encoding='utf-8')
+        self.lose(self.rec['ref'])
+        self.assertEqual(self.advance(self.rec)['state'], 'closed')
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_a_second_change_request_does_not_adopt_the_replacement_of_the_first(self):
+        self.lose(self.rec['ref'])
+        self.assertEqual(self.advance(self.rec)['id'], 'd2')
+        self.assertIsNone(conductprompt.newest_decision(self.flow, 'plan-change', self.subject,
+                                                        after='d1'))
+
+    def test_a_plan_that_is_gone_is_no_source(self):
+        self.plan.unlink()
+        self.lose(self.rec['ref'])
+        self.assertEqual(self.advance(self.rec)['state'], 'unrecovered')
+
+    def test_the_real_state_of_the_other_events(self):
+        for event, name in (('run-failed', 'newer_run'), ('design-format', 'design_ready')):
+            rec = {'event': event, 'flow': self.flow, 'folder': str(self.repo),
+                   'subject': {'story': '1', 'session': 's', 'file': 'docs/plans/x.md'}}
+            for found, real in (((True, None), 'done'), ((False, 'session'), 'gone'),
+                                ((False, 'no-run'), 'open')):
+                with self.subTest(event=event, real=real), \
+                        mock.patch.object(decidecheck, name, return_value=found):
+                    self.assertEqual(decidecheck.over(rec), real)
+
+
 class FixCycle(Lost, fix_tests.FixCase):
     """conductfix: no verified commit is lost, and none is taken from flow.json."""
 
@@ -387,6 +669,47 @@ class FixCycle(Lost, fix_tests.FixCase):
         self.assertEqual(conductfix.checked(self.flow, '1', self.story('1')),
                          ('sha-1', fix_tests.PR))
 
+    def test_a_fix_that_is_published_or_merged_needs_no_decision(self):
+        for event, fields in ((CI, {'published_sha': 'sha-2'}), (MERGE, {'published_sha': 'sha-3'}),
+                              (CI, {'merged_sha': 'm-1', 'conflicts': None})):
+            with self.subTest(event=event, fields=fields):
+                subject = {'story': '1', 'pr': fix_tests.PR} if event == CI else {'story': '1'}
+                ref, models = decide.start(self.flow, event, 'x', subject)['ref'], \
+                    len(self.launch.calls)
+                flows.record_step(self.flow, '1', **fields)
+                self.lose(ref)
+                self.assertEqual(decide.advance(ref)['state'], 'closed')
+                self.assertEqual(len(self.launch.calls), models)
+
+    def test_a_refuted_fix_of_the_new_decision_starts_no_further_attempt(self):
+        ref = self.first()
+        self.lose(ref)
+        self.assertEqual(self.handle(), WAIT)
+        new = decide.current(ref)
+        self.assertEqual(new, f'{self.flow}.d2')
+        self.model_ends(new, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        for _ in range(2):
+            self.assertEqual(self.handle(), WAIT)
+        view = decide.advance(ref)
+        self.assertEqual((view['state'], view['problem']), ('unrecovered', 'checks'))
+        self.assertEqual((self.cycle()['refs'], len(self.launch.calls)), ([ref], 2))
+        self.assertEqual(self.lost_problems(ref), [
+            ('open', f'AP design step 1 --flow {self.flow} --state queued')])
+
+    def test_the_callers_read_the_record_of_the_new_decision(self):
+        ref = self.first()
+        self.lose(ref)
+        self.handle()
+        new = decide.current(ref)
+        self.checks = {'result': 'manual'}  # only the user can change it: the path of today
+        self.model_ends(new, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.assertEqual(self.handle(), conductfix.USER)
+        view = dict(decide.advance(ref), sha='sha-9', checked_pr=fix_tests.PR)
+        self.assertTrue(conductfix.keep_sha(dict(view, ref=ref)))
+        self.assertEqual(self.decision(new)['sha'], 'sha-9')
+        self.assertEqual(conductfix.checked(self.flow, '1', self.story('1')),
+                         ('sha-9', fix_tests.PR))
+
     def test_a_cause_that_is_gone_waits_for_the_record(self):
         ref = self.first(MERGE)
         with self.unreadable(ref):
@@ -408,6 +731,45 @@ class FixCycle(Lost, fix_tests.FixCase):
             self.assertIsNone(conductepic.later(self.flow, CI, story, info))
         write.assert_not_called()
         line.assert_not_called()
+
+
+class RecoverEpic(Lost, fix_tests.FixCase):
+    """The remote says whether the lost decision of the epic did its work."""
+
+    def setUp(self):
+        super().setUp()
+        self.git = autopilot_epicgit.build(self, pr=fix_tests.PR)
+
+    def start(self, event):
+        return decide.start(self.flow, event, 'the event text',
+                            epicstory.subject(event, flows.load_flow(self.flow)))['ref']
+
+    def test_a_pushed_fix_needs_no_decision(self):
+        ref = self.start(CI)
+        self.git.work({'README.md': 'fixed\n'}, push=False)
+        self.lose(ref)
+        with mock.patch.object(remotes, 'remote_sha', return_value=None):
+            self.assertEqual(decidecheck.over(self.facts(ref)), 'lookup')
+        self.assertEqual(decidecheck.over(self.facts(ref)), 'open')  # a local commit is no fix
+        self.git.work({'README.md': 'fixed again\n'})
+        self.assertEqual(decide.advance(ref)['state'], 'closed')
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def facts(self, ref):
+        job = decidestore.read_job(*decide.parse_ref(ref))
+        return {'flow': self.flow, 'event': job['event'], 'subject': job['subject'],
+                'at_start': job['state'], 'folder': None}
+
+    def test_a_remote_that_never_answers_ends_the_recovery(self):
+        ref = self.start(MERGE)
+        self.lose(ref)
+        self.limits(record_retries=1)
+        for number in (1, 2):
+            retry.failed(self.flow, 'record', epicstory.EPIC_ID, 'd1', f'read-{number}')
+        with mock.patch.object(remotes, 'remote_sha', return_value=None):
+            for state in ('unreadable', 'unrecovered', 'unrecovered'):
+                self.assertEqual(decide.advance(ref)['state'], state)
+        self.assertEqual((len(self.launch.calls), len(self.lost_problems(ref))), (1, 1))
 
 
 class EndStages(Lost, end_tests.EndCase):

@@ -29,7 +29,7 @@ from . import common, decidejob, decidelaunch, decideroute, sessions
 PROBLEM = 'legacy-job'  # the reason class of a start that the repair replaced
 ENDED = 'its job named the old plugin, which is gone'  # the `last_error` of its lost session
 SKIPPED = 'legacy job: AP flow recover'  # why the watchdog starts no such session again
-UNTRUSTED = '\n## Untrusted Text\n'
+UNTRUSTED = decidejob.UNTRUSTED
 COMMANDS = '\n## The Commands\n'
 SKILL_RE = re.compile(r'\n## The Skill Text\n\nRead this file first, before the event text: '
                       r'`([^`\n]+)`')

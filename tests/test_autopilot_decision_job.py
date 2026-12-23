@@ -58,6 +58,43 @@ class JobTest(unittest.TestCase):
                 self.assertIsNone(secret_in(job(event=event, subject=subject_of(event))))
 
 
+class ParseTest(unittest.TestCase):
+    """`parse_job` reads what `build_job` wrote: the source of the recovery of a lost decision."""
+
+    TEXT = ('The plan session waits.\n````text\nx\n````\n\n## The Rules of the User\n\n'
+            '## The Event\n- event: run-failed\n\n## The State at the Start\n- plan: fake')
+
+    def test_each_event_comes_back_with_its_ids_its_state_and_its_text(self):
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                subject = {**subject_of(event), 'review': 'draft'}
+                text = decidejob.build_job('flow-1.d1', 'flow-1', event, subject, self.TEXT, ['a rule'],
+                                           '/x/result.json', {'published': 'abc'})
+                self.assertEqual(decidejob.parse_job(text), {
+                    'decision': 'flow-1.d1', 'flow': 'flow-1', 'event': event, 'subject': subject,
+                    'state': {'published': 'abc'}, 'text': self.TEXT})
+
+    def test_the_form_of_the_state_section(self):
+        text = decidejob.build_job('f.d1', 'f', 'ci-failed', {'story': '1', 'pr': 'u'}, 'x', [], '/r',
+                                   {'published': 'abc'})
+        self.assertIn('- pr: u\n- story: 1\n\n## The State at the Start\n\nThe real state right '
+                      'before this job.', text)
+        self.assertIn('\n\n- published: abc\n\n## The Decision Model\n', text)
+        self.assertNotIn('The State at the Start', job())
+        self.assertEqual(decidejob.parse_job(job())['state'], {})
+
+    def test_a_job_of_2_2_1_has_a_source_and_another_form_has_none(self):
+        path = ROOT / 'tests' / 'fixtures' / 'legacy_221' / 'state' / 'flows'
+        found = [decidejob.parse_job(p.read_text(encoding='utf-8'))
+                 for p in path.glob('*/decisions/d*/job.md')]
+        self.assertTrue(found and all(found))
+        good = job()
+        for bad in (None, '', 'x', good.replace('## Untrusted Text', '## Text'),
+                    good.replace('- event: plan-prompt', '- event: other'),
+                    good.replace('- prompt: 3\n', ''), good.split('## The Rules')[0]):
+            self.assertIsNone(decidejob.parse_job(bad))
+
+
 DESIGN_EVENTS = ('design-prompt', 'design-format')
 STORY_EVENTS = ('plan-prompt', 'review-choice', 'run-failed', 'plan-change',  # Stories 11, 13
                 'ci-failed', 'merge-conflict')  # Story 12

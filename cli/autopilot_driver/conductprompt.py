@@ -376,14 +376,14 @@ def number(did):
 def newest_decision(flow, event, subject, after=None):
     """The ref of the newest decision of the flow with this event and subject and an id above
     after (a decision id `d<N>`), or None: a kill can come between a start and the record
-    write."""
+    write. A decision that replaced a lost one (`recovery`) is found through the lost one only."""
     root, best = decide.decisions_dir(flow), None
     for folder in sorted(root.iterdir()) if root.is_dir() else ():
         n = number(folder.name)
         if not n or n <= number(after):
             continue
         rec = common.read_json(folder / 'decision.json', {})
-        if isinstance(rec, dict) and rec.get('event') == event \
+        if isinstance(rec, dict) and rec.get('event') == event and not rec.get('recovery') \
                 and rec.get('subject') == subject and (best is None or n > best[0]):
             best = (n, rec.get('ref'))
     return best[1] if best else None
@@ -423,11 +423,16 @@ def event_text(sid, waiting, kind=DESIGN, left=()):
     return '\n'.join(lines)
 
 
+def source_of(flow, sid, waiting, kind=DESIGN):
+    """The event, the subject and the event text of a decision of the open prompt."""
+    return {'event': event_of(waiting, kind), 'subject': subject_of(sid, waiting),
+            'text': event_text(sid, waiting, kind, open_changes(flow, sid, kind))}
+
+
 def start(flow, sid, waiting, kind=DESIGN):
     """Hold the prompt, then start a decision for it; its ref, or None for a quiet flow."""
     hold(sid, waiting)
-    text = event_text(sid, waiting, kind, open_changes(flow, sid, kind))
-    view = decide.start(flow, event_of(waiting, kind), text, subject_of(sid, waiting))
+    view = decide.start(flow, **source_of(flow, sid, waiting, kind))
     return view['ref'] if view else None
 
 
@@ -456,7 +461,7 @@ def ask_no_start(flow, sid, waiting, rec, key, kind=DESIGN):
 
 def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
     """Advance the decision of the open prompt one step and act on its outcome."""
-    view = decide.advance(ref)
+    view = decide.advance(ref, source=lambda: source_of(flow, sid, waiting, kind))
     if view.get('state') != 'settled':
         hold(sid, waiting)  # also after a retry of decide or a restart of the conductor
         return {'did': 'decision', 'key': key, 'ref': ref, 'state': view.get('state')}
@@ -557,7 +562,8 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
     trivial answer, and cancel the open driver question of a decision that gave up, since its
     prompt is closed. The decision is abandoned: a closed prompt never opens again (its id is the
     seq of its own event), so no retry starts a model for it. A decision whose record cannot be read
-    has no known event: it goes on too. The results, one dict for each decision that changed."""
+    has the event of its `job.md`; with no known event it goes on too. The results, one dict for each
+    decision that changed."""
     if decide.flow_quiet(flow):
         return []
     skip = handled_key(sid, waiting) if waiting else None
@@ -566,13 +572,13 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
     for key, ref in sorted(((rec or {}).get('handled') or {}).items()):
         if key == skip or not decide.REF_RE.fullmatch(str(ref)) or still_open(key):
             continue
-        old = decide.read_safe(*decide.parse_ref(ref))[0]
-        if old and old['event'] not in events:
+        if decide.event_of(ref) not in (*events, None):
             continue
         view = decide.advance(ref, abandon=True)
         if view.get('state') != 'settled':
             continue
-        if view.get('outcome') == 'answered' and not logged(flow, decision=ref, trivial=True):
+        if view.get('outcome') == 'answered' \
+                and not logged(flow, decision=view['ref'], trivial=True):
             log_trivial(flow, view)
             done.append({'did': 'answered', 'key': key, 'ref': ref})
         elif view.get('outcome') == 'asked' and decidejob.draft_review(view['event'], view['subject']):

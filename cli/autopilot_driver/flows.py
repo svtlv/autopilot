@@ -397,6 +397,11 @@ def flow_sessions(flow):
     return out
 
 
+def requeue_command(flow, sid):
+    """The command that queues a story of the flow again: the owner action of a blocked story."""
+    return f'AP design step {sid} --flow {flow} --state queued'
+
+
 def flow_questions(flow):
     """The question records of the flow's queue (questions/q<N>.json), oldest first."""
     folder = common.flow_dir(flow) / 'questions'

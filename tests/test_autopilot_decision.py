@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
+    ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget, decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
     questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
@@ -768,7 +768,7 @@ class Limits(DecisionCase):
         asked = questions.add(self.flow, f"decision-{rec['ref']}", 'Which side?', 'both changed',
                               'recovery')
         self.end(rec)
-        with mock.patch.object(decide, 'drop_questions', side_effect=KeyboardInterrupt), \
+        with mock.patch.object(decideask, 'drop_questions', side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
             self.advance(rec)
         self.assertEqual(self.advance(rec)['state'], 'waiting')
@@ -1288,7 +1288,7 @@ class LegacyJob(DecisionCase):
     def test_a_kill_before_the_question_of_a_failed_repair(self):
         rec = self.legacy()
         with mock.patch.object(decidelegacy, 'rewrite_job', return_value=(None, 'legacy-job')), \
-                mock.patch.object(decide, 'ask', side_effect=KeyboardInterrupt), \
+                mock.patch.object(decideask, 'ask', side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
             self.advance(rec)
         self.assert_gave_up(self.advance(rec), 'legacy-job')  # the question, and no new repair

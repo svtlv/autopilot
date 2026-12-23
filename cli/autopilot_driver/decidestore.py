@@ -5,6 +5,9 @@ record; this module only reads and writes it.
 `read_safe` is the read of a past decision: it raises nothing, and it says why it has no record
 (`missing`, `damaged` or `denied`). `read_record` is for a caller that reports a wrong id.
 
+`read_job` gives the event of a decision from its `job.md`, and `save_pointer` writes the end of a
+decision whose record was lost (`decidelost`).
+
 `starts.json` is beside the record: the flow, the story, the session of the subject and the number
 of the starts. `save` writes it first, so the budget of the story (`decidebudget`) also counts a
 decision whose record cannot be read."""
@@ -15,7 +18,7 @@ from . import common, decidejob, decidelaunch
 
 REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>d[0-9]+)')
 OUT_DIR = decidelaunch.OUT_DIR  # the folder of a decision that the model may write: result.json
-RECORD, STARTS = 'decision.json', 'starts.json'
+RECORD, STARTS, JOB = 'decision.json', 'starts.json', 'job.md'
 STATES = ('starting', 'running', 'waiting', 'lost', 'checking', 'asking', 'settled')
 MISSING, DAMAGED, DENIED = 'missing', 'damaged', 'denied'  # why a record cannot be read
 
@@ -98,6 +101,28 @@ def read_starts(flow, did):
             and isinstance(kept.get('subject'), dict) and type(kept.get('starts')) is int:
         return kept
     return {}
+
+
+def read_job(flow, did):
+    """The parts of `job.md` of the decision (`decidejob.parse_job`), or None: the file is gone, it
+    has another form, or it belongs to another decision. A lost file comes back from the state
+    mirror first."""
+    path = folder(flow, did) / JOB
+    if not path.exists():
+        common.on_lost(path)
+    try:
+        found = decidejob.parse_job(path.read_bytes().decode('utf-8'))
+    except (OSError, ValueError):
+        return None
+    return found if found and (found['flow'], found['decision']) == (flow, ref_of(flow, did)) \
+        else None
+
+
+def save_pointer(flow, did, data):
+    """Write `replaced.json` of a decision whose record was lost (`decidelaunch.pointer` reads it).
+    data: `state`, `event`, `subject`, `story`, `ref` (the new decision), `problem` and `stopped`
+    (the sessions that the recovery stopped)."""
+    common.write_json(folder(flow, did) / decidelaunch.POINTER, data)
 
 
 def save(rec):

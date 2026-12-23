@@ -54,9 +54,7 @@ def reason_of(flow, sid, reason):
     return f'{reason}. {BLOCKS_ONLY}' if conductanswer.blockable(flow, sid) else reason
 
 
-def command(flow, sid):
-    """The command that queues the story again."""
-    return f'AP design step {sid} --flow {flow} --state queued'
+command = flows.requeue_command  # the command that queues the story again
 
 
 def retry(flow, sid, q):

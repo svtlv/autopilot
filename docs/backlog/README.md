@@ -118,6 +118,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
 69. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
     A retry that waits can start a model after the user answered the prompt.
+70. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
+    The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
 
 ## Not worth doing now (`worth: no`)
 

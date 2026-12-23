@@ -38,6 +38,10 @@ Other decisions:
 - `decisions/<id>/starts.json` keeps the counted starts of a decision and its story. So the story budget also counts a record that cannot be read.
 - The read retry uses `retry` step `record`, cause = decision id. The keys are `record_retries` (default 2) and `record_retry_delay` (default 5m).
 - New modules: `decidelost.py` (the failed read and the recovery) and `decideask.py` (the driver question, moved out of `decide.py`).
+- One more new module: `sessionstop.py`. It holds the stop rules that `conductheal.stop_old` and the recovery share.
+- The problem of a `closed` end is marked solved at once, because the owner has nothing to do. An open problem would keep the final pull request a draft.
+- The pointer keeps `abandoned: true` when a caller needs no result. A later pass with no `abandon` then also ends as `closed`.
+- An `unrecovered` view names an old model that can still run in `session`. A caller starts no new model while it lives (Task 5).
 - A decision with no story, the SIMPLE story and the epic story are never blocked. They get the driver question of today, with no timer. Story 8 gives it an end.
 
 ## Design
@@ -173,33 +177,33 @@ A failed remote lookup gives `unreadable`, so a later pass looks again. It count
 ### Task 3: Recover once from the saved job
 
 **Files:**
-- Create: `decideask.py`
-- Modify: `decidejob.py`, `decide.py`, `decidestore.py`, `decidelost.py`, `decidelaunch.py`, `conductprompt.py`, `conductfix.py`
+- Create: `decideask.py`, `sessionstop.py`
+- Modify: `decidejob.py`, `decide.py`, `decidestore.py`, `decidelost.py`, `decidelaunch.py`, `decidecheck.py`, `decidetries.py`, `decidelegacy.py`, `conductprompt.py`, `conductfix.py`, `conductheal.py`, `conductstop.py`, `epicstory.py`, `flows.py`
 - Modify: `driver.md` (Code Layout), `plugin/README.md`
 - Modify: `tests/test_autopilot_decision_read.py`, `tests/test_autopilot_decision_job.py`, `tests/test_autopilot_decision.py`
 
-- [ ] Move `question_text`, `asked_before`, `drop_questions` and `ask` to `decideask.py`, so `decide.py` stays below 600 lines.
-- [ ] Update `tests/test_autopilot_decision.py`: patch `decideask.ask` and `decideask.drop_questions`, not the old names in `decide`.
-- [ ] Add the section `## The State at the Start` to `build_job`. Add `decidejob.parse_job(text)`: event, ids, state and event text. It gives `None` for another form. A test pins the format.
-- [ ] Add `replaced.json` with the states `pending`, `old`, `replaced`, `closed` and `unrecovered`. It holds the event, the subject and the new ref. Write it with `common.write_json`.
-- [ ] Before each read of a missing `replaced.json`, call `common.on_lost(path)`. So the mirror gives the pointer back before the driver follows the old record.
-- [ ] Follow a `replaced` pointer in `conductfix.checked` and `conductfix.keep_sha`: they read and write the new record.
-- [ ] `conductprompt.catch_up`: with no valid record, take the event from `job.md`.
-- [ ] Give `decide.start` the argument `recovery` (the old ref). `new_record` writes it in its first save. `newest_decision` skips a record with `recovery`, so another change request with the same event and subject cannot adopt it.
-- [ ] Take the source from `job.md`. With no usable `job.md`, take it from the caller: `decide.advance(ref, source=...)`. `conductprompt.follow` builds it from the session and its open prompt (event, subject, `event_text`). So a missing `job.md` alone never gives a source that is gone.
-- [ ] Recover under the record lock of the old id, in the order of the diagram. `decide.advance` gives `start` to `decidelost` as an argument, so no import cycle exists.
-- [ ] With a `pending` pointer, first adopt the decision whose `recovery` is the old ref. Do this before each other check, because the replacement can have used the last start of the story.
-- [ ] Find the old model sessions by `decision` in their meta. Stop them with `control`, as `conductheal.stop_old` does. This comes before the checks of the source and of `abandon`.
-- [ ] Cancel the questions of `decision-<ref>`. Also cancel the old driver question: its sender is `driver`, and its fixed text names `decision <ref>`.
-- [ ] Give the two waits an end with `retry` step `record`: cause `<id>:stop` (a session does not stop) and cause `<id>:lookup` (a remote lookup fails). Use the same states as for a failed read. When spent, the view is `unrecovered` and no model starts. For a live old session, the owner action is `AP stop <session>`, and no later retry starts a model while it lives.
-- [ ] Apply the table "When is the work done already?" before each new start.
-- [ ] Before a new start for a prompt event, check the inbox with `conductanswer.prompt_state` under `watch.answer_lock`. `pending` gives `unreadable` and starts no model. Compare the prompt ids as text. Move the function down when an import cycle appears.
-- [ ] A quiet flow (`decide.start` gives `None`) keeps the pointer `pending` and gives `unreadable`.
-- [ ] A record with `recovery` that settles `gave-up` asks no question, and its view is `unrecovered`, also for a reason of `decidecheck.REFUTED`. So `conductfix.gave_up` starts no further attempt for it. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
-- [ ] `decidelaunch.resume_refusal` reads the pointer first, with the same restore. It refuses a session of a decision with a `pending`, `replaced`, `closed` or `unrecovered` pointer.
-- [ ] Each `closed` and `unrecovered` end writes one problem with `retry.problem` (class `decision`, cause = old id), with the owner action for `unrecovered`.
-- [ ] Test: an open prompt starts one decision that counts as a story start; a closed prompt writes one problem; `ci-failed` and `merge-conflict` with the fix pushed give `closed` and start no model; a kill between `decide.start` and the pointer `replaced` starts no second decision, also when it used the last start; the old record that comes back before the start is used; a missing `job.md` with an open prompt still starts one decision; a source that is gone gives `unrecovered`; a restart does not recover again; no old session runs at each end; a resume is refused while the pointer is `pending`; a lost `replaced.json` comes back and the old record stays inactive; an answer in the inbox starts no model; the old driver question is cancelled; a refuted result of the new decision starts no attempt; a stop or a lookup that always fails ends as `unrecovered`; a second change request does not adopt the replacement of the first one.
-- [ ] Run `python3 -m unittest tests.test_autopilot_decision_read tests.test_autopilot_decision_job tests.test_autopilot_decision tests.test_autopilot_conductor_fix tests.test_autopilot_layout`.
+- [x] Move `question_text`, `asked_before`, `drop_questions` and `ask` to `decideask.py`, so `decide.py` stays below 600 lines.
+- [x] Update `tests/test_autopilot_decision.py`: patch `decideask.ask` and `decideask.drop_questions`, not the old names in `decide`.
+- [x] Add the section `## The State at the Start` to `build_job`. Add `decidejob.parse_job(text)`: event, ids, state and event text. It gives `None` for another form. A test pins the format.
+- [x] Add `replaced.json` with the states `pending`, `old`, `replaced`, `closed` and `unrecovered`. It holds the event, the subject and the new ref. Write it with `common.write_json`.
+- [x] Before each read of a missing `replaced.json`, call `common.on_lost(path)`. So the mirror gives the pointer back before the driver follows the old record.
+- [x] Follow a `replaced` pointer in `conductfix.checked` and `conductfix.keep_sha`: they read and write the new record.
+- [x] `conductprompt.catch_up`: with no valid record, take the event from `job.md`.
+- [x] Give `decide.start` the argument `recovery` (the old ref). `new_record` writes it in its first save. `newest_decision` skips a record with `recovery`, so another change request with the same event and subject cannot adopt it.
+- [x] Take the source from `job.md`. With no usable `job.md`, take it from the caller: `decide.advance(ref, source=...)`. `conductprompt.follow` builds it from the session and its open prompt (event, subject, `event_text`). So a missing `job.md` alone never gives a source that is gone.
+- [x] Recover under the record lock of the old id, in the order of the diagram. `decide.advance` gives `start` to `decidelost` as an argument, so no import cycle exists.
+- [x] With a `pending` pointer, first adopt the decision whose `recovery` is the old ref. Do this before each other check, because the replacement can have used the last start of the story.
+- [x] Find the old model sessions by `decision` in their meta. Stop them with `control`, as `conductheal.stop_old` does. This comes before the checks of the source and of `abandon`.
+- [x] Cancel the questions of `decision-<ref>`. Also cancel the old driver question: its sender is `driver`, and its fixed text names `decision <ref>`.
+- [x] Give the two waits an end with `retry` step `record`: cause `<id>:stop` (a session does not stop) and cause `<id>:lookup` (a remote lookup fails). Use the same states as for a failed read. When spent, the view is `unrecovered` and no model starts. For a live old session, the owner action is `AP stop <session>`, and no later retry starts a model while it lives.
+- [x] Apply the table "When is the work done already?" before each new start.
+- [x] Before a new start for a prompt event, check the inbox with `conductanswer.prompt_state` under `watch.answer_lock`. `pending` gives `unreadable` and starts no model. Compare the prompt ids as text. Move the function down when an import cycle appears.
+- [x] A quiet flow (`decide.start` gives `None`) keeps the pointer `pending` and gives `unreadable`.
+- [x] A record with `recovery` that settles `gave-up` asks no question, and its view is `unrecovered`, also for a reason of `decidecheck.REFUTED`. So `conductfix.gave_up` starts no further attempt for it. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
+- [x] `decidelaunch.resume_refusal` reads the pointer first, with the same restore. It refuses a session of a decision with a `pending`, `replaced`, `closed` or `unrecovered` pointer.
+- [x] Each `closed` and `unrecovered` end writes one problem with `retry.problem` (class `decision`, cause = old id), with the owner action for `unrecovered`.
+- [x] Test: an open prompt starts one decision that counts as a story start; a closed prompt writes one problem; `ci-failed` and `merge-conflict` with the fix pushed give `closed` and start no model; a kill between `decide.start` and the pointer `replaced` starts no second decision, also when it used the last start; the old record that comes back before the start is used; a missing `job.md` with an open prompt still starts one decision; a source that is gone gives `unrecovered`; a restart does not recover again; no old session runs at each end; a resume is refused while the pointer is `pending`; a lost `replaced.json` comes back and the old record stays inactive; an answer in the inbox starts no model; the old driver question is cancelled; a refuted result of the new decision starts no attempt; a stop or a lookup that always fails ends as `unrecovered`; a second change request does not adopt the replacement of the first one.
+- [x] Run `python3 -m unittest tests.test_autopilot_decision_read tests.test_autopilot_decision_job tests.test_autopilot_decision tests.test_autopilot_conductor_fix tests.test_autopilot_layout`.
 
 ### Task 4: Give the review findings to the decision model
 
