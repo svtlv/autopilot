@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import ciwait, common, conductor, mirror, retry  # noqa: E402
+import test_autopilot_netwait as netcase  # noqa: E402  (the supervisor with scripted runs)
+from autopilot_driver import ciwait, common, conductor, control, mirror, retry  # noqa: E402
 
 FLOW = 'flow-retry'
 H = 3600
@@ -432,6 +433,54 @@ class LostFile(Tries):
         self.assertTrue(path.is_file())
         log = common.read_jsonl(path.with_name('decisions.jsonl'))
         self.assertEqual([d['kind'] for d in log if d.get('restored')], ['recovery'])
+
+
+class RestartLimit(Case):
+    """The restarts of a runner session: `max_restarts`, else `<retry_step>_retries`."""
+
+    def limit(self, **meta):
+        return retry.restart_limit({'repo': str(self.repo), **meta})
+
+    def test_the_defaults_and_a_config_value_of_each_step(self):
+        steps = ('plan', 'run', 'design')
+        self.assertEqual([self.limit(retry_step=s) for s in steps], [2, 5, 2])
+        self.user_config('retries = 4', 'run_retries = 7')
+        self.assertEqual([self.limit(retry_step=s) for s in steps], [4, 7, 4])
+
+    def test_the_number_of_a_flag_or_of_an_old_session_wins(self):
+        self.user_config('run_retries = 7')
+        self.assertEqual(self.limit(retry_step='run', max_restarts=0), 0)
+        self.assertEqual(self.limit(max_restarts=3), 3)  # an old session has no retry_step
+        self.assertEqual(self.limit(), 5)
+
+    def test_a_session_with_no_flow_reads_its_limits_repository_after_a_resume(self):
+        worktree = self.tmp / 'worktree'
+        self.repo_config('run_retries = 9')
+        self.repo_config('run_retries = 1', repo=worktree)
+        first = {'repo': str(worktree), 'source_repo': str(self.repo),
+                 'limits_repo': str(self.repo), 'retry_step': 'run'}
+        resumed = dict(control.resume_extra(first), repo=str(worktree), retry_step='run')
+        self.assertNotIn('source_repo', resumed)
+        self.assertEqual(retry.restart_limit(resumed), 9)
+
+
+class LiveRestartLimit(netcase.WaitCase):
+
+    def test_a_new_value_applies_to_a_live_session_and_keeps_the_used_restarts(self):
+        config = self.dir / 'user-config'
+        patcher = mock.patch.dict(os.environ, {'AUTOPILOT_CONFIG': str(config)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def set_limit(retries):
+            config.write_text(f'[limits]\nrun_retries = {retries}\n', encoding='utf-8')
+
+        set_limit(1)
+        sup = self.session('error: one', ('error: two', 1, lambda sup: set_limit(3)),
+                           'error: three', 'error: four', max_restarts=None, retry_step='run')
+        sup.run()
+        self.assertEqual((sup.state['status'], len(self.attempts)), ('failed', 4))
+        self.assertEqual(self.event(sup, 'failed')['reason'], 'restart limit reached (3)')
 
 
 if __name__ == '__main__':

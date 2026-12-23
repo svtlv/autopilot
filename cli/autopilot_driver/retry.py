@@ -225,13 +225,23 @@ def main_checkout(folder):
 
 def repo_of(flow, meta=None):
     """The repository whose config holds the limits: the `repo` of flow.json. With no flow, the
-    `source_repo` of the session (its meta), else its main checkout. So a story worktree never
-    sets its own limits."""
+    `limits_repo` of the session (its meta), else its `source_repo`, else its main checkout. So a
+    story worktree never sets its own limits."""
     info = flow_info(flow)
     if info and info.get('repo'):
         return info['repo']
     meta = meta or {}
-    return meta.get('source_repo') or main_checkout(meta.get('repo'))
+    return meta.get('limits_repo') or meta.get('source_repo') or main_checkout(meta.get('repo'))
+
+
+def restart_limit(meta):
+    """The restarts that a runner session may use now: the number in `max_restarts` (its
+    `--max-restarts` flag, or an old session), else `<retry_step>_retries` of the config."""
+    step = meta.get('retry_step')
+    if step and meta.get('max_restarts') is None:
+        flow = meta.get('flow')
+        return lookup(step, 'retries', repo_of(flow, meta), flow)[0]
+    return int(meta.get('max_restarts', 5))
 
 
 def clean(text):

@@ -89,7 +89,7 @@ def build_parser(description=None):
     sidecli.add_parsers(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--flow', help='flow id shared by the sessions of one full run')
     s.add_argument('--step', help='a story of the flow\'s design: without --desc the '
                                   'description comes from the design')
@@ -98,7 +98,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser('plan-review')
     s.add_argument('plan')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--flow', help='flow id shared by the sessions of one full run')
     s.set_defaults(fn=cmd_plan_review)
     runcmd.add_parser(sub)

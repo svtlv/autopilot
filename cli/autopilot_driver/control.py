@@ -18,8 +18,8 @@ from .wake import host_session_id
 
 # the keys of session.json that start_session writes itself
 SESSION_KEYS = ('start_branch', 'kind', 'target', 'repo', 'argv', 'cli_args', 'owner', 'tab',
-                'max_restarts', 'created', 'flow', 'executor', 'policy', 'created_iso',
-                'repo_hash', 'plan_review', 'baseline', 'launch', 'account',
+                'max_restarts', 'retry_step', 'created', 'flow', 'executor', 'policy',
+                'created_iso', 'repo_hash', 'plan_review', 'baseline', 'launch', 'account',
                 'executor_fallback_reason', 'login_vars', 'login_marks', 'path_rule',
                 'runner_command')
 # extras that belong to one start only (op_id: the run --step that started it, restore_from: the
@@ -223,7 +223,9 @@ def resume_session(sdir, meta, account_record=None, by=None):
         try:
             result = j.step('launch', lambda: sessions.launch_reserved(
                 new, meta['kind'], meta['target'], meta.get('cli_args', []),
-                meta.get('max_restarts', 5), flow, extra), check=lambda: sessions.launched(new))
+                # a session with a retry step and no flag reads the config again
+                meta.get('max_restarts', None if meta.get('retry_step') else 5), flow, extra),
+                check=lambda: sessions.launched(new))
         except SystemExit:  # the launch was refused
             if not (state_root() / 'sessions' / new / 'session.json').is_file():
                 j.finish()  # it made no session: the next resume begins again

@@ -36,7 +36,7 @@ DRIVER_DOC = ROOT / 'plugin/skills/autopilot/references/driver.md'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
     backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, epicsync, flows, gate,
-    gitlock, journal, layout, procinfo, publish, questions, runcmd, sessions, steps)
+    gitlock, journal, layout, procinfo, publish, questions, retry, runcmd, sessions, steps)
 from autopilot_driver.supervisor import Supervisor  # noqa: E402
 from autopilot_driver.worktree import porcelain_paths  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1333,6 +1333,52 @@ class RunNewWorktree(KillCase):
         self.assert_state_sound(ctx.state)
         self.assertEqual(self.snapshot(ctx), expected)
 
+    def test_a_rerun_with_no_flag_keeps_the_restart_flag_of_the_stopped_run(self):
+        ctx = self.fixture(self.dir / 'case')
+        self.addCleanup(self.cleanup, ctx)
+        res = self.command(ctx, 'new-worktree.commit.done', '--max-restarts', '1')
+        self.assertEqual(res.returncode, KILLED, explain(res))
+        res = self.command(ctx, None)
+        self.assertEqual(res.returncode, 0, explain(res))
+        sid = json.loads(res.stdout.strip().splitlines()[-1])['session']
+        meta = common.read_json(ctx.state / 'sessions' / sid / 'session.json')
+        self.assertEqual(meta.get('max_restarts'), 1)
+        self.assertNotIn('retry_step', meta)
+
+    def test_a_resume_keeps_the_limits_checkout_and_the_number_of_an_old_session(self):
+        ctx = self.fixture(self.dir / 'case', flow=False)
+        self.addCleanup(self.cleanup, ctx)
+
+        def session(res):
+            self.assertEqual(res.returncode, 0, explain(res))
+            sid = json.loads(res.stdout.strip().splitlines()[-1])['session']
+            return sid, common.read_json(ctx.state / 'sessions' / sid / 'session.json')
+
+        def resume(sid):
+            res = run_cli(['stop', sid], ctx.state, cwd=ctx.repo, env=ctx.env)
+            self.assertEqual(res.returncode, 0, explain(res))
+            return session(run_cli(['resume', sid], ctx.state, cwd=ctx.repo, env=ctx.env))
+
+        first, meta = session(self.command(ctx, None))
+        self.assertEqual((meta.get('retry_step'), meta.get('max_restarts')), ('run', None))
+        second, meta = resume(first)
+        self.assertNotIn('source_repo', meta)
+        self.assertNotIn('max_restarts', meta)
+        self.assertEqual((meta['retry_step'], os.path.realpath(meta['limits_repo'])),
+                         ('run', os.path.realpath(ctx.repo)))
+        for folder, retries in ((ctx.repo, 7), (Path(meta['repo']), 1)):
+            config = folder / '.autopilot/config'
+            config.parent.mkdir(exist_ok=True)
+            with config.open('a', encoding='utf-8') as out:
+                out.write(f'\n[limits]\nrun_retries = {retries}\n')
+        self.assertEqual(retry.restart_limit(meta), 7)
+        old = dict(meta, max_restarts=3)  # a session of an older driver
+        del old['retry_step'], old['limits_repo']
+        common.write_json(ctx.state / 'sessions' / second / 'session.json', old)
+        _, meta = resume(second)
+        self.assertEqual(meta.get('max_restarts'), 3)
+        self.assertNotIn('retry_step', meta)
+
     def test_the_rerun_takes_the_plan_from_the_worktree_after_the_restore(self):
         ctx = self.fixture(self.dir / 'case')
         self.addCleanup(self.cleanup, ctx)
@@ -2223,6 +2269,23 @@ class StoryOperations(KillCase):
                 self.assertTrue(set(flags) <= set(meta['argv']), meta['argv'])
                 self.assertEqual(self.info(ctx)['steps']['1']['plan'], plan)
                 self.assertEqual(left_journals(ctx.state), [])
+
+    def test_a_run_step_keeps_the_restart_flag_and_the_story_step(self):
+        """The rerun has no flag, as a conductor restart before the session exists."""
+        for name, flag, kept in (('flag', ['--max-restarts', '1'], (1, None)),
+                                 ('none', [], (None, 'run'))):
+            with self.subTest(name):
+                ctx = self.story_fixture(self.dir / name)
+                self.addCleanup(self.cleanup, ctx)
+                self.run_killed(['run', '--plan', STORY_PLAN, '--flow', ctx.flow, '--step', '1',
+                                 *flag], 'run-step.launch.before', state=ctx.state, cwd=ctx.wt,
+                                env=ctx.env)
+                res = self.run_step(ctx, None)
+                self.assertEqual(res.returncode, 0, explain(res))
+                sid = json.loads(res.stdout.strip().splitlines()[-1])['session']
+                meta = common.read_json(ctx.state / 'sessions' / sid / 'session.json')
+                self.assertEqual(meta['step'], '1')
+                self.assertEqual((meta.get('max_restarts'), meta.get('retry_step')), kept)
 
     def test_a_run_step_with_a_session_refuses_another_plan(self):
         ctx = self.story_fixture(self.dir / 'case')

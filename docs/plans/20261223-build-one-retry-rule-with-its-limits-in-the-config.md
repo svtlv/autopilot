@@ -152,14 +152,14 @@ Behavior that changes with the new defaults:
 - Modify: `cli.py`, `plancmd.py`, `runcmd.py`, `designsession.py`, `conductor.py`, `control.py`, `sessions.py`, `retry.py`, `supervisor/core.py`
 - Modify: the matching test files in `tests/`
 
-- [ ] Make `--max-restarts` default to none.
-- [ ] With no flag, keep the retry step (`plan`, `run` or `design`) in a new field `retry_step` of `session.json`. Do not use `step`: it identifies the story. A flag keeps its number in `max_restarts` and wins.
-- [ ] Keep the flag in both run journals (`run --step`, `run --new-worktree`). A rerun with no session yet uses the stored number.
-- [ ] Keep the repository of the limits in a new field `limits_repo` of `session.json`. `control.resume_extra` removes `source_repo` but keeps this field. `retry.repo_of` reads it first for a session with no flow.
-- [ ] Let the supervisor read `<step>_retries` at each check. Keep the used restarts.
-- [ ] Keep the number of an old session with no `retry_step` field. Keep the same rule for a resume.
-- [ ] Test: defaults 2, 5 and 2; a config value; the flag wins; a new value applies to a live session; an old `session.json`; the story `step` stays; a conductor restart before the session exists keeps the flag; a resumed standalone run in a new worktree reads the limits of its source checkout.
-- [ ] Run the changed session test files.
+- [x] Make `--max-restarts` default to none.
+- [x] With no flag, keep the retry step (`plan`, `run` or `design`) in a new field `retry_step` of `session.json`. Do not use `step`: it identifies the story. A flag keeps its number in `max_restarts` and wins.
+- [x] Keep the flag in both run journals (`run --step`, `run --new-worktree`). A rerun with no session yet uses the stored number.
+- [x] Keep the repository of the limits in a new field `limits_repo` of `session.json`. `control.resume_extra` removes `source_repo` but keeps this field. `retry.repo_of` reads it first for a session with no flow.
+- [x] Let the supervisor read `<step>_retries` at each check. Keep the used restarts.
+- [x] Keep the number of an old session with no `retry_step` field. Keep the same rule for a resume.
+- [x] Test: defaults 2, 5 and 2; a config value; the flag wins; a new value applies to a live session; an old `session.json`; the story `step` stays; a conductor restart before the session exists keeps the flag; a resumed standalone run in a new worktree reads the limits of its source checkout.
+- [x] Run the changed session test files.
 
 ### Task 6: Show the limits in the template, `doctor` and `report`
 

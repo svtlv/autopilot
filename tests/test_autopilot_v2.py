@@ -66,7 +66,8 @@ class Repo(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         return json.loads(res.stdout.strip().splitlines()[-1])
 
-    def start_plan(self, *flags, args=('--desc', 'add caching'), env_extra=None):
+    def start_plan(self, *flags, args=('--desc', 'add caching'), env_extra=None,
+                   command=('plan',), limit=('--max-restarts', '0')):
         """Start `plan` with a runner that records its argv; (session.json, runner argv)."""
         autopilot_ready.configs(self.repo)
         base = Path(self.tmp.name)
@@ -96,7 +97,7 @@ class Repo(unittest.TestCase):
                     'CODEX_THREAD_ID'):
             env.pop(var, None)
         env.update(env_extra or {})
-        start = self.drive('plan', *args, '--max-restarts', '0', *flags, env=env)
+        start = self.drive(*command, *args, *limit, *flags, env=env)
         meta = json.loads((Path(start['state_dir']) / 'session.json').read_text(encoding='utf-8'))
         deadline = time.time() + 30
         # the file exists before the runner writes its text: wait for the text
@@ -116,6 +117,26 @@ class Repo(unittest.TestCase):
                     (common.read_json(state, {}) or {}).get('child_pid'))):
             time.sleep(0.1)
         return meta, runner
+
+
+class RetryStep(Repo):
+    """session.json keeps the retry step with no `--max-restarts`, else the number of the flag."""
+
+    def test_each_start_command(self):
+        self.write('docs/plans/p.md', '# Plan: p\n\n### Task 1: a\n- [ ] a\n')
+        self.write('docs/designs/e.md', '# Epic\n')
+        repo = os.path.realpath(self.repo)
+        for command, args, step in ((('plan',), ('--desc', 'add caching'), 'plan'),
+                                    (('plan-review',), ('docs/plans/p.md',), 'plan'),
+                                    (('design', 'review'), ('docs/designs/e.md',), 'design')):
+            with self.subTest(command=command):
+                meta, _ = self.start_plan(command=command, args=args, limit=())
+                self.assertEqual(meta.get('retry_step'), step)
+                self.assertNotIn('max_restarts', meta)
+                self.assertEqual(os.path.realpath(meta['limits_repo']), repo)
+                meta, _ = self.start_plan(command=command, args=args)
+                self.assertEqual(meta.get('max_restarts'), 0)
+                self.assertNotIn('retry_step', meta)
 
 
 class DocsLayout(Repo):

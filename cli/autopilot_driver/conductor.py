@@ -78,7 +78,6 @@ POLL_S = float(os.environ.get('AUTOPILOT_CONDUCT_POLL_S', 2))
 # how long a quiet flow waits for the model of a change request that does not stop yet: longer than
 # `sessions.REGISTER_WAIT_S`, the time in which a supervisor may still register
 END_WAIT_S = 90
-MAX_RESTARTS = 2                # the default of `design create`
 FORMAT_EVENT = 'design-format'
 RESULT_EVENT = 'design-written'  # the event of the result line of a design session
 ENDED = ('done', 'failed', 'stopped')
@@ -290,7 +289,7 @@ class Conductor:
             with contextlib.redirect_stdout(out):
                 sid = designsession.start_create(self.flow, info.get('task') or '',
                                                  list(info.get('cli_args') or ()),
-                                                 MAX_RESTARTS, False, report=False)
+                                                 None, False, report=False)
         except (SystemExit, flows.FlowError, common.LockTimeout) as exc:
             problem = conductprompt.problem_of(exc, out.getvalue())
             sys.stdout.write(out.getvalue())
