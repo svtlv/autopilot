@@ -3351,6 +3351,7 @@ entry file
         flows
         design
         uncommitted · decidejob · decidelaunch
+        retry
         timing · place · docsconfig · layout · routerlog · classifier · notify · resumematch
         plancheck · toolcheck · ciwait
         ini · configfile · journal · limits · mirror · remotes · updates · wake · worktree · findcli
@@ -3389,6 +3390,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `probeaccount.py` | `probe account-resume`: the same-session check of a Claude or Codex resume under another account folder, with the carry between the two calls |
 | `patterns.py` | regular expressions and fixed texts that read the runner output; the lines of a design session (`DESIGN_REVIEW_LINE_RE`, `DESIGN_FINDINGS_END_RE`, `DESIGN_EPIC_WRITTEN_RE`, `DESIGN_RESULT_RE`, `DESIGN_REVIEW_DONE_RE`, the draft problem lines, `EPIC_PROBLEMS_HEAD`, `START_STORY_Q`, `STOP_HERE`) |
 | `timing.py` | durations, the response-time policy, `policy`, `timer`, `ask-timer` |
+| `retry.py` | the retry rule: the limits of `[limits]` in the user and repository autopilot config (the steps, the common keys, `story_decision_starts`, the shipped step values and the ranges), the value and the source of one step and field (`lookup`, `story_start_limit`), the bad and unknown keys with one note each in the flow log, and the repository of the limits (`repo_of`); it never raises for a config that it cannot read; imports only `common`, `ini` and `timing` |
 | `limits.py` | usage-limit reset times, the limit view of a session |
 | `resumematch.py` | the ralphex session resume: the runner versions that have it (`session_resume`), the warnings about settings that break it (`setting_warnings`), the notes about model pins (`model_notes`) and the decision lines of a start that cannot resume (`start_decisions`, `executor_change`, `note_rules`); imports only `common`, `ini` and `patterns` |
 | `ini.py` | INI files and config paths, the line readers of agrouter (`ini_items`) and ralphex (`ralphex_items`), the runner settings as ralphex reads them (`runner_settings`), all lines of one setting (`setting_spans`), the reader of a tool (`reader`), the test for a file inside a repository (`in_repository`), `config-set`, `config-show`, `config-unset` |
