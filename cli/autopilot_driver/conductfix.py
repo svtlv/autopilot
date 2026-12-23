@@ -240,13 +240,16 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
         return attempt()
     ref = entry['refs'][-1]
     if gone and decidetries.due(decide.read_record(*decide.parse_ref(ref))) and gone():
-        decide.advance(ref, abandon=True)  # the user ended the cause during the retry delay
-        return FIXED
+        view = decide.advance(ref, abandon=True)  # the user ended the cause during the delay
+        return FIXED if view.get('state') == 'settled' else WAIT  # WAIT: a resume runs
     view = decide.advance(ref)
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':
         return FIXED
+    # given up as the cause ended, but a resume ran its model: its failure blocks nothing
+    if gone and view.get('abandoned') and (view.get('outcome') == 'gave-up' or gone()):
+        return attempt()
     if view.get('outcome') == 'asked':
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:

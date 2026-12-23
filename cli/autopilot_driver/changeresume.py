@@ -112,10 +112,13 @@ def end_decisions(flow, sid, refs):
     nobody follows it any more. False when a model may still run: the caller tries again."""
     why = f'the change requests of {name_of(sid)} left its plan'
     for ref in refs:
-        rec = decide.view(decide.read_record(*decide.parse_ref(ref)))
+        # first: from here no other caller (`decide wait`) starts a retry of the model
+        rec = decide.advance(ref, abandon=True)
         if not conductheal.stop_old(flow, sid, rec['session'], why):
             return False
-        decide.advance(ref, abandon=True)  # one that waits for a retry starts no model later
+        rec = decide.advance(ref)  # settle it now that its model stopped
+        if rec['state'] != 'settled':  # an `AP resume` runs: its model can still start
+            return False
         questions.cancel(flow, why, sender=f'decision-{ref}')  # a question of the model
         cancel_question(flow, rec['driver_question'], why)
     return True

@@ -35,10 +35,10 @@ Rules:
   run again with the flag, once: a run that the rule started gets `run-failed` when it fails.
 - A long limit of another kind also gets `run-failed`: in this mode no chat resumes the run at
   the reset ("Long Limits" in `limits.md`), so the conductor would wait for ever.
-- `catch_up` advances the decision of each failed session that a newer run replaced (a resume
-  of the user or of the model): its outcome is logged, and its open question (`asked`, or the
-  driver question of `gave-up`) is cancelled, since no one acts on its answer now. It gets no new
-  start (`abandon` of `decide.advance`).
+- `catch_up` advances the decision of each failed session that the story left (a newer run, a
+  resume of the user or of the model, or the end of the story): its outcome is logged, and its
+  open question (`asked`, or the driver question of `gave-up`) is cancelled, since no one acts on
+  its answer now. It gets no new start (`abandon` of `decide.advance`).
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
@@ -134,8 +134,8 @@ def catch_up(flow, rec):
             refs = entry_of(story, session)['refs']
             if not refs or story['stage'] == 'run' and story['run_session'] == session:
                 continue  # no decision, or `handle` follows it
-            # another run of the story: its decision starts no model again
-            view = decide.advance(refs[-1], abandon=story['run_session'] != session)
+            # the story left this run (another run, or it ended): no model starts again
+            view = decide.advance(refs[-1], abandon=True)
             if view.get('state') != 'settled':
                 continue
             qid = view.get('qid') if view.get('outcome') == 'asked' \

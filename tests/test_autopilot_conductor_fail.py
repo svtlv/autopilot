@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeresume, common, conductfail, conductor, conductrec, conductstop, conductstory, decide,
-    flows, questions, retry, simplestory)
+    changeresume, common, conductfail, conductheal, conductor, conductrec, conductstop,
+    conductstory, decide, flows, journal, questions, retry, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
@@ -130,6 +130,32 @@ class NoRetryForReplacedWork(FailCase):
         self.session(self.new_id('run', '1'), 'run', '1', self.worktree('1'))
         self.advance()
         self.assert_no_new_start(ref)
+
+    def test_the_end_of_the_story(self):
+        ref = self.waiting()
+        flows.set_step(self.flow, '1', 'blocked', reason='the user blocks it')
+        self.advance()
+        self.assert_no_new_start(ref)
+
+    def test_no_other_caller_starts_a_retry_while_a_batch_ends(self):
+        ref = self.waiting()
+
+        def stop_old(*_):  # `decide wait` of another process, when the delay is over
+            with mock.patch.object(common, 'now', return_value=time.time() + 600):
+                decide.advance(ref)
+            return True
+
+        with mock.patch.object(conductheal, 'stop_old', stop_old):
+            self.assertTrue(changeresume.end_decisions(self.flow, '1', [ref]))
+        self.assertEqual(len(self.decision(ref)['starts']), 1)
+
+    def test_a_batch_does_not_end_while_a_resume_runs(self):
+        ref = self.waiting()
+        session = self.decision(ref)['starts'][-1]['session']
+        folder = common.state_root() / 'sessions' / session
+        with common.file_lock(journal.ops_dir(sdir=folder) / 'resume.lock'), \
+                mock.patch.object(conductheal, 'stop_old', return_value=True):
+            self.assertFalse(changeresume.end_decisions(self.flow, '1', [ref]))
 
     def test_the_end_of_a_change_batch(self):
         ref = self.waiting()

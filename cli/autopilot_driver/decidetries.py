@@ -15,7 +15,7 @@ stopped session, a quiet flow) is no problem. This module writes through `retry`
 calls it under the lock of the decision.
 `conductfix` only reads `due`.
 """
-from . import common, decidebudget, decidejob, decidelegacy, flows, retry
+from . import common, decidebudget, decidejob, decidelegacy, flows, guard, retry
 
 STEP = 'decision'  # the step of the retry rule, and the class of its problem
 DEFAULT_WAIT = retry.SHIPPED[STEP]['wait']  # of a start that has no time limit in any record
@@ -61,6 +61,12 @@ def count(rec):
         if s.get('problem') != decidelegacy.PROBLEM])
 
 
+def reopen(rec):
+    """`AP resume` runs the newest start again: the delay counts from its next failure."""
+    begun = rec['starts'][-1]
+    retry.reopen(*key(rec), try_id(begun, len(rec['starts']) - 1))
+
+
 def next_start(rec, problem):
     """The newest start failed with problem: `spent` (no new start), `waiting` (a new start
     after `decision_retry_delay`) or `ready`."""
@@ -72,9 +78,26 @@ def next_start(rec, problem):
     return retry.failed(*key(rec), try_id(begun, number))['state']
 
 
+def resumed(begun):
+    """True when `AP resume` runs the ended start begun again: a newer session resumes its
+    session, or the judged session had no supervisor (`unlaunched`) and a launch of the same id
+    goes on now."""
+    sid = begun.get('session')
+    if not sid:
+        return False
+    newest = guard.newest(sid)
+    if newest != (begun.get('newest') or sid):
+        return True
+    if not begun.get('unlaunched'):
+        return False
+    st = common.read_json(common.state_root() / 'sessions' / newest / 'state.json', {}) or {}
+    return bool(st.get('pid')) or st.get('status') == 'starting'
+
+
 def due(rec):
     """True when the decision waits and its delay is over: its next advance starts a model."""
-    return rec.get('state') == 'waiting' and retry.check(*key(rec))['state'] == 'ready'
+    return rec.get('state') == 'waiting' and not resumed(rec['starts'][-1]) \
+        and retry.check(*key(rec))['state'] == 'ready'
 
 
 def record(rec, problem):

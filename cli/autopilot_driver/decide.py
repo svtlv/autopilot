@@ -17,7 +17,9 @@ the decision is `settled`:
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
-job_sha, file_sha, outcome, summary, qid, check, driver_question). The id is `d<N>`, counted
+job_sha, file_sha, outcome, summary, qid, check, driver_question, and `stale_questions` from
+before the cancel of the model questions of an ended start until the queue takes it). Each pass
+cancels them again, and no new model starts and no driver question comes before that. The id is `d<N>`, counted
 under the lock of the decisions folder. `ref` (`<flow>.d<N>`) names it outside the flow, and it
 is the target and the `decision` of each session, so two flows of one repository never share a
 target.
@@ -38,6 +40,13 @@ Rules:
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
   folder, a missing skill text (`no-skill`) and the budget of the story settle at once, with no
   retry. The retry rule counts the tries and writes the `decision` problem (`decidetries`).
+- A session that resumes an ended start (`AP resume` during the delay) takes the place of the
+  retry: the decision follows it and keeps its result. So does a session that ended with no
+  supervisor and gets one later (`decidetries.resumed`). A decision that ended resumes no session.
+- A start whose supervisor never registered gets the same id again, but not beside or after an
+  `AP resume` of it. A resume that stopped before its supervisor registered is `lost`.
+- `step` holds `control.no_resume` while it can end the decision or start a model. While a resume
+  runs, `advance` gives `running`: a model may start, so no caller takes the decision as over.
 - A caller that needs the result no more calls `advance` with `abandon`: the record keeps
   `abandoned`, so a `waiting` decision settles and no later pass starts its model.
 - The starts are counted for each story (`story_starts`, at most `story_decision_starts`): the
@@ -60,14 +69,13 @@ Rules:
 import contextlib
 import hashlib
 import io
-import json
 import re
 from pathlib import Path
 
 from . import (
     ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
-    decidelegacy, decideroute, decidetries, epicstory, flows, guard, questions, sessions,
-    simplestory)
+    decidelegacy, decideroute, decidestore, decidetries, epicstory, flows, guard, questions,
+    sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -77,62 +85,16 @@ OPTIONS = ['Stop the story', 'Try the decision again']
 NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'budget', 'job-changed',
             'interrupted', 'session-stopped')
 SUBJECT_KEYS = ('session', 'prompt', 'file', 'story', 'pr', 'review')
-REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>d[0-9]+)')
 ID_RE = re.compile(r'd([0-9]+)')
-DETAIL_CHARS = 300
-OUT_DIR = decidelaunch.OUT_DIR  # the folder of a decision that the model may write: result.json
 
 
-class DecisionError(ValueError):
-    """A wrong call: an unknown flow, event or decision, or a missing subject key."""
-
-
-def ref_of(flow, did):
-    return f'{flow}.{did}'
-
-
-def parse_ref(ref):
-    """(flow, id) of a decision ref `<flow>.d<N>`."""
-    match = REF_RE.fullmatch(ref or '')
-    if not match:
-        raise DecisionError(f'bad decision id {ref!r}: it looks like <flow>.d<N>')
-    return match['flow'], match['id']
-
-
-def decisions_dir(flow):
-    return common.flow_dir(flow) / 'decisions'
-
-
-def folder(flow, did):
-    return decisions_dir(flow) / did
-
-
-def result_file(flow, did):
-    """The result file of the model: the only file in the one folder it may write."""
-    return folder(flow, did) / OUT_DIR / 'result.json'
-
-
-def read_record(flow, did):
-    path = folder(flow, did) / 'decision.json'
-    if not path.exists():
-        common.on_missing(common.flow_dir(flow))  # a lost state folder: the mirror brings it back
-    rec = common.read_json(path)
-    if not isinstance(rec, dict):
-        raise DecisionError(f'unknown decision: {ref_of(flow, did)}')
-    return rec
-
-
-def save(rec):
-    common.write_json(folder(rec['flow'], rec['id']) / 'decision.json', rec)
-
-
-def record_lock(flow, did, **how):
-    """The lock of one decision: one start, advance or repair at a time (how: `file_lock`)."""
-    return common.file_lock(folder(flow, did) / 'decision.lock', **how)
-
-
-def log(rec, **entry):
-    common.log_decision(common.flow_dir(rec['flow']), decision=rec['ref'], **entry)
+# the storage of the record (`decidestore`), by the names that the callers of this module use
+DecisionError, REF_RE = decidestore.DecisionError, decidestore.REF_RE
+ref_of, parse_ref = decidestore.ref_of, decidestore.parse_ref
+decisions_dir, folder, result_file = \
+    decidestore.decisions_dir, decidestore.folder, decidestore.result_file
+read_record, save, record_lock, log = \
+    decidestore.read_record, decidestore.save, decidestore.record_lock, decidestore.log
 
 
 def flow_quiet(flow):
@@ -242,7 +204,8 @@ def new_start(rec):
         4 save    a kill before this leaves no start: `step` settles `interrupted`
         5 the flow log entry and the `⚠` line of a failed route (a kill before it loses both;
           the start record still holds the reason)
-        6 launch  a kill after step 4: a rerun launches this id with the stored command
+        6 launch  it counts the try first; a kill after step 4: a rerun counts and launches this
+                  id with the stored command
     """
     info = flows.load_flow(rec['flow']) or {}
     # the executor of the config now, not the one of the last start: a retry may have changed it
@@ -258,26 +221,20 @@ def new_start(rec):
     rec['starts'].append(begun)
     rec.update(command=command, state='starting')
     save(rec)  # first: a rerun after a kill launches this id and no second session
-    decidetries.count(rec)
     log(rec, kind='note', by='autopilot',
         text=f"started decision {rec['ref']} ({rec['event']}) as session {sid}",
         reason=f"start {decidetries.counted_starts(rec)} of {1 + decidetries.retries(rec['flow'])}")
     decideroute.announce(rec, begun, info)
-    launch(rec)
-
-
-def error_of(out):
-    """The error line that common.die printed, in one bounded line."""
-    for line in reversed(out.getvalue().splitlines()):
-        with contextlib.suppress(ValueError, TypeError, AttributeError):
-            return common.one_line(json.loads(line).get('error'))[:DETAIL_CHARS]
-    return 'the launch ended with no error line'
+    if launch(rec):
+        after_end(rec, 'launch')
 
 
 def launch(rec):
     """Launch the reserved session of the newest start, in the folder of the event. A flow that
     became quiet gets no launch and settles with no question. A busy lock keeps the start open:
-    the next advance launches the same id."""
+    the next advance launches the same id. True when the launch failed: the caller gives the
+    start to `after_end`."""
+    decidetries.count(rec)  # here: also after a kill that came after the save of the start
     begun = rec['starts'][-1]
     # read right before the launch: launch_supervisor reopens a done flow
     stop = 'abandoned' if rec.get('abandoned') else 'quiet' if flow_quiet(rec['flow']) else None
@@ -299,15 +256,20 @@ def launch(rec):
     except common.LockTimeout:
         return None
     except (SystemExit, OSError) as exc:
-        detail = error_of(out) if isinstance(exc, SystemExit) else type(exc).__name__
+        detail = decidelaunch.error_of(out) if isinstance(exc, SystemExit) else type(exc).__name__
         begun.update(end=common.now(), problem='launch', detail=detail)
         save(rec)
         log(rec, kind='note', by='autopilot', text=f"the start of decision {rec['ref']} failed",
             reason=f'launch: {detail}')
-        return after_end(rec, 'launch')
+        return True
     rec['state'] = 'running'
     save(rec)
     return None
+
+
+def unregistered(st):
+    """True for a state.json whose supervisor never registered."""
+    return st.get('status') == 'starting' and not st.get('pid')
 
 
 def advance(ref, abandon=False):
@@ -335,17 +297,39 @@ def step(rec):
         return ask(rec)
     if not rec.get('starts'):  # a kill stopped the first start before its launch
         return give_up(rec, 'interrupted')
+    # each step from here can end the decision or start a model: no `AP resume` runs beside it
+    with control.no_resume(rec['starts'][-1]['session']) as free:
+        if free:
+            return follow(rec)
+    rec.update(state='running', fix=None)  # not saved: a resume runs, so a model may start
+    return None
+
+
+def follow(rec):
+    """The step of a decision with a start. The caller holds `control.no_resume` of it."""
     begun = rec['starts'][-1]
-    if begun.get('problem'):  # it ended before a model ran, and the retry did not start
-        return after_end(rec, begun['problem'])
+    if begun.get('problem'):  # the start ended, and its retry did not start
+        if not decidetries.resumed(begun):
+            return after_end(rec, begun['problem'])
+        begun.update(problem=None, end=None)  # `AP resume` of the user: follow that session
+        rec['state'] = 'running'
+        if begun.pop('unlaunched', False):  # the same id runs again, so no new id shows below
+            decidetries.reopen(rec)
+            save(rec)  # now: after a kill, a second reopen would lose the time of a newer failure
     meta, st = decidecheck.session_files(begun['session'])
-    if not meta or (st.get('status') == 'starting' and not st.get('pid')):
-        return launch(rec)  # a launch that a kill or a busy lock stopped: the same id
     sid = guard.newest(begun['session'])  # also a session that resumes it
+    if sid == begun['session'] and (not meta or unregistered(st)):
+        # a launch that a kill, a busy lock or an error stopped: the same id again
+        return after_end(rec, 'launch') if launch(rec) else None
+    if sid != (begun.get('newest') or begun['session']):
+        decidetries.reopen(rec)
+        begun['newest'] = sid
+        save(rec)  # now: after a kill, a second reopen would lose the time of a newer failure
     st = decidecheck.session_files(sid)[1]
     if st.get('status') in sessions.ENDED:
-        return ended(rec, begun, sid, st['status'])
-    lost = sessions.session_lost(st)
+        return ended(rec, begun, sid, st)
+    # also a resume that stopped before its supervisor: no model works
+    lost = sessions.session_lost(st) or sid != begun['session'] and unregistered(st)
     begun['newest'] = sid
     rec.update(state='lost' if lost else 'running', fix=f'AP resume {sid}' if lost else None)
     save(rec)
@@ -359,6 +343,11 @@ def legacy_due(rec):
     marked = begun.get('problem') == decidelegacy.PROBLEM
     if not begun or rec.get('state') in ('settled', 'asking') \
             or not (marked or decidelegacy.stale(rec)) or flow_quiet(rec['flow']):
+        return False
+    # `AP resume` took its place: `step` follows it. Only when the new job is in place and its
+    # hash is saved: a kill can come before the write of the job, or before that save
+    if marked and decidetries.resumed(begun) and decidejob.same_job(rec) \
+            and not decidelegacy.stale(rec):
         return False
     sid = begun.get('session')
     return marked or decidelegacy.replaceable(
@@ -379,9 +368,12 @@ def legacy_repair(rec):
                 control.end_replaced(begun['session'], decidelegacy.ENDED)
         except (flows.FlowError, common.LockTimeout):  # another command moves it now
             return False
+        # read before the check below: `resumed` then sees each resume that comes after it
+        newest = begun.get('session') and guard.newest(begun['session'])
         if not legacy_due(rec):  # the lost model left a result: `step` reads it
             return False
-        begun.update(problem=decidelegacy.PROBLEM, end=begun.get('end') or common.now())
+        begun.update(problem=decidelegacy.PROBLEM, end=begun.get('end') or common.now(),
+                     newest=newest)
         rec['fix'] = None
         save(rec)  # before the new job: after a kill the mark says that the repair is open
         log(rec, kind='note', by='autopilot', reason=decidelegacy.PROBLEM,
@@ -393,7 +385,10 @@ def legacy_repair(rec):
         give_up(rec, problem)
     else:
         rec['job_sha'] = sha
-        after_end(rec, decidelegacy.PROBLEM)
+        save(rec)  # now: nothing below saves while a resume runs
+        with control.no_resume(begun.get('session')) as free:
+            if free and not decidetries.resumed(begun):  # else the next pass follows the resume
+                after_end(rec, decidelegacy.PROBLEM)
     return True
 
 
@@ -410,40 +405,22 @@ def repair_flow(flow):
                     legacy_repair(read_record(flow, did))
 
 
-def read_result(rec):
-    """(result, None) of result.json, or (None, reason class)."""
-    path = result_file(rec['flow'], rec['id'])
-    try:
-        raw = decidejob.read_plain(path)
-        common.on_written(path, raw)  # the model wrote it with no state hook: mirror it now
-        return decidejob.parse_result(raw), None
-    except FileNotFoundError:
-        return None, 'no-result'
-    except OSError:
-        return None, 'unreadable'
-    except decidejob.ResultError as exc:
-        return None, exc.reason
-
-
-def summary_line(rec, summary):
-    """The model summary for the flow log; a summary with a secret is not kept."""
-    known = decidejob.known_secrets(rec.get('folder'))
-    return '[a summary with a secret is not kept]' \
-        if decidejob.secret_in(summary, known) else summary
-
-
-def ended(rec, begun, sid, status):
-    """The session of the newest start ended: read and check its result, or retry."""
+def ended(rec, begun, sid, st):
+    """The session of the newest start ended (st: its state.json): read and check its result, or
+    retry."""
     if rec.get('state') == 'checking' and common.now() - (rec.get('checked') or 0) < ciwait.POLL_S:
         return None  # a check can be a lookup of the host: no more of them than in the CI wait
-    begun.update(end=begun.get('end') or common.now(), status=status, newest=sid)
-    result, problem = read_result(rec)
+    status = st['status']
+    # no supervisor yet: the resume that reserved sid can still start one
+    begun.update(end=begun.get('end') or common.now(), status=status, newest=sid,
+                 unlaunched=not st.get('pid'))
+    result, problem = decidejob.read_result(result_file(rec['flow'], rec['id']))
     if result is None:
         if problem == 'no-result' and status != 'done':
             problem = f'session-{status}'
         return after_end(rec, problem)
     if rec.get('state') != 'checking':  # a check again logs the summary no second time
-        summary = summary_line(rec, result['summary'])
+        summary = decidejob.summary_line(rec.get('folder'), result['summary'])
         log(rec, kind='note', by='decision-model', text=summary, reason=result['outcome'])
         rec['summary'] = summary
     if result['outcome'] == 'gave-up':
@@ -463,7 +440,8 @@ def ended(rec, begun, sid, status):
 def after_end(rec, problem):
     """A start ended with no usable result: the retry rule, the flow and the budget of the story
     decide about a new start with the same job bytes. Until its time the decision is `waiting` and
-    its result file stays. No new start: the decision settles `gave-up`."""
+    its result file stays. No new start: the decision settles `gave-up`. The caller holds
+    `control.no_resume` of the start, or the start is one that just failed to launch."""
     begun = rec['starts'][-1]
     begun['problem'] = problem
     if flow_quiet(rec['flow']) or rec.get('abandoned'):
@@ -475,18 +453,20 @@ def after_end(rec, problem):
         return give_up(rec, problem)
     if not decidebudget.has_start(rec):
         return give_up(rec, 'budget')
-    job = Path(rec['job'])
-    try:
-        same = hashlib.sha256(job.read_bytes()).hexdigest() == rec.get('job_sha')
-    except OSError:
-        same = False
-    if not same:
+    if not decidejob.same_job(rec):
         return give_up(rec, 'job-changed')
-    if state == 'waiting':
-        if rec.get('state') != 'waiting':
-            rec.update(state='waiting', fix=None)
+    if state != 'waiting' or rec.get('state') != 'waiting' or rec.get('stale_questions'):
+        # before the save: after a kill they would stay open for the whole delay
+        rec['stale_questions'] = True
+        save(rec)  # before the cancel: after a kill in it, `AP resume` is still refused
+        stale = not drop_questions(rec, 'the decision model starts again')
+        # no model starts while one stays open: it would block the questions after it
+        if stale or state == 'waiting':
+            rec.update(state='waiting', fix=None, stale_questions=stale)
             save(rec)
-            drop_questions(rec, 'the decision model starts again')
+            return None
+        rec.pop('stale_questions', None)
+    else:
         return None
     result = result_file(rec['flow'], rec['id'])
     try:
@@ -496,7 +476,6 @@ def after_end(rec, problem):
     except OSError:  # a result that stays would be read again: no retry
         return give_up(rec, problem)
     rec['summary'] = None
-    drop_questions(rec, 'the decision model starts again')
     new_start(rec)
     return None
 
@@ -504,13 +483,15 @@ def after_end(rec, problem):
 def drop_questions(rec, why):
     """Cancel the open questions that the model of this decision added (`--from decision-<ref>`):
     no worker reads their answers. A retry asks again; a decision that gave up has the driver
-    question."""
+    question. False when the queue did not take the cancel."""
     try:
         questions.cancel(rec['flow'], why, sender=f"decision-{rec['ref']}")
     except (questions.QuestionError, flows.FlowError, OSError) as exc:
         log(rec, kind='note', by='autopilot',
             text=f"the model questions of decision {rec['ref']} stay open",
             reason=type(exc).__name__)
+        return False
+    return True
 
 
 def settle(rec, outcome, problem=None):
@@ -556,8 +537,10 @@ def asked_before(rec):
 
 def ask(rec):
     """Cancel the open questions of the model, add the one driver question of a decision that
-    gave up (none for a `review-choice` with no start left), then settle it."""
-    drop_questions(rec, 'the decision model gave up')
+    gave up (none for a `review-choice` with no start left), then settle it. While the queue
+    keeps a model question, the state stays `asking` and the next pass tries again."""
+    if not drop_questions(rec, 'the decision model gave up'):
+        return None
     qid = asked_before(rec)
     if qid is None and not rec.get('abandoned') \
             and not decidejob.draft_review(rec['event'], rec['subject']) \

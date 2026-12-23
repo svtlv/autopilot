@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductasks, conductend, conductfix, conductor, conductprompt, conductstop,
-    decide, decidejob, epicstory, flows, questions)
+    decide, decidejob, epicstory, flows, journal, questions)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -184,6 +184,20 @@ class Waiting(FixCase):
         with self.later():
             self.assertEqual(self.handle(MERGE, gone=gone), FIXED)
         self.assert_abandoned(ref)
+
+    def test_a_resume_of_a_decision_that_was_given_up_blocks_nothing_when_it_fails(self):
+        ref = self.waiting(MERGE)
+        lock = journal.ops_dir(sdir=self.folder(self.decision(ref)['session'])) / 'resume.lock'
+        with self.later(), common.file_lock(lock):  # `AP resume` runs: the decision stays open
+            self.assertEqual(self.handle(MERGE, gone=lambda: True), WAIT)
+        old, new = self.decision(ref)['session'], '20991231-235959-decide-beef'
+        self.make_session(self.flow, new, kind='decide', restore_from=old,
+                          created=common.now() + 1)
+        common.write_json(self.folder(new) / 'state.json', {'status': 'failed'})
+        with self.later():
+            self.assertEqual(self.handle(MERGE, gone=lambda: True), FIXED)
+        self.assertEqual(self.decision(ref)['outcome'], 'gave-up')
+        self.assertEqual(len(self.cycle(MERGE)['refs']), 1)
 
     def test_a_cause_that_stays_starts_the_retry(self):
         ref = self.waiting(MERGE)

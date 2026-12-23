@@ -494,6 +494,15 @@ def failed(flow, step, subject, cause, try_id):
     return _change(flow, step, subject, cause, lambda entry: _fail(entry, try_id))
 
 
+def reopen(flow, step, subject, cause, try_id):
+    """The try runs again (a resume): its next failure has its own time."""
+    def change(entry):
+        item = _try_of(entry, try_id)
+        if item:
+            item['failed'] = None
+    return _change(flow, step, subject, cause, change, create=False)
+
+
 def fatal(flow, step, subject, cause, try_id=None):
     """Record a failure that no new try can change: no more tries. With no try_id, no try
     was made."""
