@@ -13,6 +13,8 @@ a list. As the host does, it gives the jobs of the newest attempt only and the r
 `FakeHost` puts both programs on the PATH of one test. With `inside`, the calls of the driver run the
 same source in the test process: a test of many answers starts no process. `recorded` reads one file of
 `tests/fixtures/ci`: answers of the real hosts, cut to the fields that the driver reads.
+
+`FakeCI` is a host with one request whose CI jobs change: it does what the driver asked for.
 """
 import contextlib
 import io
@@ -176,3 +178,126 @@ class FakeHost:
         lines = self.log.read_text(encoding='utf-8').splitlines() if self.log.exists() else []
         self.log.write_text('', encoding='utf-8')
         return [json.loads(line) for line in lines]
+
+
+class FakeCI:
+    """A request with the jobs of one CI run, on a GitHub (`gh`) or a GitLab (`glab`) that keeps its
+    state. A test sets the state of a job (`put`). `settle` does what the calls since the last look
+    asked for, as the host does it, and returns these requests: [(`cancel` or `retry`, job name)].
+
+    The states: queued, waits, runs, passed, failed, skipped, lost (ended with no runner) and
+    cancelled (ended while it ran). `answers`: the errors that the next requests get. A request with
+    an error does nothing, but with `works` it does."""
+    GITHUB = {'queued': ('queued', None, 0), 'waits': ('waiting', None, 0),
+              'runs': ('in_progress', None, 7), 'passed': ('completed', 'success', 7),
+              'failed': ('completed', 'failure', 7), 'skipped': ('completed', 'skipped', 0),
+              'lost': ('completed', 'cancelled', 0), 'cancelled': ('completed', 'cancelled', 7)}
+    GITLAB = {'queued': 'pending', 'waits': 'created', 'runs': 'running', 'passed': 'success',
+              'failed': 'failed', 'skipped': 'skipped', 'lost': 'canceled', 'cancelled': 'canceled'}
+    OPEN = ('queued', 'waits', 'runs')
+
+    def __init__(self, case, tool, sha, **jobs):
+        self.host, self.github, self.sha = FakeHost(case, inside=True), tool == 'gh', sha
+        self.url = 'https://github.com/o/r/pull/1' if self.github \
+            else 'https://gitlab.com/o/r/-/merge_requests/1'
+        self.jobs, self.attempt, self.ids, self.clock = {}, 1, 100, 0
+        self.optional, self.permitted = set(), set()  # the names of these jobs
+        self.error, self.works = None, False
+        for name, state in jobs.items():
+            self.jobs[name] = {}
+            self.put(name, state, new=True)
+
+    def tick(self):
+        self.clock += 1
+        return f'2026-12-23T10:{self.clock // 60:02}:{self.clock % 60:02}Z'
+
+    def put(self, name, state, new=False):
+        """Set the state of a job. new: the host started it again, as a job with a new id."""
+        job = self.jobs[name]
+        if new:
+            self.ids += 1
+            job.update(id=self.ids, started=self.tick(), ended=None)
+        job['state'] = state
+        job['ended'] = None if state in self.OPEN else job['ended'] or self.tick()
+        self.serve()
+
+    def serve(self):
+        view, api = self.github_answers() if self.github else self.gitlab_answers()
+        for path in self.requests():
+            api['POST ' + path] = self.error or {}
+        self.host.serve(view, api)
+
+    def requests(self):
+        """{path of a request: (operation, job name)}. The cancel of a GitHub run names no job."""
+        if self.github:
+            return {'repos/o/r/actions/runs/5/cancel': ('cancel', None),
+                    **{f"repos/o/r/actions/jobs/{job['id']}/rerun": ('retry', name)
+                       for name, job in self.jobs.items()}}
+        return {f"projects/77/jobs/{job['id']}/{op}": (op, name)
+                for name, job in self.jobs.items() for op in ('cancel', 'retry')}
+
+    def github_answers(self):
+        rows, jobs = [], []
+        for name, job in self.jobs.items():
+            status, conclusion, runner = self.GITHUB[job['state']]
+            times = {'started_at': job['started'], 'completed_at': job['ended']}
+            jobs.append({'id': job['id'], 'name': name, 'head_sha': self.sha, 'status': status,
+                         'conclusion': conclusion, 'run_attempt': self.attempt, 'runner_id': runner,
+                         'run_url': 'https://api.github.com/repos/o/r/actions/runs/5',
+                         'steps': [{'name': 'x'}] if runner else [], **times})
+            rows.append({'__typename': 'CheckRun', 'name': name, 'workflowName': 'Tests',
+                         'status': status.upper(), 'conclusion': (conclusion or '').upper(),
+                         'detailsUrl': f"https://github.com/o/r/actions/runs/5/job/{job['id']}"})
+        nodes = [{'name': name, 'isRequired': name not in self.optional} for name in self.jobs]
+        commit = {'oid': self.sha, 'statusCheckRollup': {'contexts': {'nodes': nodes}}}
+        request = {'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}
+        view = {'state': 'OPEN', 'url': self.url, 'headRefOid': self.sha, 'baseRefName': 'master',
+                'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'statusCheckRollup': rows}
+        return view, {'repos/o/r/actions/runs/5/jobs': {'jobs': jobs},
+                      'repos/o/r/rules/branches/master': [],
+                      'graphql': {'data': {'repository': {'pullRequest': request}}}}
+
+    def gitlab_answers(self):
+        place, jobs = {'id': 5, 'sha': self.sha, 'project_id': 77}, []
+        for name, job in self.jobs.items():
+            ran = job['state'] in ('runs', 'passed', 'failed', 'cancelled')
+            jobs.append({'id': job['id'], 'name': name, 'status': self.GITLAB[job['state']],
+                         'runner': {'id': 7} if ran else None, 'finished_at': job['ended'],
+                         'started_at': job['started'] if ran else None,
+                         'allow_failure': name in self.permitted, 'pipeline': place})
+        states = [job['state'] for name, job in self.jobs.items() if name not in self.permitted]
+        status = 'running' if set(states) & set(self.OPEN) else 'failed' if 'failed' in states \
+            else 'canceled' if {'lost', 'cancelled'} & set(states) else 'success'
+        view = {'state': 'opened', 'sha': self.sha, 'project_id': 77, 'target_project_id': 77,
+                'source_project_id': 77, 'target_branch': 'master', 'has_conflicts': False,
+                'detailed_merge_status': 'mergeable', 'head_pipeline': {**place, 'status': status}}
+        return view, {'projects/77/pipelines/5/jobs': jobs,
+                      'projects/77': {'only_allow_merge_if_pipeline_succeeds': True}}
+
+    def rerun(self, name):
+        """The host starts one job again. GitHub makes a new attempt and copies each other job."""
+        self.attempt += 1
+        for other in self.jobs if self.github else ():
+            self.ids += 1
+            self.jobs[other]['id'] = self.ids
+        self.put(name, 'queued', new=True)
+
+    def settle(self):
+        """Do the requests since the last call. A cancel of a job that runs fails the test."""
+        known, sent = self.requests(), []
+        for call in self.host.calls():
+            if 'POST' not in call or 'graphql' in call:
+                continue
+            op, name = known[call[-1]]
+            sent.append((op, name))
+            if self.error and not self.works:
+                continue
+            busy = [other for other, job in self.jobs.items() if job['state'] in self.OPEN]
+            if op == 'cancel':
+                for other in busy if self.github else [name]:
+                    assert self.jobs[other]['state'] == 'queued', f'the cancel stopped {other}'
+                    self.put(other, 'lost')
+            else:
+                assert not (self.github and busy), f'GitHub refuses a rerun while {busy} are open'
+                self.rerun(name)
+        return sent

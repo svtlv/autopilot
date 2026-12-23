@@ -126,26 +126,26 @@ Other decisions:
 - Create: `cli/autopilot_driver/cicommit.py`, `tests/test_autopilot_cicommit.py`
 - Modify: `conductrec.py` (field `commits`), `retry.py`, `templates.py`, `driver.md` and `plugin/README.md` (Code Layout)
 
-- [ ] `commits[sha]` holds the start of `ci_wait`, the errors, the last result, the check lists and, for each job, its try number and the last counted ended job. A restart or a renewed story record keeps the entry.
-- [ ] Migration: when `commits[sha]` is missing and a story (or epic) `ci` record has this commit and request, take its `t` as the start of `ci_wait`. Do not take over its stored result or its errors. Read the host again to get the proof. A record with no `sha` uses the published commit.
-- [ ] `look(...)` does at most one read of the host, when it is due, and returns the record with its result. A final result does not change until `reset`, except by a forced read.
-- [ ] Add the forced read `look(..., force=True)`. It reads the same commit at once and ignores the stored final result and the time of the next read. It keeps the start of `ci_wait` and the runner tries. It cancels and restarts no job. It stores its result in `commits[sha]`.
-- [ ] Count a runner try with `retry` (step `runner`, cause: commit and a hash of run and job name, try id: the try number). The try number grows only when the driver asks the host for a restart.
-- [ ] A queued job over `runner_wait`: GitHub cancels the run only when each open job of the run waits for a runner that long. GitLab cancels that job. Read the jobs again before a cancel. Never cancel a job that runs.
-- [ ] A job that ended with no runner or cancelled: record the failed try one time (GitHub: compare `started_at` and `completed_at`; GitLab: the job id). After `runner_retry_delay`, retry it when its run ended, one job of a run in each read.
-- [ ] With no try left, or a refused restart, the check is `unavailable`. Write the problem record, and write `solved` when the check later passes.
-- [ ] Start no cancel and no restart when a check of the commit failed. A failed GitLab `allow_failure` job does not count here.
-- [ ] Start no cancel and no restart after `ci_wait`. A check that ended with no runner, or was cancelled, is then `unavailable`. A check that still waits or runs is `unfinished`.
-- [ ] Before each cancel or retry request, save an intent in `commits[sha]`: the operation, the job, the try number and what the host shows now (GitHub: `run_attempt`; GitLab: the job id). Count the try with this number, then send the request, then save the result.
-- [ ] With an open intent, read the host first. When it shows the effect (a cancel, a higher `run_attempt`, or a newer GitLab job of the same name), close the intent and send nothing. Else send the same request again, with the same try number. A refusal counts only when one more read shows no effect. After `ci_wait`, send nothing.
-- [ ] Add the crash points `cicommit.intent` and `cicommit.requested`.
-- [ ] Add `runner_retries`, `runner_retry_delay`, `runner_wait` and `ci_wait` to `retry.EFFECTIVE` and `retry.ABOUT`.
-- [ ] Test with a fake GitHub and a fake GitLab: a job that stays queued until `unavailable`; a job that runs longer than `runner_wait` and gets no retry; a retry that gets a runner; two retries that do not; a canceled run; a copied job after a rerun; a waiting job beside a running job; the end of `ci_wait` after a restart.
-- [ ] Test a forced read: it replaces a final result, and it keeps the start of `ci_wait` and the try counts.
-- [ ] Test a kill at each crash point, for a cancel and for a retry: the host gets no second effect, and the try counts one time.
-- [ ] Test that no retry starts after `ci_wait`, and that a failed `allow_failure` job does not stop a runner retry.
-- [ ] Test the migration of an old `ci` record: the start time stays, and the old `passed` is read again.
-- [ ] Run `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_retry tests.test_autopilot_layout`.
+- [x] `commits[sha]` holds the start of `ci_wait`, the errors, the last result, the check lists and, for each job, its try number and the last counted ended job. A restart or a renewed story record keeps the entry.
+- [x] Migration: when `commits[sha]` is missing and a story (or epic) `ci` record has this commit and request, take its `t` as the start of `ci_wait`. Do not take over its stored result or its errors. Read the host again to get the proof. A record with no `sha` uses the published commit.
+- [x] `look(...)` does at most one read of the host, when it is due, and returns the record with its result. A final result does not change until `reset`, except by a forced read.
+- [x] Add the forced read `look(..., force=True)`. It reads the same commit at once and ignores the stored final result and the time of the next read. It keeps the start of `ci_wait` and the runner tries. It cancels and restarts no job. It stores its result in `commits[sha]`.
+- [x] Count a runner try with `retry` (step `runner`, cause: commit and a hash of run and job name, try id: the try number). The try number grows only when the driver asks the host for a restart.
+- [x] A queued job over `runner_wait`: GitHub cancels the run only when each open job of the run waits for a runner that long. GitLab cancels that job. Read the jobs again before a cancel. Never cancel a job that runs. (In the last try, the job stays in the queue: a runner can still come. The check is `unavailable` with no cancel.)
+- [x] A job that ended with no runner or cancelled: record the failed try one time (GitHub: compare `started_at` and `completed_at`; GitLab: the job id). After `runner_retry_delay`, retry it when its run ended, one job of a run in each read. (GitLab starts each job alone, also when its pipeline still runs.)
+- [x] With no try left, or a refused restart, the check is `unavailable`. Write the problem record, and write `solved` when the check later passes.
+- [x] Start no cancel and no restart when a check of the commit failed. A failed GitLab `allow_failure` job does not count here.
+- [x] Start no cancel and no restart after `ci_wait`. A check that ended with no runner, or was cancelled, is then `unavailable`. A check that still waits or runs is `unfinished`.
+- [x] Before each cancel or retry request, save an intent in `commits[sha]`: the operation, the job, the try number and what the host shows now (GitHub: `run_attempt`; GitLab: the job id). Count the try with this number, then send the request, then save the result.
+- [x] With an open intent, read the host first. When it shows the effect (a cancel, a higher `run_attempt`, or a newer GitLab job of the same name), close the intent and send nothing. Else send the same request again, with the same try number. A refusal counts only when one more read shows no effect. After `ci_wait`, send nothing.
+- [x] Add the crash points `cicommit.intent` and `cicommit.requested`.
+- [x] Add `runner_retries`, `runner_retry_delay`, `runner_wait` and `ci_wait` to `retry.EFFECTIVE` and `retry.ABOUT`. (The common key `wait` is in `EFFECTIVE` too, because `runner_wait` uses it. `templates.py` needs no change: it reads `ABOUT`.)
+- [x] Test with a fake GitHub and a fake GitLab: a job that stays queued until `unavailable`; a job that runs longer than `runner_wait` and gets no retry; a retry that gets a runner; two retries that do not; a canceled run; a copied job after a rerun; a waiting job beside a running job; the end of `ci_wait` after a restart.
+- [x] Test a forced read: it replaces a final result, and it keeps the start of `ci_wait` and the try counts.
+- [x] Test a kill at each crash point, for a cancel and for a retry: the host gets no second effect, and the try counts one time.
+- [x] Test that no retry starts after `ci_wait`, and that a failed `allow_failure` job does not stop a runner retry.
+- [x] Test the migration of an old `ci` record: the start time stays, and the old `passed` is read again.
+- [x] Run `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_retry tests.test_autopilot_layout`.
 
 ### Task 4: Merge a story only with the proof
 

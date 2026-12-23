@@ -73,8 +73,9 @@ KEYS = {STORY_STARTS: STORY_STARTS, **{field: field for field in FIELDS},
         **{f'{step}_{field}': field for step in STEPS for field in FIELDS}}
 # the keys that some code reads now. A story that builds a step adds its keys here; `doctor` and
 # the config template say that each other key has no effect yet
-EFFECTIVE = ('retries', 'retry_delay', STORY_STARTS, 'decision_retries', 'decision_retry_delay',
-             'decision_wait', 'fix_retries', 'no_checks_wait', 'host_retries',
+EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
+             'decision_retry_delay', 'decision_wait', 'fix_retries', 'runner_retries',
+             'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait', 'host_retries',
              'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
              'conductor_retries')
 # the keys that the config template shows, each with its reason. A step with no row here has no
@@ -89,8 +90,11 @@ ABOUT = {
     'decision_wait': 'longest time of one start of the decision model; applies at the next start',
     'fix_retries': 'new attempts to correct failed checks or a conflict',
     'fix_retry_delay': 'no delay: the next attempt starts at once',
+    'runner_retries': 'new starts of a CI job that got no runner or was cancelled',
+    'runner_retry_delay': 'time before a new start of such a CI job',
+    'runner_wait': 'longest time that a CI job waits for a runner in one try',
     'ci_retries': 'no second wait for the checks of one commit',
-    'ci_wait': 'longest time until all checks of one commit end',
+    'ci_wait': 'longest time until all checks of one commit end, with the runner tries in it',
     'no_checks_retries': 'no second wait for the first check',
     'no_checks_wait': 'longest time until the first check of a commit starts',
     'host_retries': 'CI reads from the host that can fail in a row',

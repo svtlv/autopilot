@@ -69,6 +69,15 @@ asks no answered prompt again:
                                       batch of its change ended
                         answered      change id: [question, answer] of the user that its newest
                                       decision applies (`changerun`)
+    commits         commit: its CI record (`cicommit`). It is not in the story record, so a new
+                    story record never starts the wait of a commit again:
+                        url           the request whose checks were read
+                        t             the start of `ci_wait`
+                        strict        the request had a conflict (`ciwait.judge`)
+                        polled, errors    the last read, and the failed reads in a row
+                        result, cause, skipped, unavailable, unfinished, permitted, failed,
+                        total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
+                        jobs          the runner tries of each job (`cicommit.JOB`)
     stop_reason     why the stop path ran (state `stopped`)
     restarts        the watchdog starts with no progress in the record (`count_restart`)
     restart_mark    the step fields at the last watchdog start (`progress_mark`)
@@ -107,12 +116,12 @@ FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
             'explain': None, 'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
-            'changes': {},
+            'changes': {}, 'commits': {},
             'stop_reason': None, 'restarts': 0, 'restart_mark': None, 'refused': None,
             'updated': None}
 # the step fields: a start of the conductor that changes none of them made no progress
 PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled', 'check',
-            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes')
+            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits')
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
@@ -125,6 +134,10 @@ STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
 CHANGE_PHASES = ('stopping', 'revising', 'committed', 'resuming')
 CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'done': [],
                    'refs': {}, 'last': None, 'answered': {}}
+COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'errors': 0,
+                   'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
+                   'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
+                   'jobs': {}}
 
 
 def path(flow):
@@ -215,6 +228,22 @@ def update_change(flow, sid, **fields):
         saved.update(fields)
         rec['changes'][sid] = saved
     return change(rec, sid)
+
+
+def commit(rec, sha):
+    """The CI record of the commit sha in the record rec, with each field, or None when it has
+    none."""
+    data = ((rec or {}).get('commits') or {}).get(sha)
+    return _filled(data, COMMIT_DEFAULTS) if isinstance(data, dict) else None
+
+
+def update_commit(flow, sha, entry):
+    """Write the CI record of the commit sha; returns it with each field."""
+    with edit(flow) as rec:
+        if not isinstance(rec.get('commits'), dict):
+            rec['commits'] = {}
+        rec['commits'][sha] = entry
+    return commit(rec, sha)
 
 
 def alive(rec):
