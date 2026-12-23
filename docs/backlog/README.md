@@ -112,6 +112,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
 66. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
     The finder gives `--version` 4 seconds; under a high load (about 31) the hook prints nothing and the test fails with a JSON error.
+67. [Stop a SIMPLE run from changing its own limits](20261223-autopilot-simple-run-edits-the-limits.md) (P3).
+    Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
+68. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
+    `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
 
 ## Not worth doing now (`worth: no`)
 

@@ -194,12 +194,12 @@ Behavior that changes with the new defaults:
 - Create: `docs/backlog/` items
 - Modify: `docs/backlog/README.md`
 
-- [ ] In `AGENTS.md`, replace the constant names with `[limits]` keys. Add the rule: a new limit goes through `retry`.
-- [ ] In `driver.md`, update "The Decision Model", the fix cycle, the CI wait, the restart text, the module table and add the list of keys.
-- [ ] In `report.md`, name the limits section.
-- [ ] In `repo-config.md` and `config-recipes.md`, add `[limits]`: both name only the two sections `[timeouts]` and `[decision]`.
-- [ ] Raise the plugin version to 2.5.0 in each place that `AGENTS.md` names. Do not change the CLI version (Story 9).
-- [ ] Set `PLUGIN_VERSION` to `2.5.0` in `tests/test_release_versions.py`: the test requires 2.4.0 now.
-- [ ] Add a backlog item: a SIMPLE run in the flow checkout can edit the repository limits.
-- [ ] Add a backlog item: the restart limit of a lost session chain is not a setting.
-- [ ] Run `python3 -m unittest tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md`.
+- [x] In `AGENTS.md`, replace the constant names with `[limits]` keys. Add the rule: a new limit goes through `retry`.
+- [x] In `driver.md`, update "The Decision Model", the fix cycle, the CI wait, the restart text, the module table and add the list of keys.
+- [x] In `report.md`, name the limits section.
+- [x] In `repo-config.md` and `config-recipes.md`, add `[limits]`: both name only the two sections `[timeouts]` and `[decision]`.
+- [x] Raise the plugin version to 2.5.0 in each place that `AGENTS.md` names. Do not change the CLI version (Story 9).
+- [x] Set `PLUGIN_VERSION` to `2.5.0` in `tests/test_release_versions.py`: the test requires 2.4.0 now.
+- [x] Add a backlog item: a SIMPLE run in the flow checkout can edit the repository limits.
+- [x] Add a backlog item: the restart limit of a lost session chain is not a setting.
+- [x] Run `python3 -m unittest tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md`.

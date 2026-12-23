@@ -58,6 +58,30 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.5.0
+
+Version 2.5.0 documents one retry rule. Its limits are in the `[limits]`
+section of the autopilot config (`~/.config/autopilot/config`, then
+`<repo>/.autopilot/config`). The rule is in the CLI, so it needs a CLI that has
+it. An older CLI ignores the section. The minimum CLI version of the plugin stays
+1.1.0.
+
+| Limit | Before | Default now | Key |
+|---|---|---|---|
+| Time of one decision model start | 20 min | 40 min | `decision_wait` |
+| Delay before a new start of a decision model | none | 5 min | `decision_retry_delay` |
+| Decision starts of one story | 30 | 40 | `story_decision_starts` |
+| Attempts of one fix cycle | 2 | 3 | `fix_retries` (2) |
+| Failed CI lookups in a row | 10 | 31 | `host_retries` (30) |
+| Watchdog starts of a conductor with no progress | 3 | 5 | `conductor_retries` |
+
+`AP doctor` warns for a bad or unknown key. `AP report` shows each value and its
+source. A decision that gets no result writes a problem record. The key list is
+in [driver.md](skills/autopilot/references/driver.md), "The Retry Limits".
+
+**Note:** the old values are those of the CLI 1.1.0. A value in your config
+wins over the default.
+
 ## What Is New in 2.4.0
 
 Version 2.4.0 removes the old chat-worker path from the CLI. The conductor
@@ -208,7 +232,7 @@ or a lost chat loses no work.
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged after its pull request checks pass. It is also merged with no CI wait (the flow log says why) when it has no pull request, when the driver cannot read the URL of the pull request, when its host is not GitHub or GitLab, or when `gh` or `glab` is missing. A valid pull request whose host shows no check after 5 minutes is merged too. |
-| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After 3 starts with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
+| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
 | The chat is lost | A new chat finds the flow with `AP flow list --active` and continues with `AP flow next`. The open question comes back with its old deadline. |
 | The host has no background command | The chat runs `AP flow next --timeout 60` in short chunks in the foreground and never blocks on a question. The conductor does the work as in every host. |
@@ -377,7 +401,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | Plan draft ready | Autopilot applies its recommendation for routine reviews. For a critical review, it shows a summary and links to the full Markdown draft in the plans folder. A revision updates the same file. |
 | Plan finished, you want changes | With `decide = 0` the run starts at once, so a change stops it first. Else ask any time before the run ("drop task 3", "use Redis instead"), as many rounds as you like. Small changes are edited in place, keeping checked boxes; bigger ones are re-planned. Each round shows a task-level diff and is checked against ralphex's format. A replaced plan is kept as a backup. Mid-run changes stop the run at a safe point, edit, and resume. |
 | "Continue with implementation?" | Answered "no" by the plan step; implementation starts only after you choose it, or at once with `decide = 0`. |
-| Run fails (crash, kill) | Restarted after 30 s, 60 s, 120 s … up to 5 times; finished tasks are kept. |
+| Run fails (crash, kill) | Restarted after 30 s, 60 s, 120 s … up to `run_retries` times (5 by default; a plan or a design session: 2); finished tasks are kept. |
 | The network is lost, for example after a sleep of the laptop | The run waits and goes on at the same step, with no restart used. See "Sleep and Network Loss" below. |
 | A driver command is killed (closed terminal, reboot, power loss) | Run the same command again. `run`, `resume`, `publish`, `design start`, `design worktree`, `design merge` and `question answer` continue at the first open step. They do not push, open a pull request, merge or send an answer twice (`resumed: true`). In a flow, `AP flow recover` names the command. |
 | A session is lost (its supervisor was killed) | `AP resume <session>` starts it again, a run or a plan session: the same runner arguments, folder, flow and story. A runner that the dead supervisor left behind is stopped first, so two runners never work on one plan. The watchdog does it without you. See "After a Kill" and "The Watchdog" below. |
@@ -749,7 +773,7 @@ The CLI runs from a copy of `cli/` alone.
 | `plancheck`, `sessions`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `readiness`, `control`, `resumematch` | plans and runs: `check-plan`, session start and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the reasons for a draft, stop and resume, the checks of the session resume |
 | `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `termreport`, `termwatch`, `termcmd`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, its text for a terminal, the terminal watcher of a flow, its commands, agrouter log lines per session |
 | `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `epicsync`, `epicready`, `epicstory`, `epicstage`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `conductprompt`, `conductstory`, `conductepic`, `conductend`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `conductfix`, `conductfail`, `conductstop`, `conductheal`, `conductlaunch`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck`, `side`, `sideplace`, `sidecli` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan, the record of the side work and its work place (a worktree, a folder or none), the commands `side start`, `side show`, `side done`, `side list` and `side clean`, and the clean-up of a side worktree |
-| `retry` | the retry rule: the limits of `[limits]` in the autopilot config, their sources, the bad keys and the repository of the limits |
+| `retry` | the retry rule: the limits of `[limits]` in the autopilot config, their sources, the bad keys, the repository of the limits, the count of the tries and the problem records |
 | `account`, `chataccount`, `quota`, `quotadisk` | the account record of a session, a limit episode and the chat of a flow, and `quota-probe` (see "Which Account Is Limited" in [limits.md](skills/autopilot/references/limits.md)) |
 | `acctswitch`, `switchreport`, `sessioncarry` | the account switch: move the sessions to the new account of the chat, the `ACCOUNT CHANGED` text, and the copy of the conversation files in `resume` |
 | `hostenv`, `jobs`, `sleepguard`, `probe`, `proberesume`, `probeaccount` | the supervisor outside the chat: the clean environment, the user job and its fallback, the sleep assertion, and the checks `probe host-lifetime`, `probe codex-resume` and `probe account-resume` |
@@ -951,7 +975,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.4.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.5.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

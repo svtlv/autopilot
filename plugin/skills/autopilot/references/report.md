@@ -85,6 +85,10 @@ that did not fire);
 (`time`, `decision`, `event`, `story`, `session`, `host`, `model`, `effort`,
 `source`, `reason`, `reused`; a `model` or `effort` that agrouter did not
 choose is the text `host default`, not null);
+`limits`, one row for each retry limit that has an effect (`key`, `value` and
+`source`: `default`, `shipped`, `user file` or `repository file`; "The Retry
+Limits" in `driver.md`). The terminal report shows them in its limits section
+("Limits", one line for each source). The layout below adds no section for them;
 and, on the run's branch, the commits and a diffstat against the default
 branch. Also read the final plan file (it may have moved to `<plans_dir>/completed/`).
 
