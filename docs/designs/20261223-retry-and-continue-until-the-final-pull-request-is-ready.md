@@ -11,7 +11,7 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Build one retry rule with its limits in the config | none | queued | — | — | — |
+| 1 | Build one retry rule with its limits in the config | none | done | `docs/plans/20261223-build-one-retry-rule-with-its-limits-in-the-config.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-1-build-one-retry-rule-with-its-limits-in` | [#29](https://github.com/svtlv/autopilot/pull/29) |
 | 2 | Keep the conductor alive when a decision record cannot be read | 1 | queued | — | — | — |
 | 3 | Give the CI wait an end and retry a job with no runner | 1 | queued | — | — | — |
 | 4 | Resume a conflict and apply an accepted retry | 1 | queued | — | — | — |
