@@ -48,7 +48,8 @@ Rules:
 - `step` holds `control.no_resume` while it can end the decision or start a model. While a resume
   runs, `advance` gives `running`: a model may start, so no caller takes the decision as over.
 - A caller that needs the result no more calls `advance` with `abandon`: the record keeps
-  `abandoned`, so a `waiting` decision settles and no later pass starts its model.
+  `abandoned`, so a `waiting` decision settles and no later pass starts its model. `AP resume` of
+  it is refused, so `step` ends its lost session (`end_abandoned_lost`) and it settles.
 - The starts are counted for each story (`story_starts`, at most `story_decision_starts`): the
   `story` of the record, else the story of the session of its subject (`story_of`). The decisions of no story
   (the design stage, the flow) form one more group. A new path that starts a decision checks
@@ -275,7 +276,8 @@ def unregistered(st):
 def advance(ref, abandon=False):
     """Move the decision one step on and return its view. It is idempotent: a settled decision
     stays as it is, a live session gives `running` and a lost one `lost` (fix: AP resume).
-    abandon: nobody needs the result now; no new start and no driver question, also later."""
+    abandon: nobody needs the result now; no new start and no driver question, also later. A lost
+    session of such a decision ends, so the decision settles."""
     flow, did = parse_ref(ref)
     rec = read_record(flow, did)
     if rec.get('state') == 'settled':
@@ -297,12 +299,33 @@ def step(rec):
         return ask(rec)
     if not rec.get('starts'):  # a kill stopped the first start before its launch
         return give_up(rec, 'interrupted')
+    if rec.get('abandoned'):
+        end_abandoned_lost(rec)
     # each step from here can end the decision or start a model: no `AP resume` runs beside it
     with control.no_resume(rec['starts'][-1]['session']) as free:
         if free:
             return follow(rec)
     rec.update(state='running', fix=None)  # not saved: a resume runs, so a model may start
     return None
+
+
+def model_lost(begun, sid, st):
+    """True when no model works for sid, the newest session of the start begun, and it has no end:
+    a lost session, or a resume that stopped before its supervisor."""
+    return sessions.session_lost(st) or sid != begun['session'] and unregistered(st)
+
+
+def end_abandoned_lost(rec):
+    """End the lost model of an abandoned decision: `AP resume` of it is refused
+    (`decidelaunch.resume_refusal`), so no other command moves it. `follow` then settles the
+    decision. A session that another command moves now stays for the next pass."""
+    begun = rec['starts'][-1]
+    sid = begun.get('session')
+    if not sid or not model_lost(begun, guard.newest(sid),
+                                 decidecheck.session_files(guard.newest(sid))[1]):
+        return
+    with contextlib.suppress(flows.FlowError, common.LockTimeout):
+        control.end_replaced(sid, 'nobody needs the result of its decision')
 
 
 def follow(rec):
@@ -328,8 +351,7 @@ def follow(rec):
     st = decidecheck.session_files(sid)[1]
     if st.get('status') in sessions.ENDED:
         return ended(rec, begun, sid, st)
-    # also a resume that stopped before its supervisor: no model works
-    lost = sessions.session_lost(st) or sid != begun['session'] and unregistered(st)
+    lost = model_lost(begun, sid, st)
     begun['newest'] = sid
     rec.update(state='lost' if lost else 'running', fix=f'AP resume {sid}' if lost else None)
     save(rec)

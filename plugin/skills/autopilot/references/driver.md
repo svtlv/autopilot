@@ -2860,7 +2860,9 @@ the new result. It is also refused while an old model question stays open
 file that is gone (`decidelegacy.resume_refusal`, "A job of 2.2.1").
 A caller that needs the result no more abandons the decision (the story left
 its stages, ended or is merged, a newer run replaced the failed one, a change batch
-ended): it gets no new start and no driver question, also one that is `waiting`.
+ended, the prompt closed): it gets no new start and no driver question, also one
+that is `waiting`. When the session of an abandoned decision is lost, the next pass
+stops it as a resume does, and the decision settles.
 A resume that ran at that time can still start its model. If that model fails, a
 fix cycle whose cause ended takes no stop path (`conductfix.handle`).
 These reason classes settle at once, with no retry:

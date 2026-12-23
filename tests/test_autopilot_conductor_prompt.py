@@ -195,6 +195,19 @@ class GaveUp(PromptCase):
     def test_a_cancelled_question_with_no_timer_is_a_retry(self):
         self.retried(lambda qid: questions.cancel(self.flow, 'the user cancelled it', qid=qid))
 
+    def test_a_prompt_that_closed_during_the_delay_gets_no_new_start(self):
+        decisions.autopilot_fence.limits(self, decision_retry_delay='5m')
+        w = self.ask()
+        ref = self.handle()['ref']
+        self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer found'})
+        self.assertEqual(self.handle()['state'], 'waiting')
+        common.atomic_write(self.sdir / 'inbox' / '1.json', json.dumps(
+            {'send': '1\n', 'summary': 'SQLite', 'by': 'user', 'prompt_id': w['id']}))
+        self.sup.process_inbox()
+        with mock.patch.object(common, 'now', return_value=common.now() + 600):
+            conductprompt.catch_up(self.flow, self.record(), kind=self.KIND)
+        self.assertEqual((self.decision(ref)['state'], len(self.launch.calls)), ('settled', 1))
+
     def test_a_kill_after_the_new_start_starts_no_third_decision(self):
         w, ref, qid = self.gave_up()
         questions.answer(qid, choice=2)

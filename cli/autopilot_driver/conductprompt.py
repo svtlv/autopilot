@@ -555,7 +555,8 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
     """Advance the decision of each handled prompt of this kind (its events) that is not open
     (`waiting` of the session sid, or a prompt that still waits in another session): log a
     trivial answer, and cancel the open driver question of a decision that gave up, since its
-    prompt is closed. The results, one dict for each decision that changed."""
+    prompt is closed. The decision is abandoned: a closed prompt never opens again (its id is the
+    seq of its own event), so no retry starts a model for it. The results, one dict for each decision that changed."""
     if decide.flow_quiet(flow):
         return []
     skip = handled_key(sid, waiting) if waiting else None
@@ -565,7 +566,7 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
         if key == skip or not decide.REF_RE.fullmatch(str(ref)) or still_open(key) \
                 or decide.read_record(*decide.parse_ref(ref)).get('event') not in events:
             continue
-        view = decide.advance(ref)
+        view = decide.advance(ref, abandon=True)
         if view.get('state') != 'settled':
             continue
         if view.get('outcome') == 'answered' and not logged(flow, decision=ref, trivial=True):

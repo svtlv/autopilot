@@ -879,6 +879,17 @@ class Limits(DecisionCase):
         self.assert_gave_up(self.fail_start(rec), 'no-result', asked=False)
         self.assertEqual(len(self.launch.calls), 1)
 
+    def test_an_abandoned_decision_with_a_lost_session_ends_it_and_settles(self):
+        self.limits()
+        rec = self.begin()
+        sdir = self.folder(rec['session'])
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, pid=dead_pid()))
+        self.assertEqual(self.advance(rec)['state'], 'lost')
+        self.assert_gave_up(self.abandon(rec), 'session-stopped', asked=False)
+        self.assertEqual((common.read_json(sdir / 'state.json')['status'], len(self.launch.calls)),
+                         ('stopped', 1))
+
     def test_an_abandoned_start_that_never_launched_launches_nothing(self):
         self.limits()
         self.launch.fail.append(common.LockTimeout('busy'))  # the start stays open
