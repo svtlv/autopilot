@@ -79,6 +79,7 @@ class ConductCase(prompt_tests.PromptCase):
         """`designsession.start_create`: the next id of self.creates, a design session folder
         of the flow (a callable raises or prints first)."""
         nxt = self.creates.pop(0)
+        self.restarts = max_restarts
         if callable(nxt):
             return nxt()
         sdir = self.state / 'sessions' / nxt
@@ -145,6 +146,7 @@ class StartFailure(ConductCase):
         self.creates += [self.fail, SID2]
         with contextlib.redirect_stdout(io.StringIO()):
             self.step()
+        self.assertIsNone(self.restarts)  # `design_retries` of the config, not a fixed number
         [q] = self.driver_asks()
         questions.answer(q['qid'], choice=2)
         self.assertIsNone(self.step())

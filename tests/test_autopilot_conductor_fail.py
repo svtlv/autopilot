@@ -8,6 +8,7 @@ the end and the result.json of each decision model by hand). `wake.deliver` refu
 import json
 from pathlib import Path
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -16,10 +17,13 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductfail, conductrec, conductstop, conductstory, decide, decidejob, flows,
-    questions, simplestory)
+    changeresume, common, conductfail, conductheal, conductor, conductrec, conductstop,
+    conductstory, decide, flows, journal, questions, retry, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
+
+STARTS = 1 + retry.SHIPPED['decision']['retries']  # the starts of one decision by default
+STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 
 REVIEW_LIMIT = {'status': 'failed', 'phase': 'external review',
                 'limit': {'handled_by': 'agent', 'tool': 'codex', 'resets': 'Jan 2, 09:00'}}
@@ -67,7 +71,7 @@ class FailCase(story_tests.StoryCase):
     def model_gives_up(self, ref):
         """Each start of the decision ends `gave-up`: decide retries once, then it settles with
         its driver question."""
-        for _ in range(decidejob.MAX_STARTS):
+        for _ in range(STARTS):
             if self.decision(ref)['state'] == 'settled':
                 break
             self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
@@ -86,7 +90,7 @@ class FailCase(story_tests.StoryCase):
         rec = decide.new_record(self.flow, 'plan-prompt',
                                 {'story': sid, 'session': 'no-such-session', 'prompt': 'p0'}, 60)
         start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
-        decide.save(dict(rec, starts=[dict(start) for _ in range(decidejob.MAX_STORY_STARTS)],
+        decide.save(dict(rec, starts=[dict(start) for _ in range(STORY_STARTS)],
                          state='settled', outcome='gave-up'))
 
 
@@ -99,6 +103,116 @@ class Decisions(FailCase):
         self.advance()
         self.assertEqual(self.story('1')['run_session'], new)
         self.assertEqual(self.run_failed(), [])
+
+
+class NoRetryForReplacedWork(FailCase):
+    """A decision that waits for its retry starts no model when its run is replaced."""
+
+    def waiting(self):
+        autopilot_fence.limits(self, decision_retry_delay='5m')
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.advance()
+        self.assertEqual(self.decision(ref)['state'], 'waiting')
+        return ref
+
+    def assert_no_new_start(self, ref):
+        with mock.patch.object(common, 'now', return_value=time.time() + 600):
+            decide.advance(ref)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], len(rec['starts']), rec['driver_question']),
+                         ('settled', 1, None))
+
+    def test_a_newer_run_of_the_story(self):
+        ref = self.waiting()
+        self.session(self.new_id('run', '1'), 'run', '1', self.worktree('1'))
+        self.advance()
+        self.assert_no_new_start(ref)
+
+    def test_the_end_of_the_story(self):
+        ref = self.waiting()
+        flows.set_step(self.flow, '1', 'blocked', reason='the user blocks it')
+        self.advance()
+        self.assert_no_new_start(ref)
+
+    def test_no_other_caller_starts_a_retry_while_a_batch_ends(self):
+        ref = self.waiting()
+
+        def stop_old(*_):  # `decide wait` of another process, when the delay is over
+            with mock.patch.object(common, 'now', return_value=time.time() + 600):
+                decide.advance(ref)
+            return True
+
+        with mock.patch.object(conductheal, 'stop_old', stop_old):
+            self.assertTrue(changeresume.end_decisions(self.flow, '1', [ref]))
+        self.assertEqual(len(self.decision(ref)['starts']), 1)
+
+    def test_a_batch_does_not_end_while_a_resume_runs(self):
+        ref = self.waiting()
+        session = self.decision(ref)['starts'][-1]['session']
+        folder = common.state_root() / 'sessions' / session
+        with common.file_lock(journal.ops_dir(sdir=folder) / 'resume.lock'), \
+                mock.patch.object(conductheal, 'stop_old', return_value=True):
+            self.assertFalse(changeresume.end_decisions(self.flow, '1', [ref]))
+
+    def test_the_end_of_a_change_batch(self):
+        ref = self.waiting()
+        self.assertTrue(changeresume.end_decisions(self.flow, '1', [ref]))
+        self.assert_no_new_start(ref)
+
+
+class TryAgainLimit(FailCase):
+    """`Try the decision again` of a failed run: `decision_retries` times, at least once."""
+
+    def use_each_retry(self, retries, again):
+        autopilot_fence.limits(self, decision_retry_delay='0s', decision_retries=retries)
+        run = self.fail_run()
+        self.advance()
+        for _ in range(again + 1):
+            ref = self.refs(run)[-1]
+            while self.decision(ref)['state'] != 'settled':
+                self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+                decide.advance(ref)
+            self.choose(self.decision(ref)['driver_question'], decide.OPTIONS[1])
+            self.advance()
+        self.assertEqual((len(self.refs(run)), self.story('1')['ask'].get('why')),
+                         (again + 1, conductfail.WHY))
+
+    def test_no_retry_still_permits_one(self):
+        self.use_each_retry(0, 1)
+
+    def test_two_retries(self):
+        self.use_each_retry(2, 2)
+
+
+class RetryAcrossRestarts(FailCase):
+    """A conductor that starts again keeps the used tries and the time of the next one."""
+
+    def entry_of_retry(self, ref):
+        entries = common.read_json(common.flow_dir(self.flow) / 'retry.json')['entries']
+        return entries[f"decision|1|{ref.partition('.')[2]}"]
+
+    def test_a_restart_keeps_the_count_and_the_time_and_makes_one_new_start(self):
+        autopilot_fence.limits(self, decision_retry_delay='5m')
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.advance()
+        before, launches = self.entry_of_retry(ref), len(self.decision(ref)['starts'])
+        self.assertEqual((self.decision(ref)['state'], launches, len(before['tries'])),
+                         ('waiting', 1, 1))
+        self.conductor = conductor.Conductor(self.flow, 'test')  # a new process reads the same records
+        self.advance()
+        self.assertEqual((self.entry_of_retry(ref), len(self.decision(ref)['starts'])),
+                         (before, 1))
+        with mock.patch.object(common, 'now', return_value=before['next']):
+            self.advance()
+            self.advance()
+        self.assertEqual((self.decision(ref)['state'], len(self.decision(ref)['starts']),
+                          len(self.entry_of_retry(ref)['tries'])), ('running', 2, 2))
 
 
 class SimpleFlow(FailCase):
@@ -194,8 +308,8 @@ class StoryBudget(FailCase):
         self.assertEqual(self.decision(ref)['subject']['story'], '3')
         self.assertEqual([rec['subject']['story'] for rec in self.run_failed()], ['3'])
         self.assertTrue(self.model_gives_up(ref))  # it gave up after its one retry
-        self.assertEqual(len(self.decision(ref)['starts']), decidejob.MAX_STARTS)  # one retry
-        self.assertEqual(decidejob.MAX_STARTS, 2)
+        self.assertEqual(len(self.decision(ref)['starts']), STARTS)  # one retry
+        self.assertEqual(STARTS, 2)
 
 
 class Timer(FailCase):

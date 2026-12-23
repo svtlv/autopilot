@@ -135,7 +135,7 @@ class EndTimer(end_tests.EndCase):
     """The limit question of a fix cycle: the timer ends the story, with no `conflicts` left."""
 
     def limit_question(self, event):
-        """Story 1 spends both attempts of the cycle of the event; its limit question."""
+        """Story 1 spends each attempt of the cycle of the event; its limit question."""
         if event == CI:
             self.to_ci()
             self.checks_fail()
@@ -143,7 +143,7 @@ class EndTimer(end_tests.EndCase):
             self.to_merge()
             self.conflicts['1'] = end_tests.FILES
         self.assertIsNone(self.advance())
-        for _ in range(conductfix.ATTEMPTS):
+        for _ in range(conductfix.attempts(self.flow)):
             qid = self.model_gives_up(self.newest(event))
             self.advance()
             self.choose(qid, RETRY)

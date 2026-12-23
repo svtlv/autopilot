@@ -55,7 +55,7 @@ Rules:
 Layer: it imports `changeapply`, `common`, `conductanswer`, `conductlaunch`, `conductlease`,
 `conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
 `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
-`qnudge`, `questions`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
+`qnudge`, `questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
 and the watchdog start it through `conductlaunch`.
 """
 import contextlib
@@ -68,7 +68,7 @@ import time
 from . import (
     changeapply, common, conductanswer, conductlaunch, conductlease, conductprompt, conductrec,
     conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
-    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, simplestory,
+    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, retry, simplestory,
     watchdogjob)
 from .watch import answer_pending
 
@@ -78,7 +78,6 @@ POLL_S = float(os.environ.get('AUTOPILOT_CONDUCT_POLL_S', 2))
 # how long a quiet flow waits for the model of a change request that does not stop yet: longer than
 # `sessions.REGISTER_WAIT_S`, the time in which a supervisor may still register
 END_WAIT_S = 90
-MAX_RESTARTS = 2                # the default of `design create`
 FORMAT_EVENT = 'design-format'
 RESULT_EVENT = 'design-written'  # the event of the result line of a design session
 ENDED = ('done', 'failed', 'stopped')
@@ -199,6 +198,8 @@ class Conductor:
     def step(self):
         """One pass: None to go on, else the result of the process."""
         info = flows.load_flow(self.flow)
+        if info is not None:
+            retry.flush(self.flow)  # a problem note that a kill stopped
         if info is None or info.get('state') in flows.QUIET_STATES:
             rec = (info and conductrec.read(self.flow)) or {}
             if rec.get('design_session'):  # stop --after-task: the session can still wait
@@ -288,7 +289,7 @@ class Conductor:
             with contextlib.redirect_stdout(out):
                 sid = designsession.start_create(self.flow, info.get('task') or '',
                                                  list(info.get('cli_args') or ()),
-                                                 MAX_RESTARTS, False, report=False)
+                                                 None, False, report=False)
         except (SystemExit, flows.FlowError, common.LockTimeout) as exc:
             problem = conductprompt.problem_of(exc, out.getvalue())
             sys.stdout.write(out.getvalue())

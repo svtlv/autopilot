@@ -16,9 +16,11 @@ or while a conflict stopped its merge:
          │                         └─► a wrong `fixed`: the checks fail again, no merge ┤
          └──────────────────────────── the next attempt ◄───────────────────────────────┘
 
-Note: one attempt is one decision model. Each stop answer runs the stop path of the story: the user
-stops the flow, a timer blocks this story only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
-checked and found wrong is a used attempt: the next one starts with no question.
+Note: one attempt is one decision model. A cycle has 1 + `fix_retries` attempts (`attempts`). Each
+stop answer runs the stop path of the story: the user stops the flow, a timer blocks this story
+only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not
+count. A fix that the driver checked and found wrong is a used attempt: the next one starts with
+no question.
 
 Rules:
 - The story record keeps the cycle of each event in `fix` (`conductrec`): the decisions (`refs`),
@@ -30,7 +32,7 @@ Rules:
   nothing twice, and a new cycle never takes an old decision as its own.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect.
-- The budget of the story (`decidejob.MAX_STORY_STARTS`) also ends the cycle: the same limit
+- The budget of the story (`story_decision_starts`) also ends the cycle: the same limit
   question.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
@@ -41,30 +43,31 @@ Rules:
 - Slow checks and a lost network ask no question (`decidecheck.NOT_FINAL`): its timer would stop the
   flow after a good fix. LATER gives the checks back to the CI wait of the caller, in the same
   cycle. A CI record that is newer than the start of the model shows that the caller read them again.
-- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt and before
-  the limit question, and never while a model runs or a question waits. A stop answer comes first.
+- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
+  a delayed retry of its model and before the limit question, and never while a model runs or a
+  question waits. A stop answer comes first.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
   decision. The model of a merged story ends first. A story that a newer run, a requeue or an end
-  with no merge took away stops its model: it would commit in the worktree of the new work.
+  with no merge took away stops its model: it would commit in the worktree of the new work. Its
+  decision is abandoned (`decide.advance`): one that waits for a retry never starts it.
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
-  same `ATTEMPTS`, the same checks of the real state (`decidecheck`) and the same limit question.
+  same `attempts`, the same checks of the real state (`decidecheck`) and the same limit question.
   Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
   to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
   decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
   question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `decidejob`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
-function (`ask`).
+`decidebudget`, `decidecheck`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
+`conductend`, which gives its own question function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    decidejob, epicstory, flows, questions)
+    decidetries, epicstory, flows, questions, retry)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
-ATTEMPTS = 2                   # the decisions of one cycle
 # the results of `handle` that are no stop
 FIXED, WAIT, USER, LATER = 'fixed', 'wait', 'user', 'later'
 ENTRY = {'refs': [], 'answered': False, 'answer': None, 'base': 0, 'exhausted': False}
@@ -93,13 +96,18 @@ def save(flow, sid, event, **fields):
     return entry_of(story, event)
 
 
+def attempts(flow):
+    """The attempts (decisions) of one cycle now: the first one and `fix_retries` new ones."""
+    return 1 + retry.limit('fix', 'retries', flow)
+
+
 def used(entry):
     """The attempts of this cycle so far."""
     return len(entry['refs']) - entry['base']
 
 
 def renew(flow, sid, event):
-    """`Try again` of the limit question: a new cycle of ATTEMPTS decisions. The refs stay, so the
+    """`Try again` of the limit question: a new cycle of `attempts` decisions. The refs stay, so the
     new cycle takes no old decision; the answer of the user stays for its first text."""
     entry = entry_of(conductrec.story(conductrec.read(flow), sid), event)
     return save(flow, sid, event, base=len(entry['refs']), exhausted=False)
@@ -107,7 +115,7 @@ def renew(flow, sid, event):
 
 def settled(flow, sid, story, why, stop=False):
     """Follow the newest decision of each event to its end and cancel its open question (why): no
-    fix is needed any more. False while a decision model runs. A decision that a kill left with no
+    fix is needed any more, so it gets no new start. False while a decision model runs. A decision that a kill left with no
     ref in the record counts too. stop: stop a model that still runs; then False only when the
     stop failed (the next call tries again), and a check of its fix is not waited for."""
     done = True
@@ -118,7 +126,7 @@ def settled(flow, sid, story, why, stop=False):
             flow, event, subject, after=last and decide.parse_ref(last)[1]) or last
         if ref is None:
             continue
-        view = decide.advance(ref)
+        view = decide.advance(ref, abandon=True)
         if stop and view.get('state') in LIVE \
                 and conductheal.stop_old(flow, sid, view['session'], why):
             view = decide.advance(ref)
@@ -146,7 +154,7 @@ def epic_text(event, flow, facts, attempt, answer=None):
     writes to the base (the consent of the epic covers the merge of the base into the branch)."""
     short = conductprompt.short
     branch, base, worktree = facts.get('branch'), facts.get('base'), facts.get('worktree')
-    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for the epic of flow {flow}.']
+    lines = [f'This is fix attempt {attempt} of {attempts(flow)} for the epic of flow {flow}.']
     if event == CI:
         checks = facts.get('checks') or {}
         count = f" ({checks['failed']} of {checks.get('total')} checks)" \
@@ -184,7 +192,7 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
     if epicstory.is_epic(sid):
         return epic_text(event, flow, facts, attempt, answer)
     short = conductprompt.short
-    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for story {sid} of flow {flow}.']
+    lines = [f'This is fix attempt {attempt} of {attempts(flow)} for story {sid} of flow {flow}.']
     if event == CI:
         checks = facts.get('checks') or {}
         count = f" ({checks['failed']} of {checks.get('total')} checks)" \
@@ -230,11 +238,18 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
         return ask(event) or WAIT
     if not used(entry):  # a new cycle: the outcome of the old one does not count
         return attempt()
-    view = decide.advance(entry['refs'][-1])
+    ref = entry['refs'][-1]
+    if gone and decidetries.due(decide.read_record(*decide.parse_ref(ref))) and gone():
+        view = decide.advance(ref, abandon=True)  # the user ended the cause during the delay
+        return FIXED if view.get('state') == 'settled' else WAIT  # WAIT: a resume runs
+    view = decide.advance(ref)
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':
         return FIXED
+    # given up as the cause ended, but a resume ran its model: its failure blocks nothing
+    if gone and view.get('abandoned') and (view.get('outcome') == 'gave-up' or gone()):
+        return attempt()
     if view.get('outcome') == 'asked':
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:
@@ -286,22 +301,23 @@ def read_after(story, view):
 def begin(flow, sid, event, subject, text, ask, entry):
     """Find or start the next attempt and put its ref into the record; entry: the cycle with the
     changes of this step. No attempt or no decision start left: the limit question."""
-    if used(entry) >= ATTEMPTS:
+    total = attempts(flow)  # of now: a new limit applies, and the used attempts stay
+    if used(entry) >= total:
         return limit(flow, sid, event, entry, ask,
-                     f'the {ATTEMPTS} fix attempts of this cycle are used')
+                     f'the {total} fix attempts of this cycle are used')
     last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
     ref = conductprompt.newest_decision(flow, event, subject, after=last)
     if ref is None:
         if not decidebudget.starts_left(flow, sid):
             return limit(flow, sid, event, entry, ask, 'the budget of '
-                         f'{decidejob.MAX_STORY_STARTS} decision starts of the story is spent')
+                         f'{decidebudget.limit(flow)} decision starts of the story is spent')
         number = used(entry) + 1
         view = decide.start(flow, event, text(number, entry['answer']), subject)
         if view is None:
             return WAIT  # a quiet flow
         ref = view['ref']
         note(flow, f'decision {ref} handles the event {event} of story {sid}',
-             f'fix attempt {number} of {ATTEMPTS}', decision=ref)
+             f'fix attempt {number} of {total}', decision=ref)
     save(flow, sid, event, **dict(entry, refs=entry['refs'] + [ref],
                                   answered=bool(entry['answer'])))
     return WAIT

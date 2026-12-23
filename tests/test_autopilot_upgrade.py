@@ -54,6 +54,7 @@ FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
 # none, because its flows never came to this point.
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
+    FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
     SESSION + 'seen.json': 'the cursor of the chat in a session (driver.md)'}
@@ -62,6 +63,12 @@ EVENTS = {  # in events.jsonl, and in the last events of state.json
     'session kept': 'the event `restored`',
     'prompt_id question qid': 'the event `prompt-dropped`: the new runner asked another question'}
 NEW_KEYS = {
+    FLOW + 'decisions/d<N>/decision.json': {
+        '.starts[].timeout_s': 'each start has its own time limit',
+        '.starts[].unlaunched': 'an ended start whose session had no supervisor: a later launch '
+                                'of the same id is followed',
+        '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
+                      'starts its model'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
@@ -72,7 +79,8 @@ NEW_KEYS = {
         '.kept_answer': 'its time ended while its session was lost',
         '.delivered': 'the answer went to its session'},
     SESSION + 'session.json': {
-        '.restore_from .restart_by': 'the session resumes another one'},
+        '.restore_from .restart_by': 'the session resumes another one',
+        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)'},
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',

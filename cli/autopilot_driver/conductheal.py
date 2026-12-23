@@ -45,7 +45,8 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
     meta = common.read_json(conductprompt.session_folder(session) / 'session.json', {}) or {}
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(wt):
-            sessions.launch_reserved(session, kind, meta.get('target'), list(cli_args), 2, flow)
+            sessions.launch_reserved(session, kind, meta.get('target'), list(cli_args),
+                                     meta.get('max_restarts'), flow)
     except FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
         return conductprompt.problem_of(exc, out.getvalue())

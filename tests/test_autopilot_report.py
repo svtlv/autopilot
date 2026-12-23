@@ -19,7 +19,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    account, chataccount, common, flows, report, routerlog, timing)
+    account, chataccount, common, flows, report, retry, routerlog, termreport, timing)
 
 
 class FlowReport(FlowRepo):
@@ -87,6 +87,28 @@ class FlowReport(FlowRepo):
         # a session of the flow gives the report of the flow
         self.assertEqual(report.report_data(None, sdir), data)
         self.assertEqual(self.report(session=sdir.name), json.loads(json.dumps(data)))
+
+    def test_the_report_has_each_limit_with_its_source(self):
+        Path(self.env['AUTOPILOT_CONFIG']).write_text(
+            '[limits]\nretries = 4\nrun_retries = 9\n', encoding='utf-8')
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir(exist_ok=True)
+        own.write_text('[limits]\nrun_retries = 3\ndecision_wait = 90m\n', encoding='utf-8')
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        data = report.report_data(flow)
+        rows = {row['key']: (row['value'], row['source']) for row in data['limits']}
+        self.assertEqual(list(rows), list(retry.EFFECTIVE))
+        self.assertEqual(
+            {key: rows[key] for key in ('retries', 'retry_delay', 'plan_retries', 'run_retries',
+                                        'decision_wait', 'conductor_retries')},
+            {'retries': ('4', 'user file'), 'retry_delay': ('5m', 'default'),
+             'plan_retries': ('4', 'user file'), 'run_retries': ('3', 'repository file'),
+             'decision_wait': ('90m', 'repository file'), 'conductor_retries': ('5', 'shipped')})
+        text = termreport.render(data, flows.load_flow(flow))
+        section = text.split('. Limits\n', 1)[1].split('\n\n', 1)[0].splitlines()
+        self.assertEqual([line.split(':', 1)[0] for line in section],
+                         ['user file', 'default', 'shipped', 'repository file'])
+        self.assertIn('run_retries 3 · ', section[3] + ' · ')
 
     def test_a_flow_with_no_sessions_is_a_flow_error_and_the_command_prints_it(self):
         flow = 'flow-20261201-100000-abcd'

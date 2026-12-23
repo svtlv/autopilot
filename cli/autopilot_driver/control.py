@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 from . import (
-    account, capabilities, chataccount, common, decidelaunch, guard, jobs, journal, loginwait,
-    procinfo, questions, sessioncarry, sessions, uncommitted)
+    account, capabilities, chataccount, common, decidelaunch, decidelegacy, guard, jobs, journal,
+    loginwait, procinfo, questions, sessioncarry, sessions, uncommitted)
 from .common import (
     die, emit, log_decision, now, read_json, session_active, session_dir, state_root, write_json)
 from .flows import FlowError, load_flow, record_step, step_id
@@ -18,8 +18,8 @@ from .wake import host_session_id
 
 # the keys of session.json that start_session writes itself
 SESSION_KEYS = ('start_branch', 'kind', 'target', 'repo', 'argv', 'cli_args', 'owner', 'tab',
-                'max_restarts', 'created', 'flow', 'executor', 'policy', 'created_iso',
-                'repo_hash', 'plan_review', 'baseline', 'launch', 'account',
+                'max_restarts', 'retry_step', 'created', 'flow', 'executor', 'policy',
+                'created_iso', 'repo_hash', 'plan_review', 'baseline', 'launch', 'account',
                 'executor_fallback_reason', 'login_vars', 'login_marks', 'path_rule',
                 'runner_command')
 # extras that belong to one start only (op_id: the run --step that started it, restore_from: the
@@ -176,6 +176,10 @@ def resume_session(sdir, meta, account_record=None, by=None):
     by: guard.WATCHDOG for a watchdog restart, guard.CHANGES for the resume of a batch of change
     requests. Both wait for no other command; the new session records it as restart_by.
 
+    A session that an open resume journal reserved, with no supervisor, is not resumed: the
+    resume of its source finishes that journal and starts it. A resume of it would leave the
+    journal open, and the watchdog would start the reserved session beside the new one.
+
     The session id is reserved when the journal begins. stop-orphan ends the runner that a lost
     supervisor left, carry copies its conversation files to the new account, launch starts the
     reserved session once, rebind moves the open questions to it and record-step points the story
@@ -183,11 +187,15 @@ def resume_session(sdir, meta, account_record=None, by=None):
     a rerun records the story. A rerun after the journal is gone reports the active or finished
     session that resumed sdir and starts no second runner.
     """
+    source = unfinished_source(sdir.name, meta)
+    if source:
+        return resume_session(source, read_json(source / 'session.json', {}) or {},
+                              account_record, by)
     old, flow, folder = sdir.name, meta.get('flow'), journal.ops_dir(sdir=sdir)
     with journal.op_lock(folder, 'resume', wait=0 if by else None):
         switch = chataccount.switch_data(sdir)
         wanted = account_record or chataccount.resume_account(sdir, meta, switch)
-        begun = ((read_json(folder / 'resume.json', {}) or {}).get('data') or {}).get('session')
+        begun = reserved_by(folder)
         if not (begun and sessions.launched(begun)):  # no runner of this resume yet
             newer = resumed_as(old, begun)
             if newer:
@@ -223,7 +231,9 @@ def resume_session(sdir, meta, account_record=None, by=None):
         try:
             result = j.step('launch', lambda: sessions.launch_reserved(
                 new, meta['kind'], meta['target'], meta.get('cli_args', []),
-                meta.get('max_restarts', 5), flow, extra), check=lambda: sessions.launched(new))
+                # a session with a retry step and no flag reads the config again
+                meta.get('max_restarts', None if meta.get('retry_step') else 5), flow, extra),
+                check=lambda: sessions.launched(new))
         except SystemExit:  # the launch was refused
             if not (state_root() / 'sessions' / new / 'session.json').is_file():
                 j.finish()  # it made no session: the next resume begins again
@@ -241,8 +251,51 @@ def resume_session(sdir, meta, account_record=None, by=None):
                 **({'resumed': True} if j.resumed else {})}
 
 
+def reserved_by(folder):
+    """The session id that the open resume journal in folder reserved, or None."""
+    return ((read_json(folder / 'resume.json', {}) or {}).get('data') or {}).get('session')
+
+
+def unfinished_source(session, meta):
+    """The folder of the session whose open resume journal reserved session, when no supervisor
+    of session registered (a kill or an error stopped that resume); else None."""
+    source = meta.get('restore_from')
+    if not source or sessions.launched(session):
+        return None
+    sdir = state_root() / 'sessions' / source
+    return sdir if reserved_by(journal.ops_dir(sdir=sdir)) == session else None
+
+
+@contextlib.contextmanager
+def no_resume(session):
+    """Hold the resume lock of each session of the resume chain of session: meanwhile no
+    `AP resume` of one of them starts a session. It gives False when a resume runs at this
+    moment. A session that never started has no folder and gets no lock. It is not reentrant."""
+    locked = set()
+    with contextlib.ExitStack() as held:
+        try:
+            while session:
+                # read again after the locks: a resume can end between the read and its lock
+                metas = guard.session_metas()
+                found = (guard.chain(session, metas) & set(metas)) - locked
+                if not found:
+                    break
+                for sid in sorted(found):
+                    path = journal.ops_dir(sdir=state_root() / 'sessions' / sid) / 'resume.lock'
+                    held.enter_context(common.file_lock(path, wait=0, stale=0))
+                    locked.add(sid)
+        except common.LockTimeout:
+            yield False
+        else:
+            yield True
+
+
 def check_resume(sdir, meta):
     """Refuse when the session cannot start again now."""
+    refusal = (decidelaunch.resume_refusal(sdir.name, meta)
+               or decidelegacy.resume_refusal(meta))
+    if refusal:
+        raise FlowError(f'cannot resume {sdir.name}: {refusal}')
     check_work(sdir, meta)
     sessions.refuse_launch(meta.get('flow'))  # a stopped flow starts no runner
 

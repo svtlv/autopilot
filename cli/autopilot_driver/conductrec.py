@@ -82,27 +82,26 @@ lock and writes it with `write_json`.
 The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is left) and
 `restart_due` (work is left and no conductor lives). `simplestory.has_work` is the rule for the
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
-MAX_RESTARTS starts in a row that change no step field end the restarts (`refused`).
+`conductor_retries` starts in a row that change no step field end the restarts (`refused`).
 
 `owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
 `flow recover` also gives one `continue` item that starts a lost conductor (`restart_due`).
 
-Layer: it imports only `common`, `epicstory`, `flows` and `simplestory`. The caller gives the test of a
-finished flow (`flowdone.flow_finished`) to `pending`, `restart_due` and `owns`, so this module
-stays below `flowdone`.
+Layer: it imports only `common`, `epicstory`, `flows`, `retry` and `simplestory`. The caller gives
+the test of a finished flow (`flowdone.flow_finished`) to `pending`, `restart_due` and `owns`, so
+this module stays below `flowdone`.
 """
 import contextlib
 import json
 
-from . import common, epicstory, flows, simplestory
+from . import common, epicstory, flows, retry, simplestory
 from .common import now, read_json, write_json
 
 RECORD = simplestory.RECORD
 LOCK = 'conductor-record.lock'  # the lock of a record change
 PROCESS_LOCK = 'conductor.lock'  # held while a conductor process runs
 LABEL = 'driver'  # the claim and lease label of the conductor
-MAX_RESTARTS = 3  # the watchdog starts in a row with no progress in the record
 STATES = ('running', 'waiting', 'done', 'stopped')
 FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
@@ -273,13 +272,14 @@ def progress_mark(rec):
 
 
 def count_restart(flow):
-    """Count a watchdog start of the conductor, before the start. False when MAX_RESTARTS starts
-    in a row changed no step field: the record gets `refused`, and nothing restarts it."""
+    """Count a watchdog start of the conductor, before the start. False when `conductor_retries`
+    starts in a row changed no step field: the record gets `refused`, and nothing restarts it."""
+    limit = retry.limit('conductor', 'retries', flow)
     with edit(flow) as rec:
         mark = progress_mark(rec)
         restarts = (rec.get('restarts') or 0) if rec.get('restart_mark') == mark else 0
-        if restarts >= MAX_RESTARTS:
-            rec['refused'] = (f'the watchdog started the conductor {MAX_RESTARTS} times with no '
+        if restarts >= limit:
+            rec['refused'] = (f'the watchdog started the conductor {restarts} times with no '
                               'progress')
         else:
             rec.update(restarts=restarts + 1, restart_mark=mark)

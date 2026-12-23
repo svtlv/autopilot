@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import common, decidelaunch, hostenv, loginwait, netwait, resumematch
+from .. import common, decidelaunch, hostenv, loginwait, netwait, resumematch, retry
 from ..patterns import (
     CLAUDE_DOWN_RE, CODEX_DOWN_RE, ERROR_RE, EXIT_RE, FAILED_FOOTER_RE, FATAL_RE, STRONG_LIMIT_RE,
     WARNING_HOLD_S)
@@ -442,7 +442,6 @@ class SupervisorCore(RestoreMixin):
         if not self.wait_restored_limit() or not self.wait_restored_login() \
                 or not self.wait_restored_network():
             return
-        max_restarts = int(self.meta.get('max_restarts', 5))
         streak, last_sig = 0, None
         while True:
             if self.check_loss(force=True):
@@ -550,6 +549,7 @@ class SupervisorCore(RestoreMixin):
             streak = streak + 1 if sig == last_sig else 1
             last_sig = sig
             used = len([r for r in self.state['restarts'] if r['category'] != 'limit'])
+            max_restarts = retry.restart_limit(self.meta)  # of now: the config may change
             reason = None
             if category == 'fatal':
                 reason = 'needs a fix before it can continue'

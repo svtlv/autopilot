@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import (
     account, common, decidelaunch, gate, guard, hostenv, jobs, launchlog, resumematch,
-    watchdogjob)
+    retry, watchdogjob)
 from .common import (
     die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
@@ -536,7 +536,10 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
         'kind': kind, 'target': target, 'repo': repo, **command,
         'owner': owner or chat, 'tab': tab or chat_tab, 'account': record,
         'login_vars': hostenv.login_vars(), 'login_marks': hostenv.login_marks(),
-        'max_restarts': max_restarts, 'created': now(),
+        # no `--max-restarts`: the supervisor reads `<retry_step>_retries` at each check
+        **({'retry_step': 'run' if kind == 'run' else 'design' if design else 'plan'}
+           if max_restarts is None else {'max_restarts': max_restarts}),
+        'limits_repo': retry.repo_of(flow, {**(extra or {}), 'repo': repo}), 'created': now(),
         'flow': flow or f'flow-{stamp}-{secrets.token_hex(2)}',
         'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'repo_hash': hashlib.sha1(repo.encode()).hexdigest()[:8], 'plan_review': review_native,

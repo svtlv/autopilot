@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+SIDE_HEADING = '## What Is New in 2.4.0'  # the side work and the end of the old chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
 NEW_HEADING = '## What Is New in 2.2.0'  # the last release with its own epic
@@ -136,15 +137,17 @@ OLD_PHRASES = ('WORKER NEEDED', 'AP route-agent', 'design worker', 'story worker
 
 
 def readme_parts():
-    """The README as four lists of lines: the manifest version part, the 2.2.0 part, the 2.1.0 part and the rest.
+    """The README as five lists of lines: the manifest version part, the 2.4.0 part, the 2.2.0 part, the
+    2.1.0 part and the rest.
 
     A part runs from its `## ` heading to the next `## ` heading, so the `###` notes stay in it.
     """
-    parts = {'current': [], 'new': [], 'old': [], 'rest': []}
+    parts = {'current': [], 'side': [], 'new': [], 'old': [], 'rest': []}
     where = 'rest'
     for line in (PLUGIN / 'README.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
             where = ('current' if line == CURRENT_HEADING else
+                     'side' if line == SIDE_HEADING else
                      'new' if line == NEW_HEADING else
                      'old' if line == '## What Is New in 2.1.0' else 'rest')
         parts[where].append(line)
@@ -163,13 +166,23 @@ class WhatIsNew(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIn(word, whats_new(RELEASE_HEADING))
 
+    def test_the_part_of_2_4_0_names_the_side_work_and_has_no_worker_flag(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(SIDE_HEADING + '\n'), 1)
+        self.assertLess(text.index(SIDE_HEADING), text.index(RELEASE_HEADING))
+        part = whats_new(SIDE_HEADING)
+        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
     def test_the_part_of_the_manifest_version_is_the_first_part_and_has_no_worker_flag(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(RELEASE_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(SIDE_HEADING))
         part = whats_new(CURRENT_HEADING)
-        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
+        for word in ('`[limits]`', 'story_decision_starts', '`AP doctor`', '`AP report`', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)
@@ -405,10 +418,10 @@ class BacklogAndConfig(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r'^(\d+)\. \[', readme, re.MULTILINE)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
 
-    def test_the_autopilot_template_has_the_timeouts_and_decision_sections(self):
+    def test_the_autopilot_template_has_the_timeouts_decision_and_limits_sections(self):
         text = templates.autopilot_template()
         parsed = templates.parse_template(text)
-        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision'])
+        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'limits'])
 
 
 if __name__ == '__main__':

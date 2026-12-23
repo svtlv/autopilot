@@ -43,8 +43,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductci, conductend, conductor, conductrec, decide, decidejob,
-    epicmerge, flows, flowtext, jobs, publish, questions, sessions, steps, wake)
+    ciwait, common, conductasks, conductci, conductend, conductor, conductrec, decide,
+    epicmerge, flows, flowtext, jobs, publish, questions, retry, sessions, steps, wake)
 from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -455,7 +455,7 @@ class Scenario(EndGitCase):
         def asked():
             return [sid for sid, story in (self.record().get('stories') or {}).items()
                     if (story.get('ask') or {}).get('why') == conductend.MERGE]
-        with mock.patch.object(decidejob, 'MAX_STORY_STARTS', 0):  # the user resolves it
+        with mock.patch.object(retry, 'story_start_limit', return_value=(0, 'default')):  # the user resolves it
             self.assertIsNone(self.passes(asked))
         [sid] = asked()
         branch, clone = self.step_info(sid)['branch'], Path(self.tmp.name) / 'user'

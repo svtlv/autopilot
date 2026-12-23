@@ -266,6 +266,10 @@ class Base(GateCase):
 class Checks(GateCase):
     """Failed checks of the final request."""
 
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=1)  # two attempts
+
     def failed(self):
         """The request is published and its checks fail: the first decision runs."""
         self.head_checks(run_check('FAILURE'), run_check('SUCCESS'))

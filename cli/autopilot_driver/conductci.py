@@ -31,12 +31,12 @@ Rules:
 - A story that had a merge conflict reads its checks `strict`: a `none` counts only with a merge
   state that is not `unknown`, because the host runs no checks for a request with a conflict.
 
-Layer: it imports `ciwait`, `common`, `conductrec`, `flowdone` and `netwait`. Its caller is
-`conductend`.
+Layer: it imports `ciwait`, `common`, `conductrec`, `flowdone`, `netwait` and `retry`. Its
+caller is `conductend`.
 """
 import os
 
-from . import ciwait, common, conductrec, flowdone, netwait
+from . import ciwait, common, conductrec, flowdone, netwait, retry
 
 NO_REQUEST = 'the story has no pull request'
 NO_URL = 'the driver cannot read the URL of its pull request'
@@ -113,10 +113,13 @@ def poll(flow, sid, story, folder=None, strict=False):
     for a request with a conflict, so a `none` counts only when the same lookup shows a merge
     state that is not `unknown` (`ciwait.advance`)."""
     record = story['ci']
-    if ciwait.poll_due(record, common.now()):
+    if (record.get('checks') or {}).get('result'):
+        return record['checks']['result']  # no read of the config for a wait that ended
+    limits = retry.ci_limits(flow)
+    if ciwait.poll_due(record, common.now(), limits):
         url = record['url']
         seen = ciwait.look_up(url, folder if folder and os.path.isdir(folder) else None)
         network = seen is not None or netwait.online(url)
-        checks = ciwait.advance(record, seen, common.now(), network, strict)
+        checks = ciwait.advance(record, seen, common.now(), limits, network, strict)
         record = conductrec.update_story(flow, sid, ci={**record, 'checks': checks})['ci']
     return (record.get('checks') or {}).get('result')

@@ -152,7 +152,10 @@ command, change only what the user picked:
    with its doc lists kept. They never overwrite a hand-written wrapper.
 5. `.autopilot/config` keeps its template defaults. Response times
    (Stage 4b) go there when the user changes them for this repository.
-   `[timeouts]` and `[decision]` are the two autopilot sections.
+   `[timeouts]`, `[decision]` and `[limits]` are the three autopilot
+   sections. `[limits]` holds the retry limits of the steps. Setup asks no
+   question about it ("The Retry Limits" in
+   `../../autopilot/references/driver.md`).
 6. Do not edit the root `.gitignore`. The runner writes
    `.ralphex/.gitignore` (`progress/`, `worktrees/`) and the router writes
    `.agrouter/.gitignore` (`logs/`). Each file ignores itself: do not commit

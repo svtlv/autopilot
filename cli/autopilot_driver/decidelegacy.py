@@ -8,6 +8,7 @@ The job of the CLI holds the rules itself and names the installed driver.
     replaceable(...)  its last start is over, and the repair may end it
     rewrite_job(rec)  the same event as a job of the CLI, in the same `job.md`
     no_restart(meta)  why the watchdog restarts no lost session of a decision model
+    resume_refusal(meta)  why `AP resume` starts no session with a stale job
 
 `decide.legacy_repair` uses the first three and starts the decision again. The watchdog writes no
 job: it skips such a session, and `AP flow recover` or the next `decide.advance` repairs it.
@@ -63,6 +64,14 @@ def no_restart(meta):
     if stale(meta):
         return SKIPPED
     return 'a decision model restarts once' if meta.get('restore_from') else None
+
+
+def resume_refusal(meta):
+    """Why `AP resume` must not start the session of meta again, else None. Its model cannot
+    do a stale job, and the failure would count as a try of the decision."""
+    if decidelaunch.is_decide(meta) and stale(meta):
+        return 'its job names the old plugin, which is gone; AP flow recover starts it again'
+    return None
 
 
 def replaceable(result, meta, st):

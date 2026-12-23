@@ -21,15 +21,21 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
 - `prompt_for`: the short fixed prompt that the command carries. It names the job file only, so
   `AP list` and the process list show no event text.
 
-This module writes no file: `decide` writes the files through `common`. It reads one file: the
-result of the model (`read_plain`).
+- `read_result`: the result file of a start, or the reason class. It mirrors the bytes, because
+  the model wrote them with no state hook (`common.on_written`).
+- `same_job`: `job.md` still has the bytes of the record, so a new start gets the same job.
+
+This module writes no file: `decide` writes the files through `common`. It reads two files: the
+result of the model (`read_plain`) and `job.md` (`same_job`).
 """
+import hashlib
 import json
 import os
 import re
 import stat
 import sys
 import urllib.parse
+from pathlib import Path
 from typing import NamedTuple
 
 from . import common, ini, notify, resources
@@ -85,13 +91,6 @@ DESIGN_FORMAT = 'design-format.md'
 DESIGN_EVENTS = ('design-prompt', 'design-format')  # the events that also get the design format
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
-MAX_STARTS = 2           # the starts of one event: one retry with the same job bytes
-# The decision starts of one story. The design and flow decisions that have no story form one more
-# group with the same limit (`decide.story_starts`). One story, with a retry for each decision:
-# 8 plan prompts x 2 = 16, `run-failed` 2, one `ci-failed` cycle 2 x 2 = 4, one `merge-conflict`
-# cycle 2 x 2 = 4. The sum is 26, so 30 leaves 4 starts.
-MAX_STORY_STARTS = 30
-START_TIMEOUT_S = 1200   # the time limit of one start
 CHECK_WAIT_S = 3600      # the time after the end of a model that a check that is not final waits
 
 TEXT_LIMIT = 12000       # the characters of the event text that the job keeps (head and tail)
@@ -428,3 +427,31 @@ def prompt_for(job_path):
     """The fixed prompt of the command: it names the job file and holds no event text."""
     return (f'Read the decision job file {job_path} and do exactly what it says. '
             'Write the result file that the job names, then stop.')
+
+
+def summary_line(repo, summary):
+    """The model summary for the flow log; a summary with a secret is not kept."""
+    return '[a summary with a secret is not kept]' \
+        if secret_in(summary, known_secrets(repo)) else summary
+
+
+def read_result(path):
+    """(result, None) of the result.json at path, or (None, reason class)."""
+    try:
+        raw = read_plain(path)
+        common.on_written(path, raw)  # the model wrote it with no state hook: mirror it now
+        return parse_result(raw), None
+    except FileNotFoundError:
+        return None, 'no-result'
+    except OSError:
+        return None, 'unreadable'
+    except ResultError as exc:
+        return None, exc.reason
+
+
+def same_job(rec):
+    """True when `job.md` has the bytes that the record holds: each start gets the same job."""
+    try:
+        return hashlib.sha256(Path(rec['job']).read_bytes()).hexdigest() == rec.get('job_sha')
+    except OSError:
+        return False

@@ -52,7 +52,8 @@ published story ─► conductor
                                                 └─ question ─► asked
 ```
 **Note:** these two events are the only ones whose job changes code. Each event
-gets two attempts. Then the driver asks the user.
+gets a limited number of attempts, and the event text names the number. Then the
+driver asks the user.
 
 ```
 change request of the user ─► the run stops after its task ─► conductor

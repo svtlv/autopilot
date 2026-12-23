@@ -39,6 +39,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+from unittest import mock
 
 import temp_home  # noqa: F401  (a test file that runs alone gets the temporary home too)
 
@@ -85,3 +86,16 @@ def path_without(name, path):
 for variable in [name for name in os.environ if name.startswith('ORCA_')]:
     del os.environ[variable]
 os.environ['PATH'] = path_without('orca', os.environ.get('PATH', ''))
+
+
+def limits(case, **values):
+    """Give the test `case`, and the processes that it starts, its own user autopilot config with
+    these `[limits]` keys. A second call replaces the keys."""
+    folder = tempfile.mkdtemp(prefix='ap-limits-')
+    case.addCleanup(shutil.rmtree, folder, True)
+    path = Path(folder) / 'config'
+    path.write_text('[limits]\n' + ''.join(f'{key} = {value}\n' for key, value in values.items()),
+                    encoding='utf-8')
+    patcher = mock.patch.dict(os.environ, {'AUTOPILOT_CONFIG': str(path)})
+    patcher.start()
+    case.addCleanup(patcher.stop)

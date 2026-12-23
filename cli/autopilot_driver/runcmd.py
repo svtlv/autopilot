@@ -27,7 +27,7 @@ def add_parser(sub):
     """Add `run` to the commands. start_simple_run parses with it too, so it has each default."""
     s = sub.add_parser('run')
     s.add_argument('--plan', required=True)
-    s.add_argument('--max-restarts', type=int, default=5)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--force', action='store_true', help='run even when check-plan says redesign')
     s.add_argument('--flow', help='flow id shared by the sessions of one full run')
     s.add_argument('--new-worktree', action='store_true',
@@ -63,7 +63,7 @@ def cmd_run(args):
     sessions.start_session('run', plan.as_posix(), cli_args, args.max_restarts, args.flow)
 
 
-def start_run(flow, sid, plan, cli_args=(), max_restarts=5):
+def start_run(flow, sid, plan, cli_args=(), max_restarts=None):
     """Start the run of story sid of flow with plan (`run --step`): the start result.
 
     Call it in the worktree of the story. It prints nothing; a refusal ends with `die`
@@ -213,12 +213,13 @@ def run_story(args, repo, plan, story, cli_args):
                 plan_checks(args, repo, plan)
                 place_check(args, repo, plan, 'here')
             j = journal.begin(folder, 'run-step', sid, params=params, steps=RUN_STEP_STEPS,
-                              data={'cli_args': cli_args}, resume=resumable, reconcile=replace)
+                              data={'cli_args': cli_args, 'max_restarts': args.max_restarts},
+                              resume=resumable, reconcile=replace)
             run = j.step('reserve', lambda: {'session': sessions.new_session_id('run')})['session']
             extra = {'step': sid, 'design': story['design'], 'op_id': j.op_id}
             try:
                 result = j.step('launch', lambda: sessions.launch_reserved(
-                    run, 'run', target, j.data['cli_args'], args.max_restarts, flow, extra),
+                    run, 'run', target, j.data['cli_args'], kept_flag(args, j), flow, extra),
                     check=lambda: sessions.launched(run))
             except SystemExit:  # the launch was refused
                 if not (state_root() / 'sessions' / run / 'session.json').is_file():
@@ -240,6 +241,12 @@ def run_story(args, repo, plan, story, cli_args):
     except common.LockTimeout as exc:
         die(str(exc))
     return dict(result, step=sid, **({'resumed': True} if resumed else {}))
+
+
+def kept_flag(args, j):
+    """The `--max-restarts` of a journaled run: the one of this command, else the stored one. So
+    a rerun with no flag, such as one of the conductor, keeps it while no session exists."""
+    return j.data.get('max_restarts') if args.max_restarts is None else args.max_restarts
 
 
 def has_session(record):
@@ -328,7 +335,7 @@ def run_in_new_worktree(args, cli_args):
                 # the PATH mark is decided here, in the source checkout, and a rerun keeps it
                 j = journal.begin(folder, 'new-worktree', key, params=params,
                                   steps=NEW_WORKTREE_STEPS,
-                                  data={'cli_args': cli_args,
+                                  data={'cli_args': cli_args, 'max_restarts': args.max_restarts,
                                         'path_rule': sessions.path_mark(args.flow, repo)})
             except journal.JournalError as exc:
                 die(str(exc))
@@ -344,7 +351,7 @@ def run_in_new_worktree(args, cli_args):
             sid = j.step('reserve', lambda: {'session': sessions.new_session_id('run')})['session']
             result = j.step('launch', lambda: sessions.launch_reserved(
                 sid, 'run', j.data['plan_rel'], j.data.get('cli_args', cli_args),
-                args.max_restarts, args.flow,
+                kept_flag(args, j), args.flow,
                 {'source_repo': repo, 'worktree': wt,
                  'path_rule': j.data.get('path_rule') is True}),
                 check=lambda: sessions.launched(sid))

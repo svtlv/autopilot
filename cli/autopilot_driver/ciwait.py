@@ -9,15 +9,18 @@ failed, total, merge}. `result` is None while the checks run. Then it does not c
     passed, failed   every check ended
     manual           a GitLab pipeline that waits for a manual job
     closed, merged   the request is not open any more
-    none             no checks NO_CHECKS_S after the start of the wait
-    unknown          MAX_ERRORS lookups in a row failed; one with no network does not count
+    none             no checks `no_checks` after the start of the wait
+    unknown          `retries` + 1 lookups in a row failed; one with no network does not count
+
+The caller gives these limits (`Limits`, from `retry.ci_limits`): this module reads no config.
+After a lookup with an error, the next one comes `delay` later, else POLL_S later.
 
 `merge` is what the host says of the merge of an open request (`merge_state`): `clean` (no
 conflict), `conflict`, or `unknown` (the host has not computed it). A host runs no checks for a
 request that has a conflict, so a `none` of a request that had one proves nothing. With `strict`,
 `advance` takes `none` only with a merge state that is not `unknown`: an `unknown` counts as a
-lookup with no answer, so a host that never answers ends in `unknown` after MAX_ERRORS. A request
-that the host still calls `conflict` is no wait: `design merge` finds its conflict by Git.
+lookup with no answer, so a host that never answers ends in `unknown`, as for a failed lookup. A
+request that the host still calls `conflict` is no wait: `design merge` finds its conflict by Git.
 
 `head` is the commit that the host shows as the head of the request (when it says one): the final
 pull request of an epic reads it, so the checks of an older commit never count.
@@ -30,13 +33,21 @@ import json
 import os
 import re
 import shutil
+from typing import NamedTuple
 
 from . import common
 from .remotes import remote_host, view_argv
 
+
+def _test_seconds(name):
+    """The seconds of a test override, or None: then the limit of the config counts."""
+    value = os.environ.get(name)
+    return None if value is None else float(value)
+
+
 POLL_S = float(os.environ.get('AUTOPILOT_CI_POLL_S', 60))  # between two lookups; for tests only
-NO_CHECKS_S = float(os.environ.get('AUTOPILOT_CI_NONE_S', 300))  # checks start late; for tests
-MAX_ERRORS = 10
+ERROR_POLL_S = _test_seconds('AUTOPILOT_CI_POLL_S')  # wins over `Limits.delay`
+NO_CHECKS_S = _test_seconds('AUTOPILOT_CI_NONE_S')  # wins over `Limits.no_checks`
 LOOKUP_TIMEOUT_S = 30  # `flow next` waits for the lookup
 MERGEABLE = ('passed', 'none', 'merged')  # after these a story merge is the next step
 FIELDS = 'state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid'  # what gh puts in its JSON
@@ -46,6 +57,13 @@ URL_RE = re.compile(r'https?://[^\s/?#@]+(?:/[^\s/?#]+)+/(?:pull|-/merge_request
 GOOD = ('SUCCESS', 'NEUTRAL', 'SKIPPED')  # a GitHub conclusion or commit state that passed
 PIPELINE = {'success': 'passed', 'skipped': 'passed', 'failed': 'failed', 'canceled': 'failed',
             'manual': 'manual'}  # every other GitLab pipeline status still runs
+
+
+class Limits(NamedTuple):
+    """The limits of one CI wait: `host_retries`, `host_retry_delay` and `no_checks_wait`."""
+    retries: int  # the new lookups after a lookup with an error
+    delay: float  # between two lookups after an error
+    no_checks: float  # from the start of the wait until no checks is a result
 
 
 def lookup_argv(url, folder=None):
@@ -154,29 +172,33 @@ def read_pipeline(found):
     return {'result': PIPELINE.get(str(pipeline['status']).lower(), 'pending')}
 
 
-def poll_due(record, now):
+def poll_due(record, now, limits):
     """True when the CI record needs a lookup: one each POLL_S until it has a result, the first
-    one POLL_S after its start, because the checks of a new push start late."""
+    one POLL_S after its start, because the checks of a new push start late. While the record
+    holds errors, the time between two lookups is `limits.delay`."""
     checks = record.get('checks') or {}
     last = checks.get('polled') or record.get('t') or 0
-    return not checks.get('result') and now - last >= POLL_S
+    wait = POLL_S
+    if checks.get('errors'):
+        wait = limits.delay if ERROR_POLL_S is None else ERROR_POLL_S
+    return not checks.get('result') and now - last >= wait
 
 
-def advance(record, seen, now, network=True, strict=False):
+def advance(record, seen, now, limits, network=True, strict=False):
     """The `checks` of record after one lookup (seen: of look_up, None when it failed). network:
     False when the network was off: the failed lookup is no error. strict: the request had a
     conflict, so a `none` counts only with a merge state that is not `unknown`; else it is a lookup
     with no answer (the same count as a failed lookup)."""
     checks = {'polled': now, 'errors': 0, 'result': None}
-    late = now - (record.get('t') or 0) >= NO_CHECKS_S
+    late = now - (record.get('t') or 0) >= (limits.no_checks if NO_CHECKS_S is None
+                                            else NO_CHECKS_S)
     unsure = bool(strict and seen and seen['result'] == 'none' and late
                   and seen.get('merge', 'unknown') == 'unknown')
     if seen is None or unsure:
         checks['errors'] = ((record.get('checks') or {}).get('errors') or 0) + bool(network)
-        if checks['errors'] >= MAX_ERRORS:
+        if checks['errors'] > limits.retries:
             checks['result'] = 'unknown'
-    elif seen['result'] == 'pending' or (
-            seen['result'] == 'none' and now - (record.get('t') or 0) < NO_CHECKS_S):
+    elif seen['result'] == 'pending' or (seen['result'] == 'none' and not late):
         pass  # the checks run, or the host has not started them yet
     else:
         checks.update(seen)

@@ -9,6 +9,7 @@ the story stages, and the fake decision launch with a fake `claude` on the progr
 removes the test-only variable AUTOPILOT_END_STAGES, so the end stages run. `wake.deliver` records
 each call: there must be none.
 """
+
 import contextlib
 import io
 import json
@@ -72,6 +73,7 @@ class EndCase(fail_tests.FailCase):
                     'FAKE_CI_CALLS': str(self.calls_file),
                     'FAKE_CI_ANSWER': str(self.answer_file)}),
                 mock.patch.object(ciwait, 'POLL_S', 0),       # each pass makes a lookup
+                mock.patch.object(ciwait, 'ERROR_POLL_S', 0),  # also after an error
                 mock.patch.object(ciwait, 'NO_CHECKS_S', 0),  # no checks is a result at once
                 mock.patch.object(publish, 'publish_run', self.fake_publish_run),
                 mock.patch.object(epicmerge, 'merge_step', self.fake_merge_step),
@@ -379,8 +381,10 @@ class Checks(EndCase):
                     self.checks(state='CLOSED')
                 elif result == 'unknown':
                     self.answer_file.write_text(json.dumps(broken))
+                if result == 'unknown':
+                    autopilot_fence.limits(self, decision_retry_delay='0s', host_retries=0)
                 seen = mock.patch.object(ciwait, 'look_up', return_value={'result': 'manual'}) \
-                    if result == 'manual' else mock.patch.object(ciwait, 'MAX_ERRORS', 1)
+                    if result == 'manual' else contextlib.nullcontext()
                 with seen:
                     self.assertIsNone(self.advance())
                 q = self.asked('ci-other')
@@ -537,10 +541,10 @@ class Repaired(EndCase):
     def test_a_host_that_never_says_asks_the_user_after_the_lookup_limit(self):
         self.rechecked()
         self.checks(merge='unknown')
-        with mock.patch.object(ciwait, 'MAX_ERRORS', 2):
-            self.advance()
-            self.assertIsNone(self.story()['ask'])
-            self.advance()
+        autopilot_fence.limits(self, decision_retry_delay='0s', host_retries=1)  # also a live wait
+        self.advance()
+        self.assertIsNone(self.story()['ask'])
+        self.advance()
         self.asked('ci-other')
         self.assertEqual((self.story()['ci']['checks']['result'], self.merges), ('unknown', []))
 

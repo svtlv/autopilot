@@ -10,7 +10,8 @@ Each watchdog check looks at each record:
     live         a live conductor holds the record or its process lock: the watchdog stays alive
     restarted    a lost conductor: the detached start `conductlaunch.start(flow, 'watchdog')`
     retry        the start failed: the next check tries again
-    refused      MAX_RESTARTS starts with no progress (`conductrec.count_restart`): no more starts
+    refused      `conductor_retries` starts with no progress (`conductrec.count_restart`): no
+                 more starts
 
 A start is detached and returns at once. It is not a timed child (`watchdog.child` cuts a child at
 CHILD_TIMEOUT_S, and a conductor runs for hours). It makes no commit and no fetch, pull or change
@@ -81,7 +82,7 @@ def check_flow(flow):
 
 
 def give_up(flow, info):
-    """MAX_RESTARTS starts with no progress: one line in the flow log and one wake line."""
+    """`conductor_retries` starts with no progress: one line in the flow log and one wake line."""
     rec = conductrec.read(flow) or {}
     why = (f"{rec.get('refused') or GIVE_UP}. Read "
            f'{common.flow_dir(flow) / conductlaunch.FOLDER / conductlaunch.LOG}, then run AP flow '

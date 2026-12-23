@@ -34,7 +34,7 @@ repo/
 │   ├── .gitignore                written by ralphex (progress/, worktrees/)
 │   └── scripts/codex-agrouter.sh Codex through the router, committed, executable
 ├── .autopilot/
-│   └── config                    full commented template: [timeouts] and [decision], committed
+│   └── config                    full commented template: [timeouts], [decision] and [limits], committed
 ├── .agrouter/
 │   ├── config                    full commented template: provider, quota prefix, CLIs, limits; no key, committed
 │   └── .gitignore                written by agrouter (logs/)
@@ -47,8 +47,8 @@ lives only in the user's global router config or the environment.
 |---|---|---|
 | `~/.config/agrouter/config` (`AGROUTER_CONFIG_DIR`) | user | **API key** and classifier `url` of each provider (and the provider, for repositories without their own config) |
 | `.agrouter/config` | repository | classifier provider, Codex quota prefix, disabled CLIs, limits for this project's docs. **Never a key or a `url`.** |
-| `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times |
-| `.autopilot/config` | repository | response times (`[timeouts]`) and, with no router, the decision model (`[decision]`) for this project |
+| `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times and retry limits |
+| `.autopilot/config` | repository | response times (`[timeouts]`), retry limits (`[limits]`) and, with no router, the decision model (`[decision]`) for this project |
 | `~/.config/ralphex/config` (`RALPHEX_CONFIG_DIR`) | user | personal defaults (often `plan_model` and `design_model`), notifications |
 | `.ralphex/config` | repository | command, executor, models, review tool, limit waiting |
 | `.ralphex/scripts/codex-agrouter.sh` (`.cmd` + `.py` on Windows) | repository | Codex wrapper |
@@ -61,6 +61,13 @@ config pins a key the recipe routes (for example `plan_model = opus:high`),
 show it and ask whether this repository inherits it or overrides it. A
 global `design_model` (for example `opus:high`) is shown the same way: ask
 whether this repository inherits it or overrides it with `:`.
+
+`[limits]` of the autopilot config has one more rule. The two files are merged
+key by key, and the repository file wins. Then a step key wins, then the
+shipped value of the step, then the common key, then the default. The template
+shows each key with its reason ("The Retry Limits" in
+`../../autopilot/references/driver.md`). `AP doctor` warns for a bad or unknown
+key.
 
 ## The Config Table
 
@@ -88,7 +95,7 @@ Say two rules below the table:
 ```
 AP config-init --tool ralphex                    # .ralphex/config from the runner's template
 AP config-init --tool agrouter                   # .agrouter/config from the router's template
-AP config-init --tool autopilot                  # .autopilot/config with the response times
+AP config-init --tool autopilot                  # .autopilot/config: response times, limits
 AP config-init --tool agrouter --merge           # upgrade a hand-written file, keep its values
 AP config-set .ralphex/config <key> --value <v> --comment "<why>"
 AP config-set .agrouter/config <key> --section <name> --value <v> --comment "<why>"

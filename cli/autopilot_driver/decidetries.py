@@ -1,0 +1,129 @@
+"""The starts of one decision in the retry rule (`retry`, step `decision`), and its problem.
+
+One entry of `retry` for each decision: the subject is the story of its record (else `design` or
+`flow`), the cause is the decision id, and the id of a try is the session of the start. So a
+restart keeps the used tries and the time of the next try, and a new decision (`Try the decision
+again`) counts from the start.
+
+    limits of the flow ──► retries(flow), wait(flow)
+    new start ──► count ──► the start fails ──► next_start ──► spent | waiting | ready
+    decision gave up ──► record (`decision:<subject>:<decision id>`, open)
+    a later decision of the same event and subject succeeds ──► solve (solved)
+
+A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
+stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
+calls it under the lock of the decision.
+`conductfix` only reads `due`.
+"""
+from . import common, decidebudget, decidejob, decidelegacy, flows, guard, retry
+
+STEP = 'decision'  # the step of the retry rule, and the class of its problem
+DEFAULT_WAIT = retry.SHIPPED[STEP]['wait']  # of a start that has no time limit in any record
+STOPS = ('session-stopped', 'quiet')  # they come from a stop: no problem
+
+
+def retries(flow):
+    """`decision_retries`: the new starts of one decision after its first."""
+    return retry.limit(STEP, 'retries', flow)
+
+
+def wait(flow):
+    """`decision_wait`: the time limit of a start that begins now, in seconds."""
+    return retry.limit(STEP, 'wait', flow)
+
+
+def subject_of(rec):
+    """The subject of the entry and of the problem: a story id, `epic`, `design` or `flow`."""
+    story = decidebudget.story_of(rec, flows.load_flow(rec['flow']) or {})
+    return story or ('design' if rec['event'] in decidejob.DESIGN_EVENTS else 'flow')
+
+
+def counted_starts(rec):
+    """The starts of the decision that count: not the ones that `legacy_repair` replaced."""
+    return sum(s.get('problem') != decidelegacy.PROBLEM for s in rec['starts'])
+
+
+def try_id(begun, number):
+    return begun.get('session') or f'start-{number}'  # a start that never launched
+
+
+def key(rec):
+    """(flow, step, subject, cause) of the entry of the decision."""
+    return rec['flow'], STEP, subject_of(rec), rec['id']
+
+
+def count(rec):
+    """Count the newest start, once. With no entry yet (a decision of a version with no entry),
+    the earlier counted starts are its used tries."""
+    *earlier, begun = rec['starts']
+    return retry.start(*key(rec), try_id(begun, len(earlier)), earlier=[
+        try_id(s, n) for n, s in enumerate(earlier)
+        if s.get('problem') != decidelegacy.PROBLEM])
+
+
+def reopen(rec):
+    """`AP resume` runs the newest start again: the delay counts from its next failure."""
+    begun = rec['starts'][-1]
+    retry.reopen(*key(rec), try_id(begun, len(rec['starts']) - 1))
+
+
+def next_start(rec, problem):
+    """The newest start failed with problem: `spent` (no new start), `waiting` (a new start
+    after `decision_retry_delay`) or `ready`."""
+    begun, number = rec['starts'][-1], len(rec['starts']) - 1
+    if problem == decidelegacy.PROBLEM:  # the repair: no failed model, and no delay
+        retry.forget(*key(rec), try_id(begun, number))
+        return 'spent' if counted_starts(rec) > retries(rec['flow']) else 'ready'
+    count(rec)  # a kill can come between the saved start and its count
+    return retry.failed(*key(rec), try_id(begun, number))['state']
+
+
+def resumed(begun):
+    """True when `AP resume` runs the ended start begun again: a newer session resumes its
+    session, or the judged session had no supervisor (`unlaunched`) and a launch of the same id
+    goes on now."""
+    sid = begun.get('session')
+    if not sid:
+        return False
+    newest = guard.newest(sid)
+    if newest != (begun.get('newest') or sid):
+        return True
+    if not begun.get('unlaunched'):
+        return False
+    st = common.read_json(common.state_root() / 'sessions' / newest / 'state.json', {}) or {}
+    return bool(st.get('pid')) or st.get('status') == 'starting'
+
+
+def due(rec):
+    """True when the decision waits and its delay is over: its next advance starts a model."""
+    return rec.get('state') == 'waiting' and not resumed(rec['starts'][-1]) \
+        and retry.check(*key(rec))['state'] == 'ready'
+
+
+def record(rec, problem):
+    """The open problem of a decision that ends with no usable start; none for a stop."""
+    if problem in STOPS or flows.load_flow(rec['flow']) is None:
+        return
+    begun = (rec['starts'] or [{}])[-1]
+    if begun.get('session'):
+        count(rec)
+    view = retry.fatal(*key(rec), begun.get('session'))
+    flow, cls, subject, cause = key(rec)
+    retry.problem(flow, cls, subject, cause, f'the decision model gave no result: {problem}',
+                  names=[rec['event']], tries=view['tries'],
+                  skipped=f"the event {rec['event']} of decision {rec['ref']}")
+
+
+def solve(rec):
+    """The decision succeeded: `solved` for each open `decision` problem of an earlier decision
+    of the same event and subject."""
+    flow = rec['flow']
+    retry.succeed(*key(rec))
+    for pid, note in retry.problems(flow).items():
+        if (note.get('class'), note.get('state')) != (STEP, retry.OPEN):
+            continue
+        old = common.read_json(common.flow_dir(flow) / 'decisions' / note['cause']
+                               / 'decision.json', {})
+        if isinstance(old, dict) and int(note['cause'][1:]) < int(rec['id'][1:]) \
+                and (old.get('event'), old.get('subject')) == (rec['event'], rec['subject']):
+            retry.solved(flow, pid, f"decision {rec['ref']}")

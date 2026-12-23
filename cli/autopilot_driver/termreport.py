@@ -6,6 +6,7 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
     2. Goal and what was done   the task, the Git summary, the epic, the stories, the sessions
     3. Pull request             the published request, or the one of the epic and of each story
     4. Backlog items that wait  only when an item is in no branch
+    5. Limits                   the values of `[limits]`, one line for each source
 
 The text is for the user, so it names no step of a chat. Titles, questions and reasons come from
 the repository and from models: `plain` takes out each character that can control a terminal.
@@ -218,6 +219,15 @@ def backlog_lines(pending):
             f"Their files are in {plain(pending['folder'])}"]
 
 
+def limit_lines(limits):
+    """One line for each source (default, shipped, user file, repository file), with its
+    limits."""
+    found = {}
+    for row in limits:
+        found.setdefault(row['source'], []).append(f"{row['key']} {row['value']}")
+    return [f'{source}: {joined(*values)}' for source, values in found.items()]
+
+
 def render(data, info):
     """The final report as text. data: `report.report_data`; info: flow.json, which has the task and
     the state of the flow."""
@@ -227,6 +237,8 @@ def render(data, info):
              ('Pull request', request_lines(data))]
     if data.get('backlog_pending'):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
+    if data.get('limits'):
+        parts.append(('Limits', limit_lines(data['limits'])))
     lines = [f'Autopilot report: {flow}']
     for number, (title, body) in enumerate(parts, 1):
         lines += ['', f'{number}. {title}', *body]
