@@ -1,4 +1,5 @@
-"""retry: the limits of `[limits]`, their sources, the bad keys and the repository of the limits.
+"""retry: the limits of `[limits]`, their sources, the bad keys and the repository of the limits;
+the count of the tries and the problem record.
 
 Each test has its own temporary state folder, user config and repository. No model, no host.
 """
@@ -15,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import common, retry  # noqa: E402
+from autopilot_driver import common, conductor, mirror, retry  # noqa: E402
 
 FLOW = 'flow-retry'
 H = 3600
@@ -219,6 +220,213 @@ class RepositoryOfTheLimits(Case):
     def test_no_flow_and_no_session_gives_no_repository(self):
         self.assertIsNone(retry.repo_of(None))
         self.assertIsNone(retry.repo_of('unknown-flow', {}))
+
+
+# run one retry operation in a new process
+CHILD = ('import json, sys; sys.path.insert(0, sys.argv[1]); '
+         'from autopilot_driver import retry; '
+         'print(json.dumps(getattr(retry, sys.argv[2])(*json.loads(sys.argv[3]))))')
+
+
+class Tries(Case):
+
+    def setUp(self):
+        super().setUp()
+        self.make_flow()
+        self.now = 1000.0
+        patcher = mock.patch.object(common, 'now', lambda: self.now)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def child(self, operation, *args, crash=None):
+        env = dict(os.environ, AUTOPILOT_LOCK_STALE='0')
+        if crash:
+            env['AUTOPILOT_CRASH_AT'] = crash
+        run = subprocess.run([sys.executable, '-c', CHILD, str(ROOT / 'cli'), operation,
+                              json.dumps(args)], env=env, capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(run.returncode, 137 if crash else 0, run.stderr)
+        return None if crash else json.loads(run.stdout)
+
+    def entries(self):
+        return common.read_json(common.flow_dir(FLOW) / retry.TRIES_FILE)['entries']
+
+
+class Count(Tries):
+
+    def test_a_try_counts_once_and_the_last_failed_try_spends_the_step(self):
+        key = (FLOW, 'plan', '1', 'commit-a')
+        self.assertEqual(retry.check(*key)['state'], 'new')
+        self.assertFalse((common.flow_dir(FLOW) / retry.TRIES_FILE).exists())
+        for number in (1, 2, 3):  # 2 retries permit 3 tries
+            for _ in range(2):  # a second call after a kill counts nothing twice
+                view = retry.start(*key, f'try-{number}')
+                self.assertEqual((view['state'], view['used']), ('trying', number))
+            for _ in range(2):
+                view = retry.failed(*key, f'try-{number}')
+                self.now += 1
+            self.assertEqual(view['state'], 'waiting' if number < 3 else 'spent')
+            self.now += 300
+        self.assertEqual((view['used'], view['retries'], view['next']), (3, 2, None))
+        self.assertEqual(view['started'], 1000.0)
+
+    def test_two_causes_of_one_story_count_apart(self):
+        retry.start(FLOW, 'decision', '1', f'{FLOW}.d1', 'a')
+        retry.failed(FLOW, 'decision', '1', f'{FLOW}.d1', 'a')
+        other = retry.start(FLOW, 'decision', '1', f'{FLOW}.d2', 'b')
+        self.assertEqual((other['used'], other['state']), (1, 'trying'))
+        self.assertEqual(retry.check(FLOW, 'decision', '1', f'{FLOW}.d1')['used'], 1)
+
+    def test_a_new_delay_and_a_new_count_apply_at_the_next_check(self):
+        key = (FLOW, 'plan', '1', 'commit-a')
+        retry.start(*key, 'a')
+        self.assertEqual(retry.failed(*key, 'a')['next'], 1300.0)
+        self.now += 60
+        self.user_config('plan_retry_delay = 30s')
+        view = retry.check(*key)
+        self.assertEqual((view['state'], view['next']), ('ready', 1030.0))
+        self.assertEqual(self.entries()['plan|1|commit-a']['next'], 1030.0)
+        self.user_config('plan_retries = 0')
+        view = retry.check(*key)
+        self.assertEqual((view['state'], view['used'], view['started']), ('spent', 1, 1000.0))
+        self.user_config('plan_retries = 5', 'plan_retry_delay = 1h')
+        self.assertEqual(retry.check(*key)['state'], 'waiting')
+
+    def test_a_given_delay_wins_and_the_wait_ends_a_try(self):
+        key = (FLOW, 'decision', '1', f'{FLOW}.d1')
+        retry.start(*key, 'a')
+        self.now += 2399
+        self.assertFalse(retry.check(*key)['over'])
+        self.now += 1
+        self.assertTrue(retry.check(*key)['over'])
+        self.assertEqual(retry.failed(*key, 'a', 0)['state'], 'ready')
+
+    def test_a_fatal_failure_and_a_success_end_the_tries(self):
+        view = retry.fatal(FLOW, 'decision', '1', 'no-start')
+        self.assertEqual((view['state'], view['used']), ('spent', 0))
+        key = (FLOW, 'decision', '1', 'one-try')
+        retry.start(*key, 'a')
+        self.assertEqual(retry.fatal(*key, 'a')['state'], 'spent')
+        key = (FLOW, 'run', '2', 'good')
+        retry.start(*key, 'a')
+        self.assertEqual(retry.succeed(*key)['state'], 'done')
+        self.assertEqual(retry.check(*key)['state'], 'done')
+
+    def test_earlier_tries_count_for_a_new_entry_only(self):
+        key = (FLOW, 'decision', '1', 'old')
+        view = retry.start(*key, 'b', ['a', 'b'])
+        self.assertEqual((view['used'], view['tries']), (2, [None, 1000.0]))
+        self.assertEqual(retry.start(*key, 'c', ['x', 'y'])['used'], 3)
+
+    def test_a_second_process_reads_the_same_count_and_times(self):
+        key = (FLOW, 'ci', '1', 'commit-a')
+        retry.start(*key, 'a')
+        here = retry.failed(*key, 'a')
+        there = self.child('check', *key)
+        for field in ('used', 'started', 'tries'):
+            self.assertEqual(there[field], here[field])
+
+    def test_an_unknown_step_is_an_error(self):
+        with self.assertRaises(ValueError):
+            retry.start(FLOW, 'nothing', '1', 'c', 'a')
+
+
+class Problems(Tries):
+
+    PID = 'decision:1:commit-a'
+
+    def record(self, tries=(1.0, 2.0), **fields):
+        return retry.problem(FLOW, 'decision', '1', 'commit-a', 'no result', tries=tries,
+                             **fields)
+
+    def notes_of_problems(self):
+        log = common.flow_dir(FLOW) / 'decisions.jsonl'
+        return [d['problem'] for d in common.read_jsonl(log) if d.get('problem')]
+
+    def test_one_problem_record_also_after_a_repeat(self):
+        for _ in range(2):
+            note = self.record(skipped='the merge', action='run `AP status`')
+        self.assertEqual(len(self.notes_of_problems()), 1)
+        self.assertEqual((note['id'], note['number'], note['state'], note['count']),
+                         (self.PID, 1, retry.OPEN, 2))
+        self.assertEqual(self.record(tries=(1.0, 2.0, 3.0))['number'], 2)
+        self.assertEqual(retry.problems(FLOW)[self.PID]['number'], 2)
+        self.assertEqual(common.read_json(common.flow_dir(FLOW) / retry.TRIES_FILE)['pending'],
+                         {})
+
+    def test_solved_gets_the_next_number_and_a_problem_can_come_back(self):
+        self.assertIsNone(retry.solved(FLOW, self.PID, 'decision d2'))
+        self.record()
+        for _ in range(2):
+            note = retry.solved(FLOW, self.PID, 'decision d2')
+        self.assertEqual((note['number'], note['state'], note['solved_by'], note['what']),
+                         (2, retry.SOLVED, 'decision d2', 'no result'))
+        note = self.record()
+        self.assertEqual((note['number'], note['state']), (3, retry.OPEN))
+        self.assertNotIn('solved_by', note)
+        self.assertEqual(len(self.notes_of_problems()), 3)
+
+    def test_each_name_is_one_line_with_no_secret(self):
+        note = self.record(names=['unit\ntests', 'Secret scan', 'x --api-key=sk-one',
+                                  'password: sk-two', 'https://me:sk-three@host/repo', 'n' * 900])
+        self.assertEqual(note['names'][:5], [
+            'unit tests', 'Secret scan', 'x --api-key=<set>', 'password: <set>',
+            'https://<set>@host/repo'])
+        self.assertEqual(len(note['names'][5]), retry.NAME_CHARS)
+        log = (common.flow_dir(FLOW) / 'decisions.jsonl').read_text(encoding='utf-8')
+        self.assertNotIn('sk-', log)
+
+    def test_a_kill_before_and_after_the_log_write_gives_one_record(self):
+        for point, written in (('retry.pending', 0), ('retry.noted', 1)):
+            with self.subTest(point=point):
+                cause = point.replace('.', '-')
+                self.child('problem', FLOW, 'decision', '1', cause, 'no result', crash=point)
+                of_this = lambda: [n for n in self.notes_of_problems() if n['cause'] == cause]
+                self.assertEqual(len(of_this()), written)
+                with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '0'}):
+                    retry.flush(FLOW)
+                    retry.flush(FLOW)
+                self.assertEqual(len(of_this()), 1)
+
+    def test_each_operation_and_each_conductor_pass_complete_a_pending_note(self):
+        for cause, complete in (
+                ('one', lambda: retry.check(FLOW, 'plan', '1', 'c')),
+                ('two', lambda: conductor.Conductor(FLOW).step())):
+            with self.subTest(cause=cause):
+                self.child('problem', FLOW, 'decision', '1', cause, 'no result',
+                           crash='retry.pending')
+                if cause == 'two':  # a quiet flow ends the pass early
+                    common.write_json(common.flow_dir(FLOW) / 'flow.json',
+                                      {'flow': FLOW, 'repo': str(self.repo), 'state': 'stopped'})
+                with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '0'}):
+                    complete()
+                self.assertIn(f'decision:1:{cause}',
+                              [n['id'] for n in self.notes_of_problems()])
+
+
+class LostFile(Tries):
+
+    def setUp(self):
+        super().setUp()
+        self.fence = self.tmp
+        patcher = mock.patch.dict(os.environ, {mirror.FENCE: str(self.fence)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        subprocess.run(['git', 'init', '-q'], cwd=self.repo, check=True, capture_output=True)
+        self.make_flow()  # written again: now the mirror takes it
+
+    def test_a_lost_retry_file_comes_back_from_the_mirror_while_flow_json_exists(self):
+        key = (FLOW, 'plan', '1', 'commit-a')
+        retry.start(*key, 'a')
+        path = common.flow_dir(FLOW) / retry.TRIES_FILE
+        self.assertTrue((self.repo / '.git' / mirror.MIRROR_DIR / 'flows' / FLOW
+                         / retry.TRIES_FILE).is_file())
+        self.assertIn(self.fence, path.resolve().parents)  # the test's own folder
+        path.unlink()
+        self.assertEqual(retry.check(*key)['used'], 1)
+        self.assertTrue(path.is_file())
+        log = common.read_jsonl(path.with_name('decisions.jsonl'))
+        self.assertEqual([d['kind'] for d in log if d.get('restored')], ['recovery'])
 
 
 if __name__ == '__main__':

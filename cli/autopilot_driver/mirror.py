@@ -6,7 +6,8 @@ of MIRRORED and NUMBERED only (no lease, no lock), and the subfolders of the NES
 decisions/<id>/ folders of the decision models, with one more level: decisions/<id>/out/; the
 changes/<id>/ folders with the plans before a change request).
 Importing this module puts its functions into the hooks of common (on_written, on_appended,
-on_removed, on_missing, on_sessions). A mirror problem never fails the state write or read that
+on_removed, on_missing, on_lost,
+on_sessions). A mirror problem never fails the state write or read that
 led to it.
 
 A log line is appended to the mirror log, never copied over it, so a log that starts again after
@@ -31,7 +32,8 @@ FENCE = 'AUTOPILOT_MIRROR_FENCE'
 MIRRORED = {
     'flows': ('flow.json', ('flow.json', 'decisions.jsonl', 'backlog.json', 'seen.json',
                             'accepted-design.md', 'wake.json', 'conductor.json',
-                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json'),
+                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json',
+                            'retry.json'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
                                   'switch.json', 'chat-account.json', 'draft.md'), ('ops',)),
@@ -315,6 +317,33 @@ def missing(folder):
     return False
 
 
+def lost(path):
+    """Restore one lost mirrored file of a flow or session folder that has its identity file
+    (`restore` does nothing for such a folder); True when the file is there now."""
+    with contextlib.suppress(Exception):  # no restore: the caller reads no file
+        path = Path(os.path.abspath(path))
+        found = _locate(path)
+        if found is None:
+            return False
+        kind, folder, rel = found
+        source = _source(kind, folder)
+        if source is None or not (source / rel).is_file():
+            return False
+        with common.file_lock(source.parents[1] / 'restore.lock'):
+            if path.exists():  # another process restored it meanwhile
+                return True
+            _busy.on = True
+            try:
+                common.atomic_write(path, (source / rel).read_bytes())
+            finally:
+                _busy.on = False
+        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                            text=f'restored {rel} from the state mirror',
+                            reason=f'{rel} was missing in the state folder')
+        return True
+    return False
+
+
 def sessions(flow):
     """Restore each mirrored session of the flow that has no session.json: it was lost alone,
     or a kill stopped the restore of its flow."""
@@ -336,4 +365,5 @@ common.on_written = written
 common.on_appended = appended
 common.on_removed = removed
 common.on_missing = missing
+common.on_lost = lost
 common.on_sessions = sessions

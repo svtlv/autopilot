@@ -1,4 +1,5 @@
-"""The retry rule of each step of a flow: the limits of `[limits]` in the autopilot config.
+"""The retry rule of each step of a flow: the limits of `[limits]` in the autopilot config, the
+count of the tries and the problem record.
 
     step key in config -> shipped step value -> common key in config -> common default
 
@@ -6,12 +7,30 @@ The user file and the repository file are first merged key by key, and the repos
 wins. A bad value counts as no value, also when it replaces a good value of the user file. So
 the search goes on. Each bad or unknown key is listed, and a flow gets one note for it. No note
 holds a value.
+
+The tries are in `flows/<flow>/retry.json`, one entry for each step, subject and cause. A cause
+is a stable id (a commit, a session, a decision or a question), never a time or a pid. Each try
+has an id, so a second call after a kill counts nothing twice.
+
+    start ──► trying ──► failed ──► waiting ──► ready ──► start
+                 │          └─────► spent (no retry left, or a fatal failure)
+                 └──► done (success)
+
+The entry holds only facts: the times and the ids. Each read computes the state from the limits
+of now, so a new count or time applies at the next read, and the used count stays.
+
+A problem is a set of notes in the flow log with the key `problem`; the notes of one id are
+joined, and the newest number wins. A note is first saved in retry.json as pending, then
+appended, then the pending mark goes. So a kill loses no note and `flush` writes no second copy.
 """
+import contextlib
+import json
 import re
 from pathlib import Path
 
 from . import common
-from .ini import ini_active, is_secret_key, names_secret, read_config, redact
+from .ini import (
+    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, redact)
 from .timing import autopilot_config_paths, global_autopilot_config, parse_duration
 
 SECTION = 'limits'
@@ -58,6 +77,15 @@ COUNT_RE = re.compile(r'\d+', re.ASCII)
 VALUE_CHARS = 32
 KEY_CHARS = 60
 PLAIN_KEY_RE = re.compile(r'[\w.-]+', re.ASCII)
+
+TRIES_FILE = 'retry.json'
+LOCK = 'retry.lock'
+OPEN, SOLVED = 'open', 'solved'  # the states of a problem
+NAME_CHARS = 200  # one name or text of a problem note
+MAX_NAMES = 50
+# `name=value` or `name: value` inside a line, and the login of a URL
+ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&]+)''')
+LOGIN_RE = re.compile(r'(\w+://)[^/\s@]+@')
 
 
 def parse(field, text):
@@ -196,3 +224,254 @@ def repo_of(flow, meta=None):
         return info['repo']
     meta = meta or {}
     return meta.get('source_repo') or main_checkout(meta.get('repo'))
+
+
+def clean(text):
+    """text as a problem note can hold it: one short line with no secret."""
+    line = ''.join(c if c.isprintable() else '?' for c in common.one_line(text))
+    line = LOGIN_RE.sub(r'\1<set>@', SECRET_ARG.sub(r'\1<set>', line))
+    line = ASSIGN_RE.sub(lambda m: f'{m[1]}{m[2]}<set>' if is_secret_key(m[1]) else m[0], line)
+    return line[:NAME_CHARS]
+
+
+def _load(folder):
+    """retry.json of the flow folder; a lost one comes back from the state mirror first."""
+    path = folder / TRIES_FILE
+    if not path.exists():
+        common.on_missing(folder)  # the whole flow folder was lost
+        if not path.exists():
+            common.on_lost(path)
+    data = common.read_json(path)
+    data = data if isinstance(data, dict) else {}
+    data.setdefault('entries', {})
+    data.setdefault('pending', {})
+    return data
+
+
+def _save(folder, data):
+    common.write_json(folder / TRIES_FILE, data)
+
+
+def _notes(folder):
+    return [d['problem'] for d in common.read_jsonl(folder / 'decisions.jsonl')
+            if isinstance(d.get('problem'), dict)]
+
+
+def _joined(notes):
+    """{id: the note with the newest number}."""
+    out = {}
+    for note in notes:
+        if note['number'] >= out.get(note['id'], note)['number']:
+            out[note['id']] = note
+    return out
+
+
+def _append(folder, note):
+    common.log_decision(folder, kind='note', by='autopilot',
+                        text=f"problem {note['state']}: {note['id']}", reason=note['what'],
+                        problem=note)
+
+
+def _flush(folder, data):
+    """Append each pending note that the log does not have yet, then remove its mark."""
+    if not data['pending']:
+        return
+    written = {(note['id'], note['number']) for note in _notes(folder)}
+    for pid, note in list(data['pending'].items()):
+        if (pid, note['number']) not in written:
+            _append(folder, note)
+        del data['pending'][pid]
+        _save(folder, data)
+
+
+def flush(flow):
+    """Complete each problem note that a kill stopped. Each operation and each pass of the
+    conductor calls it."""
+    folder = common.flow_dir(flow)
+    if _load(folder)['pending']:  # no lock for the usual case: nothing to do
+        with common.file_lock(folder / LOCK):
+            _flush(folder, _load(folder))
+
+
+@contextlib.contextmanager
+def _edit(flow):
+    """retry.json under its lock, with no pending note; a change is written at the end."""
+    folder = common.flow_dir(flow, create=True)
+    with common.file_lock(folder / LOCK):
+        data = _load(folder)
+        _flush(folder, data)
+        before = json.dumps(data, sort_keys=True)
+        yield data
+        if json.dumps(data, sort_keys=True) != before:
+            _save(folder, data)
+
+
+def _limits(flow, step, repo):
+    """(retries, retry_delay, wait) of the step now."""
+    values, bad = read(repo or repo_of(flow))
+    note_bad(flow, bad)
+    return tuple(pick(values, step, field)[0] for field in FIELDS)
+
+
+def _view(entry, limits):
+    """The state of an entry with these limits:
+
+    new, trying (`over`: the try ran past `wait`), waiting (until `next`), ready, spent or done.
+    """
+    retries, delay, wait = limits
+    tries = entry['tries']
+    last = tries[-1] if tries else None
+    now, at = common.now(), None
+    if entry['done']:
+        state = 'done'
+    elif entry['fatal']:
+        state = 'spent'
+    elif last is None:
+        state = 'new'
+    elif last['failed'] is None:
+        state = 'trying'
+    elif len(tries) > retries:  # N retries permit N + 1 tries
+        state = 'spent'
+    else:
+        at = last['failed'] + last.get('delay', delay)
+        state = 'waiting' if at > now else 'ready'
+    return {'state': state, 'used': len(tries), 'retries': retries,
+            'started': entry['started'], 'tries': [t['t'] for t in tries], 'next': at,
+            'over': state == 'trying' and now - last['t'] >= wait}
+
+
+def _new_entry(step, subject, cause):
+    return {'step': step, 'subject': subject, 'cause': cause, 'started': None, 'tries': [],
+            'next': None, 'fatal': False, 'done': False}
+
+
+def _change(flow, step, subject, cause, repo, change, create=True):
+    """Run change(entry) on the entry of (step, subject, cause) under the lock; the view after
+    it. With create false, a missing entry is not made."""
+    if step not in STEPS:
+        raise ValueError(f'unknown step: {step}')
+    limits = _limits(flow, step, repo)
+    key = f'{step}|{subject}|{cause}'
+    with _edit(flow) as data:
+        entry = data['entries'].get(key)
+        if entry is None:
+            entry = _new_entry(step, subject, cause)
+            if not create:
+                return _view(entry, limits)
+            data['entries'][key] = entry
+        change(entry)
+        view = _view(entry, limits)
+        entry['next'] = view['next']
+    return view
+
+
+def _try_of(entry, try_id):
+    return next((t for t in entry['tries'] if t['id'] == try_id), None)
+
+
+def _add_try(entry, try_id, t):
+    item = {'id': try_id, 't': t, 'failed': None}
+    entry['tries'].append(item)
+    if entry['started'] is None:
+        entry['started'] = t
+    return item
+
+
+def start(flow, step, subject, cause, try_id, earlier=(), repo=None):
+    """Count a try. The same try_id again counts nothing. earlier: the ids of the tries that
+    were made before the entry existed; they count, with no time, only for a new entry."""
+    def change(entry):
+        if _try_of(entry, try_id):
+            return
+        if not entry['tries']:
+            entry['tries'] += [{'id': old, 't': None, 'failed': common.now()}
+                               for old in earlier if old != try_id]
+        _add_try(entry, try_id, common.now())
+        entry.update(done=False, fatal=False)
+    return _change(flow, step, subject, cause, repo, change)
+
+
+def _fail(entry, try_id, delay=None):
+    item = _try_of(entry, try_id) or _add_try(entry, try_id, common.now())
+    if item['failed'] is None:  # a second call keeps the first time
+        item['failed'] = common.now()
+        if delay is not None:
+            item['delay'] = delay
+
+
+def failed(flow, step, subject, cause, try_id, delay=None, repo=None):
+    """Record a failed try; the view says `spent`, or `waiting` or `ready` for a new try.
+    delay: the wait before the next try in place of `retry_delay`."""
+    return _change(flow, step, subject, cause, repo,
+                   lambda entry: _fail(entry, try_id, delay))
+
+
+def fatal(flow, step, subject, cause, try_id=None, repo=None):
+    """Record a failure that no new try can change: no more tries. With no try_id, no try
+    was made."""
+    def change(entry):
+        if try_id is not None:
+            _fail(entry, try_id)
+        entry['fatal'] = True
+    return _change(flow, step, subject, cause, repo, change)
+
+
+def check(flow, step, subject, cause, repo=None):
+    """The view of the entry with the limits of now; it makes no entry."""
+    return _change(flow, step, subject, cause, repo, lambda entry: None, create=False)
+
+
+def succeed(flow, step, subject, cause, repo=None):
+    """Record the success of the entry."""
+    return _change(flow, step, subject, cause, repo,
+                   lambda entry: entry.update(done=True), create=False)
+
+
+def problems(flow):
+    """{id: the newest note} of each problem of the flow."""
+    flush(flow)
+    return _joined(_notes(common.flow_dir(flow)))
+
+
+def _record(flow, pid, make):
+    """Write the note make(the newest note of pid, or None) with the next number; make gives
+    None for no note. Returns the newest note."""
+    with _edit(flow) as data:  # it completes the pending notes first
+        folder = common.flow_dir(flow)
+        old = _joined(_notes(folder)).get(pid)
+        fields = make(old)
+        if fields is None:
+            return old
+        note = {**fields, 'number': old['number'] + 1 if old else 1}
+        data['pending'][pid] = note
+        _save(folder, data)
+        common.crash_point('retry.pending')
+        _append(folder, note)
+        common.crash_point('retry.noted')
+        del data['pending'][pid]
+        _save(folder, data)
+    return note
+
+
+def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', action=None):
+    """Record the open problem `<cls>:<subject>:<cause>`. No note when the newest one is open
+    with the same tries.
+
+    what: a fixed class of what happened; names: the checks or files; tries: the time of each
+    try; skipped: the work that did not run; action: the one action of the owner, with its
+    command or link.
+    """
+    pid = f'{cls}:{subject}:{cause}'
+    fields = {'id': pid, 'state': OPEN, 'class': cls, 'subject': subject, 'cause': cause,
+              'what': clean(what), 'names': [clean(n) for n in list(names)[:MAX_NAMES]],
+              'tries': list(tries), 'count': len(tries), 'skipped': clean(skipped),
+              'action': clean(action) if action else None}
+    return _record(flow, pid, lambda old: None if old and (old['state'], old['tries']) == (
+        OPEN, fields['tries']) else fields)
+
+
+def solved(flow, pid, by):
+    """Record that the problem pid is solved, and by what; no note for an unknown or a solved
+    one."""
+    return _record(flow, pid, lambda old: {**old, 'state': SOLVED, 'solved_by': clean(by)}
+                   if old and old['state'] == OPEN else None)

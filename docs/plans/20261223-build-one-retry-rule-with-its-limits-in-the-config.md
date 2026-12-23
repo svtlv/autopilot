@@ -92,19 +92,19 @@ Behavior that changes with the new defaults:
 **Files:**
 - Modify: `cli/autopilot_driver/retry.py`, `cli/autopilot_driver/mirror.py`, `cli/autopilot_driver/conductor.py`, `tests/test_autopilot_retry.py`
 
-- [ ] Keep `flows/<flow>/retry.json`: for each step, subject and cause, the start time, the try times and the next try time. Write it with `common.write_json` under a file lock.
-- [ ] Use a stable cause ID in the key: a commit, a session id, a decision id or a question id. Never use a time or a pid. So two decisions of one story have two counts.
-- [ ] Give each try an id, so a second call after a kill counts nothing twice.
-- [ ] Add `retry.json` to `mirror.MIRRORED`. Call `common.on_missing` before a read.
-- [ ] `common.on_missing` restores nothing while `flow.json` exists. Add a function to `mirror` that restores one lost mirrored file, under the restore lock. Call it before a read when `retry.json` is missing.
-- [ ] Add the operations: start a try, record a failed try (again with a time, or spent), a `fatal` failure with no more tries, check the end of `wait`, record a success.
-- [ ] Apply a new count or time at the next check. Keep the used count and the start time.
-- [ ] Add the problem record of the epic: a note in `decisions.jsonl` with the key `problem`, the id `<class>:<subject>:<cause>`, the number, the fields and the state `open` or `solved`.
-- [ ] Write no note when the newest note of the id has the same state and tries. Cut each name to one line and remove secrets.
-- [ ] Save the problem in this order: write `retry.json` with the note fields and a pending mark, append the note, then remove the mark.
-- [ ] Add `retry.flush(flow)`: it completes each pending note, with no second copy. Each `retry` operation and each conductor pass calls it.
-- [ ] Test: a second process reads the same count and times; two causes of one story count apart; the last try writes one problem record, also after a repeat; a kill before and after the log write gives one record after `flush`; `solved` gets the next number; a lost `retry.json` comes back from the mirror while `flow.json` exists.
-- [ ] Run `python3 -m unittest tests.test_autopilot_retry` and the mirror test files.
+- [x] Keep `flows/<flow>/retry.json`: for each step, subject and cause, the start time, the try times and the next try time. Write it with `common.write_json` under a file lock.
+- [x] Use a stable cause ID in the key: a commit, a session id, a decision id or a question id. Never use a time or a pid. So two decisions of one story have two counts.
+- [x] Give each try an id, so a second call after a kill counts nothing twice.
+- [x] Add `retry.json` to `mirror.MIRRORED`. Call `common.on_missing` before a read.
+- [x] `common.on_missing` restores nothing while `flow.json` exists. Add a function to `mirror` that restores one lost mirrored file, under the restore lock. Call it before a read when `retry.json` is missing.
+- [x] Add the operations: start a try, record a failed try (again with a time, or spent), a `fatal` failure with no more tries, check the end of `wait`, record a success.
+- [x] Apply a new count or time at the next check. Keep the used count and the start time.
+- [x] Add the problem record of the epic: a note in `decisions.jsonl` with the key `problem`, the id `<class>:<subject>:<cause>`, the number, the fields and the state `open` or `solved`.
+- [x] Write no note when the newest note of the id has the same state and tries. Cut each name to one line and remove secrets.
+- [x] Save the problem in this order: write `retry.json` with the note fields and a pending mark, append the note, then remove the mark.
+- [x] Add `retry.flush(flow)`: it completes each pending note, with no second copy. Each `retry` operation and each conductor pass calls it.
+- [x] Test: a second process reads the same count and times; two causes of one story count apart; the last try writes one problem record, also after a repeat; a kill before and after the log write gives one record after `flush`; `solved` gets the next number; a lost `retry.json` comes back from the mirror while `flow.json` exists.
+- [x] Run `python3 -m unittest tests.test_autopilot_retry` and the mirror test files.
 
 ### Task 3: Move the decision limits to the rule
 

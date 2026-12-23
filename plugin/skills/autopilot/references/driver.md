@@ -2247,14 +2247,16 @@ The driver copies the records of each flow and session into
 
 | Folder | Mirrored |
 |---|---|
-| `flows/<flow>/` | `flow.json`, `questions/`, `decisions.jsonl`, `backlog.json`, `ops/`, `seen.json`, `accepted-design.md`, `backlog/`, `wake.json`, `conductor.json`, `changes.jsonl`, `side.json` (the record of the side tasks: the brief and the result stay in the state folder), `epic-explain.md`, each `plan-explain-<n>.md`, `pr-body.md`, each `decisions/<id>/` folder of a decision model (`job.md`, `out/result.json`, `decision.json`) and each `changes/<id>/` folder (the plan of each story before the change) |
+| `flows/<flow>/` | `flow.json`, `questions/`, `decisions.jsonl`, `backlog.json`, `ops/`, `seen.json`, `accepted-design.md`, `backlog/`, `wake.json`, `conductor.json`, `changes.jsonl`, `side.json` (the record of the side tasks: the brief and the result stay in the state folder), `epic-explain.md`, each `plan-explain-<n>.md`, `pr-body.md`, `retry.json` (the tries of each step), each `decisions/<id>/` folder of a decision model (`job.md`, `out/result.json`, `decision.json`) and each `changes/<id>/` folder (the plan of each story before the change) |
 | `sessions/<id>/` | `session.json`, `state.json`, `decisions.jsonl`, `guard.json`, `switch.json`, `chat-account.json`, `ops/` |
 
 Leases, locks and the `watchdog/` folder are not mirrored. `cli` imports `mirror`, which puts its
 functions into the hooks of `common`: `on_written` (after `atomic_write`),
 `on_appended` (after `append_jsonl`), `on_removed` (before the driver
-deletes a journal or a session folder) and `on_missing` (a flow or session
-folder with no `flow.json` or `session.json`). `common` and `journal` never
+deletes a journal or a session folder), `on_missing` (a flow or session
+folder with no `flow.json` or `session.json`) and `on_lost` (one mirrored file
+that is gone while its folder keeps that file, such as `retry.json`: the driver
+restores this file only, under the restore lock). `common` and `journal` never
 import `mirror`. A line of a log is appended to the mirror log, so a new
 short log never replaces the long one. A mirror error never fails the
 state write.
@@ -3390,7 +3392,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `probeaccount.py` | `probe account-resume`: the same-session check of a Claude or Codex resume under another account folder, with the carry between the two calls |
 | `patterns.py` | regular expressions and fixed texts that read the runner output; the lines of a design session (`DESIGN_REVIEW_LINE_RE`, `DESIGN_FINDINGS_END_RE`, `DESIGN_EPIC_WRITTEN_RE`, `DESIGN_RESULT_RE`, `DESIGN_REVIEW_DONE_RE`, the draft problem lines, `EPIC_PROBLEMS_HEAD`, `START_STORY_Q`, `STOP_HERE`) |
 | `timing.py` | durations, the response-time policy, `policy`, `timer`, `ask-timer` |
-| `retry.py` | the retry rule: the limits of `[limits]` in the user and repository autopilot config (the steps, the common keys, `story_decision_starts`, the shipped step values and the ranges), the value and the source of one step and field (`lookup`, `story_start_limit`), the bad and unknown keys with one note each in the flow log, and the repository of the limits (`repo_of`); it never raises for a config that it cannot read; imports only `common`, `ini` and `timing` |
+| `retry.py` | the retry rule: the limits of `[limits]` in the user and repository autopilot config (the steps, the common keys, `story_decision_starts`, the shipped step values and the ranges), the value and the source of one step and field (`lookup`, `story_start_limit`), the bad and unknown keys with one note each in the flow log, and the repository of the limits (`repo_of`); it never raises for a config that it cannot read; the count of the tries in `flows/<flow>/retry.json` (`start`, `failed`, `fatal`, `check`, `succeed`) and the problem records in the flow log (`problem`, `solved`, `problems`, `flush`); imports only `common`, `ini` and `timing` |
 | `limits.py` | usage-limit reset times, the limit view of a session |
 | `resumematch.py` | the ralphex session resume: the runner versions that have it (`session_resume`), the warnings about settings that break it (`setting_warnings`), the notes about model pins (`model_notes`) and the decision lines of a start that cannot resume (`start_decisions`, `executor_change`, `note_rules`); imports only `common`, `ini` and `patterns` |
 | `ini.py` | INI files and config paths, the line readers of agrouter (`ini_items`) and ralphex (`ralphex_items`), the runner settings as ralphex reads them (`runner_settings`), all lines of one setting (`setting_spans`), the reader of a tool (`reader`), the test for a file inside a repository (`in_repository`), `config-set`, `config-show`, `config-unset` |

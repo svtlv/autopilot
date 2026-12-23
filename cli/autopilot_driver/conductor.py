@@ -55,7 +55,7 @@ Rules:
 Layer: it imports `changeapply`, `common`, `conductanswer`, `conductlaunch`, `conductlease`,
 `conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
 `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
-`qnudge`, `questions`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
+`qnudge`, `questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
 and the watchdog start it through `conductlaunch`.
 """
 import contextlib
@@ -68,7 +68,7 @@ import time
 from . import (
     changeapply, common, conductanswer, conductlaunch, conductlease, conductprompt, conductrec,
     conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
-    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, simplestory,
+    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, retry, simplestory,
     watchdogjob)
 from .watch import answer_pending
 
@@ -199,6 +199,8 @@ class Conductor:
     def step(self):
         """One pass: None to go on, else the result of the process."""
         info = flows.load_flow(self.flow)
+        if info is not None:
+            retry.flush(self.flow)  # a problem note that a kill stopped
         if info is None or info.get('state') in flows.QUIET_STATES:
             rec = (info and conductrec.read(self.flow)) or {}
             if rec.get('design_session'):  # stop --after-task: the session can still wait
