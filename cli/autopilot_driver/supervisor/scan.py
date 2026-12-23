@@ -433,7 +433,10 @@ class ScanMixin:
     def record_router_pids(self):
         """Record the pids of the runner process tree, which agrouter writes in its log."""
         proc = getattr(self, 'proc', None)
-        if proc is None or proc.poll() is not None or not self.router_log():
+        if proc is None or proc.poll() is not None:
+            return
+        path = self.router_log()
+        if not path or not path.parent.is_dir():  # no agrouter ran here: no process table read
             return
         routerlog.record_pids(self.sdir, proc.pid)
 

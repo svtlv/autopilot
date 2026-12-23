@@ -404,12 +404,19 @@ def router_config_paths(repo):
     return paths
 
 
+ROUTER_LOG_DIR = '.agrouter/logs'  # agrouter's own default, relative to its working directory
+
+
 def router_log_path(repo):
-    """agrouter's console log for a repo (<log_dir>/agrouter.log), or None without log_dir."""
+    """agrouter's console log for a repo (<log_dir>/agrouter.log), or None without a repo.
+
+    None also for an empty log_dir: agrouter refuses that config, so no log gets a line.
+    """
     if not repo:
         return None
     repo = Path(repo)
-    log_dir = merged(router_config_paths(repo)).get('agrouter', {}).get('log_dir')
+    section = merged(router_config_paths(repo)).get('agrouter', {})
+    log_dir = unquote(section.get('log_dir', ROUTER_LOG_DIR))
     if not log_dir:
         return None
     path = Path(log_dir).expanduser()
