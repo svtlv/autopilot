@@ -4,11 +4,15 @@ One journaled operation per story (kind merge, key the story id, in the flow's o
 MERGE_STEPS): a kill at any point leaves a journal, and the same command continues at its
 first open step with one merge commit, one table commit, one push and one history line. The
 shared Git and file helpers come from steps; steps does not import this module.
+
+An open merge in the integration worktree goes to `openmerge`: a merge of the base that the fix
+cycle still works on stays, and `MergeWaits` refuses the story merge. Each other one is saved, then
+aborted.
 """
 import subprocess
 from pathlib import Path
 
-from . import common, journal
+from . import common, journal, openmerge
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
 from .cleanup import clean_story
@@ -101,12 +105,6 @@ def begin_merge(flow, sid, state, sha):
         add_history(step, state, 'merging', 'design merge')
 
 
-def abort_leftover(wt):
-    """Abort a merge that an interrupted design merge left in the integration worktree."""
-    if git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')[0] == 0:
-        git(wt, 'merge', '--abort')
-
-
 def take_remote(flow, sid):
     """Fast-forward the integration worktree to its branch on the remote, before a new merge of
     story sid. FlowError when it cannot.
@@ -128,7 +126,7 @@ def take_remote(flow, sid):
     if not tip or is_ancestor(wt, tip, branch):
         return
     require_checkout(wt, branch)
-    abort_leftover(wt)
+    openmerge.settle_epic(flow, info)
     fetch_pushed(wt, remote, branch)  # from where `remote_sha` read the tip
     code, out = git(wt, 'merge', '--ff-only', tip, timeout=300)
     if code != 0:
@@ -141,14 +139,16 @@ def take_remote(flow, sid):
         reason='somebody merged or pushed it there')
 
 
-def merge_commit(wt, sha, message):
-    """Merge sha with --no-ff: None, or the conflicting files (the merge is aborted then)."""
+def merge_commit(flow, info, sha, message):
+    """Merge sha into the integration worktree with --no-ff: None, or the conflicting files (the
+    merge is saved and aborted then)."""
+    wt = info['epic']['worktree']
     code, out = git(wt, 'merge', '--no-ff', '--no-edit', '-m', message, sha, timeout=300)
     if code == 0:
         return None
     _, names = git(wt, 'diff', '--name-only', '--diff-filter=U')
     conflicts = [n for n in (names or '').splitlines() if n.strip()]
-    git(wt, 'merge', '--abort')
+    openmerge.save_and_abort(flow, info, openmerge.EPIC, wt, fresh=True)
     if not conflicts:
         raise FlowError(f'git merge of {sha[:12]} failed in {wt}: {tail(out)}')
     return conflicts
@@ -287,7 +287,9 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     (table), push, set `done` (done). Each step is journaled (merge-<sid>.json, params the
     story and the published commit), so a rerun after a kill continues at the first open step
     and makes no second merge commit, table commit, push or history line. A retry checks the
-    run again (it can be resumed meanwhile). A conflict aborts the merge and blocks the story
+    run again (it can be resumed meanwhile). An open merge that a kill left is saved and aborted
+    first; a merge of the base that is not complete refuses this one (`openmerge.settle_epic`).
+    A conflict aborts the merge and blocks the story
     with the conflicting files; a story with a saved conflict (its stages ended) keeps the new one
     saved, because no fix cycle waits for it. After `done`, cleanup removes the story worktree and
     branches (cleanup.clean_story); a second merge of a done story tries that again. Locks: the
@@ -326,6 +328,8 @@ def settle_pending(flow, sid, ops, guard):
             with journal.adopted(ops, 'merge', other, guard), publish_lock(flow, other):
                 # only the commit of its journal: a newer publish has had no checks
                 out = merge_locked(flow, other, ops, (record.get('params') or {}).get('sha'))
+        except openmerge.MergeWaits:
+            break  # the merge of the base goes first; each story merge goes on after it
         except FlowError as exc:
             common.log_decision(
                 common.flow_dir(flow), kind='decision', by='autopilot', op_id=record.get('op_id'),
@@ -378,7 +382,8 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
                             f"request {step.get('pr')}, and the checks belong to "
                             f'{str(expect)[:12]} and {expect_pr}')
     require_checkout(wt, branch)  # before the abort: another branch has its own merge
-    abort_leftover(wt)
+    if state != 'done':  # a done story gets only its cleanup
+        openmerge.settle_epic(flow, info)
     retry = state == 'merging' and bool(sha) and step.get('merging_sha') == sha
     if not (ended and resume):
         check_run(flow, sid, step, state, wt, branch, retry)
@@ -399,7 +404,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
 
     def merge():
         pr = f" ({step['pr']})" if step.get('pr') else ''
-        conflicts = merge_commit(wt, sha, f"Merge story {sid}: {step.get('title')}{pr}")
+        conflicts = merge_commit(flow, info, sha, f"Merge story {sid}: {step.get('title')}{pr}")
         if conflicts is not None:
             found = {'conflicts': conflicts, 'conflict_sha': sha}
             out = set_step(flow, sid, 'blocked', reason='merge conflict in '

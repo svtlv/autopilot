@@ -357,8 +357,20 @@ the story branch, resolves the files and publishes again, then `design merge`
 runs again (steps 1 to 5). When a conflict has no safe solution, the model
 asks one question (step 6) and takes no side of a conflict without a check.
 
+A merge can be open in the worktree already: an earlier attempt stopped in the
+middle, or the driver put its saved work back. Its staged files are finished
+work.
+
+- Never abort an open merge, and never reset or stash its files. Only the
+  driver aborts a merge, and it saves the work first.
+- Continue the open merge: go on with step 2. After its commit, do step 1 when
+  the branch does not have the newest commit of `epic/<slug>`.
+- The event text can name a save folder. Read it before you resolve a file.
+  Its `merge.json` names each saved file and the copy of its text. Use the
+  text of a file that is not in the worktree when it still fits.
+
 1. In the worktree of the story, merge the integration branch into the story
-   branch: `git merge epic/<slug>`.
+   branch: `git merge epic/<slug>`. Do not start it over an open merge.
 2. Resolve each conflict file. Read both sides and the commits that made
    them, and keep the work of both stories. Never take one side of a conflict
    without a check.
@@ -371,16 +383,20 @@ asks one question (step 6) and takes no side of a conflict without a check.
      no fault: this job still uses the worktree of the story.
    - `merged: false`: another story merged first. Do steps 1 to 5 one more
      time, then write `gave-up`.
+   - It says that each story merge waits for the merge of the base: another
+     job completes that merge. Do not touch it. Wait 5 minutes and run the
+     command again. After 3 refusals, write `gave-up` with this reason.
 6. Not sure which side is right, or a solution that changes the scope of a
-   story: run `git merge --abort` when the merge is open. Add one critical
-   question with the `question add` line of the job: two or more `--option`
-   flags, a recommendation and the reason. Name the conflict files in the
-   question. Write the outcome `asked` with its `qid`.
+   story: stage each file that you resolved, and leave an open merge open.
+   The driver keeps it, or saves its work, for the next attempt. Add one
+   critical question with the `question add` line of the job: two or more
+   `--option` flags, a recommendation and the reason. Name the conflict files
+   in the question. Write the outcome `asked` with its `qid`.
 7. A job with an answer: the event text holds the lines `The last decision
    asked:` and `The answer:`. Apply the answer, then do steps 3 to 5. Do not
    ask the same question again.
-8. When no solution and no question can help, run `git merge --abort` and
-   write `gave-up`.
+8. When no solution and no question can help, stage each file that you
+   resolved, leave an open merge open and write `gave-up`.
 
 ## The Epic as the Subject
 
@@ -394,9 +410,11 @@ changes:
 - Work in the epic worktree only, and commit on `epic/<slug>`.
 - `ci-failed`: fix the cause, run the tests, commit and push the branch with a
   normal push. Do not run `AP publish`, and do not wait for the new checks.
-- `merge-conflict`: a merge of the base can be open in the worktree: resolve
-  it. Else run `git fetch <remote> <base>` and `git merge FETCH_HEAD`. Resolve
-  each file, run the tests, commit the merge and push the branch.
+- `merge-conflict`: a merge can be open in the worktree: continue it. After
+  its commit, merge the base when the branch does not have its newest commit.
+  With no open merge, run `git fetch <remote> <base>` and `git merge
+  FETCH_HEAD`. Resolve each file, run the tests, commit the merge and push the
+  branch.
 - Never rebase. Never force a push. Never write to the base branch. Never
   merge the final pull request: only the user does that.
 - The driver checks the real state. `ci-failed` is `fixed` when the checks of

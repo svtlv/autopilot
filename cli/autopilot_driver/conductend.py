@@ -47,6 +47,9 @@ Rules:
 - A change request that still has work (`changeapply.route`, Story 13) holds `epic` and `finish`: no
   epic step and no final pull request start. A batch owns its story (`changeapply.owns`):
   `conductstory` runs no stage of it, so no publish, CI wait or merge (`ran`, `ci`, `merge`).
+- A story merge waits while the merge of the base into the integration branch is not complete
+  (`openmerge.base_first`): no merge, no new fix attempt and no question. Before a fix attempt, the
+  newest saved work of an open merge comes back into the story worktree (`openmerge.story_work`).
 - Nothing runs in a quiet or finished flow, and nothing goes through `wake.deliver`.
 - `AUTOPILOT_END_STAGES=off` (test only) keeps a story in `ran`, and a SIMPLE flow in `publish`.
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
@@ -54,7 +57,7 @@ Rules:
 
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `decide`, `epicmerge`,
-`flowdone`, `flows`, `questions` and `watchdogjob`. `conductstory`, `conductepic` and
+`flowdone`, `flows`, `openmerge`, `questions` and `watchdogjob`. `conductstory`, `conductepic` and
 `conductsimple` import it.
 """
 import functools
@@ -62,12 +65,13 @@ import os
 
 from . import (
     changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprompt, conductpush,
-    conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, watchdogjob)
+    conductrec, conductstop, decide, epicmerge, flowdone, flows, openmerge, questions, watchdogjob)
 from .conductasks import ASKS, STOP_FLOW, TRY_AGAIN, WHYS, ask_text  # the texts of the questions
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
+BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note
 
 note = conductprompt.note
 
@@ -311,7 +315,8 @@ def fix(conductor, sid, story, event, facts, gone=None):
     out = conductfix.handle(
         conductor, sid, story, event, subject,
         functools.partial(conductfix.event_text, event, conductor.flow, sid, facts),
-        functools.partial(ask, conductor, sid), gone)
+        functools.partial(ask, conductor, sid), gone,
+        functools.partial(openmerge.story_work, conductor.flow, sid))
     return None if out == conductfix.WAIT else out
 
 
@@ -335,6 +340,8 @@ def merge_now(conductor, sid, ci=None):
     out, problem = conductpush.merge_story(flow, sid, ci.get('sha'), ci.get('url'))
     if out.get('changed'):
         return recheck(flow, sid)
+    if out.get('waits'):
+        return base_goes_first(flow)
     if problem:
         return refused(conductor, sid, 'merge', problem)
     if not out.get('merged'):
@@ -347,12 +354,20 @@ def merge_now(conductor, sid, ci=None):
     return None  # the next pass closes it
 
 
+def base_goes_first(flow):
+    """The story merges wait for the merge of the base: one note, and a later pass tries again."""
+    if not conductprompt.logged(flow, kind='note', text=BASE_FIRST):
+        note(flow, BASE_FIRST, 'a fix attempt of the epic goes on with it')
+
+
 def merge_stage(conductor, sid, step, story, info):
     """The stage `merge`: merge the published commit. A conflict goes to the fix cycle until its
     decision settles. A conflict that the user resolved and published, or merged on the host, merges
     with no decision. The story can be `behind`: a push while a question waits, or a publish of a
     fix that did not end. A merge that a kill stopped (`merging`) goes on with its own commit."""
     flow, entry = conductor.flow, conductfix.entry_of(story, MERGE)
+    if openmerge.base_first(flow, info):  # `design merge` of a fix model is refused too
+        return base_goes_first(flow)
     on_host = functools.partial(conductpush.in_epic, flow, step.get('published_sha'))
     if not conductfix.used(entry) and not entry['exhausted']:  # no cycle is open
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')

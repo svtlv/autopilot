@@ -108,33 +108,33 @@ The rules for an open merge:
 | Integration | The base, and the fix cycle can continue | Keep it. The story merge waits. |
 | Integration | The base with no attempt left, or an unknown merge | Save it, then abort it. |
 
-- [ ] In `openmerge`, read the merge head, the open files and the resolved files (`git ls-files --resolve-undo`).
-- [ ] Read the full index also: `--resolve-undo` does not show a staged change of a file with no conflict. Save each path that differs from `HEAD`, with its content and file mode, and each deletion.
-- [ ] Save `merge.json` and the file contents in `<flow folder>/merges/<owner>-<start commit>-<merge head>/`. The owner is the story id or `epic`, which names the worktree. The start commit is `HEAD`. Add `merges` to `mirror.NESTED`.
-- [ ] Put the kind of the merge (`base`, `story` or `other`) into `merge.json`. Never replace a verified save: add a number to a name that exists.
-- [ ] When a story merge continues after a save, name the save folder in the event text of its `merge-conflict` attempt.
-- [ ] Verify the saved copy before the abort. When the save fails, do not abort. Raise an error that names the files.
-- [ ] For a failed save, write a problem with `retry.problem` that names the files.
-- [ ] Restore: start the merge of the saved head. Restore each conflict file whose Git stages are the same. Restore each other staged file, mode and deletion when its entries in both merge parents are the same. Name each other saved file.
-- [ ] Replace both calls of `epicmerge.abort_leftover` with the rules of `openmerge`. Remove `abort_leftover`.
-- [ ] Remove `abort_leftover` from the list of names in `tests/test_autopilot_layout.py`.
-- [ ] Use the same save-then-abort function in `epicmerge.merge_commit` and `epicsync.merge_base`. They do not call `git merge --abort` directly.
-- [ ] In `decision-model.md`, event `merge-conflict`, steps 6 and 8: remove `git merge --abort`. The model leaves the merge open with its staged files, and `openmerge` applies the rules.
-- [ ] In the same event, tell the model to continue an open merge and to read the saved files.
-- [ ] Return a "waits" result from `conductpush.merge_story` when the base merge must continue first. `merge_now` asks no question for it.
-- [ ] Story merges also wait while the `merge-conflict` cycle of the epic is open, also after the model committed the merge. The cycle is open while it has a used attempt and is not `exhausted`. Apply this to `design merge` of a model too.
-- [ ] In `conductstory.conduct`, run the `merge-conflict` cycle of the epic until it ends. Do not ask the limit question there.
-- [ ] Add a `prepare` callable to `conductfix.handle`. It runs before a new attempt starts.
-- [ ] Use `prepare` in `conductepic.cycle` to restore the saved work of a `base` or `other` merge of the integration worktree. Name the restored files in the event text.
-- [ ] Use `prepare` in `conductend.fix` to restore the newest save of the story in its worktree, before its next fix attempt. Name the restored files and the save folder in the event text.
-- [ ] Do not restore over an open merge. Mark a restored save, and do not restore it again.
-- [ ] Write tests with real Git: an open merge with staged changes in the story worktree stays.
-- [ ] Write tests with real Git: the driver saves, aborts and restores an open merge in the integration worktree.
-- [ ] Write tests: a killed story merge runs again, a base merge makes the story merge wait, and a failed save aborts nothing.
-- [ ] Write tests with real Git: a staged change of a file with no conflict, a mode change and a deletion survive a save and a restore.
-- [ ] Write tests: two story worktrees with the same merge head keep two saves, and the next story fix attempt restores its save.
-- [ ] Write tests: a partly resolved story merge is saved and its journal continues. A story merge waits for a committed base fix that did not end.
-- [ ] Run `python3 -m unittest tests.test_autopilot_openmerge tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_end tests.test_autopilot_epic_sync tests.test_autopilot_layout`. All tests must pass before task 3.
+- [x] In `openmerge`, read the merge head, the open files and the resolved files (`git ls-files --resolve-undo`).
+- [x] Read the full index also: `--resolve-undo` does not show a staged change of a file with no conflict. Save each path that differs from `HEAD`, with its content and file mode, and each deletion.
+- [x] Save `merge.json` and the file contents in `<flow folder>/merges/<owner>-<start commit>-<merge head>/`. The owner is the story id or `epic`, which names the worktree. The start commit is `HEAD`. Add `merges` to `mirror.NESTED`.
+- [x] Put the kind of the merge (`base`, `story` or `other`) into `merge.json`. Never replace a verified save: add a number to a name that exists.
+- [x] When a story merge continues after a save, name the save folder in the event text of its `merge-conflict` attempt.
+- [x] Verify the saved copy before the abort. When the save fails, do not abort. Raise an error that names the files.
+- [x] For a failed save, write a problem with `retry.problem` that names the files.
+- [x] Restore: start the merge of the saved head. Restore each conflict file whose Git stages are the same. Restore each other staged file, mode and deletion when its entries in both merge parents are the same. Name each other saved file.
+- [x] Replace both calls of `epicmerge.abort_leftover` with the rules of `openmerge`. Remove `abort_leftover`.
+- [x] Remove `abort_leftover` from the list of names in `tests/test_autopilot_layout.py`.
+- [x] Use the same save-then-abort function in `epicmerge.merge_commit` and `epicsync.merge_base`. They do not call `git merge --abort` directly.
+- [x] In `decision-model.md`, event `merge-conflict`, steps 6 and 8: remove `git merge --abort`. The model leaves the merge open with its staged files, and `openmerge` applies the rules.
+- [x] In the same event, tell the model to continue an open merge and to read the saved files.
+- [x] Return a "waits" result from `conductpush.merge_story` when the base merge must continue first. `merge_now` asks no question for it.
+- [x] Story merges also wait while the `merge-conflict` cycle of the epic is open, also after the model committed the merge. The cycle is open while it has a used attempt and is not `exhausted`. Apply this to `design merge` of a model too.
+- [x] In `conductstory.conduct`, run the `merge-conflict` cycle of the epic until it ends. Do not ask the limit question there.
+- [x] Add a `prepare` callable to `conductfix.handle`. It runs before a new attempt starts.
+- [x] Use `prepare` in `conductepic.cycle` to restore the saved work of a `base` or `other` merge of the integration worktree. Name the restored files in the event text.
+- [x] Use `prepare` in `conductend.fix` to restore the newest save of the story in its worktree, before its next fix attempt. Name the restored files and the save folder in the event text.
+- [x] Do not restore over an open merge. Mark a restored save, and do not restore it again.
+- [x] Write tests with real Git: an open merge with staged changes in the story worktree stays.
+- [x] Write tests with real Git: the driver saves, aborts and restores an open merge in the integration worktree.
+- [x] Write tests: a killed story merge runs again, a base merge makes the story merge wait, and a failed save aborts nothing.
+- [x] Write tests with real Git: a staged change of a file with no conflict, a mode change and a deletion survive a save and a restore.
+- [x] Write tests: two story worktrees with the same merge head keep two saves, and the next story fix attempt restores its save.
+- [x] Write tests: a partly resolved story merge is saved and its journal continues. A story merge waits for a committed base fix that did not end.
+- [x] Run `python3 -m unittest tests.test_autopilot_openmerge tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_end tests.test_autopilot_epic_sync tests.test_autopilot_layout`. All tests must pass before task 3.
 
 ### Task 3: Record the stage progress and continue after a timeout
 

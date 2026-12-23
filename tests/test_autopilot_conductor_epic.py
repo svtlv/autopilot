@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductci, conductend, conductepic, conductfix, conductrec, epicstage,
-    epicstory, epicsync, flows, questions, remotes, steps)
+    epicstory, epicsync, flows, openmerge, questions, remotes, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -243,6 +243,26 @@ class Base(GateCase):
         self.head_checks(run_check('SUCCESS'))
         self.is_done(self.step())
         self.assertEqual(self.git.remote_head(), self.git.head())
+
+    def test_the_fix_goes_on_with_a_story_left_and_the_gate_asks_its_limit_question(self):
+        autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=0)  # one attempt
+        self.git.move_base({'README.md': 'base text\n'})
+        self.git.work({'README.md': 'epic text\n'})
+        self.step()
+        ref = self.ref(MERGE)
+        with flows.edit_flow(self.flow) as info:  # a change gives the epic one more story
+            info['steps']['3'].update(state='queued')
+        self.assertTrue(openmerge.base_first(self.flow))
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'the merge is still open'})
+        self.assertIsNone(self.step())
+        entry = conductfix.entry_of(conductrec.story(self.record(), EPIC), MERGE)
+        self.assertEqual((entry['exhausted'], self.epic_fields().get('ask')), (True, None))
+        self.assertFalse(openmerge.base_first(self.flow))  # the story merges go on
+        self.set_done(self.flow, '3')
+        for session in conductend.live_sessions(self.flow):
+            self.end(session)
+        self.go(2)
+        self.assertEqual(self.epic_ask()[0], MERGE)
 
     def test_a_conflict_that_the_host_reports_goes_to_the_same_decision(self):
         self.head_checks(run_check('SUCCESS'), merge='conflict')

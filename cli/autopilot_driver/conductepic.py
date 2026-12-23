@@ -29,6 +29,8 @@ Rules:
 - A fix cycle that is open goes on first (`due`). A failed `ci-failed` cycle is read through its CI
   record only: the record is kept while the cycle runs, and `LATER` gives a new one. A cycle that
   ended with `FIXED` is renewed (`conductend.renewed`), so the next event starts a new cycle.
+- Before an attempt of `merge-conflict`, the saved work of an earlier merge comes back into the epic
+  worktree (`openmerge.epic_work`). While stories are left, `base_cycle` goes on with this cycle.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced}). They have no timer,
@@ -48,7 +50,7 @@ Rules:
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
-`epicstory`, `epicsync`, `flowdone`, `flows`, `retry`, `steps` and `common`. Only
+`epicstory`, `epicsync`, `flowdone`, `flows`, `openmerge`, `retry`, `steps` and `common`. Only
 `conductstory` imports it.
 """
 import functools
@@ -57,7 +59,7 @@ from pathlib import Path
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
     conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
-    flows, retry, steps)
+    flows, openmerge, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, STOP_FLOW,
     TRY_AGAIN, epic_text)
@@ -163,18 +165,28 @@ def conflict_files(info, files=None):
     return list(files or ())
 
 
-def cycle(conductor, event, info, files=None):
+def base_cycle(conductor, info):
+    """One step of the cycle `merge-conflict` while stories are left (a change or a requeue came
+    after its start): their merges wait for it (`openmerge.base_first`). It asks no limit question:
+    the story merges go on then, and the gate asks it later (`open_cycle`)."""
+    if conductend.enabled() and openmerge.base_first(conductor.flow, info):
+        return cycle(conductor, MERGE, info, ask=lambda _why: None)
+    return None
+
+
+def cycle(conductor, event, info, files=None, ask=None):
     """One step of the fix cycle of the event for the final request (`conductfix.handle` on the
-    story `epic`): None while it waits or after its end, else the result of the stop path."""
-    flow = conductor.flow
+    story `epic`): None while it waits or after its end, else the result of the stop path. ask: the
+    question function, `ask_epic` by default."""
+    flow, ask = conductor.flow, ask or functools.partial(ask_epic, conductor)
     story = conductrec.story(conductrec.read(flow), EPIC)
     facts = epicstory.facts(
         info, checks=(story['ci'] or {}).get('checks') if event == CI else None,
         conflicts=conflict_files(info, files) if event == MERGE else None)
     out = conductfix.handle(
         conductor, EPIC, story, event, epicstory.subject(event, info),
-        functools.partial(conductfix.event_text, event, flow, EPIC, facts),
-        functools.partial(ask_epic, conductor))
+        functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask,
+        prepare=functools.partial(openmerge.epic_work, flow) if event == MERGE else None)
     if out == conductfix.WAIT:
         return None
     if out == conductfix.FIXED:
@@ -184,7 +196,7 @@ def cycle(conductor, event, info, files=None):
     if out == conductfix.USER:
         stage(flow, epicstage.FINAL, 'only the user can change the checks or the request now',
               ref=epicstage.USER)
-        return ask_epic(conductor, EPIC_USER)
+        return ask(EPIC_USER)
     return out  # the result of the stop path
 
 

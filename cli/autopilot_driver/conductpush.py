@@ -26,8 +26,8 @@ Rules:
 `publish_story` and `no_network` for the run of a SIMPLE flow, which has no story and no epic.
 
 Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `flows`, `gitlock`, `journal`,
-`netwait`, `publish`, `readiness`, `remotes` and `steps`. `conductend` and `conductsimple` import
-it.
+`netwait`, `openmerge`, `publish`, `readiness`, `remotes` and `steps`. `conductend`, `conductepic`,
+`conductsimple` and `epicsync` import it.
 """
 import argparse
 import contextlib
@@ -37,8 +37,8 @@ import os
 import sys
 
 from . import (
-    common, conductprompt, decide, epicmerge, flows, gitlock, journal, netwait, publish, readiness,
-    remotes, steps)
+    common, conductprompt, decide, epicmerge, flows, gitlock, journal, netwait, openmerge, publish,
+    readiness, remotes, steps)
 
 # what a refused publish or merge raises: `common.die`, a wrong state, a held lock or a lost folder
 REFUSALS = (SystemExit, flows.FlowError, common.LockTimeout, journal.JournalError, OSError)
@@ -80,11 +80,14 @@ def publish_story(flow, sid, session, wt, title=None, body_file=None):
 def merge_story(flow, sid, expect=None, expect_pr=None):
     """`AP design merge <sid>`, outside the story worktree that its cleanup removes: (its result,
     the problem or None). A `done` story gets only its cleanup again. expect, expect_pr: the checked
-    commit and request; another published one gives {'changed': True}."""
+    commit and request; another published one gives {'changed': True}. {'waits': True}: the merge of
+    the base into the integration branch must end first."""
     try:
         return epicmerge.merge_step(flow, sid, expect, expect_pr), None
     except epicmerge.CommitChanged:
         return {'changed': True}, None
+    except openmerge.MergeWaits:
+        return {'waits': True}, None
     except REFUSALS as exc:
         return {}, conductprompt.problem_of(exc, '')
 

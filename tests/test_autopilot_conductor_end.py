@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductasks, conductci, conductend, conductepic, conductfix, conductprompt,
-    conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows, publish,
-    questions, remotes, steps, wake)
+    conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows, openmerge,
+    publish, questions, remotes, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -442,6 +442,22 @@ class Merges(EndCase):
         self.conductor.step()
         self.assertEqual((self.states()['1'], self.stage()), ('done', 'ended'))
         self.assertNotEqual(self.newest(MERGE), ref)
+
+    def test_a_story_merge_waits_for_the_merge_of_the_base_with_no_question(self):
+        self.to_merge()
+
+        def refused():  # the base merge opened after the check of this pass
+            raise openmerge.MergeWaits('the base goes first')
+        self.merge_results = [refused]
+        self.assertIsNone(self.advance())
+        with mock.patch.object(openmerge, 'base_first', return_value=True):
+            self.advance()
+            self.advance()
+        self.assertEqual((self.stage(), len(self.merges), self.open_questions()),
+                         ('merge', 1, []))
+        self.assertEqual(len(self.notes(conductend.BASE_FIRST)), 1)
+        self.advance()
+        self.assertEqual(self.states()['1'], 'done')
 
     def test_a_requeue_waits_for_a_model_that_cannot_be_stopped(self):
         self.conflict()

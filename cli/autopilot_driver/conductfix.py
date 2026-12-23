@@ -50,6 +50,8 @@ Rules:
   decision. The model of a merged story ends first. A story that a newer run, a requeue or an end
   with no merge took away stops its model: it would commit in the worktree of the new work. Its
   decision is abandoned (`decide.advance`): one that waits for a retry never starts it.
+- `prepare` of the caller runs directly before the start of a new attempt: it puts the saved work of
+  an open merge back (`openmerge`), and its result goes into the event text (`work_lines`).
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
@@ -148,7 +150,40 @@ def request_of(flow, sid, story):
     return (story['ci'] or {}).get('url')
 
 
-def epic_text(event, flow, facts, attempt, answer=None):
+def listed(files):
+    """The lines of a file list, at most MAX_FILES files."""
+    more = [f'- and {len(files) - MAX_FILES} more'] if len(files) > MAX_FILES else []
+    return [*(f'- {conductprompt.short(f)}' for f in files[:MAX_FILES]), *more]
+
+
+def work_lines(work, target=None):
+    """The lines about an open merge and its saved work (`openmerge.described`). target: the branch
+    that the merge must bring in; an open merge can have an older commit of it."""
+    lines = []
+    if not work:
+        return lines
+    if work['open']:
+        lines.append(f"A merge of the commit {work['open'][:12]} is open in this worktree. Its "
+                     'staged files are finished work: continue this merge, and never abort it.')
+        if work['files']:
+            lines += [f"Its files with an open conflict ({len(work['files'])}):",
+                      *listed(work['files'])]
+        if target:
+            lines.append(f'After its commit, merge {target} again when the branch does not have '
+                         'the newest commit of it.')
+    if work['back']:
+        lines += ['The driver put the saved work of an earlier attempt back into the open merge '
+                  f"({len(work['back'])} files):", *listed(work['back'])]
+    if work['left']:
+        lines += [f"The saved work of these files is not in the worktree ({len(work['left'])}):",
+                  *listed(work['left'])]
+    if work['folders']:
+        lines += ['Read the saved work before you resolve a file. merge.json names each file and '
+                  'its copy. The save folders:', *(f'- {folder}' for folder in work['folders'])]
+    return lines
+
+
+def epic_text(event, flow, facts, attempt, answer=None, work=None):
     """The event text of a fix attempt of the epic: its model works in the epic worktree and pushes
     the integration branch, with a normal push. It never rebases, never forces a push and never
     writes to the base (the consent of the epic covers the merge of the base into the branch)."""
@@ -167,14 +202,12 @@ def epic_text(event, flow, facts, attempt, answer=None):
         lines += [f"The final pull request {facts['pr']} conflicts with its base branch {base}."
                   if facts.get('pr') else f'The base branch {base} cannot merge into {branch}.']
         if files:
-            lines += [f'The conflict files ({len(files)}):',
-                      *(f'- {short(f)}' for f in files[:MAX_FILES])]
-            if len(files) > MAX_FILES:
-                lines.append(f'- and {len(files) - MAX_FILES} more')
+            lines += [f'The conflict files ({len(files)}):', *listed(files)]
         lines.append(f'Work in the epic worktree {worktree} (branch {branch}). A merge of the base '
                      'can be open there: resolve it. Else fetch the base '
                      f"(git fetch {facts.get('remote')} {base}) and merge it (git merge "
                      'FETCH_HEAD). Resolve each file, run the tests and commit the merge.')
+        lines += work_lines(work, base)
     lines.append(f"Push the branch with a normal push (git push {facts.get('remote')} {branch}). "
                  f'Never rebase, never force a push, and never write to the base branch {base}.')
     if answer:
@@ -184,13 +217,14 @@ def epic_text(event, flow, facts, attempt, answer=None):
     return '\n'.join(lines)
 
 
-def event_text(event, flow, sid, facts, attempt, answer=None):
+def event_text(event, flow, sid, facts, attempt, answer=None, work=None):
     """The event text of the job of one attempt. facts: `session` (the published run), then `pr`
     and `checks` ({failed, total}) for CI, or `branch`, `worktree` (of the integration branch) and
-    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. The epic has its
-    own text (`epic_text`)."""
+    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. work: the open
+    merge and the saved work of the worktree (`openmerge.described`). The epic has its own text
+    (`epic_text`)."""
     if epicstory.is_epic(sid):
-        return epic_text(event, flow, facts, attempt, answer)
+        return epic_text(event, flow, facts, attempt, answer, work)
     short = conductprompt.short
     lines = [f'This is fix attempt {attempt} of {attempts(flow)} for story {sid} of flow {flow}.']
     if event == CI:
@@ -202,11 +236,10 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
     else:
         files = facts.get('conflicts') or []
         lines += [f"The merge of the story into {facts['branch']} stopped on a conflict. The "
-                  f'conflict files ({len(files)}):', *(f'- {short(f)}' for f in files[:MAX_FILES])]
-        if len(files) > MAX_FILES:
-            lines.append(f'- and {len(files) - MAX_FILES} more')
+                  f'conflict files ({len(files)}):', *listed(files)]
         lines.append(f"Merge {facts['branch']} into the story branch in the worktree of the story, "
                      'resolve each file, run the tests and commit.')
+    lines += work_lines(work, facts['branch'] if event == MERGE else None)
     lines.append(f"Publish the new commit: AP publish {facts['session']} --step {sid}.")
     if event == MERGE:
         lines.append(f"Then go to {facts['worktree']} and merge the story: AP design merge {sid} "
@@ -218,12 +251,13 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
     return '\n'.join(lines)
 
 
-def handle(conductor, sid, story, event, subject, text, ask, gone=None):
+def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=None):
     """One step of the fix cycle of the event of story sid. subject: the subject of its decisions;
-    text(attempt, answer): the event text of the next one; ask(event): the limit question of the
-    story; gone(): True when the user ended the cause, so no attempt is necessary. FIXED (the driver
-    checked the fix, or the cause is gone), WAIT, USER (the checks of the fix need the user), LATER
-    (they have no result yet), or the result of the stop path."""
+    text(attempt, answer, work): the event text of the next one; ask(event): the limit question of
+    the story; gone(): True when the user ended the cause, so no attempt is necessary; prepare(): it
+    gets the worktree ready before a new attempt starts, and its result is the work of the text.
+    FIXED (the driver checked the fix, or the cause is gone), WAIT, USER (the checks of the fix need
+    the user), LATER (they have no result yet), or the result of the stop path."""
     flow = conductor.flow
     entry = entry_of(story, event)
     if decide.flow_quiet(flow):
@@ -232,7 +266,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     def attempt(**fields):
         if gone and gone():
             return FIXED
-        return begin(flow, sid, event, subject, text, ask, dict(entry, **fields))
+        return begin(flow, sid, event, subject, text, ask, dict(entry, **fields), prepare)
 
     if entry['exhausted']:  # the limit question was not asked yet: a kill came first
         return ask(event) or WAIT
@@ -298,7 +332,7 @@ def read_after(story, view):
     return ((story['ci'] or {}).get('t') or 0) > decidecheck.started(view)
 
 
-def begin(flow, sid, event, subject, text, ask, entry):
+def begin(flow, sid, event, subject, text, ask, entry, prepare=None):
     """Find or start the next attempt and put its ref into the record; entry: the cycle with the
     changes of this step. No attempt or no decision start left: the limit question."""
     total = attempts(flow)  # of now: a new limit applies, and the used attempts stay
@@ -312,7 +346,8 @@ def begin(flow, sid, event, subject, text, ask, entry):
             return limit(flow, sid, event, entry, ask, 'the budget of '
                          f'{decidebudget.limit(flow)} decision starts of the story is spent')
         number = used(entry) + 1
-        view = decide.start(flow, event, text(number, entry['answer']), subject)
+        work = prepare() if prepare else None
+        view = decide.start(flow, event, text(number, entry['answer'], work), subject)
         if view is None:
             return WAIT  # a quiet flow
         ref = view['ref']

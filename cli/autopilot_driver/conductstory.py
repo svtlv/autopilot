@@ -128,12 +128,8 @@ def ask_text(why, flow, sid, session=None):
             'the runner can use. Stop the flow, or plan again?')
 
 
-note = conductprompt.note
-problem_of = conductprompt.problem_of
-
-
-state_of = conductheal.state_of
-plan_sessions = conductheal.plan_sessions
+note, problem_of = conductprompt.note, conductprompt.problem_of
+state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
 
 
 def conduct(conductor, rec, info):
@@ -150,6 +146,9 @@ def conduct(conductor, rec, info):
     if conductend.all_ended(now, fresh):
         held = conductepic.epic(conductor, now)
         return conductend.finish(conductor, now) if held is True else held
+    held = conductepic.base_cycle(conductor, now)  # the story merges wait for this fix
+    if held is not None:
+        return held
     return end_pass(conductor, rec, fresh, claim_stage(fresh.get('stories') or {}))
 
 

@@ -116,9 +116,10 @@ class SkillTextTest(unittest.TestCase):
         for rule in ('Never take one side of a conflict without a check',
                      'merges `epic/<slug>` into the story branch',
                      'asks one question (step 6) and takes no side of a conflict without a check',
-                     'git merge --abort'):
+                     'Never abort an open merge', 'leave an open merge open and write `gave-up`'):
             with self.subTest(rule=rule):
                 self.assertIn(rule, text)
+        self.assertNotIn('git merge --abort', text)
         self.assertNotIn('Flows, Workers and Conflicts', text)
 
     def test_the_run_failed_job_names_no_plugin_file(self):
