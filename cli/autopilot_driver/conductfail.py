@@ -37,7 +37,8 @@ Rules:
   the reset ("Long Limits" in `limits.md`), so the conductor would wait for ever.
 - `catch_up` advances the decision of each failed session that a newer run replaced (a resume
   of the user or of the model): its outcome is logged, and its open question (`asked`, or the
-  driver question of `gave-up`) is cancelled, since no one acts on its answer now.
+  driver question of `gave-up`) is cancelled, since no one acts on its answer now. It gets no new
+  start (`abandon` of `decide.advance`).
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
@@ -133,7 +134,8 @@ def catch_up(flow, rec):
             refs = entry_of(story, session)['refs']
             if not refs or story['stage'] == 'run' and story['run_session'] == session:
                 continue  # no decision, or `handle` follows it
-            view = decide.advance(refs[-1])
+            # another run of the story: its decision starts no model again
+            view = decide.advance(refs[-1], abandon=story['run_session'] != session)
             if view.get('state') != 'settled':
                 continue
             qid = view.get('qid') if view.get('outcome') == 'asked' \

@@ -115,6 +115,7 @@ def end_decisions(flow, sid, refs):
         rec = decide.view(decide.read_record(*decide.parse_ref(ref)))
         if not conductheal.stop_old(flow, sid, rec['session'], why):
             return False
+        decide.advance(ref, abandon=True)  # one that waits for a retry starts no model later
         questions.cancel(flow, why, sender=f'decision-{ref}')  # a question of the model
         cancel_question(flow, rec['driver_question'], why)
     return True

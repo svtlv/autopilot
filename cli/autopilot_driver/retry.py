@@ -30,7 +30,7 @@ from pathlib import Path
 
 from . import ciwait, common
 from .ini import (
-    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, redact)
+    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config)
 from .timing import (
     autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration)
 
@@ -148,7 +148,7 @@ def shown_key(key):
     key = ''.join(c if c.isprintable() else '?' for c in common.one_line(key))
     if not PLAIN_KEY_RE.fullmatch(key) and (names_secret(key) or is_secret_key(key)):
         return '<set>'
-    return (redact('', key) or '')[:KEY_CHARS]
+    return SECRET_ARG.sub(r'\1<set>', key)[:KEY_CHARS]
 
 
 def entries(path):
@@ -240,9 +240,14 @@ def lookup(step, field, repo, flow=None):
     return pick(values, step, field)
 
 
-def ci_limits(flow, repo=None):
+def limit(step, field, flow):
+    """The number of `lookup` for a step of the flow, from the config of its repository."""
+    return lookup(step, field, repo_of(flow), flow)[0]
+
+
+def ci_limits(flow):
     """The `ciwait.Limits` of a CI wait of the flow, with the notes of `lookup`."""
-    values, bad = read(repo or repo_of(flow))
+    values, bad = read(repo_of(flow))
     note_bad(flow, bad)
     return ciwait.Limits(*(pick(values, step, field)[0] for step, field in (
         ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'))))
@@ -393,9 +398,9 @@ def _edit(flow):
             _save(folder, data)
 
 
-def _limits(flow, step, repo):
+def _limits(flow, step):
     """(retries, retry_delay, wait) of the step now."""
-    values, bad = read(repo or repo_of(flow))
+    values, bad = read(repo_of(flow))
     note_bad(flow, bad)
     return tuple(pick(values, step, field)[0] for field in FIELDS)
 
@@ -420,7 +425,7 @@ def _view(entry, limits):
     elif len(tries) > retries:  # N retries permit N + 1 tries
         state = 'spent'
     else:
-        at = last['failed'] + last.get('delay', delay)
+        at = last['failed'] + delay
         state = 'waiting' if at > now else 'ready'
     return {'state': state, 'used': len(tries), 'retries': retries,
             'started': entry['started'], 'tries': [t['t'] for t in tries], 'next': at,
@@ -432,12 +437,12 @@ def _new_entry(step, subject, cause):
             'next': None, 'fatal': False, 'done': False}
 
 
-def _change(flow, step, subject, cause, repo, change, create=True):
+def _change(flow, step, subject, cause, change, create=True):
     """Run change(entry) on the entry of (step, subject, cause) under the lock; the view after
     it. With create false, a missing entry is not made."""
     if step not in STEPS:
         raise ValueError(f'unknown step: {step}')
-    limits = _limits(flow, step, repo)
+    limits = _limits(flow, step)
     key = f'{step}|{subject}|{cause}'
     with _edit(flow) as data:
         entry = data['entries'].get(key)
@@ -464,7 +469,7 @@ def _add_try(entry, try_id, t):
     return item
 
 
-def start(flow, step, subject, cause, try_id, earlier=(), repo=None):
+def start(flow, step, subject, cause, try_id, earlier=()):
     """Count a try. The same try_id again counts nothing. earlier: the ids of the tries that
     were made before the entry existed; they count, with no time, only for a new entry."""
     def change(entry):
@@ -475,50 +480,46 @@ def start(flow, step, subject, cause, try_id, earlier=(), repo=None):
                                for old in earlier if old != try_id]
         _add_try(entry, try_id, common.now())
         entry.update(done=False, fatal=False)
-    return _change(flow, step, subject, cause, repo, change)
+    return _change(flow, step, subject, cause, change)
 
 
-def _fail(entry, try_id, delay=None):
+def _fail(entry, try_id):
     item = _try_of(entry, try_id) or _add_try(entry, try_id, common.now())
     if item['failed'] is None:  # a second call keeps the first time
         item['failed'] = common.now()
-        if delay is not None:
-            item['delay'] = delay
 
 
-def failed(flow, step, subject, cause, try_id, delay=None, repo=None):
-    """Record a failed try; the view says `spent`, or `waiting` or `ready` for a new try.
-    delay: the wait before the next try in place of `retry_delay`."""
-    return _change(flow, step, subject, cause, repo,
-                   lambda entry: _fail(entry, try_id, delay))
+def failed(flow, step, subject, cause, try_id):
+    """Record a failed try; the view says `spent`, or `waiting` or `ready` for a new try."""
+    return _change(flow, step, subject, cause, lambda entry: _fail(entry, try_id))
 
 
-def fatal(flow, step, subject, cause, try_id=None, repo=None):
+def fatal(flow, step, subject, cause, try_id=None):
     """Record a failure that no new try can change: no more tries. With no try_id, no try
     was made."""
     def change(entry):
         if try_id is not None:
             _fail(entry, try_id)
         entry['fatal'] = True
-    return _change(flow, step, subject, cause, repo, change)
+    return _change(flow, step, subject, cause, change)
 
 
-def forget(flow, step, subject, cause, try_id, repo=None):
+def forget(flow, step, subject, cause, try_id):
     """Remove a try that a repair replaced: it counts nothing."""
     def change(entry):
         entry['tries'] = [t for t in entry['tries'] if t['id'] != try_id]
-    return _change(flow, step, subject, cause, repo, change, create=False)
+    return _change(flow, step, subject, cause, change, create=False)
 
 
-def check(flow, step, subject, cause, repo=None):
+def check(flow, step, subject, cause):
     """The view of the entry with the limits of now; it makes no entry."""
-    return _change(flow, step, subject, cause, repo, lambda entry: None, create=False)
+    return _change(flow, step, subject, cause, lambda entry: None, create=False)
 
 
-def succeed(flow, step, subject, cause, repo=None):
+def succeed(flow, step, subject, cause):
     """Record the success of the entry."""
-    return _change(flow, step, subject, cause, repo,
-                   lambda entry: entry.update(done=True), create=False)
+    return _change(flow, step, subject, cause, lambda entry: entry.update(done=True),
+                   create=False)
 
 
 def problems(flow):

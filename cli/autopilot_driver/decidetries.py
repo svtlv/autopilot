@@ -13,6 +13,7 @@ again`) counts from the start.
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
 calls it under the lock of the decision.
+`conductfix` only reads `due`.
 """
 from . import common, decidebudget, decidejob, decidelegacy, flows, retry
 
@@ -21,18 +22,14 @@ DEFAULT_WAIT = retry.SHIPPED[STEP]['wait']  # of a start that has no time limit 
 STOPS = ('session-stopped', 'quiet')  # they come from a stop: no problem
 
 
-def limit(flow, field):
-    return retry.lookup(STEP, field, retry.repo_of(flow), flow)[0]
-
-
 def retries(flow):
     """`decision_retries`: the new starts of one decision after its first."""
-    return limit(flow, 'retries')
+    return retry.limit(STEP, 'retries', flow)
 
 
 def wait(flow):
     """`decision_wait`: the time limit of a start that begins now, in seconds."""
-    return limit(flow, 'wait')
+    return retry.limit(STEP, 'wait', flow)
 
 
 def subject_of(rec):
@@ -73,6 +70,11 @@ def next_start(rec, problem):
         return 'spent' if counted_starts(rec) > retries(rec['flow']) else 'ready'
     count(rec)  # a kill can come between the saved start and its count
     return retry.failed(*key(rec), try_id(begun, number))['state']
+
+
+def due(rec):
+    """True when the decision waits and its delay is over: its next advance starts a model."""
+    return rec.get('state') == 'waiting' and retry.check(*key(rec))['state'] == 'ready'
 
 
 def record(rec, problem):

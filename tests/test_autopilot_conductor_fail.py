@@ -8,6 +8,7 @@ the end and the result.json of each decision model by hand). `wake.deliver` refu
 import json
 from pathlib import Path
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -16,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductfail, conductor, conductrec, conductstop, conductstory, decide, flows, questions,
-    retry, simplestory)
+    changeresume, common, conductfail, conductor, conductrec, conductstop, conductstory, decide,
+    flows, questions, retry, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
@@ -102,6 +103,62 @@ class Decisions(FailCase):
         self.advance()
         self.assertEqual(self.story('1')['run_session'], new)
         self.assertEqual(self.run_failed(), [])
+
+
+class NoRetryForReplacedWork(FailCase):
+    """A decision that waits for its retry starts no model when its run is replaced."""
+
+    def waiting(self):
+        autopilot_fence.limits(self, decision_retry_delay='5m')
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.advance()
+        self.assertEqual(self.decision(ref)['state'], 'waiting')
+        return ref
+
+    def assert_no_new_start(self, ref):
+        with mock.patch.object(common, 'now', return_value=time.time() + 600):
+            decide.advance(ref)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], len(rec['starts']), rec['driver_question']),
+                         ('settled', 1, None))
+
+    def test_a_newer_run_of_the_story(self):
+        ref = self.waiting()
+        self.session(self.new_id('run', '1'), 'run', '1', self.worktree('1'))
+        self.advance()
+        self.assert_no_new_start(ref)
+
+    def test_the_end_of_a_change_batch(self):
+        ref = self.waiting()
+        self.assertTrue(changeresume.end_decisions(self.flow, '1', [ref]))
+        self.assert_no_new_start(ref)
+
+
+class TryAgainLimit(FailCase):
+    """`Try the decision again` of a failed run: `decision_retries` times, at least once."""
+
+    def use_each_retry(self, retries, again):
+        autopilot_fence.limits(self, decision_retry_delay='0s', decision_retries=retries)
+        run = self.fail_run()
+        self.advance()
+        for _ in range(again + 1):
+            ref = self.refs(run)[-1]
+            while self.decision(ref)['state'] != 'settled':
+                self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+                decide.advance(ref)
+            self.choose(self.decision(ref)['driver_question'], decide.OPTIONS[1])
+            self.advance()
+        self.assertEqual((len(self.refs(run)), self.story('1')['ask'].get('why')),
+                         (again + 1, conductfail.WHY))
+
+    def test_no_retry_still_permits_one(self):
+        self.use_each_retry(0, 1)
+
+    def test_two_retries(self):
+        self.use_each_retry(2, 2)
 
 
 class RetryAcrossRestarts(FailCase):

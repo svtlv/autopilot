@@ -274,7 +274,7 @@ def progress_mark(rec):
 def count_restart(flow):
     """Count a watchdog start of the conductor, before the start. False when `conductor_retries`
     starts in a row changed no step field: the record gets `refused`, and nothing restarts it."""
-    limit = retry.lookup('conductor', 'retries', retry.repo_of(flow), flow)[0]
+    limit = retry.limit('conductor', 'retries', flow)
     with edit(flow) as rec:
         mark = progress_mark(rec)
         restarts = (rec.get('restarts') or 0) if rec.get('restart_mark') == mark else 0

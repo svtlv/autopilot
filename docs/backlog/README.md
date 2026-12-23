@@ -116,6 +116,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
 68. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
+69. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
+    A retry that waits can start a model after the user answered the prompt.
 
 ## Not worth doing now (`worth: no`)
 

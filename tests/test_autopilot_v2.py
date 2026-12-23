@@ -128,7 +128,9 @@ class RetryStep(Repo):
         repo = os.path.realpath(self.repo)
         for command, args, step in ((('plan',), ('--desc', 'add caching'), 'plan'),
                                     (('plan-review',), ('docs/plans/p.md',), 'plan'),
-                                    (('design', 'review'), ('docs/designs/e.md',), 'design')):
+                                    (('design', 'review'), ('docs/designs/e.md',), 'design'),
+                                    (('design', 'create'), ('--desc', 'x', '--flow', 'flow-d'),
+                                     'design')):
             with self.subTest(command=command):
                 meta, _ = self.start_plan(command=command, args=args, limit=())
                 self.assertEqual(meta.get('retry_step'), step)

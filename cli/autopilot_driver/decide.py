@@ -38,6 +38,8 @@ Rules:
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
   folder, a missing skill text (`no-skill`) and the budget of the story settle at once, with no
   retry. The retry rule counts the tries and writes the `decision` problem (`decidetries`).
+- A caller that needs the result no more calls `advance` with `abandon`: the record keeps
+  `abandoned`, so a `waiting` decision settles and no later pass starts its model.
 - The starts are counted for each story (`story_starts`, at most `story_decision_starts`): the
   `story` of the record, else the story of the session of its subject (`story_of`). The decisions of no story
   (the design stage, the flow) form one more group. A new path that starts a decision checks
@@ -154,7 +156,6 @@ def subject_of(event, subject):
 
 
 folder_of, in_folder = decidecommand.folder_of, decidecommand.in_folder
-counted_starts = decidetries.counted_starts
 
 
 def new_record(flow, event, subject, timeout):
@@ -260,7 +261,7 @@ def new_start(rec):
     decidetries.count(rec)
     log(rec, kind='note', by='autopilot',
         text=f"started decision {rec['ref']} ({rec['event']}) as session {sid}",
-        reason=f"start {counted_starts(rec)} of {1 + decidetries.retries(rec['flow'])}")
+        reason=f"start {decidetries.counted_starts(rec)} of {1 + decidetries.retries(rec['flow'])}")
     decideroute.announce(rec, begun, info)
     launch(rec)
 
@@ -278,9 +279,11 @@ def launch(rec):
     became quiet gets no launch and settles with no question. A busy lock keeps the start open:
     the next advance launches the same id."""
     begun = rec['starts'][-1]
-    if flow_quiet(rec['flow']):  # right before the launch: launch_supervisor reopens a done flow
-        begun.update(end=common.now(), problem='quiet')
-        return settle(rec, 'gave-up', 'quiet')
+    # read right before the launch: launch_supervisor reopens a done flow
+    stop = 'abandoned' if rec.get('abandoned') else 'quiet' if flow_quiet(rec['flow']) else None
+    if stop:
+        begun.update(end=common.now(), problem=stop)
+        return settle(rec, 'gave-up', stop)
     extra = {'command': rec['command'], 'decision': rec['ref'], 'job': rec['job'],
              'story': rec.get('story'),
              'timeout_s': begun.get('timeout_s') or rec.get('timeout_s') or decidetries.DEFAULT_WAIT}
@@ -307,15 +310,19 @@ def launch(rec):
     return None
 
 
-def advance(ref):
+def advance(ref, abandon=False):
     """Move the decision one step on and return its view. It is idempotent: a settled decision
-    stays as it is, a live session gives `running` and a lost one `lost` (fix: AP resume)."""
+    stays as it is, a live session gives `running` and a lost one `lost` (fix: AP resume).
+    abandon: nobody needs the result now; no new start and no driver question, also later."""
     flow, did = parse_ref(ref)
     rec = read_record(flow, did)
     if rec.get('state') == 'settled':
         return view(rec)
     with record_lock(flow, did):
         rec = read_record(flow, did)
+        if abandon and not rec.get('abandoned'):
+            rec['abandoned'] = True
+            save(rec)
         step(rec)
     return view(rec)
 
@@ -459,7 +466,7 @@ def after_end(rec, problem):
     its result file stays. No new start: the decision settles `gave-up`."""
     begun = rec['starts'][-1]
     begun['problem'] = problem
-    if flow_quiet(rec['flow']):
+    if flow_quiet(rec['flow']) or rec.get('abandoned'):
         return settle(rec, 'gave-up', problem)
     if problem in NO_RETRY:
         return give_up(rec, problem)
@@ -552,7 +559,8 @@ def ask(rec):
     gave up (none for a `review-choice` with no start left), then settle it."""
     drop_questions(rec, 'the decision model gave up')
     qid = asked_before(rec)
-    if qid is None and not decidejob.draft_review(rec['event'], rec['subject']) \
+    if qid is None and not rec.get('abandoned') \
+            and not decidejob.draft_review(rec['event'], rec['subject']) \
             and rec.get('problem') not in decidecheck.NO_QUESTION \
             and not (rec['event'] == 'review-choice' and not decidebudget.has_start(rec)) \
             and not flow_quiet(rec['flow']):  # right before: questions.add reopens

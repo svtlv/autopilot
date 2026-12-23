@@ -22,8 +22,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
-    decidecommand, decidejob, decidelaunch, decidelegacy, epicstory, flows, retry, sessions,
-    simplestory, supervisor, uncommitted, watchdog)
+    decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, questions,
+    retry, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
@@ -502,6 +502,59 @@ class Limits(DecisionCase):
         self.assertEqual((rec['state'], len(self.launch.calls)), ('running', 2))
         self.assertFalse(decide.result_file(self.flow, rec['id']).exists())
 
+    def abandon(self, rec):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return decide.advance(rec['ref'], abandon=True)
+
+    def test_an_abandoned_decision_that_waits_settles_with_no_start_and_no_question(self):
+        self.limits(decision_retry_delay='5m')
+        rec = self.begin()
+        asked = questions.add(self.flow, f"decision-{rec['ref']}", 'Which side?', 'both changed',
+                              'recovery')
+        rec = self.fail(rec)
+        self.assertEqual(rec['state'], 'waiting')
+        # the model that asked is gone: its question does not stay open for the delay
+        self.assertEqual([q['qid'] for q in flows.flow_questions(self.flow)
+                          if q['qid'] == asked['qid'] and flows.unanswered(q)], [])
+        rec = self.abandon(rec)
+        self.assert_gave_up(rec, 'no-result', asked=False)
+        with mock.patch.object(common, 'now', return_value=common.now() + 600):
+            self.advance(rec)
+        self.assertEqual((len(self.launch.calls), self.notes()), (1, []))
+
+    def test_an_abandoned_model_that_still_runs_gets_no_retry(self):
+        self.limits()
+        rec = self.begin()
+        self.assertEqual(self.abandon(rec)['state'], 'running')
+        self.assert_gave_up(self.fail(rec), 'no-result', asked=False)
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_an_abandoned_start_that_never_launched_launches_nothing(self):
+        self.limits()
+        self.launch.fail.append(common.LockTimeout('busy'))  # the start stays open
+        rec = self.begin()
+        launches = len(self.launch.calls)
+        self.assert_gave_up(self.abandon(rec), 'abandoned', asked=False)
+        self.assertEqual(len(self.launch.calls), launches)
+
+    def test_a_success_solves_no_newer_failure_and_no_other_event(self):
+        self.limits(decision_retries=0)
+        subject = {'session': 'no-such-session', 'prompt': 'p1', 'story': '2'}
+        first = self.begin(subject=subject)  # it runs, and succeeds late
+        newer = self.fail(self.begin(subject=subject))
+        other = self.fail(self.begin(event='run-failed', subject=subject))
+        states = lambda: [self.found()[f"decision:2:{r['id']}"][0] for r in (newer, other)]
+        with mock.patch.object(decidecheck, 'check', return_value=(True, None)):
+            self.end(first, result={'outcome': 'answered', 'summary': 'done'})
+            self.assertEqual(self.advance(first)['outcome'], 'answered')
+            self.assertEqual(states(), ['open', 'open'])
+            last = self.begin(subject=subject)
+            qid = questions.add(self.flow, f"decision-{last['ref']}", 'Which?', 'two ways',
+                                'recovery')['qid']
+            self.end(last, result={'outcome': 'asked', 'qid': qid, 'summary': 'ask the user'})
+            self.assertEqual(self.advance(last)['outcome'], 'asked')
+        self.assertEqual(states(), ['solved', 'open'])
+
     def test_the_last_start_writes_one_problem_and_a_later_success_solves_it(self):
         self.limits()
         subject = {'session': 'no-such-session', 'prompt': 'p1', 'story': '2'}
@@ -760,7 +813,7 @@ class LegacyJob(DecisionCase):
         rec = self.advance(self.legacy(starts=['no-result']))
         self.assertEqual((rec['state'], self.problems(rec)),
                          ('running', ['no-result', 'legacy-job', None]))
-        self.assertEqual((len(self.launch.calls), decide.counted_starts(rec)), (1, 2))
+        self.assertEqual((len(self.launch.calls), decidetries.counted_starts(rec)), (1, 2))
         self.end(rec)
         rec = self.advance(rec)  # the one new start fails
         self.assertEqual(self.problems(rec), ['no-result', 'legacy-job', 'no-result'])

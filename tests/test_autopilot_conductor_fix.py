@@ -11,6 +11,7 @@ is a function that records its calls. `wake.deliver` refuses each call.
 import functools
 from pathlib import Path
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -19,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, conductasks, conductend, conductfix, conductor, conductprompt, conductstop, decidejob,
-    epicstory, flows, questions)
+    ciwait, common, conductasks, conductend, conductfix, conductor, conductprompt, conductstop,
+    decide, decidejob, epicstory, flows, questions)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -117,6 +118,78 @@ class Limits(FixCase):
         self.two_attempts(CI)
         self.assertEqual(self.handle(), WAIT)  # the limit
         self.assertTrue(conductfix.idle(self.story('1')))
+
+
+class RepositoryLimits(FixCase):
+    """The config of the flow repository sets the limits; a story worktree never does."""
+
+    def test_the_repository_file_of_the_flow_wins_and_the_story_worktree_has_no_effect(self):
+        story_tree = Path(self.repo).parent / 'story-1-tree'
+        flows.record_step(self.flow, '1', worktree=str(story_tree))
+        for folder, text in ((self.repo, 'fix_retries = 0\ndecision_retries = 0\n'),
+                             (story_tree, 'fix_retries = 5\ndecision_retries = 3\n')):
+            path = Path(folder) / '.autopilot' / 'config'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('[limits]\n' + text, encoding='utf-8')
+        ref = self.first()
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.assertEqual(self.handle(), WAIT)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], len(rec['starts'])), ('settled', 1))
+        self.choose(rec['driver_question'], RETRY)
+        self.assertEqual(self.handle(), WAIT)
+        self.assertEqual((self.cycle()['refs'], self.asks), ([ref], [CI]))
+
+
+class Waiting(FixCase):
+    """A decision model that waits for its retry starts none when nobody needs it."""
+
+    def waiting(self, event=CI):
+        autopilot_fence.limits(self, decision_retry_delay='5m', fix_retries=1)
+        ref = self.first(event)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.assertEqual(self.handle(event), WAIT)
+        self.assertEqual(self.decision(ref)['state'], 'waiting')
+        return ref
+
+    def later(self):
+        return mock.patch.object(common, 'now', return_value=time.time() + 600)
+
+    def assert_abandoned(self, ref):
+        with self.later():
+            decide.advance(ref)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], rec['outcome'], len(rec['starts']),
+                          rec['driver_question']), ('settled', 'gave-up', 1, None))
+
+    def test_a_story_that_leaves_its_stages_starts_no_retry(self):
+        ref = self.waiting()
+        self.assertTrue(conductfix.settled(self.flow, '1', self.story('1'), 'replaced', stop=True))
+        self.assert_abandoned(ref)
+
+    def test_a_merged_story_does_not_wait_for_the_retry(self):
+        ref = self.waiting(MERGE)
+        self.assertTrue(conductfix.settled(self.flow, '1', self.story('1'), 'merged'))
+        self.assert_abandoned(ref)
+
+    def test_a_cause_that_is_gone_when_the_delay_ends_starts_no_retry(self):
+        ref = self.waiting(MERGE)
+        asked = []
+
+        def gone():
+            asked.append(1)
+            return True
+        self.assertEqual(self.handle(MERGE, gone=gone), WAIT)  # the delay runs: no lookup
+        self.assertEqual(asked, [])
+        with self.later():
+            self.assertEqual(self.handle(MERGE, gone=gone), FIXED)
+        self.assert_abandoned(ref)
+
+    def test_a_cause_that_stays_starts_the_retry(self):
+        ref = self.waiting(MERGE)
+        with self.later():
+            self.assertEqual(self.handle(MERGE, gone=lambda: False), WAIT)
+        self.assertEqual(len(self.decision(ref)['starts']), 2)
 
 
 class Timer(FixCase):

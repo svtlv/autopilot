@@ -594,7 +594,8 @@ question comes back with `REPLAY` and its deadline. The wake line
 command. The line `(no chat watches it)` comes from the watchdog, for example
 after a lost network: run `AP flow recover --flow <flow>` first ("Sleep and
 Network Loss" in `recovery.md`). The line `(its conductor stopped)` comes
-after 3 restarts of the conductor with no progress ("Recover the Flow").
+after `conductor_retries` (5 by default) restarts of the conductor with no
+progress ("Recover the Flow").
 
 When a flow that must exist is not in the list, its state can be lost.
 Follow "A Lost State Folder" in `recovery.md`: a flow command with its ID

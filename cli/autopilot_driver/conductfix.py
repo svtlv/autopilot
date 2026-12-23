@@ -43,11 +43,13 @@ Rules:
 - Slow checks and a lost network ask no question (`decidecheck.NOT_FINAL`): its timer would stop the
   flow after a good fix. LATER gives the checks back to the CI wait of the caller, in the same
   cycle. A CI record that is newer than the start of the model shows that the caller read them again.
-- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt and before
-  the limit question, and never while a model runs or a question waits. A stop answer comes first.
+- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
+  a delayed retry of its model and before the limit question, and never while a model runs or a
+  question waits. A stop answer comes first.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
   decision. The model of a merged story ends first. A story that a newer run, a requeue or an end
-  with no merge took away stops its model: it would commit in the worktree of the new work.
+  with no merge took away stops its model: it would commit in the worktree of the new work. Its
+  decision is abandoned (`decide.advance`): one that waits for a retry never starts it.
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
@@ -58,12 +60,12 @@ Rules:
   question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
+`decidebudget`, `decidecheck`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
 `conductend`, which gives its own question function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    epicstory, flows, questions, retry)
+    decidetries, epicstory, flows, questions, retry)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 # the results of `handle` that are no stop
@@ -96,7 +98,7 @@ def save(flow, sid, event, **fields):
 
 def attempts(flow):
     """The attempts (decisions) of one cycle now: the first one and `fix_retries` new ones."""
-    return 1 + retry.lookup('fix', 'retries', retry.repo_of(flow), flow)[0]
+    return 1 + retry.limit('fix', 'retries', flow)
 
 
 def used(entry):
@@ -113,7 +115,7 @@ def renew(flow, sid, event):
 
 def settled(flow, sid, story, why, stop=False):
     """Follow the newest decision of each event to its end and cancel its open question (why): no
-    fix is needed any more. False while a decision model runs. A decision that a kill left with no
+    fix is needed any more, so it gets no new start. False while a decision model runs. A decision that a kill left with no
     ref in the record counts too. stop: stop a model that still runs; then False only when the
     stop failed (the next call tries again), and a check of its fix is not waited for."""
     done = True
@@ -124,7 +126,7 @@ def settled(flow, sid, story, why, stop=False):
             flow, event, subject, after=last and decide.parse_ref(last)[1]) or last
         if ref is None:
             continue
-        view = decide.advance(ref)
+        view = decide.advance(ref, abandon=True)
         if stop and view.get('state') in LIVE \
                 and conductheal.stop_old(flow, sid, view['session'], why):
             view = decide.advance(ref)
@@ -236,7 +238,11 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
         return ask(event) or WAIT
     if not used(entry):  # a new cycle: the outcome of the old one does not count
         return attempt()
-    view = decide.advance(entry['refs'][-1])
+    ref = entry['refs'][-1]
+    if gone and decidetries.due(decide.read_record(*decide.parse_ref(ref))) and gone():
+        decide.advance(ref, abandon=True)  # the user ended the cause during the retry delay
+        return FIXED
+    view = decide.advance(ref)
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':

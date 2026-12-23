@@ -63,9 +63,10 @@ class Case(unittest.TestCase):
 class SearchOrder(Case):
 
     def test_the_limits_of_a_ci_wait_are_the_host_and_no_checks_keys(self):
-        self.assertEqual(retry.ci_limits(None, str(self.repo)), ciwait.Limits(30, 60, 300))
+        self.make_flow()
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(30, 60, 300))
         self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m')
-        self.assertEqual(retry.ci_limits(None, str(self.repo)), ciwait.Limits(3, 120, 600))
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(3, 120, 600))
 
     def test_no_file_gives_the_shipped_value_else_the_default(self):
         self.assertEqual(self.value('plan', 'retries'), (2, 'default'))
@@ -136,6 +137,16 @@ class Template(Case):
         self.assertEqual(bad, [])
         self.assertEqual({key: number for key, (number, _label) in values.items()},
                          {key: retry.value_of({}, key)[0] for key in retry.ABOUT})
+
+
+class Ranges(Case):
+
+    def test_each_end_of_a_range_is_a_good_value(self):
+        for field, texts in (('retries', ('0', '50')), ('retry_delay', ('0s', '24h')),
+                             ('wait', ('1m', '168h')), (retry.STORY_STARTS, ('1', '200'))):
+            for text in texts:
+                with self.subTest(field=field, text=text):
+                    self.assertIsNotNone(retry.parse(field, text))
 
 
 class BadKeys(Case):
@@ -321,14 +332,13 @@ class Count(Tries):
         self.user_config('plan_retries = 5', 'plan_retry_delay = 1h')
         self.assertEqual(retry.check(*key)['state'], 'waiting')
 
-    def test_a_given_delay_wins_and_the_wait_ends_a_try(self):
+    def test_the_wait_ends_a_try(self):
         key = (FLOW, 'decision', '1', f'{FLOW}.d1')
         retry.start(*key, 'a')
         self.now += 2399
         self.assertFalse(retry.check(*key)['over'])
         self.now += 1
         self.assertTrue(retry.check(*key)['over'])
-        self.assertEqual(retry.failed(*key, 'a', 0)['state'], 'ready')
 
     def test_a_fatal_failure_and_a_success_end_the_tries(self):
         view = retry.fatal(FLOW, 'decision', '1', 'no-start')

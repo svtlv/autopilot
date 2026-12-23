@@ -4,6 +4,7 @@ conflict (change c4: a story merges only after the checks of the commit that it 
 The tests read a parsed answer (`merge_state`), run `look_up` with a fake `gh` program on a
 temporary PATH, and call `advance` with its time and its record. No real host, no network.
 """
+import shutil
 import json
 import os
 from pathlib import Path
@@ -210,6 +211,11 @@ class FixCheck(unittest.TestCase):
     """The check of a `fixed` of `ci-failed` reads the host once, with the limits of the flow."""
 
     def test_one_lookup_with_no_answer_says_nothing_of_the_fix(self):
+        state = tempfile.mkdtemp(prefix='ap-state-')
+        self.addCleanup(shutil.rmtree, state, True)
+        patcher = mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': state})
+        patcher.start()
+        self.addCleanup(patcher.stop)
         autopilot_fence.limits(self, host_retries=0)
         rec = {'flow': 'flow-none', 'subject': {'story': 'epic', 'pr': URL}, 'starts': [{'end': 1}]}
         unsure = {'result': 'none', 'merge': 'unknown'}
