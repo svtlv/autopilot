@@ -7,28 +7,34 @@ read raises nothing, because it must not end the conductor. It comes here, with 
                       │ new, ready ──► count one failed try, `read-<n>`
                       │ waiting    ──► count nothing: `record_retry_delay` is not over
                       │ trying     ──► that same try failed
-                      │ spent      ──► count nothing
+                      │ spent      ──► count nothing; missing or damaged, and a valid copy in the
+                      │                state mirror? ──► restore it, and `decide` reads it again
                       ▼
                    the view `unreadable`
 
 Note: `unreadable` means "wait". The caller reads the decision again in its next pass, and the other
 stories go on. A model of the decision can still run. The id of a try is its number, so a restart of
-the conductor or a second caller counts no try two times.
+the conductor or a second caller counts no try two times. The mirror comes last, because its copy
+can be older than a record that only one read could not get.
 
-Layer: it imports `common`, `decidebudget`, `decidestore`, `flows`, `retry` and `sessions`. `decide`
-imports it.
+Layer: it imports `common`, `decidebudget`, `decidestore`, `flows`, `mirror`, `retry` and
+`sessions`. `decide` imports it.
 """
-from . import common, decidebudget, decidestore, flows, retry, sessions
+from . import common, decidebudget, decidestore, flows, mirror, retry, sessions
 
 STEP = 'record'  # the step of the retry rule
 UNREADABLE = 'unreadable'
 
 
 def failed_read(flow, did, why):
-    """The view of a decision whose record cannot be read now. why: the class of `read_safe`."""
+    """The view of a decision whose record cannot be read now, or None when the state mirror gave
+    the record back. why: the class of `read_safe`."""
     story = decidebudget.kept_starts(flow, did, flows.load_flow(flow) or {})[0]
     if common.flow_dir(flow).is_dir():  # a flow that is gone gets no new folder for its tries
-        count(flow, did, story, why)
+        tries = count(flow, did, story, why)
+        if tries['state'] == 'spent' and why != decidestore.DENIED \
+                and mirror.restore_record(flow, did):
+            return None
     return view(flow, did, story, UNREADABLE, why)
 
 

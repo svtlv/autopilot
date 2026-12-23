@@ -288,7 +288,9 @@ def advance(ref, abandon=False):
                     rec['abandoned'] = True
                     save(rec)
                 step(rec)
-    return view(rec) if rec else decidelost.failed_read(flow, did, why)  # with no lock held
+    if rec:
+        return view(rec)
+    return decidelost.failed_read(flow, did, why) or advance(ref, abandon)  # with no lock held
 
 
 def step(rec):

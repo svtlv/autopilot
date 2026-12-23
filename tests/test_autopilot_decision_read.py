@@ -10,7 +10,9 @@ import argparse
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
+import shutil
 import sys
 import time
 import unittest
@@ -22,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, decide,
-    decidebudget, decidecli, decidelost, decidestore, epicstory, flows, publish, readers, retry)
+    decidebudget, decidecli, decidelost, decidestore, epicstory, flows, mirror, publish, readers,
+    retry)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_fix as fix_tests  # noqa: E402
@@ -215,6 +218,84 @@ class Advance(Lost, decisions.DecisionCase):
                          ('unreadable', 'missing', True))
         self.assertIn('unknown decision', refused['error'])
         self.assertFalse(decide.folder(self.flow, 'd9').exists())
+
+
+class Mirrored(Lost, decisions.DecisionCase):
+    """With no try left, the state mirror gives the one record back while `flow.json` exists."""
+
+    def setUp(self):
+        super().setUp()
+        self.limits(record_retries=1)
+        self.fence = Path(self.tmp.name).resolve()  # it holds the repository of this test only
+        patcher = mock.patch.dict(os.environ, {mirror.FENCE: str(self.fence)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        path = common.flow_dir(self.flow) / 'flow.json'
+        common.write_json(path, common.read_json(path))  # written again: now the mirror takes it
+        self.rec = self.begin()
+
+    def restores(self):
+        return [(e['kind'], e['reason']) for e in self.flow_log('autopilot') if e.get('restored')]
+
+    def lose(self, how):
+        """The record is lost for good; its bytes before the loss."""
+        path = self.path(self.rec['ref'])
+        raw = path.read_bytes()
+        path.unlink()
+        if how == 'damaged':
+            path.write_bytes(raw[:len(raw) // 2])
+        return raw
+
+    def test_a_lost_record_comes_back_after_its_tries_and_the_same_decision_goes_on(self):
+        path = self.path(self.rec['ref'])
+        for how in ('missing', 'damaged'):
+            with self.subTest(how=how):
+                raw = self.lose(how)
+                bad = path.read_bytes() if how == 'damaged' else None
+                if how == 'missing':
+                    self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+                    self.assertEqual(self.restores(), [])  # a try is left
+                view = self.advance(self.rec)
+                self.assertEqual((view['state'], view['session']),
+                                 ('running', self.rec['session']))
+                self.assertEqual(json.loads(path.read_bytes())['starts'][0]['session'],
+                                 json.loads(raw)['starts'][0]['session'])
+                self.assertEqual(self.restores()[-1], (
+                    'recovery', f'decisions/d1/decision.json was {how} in the state folder'))
+                kept = path.with_name('decision.json.damaged')
+                self.assertEqual(kept.read_bytes() if kept.exists() else None, bad)
+        self.assertEqual((len(self.restores()), len(self.launch.calls)), (2, 1))
+        self.end(self.rec, status='failed')
+        self.assertEqual(len(self.advance(self.rec)['starts']), 2)  # today's path: a new start
+
+    def test_an_access_error_replaces_no_file(self):
+        with self.unreadable(self.rec['ref'], 'denied') as path:
+            for _ in range(3):
+                view = self.advance(self.rec)
+                self.assertEqual((view['state'], view['problem']), ('unreadable', 'denied'))
+            self.assertFalse(mirror.restore_record(self.flow, 'd1'))
+            self.assertEqual((path.is_dir(), self.restores()), (True, []))
+        self.assertEqual(self.advance(self.rec)['state'], 'running')
+
+    def test_with_no_copy_in_the_mirror_the_decision_stays_unreadable(self):
+        self.lose('missing')
+        [copy] = self.fence.glob(f'**/{mirror.MIRROR_DIR}/flows/{self.flow}/decisions/d1/'
+                                 'decision.json')
+        copy.unlink()
+        for _ in range(3):
+            self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+        self.assertEqual((self.restores(), self.path(self.rec['ref']).exists()), ([], False))
+
+    def test_a_lost_folder_of_the_decision_gives_its_new_start_the_same_job(self):
+        folder = decide.folder(self.flow, 'd1')
+        job = Path(self.rec['job']).read_bytes()
+        self.end(self.rec, status='failed')
+        self.assertIn(self.fence, folder.resolve().parents)  # the folder of this test
+        shutil.rmtree(folder)
+        self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+        view = self.advance(self.rec)
+        self.assertEqual((view['state'], len(view['starts'])), ('running', 2))
+        self.assertEqual(Path(self.rec['job']).read_bytes(), job)
 
 
 class Budget(Lost, decisions.DecisionCase):

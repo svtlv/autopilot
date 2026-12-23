@@ -162,13 +162,13 @@ A failed remote lookup gives `unreadable`, so a later pass looks again. It count
 - Modify: `mirror.py`, `decidelost.py`
 - Modify: `tests/test_autopilot_decision_read.py`, `tests/test_autopilot_mirror.py`
 
-- [ ] Add `mirror.restore_record(flow, did)`. It takes the record lock, then `restore.lock`. `common.file_lock` is not reentrant, so no caller holds the record lock at this call.
-- [ ] Copy only when `read_safe` says `missing` or `damaged` for the target, and `decidestore.valid` accepts the copy for the same decision id. Never copy after `denied`: the target can be a good record.
-- [ ] Read the target again under the locks. Never write over a readable record. Keep a damaged file as `decision.json.damaged` beside the new one, with `common.atomic_write`.
-- [ ] Log one `recovery` note in the flow log.
-- [ ] Call it from `decidelost` when the `record` tries are spent, before the recovery. `mirror.missing` gives nothing while `flow.json` exists.
-- [ ] Test: a missing record comes back while `flow.json` exists; a damaged record comes back and the damaged file stays; a readable record stays; an access error replaces no file; a copy with another id is not used; a copy with a missing field is not used.
-- [ ] Run `python3 -m unittest tests.test_autopilot_decision_read tests.test_autopilot_mirror`.
+- [x] Add `mirror.restore_record(flow, did)`. It takes the record lock, then `restore.lock`. `common.file_lock` is not reentrant, so no caller holds the record lock at this call.
+- [x] Copy only when `read_safe` says `missing` or `damaged` for the target, and `decidestore.valid` accepts the copy for the same decision id. Never copy after `denied`: the target can be a good record.
+- [x] Read the target again under the locks. Never write over a readable record. Keep a damaged file as `decision.json.damaged` beside the new one, with `common.atomic_write`.
+- [x] Log one `recovery` note in the flow log.
+- [x] Call it from `decidelost` when the `record` tries are spent, before the recovery. `mirror.missing` gives nothing while `flow.json` exists.
+- [x] Test: a missing record comes back while `flow.json` exists; a damaged record comes back and the damaged file stays; a readable record stays; an access error replaces no file; a copy with another id is not used; a copy with a missing field is not used.
+- [x] Run `python3 -m unittest tests.test_autopilot_decision_read tests.test_autopilot_mirror`.
 
 ### Task 3: Recover once from the saved job
 

@@ -450,7 +450,10 @@ def read_result(path):
 
 
 def same_job(rec):
-    """True when `job.md` has the bytes that the record holds: each start gets the same job."""
+    """True when `job.md` has the bytes that the record holds: each start gets the same job. A lost
+    file comes back from the state mirror first: its record can come back alone."""
+    if not os.path.exists(rec['job']):
+        common.on_lost(rec['job'])
     try:
         return hashlib.sha256(Path(rec['job']).read_bytes()).hexdigest() == rec.get('job_sha')
     except OSError:
