@@ -16,7 +16,7 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
         ▼
     no start left: the retry or the follow-up is used: one driver question of the story (`Stop
     the flow`, `Try again`); `Try again` allows one more start. The budget of the story is spent
-    (`decidejob.MAX_STORY_STARTS`): one driver question (`Stop the flow`, `I resumed the run`),
+    (`story_decision_starts`): one driver question (`Stop the flow`, `I resumed the run`),
     since no model can start now. The other stories keep their starts
 
 Note: the conductor takes no decision on a failed run itself. Only the rule of the user restarts
@@ -41,12 +41,12 @@ Rules:
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
-`decidebudget`, `decidejob`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
+`decidebudget`, `decidetries`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
 `changeresume`, `conductstory` and `conductsimple` import it.
 """
 from . import (
-    common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget, decidejob,
-    flows, guard, questions, simplestory)
+    common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget,
+    decidetries, flows, guard, questions, simplestory)
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
@@ -188,7 +188,7 @@ def begin(flow, sid, session, st, entry, ask, after=None, **fields):
         if not decidebudget.starts_left(flow, sid):
             note(flow, f'no decision start is left for the failed run {session} of '
                        f'{simplestory.name_of(sid)}',
-                 f'the budget of {decidejob.MAX_STORY_STARTS} decision starts of the story '
+                 f'the budget of {decidebudget.limit(flow)} decision starts of the story '
                  'is spent')
             return ask(BUDGET, session)  # `Try again` cannot start one: decide refuses it too
         view = decide.start(flow, EVENT, event_text(sid, session, st, fields.get('answer')
@@ -231,7 +231,8 @@ def gave_up(conductor, sid, session, st, entry, view, ask):
         return None
     if not conductstop.retry(flow, sid, q):
         return conductstop.stop_story(conductor, sid, STOP_REASON, q)
-    if entry['retried'] >= decidejob.MAX_STARTS - 1 and not entry['grant']:
+    # at least one `Try the decision again`, also with `decision_retries = 0`
+    if entry['retried'] >= max(1, decidetries.retries(flow)) and not entry['grant']:
         return ask(WHY, session)  # the retry is used
     return begin(flow, sid, session, st, entry, ask, after=view['id'],
                  retried=entry['retried'] + 1, grant=False)

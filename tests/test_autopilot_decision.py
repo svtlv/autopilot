@@ -22,14 +22,16 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
-    decidecommand, decidejob, decidelaunch, decidelegacy, epicstory, flows, sessions, simplestory,
-    supervisor, uncommitted, watchdog)
+    decidecommand, decidejob, decidelaunch, decidelegacy, epicstory, flows, retry, sessions,
+    simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 
 DID = 'd1'
+STARTS = 1 + retry.SHIPPED['decision']['retries']  # the starts of one decision by default
+STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 FIELDS = {'decision': DID, 'story': '2', 'timeout_s': 60}
 
 
@@ -191,6 +193,7 @@ class DecisionCase(DecideCase):
     def setUp(self):
         super().setUp()
         autopilot_route.no_router(self)  # no real agrouter, no line: the route is `rule`
+        autopilot_fence.limits(self, decision_retry_delay='0s')  # a retry starts at once
         self.launch = FakeLaunch(self)
         self.programs = {'claude': '/opt/fake/bin/claude', 'codex': '/opt/fake/bin/codex'}
         for target, name, value in (
@@ -329,7 +332,7 @@ class StoryBudget(DecisionCase):
             {'story': story} if story else {}))
 
     def test_a_story_that_spent_its_starts_settles_budget_and_another_story_starts(self):
-        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        self.spend(STORY_STARTS, story='2')
         rec = self.begin(subject=self.subject('2'))
         self.assertEqual((self.launch.calls, rec['starts']), ([], []))
         self.assert_gave_up(rec, 'budget')
@@ -337,7 +340,7 @@ class StoryBudget(DecisionCase):
         self.assertEqual(len(self.launch.calls), 1)
 
     def test_the_last_start_of_a_story_gets_no_retry(self):
-        self.spend(decidejob.MAX_STORY_STARTS - 1, story='2')
+        self.spend(STORY_STARTS - 1, story='2')
         rec = self.begin(subject=self.subject('2'))
         self.assertEqual(len(self.launch.calls), 1)
         self.end(rec)
@@ -345,10 +348,10 @@ class StoryBudget(DecisionCase):
         self.assertEqual(len(self.launch.calls), 1)
 
     def test_the_decisions_of_no_story_count_apart(self):
-        self.spend(decidejob.MAX_STORY_STARTS)  # the design stage and the flow: no story
+        self.spend(STORY_STARTS)  # the design stage and the flow: no story
         self.assertEqual([decidebudget.story_starts(self.flow, story)
                           for story in (None, '2', simplestory.SIMPLE_ID)],
-                         [decidejob.MAX_STORY_STARTS, 0, 0])
+                         [STORY_STARTS, 0, 0])
         self.assertFalse(decidebudget.starts_left(self.flow, None))
         self.assertTrue(decidebudget.starts_left(self.flow, '2'))
         self.assert_gave_up(self.begin(), 'budget')
@@ -385,7 +388,7 @@ class StoryBudget(DecisionCase):
         self.assertEqual(load.call_count, 1)
 
     def test_a_review_choice_with_no_start_left_gets_no_driver_question(self):
-        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        self.spend(STORY_STARTS, story='2')
         self.assert_gave_up(self.begin('review-choice', subject=self.subject('2')), 'budget',
                             asked=False)  # the conductor answers that prompt itself
         self.assert_gave_up(self.begin('plan-prompt', subject=self.subject('2')), 'budget')
@@ -401,7 +404,7 @@ class StoryBudget(DecisionCase):
         other = '20261216-100000-run-0002'
         self.make_session(self.flow, self.SESSION, step='2')
         self.make_session(self.flow, other, step='3')
-        self.spend(decidejob.MAX_STORY_STARTS, story='2')
+        self.spend(STORY_STARTS, story='2')
         info = flows.load_flow(self.flow)
         self.assertEqual([decidebudget.session_story(self.flow, sid, info)
                           for sid in (self.SESSION, other, 'no-such-session')], ['2', '3', None])
@@ -410,7 +413,7 @@ class StoryBudget(DecisionCase):
         self.assertIsNone(decidebudget.session_story('other-flow', self.SESSION, info))
 
     def test_the_retry_limit_of_an_event_is_still_two(self):
-        self.assertEqual(decidejob.MAX_STARTS, 2)
+        self.assertEqual(STARTS, 2)
         rec = self.begin(subject=self.subject('2'))
         self.end(rec)
         rec = self.advance(rec)
@@ -419,6 +422,126 @@ class StoryBudget(DecisionCase):
         rec = self.advance(rec)
         self.assert_gave_up(rec, 'no-result')
         self.assertEqual(len(self.launch.calls), 2)
+
+
+class Limits(DecisionCase):
+    """The limits of `[limits]` of one decision, and its `decision` problem."""
+
+    def limits(self, **values):
+        autopilot_fence.limits(self, **dict({'decision_retry_delay': '0s'}, **values))
+
+    def times(self, rec):
+        """The time limit of each start in its record and in the last launch."""
+        return ([s.get('timeout_s') for s in rec['starts']],
+                self.launch.calls[-1]['extra']['timeout_s'])
+
+    def fail(self, rec):
+        """The newest start ends with no result; the decision after one advance."""
+        self.end(rec)
+        return self.advance(rec)
+
+    def found(self):
+        return {pid: (note['state'], note['number'], note['count'], note['what'])
+                for pid, note in retry.problems(self.flow).items()}
+
+    def notes(self):
+        return [e['problem'] for e in common.read_jsonl(
+            common.flow_dir(self.flow) / 'decisions.jsonl') if 'problem' in e]
+
+    def test_the_configured_starts_and_time(self):
+        self.limits(decision_retries=2, decision_wait='10m')
+        rec = self.begin(subject={'session': 'no-such-session', 'prompt': 'p1', 'story': '2'})
+        self.assertEqual(self.times(rec), ([600], 600))
+        rec = self.fail(self.fail(rec))
+        self.assertEqual((rec['state'], len(rec['starts'])), ('running', 3))
+        self.assertEqual(self.notes(), [])  # a retry is left: no problem
+        self.assert_gave_up(self.fail(rec), 'no-result')
+        self.assertEqual(len(self.launch.calls), 3)
+
+    def test_a_new_time_applies_at_the_next_start_only(self):
+        self.limits(decision_wait='10m')
+        rec = self.begin()
+        self.limits(decision_wait='20m')
+        rec = self.advance(rec)  # the start that runs keeps its time
+        self.assertEqual(self.times(rec), ([600], 600))
+        self.assertEqual(self.times(self.fail(rec)), ([600, 1200], 1200))
+
+    def test_the_flag_of_the_record_wins_over_the_config(self):
+        self.limits(decision_wait='10m')
+        rec = self.fail(self.begin(timeout=90))
+        self.assertEqual(self.times(rec), ([90, 90], 90))
+
+    def test_an_old_start_with_no_time_uses_the_record_else_the_default(self):
+        self.limits()
+        self.launch.fail.append(common.LockTimeout('busy'))  # the start stays open
+        rec = self.begin()
+        stored = decide.read_record(self.flow, rec['id'])
+        for record, want in ((1200, 1200), (None, 2400)):
+            with self.subTest(record=record):
+                del stored['starts'][-1]['timeout_s']
+                decide.save(dict(stored, timeout_s=record))
+                self.launch.fail.append(common.LockTimeout('busy'))
+                self.advance(rec)
+                self.assertEqual(self.launch.calls[-1]['extra']['timeout_s'], want)
+                stored['starts'][-1]['timeout_s'] = 0
+
+    def test_a_retry_waits_and_keeps_the_result_and_its_time(self):
+        self.limits(decision_retry_delay='5m')
+        rec = self.begin()
+        self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], len(self.launch.calls)), ('waiting', 1))
+        self.assertTrue(decide.result_file(self.flow, rec['id']).exists())
+        entry = common.read_json(common.flow_dir(self.flow) / 'retry.json')['entries']
+        [(key, value)] = entry.items()
+        self.assertEqual(key, f"decision|flow|{rec['id']}")
+        with mock.patch.object(common, 'now', return_value=value['next'] - 1):
+            self.assertEqual(self.advance(rec)['state'], 'waiting')
+        with mock.patch.object(common, 'now', return_value=value['next']):
+            rec = self.advance(rec)
+        self.assertEqual((rec['state'], len(self.launch.calls)), ('running', 2))
+        self.assertFalse(decide.result_file(self.flow, rec['id']).exists())
+
+    def test_the_last_start_writes_one_problem_and_a_later_success_solves_it(self):
+        self.limits()
+        subject = {'session': 'no-such-session', 'prompt': 'p1', 'story': '2'}
+        rec = self.fail(self.fail(self.begin(subject=subject)))
+        self.assert_gave_up(rec, 'no-result')
+        pid = f"decision:2:{rec['id']}"
+        self.assertEqual(self.found(), {
+            pid: ('open', 1, 2, 'the decision model gave no result: no-result')})
+        self.advance(rec)
+        self.assertEqual(len(self.notes()), 1)
+        other = self.begin(subject=dict(subject, prompt='p2'))  # another subject solves nothing
+        self.end(other, result={'outcome': 'answered', 'summary': 'done'})
+        with mock.patch.object(decidecheck, 'check', return_value=(True, None)):
+            self.assertEqual(self.advance(other)['outcome'], 'answered')
+            self.assertEqual(self.found()[pid][:2], ('open', 1))
+            again = self.begin(subject=subject)
+            self.end(again, result={'outcome': 'answered', 'summary': 'done'})
+            self.advance(again)
+        self.assertEqual(self.found()[pid][:2], ('solved', 2))
+        self.assertEqual(self.notes()[-1]['solved_by'], f"decision {again['ref']}")
+
+    def test_a_failure_with_no_retry_writes_its_problem(self):
+        self.limits()
+        self.programs.clear()
+        first = self.begin()  # no program: the start never launches
+        self.assertEqual(first['problem'], 'no-cli')
+        with mock.patch.object(decide, 'folder_of', return_value=None):
+            second = self.begin()
+        self.assertEqual(second['problem'], 'no-folder')
+        self.assertEqual(self.found(), {
+            f"decision:flow:{rec['id']}": (
+                'open', 1, 0, f"the decision model gave no result: {rec['problem']}")
+            for rec in (first, second)})
+
+    def test_a_stopped_model_writes_no_problem(self):
+        self.limits()
+        rec = self.begin()
+        self.end(rec, status='stopped')
+        self.assertEqual(self.advance(rec)['problem'], 'session-stopped')
+        self.assertEqual(self.notes(), [])
 
 
 class EpicSubject(DecisionCase):
@@ -467,7 +590,7 @@ class EpicSubject(DecisionCase):
 
     def test_a_driver_question_of_the_epic_has_no_timer_and_names_the_epic(self):
         rec = self.begin('merge-conflict', self.SUBJECT)
-        for _ in range(decidejob.MAX_STARTS):
+        for _ in range(STARTS):
             self.end(rec, result={'outcome': 'gave-up', 'summary': 'no solution'})
             rec = self.advance(rec)
         q = self.assert_gave_up(rec, 'gave-up')
@@ -652,7 +775,7 @@ class LegacyJob(DecisionCase):
 
     def test_the_budget_of_the_story_counts_each_start(self):
         rec = self.legacy()
-        with mock.patch.object(decidejob, 'MAX_STORY_STARTS', 1):
+        with mock.patch.object(retry, 'story_start_limit', return_value=(1, 'default')):
             rec = self.advance(rec)
         self.assertEqual((self.launch.calls, self.problems(rec)), ([], ['legacy-job']))
         self.assert_gave_up(rec, 'budget')

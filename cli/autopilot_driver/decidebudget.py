@@ -1,7 +1,7 @@
 """The decision starts of a story (Story 14).
 
 The driver counts the starts of the decision models for each story, not for the whole flow. A story
-that spent its `decidejob.MAX_STORY_STARTS` starts gets no more, and the other stories go on. The
+that spent its `story_decision_starts` (`[limits]`, `retry`) gets no more, and the other stories go on. The
 decisions of no story (the design stage and the flow) form one more group with the same limit.
 
     story_of(rec, info)         the `story` of the record, else the story of the session of its
@@ -9,6 +9,7 @@ decisions of no story (the design stage and the flow) form one more group with t
     session_story(flow, sid, info)  the story of the session sid of the flow, else None
     session_has_start(flow, sid)    `starts_left` for the story of that session
     story_starts(flow, story)   the starts of that story, of every decision; the flow loads once
+    limit(flow)                 `story_decision_starts` of the flow
     starts_left(flow, story)    True while the count is below the limit
     has_start(rec, info)        `starts_left` for the story of one record
     timed(rec, info)            True when the story of the record is a story of `steps`: the driver
@@ -21,7 +22,7 @@ records and writes nothing.
 """
 import re
 
-from . import common, decidecheck, decidejob, flows, simplestory
+from . import common, decidecheck, flows, retry, simplestory
 
 FOLDER_RE = re.compile(r'd[0-9]+')  # the folder of one decision in `<flow dir>/decisions/`
 BLOCKS_ONLY = 'No reply blocks this story only.'  # the last sentence of the reason of a timed question
@@ -55,9 +56,14 @@ def story_starts(flow, story):
                if isinstance(r, dict) and story_of(r, info) == want)
 
 
+def limit(flow):
+    """`story_decision_starts` of the flow."""
+    return retry.story_start_limit(retry.repo_of(flow), flow)[0]
+
+
 def starts_left(flow, story):
     """True while the story has a decision start left."""
-    return story_starts(flow, story) < decidejob.MAX_STORY_STARTS
+    return story_starts(flow, story) < limit(flow)
 
 
 def has_start(rec, info=None):

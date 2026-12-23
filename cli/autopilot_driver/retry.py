@@ -416,6 +416,13 @@ def fatal(flow, step, subject, cause, try_id=None, repo=None):
     return _change(flow, step, subject, cause, repo, change)
 
 
+def forget(flow, step, subject, cause, try_id, repo=None):
+    """Remove a try that a repair replaced: it counts nothing."""
+    def change(entry):
+        entry['tries'] = [t for t in entry['tries'] if t['id'] != try_id]
+    return _change(flow, step, subject, cause, repo, change, create=False)
+
+
 def check(flow, step, subject, cause, repo=None):
     """The view of the entry with the limits of now; it makes no entry."""
     return _change(flow, step, subject, cause, repo, lambda entry: None, create=False)

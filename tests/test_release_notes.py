@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'cli'))
 import build_release  # noqa: E402
-from autopilot_driver import cli, decidejob  # noqa: E402
+from autopilot_driver import cli  # noqa: E402
 
 RELEASES = ROOT / 'docs/releases'
 UPGRADE = ROOT / 'docs/upgrade-from-2.2.1.md'
@@ -297,7 +297,7 @@ class Content(unittest.TestCase):
 
     def test_the_budget_of_each_story(self):
         part = self.text.partition('### A decision budget for each story')[2].split('\n### ', 1)[0]
-        self.assertIn(f'each story has {decidejob.MAX_STORY_STARTS} starts', part)
+        self.assertIn('each story has 30 starts', part)  # the limit of 1.0.0
         self.assertIn('A timer that ends on a critical question blocks that story only', part)
         self.assertIn('Only your own stop answer stops the whole flow', part)
 

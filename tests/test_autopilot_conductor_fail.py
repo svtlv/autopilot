@@ -16,10 +16,13 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductfail, conductrec, conductstop, conductstory, decide, decidejob, flows,
-    questions, simplestory)
+    common, conductfail, conductor, conductrec, conductstop, conductstory, decide, flows, questions,
+    retry, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
+
+STARTS = 1 + retry.SHIPPED['decision']['retries']  # the starts of one decision by default
+STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 
 REVIEW_LIMIT = {'status': 'failed', 'phase': 'external review',
                 'limit': {'handled_by': 'agent', 'tool': 'codex', 'resets': 'Jan 2, 09:00'}}
@@ -67,7 +70,7 @@ class FailCase(story_tests.StoryCase):
     def model_gives_up(self, ref):
         """Each start of the decision ends `gave-up`: decide retries once, then it settles with
         its driver question."""
-        for _ in range(decidejob.MAX_STARTS):
+        for _ in range(STARTS):
             if self.decision(ref)['state'] == 'settled':
                 break
             self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
@@ -86,7 +89,7 @@ class FailCase(story_tests.StoryCase):
         rec = decide.new_record(self.flow, 'plan-prompt',
                                 {'story': sid, 'session': 'no-such-session', 'prompt': 'p0'}, 60)
         start = {'session': None, 'time': 1, 'end': 1, 'problem': 'no-result'}
-        decide.save(dict(rec, starts=[dict(start) for _ in range(decidejob.MAX_STORY_STARTS)],
+        decide.save(dict(rec, starts=[dict(start) for _ in range(STORY_STARTS)],
                          state='settled', outcome='gave-up'))
 
 
@@ -99,6 +102,34 @@ class Decisions(FailCase):
         self.advance()
         self.assertEqual(self.story('1')['run_session'], new)
         self.assertEqual(self.run_failed(), [])
+
+
+class RetryAcrossRestarts(FailCase):
+    """A conductor that starts again keeps the used tries and the time of the next one."""
+
+    def entry_of_retry(self, ref):
+        entries = common.read_json(common.flow_dir(self.flow) / 'retry.json')['entries']
+        return entries[f"decision|1|{ref.partition('.')[2]}"]
+
+    def test_a_restart_keeps_the_count_and_the_time_and_makes_one_new_start(self):
+        autopilot_fence.limits(self, decision_retry_delay='5m')
+        run = self.fail_run()
+        self.advance()
+        [ref] = self.refs(run)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no fix found'})
+        self.advance()
+        before, launches = self.entry_of_retry(ref), len(self.decision(ref)['starts'])
+        self.assertEqual((self.decision(ref)['state'], launches, len(before['tries'])),
+                         ('waiting', 1, 1))
+        self.conductor = conductor.Conductor(self.flow, 'test')  # a new process reads the same records
+        self.advance()
+        self.assertEqual((self.entry_of_retry(ref), len(self.decision(ref)['starts'])),
+                         (before, 1))
+        with mock.patch.object(common, 'now', return_value=before['next']):
+            self.advance()
+            self.advance()
+        self.assertEqual((self.decision(ref)['state'], len(self.decision(ref)['starts']),
+                          len(self.entry_of_retry(ref)['tries'])), ('running', 2, 2))
 
 
 class SimpleFlow(FailCase):
@@ -194,8 +225,8 @@ class StoryBudget(FailCase):
         self.assertEqual(self.decision(ref)['subject']['story'], '3')
         self.assertEqual([rec['subject']['story'] for rec in self.run_failed()], ['3'])
         self.assertTrue(self.model_gives_up(ref))  # it gave up after its one retry
-        self.assertEqual(len(self.decision(ref)['starts']), decidejob.MAX_STARTS)  # one retry
-        self.assertEqual(decidejob.MAX_STARTS, 2)
+        self.assertEqual(len(self.decision(ref)['starts']), STARTS)  # one retry
+        self.assertEqual(STARTS, 2)
 
 
 class Timer(FailCase):

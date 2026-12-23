@@ -113,22 +113,22 @@ Behavior that changes with the new defaults:
 - Modify: the decision test files in `tests/`, `tests/test_autopilot_conductor_prompt.py`
 - Also modify these tests, which name the old constants: `tests/test_release_notes.py`, `tests/test_autopilot_conductor_fix.py`, `tests/test_autopilot_conductor_end_git.py`, `tests/test_autopilot_epic_scenario.py`
 
-- [ ] First change `tests/test_autopilot_conductor_prompt.py`: it reads `decidejob.MAX_STORY_STARTS` at import (`NoStartCase.MAX`). Use the default of `retry` there.
-- [ ] Replace `MAX_STARTS`, `MAX_STORY_STARTS` and `START_TIMEOUT_S` with `decision_retries`, `story_decision_starts` and `decision_wait`.
-- [ ] Give each start its own `timeout_s`. Keep `--timeout` as a flag of the record that wins.
-- [ ] Read an old start with no `timeout_s`: use the value of the record, else the default.
-- [ ] In `decide.new_start`, record the try in `retry` (step `decision`, cause: the decision id, try id: the session id). With no retry record for an open decision, take the used tries from `counted_starts`.
-- [ ] In `decide.after_end`, record the failed try in `retry` and let it decide: a new try or no try left.
-- [ ] Wait `decision_retry_delay` before a retry. Keep the next time in `retry.json`, so a restart keeps it. Until that time, `after_end` leaves the decision open and changes no result file.
-- [ ] Keep the retry of a `legacy-job` repair with no delay.
-- [ ] In `conductfail`, keep a minimum of one `Try the decision again`.
-- [ ] Write the `decision` problem when a decision has no start left.
-- [ ] Also write it for an immediate failure that ends a decision before it uses all its tries: each `NO_RETRY` reason, such as `no-cli` and `no-folder`. Use the `fatal` operation. Write none for `session-stopped` and `quiet`: they come from a stop.
-- [ ] Write `solved` with the id of the open problem when a later decision of the same event and subject succeeds.
-- [ ] In the decision tests, set `decision_retry_delay = 0s` in the test config.
-- [ ] Test: the configured starts and time; a new time applies at the next start only; an old record; one problem record; a `no-cli` and a `no-folder` record.
-- [ ] Test actual decision retries across conductor restarts: stop the conductor after a failed start and start it again. It keeps the count and the next time, and it makes one new start.
-- [ ] Run the changed decision test files and `tests.test_autopilot_conductor_fail`.
+- [x] First change `tests/test_autopilot_conductor_prompt.py`: it reads `decidejob.MAX_STORY_STARTS` at import (`NoStartCase.MAX`). Use the default of `retry` there.
+- [x] Replace `MAX_STARTS`, `MAX_STORY_STARTS` and `START_TIMEOUT_S` with `decision_retries`, `story_decision_starts` and `decision_wait`.
+- [x] Give each start its own `timeout_s`. Keep `--timeout` as a flag of the record that wins.
+- [x] Read an old start with no `timeout_s`: use the value of the record, else the default.
+- [x] In `decide.new_start`, record the try in `retry` (step `decision`, cause: the decision id, try id: the session id). With no retry record for an open decision, take the used tries from `counted_starts`.
+- [x] In `decide.after_end`, record the failed try in `retry` and let it decide: a new try or no try left.
+- [x] Wait `decision_retry_delay` before a retry. Keep the next time in `retry.json`, so a restart keeps it. Until that time, `after_end` leaves the decision open and changes no result file.
+- [x] Keep the retry of a `legacy-job` repair with no delay.
+- [x] In `conductfail`, keep a minimum of one `Try the decision again`.
+- [x] Write the `decision` problem when a decision has no start left.
+- [x] Also write it for an immediate failure that ends a decision before it uses all its tries: each `NO_RETRY` reason, such as `no-cli` and `no-folder`. Use the `fatal` operation. Write none for `session-stopped` and `quiet`: they come from a stop.
+- [x] Write `solved` with the id of the open problem when a later decision of the same event and subject succeeds.
+- [x] In the decision tests, set `decision_retry_delay = 0s` in the test config.
+- [x] Test: the configured starts and time; a new time applies at the next start only; an old record; one problem record; a `no-cli` and a `no-folder` record.
+- [x] Test actual decision retries across conductor restarts: stop the conductor after a failed start and start it again. It keeps the count and the next time, and it makes one new start.
+- [x] Run the changed decision test files and `tests.test_autopilot_conductor_fail`.
 
 ### Task 4: Move the fix, CI and conductor limits
 

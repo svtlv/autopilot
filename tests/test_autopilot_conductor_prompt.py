@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductprompt, conductrec, decide, decidejob, flows, flowtext,
-    flowwatch, questions, supervisor, timing)
+    common, conductanswer, conductprompt, conductrec, decide, flows, flowtext,
+    flowwatch, questions, retry, supervisor, timing)
 from autopilot_driver.patterns import (  # noqa: E402
     DESIGN_REVIEW_PICK_Q, REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q,
     REVIEW_SAME, REVIEW_SKIP)
@@ -120,7 +120,7 @@ class PromptCase(decisions.DecisionCase):
     def model_gives_up(self, ref):
         """Each start of the decision ends with `gave-up`: decide retries once, then it settles
         with the driver question."""
-        for _ in range(decide.decidejob.MAX_STARTS):
+        for _ in range(1 + retry.SHIPPED['decision']['retries']):
             view = self.decision(ref)
             if view['state'] == 'settled':
                 break
@@ -232,7 +232,7 @@ class NoStartCase(Drafts):
 
     META = {'executor': 'claude', 'step': 2}
     KIND = conductprompt.PLAN
-    MAX = decidejob.MAX_STORY_STARTS
+    MAX = retry.DEFAULTS[retry.STORY_STARTS]
     WHY = 'no decision start is left for story 2'
     PICK = {'kind': 'choice', 'question': REVIEW_PICK_Q,
             'options': [REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP], 'free_text': False}
@@ -468,7 +468,7 @@ class NoStartDesign(PromptCase):
     def test_a_prompt_of_the_design_session_gets_the_queue_question(self):
         rec = decide.new_record(self.flow, 'design-prompt', {'session': 'x', 'prompt': 'p0'}, 60)
         decide.save(dict(rec, starts=[{'session': None, 'time': 1, 'end': 1, 'problem': 'x'}]
-                         * decidejob.MAX_STORY_STARTS, state='settled', outcome='gave-up'))
+                         * retry.DEFAULTS[retry.STORY_STARTS], state='settled', outcome='gave-up'))
         w = self.ask()
         out = self.handle(w)
         self.assertEqual(out['did'], 'asked')

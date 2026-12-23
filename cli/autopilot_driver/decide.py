@@ -11,8 +11,9 @@ the decision is `settled`:
                           it final (one check each `ciwait.POLL_S`, at most `decidejob.CHECK_WAIT_S`
                           after the end of the model); a failed check settles `gave-up` (no
                           question when `decidecheck.NO_QUESTION` has the reason); a missing, wrong
-                          or `gave-up` result gets one retry with the same job bytes, else
-                          `gave-up` with one question; a session that the user stopped: no retry
+                          or `gave-up` result gets a retry with the same job bytes (`waiting` for
+                          `decision_retry_delay`, then a new start), else `gave-up` with one
+                          question; a session that the user stopped: no retry
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
@@ -35,10 +36,10 @@ Rules:
   flow repository; the first that is a Git root.
 - A start launches a reserved session id that the record holds first, so a rerun after a kill starts
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
-  folder, a missing skill text (`no-skill`) and the budget of the story (`MAX_STORY_STARTS`) settle
-  at once, with no retry.
-- The starts are counted for each story (`story_starts`, at most `MAX_STORY_STARTS`): the `story` of
-  the record, else the story of the session of its subject (`story_of`). The decisions of no story
+  folder, a missing skill text (`no-skill`) and the budget of the story settle at once, with no
+  retry. The retry rule counts the tries and writes the `decision` problem (`decidetries`).
+- The starts are counted for each story (`story_starts`, at most `story_decision_starts`): the
+  `story` of the record, else the story of the session of its subject (`story_of`). The decisions of no story
   (the design stage, the flow) form one more group. A new path that starts a decision checks
   `starts_left` first.
 - A `review-choice` decision that gave up while no start is left for its story gets no driver
@@ -58,13 +59,13 @@ import contextlib
 import hashlib
 import io
 import json
-import os
 import re
 from pathlib import Path
 
 from . import (
     ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
-    decidelegacy, decideroute, epicstory, flows, guard, questions, sessions, simplestory)
+    decidelegacy, decideroute, decidetries, epicstory, flows, guard, questions, sessions,
+    simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -152,43 +153,8 @@ def subject_of(event, subject):
     return {key: value for key, value in out.items() if value}
 
 
-def git_root_of(path):
-    """path when it is the top folder of a Git checkout, else None."""
-    if not path or not Path(path).is_dir():
-        return None
-    path = str(Path(path).resolve())
-    return path if common.git_root(path) == path else None
-
-
-def folder_of(flow, subject, info=None):
-    """The folder where the model of the event runs, or None: the first Git root of the
-    repository of the subject session, `simplestory.worktree_of` the story and the flow's own."""
-    info = (flows.load_flow(flow) or {}) if info is None else info
-    candidates = []
-    meta = decidecheck.session_files(subject.get('session'))[0]
-    if meta.get('flow') == flow:
-        candidates.append(meta.get('repo'))
-    candidates.append(epicstory.worktree_of(info) if epicstory.is_epic(subject.get('story'))
-                      else simplestory.worktree_of(info, subject.get('story')))
-    candidates.append(info.get('repo'))
-    return next(filter(None, map(git_root_of, candidates)), None)
-
-
-@contextlib.contextmanager
-def in_folder(path):
-    """Change to path for the block, and back after it."""
-    old = os.getcwd()
-    os.chdir(path)
-    try:
-        yield
-    finally:
-        os.chdir(old)
-
-
-def counted_starts(rec):
-    """The starts of the decision that count against `MAX_STARTS`: not the ones that
-    `legacy_repair` replaced."""
-    return sum(s.get('problem') != decidelegacy.PROBLEM for s in rec['starts'])
+folder_of, in_folder = decidecommand.folder_of, decidecommand.in_folder
+counted_starts = decidetries.counted_starts
 
 
 def new_record(flow, event, subject, timeout):
@@ -216,10 +182,10 @@ def start(flow, event, text, subject, timeout=None):
         raise DecisionError(f'unknown flow: {flow}')
     subject = subject_of(event, subject)
     try:
-        timeout = decidejob.START_TIMEOUT_S if timeout is None else int(timeout)
+        timeout = None if timeout is None else int(timeout)
     except (TypeError, ValueError):
         timeout = 0
-    if timeout <= 0:
+    if timeout is not None and timeout <= 0:  # None: `decision_wait` at each start
         raise DecisionError('the time limit must be a number of seconds over 0')
     if flow_quiet(flow):
         return None
@@ -233,7 +199,7 @@ def first_start(rec, text, info):
     """Write the job and launch the first start, or settle at once (see NO_RETRY)."""
     flow = rec['flow']
     if not decidebudget.has_start(rec, info):
-        return settle(rec, 'gave-up', 'budget')
+        return give_up(rec, 'budget')
     workdir = folder_of(flow, rec['subject'], info)
     if workdir is None:
         return failed_start(rec, 'no-folder')
@@ -262,7 +228,7 @@ def failed_start(rec, problem):
                           'problem': problem})
     log(rec, kind='note', by='autopilot', text=f"the start of decision {rec['ref']} failed",
         reason=problem)
-    return settle(rec, 'gave-up', problem)
+    return give_up(rec, problem)
 
 
 def new_start(rec):
@@ -286,13 +252,15 @@ def new_start(rec):
         return failed_start(rec, problem)
     sid = sessions.new_session_id(decidelaunch.KIND)
     begun = {'session': sid, 'time': common.now(), 'end': None, 'problem': None,
+             'timeout_s': rec.get('timeout_s') or decidetries.wait(rec['flow']),
              **decideroute.start_fields(route)}
     rec['starts'].append(begun)
     rec.update(command=command, state='starting')
     save(rec)  # first: a rerun after a kill launches this id and no second session
+    decidetries.count(rec)
     log(rec, kind='note', by='autopilot',
         text=f"started decision {rec['ref']} ({rec['event']}) as session {sid}",
-        reason=f"start {counted_starts(rec)} of {decidejob.MAX_STARTS}")
+        reason=f"start {counted_starts(rec)} of {1 + decidetries.retries(rec['flow'])}")
     decideroute.announce(rec, begun, info)
     launch(rec)
 
@@ -314,7 +282,8 @@ def launch(rec):
         begun.update(end=common.now(), problem='quiet')
         return settle(rec, 'gave-up', 'quiet')
     extra = {'command': rec['command'], 'decision': rec['ref'], 'job': rec['job'],
-             'story': rec.get('story'), 'timeout_s': rec['timeout_s']}
+             'story': rec.get('story'),
+             'timeout_s': begun.get('timeout_s') or rec.get('timeout_s') or decidetries.DEFAULT_WAIT}
     # the one folder the model may write: also after a restore from the mirror, which brings
     # back the files only
     common.make_dirs(result_file(rec['flow'], rec['id']).parent)
@@ -358,7 +327,7 @@ def step(rec):
     if state == 'asking':  # a kill came between the settle and the question
         return ask(rec)
     if not rec.get('starts'):  # a kill stopped the first start before its launch
-        return settle(rec, 'gave-up', 'interrupted')
+        return give_up(rec, 'interrupted')
     begun = rec['starts'][-1]
     if begun.get('problem'):  # it ended before a model ran, and the retry did not start
         return after_end(rec, begun['problem'])
@@ -414,7 +383,7 @@ def legacy_repair(rec):
     sha, problem = decidelegacy.rewrite_job(rec, result_file(rec['flow'], rec['id']),
                                             (rec['folder'], info.get('repo')))
     if problem:
-        settle(rec, 'gave-up', problem)
+        give_up(rec, problem)
     else:
         rec['job_sha'] = sha
         after_end(rec, decidelegacy.PROBLEM)
@@ -485,30 +454,40 @@ def ended(rec, begun, sid, status):
 
 
 def after_end(rec, problem):
-    """A start ended with no usable result: one retry with the same job bytes when the starts,
-    the flow and its budget allow it, else the decision settles `gave-up`."""
+    """A start ended with no usable result: the retry rule, the flow and the budget of the story
+    decide about a new start with the same job bytes. Until its time the decision is `waiting` and
+    its result file stays. No new start: the decision settles `gave-up`."""
     begun = rec['starts'][-1]
     begun['problem'] = problem
-    if problem in NO_RETRY or counted_starts(rec) >= decidejob.MAX_STARTS:
-        return settle(rec, 'gave-up', problem)
     if flow_quiet(rec['flow']):
         return settle(rec, 'gave-up', problem)
+    if problem in NO_RETRY:
+        return give_up(rec, problem)
+    state = decidetries.next_start(rec, problem)
+    if state == 'spent':
+        return give_up(rec, problem)
     if not decidebudget.has_start(rec):
-        return settle(rec, 'gave-up', 'budget')
+        return give_up(rec, 'budget')
     job = Path(rec['job'])
     try:
         same = hashlib.sha256(job.read_bytes()).hexdigest() == rec.get('job_sha')
     except OSError:
         same = False
     if not same:
-        return settle(rec, 'gave-up', 'job-changed')
+        return give_up(rec, 'job-changed')
+    if state == 'waiting':
+        if rec.get('state') != 'waiting':
+            rec.update(state='waiting', fix=None)
+            save(rec)
+            drop_questions(rec, 'the decision model starts again')
+        return None
     result = result_file(rec['flow'], rec['id'])
     try:
         if result.exists():
             common.on_removed(result)
             result.unlink()
     except OSError:  # a result that stays would be read again: no retry
-        return settle(rec, 'gave-up', problem)
+        return give_up(rec, problem)
     rec['summary'] = None
     drop_questions(rec, 'the decision model starts again')
     new_start(rec)
@@ -529,7 +508,10 @@ def drop_questions(rec, why):
 
 def settle(rec, outcome, problem=None):
     """Record and log the outcome. `gave-up` cancels the model questions and adds the driver
-    question (not in a quiet flow, nor for a `decidecheck.NO_QUESTION` problem)."""
+    question (not in a quiet flow, nor for a `decidecheck.NO_QUESTION` problem). Each other
+    outcome solves the problem of an earlier decision of the event."""
+    if outcome != 'gave-up':
+        decidetries.solve(rec)  # before the save: a settled decision moves no more
     rec.update(outcome=outcome, problem=problem, fix=None,
                state='asking' if outcome == 'gave-up' else 'settled')
     save(rec)
@@ -539,6 +521,13 @@ def settle(rec, outcome, problem=None):
     if outcome == 'gave-up':
         return ask(rec)
     return None
+
+
+def give_up(rec, problem):
+    """`gave-up` for a failure of the decision step itself (no new start), with its problem
+    record. A failed check of a result is no such failure: `settle`."""
+    decidetries.record(rec, problem)
+    return settle(rec, 'gave-up', problem)
 
 
 def question_text(rec):

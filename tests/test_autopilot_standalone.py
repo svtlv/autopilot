@@ -387,6 +387,9 @@ class TheRun(StandaloneCase):
         model = self.cli / 'autopilot_driver/data/decision-model.md'
         model.write_text(model.read_text(encoding='utf-8').rstrip() + f'\n\n{mark}\n',
                          encoding='utf-8')
+        config = Path(self.env['AUTOPILOT_CONFIG'])  # of the copy: a retry starts at once
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text('[limits]\ndecision_retry_delay = 0s\n', encoding='utf-8')
         event = self.base / 'event.txt'
         event.write_text('the epic has a problem\n', encoding='utf-8')
         epic = self.repo / 'docs/designs/20261216-standalone.md'

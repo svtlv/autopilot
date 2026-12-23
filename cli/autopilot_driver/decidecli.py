@@ -38,7 +38,7 @@ def add_parsers(sub):
     for key, text in SUBJECT_HELP:
         s.add_argument(f'--{key}', help=text)
     s.add_argument('--timeout', type=int, metavar='S',
-                   help=f'the time limit of each start (default {decidejob.START_TIMEOUT_S})')
+                   help='the time limit of each start (default: decision_wait of [limits])')
     s.set_defaults(fn=cmd_decide_start)
     s = cmds.add_parser('wait', help='move a decision on until it is settled or the time ends')
     s.add_argument('decision', metavar='ID', help='the decision id <flow>.d<N>')

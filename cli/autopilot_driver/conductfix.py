@@ -30,7 +30,7 @@ Rules:
   nothing twice, and a new cycle never takes an old decision as its own.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect.
-- The budget of the story (`decidejob.MAX_STORY_STARTS`) also ends the cycle: the same limit
+- The budget of the story (`story_decision_starts`) also ends the cycle: the same limit
   question.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
@@ -56,12 +56,12 @@ Rules:
   question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `decidejob`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
+`decidebudget`, `decidecheck`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
 function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    decidejob, epicstory, flows, questions)
+    epicstory, flows, questions)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 ATTEMPTS = 2                   # the decisions of one cycle
@@ -294,7 +294,7 @@ def begin(flow, sid, event, subject, text, ask, entry):
     if ref is None:
         if not decidebudget.starts_left(flow, sid):
             return limit(flow, sid, event, entry, ask, 'the budget of '
-                         f'{decidejob.MAX_STORY_STARTS} decision starts of the story is spent')
+                         f'{decidebudget.limit(flow)} decision starts of the story is spent')
         number = used(entry) + 1
         view = decide.start(flow, event, text(number, entry['answer']), subject)
         if view is None:

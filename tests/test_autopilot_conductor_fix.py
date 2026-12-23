@@ -151,8 +151,8 @@ class StoryBudget(FixCase):
         self.assertEqual(self.asks, [CI, MERGE])  # no more question
         self.assertTrue(self.model_gives_up(self.cycle(CI, '3')['refs'][-1]))
         self.assertEqual(len(self.decision(self.cycle(CI, '3')['refs'][-1])['starts']),
-                         decidejob.MAX_STARTS)  # the retry of one for each event is unchanged
-        self.assertEqual(decidejob.MAX_STARTS, 2)
+                         fail_tests.STARTS)  # the retry of one for each event is unchanged
+        self.assertEqual(fail_tests.STARTS, 2)
 
 
 EPIC = epicstory.EPIC_ID
