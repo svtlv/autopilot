@@ -66,7 +66,9 @@ NEW_KEYS = {
     FLOW + 'decisions/d<N>/decision.json': {
         '.starts[].timeout_s': 'each start has its own time limit',
         '.starts[].unlaunched': 'an ended start whose session had no supervisor: a later launch '
-                                'of the same id is followed'},
+                                'of the same id is followed',
+        '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
+                      'starts its model'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
