@@ -32,7 +32,7 @@ a retry, and so does a timer or a cancel on a story that no other story can repl
 
 While a decision runs, the prompt holds no safety deadline: the conductor posts the message of
 `AP extend --never` (`hold`). Else the supervisor would answer it with the fallback after 3 x the
-runtime wait, while the decision can run 1200 s per start with one retry.
+runtime wait, while each start of the decision can run `decision_wait`, with retries after a delay.
 
 A story whose decision starts are spent (`decidebudget.session_has_start`: Story 14) gets no model
 for a new prompt. A review prompt takes the answer of `conductanswer.no_start` (the findings

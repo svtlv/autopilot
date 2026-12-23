@@ -178,11 +178,11 @@ Behavior that changes with the new defaults:
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] Check the "Done when" list of Story 1: common key, step key, missing or bad value, restart, one problem record.
-- [ ] Search `cli/` for the old constant names and remove each leftover. Keep `decidejob.CHECK_WAIT_S` and `watchdog.MAX_RESTARTS`.
-- [ ] Run `python3 scripts/run_tests.py` once.
-- [ ] Run `python3 scripts/trace_home_reads.py`, because a config reader changed (`AGENTS.md`). It must exit 0.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Check the "Done when" list of Story 1: common key, step key, missing or bad value, restart, one problem record.
+- [x] Search `cli/` for the old constant names and remove each leftover. Keep `decidejob.CHECK_WAIT_S` and `watchdog.MAX_RESTARTS`.
+- [x] Run `python3 scripts/run_tests.py` once.
+- [x] Run `python3 scripts/trace_home_reads.py`, because a config reader changed (`AGENTS.md`). It must exit 0.
+- [x] Run `python3 scripts/validate_plugins.py`.
 
 ### Task 8: Update documentation
 

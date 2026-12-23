@@ -75,7 +75,8 @@ NEW_KEYS = {
         '.kept_answer': 'its time ended while its session was lost',
         '.delivered': 'the answer went to its session'},
     SESSION + 'session.json': {
-        '.restore_from .restart_by': 'the session resumes another one'},
+        '.restore_from .restart_by': 'the session resumes another one',
+        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)'},
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',

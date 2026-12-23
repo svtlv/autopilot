@@ -645,10 +645,10 @@ class DecisionSectionIssues(GateCase):
     def test_a_decision_section_is_no_issue(self):
         self.assertEqual(self.issues('[decision]\nclaude_model = sonnet:medium\n'), [])
 
-    def test_an_obsolete_section_names_both_sections_that_autopilot_reads(self):
+    def test_an_obsolete_section_names_the_sections_that_autopilot_reads(self):
         [issue] = self.issues('[wake]\nmode = on\n')
         self.assertIn('[wake] mode', issue)
-        self.assertIn('[timeouts] and [decision]', issue)
+        self.assertIn('[timeouts], [decision] and [limits]', issue)
 
 
 if __name__ == '__main__':
