@@ -15,7 +15,7 @@ failed, total, merge}. `result` is None while the checks run. Then it does not c
 The caller gives these limits (`Limits`, from `retry.ci_limits`): this module reads no config.
 After a lookup with an error, the next one comes `delay` later, else POLL_S later.
 
-`merge` is what the host says of the merge of an open request (`merge_state`): `clean` (no
+`merge` is what the host says of the merge of an open request (`cihost.merge_state`): `clean` (no
 conflict), `conflict`, or `unknown` (the host has not computed it). A host runs no checks for a
 request that has a conflict, so a `none` of a request that had one proves nothing. With `strict`,
 `advance` takes `none` only with a merge state that is not `unknown`: an `unknown` counts as a
@@ -27,15 +27,15 @@ pull request of an epic reads it, so the checks of an older commit never count.
 
 No text holds the name of a check or the error output of the tool.
 
-Layer: above `remotes`, below `conductci`.
+Layer: above `cihost` (the URL of a request, its head and its merge state), below `conductci`.
 """
 import json
 import os
-import re
 import shutil
 from typing import NamedTuple
 
 from . import common
+from .cihost import URL_RE, head_of, merge_state
 from .remotes import remote_host, view_argv
 
 
@@ -51,9 +51,6 @@ NO_CHECKS_S = _test_seconds('AUTOPILOT_CI_NONE_S')  # wins over `Limits.no_check
 LOOKUP_TIMEOUT_S = 30  # `flow next` waits for the lookup
 MERGEABLE = ('passed', 'none', 'merged')  # after these a story merge is the next step
 FIELDS = 'state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid'  # what gh puts in its JSON
-UNKNOWN_GITLAB = ('checking', 'unchecked', 'preparing', 'cannot_be_merged_recheck')
-# one request, with no user, password, query or fragment: it goes to the tool and the reports
-URL_RE = re.compile(r'https?://[^\s/?#@]+(?:/[^\s/?#]+)+/(?:pull|-/merge_requests)/\d+/?')
 GOOD = ('SUCCESS', 'NEUTRAL', 'SKIPPED')  # a GitHub conclusion or commit state that passed
 PIPELINE = {'success': 'passed', 'skipped': 'passed', 'failed': 'failed', 'canceled': 'failed',
             'manual': 'manual'}  # every other GitLab pipeline status still runs
@@ -106,32 +103,6 @@ def look_up(url, folder=None):
         return None
     head = head_of(found, argv[0])
     return dict(seen, merge=merge_state(found, argv[0]), **({'head': head} if head else {}))
-
-
-def head_of(found, tool):
-    """The commit that the host shows as the head of the request, or '' when it says none."""
-    refs = found.get('diff_refs') if isinstance(found.get('diff_refs'), dict) else {}
-    head = (found.get('sha') or refs.get('head_sha')) if tool == 'glab' else found.get('headRefOid')
-    return head if isinstance(head, str) and re.fullmatch(r'[0-9a-fA-F]{7,64}', head) else ''
-
-
-def merge_state(found, tool):
-    """What the host says of the merge of an open request: `clean` (it merges with no conflict),
-    `conflict` or `unknown` (the host has not computed it yet, or says nothing). found: the JSON
-    of the lookup; tool: `gh` or `glab`. GitHub reads `mergeable` and `mergeStateStatus`
-    (`DIRTY` is a conflict); GitLab reads `has_conflicts` and `detailed_merge_status`."""
-    if tool == 'glab':
-        flag = found.get('has_conflicts')
-        detail = str(found.get('detailed_merge_status') or found.get('merge_status')
-                     or '').lower()
-        if flag is True or detail in ('conflict', 'cannot_be_merged'):
-            return 'conflict'
-        return 'unknown' if detail in UNKNOWN_GITLAB or (flag is None and not detail) else 'clean'
-    mergeable = str(found.get('mergeable') or '').upper()
-    status = str(found.get('mergeStateStatus') or '').upper()
-    if mergeable == 'CONFLICTING' or status == 'DIRTY':
-        return 'conflict'
-    return 'clean' if mergeable == 'MERGEABLE' and status != 'UNKNOWN' else 'unknown'
 
 
 def check_state(item):

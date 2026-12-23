@@ -1,0 +1,324 @@
+{
+ "about": "Recorded 2026-12-23: the jobs of the canceled public pipeline 3237847288 of gitlab-org/cli. Some jobs were canceled before a runner took them.",
+ "url": "",
+ "answers": {
+  "projects/34675721/pipelines/3237847288/jobs": [
+   {
+    "id": 19248888061,
+    "name": "tests:coverage",
+    "stage": "test",
+    "status": "canceled",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": null,
+    "finished_at": "2026-12-23T08:50:56.722Z",
+    "queued_duration": null,
+    "runner": null,
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888060,
+    "name": "tests:integration",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:45.022Z",
+    "finished_at": "2026-12-23T08:47:30.279Z",
+    "queued_duration": 0.277315,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888059,
+    "name": "tests:unit",
+    "stage": "test",
+    "status": "canceled",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.922Z",
+    "finished_at": "2026-12-23T08:51:13.319Z",
+    "queued_duration": 0.213169,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888058,
+    "name": "lint",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.907Z",
+    "finished_at": "2026-12-23T08:47:36.768Z",
+    "queued_duration": 0.233894,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888057,
+    "name": "lint:comments",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.886Z",
+    "finished_at": "2026-12-23T08:46:11.986Z",
+    "queued_duration": 0.251194,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888056,
+    "name": "docs hugo_build",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.800Z",
+    "finished_at": "2026-12-23T08:46:07.035Z",
+    "queued_duration": 0.216781,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888055,
+    "name": "check_docs_markdown",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.794Z",
+    "finished_at": "2026-12-23T08:46:02.862Z",
+    "queued_duration": 0.251556,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888054,
+    "name": "check_docs_update",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.704Z",
+    "finished_at": "2026-12-23T08:47:32.573Z",
+    "queued_duration": 0.203033,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888053,
+    "name": "check_args",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.561Z",
+    "finished_at": "2026-12-23T08:45:54.491Z",
+    "queued_duration": 0.115878,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888052,
+    "name": "check_embed",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.541Z",
+    "finished_at": "2026-12-23T08:45:53.617Z",
+    "queued_duration": 0.143619,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888051,
+    "name": "lint_commit",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.494Z",
+    "finished_at": "2026-12-23T08:46:08.965Z",
+    "queued_duration": 0.140049,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888050,
+    "name": "check_go_generated_code",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.455Z",
+    "finished_at": "2026-12-23T08:46:48.276Z",
+    "queued_duration": 0.136098,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888049,
+    "name": "dependency-scanning-profile-0",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.455Z",
+    "finished_at": "2026-12-23T08:46:01.528Z",
+    "queued_duration": 0.188836,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888048,
+    "name": "govulncheck",
+    "stage": "application-security-testing",
+    "status": "canceled",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": null,
+    "finished_at": "2026-12-23T08:50:56.862Z",
+    "queued_duration": null,
+    "runner": null,
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888047,
+    "name": "secret_detection",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.356Z",
+    "finished_at": "2026-12-23T08:45:55.451Z",
+    "queued_duration": 0.161162,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   },
+   {
+    "id": 19248888046,
+    "name": "gitlab-advanced-sast",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T08:45:44.249Z",
+    "finished_at": "2026-12-23T08:50:19.424Z",
+    "queued_duration": 0.102798,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3237847288,
+     "project_id": 34675721,
+     "sha": "dc9e2cb8d4372c313abdd5bffd2132a95ba70b52",
+     "status": "canceled"
+    }
+   }
+  ]
+ }
+}
