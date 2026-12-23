@@ -13,8 +13,7 @@ from .backlog import README, land_items
 from .designmove import complete, take_back
 from .flowdone import close_epic
 from .flows import (
-    FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id,
-    with_lease)
+    FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
 from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
@@ -461,8 +460,7 @@ def publish_epic(flow, body=None, title=None, close=True):
 
 
 def cmd_design_worktree(args):
-    with with_lease(args, args.flow, 'design worktree'):
-        run_flow_command(open_step, args.flow, args.step)
+    run_flow_command(open_step, args.flow, args.step)
 
 
 def cmd_design_publish(args):
@@ -470,5 +468,4 @@ def cmd_design_publish(args):
         body = Path(args.body_file).read_text(encoding='utf-8') if args.body_file else None
     except OSError as exc:
         common.die(f'cannot read --body-file: {exc}')
-    with with_lease(args, args.flow, 'design publish'):
-        run_flow_command(publish_epic, args.flow, body=body, title=args.title)
+    run_flow_command(publish_epic, args.flow, body=body, title=args.title)

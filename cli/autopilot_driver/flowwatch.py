@@ -11,6 +11,10 @@ is recorded, applied or refused (changes.update_lines), the epic gate writes a n
 with a known reset has no wake-up of the chat, the wake-up of the flow reaches its time, the flow
 is done (then it ends at once, with `FLOW done`), or the timeout ends.
 
+A side task (`side`): the end of one (its result waits) ends the wait once; its start is in the
+next report and ends no wait. Both lines hold the id and fixed text only. The cursor key `side`
+maps an id to the state reported; a new chat reports each `running` and `ended` task again.
+
 A routine update (grouped) ends no wait by itself: it waits for one of the findings above, or for
 grouped.HOLD_S. The flow cursor keeps when that wait began (`held`).
 
@@ -42,8 +46,8 @@ import threading
 import time
 
 from . import (
-    acctswitch, changes, chataccount, common, conductrec, epicstage, grouped, qshow, switchreport,
-    termlease, waiting, wakeplan, watchdogjob)
+    acctswitch, changes, chataccount, common, conductrec, epicstage, grouped, qshow, side,
+    switchreport, termlease, waiting, wakeplan, watchdogjob)
 from .common import die, emit, now, read_json, session_active, write_json
 from .timing import NOT_ASKED
 from .events import event_line
@@ -54,7 +58,7 @@ from pathlib import Path
 
 from .flows import (
     DONE, FlowError, QUIET_STATES, edit_flow, flow_sessions, lapsed_workers, lease_file, load_flow,
-    queue_summary, require_flow, run_flow_command, session_entry, step_id, unanswered,
+    queue_summary, require_flow, run_flow_command, session_entry, unanswered,
     watcher_state)
 from .flowcmd import settle_stop
 from .flowdone import WORK_LEFT
@@ -237,8 +241,11 @@ class FlowWatch:
                   if (cur.get('lapsed') or {}).get(w['worker']) != w['since']]
         if lapsed:
             found['lapsed'] = lapsed
-        wake, arm = wakeplan.read(flow), None
+        wake, arm, side_ids, starts = wakeplan.read(flow), None, None, []
         if state not in QUIET_STATES:  # a stopped or done flow wakes nobody
+            side_ids, ended, starts = side.news(flow, cur.get('side') or {})
+            if ended:  # the end of a task ends the wait; its start does not
+                found['side'] = ended
             if wakeplan.due(wake, now()) and cur.get('woke') != [wake['at'], wake.get('armed')]:
                 found['wake_due'] = wake
             arm = wakeplan.to_arm(wake, [(d, meta, st) for d, meta, st, _ in sessions], now())
@@ -247,7 +254,7 @@ class FlowWatch:
         self.last = {'info': info, 'questions': questions, 'head': head, 'steps': steps,
                      'state': state, 'not_asked': len(skipped), 'restored': len(restored),
                      'switch_lines': len(switch_lines), 'changes': len(change_log),
-                     'epic_stages': len(stages),
+                     'epic_stages': len(stages), 'side_ids': side_ids, 'side_start': starts,
                      'wake_to_arm': arm, 'sessions': sessions}
         if state == DONE:  # it ends each wait at once
             return {'done': True, **{k: v for k, v in found.items() if k in DONE_NEWS}}
@@ -277,7 +284,6 @@ class FlowWatch:
         self.moves, held = [], False
         workers, waiting_sessions = waiting.waiting_map(
             self.flow, [q for q in last['questions'] if unanswered(q)])
-        stories = waiting.waiting_stories(last['info'], workers)
         updates = [skipped_line(d) for d in found.get('not_asked') or []]
         updates += [f"♻ {d.get('text')}" for d in found.get('restored') or []]
         updates += found.get('changes') or []
@@ -286,15 +292,16 @@ class FlowWatch:
             if not found and grouped.holds(fresh):
                 held = True
                 continue
-            step = step_id(meta.get('step'))
-            label = tag(meta, last['info'],
-                        waiting_sessions.get(d.name) or (stories.get(step) if step else None))
+            label = tag(meta, last['info'], waiting_sessions.get(d.name))
             lines = [f'{label} {line}' for line in (event_line(e) for e in fresh) if line]
             updates += lines
             if fresh:
                 # past every event shown here, also one that the state does not hold yet
                 self.moves.append((d / 'seen.json', {'seq': max(
                     [st.get('seq', 0)] + [e.get('seq', 0) for e in fresh]), 't': now()}))
+        # the side tasks of this report: a start (it ends no wait) and an end
+        side_now = {sid: 'running' for sid in last['side_start']}
+        side_now.update({sid: 'ended' for sid in found.get('side') or []})
         info, steps = last['info'], last['info'].get('steps') or {}
         states = [s.get('state') for s in steps.values()]
         active = {sid: s.get('state') for sid, s in steps.items()
@@ -317,6 +324,8 @@ class FlowWatch:
                           for q in found.get('closed') or []],
                'steps_changed': found.get('steps') or [], 'lost': found.get('lost') or [],
                'lapsed': found.get('lapsed') or [],
+               'side': [{'id': sid, 'state': side_now[sid]} for sid in sorted(
+                   side_now, key=lambda sid: int(sid[1:]))],
                'wake_due': wake and {'at_iso': wakeplan.local_iso(wake['at']),
                                      'reset_iso': wakeplan.local_iso(wake['reset'])},
                'wake_to_arm': arm,
@@ -325,11 +334,14 @@ class FlowWatch:
         # a wake-up that is not armed stays in each report, but it is news only once
         out['heartbeat'] = not (updates or found.get('wake_to_arm') or found.get('done') or any(
             out[k] for k in ('question', 'closed', 'steps_changed', 'lost', 'lapsed',
-                             'flow_state', 'switches', 'wake_due')))
+                             'flow_state', 'switches', 'wake_due', 'side')))
         # the cursor: what this chat has now; problems that went away may be reported again
         lapsed_now = {w['worker']: w['since'] for w in lost_conductor(self.flow, info)}
         reported_lapsed = dict(cur.get('lapsed') or {}, **{w['worker']: w['since']
                                                           for w in out['lapsed']})
+        if last['side_ids'] is not None:  # the ids of the record only
+            reported = {**(cur.get('side') or {}), **side_now}
+            cur['side'] = {sid: state for sid, state in reported.items() if sid in last['side_ids']}
         cur.update(
             head=head['qid'] if head else None, steps=last['steps'], state=last['state'],
             # every closed id: the records stay, so a dropped id is news again at each call
@@ -428,7 +440,7 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
     if (load_flow(flow) or {}).get('state') not in QUIET_STATES:
         watchdogjob.session_start(folder)  # it wakes the chat when nobody watches any more
     if replay:  # a new chat hears about every open problem again
-        watch.cursor.update(chat=owner, lost=[], lapsed={}, limits=[], woke=None,
+        watch.cursor.update(chat=owner, lost=[], lapsed={}, side={}, limits=[], woke=None,
                             switch_lines=switchreport.for_new_chat(
                                 load_flow(flow) or {}, switchreport.switch_lines(folder),
                                 watch.cursor.get('switch_lines') or 0))

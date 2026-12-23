@@ -1,6 +1,8 @@
 """The autopilot driver stays a thin entry file over a package of small, portable modules."""
 import argparse
 import ast
+import contextlib
+import io
 import inspect
 import json
 import os
@@ -26,7 +28,7 @@ from autopilot_driver.cli import build_parser  # noqa: E402
 SKILLS = ROOT / 'plugin/skills'
 DRIVER_DOC = SKILLS / 'autopilot/references/driver.md'
 # the commands with their own subcommands
-GROUPS = ('flow', 'question', 'design', 'backlog', 'watchdog', 'decide', 'change', 'setup')
+GROUPS = ('flow', 'question', 'design', 'backlog', 'watchdog', 'decide', 'change', 'setup', 'side')
 # a path in a SKILL.md that the skill reads: its references, sibling skills and scripts
 SKILL_PATH_RE = re.compile(r'`((?:references/|scripts/|\.\./)[^`\s<>*]+)`')
 
@@ -267,6 +269,24 @@ class DocsMatchTheDriver(unittest.TestCase):
     def setUp(self):
         self.top = subparsers(build_parser())
 
+    def test_the_watch_commands_refuse_the_worker_flag(self):
+        for argv in (['next', 's1', '--worker', 'w'], ['wait', 's1', '--worker', 'w'],
+                     ['question', 'wait', 'f.q1', '--worker', 'w']):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as raised:
+                    build_parser().parse_args(argv)
+                self.assertEqual(raised.exception.code, 2)
+
+    def test_no_command_takes_the_worker_flag(self):
+        def walk(parser, path):
+            for a in parser._actions:
+                self.assertNotIn('--worker', a.option_strings, ' '.join(path))
+                if isinstance(a.choices, dict):
+                    for name, sub in a.choices.items():
+                        if isinstance(sub, argparse.ArgumentParser):
+                            walk(sub, path + [name])
+        walk(build_parser(), ['autopilot'])
+
     def parser_of(self, words):
         found = self.top.get(words[0])
         if found is not None and len(words) > 1:
@@ -442,8 +462,6 @@ PLUGIN_NAME_PARTS = (
 # needs a reason. A module that reads the installed plugin of a host (`.claude-plugin`,
 # `.codex-plugin`, `plugin.json`) is listed here by module and constant; none does now
 PLUGIN_NAME_ALLOWED = {
-    ('updates', 'autopilot-skill'): 'the User-Agent value that the release server already sees '
-                                    '(a rename is outside Story 7)',
     ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
                             '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
 }
@@ -622,7 +640,7 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertIn('route-agent', text)
         for flag in ('--flow', '--role', '--type', '--brief-file', '--host'):
             self.assertIn(flag, text)
-        for value in ('watch', 'plan', 'run', 'review'):
+        for value in ('plan', 'run', 'review', 'side'):
             self.assertIn(value, text)
         self.assertNotIn('route-agent', self.text('orchestrator.md'))
         parser = subparsers(build_parser())['route-agent']
@@ -633,8 +651,8 @@ class RouteAgentDocs(unittest.TestCase):
     def test_the_allowed_types_in_the_docs_are_the_types_of_the_parser(self):
         parser = subparsers(build_parser())['route-agent']
         action = next(a for a in parser._actions if '--type' in a.option_strings)
-        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run', 'watch'])
-        self.assertIn('watch\\|plan\\|run\\|review', self.text('driver.md'))
+        self.assertEqual(sorted(action.choices), ['plan', 'review', 'run', 'side'])
+        self.assertIn('plan\\|run\\|review\\|side', self.text('driver.md'))
 
     def test_the_orchestrator_names_the_route_of_each_decision_model(self):
         text = ' '.join(self.text('orchestrator.md').split())
@@ -644,14 +662,13 @@ class RouteAgentDocs(unittest.TestCase):
         self.assertNotIn('first brief decides', text)
         self.assertIn('--timeout 60', text)  # the watcher of a host with no background command
 
-    def test_the_watch_rule_is_in_the_references(self):
-        for name in ('orchestrator.md', 'driver.md'):
-            with self.subTest(doc=name):
-                text = self.text(name).replace('\n', ' ')
-                self.assertIn('watch', text)
+    def test_no_reference_names_the_watch_rule_of_route_agent(self):
         driver = self.text('driver.md')
-        self.assertIn('`haiku`', driver)
-        self.assertIn('gpt-6-luna', driver)
+        row = next(r for r in driver.splitlines() if r.startswith('| `route-agent'))
+        for word in ('Type `watch`', 'gpt-6-luna', 'the watch rule', '`watch` rule'):
+            self.assertNotIn(word, row)
+        self.assertNotIn('the watch rule', driver)
+        self.assertNotIn('--type watch', driver)
 
 
 # what each item of `flow recover` can ask for; recover.py and recovertext.py write these words
@@ -725,6 +742,9 @@ class RecoveryDocs(unittest.TestCase):
             with self.subTest(action=action):
                 self.assertIn(f"'{action}'", code)
                 self.assertIn(f'`{action}`', body)
+        # the action of a side task comes from recoverchat.py
+        self.assertIn("'side'", (PACKAGE / 'recoverchat.py').read_text(encoding='utf-8'))
+        self.assertIn('`side`', body)
         table = self.section('recovery.md', '## Flows, Workers and Conflicts')
         for problem in ('The chat ends while the flow runs', '`LOST session`',
                         '`flow next` reports `QUIET WORKER`'):
@@ -1670,7 +1690,7 @@ class OrchestratorDocs(unittest.TestCase):
     SECTIONS = ('## Start the Flow', '## Keep the Base Checkout Clean', '## Safety',
                 '## The Conductor', '## Watch the Flow', '## Relay a Question',
                 '## The Design-Review Question', '## The Decision Model', '## Change Requests',
-                '## Recover the Flow', '## The Wake Path', '## Expired Login',
+                '## Side Work', '## Recover the Flow', '## The Wake Path', '## Expired Login',
                 '## After an Account Change', '## Inline Mode', '## End the Flow',
                 '## Stop the Flow', '## Reattach')
     REMOVED = ('## Start a Worker', '### The Story Worker Agent', '### Route the Worker',
@@ -1784,7 +1804,7 @@ class ProgressBlockDocs(unittest.TestCase):
                 '`⏸ The <tool> login does not work any more ...`')
     OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`, `LONG LIMIT (...)`',
                '`WAKE: the usage limit reset ...`', '`FLOW stopping → stopped`',
-               '`FLOW done ...`', '`NO NEWS`',
+               '`FLOW done ...`', '`NO NEWS`', '`SIDE s1 started ...`, `SIDE s1 ended ...`',
                '`waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: '
                '<qid>` in an update tag')
     # the same rule in each of the three documents of the chat, as a pattern on the one-line text
@@ -1851,7 +1871,7 @@ class ProgressBlockDocs(unittest.TestCase):
             with self.subTest(marker=marker):
                 self.assertIn(marker, driver)
         self.assertIn(updateblock.OPEN_MARK, self.section('driver.md', '## The `next` Report'))
-        self.assertIn('with `--worker` they stay plain lines', driver)
+        self.assertNotIn('with `--worker` they stay plain lines', driver)
         self.assertIn('The `Stop` hook checks the layout once for each turn',
                       self.documents()['orchestrator.md'])
 
@@ -2255,6 +2275,133 @@ class BacklogLinks(unittest.TestCase):
                     # the runner moves a finished plan to completed/ after the last test run
                     moved = target.parent / 'completed' / target.name
                     self.assertTrue(target.exists() or moved.exists())
+
+
+class SideWorkDocs(unittest.TestCase):
+    """The chat rule for side work (Story 6): the documents of the chat say the same, and the old
+    rule "the chat starts no subagent for the flow" stays."""
+
+    text, section = RecoveryDocs.text, RecoveryDocs.section
+
+    def body(self):
+        return self.section('orchestrator.md', '## Side Work')
+
+    def test_the_section_holds_the_three_paths_and_the_work_places(self):
+        body = self.body()
+        for phrase in ('reply, status, stop, a task with no file change and a few reads',
+                       'AP change add', 'AP side start',
+                       'only when the task needs no file change and at most a few reads',
+                       '`--worktree [--repo <path>] [--base <ref>]`', '`--dir <path>`',
+                       'A task that changes files in the repository of the flow',
+                       'none (default)'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+
+    def test_the_host_option_and_the_order_of_show_then_done(self):
+        body = self.body()
+        self.assertIn('`--host` is required: it takes only `claude` or `codex`', body)
+        self.assertIn('--host <claude|codex>', body)
+        self.assertLess(body.index('`AP side show --flow <flow> --id <id>`'),
+                        body.index('`AP side done --flow <flow> --id <id>`'))
+        self.assertIn('`AP side done --flow <flow> --id <id>`. When the subagent wrote no file, '
+                      'give its final message with `--result-file <file>`', body)
+        self.assertIn('A `null` model or effort, or the source `host-default`, means pass nothing',
+                      body)
+
+    def test_the_brief_items(self):
+        body = self.body()
+        for phrase in ('new `mktemp -d` folder, outside each repository and outside the state folder',
+                       'the words of the user', 'A `--worktree` path exists only after',
+                       'the tools or agents that the user named',
+                       'no merge, no push and no other outside action',
+                       'the expected result, and the order to write the result file as the last act',
+                       'no secret: the driver refuses one'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, body)
+
+    def test_the_question_of_a_subagent_closes_before_the_new_start(self):
+        body = self.body()
+        part = body.partition('**The question of a subagent.**')[2]
+        self.assertIn('`QUESTION: <text>` as the first line of the result file', part)
+        self.assertIn('one question at a time, after any open question of the flow and never '
+                      'instead of it', part)
+        self.assertLess(part.index('Run `AP side done` for the asking task'),
+                        part.index('Run a new `AP side start` for the follow-up'))
+        self.assertIn('the follow-up uses `--dir <path of that worktree>`', part)
+        self.assertIn('Never use a second `--worktree`', part)
+        self.assertIn('only after the follow-up is `done`', part)
+
+    def test_a_host_with_no_subagent_tool_still_makes_the_record(self):
+        body = self.body()
+        self.assertIn('A host with no subagent tool.', body)
+        self.assertIn('it does the task itself in the work place that `start` printed', body)
+        self.assertIn('`AP side done --flow <flow> --id <id> --result-file <file>`', body)
+
+    def test_the_watch_rows_and_the_status_rule(self):
+        row = ('`SIDE s1 started ...`, `SIDE s1 ended ...`')
+        rows = ProgressBlockDocs('test_each_block_line_says_block_and_none_says_one_line').rows()
+        self.assertIn(row, rows)
+        self.assertIn('"Side Work"', rows[row])
+        flow_loop = self.section('monitoring.md', '## Monitoring a Flow')
+        self.assertIn('`SIDE s1 started ...`, `SIDE s1 ended ...`', flow_loop)
+        self.assertIn('"Side Work" in `orchestrator.md`', flow_loop)
+        status = self.section('monitoring.md', '### The Status of All Stories')
+        self.assertIn('Name each side task under the stories table', status)
+        self.assertIn('the id, the state and the work place', status)
+
+    def test_the_skill_and_control_point_to_the_section(self):
+        for name in ('../SKILL.md', 'control.md'):
+            with self.subTest(file=name):
+                text = ' '.join(self.text(name).split())
+                self.assertIn('"Side Work" in `references/orchestrator.md`'
+                              if name == '../SKILL.md' else '"Side Work" in `orchestrator.md`', text)
+        skill = ' '.join(self.text('../SKILL.md').split())
+        self.assertIn('start no subagent for it', skill)
+        self.assertIn('The chat starts no subagent for the flow', self.body())
+        control = self.section('control.md', '## Mid-Run Requests')
+        self.assertIn('the watch of the flow goes on', control)
+
+    def raw_side_work(self):
+        """The lines of "## Side Work" in hosts.md, with the line breaks (for the tables)."""
+        return self.text('hosts.md').partition('\n## Side Work\n')[2].partition('\n## ')[0]
+
+    def test_the_host_rows_of_side_work(self):
+        hosts = self.text('hosts.md')
+        row = next(line for line in hosts.splitlines() if line.startswith('| Subagents '))
+        self.assertIn('A flow uses no subagent: its conductor runs each step', row)
+        self.assertIn('"Side Work" below', row)
+        self.assertTrue(row.rstrip().endswith('| The chat does the same work itself |'))
+        body = self.raw_side_work()
+        rows = list(fallback_rows(body))
+        self.assertEqual(len(rows), 3)
+        joined = '\n'.join(rows)
+        self.assertIn('`Agent`', rows[0])
+        self.assertIn('`wait_agent`', rows[1])
+        self.assertIn('The `SIDE <id> ended` line', joined)
+        for case in ('| Claude Code |', '| Codex |', '| A host with no subagents |'):
+            with self.subTest(case=case):
+                self.assertIn(case, body)
+        # the wait tool stands in the End signal cell, not in the Fallback cell
+        codex = next(line for line in body.splitlines() if line.startswith('| Codex |'))
+        self.assertNotIn('wait_agent', codex.rstrip().rpartition('|')[0].rpartition('|')[2])
+        self.assertIn('Agent', '\n'.join(fallback_rows(hosts)))
+        self.assertIn('wait_agent', '\n'.join(fallback_rows(hosts)))
+
+    def test_the_host_option_and_the_fallback_of_a_host_with_no_subagents(self):
+        body = ' '.join(self.raw_side_work().split())
+        self.assertIn('`--host` is required, and `side start` takes only `claude` or `codex`', body)
+        self.assertIn('also when it has no subagent tool', body)
+        part = body.partition('A host with no subagents does these steps in this order:')[2]
+        self.assertLess(part.index('`AP side start --flow <flow> --brief-file <file> --host <its host>`'),
+                        part.index('Do the work in the work place that `side start` printed'))
+        self.assertLess(part.index('Do the work in the work place'),
+                        part.index('`AP side done --flow <flow> --id <id> --result-file <file>`'))
+        self.assertIn('A failed route, or the source `host-default`, means no model and no effort',
+                      body)
+        row = next(line for line in self.raw_side_work().splitlines()
+                   if line.startswith('| A host with no subagents |'))
+        self.assertTrue(row.rstrip().endswith(
+            '| The chat does the task itself, then closes it with `--result-file` |'))
 
 
 class TestFence(unittest.TestCase):

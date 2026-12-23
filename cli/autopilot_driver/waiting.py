@@ -5,13 +5,14 @@ on. A worker waits only when it holds a live `question wait` lease (flows.lease_
 the command `question wait` and a time newer than the watch gap). A session waits when it is
 alive and its prompt is bound to an open question.
 
-`flow status` and `flow next` show the result as `waiting for you`. This module imports only
-common and flows (it reads the queue with flows.flow_questions, not through questions), and
-flows.py does not import it: there is no import cycle.
+`flow status` and `flow next` show the result as `waiting for you`. This module imports `common`,
+`flows` and `side` (it reads the queue with flows.flow_questions, not through questions; `side`
+imports neither this module nor `flowwatch`), and flows.py does not import it: there is no import
+cycle.
 """
-from . import common
+from . import common, side
 from .common import read_json
-from .flows import flow_questions, lease_file, status, step_id, unanswered
+from .flows import flow_questions, lease_file, status, unanswered
 
 WAIT_COMMAND = 'question wait'
 
@@ -58,23 +59,14 @@ def waiting_map(flow, open_=None):
     return workers, sessions
 
 
-def waiting_stories(info, workers):
-    """{story id: question id} of the stories whose worker waits (by the step of its claim)."""
-    claims, found = (info or {}).get('workers') or {}, {}
-    for label, qid in workers.items():
-        step = (claims.get(label) or {}).get('step')
-        if step is not None:
-            found.setdefault(step_id(step), qid)
-    return found
-
-
 def status_view(flow):
     """flows.status plus who waits for the user.
 
     Each active claim gets `activity`: `waiting for you: <qid>` or `working`. A worker with an
     open question but no live `question wait` lease is `working` and has `question_open`. The
     top-level `waiting_for_you` lists the waiting workers and sessions; a waiting session entry has
-    `waiting_for_you` too.
+    `waiting_for_you` too. `side` lists the side tasks with their fixed fields (`side.public`): no
+    brief and no result text. A flow with no task has `[]`.
     """
     out = status(flow)
     open_ = open_questions(flow)
@@ -98,4 +90,5 @@ def status_view(flow):
     out['waiting_for_you'] = (
         [{'worker': w, 'qid': qid} for w, qid in workers.items()]
         + [{'session': s, 'qid': qid} for s, qid in sessions.items()])
+    out['side'] = side.list_tasks(flow)
     return out

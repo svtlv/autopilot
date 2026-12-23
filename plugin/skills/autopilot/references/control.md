@@ -45,6 +45,7 @@ refuses and says to use it.
 | "Run the tests", "does it build?" | Not in the working tree while the runner uses it. Say what the last task's tests reported (from the log), or pause after the task and run them |
 | "Fix X", "change this code" | In a flow: `AP change add`, then post its update lines. The fallback: add X as a new task at the end of the plan (the runner builds it; plan edits wait for a safe point), or pause after this task, fix it on the branch, commit, resume |
 | "Change task N", "skip task N", "add a task" | In a flow: `AP change add`, then post its update lines. The fallback: pause after this task, revise per `plan-revision.md` (mark a skipped task's boxes done with a note, never delete finished work), show the diff, resume |
+| A task that is not a step and not a plan change ("look into this warning", "fix it in the other repository") | Side work: `AP side start`, then a background subagent ("Side Work" in `orchestrator.md`). The chat edits no file of the flow, and the watch of the flow goes on |
 | "Use another model for the rest" | Pause after this task, change the router or runner setting (`autopilot-setup` reconfigure, or a runner flag on resume), resume |
 | "Pause", "stop after this task" | `AP stop <session> --after-task`; "never mind" → `AP stop <session> --cancel` |
 | "Resume", "continue" | `AP resume <session>` (a run or a plan session), then watch the new session |

@@ -70,9 +70,9 @@ class Recover(FlowState):
         info['steps'][sid].update(state=state, **fields)
         self.edit_flow_json(flow, steps=info['steps'])
 
-    def claim(self, flow, worker, stage, step=None):
+    def claim(self, flow, worker, stage):
         """The claim of a worker (the conductor: `driver`), with a lease that ended long ago."""
-        flows.claim(flow, worker, stage, step)
+        flows.claim(flow, worker, stage)
         old = common.now() - common.WATCH_GAP_S - 60
         info = self.flow_json(flow)
         info['workers'][worker].update(claimed=old, renewed=old)
@@ -423,6 +423,29 @@ class KeptItems(Recover):
         self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
         self.change(s, 'state.json', status='stopped')
         self.check(self.one(self.flow), action='blocked')
+
+    def test_a_lost_session_with_a_stop_request_in_its_inbox_asks_the_user(self):
+        s = self.add_session(self.flow)
+        inbox = self.sdir(s) / 'inbox'
+        common.make_dirs(inbox)
+        for n, msg in enumerate(({'stop': True}, {'stop_after_task': True}), 1):
+            with self.subTest(msg=msg):
+                path = inbox / f'{n}.json'
+                common.write_json(path, msg)
+                item = self.one(self.flow)
+                self.check(item, action='blocked', command=None)
+                self.assertIn('inbox holds a stop request', item['why'])
+                self.assertIn(f'AP resume {s}', item['user_step'])
+                path.unlink()
+        common.write_json(inbox / '1.json', {'stop_after_task': True})
+        common.write_json(inbox / '2.json', {'stop_after_task': False})  # a later cancel
+        self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
+
+    def test_a_failed_session_with_a_stop_request_in_its_inbox_still_resumes(self):
+        s = self.add_session(self.flow, status='failed')  # only a lost session asks the user
+        common.make_dirs(self.sdir(s) / 'inbox')
+        common.write_json(self.sdir(s) / 'inbox' / '1.json', {'stop': True})
+        self.check(self.one(self.flow), action='resume', session=s, command=f'AP resume {s}')
 
     def test_a_live_session_that_the_chat_watches_gives_no_watch_item(self):
         s = self.add_session(self.flow, live=True)

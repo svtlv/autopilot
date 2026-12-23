@@ -970,7 +970,7 @@ class PostedUpdates(unittest.TestCase):
         self.assertIsNone(self.stop(transcript_path=str(self.base / 'no-transcript.jsonl')))
         self.assertTrue((self.sdir / watch.TO_POST).exists())
 
-    def test_next_prints_the_updates_as_one_block_and_a_worker_keeps_plain_lines(self):
+    def test_next_prints_the_updates_as_one_block(self):
         out = {'session': 's1', 'kind': 'run', 'status': 'running', 'seq': 7,
                'updates': [self.CODEX_1, self.CLAUDE_1 + '\n   Plan: x', 'a `b` ```c```']}
         lines = watch.next_text(out, self.sdir).splitlines()
@@ -978,10 +978,16 @@ class PostedUpdates(unittest.TestCase):
         self.assertEqual(lines[first + 1:last], [
             '````text', self.CODEX_1, self.CLAUDE_1, '   Plan: x', 'a `b` ```c```', '````'])
         self.assertEqual(lines[-1], 'seq 7')  # the other lines stay outside the block
-        worker = watch.next_text(out, self.sdir, 'story-1').splitlines()
-        self.assertNotIn(updateblock.OPEN_MARK, worker)
-        self.assertEqual(worker[1:4], [self.CODEX_1, self.CLAUDE_1, '   Plan: x'])
         self.assertNotIn(updateblock.OPEN_MARK, watch.next_text(dict(out, updates=[]), self.sdir))
+
+    def test_next_of_a_queue_prompt_has_no_relay_line(self):
+        out = {'session': 's1', 'kind': 'plan', 'status': 'waiting', 'seq': 3, 'flow': 'f1',
+               'waiting': {'id': 4, 'kind': 'yesno', 'queue': True, 'question': 'Go on?',
+                           'policy_key': 'question'}}
+        text = watch.next_text(out, self.sdir)
+        self.assertIn('PROMPT yesno (id 4)', text)
+        self.assertNotIn('relay:', text)
+        self.assertNotIn('--worker', text)
 
 
 class StepsSummary(unittest.TestCase):
@@ -1632,11 +1638,11 @@ class SupervisorUnits(unittest.TestCase):
         return {'kind': 'question', 'question': question, 'options': list(options),
                 'free_text': True}
 
-    def next_of(self, sup, worker=None, **extra):
+    def next_of(self, sup, **extra):
         """The `AP next` text of sup's saved state."""
         sup.save()
         out = dict(watch.report(sup.sdir, sup.state, 0), **extra)
-        return watch.next_text(out, sup.sdir, worker)
+        return watch.next_text(out, sup.sdir)
 
     def test_next_names_the_design_review_and_its_epic(self):
         sup = self.design_sup()

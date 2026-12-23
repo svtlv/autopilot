@@ -8,13 +8,15 @@ import time
 import urllib.request
 from pathlib import Path
 
-from . import common, templaterecord
+from . import common, resources, templaterecord
 from .common import CLI_NAMES, ROUTER, state_root
 
 
 def latest_release(repo, contains=None, timeout=10):
     url = f'https://api.github.com/repos/{repo}/releases?per_page=10'
-    req = urllib.request.Request(url, headers={'User-Agent': 'autopilot-skill',
+    version = resources.cli_version()
+    agent = f'autopilot-cli/{version}' if version else 'autopilot-cli'
+    req = urllib.request.Request(url, headers={'User-Agent': agent,
                                                'Accept': 'application/vnd.github+json'})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

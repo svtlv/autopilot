@@ -17,8 +17,10 @@ The chat runs the command of each item itself: no chat worker runs a part of a f
 
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
-queue or in `flow wake`, and of a lost decision model (recoverchat). A decision model (a session
-of kind decide) is no session of a part.
+queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
+model (a session of kind decide) is no session of a part. A side task gives the action `side` (its
+result waits: `AP side show`, then `AP side done`) or, when it is `running` with no sign of life,
+a `blocked` item. Both are fixed text with ids; the plan writes nothing for them.
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
@@ -98,7 +100,6 @@ class Flow:
     def __init__(self, flow):
         self.flow, self.info = flow, require_flow(flow)
         self.steps = self.info.get('steps') or {}
-        self.workers = self.info.get('workers') or {}
         self.conducted = conducted(flow, self.info)  # why no item starts a part, or None
         self.lost = lost_conductor(flow, self.info)  # the record of a conductor to start again
         self.no_conductor = None if self.conducted or not simplestory.has_work(
@@ -133,11 +134,11 @@ class Flow:
                 'running': bool(owner) and not common.owner_gone(owner[1], owner[3])}
 
     def story_of(self, q):
-        """The story of a question: of its session, else of the claim of its sender."""
+        """The story of a question: the story of its session, else none."""
         for s in self.sessions:
             if s['session'] == q.get('session'):
                 return s['step']
-        return step_id((self.workers.get(q.get('from')) or {}).get('step'))
+        return None
 
 
 class Part:
@@ -217,7 +218,7 @@ class Part:
 
     def watched(self, s):
         """True when a watcher holds the live session s (the watch of the chat is watcher.json,
-        that of a decision model or a kept `--worker` call is worker.json), or did so a moment
+        that of a decision model is worker.json), or did so a moment
         ago."""
         if any(lease_live(read_json(s['dir'] / name, {}) or {})
                for name in ('watcher.json', 'worker.json')):
@@ -259,12 +260,16 @@ class Part:
     def user_first(self, s):
         """Why a session that ended must not just resume, with the step of the user in the next
         line, or None. A stop is a choice of the user, and the idle wake-up brings the chat here
-        with no word of the user."""
-        if s['status'] != 'stopped':
-            return None
-        sid = s['session']
-        return (f"{session_label(s['meta'])} {sid} was stopped\nRun AP resume "
-                f'{sid} only when the user wants this work to go on.')
+        with no word of the user. A lost session whose inbox holds a stop request (an `AP stop`
+        that a kill cut) is the same: `AP resume` would start a new session with no stop."""
+        sid, label = s['session'], session_label(s['meta'])
+        if s['status'] == 'stopped':
+            return (f'{label} {sid} was stopped\nRun AP resume '
+                    f'{sid} only when the user wants this work to go on.')
+        if s['status'] not in ENDED and guard.stop_request(s['dir']):
+            return (f'{label} {sid} is lost and its inbox holds a stop request\nAsk the user. '
+                    f'Run AP resume {sid} only when the user wants this work to go on.')
+        return None
 
     def block(self, stage, text):
         """The item that waits for the user: the reason, then the step in the lines below it."""

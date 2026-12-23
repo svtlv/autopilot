@@ -18,7 +18,7 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, flowcmd, flows, jobs, sessions, supervisor)
+    cli, common, conductlaunch, flowcmd, flows, jobs, sessions, supervisor, waiting)
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_flowwatch import FlowState, TAB  # noqa: E402
 
@@ -184,6 +184,55 @@ class StartFlow(FlowRepo):
                 self.assertEqual(str(caught.exception), text)
                 self.assertEqual(self.command(args), (1, {'error': text}))
         self.assertEqual(self.flows(), [])
+
+
+class Claims(FlowRepo):
+    """The claim of a flow has no step, and a claim of a label ends the other active claims."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+
+    def test_a_conductor_claim_ends_an_old_chat_worker_claim(self):
+        flows.claim(self.flow, 'chat-worker', 'plan')
+        flows.claim(self.flow, 'driver', 'run')
+        claims = self.flow_json(self.flow)['workers']
+        self.assertEqual((claims['chat-worker']['state'], claims['driver']['state']),
+                         ('released', 'active'))
+        self.assertIn('ended', claims['chat-worker'])
+        status = flows.status(self.flow)
+        self.assertEqual(status['active_claims'], ['driver'])
+        self.assertEqual(status['stage'], 'run')
+        working = [c['worker'] for c in waiting.status_view(self.flow)['claims']
+                   if c.get('activity') == 'working']
+        self.assertEqual(working, ['driver'])
+
+    def test_the_claim_and_the_status_hold_no_step(self):
+        flows.claim(self.flow, 'driver', 'plan')
+        self.assertNotIn('step', self.flow_json(self.flow)['workers']['driver'])
+        for claim in flows.status(self.flow)['claims']:
+            self.assertNotIn('step', claim)
+
+    def test_the_same_label_with_the_same_stage_renews_its_claim(self):
+        first = flows.claim(self.flow, 'driver', 'plan')
+        second = flows.claim(self.flow, 'driver', 'plan')
+        self.assertEqual(second['claimed'], first['claimed'])
+        self.assertIn('renewed', second)
+
+    def test_a_stopping_flow_ends_its_claim_when_no_live_session_is_left(self):
+        flows.claim(self.flow, 'driver', 'run')
+        self.edit_flow_json(self.flow, state='stopping')
+        out = flowcmd.settle_stop(self.flow)
+        self.assertEqual(out['ended_claims'], ['driver'])
+        self.assertEqual(out['state'], 'stopped')
+
+    def test_a_stopping_flow_keeps_its_claim_while_a_session_is_live(self):
+        flows.claim(self.flow, 'driver', 'run')
+        self.edit_flow_json(self.flow, state='stopping')
+        with unittest.mock.patch.object(flowcmd, 'live_steps', return_value={None}):
+            out = flowcmd.settle_stop(self.flow)
+        self.assertEqual((out['ended_claims'], out['state']), ([], 'stopping'))
+        self.assertEqual(self.flow_json(self.flow)['workers']['driver']['state'], 'active')
 
 
 if __name__ == '__main__':

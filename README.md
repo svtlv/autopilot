@@ -7,15 +7,15 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.0.0 | Tag `v1.0.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.3.0 | No tag. A merged version bump is a release. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.1.0 | Tag `v1.1.0`. Install it with Homebrew or an install script. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.4.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.3.0 (skills) ──calls──┐
+     ├─ chat path ──► plugin 2.4.0 (skills) ──calls──┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.0.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.1.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.3.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.4.0 |
 
 ### [autopilot](./plugin/)
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.0.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.0.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.1.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.1.0`.
 
 ### Install the Plugin
 
@@ -85,7 +85,7 @@ The plugin comes from one of two marketplaces. Add only one of them. Both market
 | `svtlv-cc-stuff` | `claude plugin marketplace add svtlv/cc-stuff` and `claude plugin install autopilot@svtlv-cc-stuff` | `codex plugin marketplace add svtlv/cc-stuff` and `codex plugin add autopilot@svtlv-cc-stuff` |
 | `svtlv-autopilot` (this repository) | `claude plugin marketplace add svtlv/autopilot` and `claude plugin install autopilot@svtlv-autopilot` | `codex plugin marketplace add svtlv/autopilot` and `codex plugin add autopilot@svtlv-autopilot` |
 
-The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.0.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
+The plugin calls the installed `autopilot` command. The finder `plugin/scripts/find_cli.py` finds it and checks its version against `plugin/scripts/cli-versions.json` (now `>=1.1.0,<2.0.0`). With no CLI or a wrong version, a skill shows the install or upgrade message, and a hook stays silent. The plugin also has a `session-start` hook, so a new chat hears about unwatched work. More is in [Install](./plugin/README.md#install).
 
 ### Dependencies
 

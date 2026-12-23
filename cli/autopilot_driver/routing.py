@@ -24,12 +24,9 @@ Settled answers of Story 16 (built in, no config key):
 - Q25, there is no cache (Story 9 replaced the flow cache `routes.json`, key `host|role|type`).
   Each call asks agrouter again, so a brief that differs from an earlier one gets its own route.
   The one reuse is the retry of a decision model start with the same job and brief (`decideroute`).
-- A worker of type `watch` only waits. It skips agrouter: the cheapest model, effort `low`
-  (`haiku` for Claude, `gpt-6-luna` for Codex), only when the router catalog enables it. The
-  catalog has no prices, so the two names are fixed here.
 - A repository that uses no router (`gate.router_needed`, the "No router" setup) gets the host
   default with no agrouter call, also when the user has a global classifier key. The check comes
-  after the watch rule and before the call, so a switch of the router takes effect at once.
+  before the call, so a switch of the router takes effect at once.
 - The agrouter call has a fixed timeout of 20 seconds, so a hung router delays a worker start
   by that time at most.
 - An effort passes only when the router catalog lists it for that model.
@@ -44,6 +41,10 @@ Settled answers of Story 16 (built in, no config key):
 - A `--doc` path that the repository runner config sets must resolve inside the checkout, because
   agrouter sends the doc text to the classifier of the user. Paths of the global config of the
   user may point anywhere (shared docs).
+
+Story 4 adds the type `side`: `side.start` routes the brief of a side task through `route_agent`
+and writes its line with `log_route` (role `side-<id>`, a fixed `reason`). `route_decision` takes
+only `DECISION_TYPES`, so a decision model never gets the type `side`.
 
 Layer: this module sits above `gate`. It imports `gate`, `capabilities`, `classifier`,
 `docsconfig`, `hostenv`, `ini`, `toolcheck` and `common`.
@@ -63,11 +64,11 @@ from .gate import router_needed
 from .ini import cli_config_paths, runner_settings
 
 HOSTS = ('claude', 'codex')
-TYPES = ('watch', 'plan', 'run', 'review')
+SIDE = 'side'  # the route type of a side task (Story 4); a decision model never gets it
+DECISION_TYPES = ('plan', 'run', 'review')
+TYPES = DECISION_TYPES + (SIDE,)
 ROLE_RE = re.compile(r'[a-z][a-z0-9-]*')
 FAMILIES = ('opus', 'sonnet', 'haiku', 'fable')
-CHEAPEST = {'claude': 'haiku', 'codex': 'gpt-6-luna'}  # the catalog has no prices
-WATCH_EFFORT = 'low'
 TIMEOUT_S = 20
 DEFAULT_SOURCE = 'host-default'
 # the fail classes of a route that fell back to the host default
@@ -140,18 +141,6 @@ def catalog_or_none(repo):
         return router_catalog(repo)[0]
     except (OSError, ValueError):
         return None
-
-
-def watch_route(host, catalog):
-    """The watch rule: no agrouter call, the cheapest model when the catalog enables it."""
-    model = CHEAPEST[host]
-    entry = catalog_entry(catalog, host, model)
-    if not entry:
-        return host_default(f'{model} is not enabled in the router catalog (or the catalog '
-                            'is not readable)', source='rule', by='rule')
-    return {'model': model, 'effort': pick_effort(entry, WATCH_EFFORT), 'source': 'rule',
-            'by': 'rule', 'reason': 'watch-only worker: cheapest model, no agrouter call',
-            'fail': None}
 
 
 def uses_router(repo):
@@ -311,12 +300,9 @@ def readable_brief(brief):
 def route_agent(kind, brief, host, repo, full_id=False):
     """Route one worker start; always returns a dict with model, effort, source, by, reason.
 
-    There is no cache: each call asks agrouter again (a watch worker and a repository with no
-    router make no call).
+    There is no cache: each call asks agrouter again (a repository with no router makes no call).
     """
     catalog = catalog_or_none(repo)
-    if kind == 'watch':
-        return watch_route(host, catalog)
     if not uses_router(repo):
         return host_default('this repository uses no router: agrouter was not called', by='rule')
     path = readable_brief(brief)
@@ -330,13 +316,13 @@ def route_decision(event_type, brief_path, host, repo):
     """Route the start of a decision model (role `decider`): a dict with `model`, `effort`,
     `source`, `reason` and `fail`.
 
-    event_type is the route type of the event (`plan`, `run` or `review`; never `watch`).
+    event_type is the route type of the event (`plan`, `run` or `review`).
     `source` is `agrouter` (decided), `default` (a failed call: the host default, and `fail` is
     the class: `timeout`, `error`, `no-decision` or `config`) or `rule` (a repository with no
     router: the host default, no call and no fail class). The router check comes first. There is
     no cache.
     """
-    if event_type not in TYPES or event_type == 'watch':
+    if event_type not in DECISION_TYPES:
         raise ValueError(f'a decision model has no route type {event_type!r}')
     route = route_agent(event_type, brief_path, host, repo, full_id=True)
     source = 'rule' if route['by'] == 'rule' else (
@@ -345,15 +331,23 @@ def route_decision(event_type, brief_path, host, repo):
             'reason': route['reason'], 'fail': route['fail']}
 
 
+def log_route(flow, role, type_, host, route, reason=None):
+    """Write the `kind: route` line of one routed start to the flow log. The log is a record: a
+    failed write never stops the caller. `reason` replaces the reason of the route (a side task
+    writes a fixed line, never the text of agrouter)."""
+    try:
+        common.log_decision(common.flow_dir(flow, create=True), kind='route',
+                            by=route['by'], role=role, type=type_, host=host,
+                            model=route['model'], effort=route['effort'],
+                            source=route['source'],
+                            reason=route['reason'] if reason is None else reason, session=None)
+    except OSError:
+        pass
+
+
 def cmd_route_agent(args):
     repo = common.git_root() or str(Path.cwd())
     route = route_agent(args.type, args.brief_file, args.host, repo)
-    try:  # the log is a record: a failed write never stops the worker start
-        common.log_decision(common.flow_dir(args.flow, create=True), kind='route',
-                            by=route['by'], role=args.role, type=args.type, host=args.host,
-                            model=route['model'], effort=route['effort'],
-                            source=route['source'], reason=route['reason'], session=None)
-    except OSError:
-        pass
+    log_route(args.flow, args.role, args.type, args.host, route)
     common.emit({'model': route['model'], 'effort': route['effort'],
                  'source': route['source'], 'reason': route['reason']})

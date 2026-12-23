@@ -83,7 +83,8 @@ class Release(unittest.TestCase):
             self.assertIn(keyword, manifest('claude')['keywords'])
 
 
-RELEASE_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
 NEW_HEADING = '## What Is New in 2.2.0'  # the last release with its own epic
 BACKLOG_ADOPT = '20261212-autopilot-adopt-a-flow-from-2-1-0.md'
@@ -94,6 +95,10 @@ EPIC_BACKLOG_ITEMS = (
     '20261207-autopilot-held-prompt-timers.md',
     '20261209-autopilot-missing-text-file-traceback.md',
     '20261207-autopilot-use-ralphex-design-step.md',
+)
+SIDE_WORK_BACKLOG_ITEMS = (
+    '20261213-autopilot-side-work-subagents.md',
+    '20261219-plugin-readme-names-cli-1-0-0.md',
 )
 
 
@@ -131,15 +136,16 @@ OLD_PHRASES = ('WORKER NEEDED', 'AP route-agent', 'design worker', 'story worker
 
 
 def readme_parts():
-    """The README as three lists of lines: the 2.2.0 part, the 2.1.0 part and the rest.
+    """The README as four lists of lines: the manifest version part, the 2.2.0 part, the 2.1.0 part and the rest.
 
     A part runs from its `## ` heading to the next `## ` heading, so the `###` notes stay in it.
     """
-    parts = {'new': [], 'old': [], 'rest': []}
+    parts = {'current': [], 'new': [], 'old': [], 'rest': []}
     where = 'rest'
     for line in (PLUGIN / 'README.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
-            where = ('new' if line == NEW_HEADING else
+            where = ('current' if line == CURRENT_HEADING else
+                     'new' if line == NEW_HEADING else
                      'old' if line == '## What Is New in 2.1.0' else 'rest')
         parts[where].append(line)
     return parts
@@ -156,6 +162,17 @@ class WhatIsNew(unittest.TestCase):
                      'upgrade-from-2.2.1.md'):
             with self.subTest(word=word):
                 self.assertIn(word, whats_new(RELEASE_HEADING))
+
+    def test_the_part_of_the_manifest_version_is_the_first_part_and_has_no_worker_flag(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
+        self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(RELEASE_HEADING))
+        part = whats_new(CURRENT_HEADING)
+        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
 
     def test_the_part_of_the_manifest_version_says_that_agrouter_is_recommended(self):
         part = whats_new(RELEASE_HEADING)
@@ -369,6 +386,15 @@ class BacklogAndConfig(unittest.TestCase):
         folder = ROOT / 'docs/backlog'
         readme = (folder / 'README.md').read_text(encoding='utf-8')
         for name in EPIC_BACKLOG_ITEMS:
+            with self.subTest(item=name):
+                self.assertFalse((folder / name).exists())
+                self.assertNotIn(name, readme)
+
+    def test_the_side_work_item_and_the_readme_item_are_gone_with_their_lines(self):
+        """Story 6 built the side work and changed the README lines of the CLI version."""
+        folder = ROOT / 'docs/backlog'
+        readme = (folder / 'README.md').read_text(encoding='utf-8')
+        for name in SIDE_WORK_BACKLOG_ITEMS:
             with self.subTest(item=name):
                 self.assertFalse((folder / name).exists())
                 self.assertNotIn(name, readme)

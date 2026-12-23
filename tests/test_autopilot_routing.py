@@ -145,13 +145,14 @@ class RealCatalog(RouteCase):
         (glob / 'config').write_text(
             '[model.claude-haiku-5-5]\ncli = claude\nname = claude-haiku-5-5\naliases = haiku\n'
             'efforts = low, medium\n', encoding='utf-8')
-        out = self.route(role='watcher', kind='watch')
+        self.router(decision(model='claude-haiku-5-5', effort='low'))
+        out = self.route()
         self.assertEqual((out['model'], out['effort']), ('haiku', 'low'))
         (glob / 'config').write_text(
             '[model.claude-haiku-5-5]\ncli = claude\nname = claude-haiku-5-5\naliases = haiku\n'
             'enabled = false\n', encoding='utf-8')
-        out = self.route(role='watcher', kind='watch')
-        self.assertIsNone(out['model'])
+        out = self.route()
+        self.assertEqual((out['model'], out['effort']), ('haiku', None))
 
     @unittest.skipIf(os.name == 'nt', 'no named pipes on Windows')
     def test_a_repository_config_that_is_a_pipe_does_not_block_the_catalog(self):
@@ -159,8 +160,23 @@ class RealCatalog(RouteCase):
         self.addCleanup(self.catalog.start)
         (self.tmp / '.agrouter').mkdir()
         os.mkfifo(self.tmp / '.agrouter' / 'config')
-        out = self.route(role='watcher', kind='watch')
+        self.router(decision(model='claude-haiku-5-5', effort='low'))
+        out = self.route()
         self.assertIsNone(out['model'])
+
+
+class TypeWatch(RouteCase):
+    def test_the_type_watch_is_refused(self):
+        self.router(decision())
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.route(role='watcher', kind='watch')
+        self.assertIn('invalid choice', err.getvalue())
+        self.assertEqual(self.runs, [])
+        self.assertEqual(routing.TYPES, ('plan', 'run', 'review', 'side'))
+        self.assertEqual(routing.DECISION_TYPES, ('plan', 'run', 'review'))
+        with self.assertRaises(ValueError):  # a decision model never gets the type `side`
+            routing.route_decision('side', str(self.brief), 'claude', str(self.tmp))
 
 
 class DecisionRoute(RouteCase):

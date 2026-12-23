@@ -15,7 +15,7 @@ from .cleanup import clean_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
     FlowError, add_history, edit_flow, free_dependents, ready_steps, require_flow,
-    run_flow_command, set_step, step_id, with_lease)
+    run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
 from .remotes import fetch_pushed, remote_sha
@@ -477,5 +477,4 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
 
 
 def cmd_design_merge(args):
-    with with_lease(args, args.flow, 'design merge'):
-        run_flow_command(merge_step, args.flow, args.step)
+    run_flow_command(merge_step, args.flow, args.step)

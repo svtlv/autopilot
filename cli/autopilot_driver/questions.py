@@ -27,7 +27,7 @@ from .qshow import never_expires, prompt_shape
 from .flowdone import reopen
 from .flows import (
     DONE, FlowError, flow_questions, load_flow, renew_lease, require_flow, run_flow_command,
-    story_label, unanswered, with_lease)
+    story_label, unanswered)
 
 KINDS = ('question', 'choice', 'yesno', 'draft')  # `text` comes only from a session prompt
 NEEDS_RECOMMENDATION = ('choice', 'yesno', 'draft')
@@ -275,12 +275,10 @@ def design_review(flow, info, path, kind):
     return {'path': flow_design_rel(path, info), 'blob': blob_hash(path.read_bytes())}
 
 
-def question_story(info, sender, session_dir):
-    """The story a question is about: the step of its session, else of the sender's claim."""
+def question_story(info, session_dir):
+    """The story a question is about: the step of its session."""
     step = (read_json(session_dir / 'session.json', {}) or {}).get('step') \
         if session_dir else None
-    if step is None:
-        step = ((info.get('workers') or {}).get(sender) or {}).get('step')
     return story_label(info, step)
 
 
@@ -382,7 +380,7 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
                  'state': 'open', 'created': now(), 'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
                  'shown': None, 'deadline': None, 'remind_at': None, 'reminded': False,
                  'never': False, 'extended_s': None, 'answer': None,
-                 'story': question_story(info, sender, find_session(bound[0]) if bound else None),
+                 'story': question_story(info, find_session(bound[0]) if bound else None),
                  'design_review': review, 'flow_ends': info.get('ends') or 0}  # see `sweep`
             questions.append(q)
         q['from'] = sender  # the worker that waits for the answer now
@@ -588,12 +586,7 @@ def cmd_question_extend(args):
 
 
 def cmd_question_wait(args):
-    m = QID_RE.fullmatch(args.qid or '')
-    if not m:  # a bad id: the error of the queue, not of the lease
-        run_flow_command(wait, args.qid, args.timeout)
-        return
-    with with_lease(args, m['flow'], 'question wait'):
-        run_flow_command(wait, args.qid, args.timeout)
+    run_flow_command(wait, args.qid, args.timeout)
 
 
 def cmd_question_list(args):

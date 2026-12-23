@@ -3,7 +3,7 @@ worth: yes
 added: 2026-12-11
 where: cli/autopilot_driver/conductrec.py:245
 finding_key: autopilot-requeue-after-the-conductor-ended
-priority: P0
+priority: P1
 ---
 # Retry and continue until the final pull request is ready
 

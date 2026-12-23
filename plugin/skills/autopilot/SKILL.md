@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.3.0"
+  version: "2.4.0"
 ---
 
 # Autopilot
@@ -185,6 +185,11 @@ flow or have it changed at any time: a change of the plan goes to
 each other request follows `references/control.md`. Answer a status request in
 the layout of "The Status of All Stories" in `references/monitoring.md`.
 
+A task that is not a step and not a plan change (a fix in another repository, a
+search for a cause) is side work: the chat sends it to a background subagent
+with `AP side start` and goes on with `flow next` ("Side Work" in
+`references/orchestrator.md`).
+
 On `LIMIT`, `LONG LIMIT`, `WAKE` or a message that starts with `autopilot:
 wake flow`, follow "The Wake Path" in `references/orchestrator.md`. On the
 login question of `autopilot`, follow "Expired Login" there.
@@ -213,7 +218,8 @@ do not start a new one ("End the Flow" in `references/orchestrator.md`).
 ## Rules
 
 - Run no step of the flow in the chat, and start no subagent for it. The
-  conductor does the work.
+  conductor does the work. Side work of the user is the one
+  exception that uses a subagent ("Side Work" in `references/orchestrator.md`).
 - Only the orchestrator talks to the user. Show one question at a time,
   as the last part of the message ("Showing a Question" in
   `references/hosts.md`). Put nothing after it.

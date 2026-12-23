@@ -17,12 +17,12 @@ from . import common
 from .common import log_decision, now, one_line
 from . import (
     changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, gate, journal,
-    questions, simplestory, waiting, watchdogjob)
+    questions, side, simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
     edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow, new_flow_id, PENDING,
-    run_flow_command, set_step, start_flow, step_id, with_lease)
+    run_flow_command, set_step, start_flow, step_id)
 from .gitlock import idle_git_lock
 
 
@@ -122,7 +122,7 @@ def live_steps(flow):
 def settle_stop(flow):
     """End what a `stopping` flow has finished: claims whose runner stopped, then the flow.
 
-    A claim ends (`stopped`) when no live runner session of its story is left, and its open
+    A claim ends (`stopped`) when no live runner session of the flow is left, and its open
     questions are cancelled. The flow becomes `stopped` when no active claim and no live
     session is left and no command holds git_lock (a design command that passed its stop
     check can still change Git); its last open questions are cancelled then. The change requests
@@ -138,7 +138,7 @@ def settle_stop(flow):
         live = live_steps(flow)
         with edit_flow(flow) as info:
             for label, w in (info.get('workers') or {}).items():
-                if w.get('state') == 'active' and step_id(w.get('step')) not in live:
+                if w.get('state') == 'active' and not live:
                     w.update(state='stopped', ended=now())
                     ended.append(label)
             left = [k for k, w in (info.get('workers') or {}).items()
@@ -206,6 +206,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
             raise FlowError(f'flow {flow} is stopped already')
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
+    side.mark_stopped(flow)  # a side task is no claim: the flow stop marks it, the chat stops it
     flow_note(flow, 'flow stop' + (' after the current task' if after_task else ''),
               reason, by=by)
     sessions = []
@@ -324,12 +325,10 @@ def cmd_flow_stop(args):
 
 
 def cmd_design_check(args):
-    """design check FILE; with --worker it renews that worker's lease in --flow."""
-    with with_lease(args, getattr(args, 'flow', None), 'design check'):
-        design.cmd_design_check(args)
+    """design check FILE."""
+    design.cmd_design_check(args)
 
 
 def cmd_design_step(args):
-    with with_lease(args, args.flow, 'design step'):
-        run_flow_command(set_step, args.flow, args.step, args.state, reason=args.reason,
-                         plan=args.plan, session=args.session, pr=args.pr)
+    run_flow_command(set_step, args.flow, args.step, args.state, reason=args.reason,
+                     plan=args.plan, session=args.session, pr=args.pr)

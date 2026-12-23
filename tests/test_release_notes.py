@@ -1,4 +1,4 @@
-"""The release notes of the CLI 1.0.0: `docs/releases/v1.0.0.md` (Story 14).
+"""The release notes of the CLI: `docs/releases/v1.0.0.md` (Story 14) and `docs/releases/v1.1.0.md`.
 
 The job `publish` of `release.yml` passes the file `docs/releases/<tag>.md` as `--notes-file` and adds
 the generated notes. This file checks that:
@@ -13,6 +13,8 @@ the generated notes. This file checks that:
 
 Every file is read. No test here writes a file, a state folder or anything below the real home.
 """
+import contextlib
+import io
 import json
 from pathlib import Path
 import re
@@ -22,6 +24,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the fences of every autopilot test: set first)
 import test_agents_md as agents_md  # noqa: E402  (its checker for "optional" near Agrouter)
+import test_plugin_contract as contract  # noqa: E402  (its command paths of the parser)
 import test_upgrade_doc as upgrade_doc  # noqa: E402  (its scanner of `autopilot <command>`)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -82,6 +85,14 @@ def json_blocks(text):
     return [json.loads(body) for lang, body in FENCE_RE.findall(text) if lang == 'json']
 
 
+V1_0_0_RANGE = '>=1.0.0,<2.0.0'
+
+
+def notes_files():
+    """The two notes files that the checks of `Notes` run over."""
+    return [RELEASES / 'v1.0.0.md', RELEASES / 'v1.1.0.md']
+
+
 class Notes(unittest.TestCase):
 
     def setUp(self):
@@ -91,7 +102,7 @@ class Notes(unittest.TestCase):
 
     def test_the_file_is_named_by_the_tag_of_the_version_file(self):
         self.assertEqual(build_release.check_tag(self.path.stem), self.version)
-        self.assertEqual(self.version, '1.0.0')
+        self.assertEqual(self.version, '1.1.0')
         self.assertTrue(self.text.startswith(f'# Autopilot CLI {self.version}\n'))
 
     def test_each_notes_file_has_the_name_of_a_tag(self):
@@ -109,15 +120,83 @@ class Notes(unittest.TestCase):
 
     def test_the_notes_have_no_relative_link(self):
         """A GitHub release has no folder of the repository: a relative link would not work."""
-        self.assertEqual(upgrade_doc.LINK_RE.findall(self.text), [])
+        for path in notes_files():
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding='utf-8')
+                self.assertEqual(upgrade_doc.LINK_RE.findall(text), [])
 
     def test_each_command_of_the_notes_is_one_of_the_cli(self):
         parser = cli.build_parser()
-        found = upgrade_doc.problems(self.text, parser)
         # `autopilot setup` with no subcommand is the guide of the terminal: its parser takes it
         self.assertEqual(parser.parse_args(['setup']).setup_cmd, None)
-        self.assertEqual([item for item in found if item != 'setup'], [])
-        self.assertTrue(upgrade_doc.commands(self.text))
+        for path in notes_files():
+            with self.subTest(path=path.name):
+                text = path.read_text(encoding='utf-8')
+                found = upgrade_doc.problems(text, parser)
+                self.assertEqual([item for item in found if item != 'setup'], [])
+                self.assertTrue(upgrade_doc.commands(text))
+
+
+class SideNotes(unittest.TestCase):
+    """The notes of 1.1.0: the side commands and the removed flags are real, in the parser."""
+
+    SIDE = ('start', 'show', 'done', 'list', 'clean')
+    # (the command of the parser, the words of its row in the table "Removed")
+    REMOVED = (('next',), ('wait',), ('question', 'wait'), ('design', 'check'), ('design', 'start'),
+               ('design', 'step'), ('design', 'worktree'), ('design', 'merge'),
+               ('design', 'publish'), ('publish',), ('backlog', 'add'))
+
+    def setUp(self):
+        self.text = (RELEASES / 'v1.1.0.md').read_text(encoding='utf-8')
+        self.parser = cli.build_parser()
+
+    def test_the_version_is_in_the_notes(self):
+        self.assertTrue(self.text.startswith('# Autopilot CLI 1.1.0\n'))
+        self.assertIn('`autopilot 1.1.0`', self.text)
+        self.assertIn('the tag `v1.1.0`', self.text)
+        self.assertIn('| Plugin | 2.4.0 | No tag.', self.text)
+
+    def test_the_range_of_the_plugin_is_the_real_one(self):
+        accepted = json.loads((ROOT / 'plugin/scripts/cli-versions.json').read_text(
+            encoding='utf-8'))['cli']
+        self.assertEqual(accepted, '>=1.1.0,<2.0.0')
+        self.assertIn(f'`{accepted}`', self.text)
+        self.assertIn('the plugin 2.3.0 uses none of the removed flags', self.text.lower())
+        self.assertIn('refuses the CLI 1.0.0', self.text)
+        self.assertIn('pushes the tag `v1.1.0` at once after the story pull requests merge', self.text)
+
+    def test_each_side_command_of_the_notes_is_in_the_parser(self):
+        found = {words[1] for words, _ in upgrade_doc.commands(self.text)
+                 if len(words) > 1 and words[0] == 'side'}
+        self.assertEqual(found, set(self.SIDE))
+        for name in self.SIDE:
+            with self.subTest(command=name):
+                self.assertEqual(contract.command_path(['side', name], self.parser), ('side', name))
+
+    def test_the_route_type_side_is_real_and_watch_is_gone(self):
+        args = self.parser.parse_args(['route-agent', '--flow', 'f', '--role', 'r', '--type', 'side',
+                                       '--brief-file', 'b', '--host', 'claude'])
+        self.assertEqual(args.type, 'side')
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            self.parser.parse_args(['route-agent', '--flow', 'f', '--role', 'r', '--type', 'watch',
+                                    '--brief-file', 'b', '--host', 'claude'])
+        self.assertIn('`plan`, `run`, `review` and `side`', self.text)
+
+    def test_each_removed_flag_is_named_and_absent_from_the_parser(self):
+        removed = self.text.partition('## Removed')[2].partition('## Fixes')[0]
+        self.assertEqual(removed.count('`--worker`'), 6)
+        for path in self.REMOVED:
+            with self.subTest(command=' '.join(path)):
+                leaf = contract.leaf(self.parser, path)
+                self.assertNotIn('--worker', leaf._option_string_actions)
+        # the flag that stays is named as staying
+        self.assertIn('`question add --from` stays', removed)
+        add = contract.leaf(self.parser, ('question', 'add'))
+        self.assertIn('--from', add._option_string_actions)
+
+    def test_the_notes_name_no_secret(self):
+        for word in ('api_key', 'sk-', 'password'):
+            self.assertNotIn(word, self.text)
 
 
 class Entries(unittest.TestCase):
@@ -210,10 +289,9 @@ class Content(unittest.TestCase):
         self.parts = sections(self.text)
 
     def test_the_two_versions_and_the_range(self):
-        accepted = json.loads((ROOT / 'plugin/scripts/cli-versions.json').read_text(
-            encoding='utf-8'))['cli']
+        # v1.0.0.md is history: it holds the range of its own release, not the range now
         for fact in ('`autopilot 1.0.0`', 'the tag `v1.0.0`', '| Plugin | 2.3.0 | No tag.',
-                     f'`{accepted}`'):
+                     f'`{V1_0_0_RANGE}`'):
             with self.subTest(fact=fact):
                 self.assertIn(fact, self.text)
 

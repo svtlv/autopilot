@@ -63,7 +63,9 @@ EVENTS = {  # in events.jsonl, and in the last events of state.json
     'prompt_id question qid': 'the event `prompt-dropped`: the new runner asked another question'}
 NEW_KEYS = {
     FLOW + 'flow.json': {
-        '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account'},
+        '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
+        '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
+                                  'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {
         '.rebound_from_prompt .rebound_prompt': 'the question moves to the resumed session',
         '.stale_reason': 'the resumed session asked another question',
@@ -86,7 +88,8 @@ GONE_FILES = {FLOW + 'conductor.lock': 'a conductor holds it only while it runs'
 GONE_KEYS = {
     FLOW + 'flow.json': {
         '.workers.driver.restarts': 'the count of the lost chat workers: the CLI has no such '
-                                    'worker, and 2.2.1 reads a claim that has no count'},
+                                    'worker, and 2.2.1 reads a claim that has no count',
+        '.workers.driver.step': 'a claim has no step: the conductor claims a stage only'},
     SESSION + 'worker.json': {
         '.since .started': 'the lease of a watch that ended has `ended` in their place'}}
 
