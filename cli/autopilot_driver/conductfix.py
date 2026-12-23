@@ -16,9 +16,11 @@ or while a conflict stopped its merge:
          │                         └─► a wrong `fixed`: the checks fail again, no merge ┤
          └──────────────────────────── the next attempt ◄───────────────────────────────┘
 
-Note: one attempt is one decision model. Each stop answer runs the stop path of the story: the user
-stops the flow, a timer blocks this story only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not count. A fix that the driver
-checked and found wrong is a used attempt: the next one starts with no question.
+Note: one attempt is one decision model. A cycle has 1 + `fix_retries` attempts (`attempts`). Each
+stop answer runs the stop path of the story: the user stops the flow, a timer blocks this story
+only (`conductstop`). The retry of `decide` for a lost result is inside one attempt and does not
+count. A fix that the driver checked and found wrong is a used attempt: the next one starts with
+no question.
 
 Rules:
 - The story record keeps the cycle of each event in `fix` (`conductrec`): the decisions (`refs`),
@@ -49,22 +51,21 @@ Rules:
 - The event text holds the ids, the counts and the conflict files, for the model only. A driver
   question gets none of it. Nothing goes through `wake.deliver`.
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
-  same `ATTEMPTS`, the same checks of the real state (`decidecheck`) and the same limit question.
+  same `attempts`, the same checks of the real state (`decidecheck`) and the same limit question.
   Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
   to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
   decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
   question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `epicstory`, `flows` and `questions`. Its caller is `conductend`, which gives its own question
-function (`ask`).
+`decidebudget`, `decidecheck`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
+`conductend`, which gives its own question function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    epicstory, flows, questions)
+    epicstory, flows, questions, retry)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
-ATTEMPTS = 2                   # the decisions of one cycle
 # the results of `handle` that are no stop
 FIXED, WAIT, USER, LATER = 'fixed', 'wait', 'user', 'later'
 ENTRY = {'refs': [], 'answered': False, 'answer': None, 'base': 0, 'exhausted': False}
@@ -93,13 +94,18 @@ def save(flow, sid, event, **fields):
     return entry_of(story, event)
 
 
+def attempts(flow):
+    """The attempts (decisions) of one cycle now: the first one and `fix_retries` new ones."""
+    return 1 + retry.lookup('fix', 'retries', retry.repo_of(flow), flow)[0]
+
+
 def used(entry):
     """The attempts of this cycle so far."""
     return len(entry['refs']) - entry['base']
 
 
 def renew(flow, sid, event):
-    """`Try again` of the limit question: a new cycle of ATTEMPTS decisions. The refs stay, so the
+    """`Try again` of the limit question: a new cycle of `attempts` decisions. The refs stay, so the
     new cycle takes no old decision; the answer of the user stays for its first text."""
     entry = entry_of(conductrec.story(conductrec.read(flow), sid), event)
     return save(flow, sid, event, base=len(entry['refs']), exhausted=False)
@@ -146,7 +152,7 @@ def epic_text(event, flow, facts, attempt, answer=None):
     writes to the base (the consent of the epic covers the merge of the base into the branch)."""
     short = conductprompt.short
     branch, base, worktree = facts.get('branch'), facts.get('base'), facts.get('worktree')
-    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for the epic of flow {flow}.']
+    lines = [f'This is fix attempt {attempt} of {attempts(flow)} for the epic of flow {flow}.']
     if event == CI:
         checks = facts.get('checks') or {}
         count = f" ({checks['failed']} of {checks.get('total')} checks)" \
@@ -184,7 +190,7 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
     if epicstory.is_epic(sid):
         return epic_text(event, flow, facts, attempt, answer)
     short = conductprompt.short
-    lines = [f'This is fix attempt {attempt} of {ATTEMPTS} for story {sid} of flow {flow}.']
+    lines = [f'This is fix attempt {attempt} of {attempts(flow)} for story {sid} of flow {flow}.']
     if event == CI:
         checks = facts.get('checks') or {}
         count = f" ({checks['failed']} of {checks.get('total')} checks)" \
@@ -286,9 +292,10 @@ def read_after(story, view):
 def begin(flow, sid, event, subject, text, ask, entry):
     """Find or start the next attempt and put its ref into the record; entry: the cycle with the
     changes of this step. No attempt or no decision start left: the limit question."""
-    if used(entry) >= ATTEMPTS:
+    total = attempts(flow)  # of now: a new limit applies, and the used attempts stay
+    if used(entry) >= total:
         return limit(flow, sid, event, entry, ask,
-                     f'the {ATTEMPTS} fix attempts of this cycle are used')
+                     f'the {total} fix attempts of this cycle are used')
     last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
     ref = conductprompt.newest_decision(flow, event, subject, after=last)
     if ref is None:
@@ -301,7 +308,7 @@ def begin(flow, sid, event, subject, text, ask, entry):
             return WAIT  # a quiet flow
         ref = view['ref']
         note(flow, f'decision {ref} handles the event {event} of story {sid}',
-             f'fix attempt {number} of {ATTEMPTS}', decision=ref)
+             f'fix attempt {number} of {total}', decision=ref)
     save(flow, sid, event, **dict(entry, refs=entry['refs'] + [ref],
                                   answered=bool(entry['answer'])))
     return WAIT

@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import common, conductor, mirror, retry  # noqa: E402
+from autopilot_driver import ciwait, common, conductor, mirror, retry  # noqa: E402
 
 FLOW = 'flow-retry'
 H = 3600
@@ -59,6 +59,11 @@ class Case(unittest.TestCase):
 
 
 class SearchOrder(Case):
+
+    def test_the_limits_of_a_ci_wait_are_the_host_and_no_checks_keys(self):
+        self.assertEqual(retry.ci_limits(None, str(self.repo)), ciwait.Limits(30, 60, 300))
+        self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m')
+        self.assertEqual(retry.ci_limits(None, str(self.repo)), ciwait.Limits(3, 120, 600))
 
     def test_no_file_gives_the_shipped_value_else_the_default(self):
         self.assertEqual(self.value('plan', 'retries'), (2, 'default'))

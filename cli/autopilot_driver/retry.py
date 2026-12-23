@@ -28,7 +28,7 @@ import json
 import re
 from pathlib import Path
 
-from . import common
+from . import ciwait, common
 from .ini import (
     SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, redact)
 from .timing import autopilot_config_paths, global_autopilot_config, parse_duration
@@ -167,6 +167,14 @@ def lookup(step, field, repo, flow=None):
     values, bad = read(repo)
     note_bad(flow, bad)
     return pick(values, step, field)
+
+
+def ci_limits(flow, repo=None):
+    """The `ciwait.Limits` of a CI wait of the flow, with the notes of `lookup`."""
+    values, bad = read(repo or repo_of(flow))
+    note_bad(flow, bad)
+    return ciwait.Limits(*(pick(values, step, field)[0] for step, field in (
+        ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'))))
 
 
 def story_start_limit(repo, flow=None):

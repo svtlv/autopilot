@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, conductasks, conductend, conductfix, conductprompt, conductstop, decidejob, epicstory,
-    flows, questions)
+    ciwait, conductasks, conductend, conductfix, conductor, conductprompt, conductstop, decidejob,
+    epicstory, flows, questions)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -37,6 +37,7 @@ class FixCase(fail_tests.FailCase):
 
     def setUp(self):
         super().setUp()
+        autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=1)  # 2 attempts
         self.asks = []
         # the publish of the story is complete: a request, and the commit that it pushed
         flows.record_step(self.flow, '1', pr=PR, published_sha='sha-1')
@@ -87,7 +88,27 @@ class FixCase(fail_tests.FailCase):
 
 
 class Limits(FixCase):
-    """Two attempts, then the limit question; `renew` starts a new cycle."""
+    """1 + `fix_retries` attempts, then the limit question; `renew` starts a new cycle."""
+
+    def test_the_default_cycle_has_three_attempts_and_a_restart_keeps_the_used_ones(self):
+        autopilot_fence.limits(self, decision_retry_delay='0s')  # no fix_retries: the default
+        self.two_attempts(CI)
+        self.conductor = conductor.Conductor(self.flow, 'test')  # a new process, the same record
+        self.assertEqual(self.handle(), WAIT)
+        third = self.cycle()['refs'][-1]
+        self.assertEqual((len(self.cycle()['refs']), self.asks), (3, []))
+        self.assertIn('fix attempt 3 of 3',
+                      Path(self.decision(third)['job']).read_text(encoding='utf-8'))
+        self.gives_up(third, RETRY)
+        self.assertEqual(self.handle(), WAIT)
+        self.assertEqual((len(self.cycle()['refs']), self.asks), (3, [CI]))
+
+    def test_a_new_fix_limit_applies_to_the_cycle_that_runs(self):
+        ref = self.first()
+        autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=0)
+        self.gives_up(ref, RETRY)
+        self.assertEqual(self.handle(), WAIT)
+        self.assertEqual((self.cycle()['refs'], self.asks), ([ref], [CI]))
 
     def test_a_cycle_is_idle_before_its_first_attempt_and_at_its_limit_only(self):
         self.assertTrue(conductfix.idle(self.story('1')))

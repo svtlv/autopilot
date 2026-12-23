@@ -138,12 +138,24 @@ class ConductorPass(CheckCase):
         self.assert_found(watchdog.RESTARTED, 'its conductor started again (popen)', True)
         self.assertEqual(self.starts, [(FLOW, 'watchdog')])
 
+    def test_the_watchdog_starts_a_conductor_with_no_progress_conductor_retries_times(self):
+        actions = [self.found()[0] for _ in range(6)]
+        self.assertEqual(actions, [watchdog.RESTARTED] * 5 + [watchdog.REFUSED])
+        self.assertIn('started the conductor 5 times', conductrec.read(FLOW)['refused'])
+
+    def test_a_new_conductor_limit_applies_to_the_starts_that_were_made(self):
+        for _ in range(2):
+            self.assertEqual(self.found()[0], watchdog.RESTARTED)
+        self.global_config.write_text('[limits]\nconductor_retries = 2\n', encoding='utf-8')
+        self.assertEqual(self.found()[0], watchdog.REFUSED)
+        self.assertEqual(len(self.starts), 2)
+
     def test_the_give_up_wake_line_has_fixed_text_and_names_no_recover(self):
         lines = []
         with mock.patch.object(conductwatch, 'wake_mode', return_value='type'), \
                 mock.patch.object(conductwatch, 'deliver',
                                   lambda info, line, short: lines.append(line)):
-            for _ in range(conductrec.MAX_RESTARTS + 1):
+            for _ in range(6):  # the default: 5 starts, then the watchdog gives up
                 self.found()
         self.assertEqual(lines, [f'autopilot: reattach to flow {FLOW} (its conductor stopped): '
                                  f'run flow next --flow {FLOW}, then post the missed updates'])

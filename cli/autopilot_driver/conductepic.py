@@ -48,7 +48,8 @@ Rules:
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
-`epicstory`, `epicsync`, `flowdone`, `flows`, `steps` and `common`. Only `conductstory` imports it.
+`epicstory`, `epicsync`, `flowdone`, `flows`, `retry`, `steps` and `common`. Only
+`conductstory` imports it.
 """
 import functools
 from pathlib import Path
@@ -56,7 +57,7 @@ from pathlib import Path
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
     conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
-    flows, steps)
+    flows, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, STOP_FLOW,
     TRY_AGAIN, epic_text)
@@ -295,7 +296,8 @@ def checks(conductor, info, saved, only_ready=False):
     flow = conductor.flow
     story = conductrec.story(conductrec.read(flow), EPIC)
     head = epicstory.head_of(info)
-    verdict = epicready.read(epicstory.pr_of(info), epicstory.worktree_of(info), head, story['ci'])
+    verdict = epicready.read(epicstory.pr_of(info), epicstory.worktree_of(info), head, story['ci'],
+                             retry.ci_limits(flow))
     if verdict['ci'] and verdict['ci'] != story['ci']:
         conductrec.update_story(flow, EPIC, ci=verdict['ci'])
     kind = verdict['kind']

@@ -136,15 +136,15 @@ Behavior that changes with the new defaults:
 - Modify: `conductfix.py`, `ciwait.py`, `conductci.py`, `epicready.py`, `conductepic.py`, `decidecheck.py`, `conductrec.py`, `conductwatch.py`
 - Modify: the matching test files in `tests/`
 
-- [ ] Use `1 + fix_retries` for the attempts of one fix cycle, also in the event texts.
-- [ ] Give `ciwait.advance` and `ciwait.poll_due` the limits as parameters (`ciwait` stays below `retry`).
-- [ ] Use `host_retries` for the errors in a row and `host_retry_delay` between two reads after an error.
-- [ ] `epicready.read` gets the epic worktree and no flow ID. Give it the limits as a parameter. In `conductepic.checks`, read them for the flow and pass them.
-- [ ] Use `no_checks_wait` for the first check. Keep `AUTOPILOT_CI_NONE_S` and `AUTOPILOT_CI_POLL_S` as test overrides that win.
-- [ ] Use `conductor_retries` in `conductrec.count_restart` and in its texts.
-- [ ] Keep `decidejob.CHECK_WAIT_S`: Story 3 replaces it with `ci_wait`.
-- [ ] Test: each configured limit, the defaults and a restart that keeps the used tries.
-- [ ] Run the CI wait, epic ready, fix cycle and watchdog test files.
+- [x] Use `1 + fix_retries` for the attempts of one fix cycle, also in the event texts.
+- [x] Give `ciwait.advance` and `ciwait.poll_due` the limits as parameters (`ciwait` stays below `retry`).
+- [x] Use `host_retries` for the errors in a row and `host_retry_delay` between two reads after an error.
+- [x] `epicready.read` gets the epic worktree and no flow ID. Give it the limits as a parameter. In `conductepic.checks`, read them for the flow and pass them.
+- [x] Use `no_checks_wait` for the first check. Keep `AUTOPILOT_CI_NONE_S` and `AUTOPILOT_CI_POLL_S` as test overrides that win.
+- [x] Use `conductor_retries` in `conductrec.count_restart` and in its texts.
+- [x] Keep `decidejob.CHECK_WAIT_S`: Story 3 replaces it with `ci_wait`.
+- [x] Test: each configured limit, the defaults and a restart that keeps the used tries.
+- [x] Run the CI wait, epic ready, fix cycle and watchdog test files.
 
 ### Task 5: Move the session restarts
 

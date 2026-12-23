@@ -29,8 +29,8 @@ import hashlib
 from pathlib import Path
 
 from . import (
-    ciwait, common, decidejob, design, epicstory, flowdone, flows, guard, plancheck, sessions,
-    simplestory)
+    ciwait, common, decidejob, design, epicstory, flowdone, flows, guard, plancheck, retry,
+    sessions, simplestory)
 
 PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that a runner takes
 # the reason classes of a state that can still change: check again, up to CHECK_WAIT_S. After that
@@ -165,7 +165,7 @@ def checks_pass(rec, _result):
     """`fixed` of `ci-failed`: a lookup of the request now finds checks that let it merge.
 
     The rules of the CI wait (`ciwait.advance`) apply: checks that run, or no checks within
-    `ciwait.NO_CHECKS_S` of the end of the model (the host has not started the checks of the
+    `no_checks_wait` of the end of the model (the host has not started the checks of the
     fix yet), are not final (`pending`). Checks that fail within `ciwait.POLL_S` of the end can
     be the old checks of the head before the push: not final either. A failed lookup (the
     network, a time limit) is not final (`lookup`). A result that is no pass and no failure is its
@@ -191,12 +191,13 @@ def checks_pass(rec, _result):
     end = (rec.get('starts') or [{}])[-1].get('end') or now
     # a story with a merge conflict reads its checks strict: the host runs no checks for a request
     # that has a conflict, so a `none` needs a merge state that is not `unknown` (`ciwait.advance`)
-    result = ciwait.advance({'t': end}, found, now,
+    result = ciwait.advance({'t': end}, found, now, retry.ci_limits(rec['flow']),
                             strict=epic or flowdone.conflicted(step_of(rec)))
     result = result.get('result')
     if result in ciwait.MERGEABLE:
         return True, None
-    if not result or now - end < ciwait.POLL_S:
+    # `unknown`: this one lookup has no answer (host_retries 0), so it says nothing of the fix
+    if result in (None, 'unknown') or now - end < ciwait.POLL_S:
         return False, 'pending'
     return False, result if result in NEEDS_USER else 'checks'
 
