@@ -272,9 +272,33 @@ class Shared:
         self.ci.host.serve('error')
         self.look(force=True)
         self.assertEqual((self.entry['result'], self.entry['errors']), ('passed', 1))
+        self.assertFalse(self.entry['offline'])
         with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
             self.look(force=True)  # an offline read counts nothing
-        self.assertEqual((self.entry['result'], self.entry['errors']), ('passed', 1))
+        self.assertEqual((self.entry['result'], self.entry['errors'], self.entry['offline']),
+                         ('passed', 1, True))
+
+    def test_a_result_that_is_older_than_the_wait_of_the_story_is_read_again(self):
+        self.host(mac='failed')
+        self.passes(1)
+        self.ci.put('mac', 'passed')  # a person started the job again: no new commit
+        self.look(HOUR, since=NOW)
+        self.assertEqual(self.entry['result'], 'failed')  # it was read after `since`
+        self.look(HOUR, since=self.now)
+        self.assertEqual((self.entry['result'], self.entry['t']), ('passed', NOW))
+        self.ci.put('mac', 'failed')
+        self.look(HOUR, since=self.now)
+        self.assertEqual(self.entry['result'], 'passed')  # a result that permits the merge stays
+
+    def test_a_story_with_no_request_ends_in_unknown_also_with_no_network(self):
+        self.host(mac='passed')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            autopilot_fence.limits(self, host_retries=1)
+            for errors, result in ((0, None), (1, None), (2, 'unknown')):
+                entry = cicommit.look(FLOW, '1', None, SHA)
+                self.now += HOUR
+                self.assertEqual((entry['result'], entry['errors'], entry['offline']),
+                                 (result, errors, False))
 
     def test_try_again_starts_the_wait_and_the_tries_again(self):
         self.host(linux='passed', mac='queued')

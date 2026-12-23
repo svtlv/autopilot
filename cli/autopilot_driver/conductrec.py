@@ -30,7 +30,10 @@ asks no answered prompt again:
                                       answer: [question, answer] of that follow-up, retried: the
                                       `Try the decision again` starts, grant: `Try again` of the
                                       driver question allows one more start} (`conductfail`)
-                        ci            the CI wait of the pull request (Story 12): {url, t, checks}
+                        ci            the CI wait of the story (Story 12): {url, sha: the published
+                                      commit, t: a failure that was read before this time does not
+                                      count}. The start of `ci_wait` and the result are in `commits`.
+                                      The story `epic` also has `checks`: the result
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
                                       of the cycles before, exhausted: the limit is reached}
@@ -74,7 +77,8 @@ asks no answered prompt again:
                         url           the request whose checks were read
                         t             the start of `ci_wait`
                         strict        the request had a conflict (`ciwait.judge`)
-                        polled, errors    the last read, and the failed reads in a row
+                        polled, offline   the last read, and if it found no network
+                        errors        the failed reads in a row
                         result, cause, skipped, unavailable, unfinished, permitted, failed,
                         total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
                         jobs          the runner tries of each job (`cicommit.JOB`)
@@ -134,8 +138,8 @@ STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
 CHANGE_PHASES = ('stopping', 'revising', 'committed', 'resuming')
 CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'done': [],
                    'refs': {}, 'last': None, 'answered': {}}
-COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'errors': 0,
-                   'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
+COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'offline': False,
+                   'errors': 0, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
                    'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
                    'jobs': {}}
 

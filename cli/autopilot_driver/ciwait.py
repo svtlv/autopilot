@@ -259,12 +259,13 @@ def judge(seen, rules, sha, age, limits, clean, spent=(), strict=False):
 
 def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=True):
     """The CI record `entry` of the commit sha after one read of the host at `now`. The fields of
-    the Outcome, `polled`, `errors` and `merge` are new; `t` (the start of the wait), `strict` and
-    each other field stay. For the parameters, see `judge`.
+    the Outcome, `polled`, `offline`, `errors` and `merge` are new; `t` (the start of the wait),
+    `strict` and each other field stay. For the parameters, see `judge`.
 
-    network: False for a read that failed because the network was off: then only `polled` is new."""
+    network: False for a read that failed because the network was off: then only `polled` and
+    `offline` are new."""
     if not network:
-        return {**entry, 'polled': now}
+        return {**entry, 'polled': now, 'offline': True}
     out = judge(seen, rules, sha, now - entry['t'], limits, clean, spent,
                 strict=bool(entry.get('strict')))
     errors = 0
@@ -274,7 +275,7 @@ def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=Tr
             out = out._replace(result='unknown')
     lists = {key: list(value) if isinstance(value, tuple) else value
              for key, value in out._asdict().items()}
-    return {**entry, **lists, 'polled': now, 'errors': errors,
+    return {**entry, **lists, 'polled': now, 'offline': False, 'errors': errors,
             'merge': seen.merge if seen else 'unknown'}
 
 

@@ -5,9 +5,10 @@ The classes start no conductor process. They make the passes of the conductor in
 the fixture of test_autopilot_conductor_fail: a complex flow after `design start`, fake starts of
 the story stages, and the fake decision launch with a fake `claude` on the program lookup.
 `publish.publish_run`, `epicmerge.merge_step` and `steps.publish_epic` are fakes that write
-`flow.json` as the real ones do. The checks come from a fake `gh` on a temporary PATH. The fixture
-removes the test-only variable AUTOPILOT_END_STAGES, so the end stages run. `wake.deliver` records
-each call: there must be none.
+`flow.json` as the real ones do. The checks come from a fake `gh`, which runs in this process. It shows
+the published commit as the head of each request, until a test says something else (`host_has`). The
+fixture removes the test-only variable AUTOPILOT_END_STAGES, so the end stages run. `wake.deliver`
+records each call: there must be none.
 """
 
 import contextlib
@@ -25,9 +26,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductci, conductend, conductepic, conductfix, conductprompt,
-    conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows, publish,
-    questions, remotes, steps, wake)
+    cicommit, ciwait, common, conductasks, conductci, conductend, conductepic, conductfix,
+    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows,
+    publish, questions, remotes, retry, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -48,6 +49,11 @@ def request(sid, n=0):
     return f'https://github.com/o/r/pull/{n or 10 + int(sid)}'
 
 
+def commit_of(sid, n):
+    """A fake commit: the host shows only a SHA as the head of a request."""
+    return f'{int(sid):02x}{n:02x}'.ljust(40, 'a')
+
+
 class EndCase(fail_tests.FailCase):
     """The end stages are on; story 1 can go from its run to its merge."""
 
@@ -59,19 +65,26 @@ class EndCase(fail_tests.FailCase):
         self.publish_results, self.merge_results = [], []  # what the next calls do instead
         self.conflicts = {}   # story id: the conflict files of the commit in `conflict_of`
         self.epic_on_remote = ''  # what Git reads there; None: it cannot read the remote
-        self.has_gh = True
+        self.has_gh = True    # `design publish` and `publish` can open a request
+        self.tool = True      # the driver can start `gh`
         self.kept = []        # the reasons that keep a story worktree
         fakebin = Path(self.tmp.name) / 'ci-bin'
         fakebin.mkdir()
         python_tool(fakebin / 'gh', autopilot_fakegh.FAKE_CHECKS)
         self.calls_file = Path(self.tmp.name) / 'ci-calls.jsonl'
         self.answer_file = Path(self.tmp.name) / 'ci-answer'
+        self.requests_file = Path(self.tmp.name) / 'ci-requests.json'
+        self.run_quiet = common.run_quiet
         self.deliver = mock.Mock()  # a mock that records: a caught error would hide a call
         for patcher in (
                 mock.patch.dict(os.environ, {
                     'PATH': f"{fakebin}{os.pathsep}{os.environ['PATH']}",
                     'FAKE_CI_CALLS': str(self.calls_file),
-                    'FAKE_CI_ANSWER': str(self.answer_file)}),
+                    'FAKE_CI_ANSWER': str(self.answer_file),
+                    'FAKE_CI_REQUESTS': str(self.requests_file)}),
+                mock.patch.object(common, 'run_quiet', self.fake_run_quiet),
+                mock.patch.object(conductpush, 'epic_remote', return_value=(
+                    self.tmp.name, 'origin', 'https://github.com/o/r.git')),
                 mock.patch.object(ciwait, 'POLL_S', 0),       # each pass makes a lookup
                 mock.patch.object(ciwait, 'ERROR_POLL_S', 0),  # also after an error
                 mock.patch.object(ciwait, 'NO_CHECKS_S', 0),  # no checks is a result at once
@@ -95,9 +108,21 @@ class EndCase(fail_tests.FailCase):
 
     # the fake gh --------------------------------------------------------------------------------
 
-    def checks(self, *rows, state='OPEN', merge='clean'):
+    def fake_run_quiet(self, argv, *args, **kwargs):
+        """`common.run_quiet`: `gh` runs in this process, or it is not there (`self.tool`)."""
+        if argv[0] != 'gh':
+            return self.run_quiet(argv, *args, **kwargs)
+        return autopilot_fakegh.FakeHost.run_quiet(argv) if self.tool else (None, 'no such file')
+
+    def checks(self, *rows, state='OPEN', merge='clean', **fields):
         """The answer of the host: its checks, and its merge state (`clean`, `conflict`, `unknown`)."""
-        self.answer_file.write_text(autopilot_fakegh.answer(*rows, state=state, merge=merge))
+        self.answer_file.write_text(
+            autopilot_fakegh.answer(*rows, state=state, merge=merge, **fields))
+
+    def host_has(self, url, **fields):
+        """What the host shows for this request only, such as its head (`headRefOid`)."""
+        known = common.read_json(self.requests_file, {})
+        common.write_json(self.requests_file, {**known, url: {**known.get(url, {}), **fields}})
 
     def checks_pass(self):
         self.checks(run_check('SUCCESS'))
@@ -109,7 +134,17 @@ class EndCase(fail_tests.FailCase):
         self.checks(run_check(status='IN_PROGRESS'))
 
     def lookups(self):
-        return len(self.calls_file.read_text().splitlines()) if self.calls_file.exists() else 0
+        """The reads of a request. The calls for its rules do not count."""
+        calls = self.calls_file.read_text().splitlines() if self.calls_file.exists() else []
+        return sum(json.loads(line)[2] == 'view' for line in calls)
+
+    def no_ci_wait(self):
+        """The first read of the host is after the end of `ci_wait` (the config takes one minute or
+        more)."""
+        real = retry.ci_limits
+        patcher = mock.patch.object(retry, 'ci_limits', lambda flow: real(flow)._replace(wait=0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     # the fakes of the two commands --------------------------------------------------------------
 
@@ -117,7 +152,7 @@ class EndCase(fail_tests.FailCase):
         """The commit that a publish of the story pushes: the tip of its branch, or a new name."""
         if (Path(wt) / '.git').exists():
             return self.git(wt, 'rev-parse', 'HEAD')
-        return f'sha-{sid}-{len(self.publishes)}'
+        return commit_of(sid, len(self.publishes))
 
     def fake_publish_run(self, args):
         """`AP publish`: the pushed commit, the request and the run session go to flow.json."""
@@ -125,9 +160,10 @@ class EndCase(fail_tests.FailCase):
         self.publishes.append((sid, args.session, wt.resolve()))
         if self.publish_results:
             return self.publish_results.pop(0)()
-        pr = request(sid) if self.has_gh else None
+        pr, tip = request(sid) if self.has_gh else None, self.tip(sid, wt)
+        self.host_has(pr, headRefOid=tip)
         flows.record_step(
-            self.flow, sid, published_sha=self.tip(sid, wt), pr=pr, published_status='done',
+            self.flow, sid, published_sha=tip, pr=pr, published_status='done',
             published_session=args.session, pr_skipped=None if pr else publish.NO_TOOL,
             drop=('pr_skipped',) if pr else ('pr',))
         common.emit({'step': sid, 'pushed': True, 'pr': pr and {'url': pr},
@@ -153,6 +189,8 @@ class EndCase(fail_tests.FailCase):
         if step['state'] != 'done' and ((expect and step.get('published_sha') != expect)
                                         or (expect_pr and step.get('pr') != expect_pr)):
             raise epicmerge.CommitChanged('the published commit is not the checked one')
+        if step['state'] == 'blocked' and step.get('no_proof') not in (None, expect):
+            raise flows.FlowError('no check result permits the merge')
         self.merges.append((sid, step.get('published_sha'), step['state'], Path.cwd().resolve()))
         if self.merge_results:
             return self.merge_results.pop(0)()
@@ -167,7 +205,7 @@ class EndCase(fail_tests.FailCase):
         with flows.edit_flow(flow) as info:
             info['steps'][sid].update(state='done', merged_sha=f'merged-{sha}',
                                       merged_at=common.now())
-            for key in ('conflicts', 'conflict_sha', 'manual_block'):
+            for key in ('conflicts', 'conflict_sha', 'manual_block', *flows.NO_PROOF):
                 info['steps'][sid].pop(key, None)
             flows.free_dependents(info['steps'], sid)
         return {'merged': True, 'state': 'done', 'cleanup': self.clean(sid),
@@ -215,6 +253,10 @@ class EndCase(fail_tests.FailCase):
 
     def step_info(self, sid='1'):
         return flows.load_flow(self.flow)['steps'][sid]
+
+    def edit_step(self, sid, **fields):
+        with flows.edit_flow(self.flow) as info:
+            info['steps'][sid].update(fields)
 
     def stage(self, sid='1'):
         return self.story(sid)['stage']
@@ -269,12 +311,19 @@ class EndCase(fail_tests.FailCase):
     def network_off(self, readable=False):
         """The network to the remote of the epic is off inside this context. readable: only its
         address does not answer (a jump host), and Git reads the remote."""
-        at = (self.tmp.name, 'origin', 'https://github.com/o/r.git')
         off = contextlib.ExitStack()
         off.enter_context(mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}))
-        off.enter_context(mock.patch.object(conductpush, 'epic_remote', return_value=at))
         off.enter_context(mock.patch.object(self, 'epic_on_remote', 'tip' if readable else None))
         return off
+
+    def ci_record(self, sid='1'):
+        """The CI record of the published commit of the story, None when it has none."""
+        return conductrec.commit(self.record(), self.step_info(sid)['published_sha'])
+
+    def problems(self, state='open'):
+        """The problem notes of the stories with no proof for their merge."""
+        return [note for note in retry.problems(self.flow).values()
+                if (note['class'], note['state']) == (conductend.PROOF, state)]
 
     def cycle(self, event, sid='1'):
         return conductfix.entry_of(self.story(sid), event)
@@ -356,11 +405,11 @@ class Checks(EndCase):
         self.advance()
         checked = self.step_info()['published_sha']
         self.checks_pass()
-        real = ciwait.look_up
+        real, later = ciwait.look_up, commit_of('1', 99)
 
         def look_up(*args, **kwargs):
             found = real(*args, **kwargs)
-            flows.record_step(self.flow, '1', published_sha='sha-1-later')  # a publish meanwhile
+            flows.record_step(self.flow, '1', published_sha=later)  # a publish meanwhile
             return found
 
         self.choose(qid, RETRY)
@@ -370,37 +419,326 @@ class Checks(EndCase):
         self.assertEqual((self.stage(), self.story()['ci']['sha']), ('merge', checked))
         self.advance()  # the merge refuses the commit that nobody checked
         self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merges),
-                         ('ci', 'sha-1-later', []))
+                         ('ci', later, []))
 
-    def test_a_result_that_needs_the_user_asks_and_try_again_reads_the_checks_again(self):
-        broken = {'state': 'OPEN', 'statusCheckRollup': 'broken'}  # no list: a failed lookup
+    def test_a_failed_check_that_is_not_required_starts_the_fix_cycle(self):
         self.to_ci()
-        for result in ('closed', 'unknown', 'manual'):
-            with self.subTest(result=result):
-                if result == 'closed':
-                    self.checks(state='CLOSED')
-                elif result == 'unknown':
-                    self.answer_file.write_text(json.dumps(broken))
-                if result == 'unknown':
-                    autopilot_fence.limits(self, decision_retry_delay='0s', host_retries=0)
-                seen = mock.patch.object(ciwait, 'look_up', return_value={'result': 'manual'}) \
-                    if result == 'manual' else contextlib.nullcontext()
-                with seen:
-                    self.assertIsNone(self.advance())
-                q = self.asked('ci-other')
-                self.assertEqual(q['question'], 'The checks of the pull request of story 1 of '
-                                 f'flow {self.flow} ended with the result `{result}`. Stop the '
-                                 'flow, or try again?')
-                lookups = self.lookups()
+        self.checks(run_check('SUCCESS'), run_check('FAILURE', name='lint', required=False))
+        self.advance()
+        self.assertEqual((self.stage(), len(self.decisions(CI)), self.merges), ('ci', 1, []))
+
+    def test_a_head_that_is_not_the_published_commit_merges_nothing(self):
+        self.to_ci()
+        self.host_has(request('1'), headRefOid=commit_of('1', 77))  # its checks passed
+        for _ in range(2):
+            self.advance()
+        self.assertEqual((self.stage(), self.ci_record()['cause'], self.merges),
+                         ('ci', 'other-head', []))
+        with mock.patch.object(conductpush, 'newer', return_value=True):  # the user pushed it
+            self.advance()  # it waits for no `ci_wait`
+        self.assertEqual((self.stage(), self.merges), ('ran', []))
+
+    def test_try_again_of_the_owner_starts_the_wait_again_and_a_timer_does_not(self):
+        self.to_ci()
+        self.checks_run()
+        self.advance()
+        sha, url = self.step_info()['published_sha'], request('1')
+        for by, answer, result, state in (
+                ('user', lambda q: self.answer(q, TRY_AGAIN), None, 'running'),
+                ('timer', lambda q: timer_answer(self.flow, q['qid']), 'unfinished', 'blocked')):
+            with self.subTest(by=by):
+                conductrec.update_commit(self.flow, sha, {'url': url, 't': 5, 'result': 'closed'})
+                q = questions.add(self.flow, 'driver', f'An old question ({by})', 'x', 'recovery',
+                                  kind='choice', options=[STOP_FLOW, TRY_AGAIN], recommend=2)
+                conductrec.update_story(  # an older driver asked it
+                    self.flow, '1', ask={'qid': q['qid'], 'why': 'ci-other', 'session': None})
                 self.assertIsNone(self.advance())
-                self.assertEqual((self.stage(), self.lookups()), ('ci', lookups))  # it waits
-                self.checks_run()
-                self.answer(q, TRY_AGAIN)
+                self.assertEqual(self.story()['ask']['qid'], q['qid'])  # it waits for the answer
+                answer(q)
                 self.advance()
-                self.assertIsNone(self.story()['ci']['checks'])
+                self.assertEqual((self.story()['ask'], self.ci_record()['t'] == 5),
+                                 (None, by == 'timer'))
+                self.advance()  # each answer reads the checks again. The old wait is over
+                self.assertEqual((self.ci_record()['result'], self.states()['1']), (result, state))
+
+
+class Proof(EndCase):
+    """A story with no proof for its merge: a problem, a blocked story and no question."""
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, host_retries=0, fix_retries=0)
+        self.no_ci_wait()
+
+    def assert_blocked(self, key, sid='1'):
+        """The story is blocked for this key of `WITH_NO_PROOF`, and nobody is asked; its problem."""
+        step, (what, action, _) = self.step_info(sid), conductasks.WITH_NO_PROOF[key]
+        self.assertEqual((step['state'], step['no_proof']), ('blocked', step['published_sha']))
+        self.assertTrue(conductend.ended(step))
+        self.assertIn(what, step['reason'])
+        self.assertEqual((self.open_questions(), self.merges), ([], []))
+        [note] = [note for note in self.problems() if note['subject'] == sid]
+        self.assertEqual((note['what'], note['cause']), (what, step['published_sha']))
+        self.assertTrue(note['action'].startswith(action), note['action'])
+        return note
+
+    def again(self):
+        """Story 1 waits for the checks of its commit once more, as with no pass before."""
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1']['state'] = 'running'
+            for name in flows.NO_PROOF:
+                info['steps']['1'].pop(name, None)
+        conductrec.update(self.flow, commits={})
+        conductrec.update_story(self.flow, '1', stage='ci', ask=None, ci=conductci.new(
+            request('1'), self.step_info()['published_sha']))
+
+    def test_each_result_that_proves_nothing_blocks_the_story_and_asks_nothing(self):
+        self.to_ci()
+        for key, rows, fields in (
+                ('closed', (), {'state': 'CLOSED'}),
+                ('unavailable', (run_check('CANCELLED', name='mac'),), {}),
+                ('unfinished', (run_check(status='IN_PROGRESS', name='mac'),), {}),
+                ('skip-refused', (run_check('SKIPPED', name='mac'),),
+                 {'mergeStateStatus': 'BLOCKED'}),
+                ('other-head', (run_check('SUCCESS'),), {})):
+            with self.subTest(key=key):
+                self.again()
+                self.checks(*rows, **fields)
+                if key == 'other-head':
+                    self.host_has(request('1'), headRefOid=commit_of('1', 77))
+                self.assertIsNone(self.advance())
+                note = self.assert_blocked(key)
+                self.assertEqual(note['names'], ['mac'] if rows and key != 'other-head' else [])
+                self.assertIn(request('1'), note['action'])
+        self.advance()
+        self.assertEqual((self.stage(), self.decisions(CI)), ('ended', []))  # no fix attempt
+        self.assertEqual(self.states(), {'1': 'blocked', '2': 'blocked', '3': 'planning'})
+
+    def test_a_skipped_check_merges_only_when_the_host_accepts_it_or_it_is_optional(self):
+        self.to_ci()
+        blocked = {'mergeStateStatus': 'BLOCKED'}
+        for rows, fields, result in (
+                ([run_check('SKIPPED')], {}, 'skipped'),  # required, and the host accepts it
+                ([run_check('SKIPPED'), run_check('SUCCESS', name='unit')], {}, 'passed'),
+                ([run_check('SKIPPED', name='docs', required=False), run_check('SUCCESS')],
+                 blocked, 'passed'),
+                ([run_check('SKIPPED'), run_check('SUCCESS', name='unit')], blocked,
+                 'skip-refused')):
+            with self.subTest(rows=rows, fields=fields):
+                self.again()
+                self.checks(*rows, **fields)
                 self.advance()
-                self.assertEqual((self.lookups(), self.open_questions()), (lookups + 1, []))
-        self.assertEqual((self.decisions(CI), self.merges), ([], []))
+                self.assertEqual((self.ci_record()['result'], self.stage()),
+                                 (result, 'ci' if result == 'skip-refused' else 'merge'))
+        self.assert_blocked('skip-refused')
+        self.again()  # and an accepted skip ends in a merge
+        self.checks(run_check('SKIPPED'))
+        self.advance()
+        self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges)), ('done', 1))
+
+    def test_a_missing_host_tool_merges_nothing(self):
+        self.has_gh = self.tool = False
+        self.ran()
+        self.advance()  # the publish pushed the branch and opened no request
+        self.assertEqual((self.stage(), self.story()['ci']['url']), ('ci', None))
+        self.advance()
+        self.assert_blocked('no-request')
+
+    def test_a_host_tool_that_goes_away_after_the_publish_merges_nothing(self):
+        self.to_ci()
+        self.tool = False
+        self.advance()
+        self.assert_blocked('unknown')
+
+    def test_only_a_remote_with_no_host_needs_no_checks(self):
+        self.ran()
+        with mock.patch.object(conductpush, 'epic_remote',
+                               return_value=(self.tmp.name, 'origin', self.tmp.name)):
+            self.advance()
+            self.assertEqual(self.stage(), 'merge')
+            self.advance()
+        self.assertEqual((self.states()['1'], self.lookups()), ('done', 0))
+
+    def test_an_old_story_in_the_stage_merge_gets_its_proof_first(self):
+        self.to_merge()
+        conductrec.update(self.flow, commits={})  # an older driver kept no CI record of a commit
+        self.advance()
+        self.assertEqual((self.stage(), self.merges), ('ci', []))
+        self.advance()
+        self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges)), ('done', 1))
+
+    def test_a_merge_that_a_kill_stopped_goes_on_with_no_new_checks(self):
+        self.to_merge()
+        conductrec.update(self.flow, commits={})
+        self.edit_step('1', state='merging', merging_sha=self.step_info()['published_sha'])
+        lookups = self.lookups()
+        self.advance()
+        self.assertEqual((self.states()['1'], self.lookups()), ('done', lookups))
+
+    def test_an_independent_story_merges_beside_a_blocked_one_and_starts_its_dependents(self):
+        self.edit_step('2', depends_on=['3'])
+        self.to_ci('1')
+        self.checks(state='CLOSED')
+        self.advance()
+        self.assertEqual(self.states(), {'1': 'blocked', '2': 'queued', '3': 'planning'})
+        self.host_has(request('3'), state='OPEN', statusCheckRollup=[run_check('SUCCESS')])
+        self.to_merge('3')
+        self.advance()
+        self.advance()
+        self.assertEqual(self.states(), {'1': 'blocked', '2': 'planning', '3': 'done'})
+        self.assertEqual([sid for sid, *_ in self.merges][0], '3')
+
+    def spend(self):
+        """The one fix attempt of story 1 did not repair its checks."""
+        self.to_ci()
+        self.checks_fail()
+        self.advance()
+        self.model_ends(self.newest(CI), {'outcome': 'fixed', 'summary': 'fixed the test'})
+
+    def test_spent_fix_attempts_block_the_story_with_a_problem_and_no_question(self):
+        self.spend()
+        self.advance()
+        note = self.assert_blocked('failed')
+        self.assertEqual(note['tries'], conductfix.times(self.flow, '1', CI))
+        self.assertEqual(len(note['tries']), 1)
+        self.advance()
+        self.assertEqual((self.stage(), len(self.decisions(CI))), ('ended', 1))
+
+    def test_a_kill_after_the_spent_attempts_blocks_the_story_in_the_next_pass(self):
+        self.spend()
+        with mock.patch.object(conductend, 'block', side_effect=Killed), \
+                self.assertRaises(Killed):
+            self.advance()
+        self.assertTrue(self.cycle(CI)['exhausted'])
+        self.assertEqual(self.states()['1'], 'running')
+        self.restart()
+        self.advance()
+        self.assert_blocked('failed')
+        self.assertEqual(len(self.decisions(CI)), 1)
+
+
+class LastLook(EndCase):
+    """Each story ended: one more read of the checks of a story with no proof, before the gate."""
+
+    CHECK = {'try': 3, 'queued': None, 'counted': ['x'], 'intent': None, 'refused': False,
+             'done': False}
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, host_retries=0)
+        self.no_ci_wait()
+        self.to_ci()
+        self.set_done(self.flow, '3')
+        for session in conductend.live_sessions(self.flow):
+            self.end(session)
+        self.checks_run()
+        self.advance()
+        self.assertEqual(self.states(), {'1': 'blocked', '2': 'blocked', '3': 'done'})
+        self.sha = self.step_info()['published_sha']
+        # the wait began long ago, and a job used its runner tries
+        entry = dict(self.ci_record(), t=5, jobs={'mac': self.CHECK})
+        conductrec.update_commit(self.flow, self.sha, entry)
+
+    def step(self):
+        return self.conductor.step()
+
+    def assert_merged_once(self):
+        """Story 1 merged one time in the last look, and story 2 comes before the epic gate."""
+        self.assertEqual([(sid, sha) for sid, sha, state, _ in self.merges if state != 'done'],
+                         [('1', self.sha)])
+        self.assertEqual((self.problems(), len(self.problems('solved'))), ([], 1))
+        entry = self.ci_record()  # `ci_wait` and the runner tries did not start again
+        self.assertEqual((entry['t'], entry['jobs']), (5, {'mac': self.CHECK}))
+        self.assertEqual([name for name in flows.NO_PROOF if name in self.step_info()], [])
+        self.assertIsNone(self.step())
+        self.assertEqual((self.states()['1'], self.states()['2'], self.stage()),
+                         ('done', 'planning', 'ended'))
+        self.assertEqual((self.epics, self.open_questions()), ([], []))
+
+    def test_a_proof_merges_the_story_and_its_dependents_run_before_the_gate(self):
+        self.checks_pass()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.states(), {'1': 'done', '2': 'queued', '3': 'done'})
+        self.assertEqual(self.epics, [])
+        self.assert_merged_once()
+
+    def test_no_proof_is_read_one_time_and_the_flow_ends_with_no_request(self):
+        lookups = self.lookups()
+        for _ in range(3):
+            out = self.step()
+            if out:
+                break
+        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual((self.lookups(), self.merges, self.epics), (lookups + 1, [], []))
+        self.assertEqual((self.step_info()['last_look'], len(self.problems())), (True, 1))
+        flows.set_step(self.flow, '1', 'queued')  # a story that starts again has no mark
+        self.assertEqual([name for name in flows.NO_PROOF if name in self.step_info()], [])
+
+    def test_a_kill_at_each_point_of_the_look_merges_one_time(self):
+        self.checks_pass()
+        for point, marked in (('last-look.read', None), ('last-look.marked', True)):
+            with self.subTest(point=point):
+                def crash(name):
+                    if name == point:
+                        raise Killed
+                with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+                    self.step()
+                self.restart()
+                self.assertEqual((self.step_info().get('last_look'), self.merges), (marked, []))
+                self.assertEqual(self.ci_record()['result'], 'passed')
+        self.answer_file.write_text('error')  # the mark is there: no new read is necessary
+        lookups = self.lookups()
+        self.step()
+        self.assertEqual(self.lookups(), lookups)
+        self.assert_merged_once()
+
+    def test_a_kill_after_the_merge_still_solves_the_problem(self):
+        self.checks_pass()
+        with mock.patch.object(retry, 'solved', side_effect=Killed), self.assertRaises(Killed):
+            self.step()
+        self.assertEqual((self.states()['1'], len(self.problems())), ('done', 1))
+        self.restart()
+        self.edit_step('2', state='failed')  # no other story is left, so the look comes again
+        for _ in range(3):
+            self.step()
+        self.assertEqual((self.problems(), len(self.problems('solved'))), ([], 1))
+        self.assertEqual(len([s for _, _, s, _ in self.merges if s != 'done']), 1)
+
+    def test_a_look_with_no_network_gets_no_mark_and_holds_the_gate(self):
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(2):
+                self.assertIsNone(self.step())
+        self.assertEqual((self.step_info().get('last_look'), self.epics, self.merges),
+                         (None, [], []))
+        self.assertEqual(self.record()['state'], 'waiting')
+        self.checks_pass()
+        self.step()
+        self.assert_merged_once()
+
+    def test_a_late_merge_with_a_conflict_goes_to_its_fix_cycle(self):
+        self.checks_pass()
+        self.conflicts['1'] = FILES
+        self.assertIsNone(self.step())
+        self.assertEqual((self.stage(), self.step_info()['conflicts']), ('merge', FILES))
+        self.assertIsNone(self.step())
+        self.assertEqual((len(self.decisions(MERGE)), self.epics), (1, []))
+
+    def test_a_refused_late_merge_writes_its_problem_and_asks_nothing(self):
+        def refuse():
+            raise flows.FlowError('secret-reason')
+        self.checks_pass()
+        self.merge_results = [refuse]
+        self.step()
+        step = self.step_info()
+        self.assertEqual((step['state'], step.get('no_proof'), self.stage()),
+                         ('blocked', None, 'ended'))
+        [note] = self.problems()
+        self.assertEqual(note['what'], conductasks.WITH_NO_PROOF['refused'][0])
+        self.assertNotIn('secret-reason', json.dumps([note, step]))
+        self.assertEqual((self.open_questions(), len(self.merges)), ([], 1))
 
 
 class Merges(EndCase):
@@ -474,9 +812,17 @@ class Repaired(EndCase):
         old, new = self.repair()
         self.assertIsNone(self.advance())
         self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merges), ('ci', new, []))
-        [note] = self.notes('story 1 has a new commit: its checks start again')
-        self.assertEqual(note['reason'], 'the push that repaired the conflict has no checks yet')
+        self.assertEqual(len(self.notes('story 1 waits for the checks of its published commit')), 1)
         return old, new
+
+    def merges_after_the_proof(self):
+        """The check of the fix gives no CI record of the commit: the story gets it, then merges."""
+        self.advance()
+        self.assertEqual((self.stage(), self.merges), ('ci', []))
+        self.advance()
+        self.assertEqual((self.stage(), self.ci_record()['strict']), ('merge', True))
+        self.advance()
+        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
 
     def test_a_repaired_conflict_waits_for_the_checks_of_its_new_commit_and_then_merges(self):
         _, new = self.rechecked()
@@ -504,8 +850,7 @@ class Repaired(EndCase):
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.advance()
         self.assertEqual((self.stage(), self.merges), ('merge', []))
-        self.advance()
-        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+        self.merges_after_the_proof()
 
     def test_the_checks_of_a_fix_of_a_repaired_conflict_read_a_none_strict_too(self):
         self.rechecked()
@@ -522,8 +867,7 @@ class Repaired(EndCase):
         self.checks(merge='clean')
         self.advance()
         self.assertEqual((self.decision(ref)['state'], self.stage()), ('settled', 'merge'))
-        self.advance()
-        self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
+        self.merges_after_the_proof()
 
     def test_a_none_with_no_merge_state_is_no_checks_only_once_the_host_says_clean(self):
         _, new = self.rechecked()
@@ -531,28 +875,37 @@ class Repaired(EndCase):
         for _ in range(3):
             self.assertIsNone(self.advance())
             self.assertEqual((self.stage(), self.merges), ('ci', []))
-        self.assertEqual(self.story()['ci']['checks']['errors'], 3)
+        self.assertEqual(self.ci_record()['errors'], 3)
         self.checks(merge='clean')
         self.advance()
-        self.assertEqual((self.stage(), self.story()['ci']['checks']['result']), ('merge', 'none'))
+        self.assertEqual((self.stage(), self.ci_record()['result']), ('merge', 'none'))
         self.advance()
         self.assertEqual([(sid, sha) for sid, sha, _, _ in self.merges], [('1', new)])
 
-    def test_a_host_that_never_says_asks_the_user_after_the_lookup_limit(self):
+    def test_a_repaired_conflict_with_no_proof_ends_the_stories(self):
         self.rechecked()
-        self.checks(merge='unknown')
+        self.only_story_1()
+        self.checks(merge='unknown')  # the host never says it
         autopilot_fence.limits(self, decision_retry_delay='0s', host_retries=1)  # also a live wait
         self.advance()
-        self.assertIsNone(self.story()['ask'])
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertNotIn('no_proof', self.step_info())
         self.advance()
-        self.asked('ci-other')
-        self.assertEqual((self.story()['ci']['checks']['result'], self.merges), ('unknown', []))
+        step = self.step_info()
+        self.assertEqual((step['no_proof'], self.ci_record()['result'], self.merges),
+                         (step['published_sha'], 'unknown', []))
+        self.assertEqual([k for k in ('conflicts', 'conflict_sha') if k in step], [])
+        self.assertTrue(conductend.all_ended(flows.load_flow(self.flow), self.record()))
+        self.assertTrue(self.ci_record()['strict'])  # a later read needs a known merge state too
+        self.assertEqual((self.open_questions(), len(self.problems())), ([], 1))
+        self.conductor.step()  # the last look: `none` still needs a known merge state
+        self.assertEqual((self.ci_record()['result'], self.merges), ('unknown', []))
 
     def test_a_host_that_still_says_conflict_sends_the_story_to_the_merge_that_finds_it(self):
         _, new = self.rechecked()
         self.checks(merge='conflict')  # the host runs no checks for a request with a conflict
         self.advance()
-        self.assertEqual((self.stage(), self.story()['ci']['checks']['merge']), ('merge', 'conflict'))
+        self.assertEqual((self.stage(), self.ci_record()['merge']), ('merge', 'conflict'))
         self.conflicts['1'] = FILES  # `design merge` finds the conflict of the new commit
         self.advance()
         self.assertEqual([sha for _, sha, _, _ in self.merges], [new])
@@ -598,13 +951,6 @@ class Repaired(EndCase):
             self.advance()
         self.assertEqual([sha for _, sha, _, _ in self.merges], [new])  # at once: no new checks
         self.assertEqual((self.states()['1'], self.lookups()), ('done', lookups))
-
-    def test_a_repository_with_no_checks_keeps_its_path(self):
-        _, new = self.repair()
-        with mock.patch.object(conductci, 'no_wait', return_value='no gh'):
-            self.advance()
-        self.assertEqual([sha for _, sha, _, _ in self.merges], [new])
-        self.assertEqual(self.states()['1'], 'done')
 
     def test_a_conflict_that_the_decision_resolved_in_the_epic_worktree_keeps_its_path(self):
         self.to_merge()

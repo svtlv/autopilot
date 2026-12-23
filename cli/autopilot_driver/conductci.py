@@ -1,50 +1,52 @@
-"""The CI wait of a story in the conductor (Story 12): the checks of its pull request.
+"""The CI wait of a story in the conductor (Story 12): the checks of its published commit.
 
 `conductend` calls it for a story whose run is published. No worker and no model waits:
 
-    no_wait ──► a reason: the story goes on with no CI wait (the caller logs the reason)
-        │ None
-        ▼
-    begin: the record `ci` of the story, {url, t, checks}
+    new: the field `ci` of the story, {url, sha, t}
         │
         ▼
-    poll, once in each pass ──► None: no lookup is due, or the checks run
-        │ the checks have a result
+    poll, once in each pass ──► the CI record of the commit (`cicommit.look`), result None: wait
+        │ the commit has a result
         ▼
-    passed, none, merged        the merge can follow (`ciwait.MERGEABLE`)
-    failed                      the checks need a fix
-    manual, closed, unknown     the user must look
+    passed, skipped, none, merged       the merge can follow (`ciwait.MERGEABLE`)
+    failed                              the checks need a fix
+    each other result                   no proof: `conductend` blocks the story
         │
-        └─► reset: a new record for a new head of the branch, or for `Try again` ──► poll
+        ▼ no other work is left
+    last_read: one more read of the same commit, for a story with no proof
 
-Note: one call of `poll` makes at most one lookup, and `ciwait` says when the next one is due. So
-a pass of the conductor never waits for the checks.
+Note: one call of `poll` makes at most one read of the host, and `ciwait` says when the next one is
+due. So a pass of the conductor never waits for the checks.
 
 Rules:
-- The record of the story holds the whole wait: the start (`t`), the last lookup, the errors in a
-  row and the result. A conductor that starts again goes on with it.
-- A result does not change again: `poll` gives it with no new lookup until `reset`.
-- A failed lookup with no network is no error (`netwait.online`).
-- The record holds no name of a check and no output of the tool (`ciwait`).
-- The record holds the published commit (`sha`) at its start. `conductend` merges only that commit:
-  a later publish goes back to a new wait (`recheck`).
+- The CI record of the commit (`commits[sha]` of `conductor.json`) holds the whole wait: its start,
+  the errors, the runner tries and the result. A conductor that starts again goes on with it.
+- The field `ci` of the story says which commit and request the story waits for, and since when
+  (`t`). `begin`, `renew` and `reset` write a new one. A failure that was read before `t` does not
+  count: a fix can change the checks of the same commit. The end `ci_wait` never starts again.
+- No request, a URL that nobody can read, a host with no support and a missing `gh` or `glab` are
+  failed reads. They end in `unknown`, which permits no merge.
+- `merge_ci` gives the proof of a merge: the record of the published commit and its request. A later
+  publish has another commit, so it needs its own wait.
 - A story that had a merge conflict reads its checks `strict`: a `none` counts only with a merge
   state that is not `unknown`, because the host runs no checks for a request with a conflict.
+- Only `Try again` of the owner starts the wait of a commit again (`reset`).
 
-Layer: it imports `ciwait`, `common`, `conductrec`, `flowdone`, `netwait` and `retry`. Its
-caller is `conductend`.
+`no_wait` is for `epicready` only: the gate of the final request has its own record in the field `ci`
+of the story `epic`, {url, t, sha, checks}.
+
+Layer: it imports `cicommit`, `ciwait`, `common`, `conductrec` and `flows`. Its callers are
+`conductend`, `conductepic` and `epicready`.
 """
-import os
-
-from . import ciwait, common, conductrec, flowdone, netwait, retry
+from . import cicommit, ciwait, common, conductrec, flows
 
 NO_REQUEST = 'the story has no pull request'
 NO_URL = 'the driver cannot read the URL of its pull request'
 
 
 def no_wait(url, folder=None):
-    """Why the story goes on with no CI wait, or None when the driver can read the checks of url:
-    no request, no support for its host, or no `gh` or `glab`. The text goes to the flow log."""
+    """Why the driver cannot read the checks of url, or None: no request, no support for its host, or
+    no `gh` or `glab`. The text goes to the flow log."""
     if not url:
         return NO_REQUEST
     if not ciwait.URL_RE.fullmatch(url):
@@ -53,9 +55,17 @@ def no_wait(url, folder=None):
 
 
 def new(url, sha=None):
-    """A new record `ci` for the request at url: the first lookup comes POLL_S from now. sha: the
-    published commit that the checks belong to (the merge takes no other one)."""
+    """A new field `ci` for the request at url. sha: the published commit that the checks belong to
+    (the merge takes no other one)."""
     return {'url': url, 't': common.now(), 'checks': None, 'sha': sha}
+
+
+def renew(flow, sid, url, sha, strict=False):
+    """`new` for a story that waits for its published commit again. The caller replaces the old field
+    with it. So the commit gets its record first: with none, it takes the start of its wait from the
+    old field (an older driver, `cicommit.started`)."""
+    cicommit.load(flow, sid, url, sha, strict)
+    return new(url, sha)
 
 
 def stale(record, sha):
@@ -64,62 +74,64 @@ def stale(record, sha):
     return bool(sha and (record or {}).get('sha') and record['sha'] != sha)
 
 
-def checked(story, step):
-    """True when the CI record of the story belongs to the published commit and request of its step.
-    The stage `merge` comes only after the checks of the record passed, so these checks passed."""
-    record, sha = story['ci'] or {}, step.get('published_sha')
-    return bool(sha) and (record.get('sha'), record.get('url')) == (sha, step.get('pr'))
-
-
-def merge_ci(step, story, on_host):
-    """(found, ci): the CI record that `design merge` compares with the published commit. A story
-    with `conflicts` and a published commit that is not the one that conflicted (a push repaired it)
-    merges only after the checks of that commit passed (`checked`), with no checks to wait for
-    (`no_wait`), or when the epic on the host has the commit (`on_host`, a call): then found is
-    True, and ci is None. Else found is False, and the caller starts the checks again."""
-    if not flowdone.conflicted(step):
-        return True, story['ci']
-    if checked(story, step):
-        return True, story['ci']
-    return bool(no_wait(step.get('pr'), step.get('worktree')) or on_host()), None
+def merge_ci(flow, step):
+    """The CI record of the published commit when it permits the merge of the story, else None. The
+    driver read the checks of this commit for this request."""
+    entry = conductrec.commit(conductrec.read(flow), step.get('published_sha'))
+    proof = entry and entry['url'] == step.get('pr') and entry['result'] in ciwait.MERGEABLE
+    return entry if proof else None
 
 
 def start(flow, sid, url, sha=None):
-    """Write a new record `ci`. The story record."""
+    """Write a new field `ci`. The story record."""
     return conductrec.update_story(flow, sid, ci=new(url, sha))
 
 
 def begin(flow, sid, url, sha=None):
-    """Start the CI wait of story sid for the request at url, once: a record of the same URL stays
-    as it is, also after a later publish (the merge compares its `sha`). sha: the published commit
-    of a new record. The story record."""
+    """Start the CI wait of story sid for the request at url, once: a field of the same URL stays
+    as it is, also after a later publish (the merge compares the commit). sha: the published commit
+    of a new field. The story record."""
     story = conductrec.story(conductrec.read(flow), sid)
-    return story if (story['ci'] or {}).get('url') == url else start(flow, sid, url, sha)
+    same = story['ci'] and story['ci'].get('url') == url
+    return story if same else start(flow, sid, url, sha)
 
 
-def reset(flow, sid, sha=None):
-    """Start the wait again for the same request: the result and the errors of the old head do not
-    count. sha: the published commit now. A story with no record stays as it is. The story
-    record."""
+def reset(flow, sid, sha=None, owner=True):
+    """`Try again`: read the checks of the same request again. sha: the published commit now. owner:
+    the user gave this answer, so the wait of the commit and its runner tries start again. The
+    answer of a timer keeps them. A story with no field `ci` stays as it is. The story record."""
     story = conductrec.story(conductrec.read(flow), sid)
-    return start(flow, sid, story['ci']['url'], sha) if story['ci'] else story
+    if not story['ci']:
+        return story
+    url = story['ci']['url']
+    if owner and sha:  # first: a kill after it repeats the reset
+        cicommit.reset(flow, sid, url, sha)
+    return start(flow, sid, url, sha)
 
 
-def poll(flow, sid, story, folder=None, strict=False):
-    """The result of the checks, or None while they run; `begin` made the record of the story.
+def poll(flow, sid, story, step, strict=False):
+    """The CI record of the commit that the story waits for, after at most one read of the host. Its
+    `result` is None while the wait goes on. step: the story in flow.json. strict: the story had a
+    merge conflict."""
+    ci = story['ci']
+    sha = ci.get('sha') or step.get('published_sha')  # an older driver saved no commit
+    return cicommit.look(flow, sid, ci['url'], sha, step.get('worktree'), strict, since=ci['t'])
 
-    folder: the worktree of the story, for the tool. A lookup that is due runs first, and its
-    `checks` go to the record. strict: the story had a merge conflict. The host runs no checks
-    for a request with a conflict, so a `none` counts only when the same lookup shows a merge
-    state that is not `unknown` (`ciwait.advance`)."""
-    record = story['ci']
-    if (record.get('checks') or {}).get('result'):
-        return record['checks']['result']  # no read of the config for a wait that ended
-    limits = retry.ci_limits(flow)
-    if ciwait.poll_due(record, common.now(), limits):
-        url = record['url']
-        seen = ciwait.look_up(url, folder if folder and os.path.isdir(folder) else None)
-        network = seen is not None or netwait.online(url)
-        checks = ciwait.advance(record, seen, common.now(), limits, network, strict)
-        record = conductrec.update_story(flow, sid, ci={**record, 'checks': checks})['ci']
-    return (record.get('checks') or {}).get('result')
+
+def last_read(flow, sid, step):
+    """The CI record of the commit of a story with no proof, after its last look: one forced read. The
+    mark `last_look` of the step says that it is done. None: the look has no result yet, because the
+    network is off, or because the checks run again inside `ci_wait`. Then the caller comes again."""
+    sha = step['no_proof']
+    entry = conductrec.commit(conductrec.read(flow), sha)
+    if entry and step.get('last_look'):
+        return entry
+    # a wait that goes on again has its own time for the next read
+    force = not entry or bool(entry['result']) or not entry['polled']
+    entry = cicommit.look(flow, sid, step.get('pr'), sha, step.get('worktree'), force=force)
+    common.crash_point('last-look.read')
+    if entry['offline'] or not entry['result']:
+        return None
+    flows.record_step(flow, sid, last_look=True, unless=lambda now: now.get('no_proof') != sha)
+    common.crash_point('last-look.marked')
+    return entry

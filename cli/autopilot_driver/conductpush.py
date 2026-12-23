@@ -105,6 +105,13 @@ def epic_remote(flow):
     return (folder, *remotes.git_remote(folder, epic_data.get('remote')))
 
 
+def no_host(flow):
+    """True when the remote of the epic has no host, such as a local folder: nothing runs checks for
+    it. A remote with no URL is no such case: it was removed, so nobody knows its host."""
+    folder, _, url = epic_remote(flow)
+    return bool(url) and remotes.connect_url(url, folder) is None
+
+
 def remote_tip(flow, step):
     """The commit of the story branch on the remote of the epic: '' with no such branch (or no
     remote), None when Git cannot read it."""

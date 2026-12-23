@@ -14,7 +14,7 @@ from .backlog import items_merged, mark_merged, readme_template, readme_text, st
 from .cleanup import clean_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
-    FlowError, add_history, edit_flow, free_dependents, ready_steps, require_flow,
+    NO_PROOF, FlowError, add_history, edit_flow, free_dependents, ready_steps, require_flow,
     run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
@@ -50,13 +50,21 @@ def no_request(step):
     return step.get('pr_skipped') == NO_TOOL
 
 
-def check_run(flow, sid, step, state, wt, branch, retry=False):
+def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
     """FlowError unless the story has a finished, published run that is new to the epic.
 
     A retry of an interrupted merge takes a commit that the epic already has. `no_request` says
-    which story needs no pull request.
+    which story needs no pull request. expect: the commit whose checks the conductor read. A story
+    that is blocked with no proof (`no_proof`) merges only with this commit, so the manual `design
+    merge` refuses it.
     """
-    if state not in ('running', 'merging') and not (state == 'blocked' and step.get('conflicts')):
+    unproven = step.get('no_proof') if state == 'blocked' else None
+    if unproven and unproven != expect:
+        raise FlowError(f'story {sid} is blocked, because no check result permits the merge of its '
+                        f'commit {unproven[:12]}: correct its checks and queue the story again '
+                        f'(design step {sid} --flow {flow} --state queued)')
+    if state not in ('running', 'merging') and not unproven \
+            and not (state == 'blocked' and step.get('conflicts')):
         raise FlowError(f'story {sid} is {state}: design merge takes a story whose run ended '
                         'done and that was published')
     session, status = last_run(flow, sid)
@@ -263,7 +271,7 @@ def finish_merge(flow, sid, wt):
         step = require_step(info, sid)
         old = step.get('state')
         step.update(state='done', merged_sha=head, merged_at=now())
-        for key in ('merging_sha', 'manual_block', 'conflicts', 'conflict_sha'):
+        for key in ('merging_sha', 'manual_block', 'conflicts', 'conflict_sha', *NO_PROOF):
             step.pop(key, None)
         add_history(step, old, 'done', 'design merge')
         return {'merged_sha': head, 'unblocked': free_dependents(info['steps'], sid)}
@@ -377,7 +385,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
     abort_leftover(wt)
     retry = state == 'merging' and bool(sha) and step.get('merging_sha') == sha
     if not (ended and resume):
-        check_run(flow, sid, step, state, wt, branch, retry)
+        check_run(flow, sid, step, state, wt, branch, retry, expect)
         require_no_revision(flow, sid, wt)  # before the merge: nothing is half done then
     j = begin_op(ops, 'merge', sid, params=params, steps=MERGE_STEPS,
                  reconcile=lambda old: settle_older(flow, sid, old))

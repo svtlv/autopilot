@@ -153,27 +153,27 @@ Other decisions:
 - Modify: `conductci.py`, `conductend.py`, `conductstory.py`, `conductrec.py`, `flows.py`, `epicmerge.py`
 - Modify: the conductor end test files
 
-- [ ] `conductci.poll` uses `cicommit.look`. Only a remote with no host (`remotes.connect_url` gives None) has no checks. A missing tool, an unreadable URL, no request or no support is a failed read.
-- [ ] Remove the `no_wait` path of `conductend.publish_stage`. After a publish, each story with a remote host goes to the stage `ci`, also with no request URL.
-- [ ] Remove the `no_wait` path of `conductci.merge_ci`. `conductend.merge_now` runs only when `commits[sha]` of the published commit permits the merge, when the epic on the host has the commit, when the remote has no host, or for a merge that is already `merging`. Else call `recheck`. This includes an old story in the stage `merge` with no proof.
-- [ ] `failed` starts the fix cycle, also for a check that is not required. `unavailable` uses no fix attempt.
-- [ ] When the `ci-failed` cycle of a story has no attempt left, ask no limit question. `conductend` gives `conductfix.handle` an `ask` that writes the problem and blocks the story with `no_proof: <sha>`. `conductfix.limit` saves `exhausted` first, so a kill repeats this block. The `merge-conflict` cycle and the epic keep their questions.
-- [ ] For `unavailable`, `unfinished`, `skip-refused`, `unknown` and `closed`: leave the request open, write the problem with its owner action, set the step `blocked` with `no_proof: <sha>`, and ask no question. Ask no new `ci-other` question, but still handle an old open one.
-- [ ] A story that is `behind` goes back to `ran`, as today, before a block for `other-head`.
-- [ ] Each block with `no_proof` also drops `conflicts` and `conflict_sha` in the same write (`set_step`, `drop`). So `conductend.ended` and `all_ended` become true for a repaired conflict. Keep `strict` in `commits[sha]`, so later reads still need a known merge state.
-- [ ] When each story ended and before the epic gate, do the last look (`conductend.last_look`): one forced read of the commit of each `no_proof` story with no mark.
-- [ ] Write the mark only after `look` stored the result. A kill before the mark reads again. An offline read gets no mark.
-- [ ] Merge each `no_proof` story whose stored result permits the merge, also one that has the mark already. So a kill between the mark and the merge loses nothing.
-- [ ] After a merge of the last look, write `solved` for the problem of the story (`retry.solved`). `last_look` also does this for each `done` story with an open proof problem, so a kill after the merge loses nothing.
-- [ ] When the last look merged a story, do not run the epic gate in this pass. End the pass. The next pass reads `flow.json` again, and `advance` starts the dependents that `finish_merge` queued. Run the gate only when `all_ended` is true again.
-- [ ] `epicmerge.check_run` accepts a `no_proof` story only with the checked commit of the conductor. The manual `design merge` still refuses it. A merge and a requeue remove `no_proof`.
-- [ ] `Try again` of the owner resets the CI record of the commit. An answer of a timer does not.
-- [ ] Test: a failed optional check; a head that is not the recorded commit; a missing host tool that merges nothing; a blocked story beside an independent story that still merges, with its dependents; a last read that finds the proof.
-- [ ] Test the merge with skips: an accepted required skip merges, a refused required skip does not merge, and an optional skip merges.
-- [ ] Test: a publish with a missing tool merges nothing; a repaired conflict with no proof ends the stories; spent fix attempts block the story with a problem and no question.
-- [ ] Test a last look that finds the proof: the problem is `solved`, and the dependent stories run before the epic gate.
-- [ ] Test a kill between the stored result and the mark, and a kill between the mark and the merge. After the restart, the story merges one time, and `ci_wait` and the runner tries do not start again.
-- [ ] Run `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_conductor_end tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_fix`.
+- [x] `conductci.poll` uses `cicommit.look`. Only a remote with no host (`remotes.connect_url` gives None) has no checks. A missing tool, an unreadable URL, no request or no support is a failed read. (`look` got `since`: a stored result that permits no merge, and that is older than the wait of the story, is read again. A fix can change the checks of the same commit.)
+- [x] Remove the `no_wait` path of `conductend.publish_stage`. After a publish, each story with a remote host goes to the stage `ci`, also with no request URL.
+- [x] Remove the `no_wait` path of `conductci.merge_ci`. `conductend.merge_now` runs only when `commits[sha]` of the published commit permits the merge, when the epic on the host has the commit, when the remote has no host, or for a merge that is already `merging`. Else call `recheck`. This includes an old story in the stage `merge` with no proof. (The check of a fix writes no `commits[sha]` until Task 6. So a story reads its checks one more time after `fixed`.)
+- [x] `failed` starts the fix cycle, also for a check that is not required. `unavailable` uses no fix attempt.
+- [x] When the `ci-failed` cycle of a story has no attempt left, ask no limit question. `conductend` gives `conductfix.handle` an `ask` that writes the problem and blocks the story with `no_proof: <sha>`. `conductfix.limit` saves `exhausted` first, so a kill repeats this block. The `merge-conflict` cycle and the epic keep their questions.
+- [x] For `unavailable`, `unfinished`, `skip-refused`, `unknown` and `closed`: leave the request open, write the problem with its owner action, set the step `blocked` with `no_proof: <sha>`, and ask no question. Ask no new `ci-other` question, but still handle an old open one.
+- [x] A story that is `behind` goes back to `ran`, as today, before a block for `other-head`.
+- [x] Each block with `no_proof` also drops `conflicts` and `conflict_sha` in the same write (`set_step`, `drop`). So `conductend.ended` and `all_ended` become true for a repaired conflict. Keep `strict` in `commits[sha]`, so later reads still need a known merge state.
+- [x] When each story ended and before the epic gate, do the last look (`conductend.last_look`): one forced read of the commit of each `no_proof` story with no mark.
+- [x] Write the mark only after `look` stored the result. A kill before the mark reads again. An offline read gets no mark. (The record has the new field `offline`. An offline look holds the epic gate until the network is back. A look that finds checks that run again inside `ci_wait` holds it too.)
+- [x] Merge each `no_proof` story whose stored result permits the merge, also one that has the mark already. So a kill between the mark and the merge loses nothing. (When `design merge` refuses such a story, the driver writes a problem, removes `no_proof` and asks nothing.)
+- [x] After a merge of the last look, write `solved` for the problem of the story (`retry.solved`). `last_look` also does this for each `done` story with an open proof problem, so a kill after the merge loses nothing.
+- [x] When the last look merged a story, do not run the epic gate in this pass. End the pass. The next pass reads `flow.json` again, and `advance` starts the dependents that `finish_merge` queued. Run the gate only when `all_ended` is true again.
+- [x] `epicmerge.check_run` accepts a `no_proof` story only with the checked commit of the conductor. The manual `design merge` still refuses it. A merge and a requeue remove `no_proof`.
+- [x] `Try again` of the owner resets the CI record of the commit. An answer of a timer does not.
+- [x] Test: a failed optional check; a head that is not the recorded commit; a missing host tool that merges nothing; a blocked story beside an independent story that still merges, with its dependents; a last read that finds the proof.
+- [x] Test the merge with skips: an accepted required skip merges, a refused required skip does not merge, and an optional skip merges.
+- [x] Test: a publish with a missing tool merges nothing; a repaired conflict with no proof ends the stories; spent fix attempts block the story with a problem and no question.
+- [x] Test a last look that finds the proof: the problem is `solved`, and the dependent stories run before the epic gate.
+- [x] Test a kill between the stored result and the mark, and a kill between the mark and the merge. After the restart, the story merges one time, and `ci_wait` and the runner tries do not start again.
+- [x] Run `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_conductor_end tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_fix`.
 
 ### Task 5: Let the conductor merge the resolution of a conflict
 

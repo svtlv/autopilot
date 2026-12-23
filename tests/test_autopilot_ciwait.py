@@ -219,7 +219,7 @@ class AfterRead(JudgeCase):
         self.assertEqual(self.after(entry, self.PASSED, self.RULES), {
             't': NOW - 600, 'jobs': {'a': 1}, 'polled': NOW, 'errors': 0, 'merge': 'clean',
             'result': 'passed', 'cause': '', 'skipped': [], 'unavailable': [], 'unfinished': [],
-            'permitted': [], 'failed': 0, 'total': 1})
+            'permitted': [], 'failed': 0, 'total': 1, 'offline': False})
         json.dumps(self.after(entry, self.PASSED, self.RULES))
 
     def test_failed_reads_in_a_row_end_in_unknown(self):
@@ -247,7 +247,7 @@ class AfterRead(JudgeCase):
                       {'t': NOW, 'errors': 0, 'result': 'unfinished'}):
             with self.subTest(entry=entry):
                 self.assertEqual(self.after(entry, None, None, network=False),
-                                 {**entry, 'polled': NOW})
+                                 {**entry, 'polled': NOW, 'offline': True})
 
     def test_a_head_that_never_comes_ends_only_with_the_wait(self):
         for head in (OLD, ''):

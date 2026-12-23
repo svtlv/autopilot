@@ -12,7 +12,9 @@ again only directly before a cancel.
 
 **The record.** The time `ci_wait` starts one time for a commit (`t`). A restart of the conductor, a
 new story record, a new request for the same commit and a forced read keep it. Only `reset` (`Try
-again` of the owner) starts it again. A result does not change until `reset` or a forced read.
+again` of the owner) starts it again. A result does not change until `reset` or a forced read. One
+exception: a result that permits no merge is read again when a story waits since a later time
+(`since`). A fix can change the checks with no new commit, as when a job runs again.
 
 **The runner tries.** A try is: a job gets a runner. The step `runner` of `retry` counts it. The
 subject is the story, the cause is the commit with a hash of the run and the job name, and the id is
@@ -61,14 +63,18 @@ JOB = {'try': 1,         # the number of its try
        'done': False}    # a runner took the job, and it passed or failed
 
 
-def look(flow, sid, url, sha, folder=None, strict=False, force=False):
+def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None):
     """The CI record of the published commit sha of the story sid, after at most one read of its
     request at url.
 
     folder: the worktree of the story, for the tool. strict: the request had a conflict
     (`ciwait.judge`); the record keeps it. force: read now, also after a final result; it counts no
-    try and sends no request. A forced read with no answer keeps the stored result."""
+    try and sends no request. A forced read with no answer keeps the stored result. since: a stored
+    result that permits no merge counts only when it was read after this time. The field `offline`
+    of the record says that this read found no network. A URL that is no request is a failed read."""
     entry = load(flow, sid, url, sha, strict)
+    if entry['result'] not in (None, *ciwait.MERGEABLE) and (entry['polled'] or 0) < (since or 0):
+        entry['result'] = None  # the next read that is due decides, and it saves the record
     if entry['result'] and not force:
         return entry  # no read of the config for a wait that ended
     limits, now = retry.ci_limits(flow), common.now()
@@ -83,10 +89,11 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False):
     if rules is not None:
         runners = Runners(flow, sid, url, sha, folder, entry, now)
         spent = runners.follow(seen.checks, now - entry['t'] >= limits.wait, force)
+    readable = cihost.URL_RE.fullmatch(url or '')  # with no URL, the network has no part in it
     found = ciwait.after_read(entry, seen, rules, sha, now, limits, retry.clean, spent,
-                              network=answered or netwait.online(url))
+                              network=answered or not readable or netwait.online(url))
     if force and entry['result'] and found['cause'] == ciwait.NO_ANSWER:
-        found = {**entry, 'polled': now, 'errors': found['errors']}
+        found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
     return conductrec.update_commit(flow, sha, found)
 
 

@@ -4,7 +4,8 @@ The end stages of a story call `handle` in each pass while the checks of its pul
 or while a conflict stopped its merge:
 
     handle ──► is an attempt left in this cycle?
-                  │ no ──► ask: the limit question of the story (`Stop the flow`, `Try again`)
+                  │ no ──► ask: the caller asks the limit question (`Stop the flow`, `Try again`),
+                  │        or it blocks the story (`ci-failed` of a story: no question)
                   │                                    `Try again` ──► renew: a new cycle
                   ▼ yes
          ┌──► one decision model ──┬─► fixed: FIXED, the driver checked the fix
@@ -39,7 +40,8 @@ Rules:
 - `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
   a fix of the user). Then the cause is gone, and no model starts.
 - A model repairs a failed check only. When the checks of a fix wait for a manual job, or the user
-  closed the request (`decidecheck.NEEDS_USER`), no attempt starts: USER, and the caller asks.
+  closed the request (`decidecheck.NEEDS_USER`), no attempt starts: USER. The caller reads the checks
+  again and blocks the story, or asks for the epic.
 - Slow checks and a lost network ask no question (`decidecheck.NOT_FINAL`): its timer would stop the
   flow after a good fix. LATER gives the checks back to the CI wait of the caller, in the same
   cycle. A CI record that is newer than the start of the model shows that the caller read them again.
@@ -61,7 +63,7 @@ Rules:
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
 `decidebudget`, `decidecheck`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
-`conductend`, which gives its own question function (`ask`).
+`conductend`, which says what comes at the limit (`ask`: its question, or the block of the story).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
@@ -104,6 +106,17 @@ def attempts(flow):
 def used(entry):
     """The attempts of this cycle so far."""
     return len(entry['refs']) - entry['base']
+
+
+def times(flow, sid, event):
+    """When each attempt of this cycle began, for the problem record of a story."""
+    entry, found = entry_of(conductrec.story(conductrec.read(flow), sid), event), []
+    for ref in entry['refs'][entry['base']:]:
+        try:
+            found.append(decide.read_record(*decide.parse_ref(ref))['created'])
+        except decide.DecisionError:  # a lost record: the attempt has no time
+            pass
+    return found
 
 
 def renew(flow, sid, event):
@@ -220,10 +233,11 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
 
 def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     """One step of the fix cycle of the event of story sid. subject: the subject of its decisions;
-    text(attempt, answer): the event text of the next one; ask(event): the limit question of the
-    story; gone(): True when the user ended the cause, so no attempt is necessary. FIXED (the driver
-    checked the fix, or the cause is gone), WAIT, USER (the checks of the fix need the user), LATER
-    (they have no result yet), or the result of the stop path."""
+    text(attempt, answer): the event text of the next one; ask(event): what the caller does at the
+    limit (a question, or the block of the story); gone(): True when the user ended the cause, so no
+    attempt is necessary. FIXED (the driver checked the fix, or the cause is gone), WAIT, USER (the
+    checks of the fix need the user), LATER (they have no result yet), or the result of the stop
+    path."""
     flow = conductor.flow
     entry = entry_of(story, event)
     if decide.flow_quiet(flow):
@@ -324,8 +338,8 @@ def begin(flow, sid, event, subject, text, ask, entry):
 
 
 def limit(flow, sid, event, entry, ask, reason):
-    """The end of the cycle: the record is `exhausted` first, so a kill before the question asks
-    it in the next pass."""
+    """The end of the cycle: the record is `exhausted` first, so a kill before the question (or the
+    block) does it in the next pass."""
     save(flow, sid, event, **dict(entry, exhausted=True))
     note(flow, f'no fix attempt is left for the event {event} of story {sid}', reason)
     return ask(event) or WAIT

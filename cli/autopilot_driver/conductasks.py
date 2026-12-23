@@ -1,5 +1,6 @@
 """The fixed texts of the driver questions of the end stages (Story 12): the reasons, the options
-and the question text. They hold ids and fixed words only, never repository text.
+and the question text. `WITH_NO_PROOF` has the texts of a story with no proof for its merge, which asks
+no question. All of them hold ids and fixed words only, never repository text.
 
 `conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepic` for the epic step
 (`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. The epic
@@ -16,12 +17,33 @@ LOG = 'the flow decision log has the reason'
 ASKS = {  # why: the reason of the driver question; the options are the same for each one
     'publish': f'the publish of the story did not end with a pull request to merge; {LOG}',
     'merge': f'design merge refused the story; {LOG}',
-    'ci-other': 'the checks did not pass and did not fail, so no fix can start: look at the pull '
-                'request; `Try again` reads its checks again',
     CI: f'the limit of the fix attempts for the failed checks is reached; {LOG}',
     MERGE: f'the limit of the fix attempts for the merge conflict is reached; {LOG}',
 }
-WHYS = tuple(ASKS)  # the driver questions of a story (the field `why` of the question)
+CI_OTHER = 'ci-other'  # an open question of an older driver: such a story is blocked now
+WHYS = (*ASKS, CI_OTHER)  # the driver questions of a story (the field `why` of the question)
+# why no check result permits the merge of a story: (what happened, the action of the owner, the list
+# of the CI record that names the checks). The keys are results of a commit (`ciwait`), its cause
+# `other-head`, and two cases of `conductend`
+NO_REQUEST, REFUSED = 'no-request', 'refused'
+WITH_NO_PROOF = {
+    'failed': ('the checks failed, and no fix attempt is left', 'correct the failed checks', None),
+    'unavailable': ('a required check got no runner, or it was cancelled',
+                    'make a runner available and start the check again', 'unavailable'),
+    'unfinished': ('a required check did not end inside `ci_wait`',
+                   'find out why the check does not end', 'unfinished'),
+    'skip-refused': ('the host does not accept a skipped required check',
+                     'run the skipped check, or change the rule of the branch', 'skipped'),
+    'closed': ('the pull request was closed with no merge', 'open the pull request again', None),
+    'unknown': ('the driver could not read the checks from the host',
+                'look at the login of gh or glab and at the pull request', None),
+    'other-head': ('the pull request has another commit than the published one',
+                   'look at the branch of the pull request', None),
+    NO_REQUEST: ('the story has no pull request, so nobody can read its checks',
+                 'install gh or glab, log in, and queue the story again', None),
+    REFUSED: ('design merge refused the story after its checks passed',
+              'read the flow decision log, then queue the story again', None),
+}
 FINISH = 'Finish with no pull request'
 EPIC_PUBLISH, EPIC_NO_PR = 'epic-publish', 'epic-no-pr'
 EPIC_USER = 'epic-user'  # only the user can act on the final pull request (the gate, Story 14)
@@ -52,15 +74,13 @@ def epic_fix_text(why, flow):
     return f'{text} Stop the flow, or try again?'
 
 
-def ask_text(why, flow, sid, result=None):
-    """The fixed text of a driver question of a story: ids and the result class only."""
+def ask_text(why, flow, sid):
+    """The fixed text of a driver question of a story: ids only."""
     if epicstory.is_epic(sid) and why in (CI, MERGE):
         return epic_fix_text(why, flow)
     text = {
         'publish': f'The conductor of flow {flow} could not publish story {sid}.',
         'merge': f'The conductor of flow {flow} could not merge story {sid}.',
-        'ci-other': f'The checks of the pull request of story {sid} of flow {flow} ended with the '
-                    f'result `{result}`.',
         CI: f'The checks of the pull request of story {sid} of flow {flow} failed, and no fix '
             'attempt is left.',
         MERGE: f'The merge of story {sid} of flow {flow} has a conflict, and no fix attempt is '

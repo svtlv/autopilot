@@ -147,7 +147,8 @@ with open(os.environ['FAKE_MODEL_CALLS'], 'a', encoding='utf-8') as f:
 [result] = find('Write exactly one JSON object to `(.+)`:$', job)
 Path(result).write_text(json.dumps({'outcome': 'fixed', 'summary': 'fixed and published'}))
 '''
-# the fake gh of test_autopilot_steps, and its check: `pr view URL --json state,statusCheckRollup`
+# the fake gh of test_autopilot_steps, and its check: `pr view URL --json state,statusCheckRollup`. The
+# check is required, and the base branch has no rulesets. The file FAKE_CI_DOWN makes one view fail
 CHECKED_GH = FAKE_PRS + '''
 import subprocess
 
@@ -166,14 +167,30 @@ def check(head):
     return sha, verdict
 
 
+if args[:1] == ['api']:
+    if args[-1] == 'graphql' or 'graphql' in args:
+        number = next(a for a in args if a.startswith('number=')).partition('=')[2]
+        [pr] = [p for p in prs if p['url'].endswith(f'/{number}')]
+        commit = {'oid': check(pr['head'])[0], 'statusCheckRollup': {'contexts': {
+            'nodes': [{'name': 'compile', 'isRequired': True}]}}}
+        print(json.dumps({'data': {'repository': {'pullRequest': {
+            'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}}}}))
+    else:
+        print('[]')
+    sys.exit(0)
 if args[:2] == ['pr', 'view'] and 'statusCheckRollup' in args[-1]:
+    down = Path(os.environ.get('FAKE_CI_DOWN') or 'none')
+    if down.exists():
+        down.unlink()
+        sys.exit(1)
     [pr] = [p for p in prs if p['url'] == args[2]]
     sha, verdict = check(pr['head'])
     with open(os.environ['FAKE_CI_CALLS'], 'a') as f:
         f.write(json.dumps([args[2], sha, verdict]) + '\\n')
     print(json.dumps({'state': pr['state'].upper(), 'statusCheckRollup': [
         {'name': 'compile', 'status': 'COMPLETED', 'conclusion': verdict}],
-        'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'headRefOid': sha}))
+        'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'headRefOid': sha,
+        'baseRefName': pr['base'], 'url': pr['url']}))
     sys.exit(0)
 ''' + GH[len(FAKE_PRS):]
 
@@ -215,7 +232,7 @@ class EndGitCase(EndToEnd):
         self.model_calls = base / 'model.jsonl'
         self.env.update(FAKE_WORK=str(self.work_file), FAKE_CI_CALLS=str(self.ci_calls),
                         FAKE_MODEL_CALLS=str(self.model_calls), FAKE_REMOTE=str(self.remote),
-                        FAKE_PR_STATE=str(base / 'prs.json'))
+                        FAKE_PR_STATE=str(base / 'prs.json'), FAKE_CI_DOWN=str(base / 'down'))
         del self.env[conductend.SWITCH]  # the end stages are on
         self.procs, self.deliver = [], mock.Mock()
         real = jobs.launch_job
@@ -286,6 +303,18 @@ class EndGitCase(EndToEnd):
 
     def story_record(self, sid):
         return conductrec.story(self.record(), sid)
+
+    def commit_record(self, sid):
+        """The CI record of the published commit of the story."""
+        return conductrec.commit(self.record(), self.step_info(sid)['published_sha'])
+
+    def host_retries(self, count):
+        """The wait ends after `count` more failed reads in a row, with no time between them."""
+        real = retry.ci_limits
+        patcher = mock.patch.object(
+            retry, 'ci_limits', lambda flow: real(flow)._replace(retries=count, delay=0))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def step_info(self, sid):
         return self.flow_json(self.flow)['steps'][sid]
@@ -439,7 +468,7 @@ class Scenario(EndGitCase):
         requests.write_text(requests.read_text(encoding='utf-8').replace('"open"', '"merged"'),
                             encoding='utf-8')
         self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual(self.story_record('1')['ci']['checks']['result'], 'merged')
+        self.assertEqual(self.commit_record('1')['result'], 'merged')
         self.assertEqual([s.split(' (')[0] for s in self.epic_log('-5')[:4]], [
             'Merge pull request #11', 'docs(epic): story 1 done',
             'Merge story 2: Digest setups', 'docs(epic): story 2 done'])
@@ -475,29 +504,46 @@ class Scenario(EndGitCase):
         self.assertEqual((self.decisions(), len(flows.flow_questions(self.flow))), ([], 1))
         self.assert_flow_done()
 
-    def test_no_gh_merges_with_no_ci_wait(self):
-        self.begin({'1': CATALOG, '2': BROKEN})  # nobody reads a check, so the fault stays
+    def test_a_missing_gh_merges_nothing(self):
+        self.begin({'1': CATALOG, '2': SETUPS})
+        self.host_retries(1)
         # `design start` refuses a repository with no gh (`steps.publish_access`): it goes after it
         for path in (Path(self.tmp.name) / 'bin').glob('gh*'):
             path.unlink()
-        self.calls.unlink()
-        self.assertIsNone(self.passes(lambda: (self.record()['epic'] or {}).get('ask')))
-        for sid in ('1', '2'):
-            step = self.step_info(sid)
-            self.assertEqual((step.get('pr'), step['pr_skipped']), (None, publish.NO_TOOL))
-            self.assertIsNone(self.story_record(sid)['ci'])
-            self.assertIn(f'story {sid} goes on with no CI wait', self.notes())
-            self.assert_story_ended(sid)
-        self.assertEqual(self.epic_log('-5')[:4], [
-            'Merge story 1: Crawler catalog', 'docs(epic): story 1 done',
-            'Merge story 2: Digest setups', 'docs(epic): story 2 done'])
-        self.assertEqual((self.gh(), lines(self.ci_calls), self.decisions()), ([], [], []))
-        # the epic is on the remote, and the user decides about its pull request
-        [q] = flows.flow_questions(self.flow)
-        self.assertEqual(q['options'], [conductasks.FINISH, conductend.TRY_AGAIN])
-        self.assertEqual(self.flow_json(self.flow)['state'], 'active')
-        questions.answer(q['qid'], choice=1)
         self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
+        one, two = self.step_info('1'), self.step_info('2')
+        self.assertEqual((one.get('pr'), one['pr_skipped']), (None, publish.NO_TOOL))
+        self.assertEqual((one['state'], one['no_proof'], one['last_look']),
+                         ('blocked', one['published_sha'], True))
+        self.assertEqual((two['state'], two['blocked_by']), ('blocked', ['1']))
+        self.assertEqual(self.remote_sha(one['branch']), one['published_sha'])  # its work is there
+        self.assertNotIn('Merge story 1', ' '.join(self.epic_log()))
+        self.assertEqual((lines(self.ci_calls), self.decisions(), flows.flow_questions(self.flow)),
+                         ([], [], []))
+        [problem] = retry.problems(self.flow).values()
+        self.assertEqual((problem['what'], problem['state']),
+                         (conductasks.WITH_NO_PROOF[conductasks.NO_REQUEST][0], 'open'))
+        self.assertEqual(self.flow_json(self.flow)['state'], 'active')  # its work did not end
+        # the manual command gives no way around the proof
+        with self.assertRaisesRegex(flows.FlowError, 'no check result permits the merge'):
+            epicmerge.merge_step(self.flow, '1')
+        self.assertEqual(self.step_info('1')['state'], 'blocked')
+
+    def test_the_last_look_merges_the_story_and_its_dependent_story_runs(self):
+        self.begin({'1': CATALOG, '2': SETUPS})
+        self.host_retries(0)
+        Path(self.env['FAKE_CI_DOWN']).write_text('', encoding='utf-8')  # the first read fails
+        self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
+        one, two = self.step_info('1'), self.step_info('2')
+        self.assertEqual([h['to'] for h in one['history']][-3:], ['blocked', 'merging', 'done'])
+        self.assertEqual([key for key in flows.NO_PROOF if key in one], [])
+        self.assertEqual(self.epic_log('-5')[:4], [
+            f"Merge story 1: Crawler catalog ({one['pr']})", 'docs(epic): story 1 done',
+            f"Merge story 2: Digest setups ({two['pr']})", 'docs(epic): story 2 done'])
+        self.assertEqual([p['state'] for p in retry.problems(self.flow).values()], ['solved'])
+        for sid in ('1', '2'):
+            self.assert_story_ended(sid)
+        self.assertEqual((self.decisions(), flows.flow_questions(self.flow)), ([], []))
         self.assert_flow_done()
 
 

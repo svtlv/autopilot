@@ -10,6 +10,11 @@ key of a POST is `POST <path>`. The key of a later GraphQL page is `graphql afte
 with no answer is an HTTP 404, and `http_error` makes each other error. The fake gives the pages of
 a list. As the host does, it gives the jobs of the newest attempt only and the runs of one commit.
 
+With no `FAKE_CI_API`, the rules come from the answer itself: the base branch has no rulesets, and
+each check is required, but not a row with `isRequired` false. The optional file `FAKE_CI_REQUESTS`
+holds a JSON object {URL of a request: {field: value}}: these fields replace those of the answer for
+this request. So each request can have its own head (`headRefOid`) and its own checks.
+
 `FakeHost` puts both programs on the PATH of one test. With `inside`, the calls of the driver run the
 same source in the test process: a test of many answers starts no process. `recorded` reads one file of
 `tests/fixtures/ci`: answers of the real hosts, cut to the fields that the driver reads.
@@ -37,6 +42,24 @@ FAKE_CHECKS = '''\
 import json, os, sys
 from pathlib import Path
 tool, args = Path(sys.argv[0]).stem, sys.argv[1:]
+def view(url):
+    """(text, JSON) of the answer for the request at url; None for a text that is no JSON."""
+    text = Path(os.environ['FAKE_CI_ANSWER']).read_text()
+    if text == 'error':
+        print('HTTP 401: bad token secret-token', file=sys.stderr)
+        sys.exit(1)
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return text, None
+    if tool == 'gh' and isinstance(found, dict) and 'state' in found:
+        if 'mergeable' not in found:
+            found.update(mergeable='MERGEABLE', mergeStateStatus='CLEAN')
+        own = Path(os.environ.get('FAKE_CI_REQUESTS') or 'none')
+        if own.is_file():
+            found.update(json.loads(own.read_text(encoding='utf-8')).get(url) or {})
+        text = json.dumps(found)
+    return text, found
 with open(os.environ['FAKE_CI_CALLS'], 'a') as f:
     f.write(json.dumps([tool] + args) + '\\n')
 if args[0] == 'api':
@@ -56,7 +79,18 @@ if args[0] == 'api':
         key = path + (' after ' + fields['after'] if 'after' in fields else '')
     else:
         key = path if method == 'GET' else method + ' ' + path
-    known = json.loads(Path(os.environ['FAKE_CI_API']).read_text(encoding='utf-8'))
+    if 'FAKE_CI_API' in os.environ:
+        known = json.loads(Path(os.environ['FAKE_CI_API']).read_text(encoding='utf-8'))
+    elif path == 'graphql':
+        request = view('https://github.com/{owner}/{name}/pull/{number}'.format(**fields))[1]
+        nodes = [{'name': row['name'], 'isRequired': row.get('isRequired', True)}
+                 for row in request['statusCheckRollup']]
+        commit = {'oid': request.get('headRefOid'),
+                  'statusCheckRollup': {'contexts': {'nodes': nodes}}}
+        known = {key: {'data': {'repository': {'pullRequest': {
+            'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}}}}}
+    else:
+        known = {key: []} if '/rules/branches/' in key else {}
     found = known.get(key, {'http_error': [404, 'Not Found']})
     if isinstance(found, dict) and 'http_error' in found:
         status, message = found['http_error']
@@ -80,35 +114,25 @@ if args[0] == 'api':
         found = cut
     print(json.dumps(found))
     sys.exit(0)
-answer = Path(os.environ['FAKE_CI_ANSWER']).read_text()
-if answer == 'error':
-    print('HTTP 401: bad token secret-token', file=sys.stderr)
-    sys.exit(1)
-try:
-    found = json.loads(answer)
-except ValueError:
-    found = None
-if tool == 'gh' and isinstance(found, dict) and 'state' in found and 'mergeable' not in found:
-    found.update(mergeable='MERGEABLE', mergeStateStatus='CLEAN')
-    answer = json.dumps(found)
-print(answer)
+print(view(args[2] if len(args) > 2 else '')[0])
 '''
 
 
 PROGRAM = compile(FAKE_CHECKS, 'fake host tool', 'exec')
 
 
-def run_check(conclusion='', status='COMPLETED'):
-    """A check run of statusCheckRollup, as gh prints it."""
-    return {'__typename': 'CheckRun', 'name': 'secret-check-name', 'status': status,
-            'conclusion': conclusion}
+def run_check(conclusion='', status='COMPLETED', name='secret-check-name', required=True):
+    """A check run of statusCheckRollup, as gh prints it. required: what the fake says for it."""
+    return {'__typename': 'CheckRun', 'name': name, 'status': status, 'conclusion': conclusion,
+            'isRequired': required}
 
 
-def answer(*rows, state='OPEN', merge='clean', head=None):
-    """The JSON answer of `gh pr view`: the check runs and the merge state that the host says."""
+def answer(*rows, state='OPEN', merge='clean', head=None, **fields):
+    """The JSON answer of `gh pr view`: the check runs and the merge state that the host says.
+    fields: more fields of the answer, such as `mergeStateStatus`."""
     mergeable, status = MERGE_FIELDS[merge]
     found = {'state': state, 'statusCheckRollup': list(rows), 'mergeable': mergeable,
-             'mergeStateStatus': status}
+             'mergeStateStatus': status, 'baseRefName': 'master', **fields}
     if head:  # the commit that the host shows as the head of the request
         found['headRefOid'] = head
     return json.dumps(found)
