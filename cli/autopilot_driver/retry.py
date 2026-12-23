@@ -250,7 +250,7 @@ def ci_limits(flow):
     values, bad = read(repo_of(flow))
     note_bad(flow, bad)
     return ciwait.Limits(*(pick(values, step, field)[0] for step, field in (
-        ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'))))
+        ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'), ('ci', 'wait'))))
 
 
 def story_start_limit(repo, flow=None):

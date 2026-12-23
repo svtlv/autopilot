@@ -106,19 +106,19 @@ Other decisions:
 **Files:**
 - Modify: `ciwait.py`, `retry.py`, `tests/test_autopilot_ciwait.py`, `tests/test_autopilot_retry.py`
 
-- [ ] Add a pure function: checks, rules, head, recorded commit and limits give the result of the commit and the lists `skipped`, `unavailable`, `unfinished` and `permitted failures`.
-- [ ] With no failed check, a check that runs or waits keeps the wait. After `ci_wait`, it is `unfinished`. A required name with no check counts the same way.
-- [ ] With a failed check, only a running check keeps the wait. When no check runs, the result is `failed`, also while a check waits for a runner.
-- [ ] Order: `failed`, then a required `unavailable`, `unfinished` or refused skip. When each check was skipped, the result is `skipped`. An `unavailable` or `unfinished` check that is not required does not hold the merge.
-- [ ] A skipped required check with a missing or unknown merge state keeps the wait, so the driver reads it again inside `ci_wait`. After `ci_wait`, it is `skip-refused`.
-- [ ] Give no result for a head that is not the recorded commit, or for no head, inside `ci_wait`. `none` needs no required check, an empty list after `no_checks_wait` and, after a conflict, a known merge state.
-- [ ] When the host answers after `ci_wait` and the head is still missing or different, give the terminal result `unknown` with the cause `other-head`. Count no check of that read. This result blocks the story (Task 4).
-- [ ] `host_retries` + 1 failed reads in a row give `unknown`. A failed rules read is a failed read. An offline read counts nothing.
-- [ ] Add `ci_wait` to `ciwait.Limits` and `retry.ci_limits`. Clean check names with `retry.clean` before any store.
-- [ ] Test each result, a skipped required check (accepted, not accepted, unknown merge state and then known), a skipped optional check, `allow_failure`, a wrong head and the end of `ci_wait`.
-- [ ] Test a head that never matches and a head that is never there: before `ci_wait` there is no result, and after it the result is `unknown`.
-- [ ] Test a failed check beside a check that waits for a runner (`failed`), and beside a running check (wait).
-- [ ] Run `python3 -m unittest tests.test_autopilot_ciwait tests.test_autopilot_retry`.
+- [x] Add a pure function: checks, rules, head, recorded commit and limits give the result of the commit and the lists `skipped`, `unavailable`, `unfinished` and `permitted failures`.
+- [x] With no failed check, a check that runs or waits keeps the wait. After `ci_wait`, it is `unfinished`. A required name with no check counts the same way.
+- [x] With a failed check, only a running check keeps the wait. When no check runs, the result is `failed`, also while a check waits for a runner.
+- [x] Order: `failed`, then a required `unavailable`, `unfinished` or refused skip. When each check was skipped, the result is `skipped`. An `unavailable` or `unfinished` check that is not required does not hold the merge.
+- [x] A skipped required check with a missing or unknown merge state keeps the wait, so the driver reads it again inside `ci_wait`. After `ci_wait`, it is `skip-refused`.
+- [x] Give no result for a head that is not the recorded commit, or for no head, inside `ci_wait`. `none` needs no required check, an empty list after `no_checks_wait` and, after a conflict, a known merge state.
+- [x] When the host answers after `ci_wait` and the head is still missing or different, give the terminal result `unknown` with the cause `other-head`. Count no check of that read. This result blocks the story (Task 4).
+- [x] `host_retries` + 1 failed reads in a row give `unknown`. A failed rules read is a failed read. An offline read counts nothing.
+- [x] Add `ci_wait` to `ciwait.Limits` and `retry.ci_limits`. Clean check names with `retry.clean` before any store.
+- [x] Test each result, a skipped required check (accepted, not accepted, unknown merge state and then known), a skipped optional check, `allow_failure`, a wrong head and the end of `ci_wait`.
+- [x] Test a head that never matches and a head that is never there: before `ci_wait` there is no result, and after it the result is `unknown`.
+- [x] Test a failed check beside a check that waits for a runner (`failed`), and beside a running check (wait).
+- [x] Run `python3 -m unittest tests.test_autopilot_ciwait tests.test_autopilot_retry`.
 
 ### Task 3: Keep one CI record for each commit and retry a job with no runner
 

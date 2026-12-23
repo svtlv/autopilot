@@ -21,7 +21,7 @@ import autopilot_fakegh as fake  # noqa: E402
 
 URL = 'https://github.com/o/r/pull/11'
 SHA, OLD = 'a' * 40, 'b' * 40
-LIMITS = ciwait.Limits(9, 60, 300)  # the tenth error in a row ends the wait
+LIMITS = ciwait.Limits(9, 60, 300, 14400)  # the tenth error in a row ends the wait
 
 
 class Epicready(unittest.TestCase):
@@ -177,7 +177,7 @@ class Epicready(unittest.TestCase):
     def test_after_an_error_the_next_lookup_waits_for_the_delay_of_the_limits(self):
         self.answer.write_text('error')
         record = self.record(errors=1, polled=120)
-        epicready.read(URL, None, SHA, record, ciwait.Limits(9, 600, 300))
+        epicready.read(URL, None, SHA, record, ciwait.Limits(9, 600, 300, 14400))
         self.assertEqual(self.lookups(), 0)
         epicready.read(URL, None, SHA, record, LIMITS)
         self.assertEqual(self.lookups(), 1)
