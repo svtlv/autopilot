@@ -77,9 +77,21 @@ def advance_once(ref):
         return record(ref)
 
 
+def known(ref):
+    """Refuse an id that the flow never had: it has no folder. `decide.advance` takes each ref as
+    one of a real decision, so it would wait for the record."""
+    flow, did = decide.parse_ref(ref)
+    home = decide.folder(flow, did)
+    if not home.is_dir():
+        common.on_missing(common.flow_dir(flow))  # a lost state folder: the mirror brings it back
+    if not home.is_dir():
+        raise decide.DecisionError(f'unknown decision: {ref}')
+
+
 def cmd_decide_wait(args):
     end = time.monotonic() + max(0, args.timeout)
     try:
+        known(args.decision)
         rec = advance_once(args.decision)
         while rec.get('state') != 'settled' and time.monotonic() < end:
             time.sleep(min(POLL_S, max(0.0, end - time.monotonic())))

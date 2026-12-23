@@ -96,7 +96,8 @@ def resumed(begun):
 
 def due(rec):
     """True when the decision waits and its delay is over: its next advance starts a model."""
-    return rec.get('state') == 'waiting' and not resumed(rec['starts'][-1]) \
+    return rec.get('state') == 'waiting' and bool(rec['starts']) \
+        and not resumed(rec['starts'][-1]) \
         and retry.check(*key(rec))['state'] == 'ready'
 
 

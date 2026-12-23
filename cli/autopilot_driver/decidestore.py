@@ -1,12 +1,23 @@
 """The record of a decision of the decision model (Story 10): its ref, its folder
 `<flow_dir>/decisions/<id>/`, `decision.json`, its lock and its log lines. `decide` moves the
-record; this module only reads and writes it."""
+record; this module only reads and writes it.
+
+`read_safe` is the read of a past decision: it raises nothing, and it says why it has no record
+(`missing`, `damaged` or `denied`). `read_record` is for a caller that reports a wrong id.
+
+`starts.json` is beside the record: the flow, the story, the session of the subject and the number
+of the starts. `save` writes it first, so the budget of the story (`decidebudget`) also counts a
+decision whose record cannot be read."""
+import json
 import re
 
-from . import common, decidelaunch
+from . import common, decidejob, decidelaunch
 
 REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>d[0-9]+)')
 OUT_DIR = decidelaunch.OUT_DIR  # the folder of a decision that the model may write: result.json
+RECORD, STARTS = 'decision.json', 'starts.json'
+STATES = ('starting', 'running', 'waiting', 'lost', 'checking', 'asking', 'settled')
+MISSING, DAMAGED, DENIED = 'missing', 'damaged', 'denied'  # why a record cannot be read
 
 
 class DecisionError(ValueError):
@@ -38,8 +49,39 @@ def result_file(flow, did):
     return folder(flow, did) / OUT_DIR / 'result.json'
 
 
+def valid(rec, flow, did):
+    """True for a record of this decision that `decide` can move. It asks only for fields that a
+    record of 2.2.1 has too."""
+    if not isinstance(rec, dict) or not isinstance(rec.get('subject'), dict):
+        return False
+    starts, job = rec.get('starts'), rec.get('job')
+    return (rec.get('id'), rec.get('flow'), rec.get('ref')) == (did, flow, ref_of(flow, did)) \
+        and rec.get('event') in tuple(decidejob.EVENTS) and rec.get('state') in STATES \
+        and isinstance(starts, list) and all(isinstance(s, dict) for s in starts) \
+        and isinstance(job, str) and bool(job)
+
+
+def read_safe(flow, did):
+    """(record, None), or (None, why): MISSING, DAMAGED (no JSON, or no valid record of this
+    decision) or DENIED (an access error: the file can be a good record)."""
+    path = folder(flow, did) / RECORD
+    try:
+        if not path.exists():
+            common.on_missing(common.flow_dir(flow))  # a lost state folder: the mirror has it
+        rec = common.read_json(path)
+        if not valid(rec, flow, did):  # it gives one default for each failure: read again
+            rec = json.loads(path.read_bytes())
+    except FileNotFoundError:
+        return None, MISSING
+    except OSError:
+        return None, DENIED
+    except ValueError:
+        return None, DAMAGED
+    return (rec, None) if valid(rec, flow, did) else (None, DAMAGED)
+
+
 def read_record(flow, did):
-    path = folder(flow, did) / 'decision.json'
+    path = folder(flow, did) / RECORD
     if not path.exists():
         common.on_missing(common.flow_dir(flow))  # a lost state folder: the mirror brings it back
     rec = common.read_json(path)
@@ -48,8 +90,27 @@ def read_record(flow, did):
     return rec
 
 
+def read_starts(flow, did):
+    """`starts.json` of the decision ({flow, story, subject: {session}, starts}); {} for none, or
+    for a file that is not valid."""
+    kept = common.read_json(folder(flow, did) / STARTS)
+    if isinstance(kept, dict) and kept.get('flow') == flow \
+            and isinstance(kept.get('subject'), dict) and type(kept.get('starts')) is int:
+        return kept
+    return {}
+
+
 def save(rec):
-    common.write_json(folder(rec['flow'], rec['id']) / 'decision.json', rec)
+    """Write the record, and `starts.json` before it: a kill between the two counts a start too
+    much, never one too few. The number never goes down: an older record can come back."""
+    flow, did = rec['flow'], rec['id']
+    old = read_starts(flow, did)
+    new = {'flow': flow, 'story': rec.get('story'),
+           'subject': {'session': rec['subject'].get('session')},
+           'starts': max(len(rec['starts']), old.get('starts', 0))}
+    if new != old:
+        common.write_json(folder(flow, did) / STARTS, new)
+    common.write_json(folder(flow, did) / RECORD, rec)
 
 
 def record_lock(flow, did, **how):

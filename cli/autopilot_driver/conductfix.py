@@ -72,6 +72,7 @@ CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their
 FIXED, WAIT, USER, LATER = 'fixed', 'wait', 'user', 'later'
 ENTRY = {'refs': [], 'answered': False, 'answer': None, 'base': 0, 'exhausted': False}
 LIVE = ('starting', 'running', 'lost')  # the states of a decision whose model can still work
+NO_MODEL = ('waiting', 'checking', 'asking')  # the open states of a decision with no live model
 MAX_FILES = 20                 # the conflict files that the event text names
 
 note = conductprompt.note
@@ -131,7 +132,8 @@ def settled(flow, sid, story, why, stop=False):
                 and conductheal.stop_old(flow, sid, view['session'], why):
             view = decide.advance(ref)
         if view.get('state') != 'settled':
-            done = done and stop and view.get('state') not in LIVE  # `checking`: no model runs
+            # `unreadable` is not in NO_MODEL: a model of that decision can still run
+            done = done and stop and view.get('state') in NO_MODEL
             continue
         qid = view.get('qid' if view.get('outcome') == 'asked' else 'driver_question')
         q = conductprompt.find_question(flow, qid)
@@ -239,7 +241,8 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     if not used(entry):  # a new cycle: the outcome of the old one does not count
         return attempt()
     ref = entry['refs'][-1]
-    if gone and decidetries.due(decide.read_record(*decide.parse_ref(ref))) and gone():
+    rec = decide.read_safe(*decide.parse_ref(ref))[0] if gone else None
+    if rec and decidetries.due(rec) and gone():
         view = decide.advance(ref, abandon=True)  # the user ended the cause during the delay
         return FIXED if view.get('state') == 'settled' else WAIT  # WAIT: a resume runs
     view = decide.advance(ref)
@@ -260,12 +263,12 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
 def checked(flow, sid, story):
     """(commit, request) that the newest `ci-failed` decision read before it checked the fix, or
     the published ones now when no decision has them (the cause went away). A publish after the
-    check is no part of it: the merge refuses another commit or another request."""
+    check is no part of it: the merge refuses another commit or another request. None when the
+    record cannot be read now: its commit is not known, so the caller waits."""
     ref = (entry_of(story, CI)['refs'] or [None])[-1]
-    try:
-        rec = decide.read_record(*decide.parse_ref(ref)) if ref else {}
-    except decide.DecisionError:
-        rec = {}
+    rec = decide.read_safe(*decide.parse_ref(ref))[0] if ref else {}
+    if rec is None:
+        return None
     if rec.get('sha'):
         return rec['sha'], rec.get('checked_pr')
     info = flows.load_flow(flow) or {}
@@ -277,12 +280,15 @@ def checked(flow, sid, story):
 def keep_sha(view):
     """Put the commit and the request that a check of the retry read (`sha`, `checked_pr` of the
     view) into the saved decision: `checked` reads them there, so a publish after the check is no
-    part of the checked fix."""
+    part of the checked fix. False when the record cannot be read now: nothing is written."""
     flow, did = decide.parse_ref(view['ref'])
     with decide.record_lock(flow, did):
-        rec = decide.read_record(flow, did)
+        rec = decide.read_safe(flow, did)[0]
+        if rec is None:
+            return False
         rec['sha'], rec['checked_pr'] = view.get('sha'), view.get('checked_pr')
         decide.save(rec)
+    return True
 
 
 def idle(story):
@@ -367,6 +373,5 @@ def gave_up(conductor, sid, event, view, attempt):
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
     if fixed:
-        keep_sha(view)
-        return FIXED
+        return FIXED if keep_sha(view) else WAIT  # the next pass checks the real state again
     return USER if problem in decidecheck.NEEDS_USER else attempt()

@@ -75,8 +75,8 @@ from pathlib import Path
 
 from . import (
     ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
-    decidelegacy, decideroute, decidestore, decidetries, epicstory, flows, guard, questions,
-    sessions, simplestory)
+    decidelegacy, decidelost, decideroute, decidestore, decidetries, epicstory, flows, guard,
+    questions, sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -94,8 +94,8 @@ DecisionError, REF_RE = decidestore.DecisionError, decidestore.REF_RE
 ref_of, parse_ref = decidestore.ref_of, decidestore.parse_ref
 decisions_dir, folder, result_file = \
     decidestore.decisions_dir, decidestore.folder, decidestore.result_file
-read_record, save, record_lock, log = \
-    decidestore.read_record, decidestore.save, decidestore.record_lock, decidestore.log
+read_record, read_safe, save, record_lock, log = decidestore.read_record, \
+    decidestore.read_safe, decidestore.save, decidestore.record_lock, decidestore.log
 
 
 def flow_quiet(flow):
@@ -277,18 +277,18 @@ def advance(ref, abandon=False):
     """Move the decision one step on and return its view. It is idempotent: a settled decision
     stays as it is, a live session gives `running` and a lost one `lost` (fix: AP resume).
     abandon: nobody needs the result now; no new start and no driver question, also later. A lost
-    session of such a decision ends, so the decision settles."""
+    session of such a decision ends, so the decision settles. A failed read gives `unreadable`."""
     flow, did = parse_ref(ref)
-    rec = read_record(flow, did)
-    if rec.get('state') == 'settled':
-        return view(rec)
-    with record_lock(flow, did):
-        rec = read_record(flow, did)
-        if abandon and not rec.get('abandoned'):
-            rec['abandoned'] = True
-            save(rec)
-        step(rec)
-    return view(rec)
+    rec, why = read_safe(flow, did)
+    if rec and rec['state'] != 'settled':
+        with record_lock(flow, did):
+            rec, why = read_safe(flow, did)  # the first read does not make this one safe
+            if rec:
+                if abandon and not rec.get('abandoned'):
+                    rec['abandoned'] = True
+                    save(rec)
+                step(rec)
+    return view(rec) if rec else decidelost.failed_read(flow, did, why)  # with no lock held
 
 
 def step(rec):

@@ -55,6 +55,7 @@ FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
     FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
+    FLOW + 'decisions/d<N>/starts.json': 'the counted starts of a decision (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
     SESSION + 'seen.json': 'the cursor of the chat in a session (driver.md)'}

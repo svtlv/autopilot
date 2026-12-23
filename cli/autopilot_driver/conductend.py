@@ -273,7 +273,10 @@ def ci_stage(conductor, sid, step, story, info):
         return out
     # a new CI record goes into the same write as the stage: a kill never leaves the stage `ci`
     # with a fix that counts for later checks. It has the commit and request that the check read
-    step, (sha, pr) = step_of(flow, sid), conductfix.checked(flow, sid, story)
+    step, found = step_of(flow, sid), conductfix.checked(flow, sid, story)
+    if found is None:  # the record of the decision cannot be read: no commit is verified
+        return None
+    sha, pr = found
     ci = conductci.new(pr or step.get('pr') or url, sha)
     if out == conductfix.FIXED:
         return to_merge(flow, sid, step, story, 'its checks pass now', ci=ci)

@@ -191,9 +191,13 @@ def cycle(conductor, event, info, files=None):
 def fixed(flow, event, story, info):
     """The fix of the event is done and checked: new cycles and a new CI record for the commit that
     was checked, in one write, and the news line before it (its ref is the decision, so a kill
-    between the two repeats the step and writes no second line)."""
-    sha, pr = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
+    between the two repeats the step and writes no second line). A decision whose record cannot be
+    read has no verified commit: nothing changes, and the next pass looks again."""
+    found = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
         else conductfix.checked(flow, EPIC, story)
+    if found is None:
+        return None
+    sha, pr = found
     ref = conductfix.entry_of(story, event)['refs'][-1]
     stage(flow, epicstage.CONFLICT if event == MERGE else epicstage.CHECKS, f'decision {ref}',
           ref=ref)
@@ -216,7 +220,10 @@ def later(flow, event, story, info):
             return None
         sha = epicstory.head_of(info)
     else:
-        sha, pr = conductfix.checked(flow, EPIC, story)
+        found = conductfix.checked(flow, EPIC, story)
+        if found is None:
+            return None  # the record of the decision cannot be read now
+        sha, pr = found
     conductrec.update_story(flow, EPIC, ci=conductci.new(pr, sha))
     return None
 
