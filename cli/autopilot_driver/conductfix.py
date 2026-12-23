@@ -8,7 +8,8 @@ or while a conflict stopped its merge:
                   │        or it blocks the story (`ci-failed` of a story: no question)
                   │                                    `Try again` ──► renew: a new cycle
                   ▼ yes
-         ┌──► one decision model ──┬─► fixed: FIXED, the driver checked the fix
+         ┌──► one decision model ──┬─► fixed: FIXED, the driver checked the fix. The caller waits
+         │                         │      for the checks of a conflict fix, then it merges
          │                         ├─► asked: the queue question waits for its answer ──┐
          │                         ├─► gave-up: `Try the decision again` ───────────────┤
          │                         ├─► USER: only the user can change its checks        │
@@ -48,6 +49,8 @@ Rules:
 - The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
   a delayed retry of its model and before the limit question, and never while a model runs or a
   question waits. A stop answer comes first.
+- The model of a conflict only makes and publishes the resolution. It never merges the story: FIXED
+  says that the resolution is published (`decidecheck.resolved`), not that its checks pass.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
   decision. The model of a merged story ends first. A story that a newer run, a requeue or an end
   with no merge took away stops its model: it would commit in the worktree of the new work. Its
@@ -57,9 +60,9 @@ Rules:
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
   same `attempts`, the same checks of the real state (`decidecheck`) and the same limit question.
   Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
-  to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
-  decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
-  question has no timer (no other story can go on, `conductstop`).
+  to the base, and no `AP publish` (`epic_text`). The request of its `ci-failed` decisions is the
+  final one (`request_of`), and `checked` gives the head of the branch. Its limit question has no
+  timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
 `decidebudget`, `decidecheck`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
@@ -199,9 +202,9 @@ def epic_text(event, flow, facts, attempt, answer=None):
 
 def event_text(event, flow, sid, facts, attempt, answer=None):
     """The event text of the job of one attempt. facts: `session` (the published run), then `pr`
-    and `checks` ({failed, total}) for CI, or `branch`, `worktree` (of the integration branch) and
-    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. The epic has its
-    own text (`epic_text`)."""
+    and `checks` ({failed, total}) for CI, or `branch` (the integration branch) and `conflicts` for
+    MERGE. answer: [question, answer] of the user for this attempt. The epic has its own text
+    (`epic_text`)."""
     if epicstory.is_epic(sid):
         return epic_text(event, flow, facts, attempt, answer)
     short = conductprompt.short
@@ -222,8 +225,8 @@ def event_text(event, flow, sid, facts, attempt, answer=None):
                      'resolve each file, run the tests and commit.')
     lines.append(f"Publish the new commit: AP publish {facts['session']} --step {sid}.")
     if event == MERGE:
-        lines.append(f"Then go to {facts['worktree']} and merge the story: AP design merge {sid} "
-                     f'--flow {flow}.')
+        lines.append('Do not merge the story: the driver waits for the checks of this commit and '
+                     'merges it.')
     if answer:
         question, chosen = (short(t) for t in answer)
         lines += [f'The last decision asked: {question}', f'The answer: {chosen}',

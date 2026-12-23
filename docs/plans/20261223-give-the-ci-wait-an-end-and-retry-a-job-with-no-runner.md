@@ -181,13 +181,13 @@ Other decisions:
 - Modify: `decidejob.py`, `conductfix.py`, `decide.py`, `decidecheck.py`, `conductend.py`, `data/decision-model.md`
 - Modify: the decision and fix test files
 
-- [ ] Remove `design merge` from the commands of `merge-conflict`, from its event text and from `data/decision-model.md`.
-- [ ] At the first start, keep the published commit of the story and the head of the epic branch in the decision record.
-- [ ] `fixed` needs: a new published commit, the recorded epic head inside it, and no open merge in the story worktree. A story that is `done` already also passes.
-- [ ] An old record with no start facts needs the same proof. The published commit is not `conflict_sha` (the story commit that conflicted). It contains the head that the epic branch has now, and no merge is open.
-- [ ] After `fixed`, call `recheck`: a new CI record, the CI wait, the proof and then `design merge`.
-- [ ] Test: a resolution that merges only after its checks; a resolution with failed checks; a resolution with no published commit; an open merge; an old record whose new commit does not contain the epic head.
-- [ ] Run the changed decision and conductor fix test files.
+- [x] Remove `design merge` from the commands of `merge-conflict`, from its event text and from `data/decision-model.md`.
+- [x] At the first start, keep the published commit of the story and the head of the epic branch in the decision record. (`story_sha` and `epic_head`. `story_sha` is the published commit that conflicted. So a later attempt can use a resolution that an earlier attempt published already.)
+- [x] `fixed` needs: a new published commit, the recorded epic head inside it, and no open merge in the story worktree. A story that is `done` already also passes.
+- [x] An old record with no start facts needs the same proof. The published commit is not `conflict_sha` (the story commit that conflicted). It contains the head that the epic branch has now, and no merge is open.
+- [x] After `fixed`, call `recheck`: a new CI record, the CI wait, the proof and then `design merge`. (The fix cycle ends before the merge. So a new conflict gets its own cycle, also on a remote with no host, where no checks run.)
+- [x] Test: a resolution that merges only after its checks; a resolution with failed checks; a resolution with no published commit; an open merge; an old record whose new commit does not contain the epic head.
+- [x] Run the changed decision and conductor fix test files.
 
 ### Task 6: Use the same wait for a fix check and for the final request
 

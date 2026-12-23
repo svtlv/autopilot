@@ -754,8 +754,8 @@ class Merges(EndCase):
         return self.newest(MERGE)
 
     def model_merges(self):
-        """The model resolves the conflict, publishes and runs `design merge`; it still runs, so its
-        live session keeps the story worktree."""
+        """The user merges the story by hand while the model runs: `AP design merge`. The live
+        session keeps the story worktree."""
         self.kept = ['a live session works in it']
         with decide.in_folder(self.worktree('1')):
             publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
@@ -789,6 +789,116 @@ class Merges(EndCase):
             self.assertEqual(self.stage(), 'merge')  # no new plan next to the old model
         self.advance()
         self.assertEqual(self.stage(), 'plan')
+
+
+class Resolutions(EndCase):
+    """The model of a conflict publishes a resolution, and the conductor merges it after its checks.
+    The story worktree is a real repository, and it has the epic branch too."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran()
+        self.commit('1')
+        self.tree = self.worktree('1')
+        self.git(self.tree, 'branch', EPIC['branch'])
+        self.edit_flow_json(self.flow, epic={**EPIC, 'worktree': str(self.tree)})
+
+    def epic_moves(self):
+        """Another story merged: a new commit on the epic branch, with no checkout."""
+        ref = f"refs/heads/{EPIC['branch']}"
+        new = self.git(self.tree, 'commit-tree', '-p', ref, '-m', 'another story', f'{ref}^{{tree}}')
+        self.git(self.tree, 'update-ref', ref, new)
+
+    def conflict(self):
+        """The merge of story 1 stopped on a conflict: the commit that conflicted. Its decision runs."""
+        self.epic_moves()
+        self.conflicts['1'] = FILES
+        for _ in range(4):
+            if self.states()['1'] == 'blocked':
+                break
+            self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), len(self.merges)), ('merge', 1))
+        return self.step_info()['conflict_sha']
+
+    def resolve(self, published=True):
+        """The model merges the epic branch into the story branch, publishes and ends `fixed`; the
+        commit. The conductor makes one pass."""
+        self.git(self.tree, 'merge', '-q', '--no-ff', '--no-edit', EPIC['branch'])
+        if published:
+            with decide.in_folder(self.tree):
+                publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        self.model_ends(self.newest(MERGE), {'outcome': 'fixed', 'summary': 'published'})
+        self.assertIsNone(self.advance())
+        return self.git(self.tree, 'rev-parse', 'HEAD')
+
+    def merged(self):
+        """The published commit of each `design merge` that was no cleanup."""
+        return [sha for _, sha, state, _ in self.merges if state != 'done']
+
+    def test_a_resolution_merges_only_after_its_checks(self):
+        old = self.conflict()
+        rec = self.decision(self.newest(MERGE))
+        job = Path(rec['job']).read_text(encoding='utf-8')
+        self.assertNotIn('design merge', job)
+        self.assertIn('the driver waits for the checks of this commit', job)
+        self.checks_run()
+        new = self.resolve()
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merged()), ('ci', new, [old]))
+        self.advance()
+        self.assertEqual((self.stage(), self.ci_record()['strict'], self.merged()),
+                         ('ci', True, [old]))
+        self.checks_pass()
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((self.merged(), self.states()['1'], self.stage()),
+                         ([old, new], 'done', 'ended'))
+        self.assertEqual((len(self.decisions(MERGE)), self.open_questions()), (1, []))
+
+    def test_failed_checks_of_a_resolution_start_the_ci_cycle_and_no_merge(self):
+        old = self.conflict()
+        self.checks_fail()
+        self.resolve()
+        self.advance()
+        self.assertEqual((self.stage(), len(self.decisions(CI)), self.merged()), ('ci', 1, [old]))
+
+    def test_a_resolution_with_no_published_commit_gets_the_next_attempt(self):
+        old = self.conflict()
+        self.resolve(published=False)
+        self.assertEqual((self.stage(), len(self.decisions(MERGE)), self.merged()),
+                         ('merge', 2, [old]))
+        self.assertEqual(self.open_questions(), [])
+
+    def test_a_kill_after_the_fix_waits_for_the_checks_and_merges_one_time(self):
+        old = self.conflict()
+        with mock.patch.object(conductend, 'recheck', side_effect=Killed('recheck')), \
+                self.assertRaises(Killed):
+            self.resolve()
+        self.restart()
+        self.assertEqual((self.stage(), self.merged()), ('merge', [old]))
+        self.advance()
+        self.assertEqual((self.stage(), self.merged()), ('ci', [old]))
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((len(self.merged()), self.states()['1']), (2, 'done'))
+
+    def conflicts_again(self):
+        """The epic moved on: the resolution conflicts too. It gets its own fix cycle."""
+        self.conflict()
+        self.conflicts['1'] = FILES
+        self.resolve()
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((len(self.merged()), len(self.decisions(MERGE))), (2, 2))
+        self.assertEqual(conductfix.used(self.cycle(MERGE)), 1)
+        self.assertEqual(self.open_questions(), [])
+
+    def test_a_resolution_that_conflicts_again_gets_its_own_cycle(self):
+        self.conflicts_again()
+
+    def test_a_remote_with_no_host_merges_the_resolution_at_once_and_a_new_conflict_too(self):
+        with mock.patch.object(conductpush, 'no_host', return_value=True):
+            self.conflicts_again()
+            self.assertEqual(self.lookups(), 0)
 
 
 class Repaired(EndCase):
@@ -952,12 +1062,12 @@ class Repaired(EndCase):
         self.assertEqual([sha for _, sha, _, _ in self.merges], [new])  # at once: no new checks
         self.assertEqual((self.states()['1'], self.lookups()), ('done', lookups))
 
-    def test_a_conflict_that_the_decision_resolved_in_the_epic_worktree_keeps_its_path(self):
+    def test_a_story_that_the_job_of_an_older_driver_merged_keeps_its_path(self):
         self.to_merge()
         self.conflicts['1'] = FILES
         self.assertIsNone(self.advance())
         lookups = self.lookups()
-        with decide.in_folder(self.worktree('1')):  # the model merges the story by hand
+        with decide.in_folder(self.worktree('1')):  # its job still names `design merge`
             publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
         epicmerge.merge_step(self.flow, '1')
         self.model_ends(self.newest(MERGE), {'outcome': 'fixed', 'summary': 'merged'})

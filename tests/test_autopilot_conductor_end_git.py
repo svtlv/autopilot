@@ -7,8 +7,8 @@ supervisors, `publish.publish_run`, `epicmerge.merge_step`, the cleanup, the dec
 programs are fakes:
 
     ralphex   writes the plan of a story, and a run writes the files of FAKE_WORK and commits them
-    claude    the decision model: it reads its job file, then fixes, publishes and merges with the
-              commands that the job names
+    claude    the decision model: it reads its job file, then fixes and publishes with the command
+              that the job names. It merges no story
     gh        keeps the requests in a file. Its check reads the pushed commit in the bare remote:
               each Python file of src/ must compile
     ssh       serves the bare remote for `git@github.com:o/r.git` (the fixture EpicRepo), so
@@ -113,8 +113,8 @@ def git(*argv, check=True):
     subprocess.run(['git', *argv], check=check, capture_output=True)
 
 
-def ap(words, cwd=None):
-    res = subprocess.run([*driver, *words.split()], cwd=cwd, capture_output=True, text=True,
+def ap(words):
+    res = subprocess.run([*driver, *words.split()], capture_output=True, text=True,
                          encoding='utf-8')
     log['commands'].append([words.split()[0], res.returncode,
                             json.loads(res.stdout.strip().splitlines()[-1])])
@@ -139,9 +139,6 @@ else:
         git('add', name)
     git('commit', '-q', '--no-edit')
 ap(*find(r'AP (publish \\S+ --step \\S+)\\.$', job))
-if event == 'merge-conflict':
-    folder, words = find(r'^Then go to (.+) and merge the story: AP (design merge .+)\\.$', job)
-    ap(words, folder)
 with open(os.environ['FAKE_MODEL_CALLS'], 'a', encoding='utf-8') as f:
     f.write(json.dumps(log) + '\\n')
 [result] = find('Write exactly one JSON object to `(.+)`:$', job)
@@ -441,11 +438,20 @@ class Scenario(EndGitCase):
         self.assertNotIn('blocked', [h['to'] for h in self.step_info(other)['history']])
         [call] = lines(self.model_calls)
         self.assertEqual([(command, code) for command, code, _ in call['commands']],
-                         [('publish', 0), ('design', 0)])
-        merged = call['commands'][1][2]
-        self.assertEqual((merged['merged'], merged['state']), (True, 'done'))
-        # its live session kept the story worktree, and the conductor removed it after the end
-        self.assertIn('a live session works in it', ' '.join(merged['cleanup']['kept']))
+                         [('publish', 0)])
+        # the conductor merged the resolution, and only after its checks passed on the host
+        step = self.step_info(sid)
+        self.assertIn([step['pr'], step['published_sha'], 'SUCCESS'], lines(self.ci_calls))
+        self.assertEqual((self.commit_record(sid)['result'], self.commit_record(sid)['strict']),
+                         ('passed', True))
+        [rec] = [common.read_json(path) for path in
+                 decide.decisions_dir(self.flow).glob('d*/decision.json')]
+        self.assertNotEqual(rec['story_sha'], step['published_sha'])
+        git(self.epic, 'merge-base', '--is-ancestor', rec['epic_head'], step['published_sha'])
+        notes = self.notes()
+        self.assertLess(notes.index(f'the merge of story {sid} stopped on a conflict'),
+                        notes.index(f'story {sid} waits for the checks of its published commit'))
+        self.assertEqual(notes.count(f'the conductor merged story {sid}'), 1)
         self.assertEqual([s.split(':')[0] for s in self.epic_log('-5')[:4]],
                          [f'Merge story {other}', 'docs(epic)', f'Merge story {sid}', 'docs(epic)'])
         text = (self.epic / 'src/sources.py').read_text(encoding='utf-8')

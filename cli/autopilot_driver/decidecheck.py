@@ -9,7 +9,7 @@ nothing. An outcome that the event does not allow is not ok (`outcome`).
     design-format                               -                   design_ready
     run-failed                                  -                   newer_run
     ci-failed                                   -                   checks_pass
-    merge-conflict                              -                   merged
+    merge-conflict                              -                   resolved
     plan-change                                 -                   plan_changed
 
 `asked` is allowed for every event (`question_open`): the question belongs to the flow, it is
@@ -19,6 +19,17 @@ A relative subject `file` is a path in the folder of the event (`rec['folder']`)
 compares the plan with `rec['file_sha']`, which `decide` writes at the first start (`file_sha`).
 For the virtual story of a SIMPLE flow (`simplestory`), that folder is the flow repository before
 the run, and `newer_run` looks at the runs with no `step`.
+
+A `merge-conflict` fix of a story is a published resolution, never a merge of the story: the
+conductor waits for the checks of the new commit and merges it (`conductend`). `resolved` compares
+the story with the facts of the first start (`conflict_facts`, written by `decide`), so a retry of
+the model does not change them:
+
+    a new published commit  ──►  the epic head of the start is in it  ──►  no merge is open in the
+    (not `story_sha`)            (`epic_head`)                            story worktree
+
+Note: each fact comes from Git or `flow.json`. A fact that Git cannot show is not proven. A record
+of an older driver has no facts: `conflict_sha` of the story and the epic head of now replace them.
 
 For the virtual story `epic` (`epicstory`: the final pull request of an epic), `ci-failed` reads the
 checks of the request of the epic and of the head of `epic/<slug>` (strict: a `none` needs a clean
@@ -59,6 +70,19 @@ def file_sha(rec):
         return hashlib.sha256(subject_path(rec).read_bytes()).hexdigest()
     except OSError:
         return None
+
+
+def conflict_facts(rec, info):
+    """The facts of the first start of a `merge-conflict` decision of a story, for `resolved`; {} for
+    each other decision. `story_sha`: the published commit that conflicted. A later attempt can find
+    the resolution of the attempt before it published already, so `conflict_sha` comes first.
+    `epic_head`: the commit of the epic branch that the resolution must have."""
+    sid = (rec.get('subject') or {}).get('story')
+    if rec['event'] != 'merge-conflict' or epicstory.is_epic(sid):
+        return {}
+    step = ((info or {}).get('steps') or {}).get(str(sid)) or {}
+    return {'story_sha': step.get('conflict_sha') or step.get('published_sha'),
+            'epic_head': epicstory.head_of(info)}
 
 
 def session_files(sid):
@@ -202,14 +226,29 @@ def checks_pass(rec, _result):
     return False, result if result in NEEDS_USER else 'checks'
 
 
-def merged(rec, _result):
-    """`fixed` of `merge-conflict`: the story record shows a merge with no conflicts. The epic has
-    no merge to record: its worktree shows the fix (`epicstory.fixed`)."""
-    if epicstory.is_epic(rec['subject']['story']):
-        return epicstory.fixed(flows.load_flow(rec['flow']) or {})
-    step = ((flows.load_flow(rec['flow']) or {}).get('steps') or {}).get(
-        str(rec['subject']['story'])) or {}
-    ok = bool(step.get('merged_sha')) and not step.get('conflicts')
+def no_open_merge(folder):
+    """True when Git says that no merge is open in the worktree. A folder that is gone and a Git
+    that gives no answer prove nothing: exit code 1 only means that there is no MERGE_HEAD."""
+    if not folder or not Path(folder).is_dir():
+        return False
+    return common.run_quiet(['git', 'rev-parse', '-q', '--verify', 'MERGE_HEAD'], cwd=folder,
+                            timeout=60)[0] == 1
+
+
+def resolved(rec, _result):
+    """`fixed` of `merge-conflict`: the story has a published resolution of its conflict (see the
+    top). A story that is merged already needs none: the user, or the job of an older driver, ran
+    `design merge`. The worktree of the epic shows its own fix (`epicstory.fixed`)."""
+    info, sid = flows.load_flow(rec['flow']) or {}, str(rec['subject']['story'])
+    if epicstory.is_epic(sid):
+        return epicstory.fixed(info)
+    step = (info.get('steps') or {}).get(sid) or {}
+    if step.get('state') == 'done':
+        return True, None
+    sha, old = step.get('published_sha'), rec.get('story_sha') or step.get('conflict_sha')
+    head = rec.get('epic_head') or epicstory.head_of(info)
+    ok = sha and old and head and sha != old and no_open_merge(step.get('worktree')) \
+        and epicstory.git(info, 'merge-base', '--is-ancestor', head, sha)[0] == 0
     return (True, None) if ok else (False, 'no-merge')
 
 
@@ -229,7 +268,7 @@ CHECKS = {
     ('design-format', 'fixed'): design_ready,
     ('run-failed', 'fixed'): newer_run,
     ('ci-failed', 'fixed'): checks_pass,
-    ('merge-conflict', 'fixed'): merged,
+    ('merge-conflict', 'fixed'): resolved,
     ('plan-change', 'fixed'): plan_changed,
     **{(event, 'asked'): question_open for event in decidejob.EVENTS},
 }

@@ -17,12 +17,12 @@ the decision is `settled`:
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
-job_sha, file_sha, outcome, summary, qid, check, driver_question, and `stale_questions` from
-before the cancel of the model questions of an ended start until the queue takes it). Each pass
-cancels them again, and no new model starts and no driver question comes before that. The id is `d<N>`, counted
-under the lock of the decisions folder. `ref` (`<flow>.d<N>`) names it outside the flow, and it
-is the target and the `decision` of each session, so two flows of one repository never share a
-target.
+job_sha, file_sha, for a conflict `story_sha` and `epic_head`, outcome, summary, qid, check,
+driver_question, and `stale_questions` from before the cancel of the model questions of an ended
+start until the queue takes it). Each pass cancels them again, and no new model starts and no driver
+question comes before that. The id is `d<N>`, counted under the lock of the decisions folder. `ref`
+(`<flow>.d<N>`) names it outside the flow, and it is the target and the `decision` of each session,
+so two flows of one repository never share a target.
 
 Rules:
 - A flow in `flows.QUIET_STATES` gets no model. `start` checks it first and makes no record.
@@ -179,7 +179,8 @@ def first_start(rec, text, info):
     common.make_dirs(out.parent)
     command, problem = decidecommand.command_for(workdir, job_path, out.parent)
     rec.update(job_sha=hashlib.sha256(raw).hexdigest(), folder=workdir, command=command)
-    rec['file_sha'] = decidecheck.file_sha(rec)  # plan-change: the plan before the model
+    # the state before the model: the plan of `plan-change`, the commits of `merge-conflict`
+    rec.update(file_sha=decidecheck.file_sha(rec), **decidecheck.conflict_facts(rec, info))
     if problem:
         return failed_start(rec, problem)
     new_start(rec)

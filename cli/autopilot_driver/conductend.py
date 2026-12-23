@@ -9,6 +9,8 @@ end stages need no worker, no chat and no model of their own:
       host: no checks     └─► `merge`    ▼  ▼ proof   │ proof  ▼           close: the decision
                               `ci-failed`   problem,  ▼     `merge-conflict`  ended, the cleanup
                               decisions     `blocked` `ci`  decisions         again ──► `ended`
+                                                       ▲       │ `fixed`: a published resolution
+                                                       └───────┘
 
     after the pass ──► all_ended ──► last_look ──► the epic gate (`conductepic`) ──► flow `done`
                                         │                  │
@@ -20,9 +22,10 @@ Note: a pass does one step of each story. The last look and the epic gate run wh
 
 Rules:
 - A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
-  `conflicts` waits for its `merge-conflict` decision. A `done` story still in an end stage
-  (`merged`) was merged by that decision, and its live session keeps the worktree open: `close`
-  waits for the decision, tries the cleanup again and ends the stage.
+  `conflicts` waits for its `merge-conflict` decision. `close` ends the stage of a `done` story that
+  is still in an end stage (`merged`): it waits for its decision and tries the cleanup again.
+- The `merge-conflict` decision publishes a resolution and merges nothing. Its commit is a new one:
+  it gets its own CI record, its checks and its proof, then the conductor merges it (`resolution`).
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
 - The merge takes the published commit, and only with a proof (`proof_of`): the CI record of this
@@ -447,15 +450,25 @@ def merge_stage(conductor, sid, step, story, info):
             if out != MERGE:
                 return out
             step = step_of(flow, sid)
-    epic = info.get('epic') or {}
     out = fix(conductor, sid, story, MERGE, {
-        'session': story['run_session'], 'branch': epic.get('branch'),
-        'worktree': epic.get('worktree'), 'conflicts': step.get('conflicts')},
-        functools.partial(ask, conductor, sid), on_host)
-    if out == conductfix.FIXED:  # the model merged it: the next pass closes it. Else the epic on
-        # the remote has the commit: the user merged it there, or `design merge` stopped after it
-        out = merge_now(conductor, sid) if step_of(flow, sid).get('state') != 'done' else None
+        'session': story['run_session'], 'branch': (info.get('epic') or {}).get('branch'),
+        'conflicts': step.get('conflicts')}, functools.partial(ask, conductor, sid), on_host)
+    if out == conductfix.FIXED:
+        out = resolution(conductor, sid)
     return None if out == MERGE else out
+
+
+def resolution(conductor, sid):
+    """The conflict of the story has its fix: a published resolution, whose checks come first
+    (`recheck`), or a commit that needs none (`proof_of`): the user merged it on the host. The fix
+    cycle ends before the merge: when the epic moved on, the new conflict gets its own cycle, also
+    after a kill. A story that is `done` already is for `close`."""
+    flow = conductor.flow
+    if step_of(flow, sid).get('state') == 'done':
+        return None
+    story = conductrec.story(conductrec.read(flow), sid)
+    conductrec.update_story(flow, sid, fix=renewed(story)['fix'])
+    return merge_now(conductor, sid)
 
 
 def close(flow, sid, step, story):
