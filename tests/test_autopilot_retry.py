@@ -17,7 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import test_autopilot_netwait as netcase  # noqa: E402  (the supervisor with scripted runs)
-from autopilot_driver import ciwait, common, conductor, control, mirror, retry  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    ciwait, common, conductor, control, mirror, retry, templates)
 
 FLOW = 'flow-retry'
 H = 3600
@@ -113,6 +114,28 @@ class SearchOrder(Case):
         self.addCleanup(os.chdir, here)
         os.chdir(self.repo)
         self.assertEqual(retry.lookup('plan', 'retries', None), (2, 'default'))
+
+
+class Template(Case):
+
+    def test_the_template_shows_each_key_with_its_reason_and_its_value(self):
+        parsed = templates.parse_template(templates.autopilot_template())['limits']['keys']
+        self.assertEqual(list(parsed), list(retry.ABOUT))
+        shipped = {f'{step}_{field}' for step, fields in retry.SHIPPED.items() for field in fields}
+        self.assertLessEqual(shipped | set(retry.EFFECTIVE), set(retry.ABOUT))
+        for key, entry in parsed.items():
+            with self.subTest(key=key):
+                self.assertIn(f'{key}: {retry.ABOUT[key]}', entry['text'])
+                self.assertEqual('(no effect yet)' in entry['text'], key not in retry.EFFECTIVE)
+
+    def test_each_template_line_is_a_good_line_of_a_config(self):
+        lines = [line[2:] for line in templates.limits_template()
+                 if line.startswith('# ') and ' = ' in line]
+        self.user_config(*lines)
+        values, bad = retry.read(None)
+        self.assertEqual(bad, [])
+        self.assertEqual({key: number for key, (number, _label) in values.items()},
+                         {key: retry.value_of({}, key)[0] for key in retry.ABOUT})
 
 
 class BadKeys(Case):

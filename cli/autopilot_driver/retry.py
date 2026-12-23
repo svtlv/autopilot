@@ -31,7 +31,8 @@ from pathlib import Path
 from . import ciwait, common
 from .ini import (
     SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, redact)
-from .timing import autopilot_config_paths, global_autopilot_config, parse_duration
+from .timing import (
+    autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration)
 
 SECTION = 'limits'
 STEPS = ('decision', 'fix', 'runner', 'ci', 'no_checks', 'host', 'publish', 'worktree', 'record',
@@ -70,6 +71,45 @@ UNREADABLE = 'the file cannot be read'
 # each key of [limits] and the field that says what its value is
 KEYS = {STORY_STARTS: STORY_STARTS, **{field: field for field in FIELDS},
         **{f'{step}_{field}': field for step in STEPS for field in FIELDS}}
+# the keys that some code reads now. A story that builds a step adds its keys here; `doctor` and
+# the config template say that each other key has no effect yet
+EFFECTIVE = ('retries', 'retry_delay', STORY_STARTS, 'decision_retries', 'decision_retry_delay',
+             'decision_wait', 'fix_retries', 'no_checks_wait', 'host_retries',
+             'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
+             'conductor_retries')
+# the keys that the config template shows, each with its reason. A step with no row here has no
+# value of its own: it uses the common keys
+ABOUT = {
+    'retries': 'new tries after the first try, for a step with no value of its own',
+    'retry_delay': 'time between two tries',
+    'wait': 'longest time of one try',
+    STORY_STARTS: 'all decision starts of one story, because each start costs money',
+    'decision_retries': 'new starts of the decision model for one event',
+    'decision_retry_delay': 'time before a new start of the decision model',
+    'decision_wait': 'longest time of one start of the decision model; applies at the next start',
+    'fix_retries': 'new attempts to correct failed checks or a conflict',
+    'fix_retry_delay': 'no delay: the next attempt starts at once',
+    'ci_retries': 'no second wait for the checks of one commit',
+    'ci_wait': 'longest time until all checks of one commit end',
+    'no_checks_retries': 'no second wait for the first check',
+    'no_checks_wait': 'longest time until the first check of a commit starts',
+    'host_retries': 'CI reads from the host that can fail in a row',
+    'host_retry_delay': 'time between two reads after an error of the host',
+    'plan_retries': 'restarts of one plan session; the flag --max-restarts wins',
+    'design_retries': 'restarts of one design session; the flag --max-restarts wins',
+    'run_retries': 'restarts of one run session, which is long; the flag --max-restarts wins',
+    'agent_wait': 'longest time of an agent process with no sign of work',
+    'agent_exit_wait': 'longest time of an agent process after the end of its session',
+    'conductor_retries': 'new starts of a conductor that makes no progress',
+    'network_retries': 'no second wait for a lost network',
+    'network_wait': 'longest wait for a lost network',
+    'login_retries': 'no second wait for an expired login',
+    'login_wait': 'longest wait for an expired login',
+    'usage_retries': 'no second wait for a usage limit',
+    'usage_wait': 'longest wait for a usage limit',
+    'answer_retries': 'no second wait for an answer',
+    'answer_wait': 'longest wait for an answer to a question with no timer',
+}
 
 # parse_duration also takes `-5m` and `5mwrong`, so the complete value must match first
 DURATION_RE = re.compile(r'\d+|(?:\d+(?:\.\d+)?(?:h|ms|m|s))+', re.ASCII)
@@ -161,6 +201,37 @@ def pick(values, step, field):
     return values.get(field) or (DEFAULTS[field], 'default')
 
 
+def value_of(values, key):
+    """(value, source) of one key of KEYS from the values of `read`. A common key and the budget
+    of a story have no shipped value."""
+    field = KEYS[key]
+    if key == field:
+        return values.get(key) or (DEFAULTS[key], 'default')
+    return pick(values, key[:-len(field) - 1], field)
+
+
+def show(key, number):
+    """The value of a key as a config line writes it."""
+    if KEYS[key] not in TIMES:
+        return str(number)
+    return fmt_duration(number) if number else '0s'
+
+
+def rows(repo):
+    """[{key, value, source}] of each effective key, for the report. It writes no note."""
+    values, _bad = read(repo)
+    out = []
+    for key in EFFECTIVE:
+        number, source = value_of(values, key)
+        out.append({'key': key, 'value': show(key, number), 'source': source})
+    return out
+
+
+def bad_line(key, label, reason):
+    """The text of one bad or unknown key; no value is in it."""
+    return f'limits: {key} in the {label}: {reason}'
+
+
 def lookup(step, field, repo, flow=None):
     """(value, source) of one step and one field (FIELDS). With a flow, each bad or unknown key
     gets its note."""
@@ -181,7 +252,7 @@ def story_start_limit(repo, flow=None):
     """(value, source) of `story_decision_starts`, with the notes of `lookup`."""
     values, bad = read(repo)
     note_bad(flow, bad)
-    return values.get(STORY_STARTS) or (DEFAULTS[STORY_STARTS], 'default')
+    return value_of(values, STORY_STARTS)
 
 
 def flow_info(flow):
@@ -208,9 +279,7 @@ def note_bad(flow, bad):
             if item in seen:
                 continue
             seen.add(item)
-            key, label, reason = item
-            common.log_decision(folder, kind='note', by='autopilot',
-                                text=f'limits: {key} in the {label}: {reason}',
+            common.log_decision(folder, kind='note', by='autopilot', text=bad_line(*item),
                                 reason='the driver does not use it', limit=list(item))
 
 

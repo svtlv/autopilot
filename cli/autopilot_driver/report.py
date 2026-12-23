@@ -4,7 +4,7 @@ import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, side, switchreport
+from . import chataccount, common, decideroute, retry, side, switchreport
 from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
@@ -317,6 +317,7 @@ def report_data(flow, session=None):
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
             'without_user': without_user, 'switches': switches, 'subagents': subagents,
             'side': side_rows(flow),
+            'limits': retry.rows(retry.repo_of(flow, metas[-1] if metas else None)),
             'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}
 

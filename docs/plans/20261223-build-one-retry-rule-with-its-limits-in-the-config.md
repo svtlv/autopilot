@@ -167,14 +167,14 @@ Behavior that changes with the new defaults:
 - Modify: `templates.py`, `doctor.py`, `report.py`, `termreport.py`
 - Modify: the matching test files in `tests/`
 
-- [ ] Add `[limits]` to `autopilot_template` with each key as a comment and its reason.
-- [ ] Change the texts that say autopilot reads only `[timeouts]` and `[decision]`.
-- [ ] In `doctor`, add one warning line for each bad or unknown key. A warning does not block new work.
-- [ ] In `doctor`, say "has no effect yet" for each set key that no code reads. Keep the list of effective keys in `retry`.
-- [ ] Keys with an effect now: `retries`, `retry_delay`, `decision_retries`, `decision_retry_delay`, `decision_wait`, `fix_retries`, `no_checks_wait`, `host_retries`, `host_retry_delay`, `plan_retries`, `design_retries`, `run_retries`, `conductor_retries`, `story_decision_starts`.
-- [ ] In `report`, add each value and its source to the data and to the terminal report.
-- [ ] Test: the template parses; the two `doctor` lines; the report rows and sources.
-- [ ] Run the template, doctor and report test files.
+- [x] Add `[limits]` to `autopilot_template` with each key as a comment and its reason.
+- [x] Change the texts that say autopilot reads only `[timeouts]` and `[decision]`.
+- [x] In `doctor`, add one warning line for each bad or unknown key. A warning does not block new work.
+- [x] In `doctor`, say "has no effect yet" for each set key that no code reads. Keep the list of effective keys in `retry`.
+- [x] Keys with an effect now: `retries`, `retry_delay`, `decision_retries`, `decision_retry_delay`, `decision_wait`, `fix_retries`, `no_checks_wait`, `host_retries`, `host_retry_delay`, `plan_retries`, `design_retries`, `run_retries`, `conductor_retries`, `story_decision_starts`.
+- [x] In `report`, add each value and its source to the data and to the terminal report.
+- [x] Test: the template parses; the two `doctor` lines; the report rows and sources.
+- [x] Run the template, doctor and report test files.
 
 ### Task 7: Verify acceptance criteria
 

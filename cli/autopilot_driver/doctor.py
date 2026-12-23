@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import (capabilities, classifier, common, configchanges, gate, jobs, notify, resumematch,
-               sleepguard, tools, wake, watchdog)
+               retry, sleepguard, tools, wake, watchdog)
 from .patterns import ROUTER_SOURCES_MIN
 from .common import detect_host, die, emit, ROUTER, state_root, WRAPPER_VERSION
 from .findcli import find_cli
@@ -252,9 +252,18 @@ def missing_repo_configs(repo, cfg):
                   if sec in OBSOLETE_SECTIONS}) if own.exists() else []
     if old:
         issues.append(f"the autopilot config (.autopilot/config) sets {', '.join(old)}, which "
-                      'autopilot no longer reads (it reads only [timeouts] and [decision]; '
+                      'autopilot no longer reads (it reads only [timeouts], [decision] and [limits]; '
                       'names, updates and wake are fixed; there is no compaction step): remove them')
     return issues
+
+
+def limit_lines(repo):
+    """(warnings, notes) about [limits]: each bad or unknown key, and each set key that no code
+    reads yet. Neither blocks new work. No line holds a value."""
+    values, bad = retry.read(repo)
+    return ([f'{retry.bad_line(*item)}; the driver does not use it' for item in bad],
+            [f'limits: {key} in the {label} has no effect yet'
+             for key, (_number, label) in values.items() if key not in retry.EFFECTIVE])
 
 
 def wrapper_problems(repo, cfg):
@@ -535,10 +544,11 @@ def cmd_doctor(args):
     info['tool_check'] = tool_check
     info['notify'] = notify.state(repo, cpaths)
     info['readable_secret_files'] = gate.readable_secret_files(repo)
-    info['warnings'] = warnings + [
+    limit_warnings, limit_notes = limit_lines(repo)
+    info['warnings'] = warnings + limit_warnings + [
         f'{path} holds a secret that other users of this computer can read: run chmod 600 '
         f'{shlex.quote(path)}' for path in info['readable_secret_files']]
-    info['notes'] = resumematch.model_notes(cfg)  # to know, with nothing to change
+    info['notes'] = resumematch.model_notes(cfg) + limit_notes  # to know, with nothing to change
     info.update(setup_state(repo, cfg, info, covered, agent_lines, item_names, cli_args,
                             item_fixes))
     sessions = [s for s in list_sessions(repo) if s['alive']] if repo else []
