@@ -28,8 +28,9 @@ Rules:
 - The record holds no name of a check and no output of the tool (`ciwait`).
 - The record holds the published commit (`sha`) at its start. `conductend` merges only that commit:
   a later publish goes back to a new wait (`recheck`).
-- A story that had a merge conflict reads its checks `strict`: a `none` counts only with a merge
-  state that is not `unknown`, because the host runs no checks for a request with a conflict.
+- A story with an active merge conflict (`flowdone.conflicted`, also after a requeue) reads its
+  checks `strict`: a `none` counts only with a merge state that is not `unknown`, because the host
+  runs no checks for a request with a conflict.
 
 Layer: it imports `ciwait`, `common`, `conductrec`, `flowdone`, `netwait` and `retry`. Its
 caller is `conductend`.
@@ -73,10 +74,11 @@ def checked(story, step):
 
 def merge_ci(step, story, on_host):
     """(found, ci): the CI record that `design merge` compares with the published commit. A story
-    with `conflicts` and a published commit that is not the one that conflicted (a push repaired it)
-    merges only after the checks of that commit passed (`checked`), with no checks to wait for
-    (`no_wait`), or when the epic on the host has the commit (`on_host`, a call): then found is
-    True, and ci is None. Else found is False, and the caller starts the checks again."""
+    with an active conflict (`flowdone.conflicted`) and a published commit that is not the one that
+    conflicted (a push or a new run repaired it) merges only after the checks of that commit passed
+    (`checked`), with no checks to wait for (`no_wait`), or when the epic on the host has the commit
+    (`on_host`, a call): then found is True, and ci is None. Else found is False, and the caller
+    starts the checks again."""
     if not flowdone.conflicted(step):
         return True, story['ci']
     if checked(story, step):

@@ -14,8 +14,8 @@ from .backlog import items_merged, mark_merged, readme_template, readme_text, st
 from .cleanup import clean_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
-    FlowError, add_history, edit_flow, free_dependents, ready_steps, require_flow,
-    run_flow_command, set_step, step_id)
+    CONFLICT_KEYS, FlowError, add_history, conflict_of, edit_flow, free_dependents, ready_steps,
+    require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
 from .remotes import fetch_pushed, remote_sha
@@ -54,9 +54,12 @@ def check_run(flow, sid, step, state, wt, branch, retry=False):
     """FlowError unless the story has a finished, published run that is new to the epic.
 
     A retry of an interrupted merge takes a commit that the epic already has. `no_request` says
-    which story needs no pull request.
+    which story needs no pull request. A blocked story needs a merge conflict, active or saved (a
+    timer blocked it): a later publish can resolve it. The commit that conflicted is refused in
+    each state, because a requeue keeps the conflict.
     """
-    if state not in ('running', 'merging') and not (state == 'blocked' and step.get('conflicts')):
+    conflict = conflict_of(step)
+    if state not in ('running', 'merging') and not (state == 'blocked' and conflict):
         raise FlowError(f'story {sid} is {state}: design merge takes a story whose run ended '
                         'done and that was published')
     session, status = last_run(flow, sid)
@@ -83,8 +86,7 @@ def check_run(flow, sid, step, state, wt, branch, retry=False):
                         'repository: publish the story again')
     # `take_remote` brings in a request that was merged on the host, also one whose conflict the
     # user resolved there: the commit that conflicted is merged now
-    there = not retry and is_ancestor(wt, sha, branch)
-    if state == 'blocked' and step.get('conflict_sha') == sha and not there:
+    if conflict.get('conflict_sha') == sha and not retry and not is_ancestor(wt, sha, branch):
         raise FlowError(f'story {sid} still has the commit that conflicted ({sha[:12]}): merge '
                         f'{branch} into the story branch, resolve the conflicts, publish again')
 
@@ -263,7 +265,7 @@ def finish_merge(flow, sid, wt):
         step = require_step(info, sid)
         old = step.get('state')
         step.update(state='done', merged_sha=head, merged_at=now())
-        for key in ('merging_sha', 'manual_block', 'conflicts', 'conflict_sha'):
+        for key in ('merging_sha', 'manual_block', 'saved_conflict', *CONFLICT_KEYS):
             step.pop(key, None)
         add_history(step, old, 'done', 'design merge')
         return {'merged_sha': head, 'unblocked': free_dependents(info['steps'], sid)}
@@ -286,9 +288,11 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     story and the published commit), so a rerun after a kill continues at the first open step
     and makes no second merge commit, table commit, push or history line. A retry checks the
     run again (it can be resumed meanwhile). A conflict aborts the merge and blocks the story
-    with the conflicting files. After `done`, cleanup removes the story worktree and branches
-    (cleanup.clean_story); a second merge of a done story tries that again. Locks: the operation lock, git_lock, the story publish lock (a
-    publish of the story in progress ends first). Before it, every other story's unfinished
+    with the conflicting files; a story with a saved conflict (its stages ended) keeps the new one
+    saved, because no fix cycle waits for it. After `done`, cleanup removes the story worktree and
+    branches (cleanup.clean_story); a second merge of a done story tries that again. Locks: the
+    operation lock, git_lock, the story publish lock (a publish of the story in progress ends
+    first). Before it, every other story's unfinished
     merge is rolled forward (settle_pending), and the new commits of the remote branch come in
     (take_remote).
     """
@@ -364,7 +368,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
     resume = isinstance(pending, dict) and \
         pending.get('op_id') == journal.op_id('merge', sid, params)
     ended = state == 'done' or (state == 'blocked' and bool(sha) and
-                                step.get('conflict_sha') == sha)
+                                conflict_of(step).get('conflict_sha') == sha)
     if state == 'done' and not resume:
         return dict(result, state='done', already=True, merged_sha=step.get('merged_sha'),
                     ready=ready_steps(info), cleanup=clean_story(flow, sid))
@@ -397,9 +401,10 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
         pr = f" ({step['pr']})" if step.get('pr') else ''
         conflicts = merge_commit(wt, sha, f"Merge story {sid}: {step.get('title')}{pr}")
         if conflicts is not None:
+            found = {'conflicts': conflicts, 'conflict_sha': sha}
             out = set_step(flow, sid, 'blocked', reason='merge conflict in '
                            f"{branch}: {', '.join(conflicts[:5])}",
-                           extra={'conflicts': conflicts, 'conflict_sha': sha})
+                           extra={'saved_conflict': found} if step.get('saved_conflict') else found)
             return {'conflicts': conflicts, 'blocked': out['blocked']}
         head = git(wt, 'rev-parse', 'HEAD')[1]
         return {'merge_commit': head, 'head': head}
@@ -409,9 +414,10 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
             commit = merge_point(wt, sha, branch)
             return {'merge_commit': commit, 'head': commit or git(wt, 'rev-parse', 'HEAD')[1]}
         now_step = story()
-        if now_step.get('state') == 'blocked' and now_step.get('conflict_sha') == sha:
+        found = conflict_of(now_step)
+        if now_step.get('state') == 'blocked' and found.get('conflict_sha') == sha:
             steps = require_flow(flow)['steps']
-            return {'conflicts': now_step.get('conflicts') or [],
+            return {'conflicts': found['conflicts'],
                     'blocked': [k for k, s in steps.items() if sid in (s.get('blocked_by') or [])]}
         return None
 

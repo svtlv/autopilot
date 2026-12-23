@@ -18,8 +18,9 @@ above only reaches an old question, a cancel or a question of a story of `steps`
 
 Rules:
 - `block` stops the sessions of the story first (`conductheal.stop_old`), then writes the step
-  `blocked` in `flow.json` with no `conflicts` and no `conflict_sha` in the same write, so a kill
-  never leaves a blocked step that `conductend.ended` counts as open. A session that cannot be
+  `blocked` in `flow.json`. `flows.set_step` moves an active merge conflict to `saved_conflict` in
+  the same write, so a kill never leaves a blocked step that `conductend.ended` counts as open, and
+  a requeue finds the conflict again. A session that cannot be
   stopped yet leaves everything as it is: the next pass tries again. A story that already ended
   (`failed`, `done`) is no error.
 - The next pass of `conductend` ends the stages of the blocked story (`mark_ended`): the open
@@ -38,7 +39,6 @@ from . import (
     conductanswer, conductheal, conductprompt, conductrec, decidebudget, flows, simplestory)
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
-DROPPED = ('conflicts', 'conflict_sha')  # the step fields of the merge that a block removes
 
 
 def timer(flow, sid):
@@ -77,8 +77,7 @@ def block(flow, sid, reason, by=None):
     if not all([conductheal.stop_old(flow, sid, s, why) for s in dict.fromkeys(sessions)]):
         return False
     try:
-        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}',
-                       drop=DROPPED)
+        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}')
     except flows.FlowError:  # the story ended before (failed or done): nothing to block
         return True
     conductprompt.note(flow, f'the conductor blocks story {sid} only, and the flow goes on', why)

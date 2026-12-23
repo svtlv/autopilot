@@ -18,9 +18,10 @@ Note: a pass does one step of each story. The epic gate runs when each story end
 
 Rules:
 - A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
-  `conflicts` waits for its `merge-conflict` decision. A `done` story still in an end stage
-  (`merged`) was merged by that decision, and its live session keeps the worktree open: `close`
-  waits for the decision, tries the cleanup again and ends the stage.
+  `conflicts` waits for its `merge-conflict` decision. A story that a timer blocked has its conflict
+  in `saved_conflict`, so it ended. A `done` story still in an end stage (`merged`) was merged by
+  that decision, and its live session keeps the worktree open: `close` waits for the decision,
+  tries the cleanup again and ends the stage.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
 - The merge takes the published commit, and only after the checks of that commit passed, or the
@@ -350,13 +351,13 @@ def merge_stage(conductor, sid, step, story, info):
     """The stage `merge`: merge the published commit. A conflict goes to the fix cycle until its
     decision settles. A conflict that the user resolved and published, or merged on the host, merges
     with no decision. The story can be `behind`: a push while a question waits, or a publish of a
-    fix that did not end."""
+    fix that did not end. A merge that a kill stopped (`merging`) goes on with its own commit."""
     flow, entry = conductor.flow, conductfix.entry_of(story, MERGE)
     on_host = functools.partial(conductpush.in_epic, flow, step.get('published_sha'))
     if not conductfix.used(entry) and not entry['exhausted']:  # no cycle is open
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')
-        there = hit and on_host()
-        # a merge that a kill stopped (`merging`) goes on with its own commit
+        # `design merge` starts with the commit that conflicted only when the epic has it
+        there = hit and (step.get('state') == 'merging' or on_host())
         if not there and step.get('state') != 'merging' \
                 and conductpush.behind(flow, sid, step, story['run_session']):
             return publish_again(flow, sid, story)

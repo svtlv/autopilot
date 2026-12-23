@@ -16,7 +16,7 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_ready  # noqa: E402
-from autopilot_driver import changes, flows, layout  # noqa: E402
+from autopilot_driver import changes, flowdone, flows, layout  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_v2 import Repo  # noqa: E402
 
@@ -102,6 +102,59 @@ class FlowRepo(Repo):
         for sid in ids:
             info['steps'][sid]['state'] = 'done'
         self.edit_flow_json(flow, steps=info['steps'])
+
+
+class SavedConflict(FlowRepo):
+    """The merge conflict of a story: active while the story has work, saved while it is stopped."""
+
+    CONFLICT = {'conflicts': ['src/app.py'], 'conflict_sha': 'sha-1'}
+
+    def setUp(self):
+        super().setUp()
+        self.flow = self.design_flow(FLAT)
+
+    def fields(self, sid='1'):
+        step = self.flow_json(self.flow)['steps'][sid]
+        return {k: step[k] for k in ('conflicts', 'conflict_sha', 'saved_conflict') if k in step}
+
+    def conflict(self):
+        """Story 1 as `design merge` leaves it after a conflict."""
+        flows.set_step(self.flow, '1', 'blocked', reason='merge conflict', extra=self.CONFLICT)
+        self.assertEqual(self.fields(), self.CONFLICT)  # a new conflict stays active
+
+    def test_a_stop_saves_the_conflict_and_a_requeue_makes_it_active_again(self):
+        self.conflict()
+        for state in ('blocked', 'failed'):
+            with self.subTest(state=state):
+                flows.set_step(self.flow, '1', state, reason='the timer')
+                self.assertEqual(self.fields(), {'saved_conflict': self.CONFLICT})
+                self.assertFalse(flowdone.conflicted(self.flow_json(self.flow)['steps']['1']))
+        self.assertEqual(flows.status(self.flow)['steps']['1']['saved_conflict'], self.CONFLICT)
+        for state in ('queued', 'planning', 'running'):
+            flows.set_step(self.flow, '1', state)
+            self.assertEqual(self.fields(), self.CONFLICT)
+            self.assertTrue(flowdone.conflicted(self.flow_json(self.flow)['steps']['1']))
+
+    def test_a_requeue_keeps_an_active_conflict_and_a_new_one_replaces_the_saved_one(self):
+        self.conflict()
+        flows.set_step(self.flow, '1', 'queued')
+        self.assertEqual(self.fields(), self.CONFLICT)
+        flows.set_step(self.flow, '1', 'blocked', reason='the timer')
+        new = {'conflicts': ['README.md'], 'conflict_sha': 'sha-2'}
+        flows.set_step(self.flow, '1', 'blocked', reason='merge conflict', extra=new)
+        self.assertEqual(self.fields(), new)
+
+    def test_a_story_that_its_dependency_blocks_saves_its_conflict_too(self):
+        self.conflict()
+        flows.set_step(self.flow, '1', 'queued')
+        info = self.flow_json(self.flow)
+        info['steps']['1']['depends_on'] = ['2']  # a revised design: story 1 needs story 2 now
+        self.edit_flow_json(self.flow, steps=info['steps'])
+        flows.set_step(self.flow, '2', 'failed', reason='by hand')
+        self.assertEqual((self.states(self.flow)['1'], self.fields()),
+                         ('blocked', {'saved_conflict': self.CONFLICT}))
+        flows.set_step(self.flow, '2', 'queued')
+        self.assertEqual((self.states(self.flow)['1'], self.fields()), ('queued', self.CONFLICT))
 
 
 if __name__ == '__main__':

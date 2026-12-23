@@ -167,7 +167,7 @@ class EndCase(fail_tests.FailCase):
         with flows.edit_flow(flow) as info:
             info['steps'][sid].update(state='done', merged_sha=f'merged-{sha}',
                                       merged_at=common.now())
-            for key in ('conflicts', 'conflict_sha', 'manual_block'):
+            for key in ('conflicts', 'conflict_sha', 'saved_conflict', 'manual_block'):
                 info['steps'][sid].pop(key, None)
             flows.free_dependents(info['steps'], sid)
         return {'merged': True, 'state': 'done', 'cleanup': self.clean(sid),
@@ -537,6 +537,47 @@ class Repaired(EndCase):
         self.assertEqual((self.stage(), self.story()['ci']['checks']['result']), ('merge', 'none'))
         self.advance()
         self.assertEqual([(sid, sha) for sid, sha, _, _ in self.merges], [('1', new)])
+
+    def test_a_requeued_story_with_a_restored_conflict_waits_for_new_checks_strict(self):
+        old, new = self.repair()
+        flows.set_step(self.flow, '1', 'blocked', reason='the timer')
+        self.assertFalse(conductend.conflicted(self.step_info()))
+        flows.set_step(self.flow, '1', 'queued')
+        for state in ('queued', 'running'):
+            with self.subTest(state=state):
+                with flows.edit_flow(self.flow) as info:
+                    info['steps']['1']['state'] = state
+                conductrec.update_story(self.flow, '1', stage='merge',
+                                        ci=conductci.new(request('1'), old))
+
+                def stage(run):
+                    info = flows.load_flow(self.flow)
+                    self.assertIsNone(run(self.conductor, '1', info['steps']['1'], self.story(),
+                                          info))
+                    return self.stage(), self.merges
+                self.assertEqual(stage(conductend.merge_stage), ('ci', []))  # no merge
+                self.assertEqual(self.story()['ci']['sha'], new)
+                self.checks(merge='unknown')  # the host runs no checks and knows no merge state
+                self.assertEqual(stage(conductend.ci_stage), ('ci', []))
+                self.checks(merge='clean')
+                self.assertEqual(stage(conductend.ci_stage), ('merge', []))
+        self.advance()
+        self.assertEqual([(sid, sha, state) for sid, sha, state, _ in self.merges],
+                         [('1', new, 'running')])
+        self.assertEqual(self.states()['1'], 'done')
+
+    def test_a_killed_merge_of_the_conflicted_commit_goes_on_with_no_fix(self):
+        """The epic had the commit that conflicted, so `design merge` began (`merging`). After a
+        kill, a remote that Git cannot read starts no fix model."""
+        self.to_merge()
+        sha = self.step_info()['published_sha']
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1'].update(state='merging', merging_sha=sha, conflicts=FILES,
+                                      conflict_sha=sha)
+        with mock.patch.object(conductpush, 'in_epic', return_value=False):
+            self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges), self.decisions(MERGE)),
+                         ('done', 1, []))
 
     def test_a_host_that_never_says_asks_the_user_after_the_lookup_limit(self):
         self.rechecked()

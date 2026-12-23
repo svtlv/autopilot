@@ -40,7 +40,9 @@ HISTORY = 50  # state changes kept per step
 # the step fields that flow status shows
 STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
                     'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
-                    'worktree_removed')
+                    'saved_conflict', 'worktree_removed')
+# the merge conflict of a step: active in these fields, or `saved_conflict` holds both of them
+CONFLICT_KEYS = ('conflicts', 'conflict_sha')
 
 
 class FlowError(ValueError):
@@ -274,6 +276,28 @@ def add_history(step, old, new, reason=None):
     step['history'] = step['history'][-HISTORY:]
 
 
+def save_conflict(step):
+    """Move the active merge conflict of a step that stops to `saved_conflict`: it holds no end of
+    the epic, and a requeue finds it again (`restore_conflict`)."""
+    found = {key: step.pop(key) for key in CONFLICT_KEYS if key in step}
+    if found.get('conflicts'):
+        step['saved_conflict'] = found
+
+
+def restore_conflict(step):
+    """Make the saved merge conflict of a step active again. A conflict that is active stays."""
+    saved = step.pop('saved_conflict', None)
+    if saved and not step.get('conflicts'):
+        step.update(saved)
+
+
+def conflict_of(step):
+    """The merge conflict of a step, active or saved: {conflicts, conflict_sha}, or {}."""
+    if step.get('conflicts'):
+        return {key: step.get(key) for key in CONFLICT_KEYS}
+    return step.get('saved_conflict') or {}
+
+
 def free_dependents(steps, sid):
     """Remove sid from the blockers of other steps; queue the ones nothing blocks any more.
 
@@ -288,6 +312,7 @@ def free_dependents(steps, sid):
                 other.pop('blocked_by', None)
                 if other.get('state') == 'blocked' and not other.get('manual_block'):
                     other['state'] = 'queued'
+                    restore_conflict(other)
                     freed.append(dep)
     return freed
 
@@ -305,16 +330,17 @@ def record_step(flow, sid, drop=(), unless=None, **fields):
         return dict(step)
 
 
-def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None,
-             drop=()):
+def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None):
     """Change the state of one design step; returns the change and the ready steps.
 
     A failed or blocked step blocks every step that needs it; a retry (failed or blocked
     back to queued) frees them again. `planning` needs every dependency done and a free
     slot (at most MAX_ACTIVE active steps). extra holds more step fields to record. A value
     that is callable gets the step and returns the value, so it reads the step inside the lock.
-    drop: step fields to remove in the same write (the conductor blocks a story with no leftover
-    `conflicts`).
+
+    A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In the
+    same write, a step that becomes failed or blocked saves its conflict, and a queued one gets it
+    back. A new conflict in extra (`design merge`) replaces the old one and stays active.
     """
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
@@ -347,13 +373,17 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                 raise FlowError(f"{len(active)} steps are active ({', '.join(active)}): at most "
                                 f'{MAX_ACTIVE} steps plan, run or merge at the same time')
         step['state'] = state
+        if 'conflicts' in (extra or {}):
+            step.pop('saved_conflict', None)
+        elif state in ('failed', 'blocked'):
+            save_conflict(step)
+        elif state == 'queued':
+            restore_conflict(step)
         for name, value in (('reason', reason), ('plan', plan), ('session', session), ('pr', pr),
                             *(extra or {}).items()):
             value = value(step) if callable(value) else value
             if value is not None:
                 step[name] = value
-        for name in drop:
-            step.pop(name, None)
         if state == 'blocked':  # set by hand: a retry of a dependency does not free it
             step['manual_block'] = True
         add_history(step, old, state, reason)
@@ -367,10 +397,10 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                         by.append(sid)
                     if other.get('state') == 'queued':
                         other['state'] = 'blocked'
+                        save_conflict(other)
                         blocked.append(dep)
         elif state == 'queued':
-            for key in ('manual_block', 'conflicts', 'conflict_sha'):  # of the old work
-                step.pop(key, None)
+            step.pop('manual_block', None)  # of the old work
             freed = free_dependents(steps, sid)
         return {'flow': flow, 'step': sid, 'state': state, 'from': old, 'blocked': blocked,
                 'unblocked': freed, 'ready': ready_steps(info)}

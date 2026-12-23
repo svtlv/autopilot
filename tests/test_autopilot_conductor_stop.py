@@ -132,7 +132,7 @@ class PromptTimer(fail_tests.FailCase):
 
 
 class EndTimer(end_tests.EndCase):
-    """The limit question of a fix cycle: the timer ends the story, with no `conflicts` left."""
+    """The limit question of a fix cycle: the timer ends the story, and its conflict is saved."""
 
     def limit_question(self, event):
         """Story 1 spends each attempt of the cycle of the event; its limit question."""
@@ -157,6 +157,9 @@ class EndTimer(end_tests.EndCase):
         step = self.step_info()
         self.assertEqual(step['state'], 'blocked')
         self.assertEqual([k for k in ('conflicts', 'conflict_sha') if k in step], [])
+        self.assertEqual(step.get('saved_conflict'), {
+            'conflicts': end_tests.FILES, 'conflict_sha': step['published_sha']}
+            if event == MERGE else None)
         self.assertTrue(conductend.ended(step))
         return step
 
@@ -178,6 +181,23 @@ class EndTimer(end_tests.EndCase):
         flows.set_step(self.flow, '1', 'queued')  # a requeue starts the story again
         self.advance()
         self.assertNotEqual(self.stage(), 'ended')
+
+    def test_a_saved_conflict_does_not_hold_the_end_and_a_requeue_moves_it_back(self):
+        def all_ended():
+            return conductend.all_ended(flows.load_flow(self.flow), self.record())
+        q = self.limit_question(MERGE)
+        self.others_merged()
+        self.assertFalse(all_ended())  # the active conflict of story 1 holds the end
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        saved = self.step_info()['saved_conflict']
+        self.assertTrue(all_ended())
+        flows.set_step(self.flow, '1', 'queued')
+        step = self.step_info()
+        self.assertEqual({k: step.get(k) for k in ('conflicts', 'conflict_sha')}, saved)
+        self.assertNotIn('saved_conflict', step)
+        self.assertTrue(conductend.conflicted(step))
+        self.assertFalse(all_ended())
 
     def test_the_timer_on_the_failed_checks_question_blocks_the_story(self):
         self.timer_blocks(CI)

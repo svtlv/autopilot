@@ -271,6 +271,46 @@ class Merge(EpicRepo):
             with self.assertRaises(Interrupted):
                 epicmerge.merge_step(flow, '1')
 
+    def test_a_later_publish_resolves_the_conflict_of_a_blocked_story(self):
+        """A timer blocked story 2 (its conflict is saved): `design merge` refuses the commit that
+        conflicted and takes a later one. A new conflict stays saved: no fix cycle waits for it."""
+        flow, _ = self.start()
+        self.story(flow, '1', {'shared.txt': 'one\n'})
+        wt, name = self.story(flow, '2', {'shared.txt': 'two\n'})
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+        out = epicmerge.merge_step(flow, '2')
+        self.assertEqual((out['state'], out['conflicts']), ('blocked', ['shared.txt']))
+        first = self.flow_json(flow)['steps']['2']['published_sha']
+        flows.set_step(flow, '2', 'blocked', reason='the timer')
+        with self.assertRaisesRegex(flows.FlowError, 'still has the commit that conflicted'):
+            epicmerge.merge_step(flow, '2')
+        second = self.work(wt, {'other.txt': 'other\n'})
+        self.publish(name, wt)
+        self.assertFalse(epicmerge.merge_step(flow, '2')['merged'])  # it conflicts again
+        step = self.flow_json(flow)['steps']['2']
+        self.assertNotEqual(first, second)
+        self.assertEqual((step['state'], step.get('conflicts'), step['saved_conflict']), (
+            'blocked', None, {'conflicts': ['shared.txt'], 'conflict_sha': second}))
+        git(wt, 'merge', '-q', '-X', 'ours', '-m', 'resolve the conflict', EPIC)
+        self.publish(name, wt)
+        self.assertEqual(epicmerge.merge_step(flow, '2')['state'], 'done')
+        step = self.flow_json(flow)['steps']['2']
+        self.assertEqual([k for k in ('conflicts', 'conflict_sha', 'saved_conflict') if k in step],
+                         [])
+        self.assertEqual(git(self.epic_wt(flow), 'show', f'{EPIC}:shared.txt'), 'two')
+
+    def test_a_running_story_cannot_merge_the_commit_that_conflicted(self):
+        flow, _ = self.start()
+        self.story(flow, '1', {'shared.txt': 'one\n'})
+        self.story(flow, '2', {'shared.txt': 'two\n'})
+        epicmerge.merge_step(flow, '1')
+        epicmerge.merge_step(flow, '2')
+        for state in ('queued', 'planning', 'running'):  # the requeue keeps the conflict
+            flows.set_step(flow, '2', state)
+        with self.assertRaisesRegex(flows.FlowError, 'still has the commit that conflicted'):
+            epicmerge.merge_step(flow, '2')
+        self.assertEqual(len(self.merges(flow)), 1)
+
 
 class FlowCleanup(EpicRepo):
     """flow cleanup of a simple flow: the run worktree goes when its pull request is merged."""
