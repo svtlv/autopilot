@@ -195,10 +195,10 @@ When the recorded request is not open, the driver first looks for an open reques
 
 ### Task 6: Verify the acceptance criteria
 
-- [ ] Check that a test covers each case of "Done when" of Story 5.
-- [ ] Run `python3 scripts/run_tests.py` (the unit run). It must pass.
-- [ ] Run `python3 -m unittest tests.test_autopilot_publish_retry tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_end_git tests.test_autopilot_steps tests.test_autopilot_upgrade`. It must pass.
-- [ ] Do not run `--all` or `--integration`: CI does this on the pull request.
+- [x] Check that a test covers each case of "Done when" of Story 5.
+- [x] Run `python3 scripts/run_tests.py` (the unit run). It must pass.
+- [x] Run `python3 -m unittest tests.test_autopilot_publish_retry tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_end_git tests.test_autopilot_steps tests.test_autopilot_upgrade`. It must pass.
+- [x] Do not run `--all` or `--integration`: CI does this on the pull request.
 
 ### Task 7: Update the documentation, the backlog and the version
 

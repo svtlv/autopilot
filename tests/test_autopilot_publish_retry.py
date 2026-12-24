@@ -122,6 +122,7 @@ class StoryPublish(end_tests.EndCase):
     def test_a_restart_during_the_wait_keeps_the_count(self):
         autopilot_fence.limits(self)  # the delay of 5 minutes
         self.ran()
+        sessions = self.sessions()
         self.publish_results = [self.fails()]
         self.assertIsNone(self.advance())
         self.restart()
@@ -131,6 +132,7 @@ class StoryPublish(end_tests.EndCase):
         autopilot_fence.limits(self, publish_retry_delay='0s')  # it applies at the next check
         self.assertIsNone(self.advance())
         self.assertEqual((self.stage(), len(self.publishes)), ('ci', 2))
+        self.assertEqual(self.sessions(), sessions)  # no new plan and no new run
 
     def test_a_request_closed_between_two_tries_blocks_the_story_and_a_reopened_one_merges(self):
         self.ran()
