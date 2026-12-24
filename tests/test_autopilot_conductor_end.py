@@ -1743,7 +1743,7 @@ class Epic(EpicHead):
         self.answer(q, STOP_FLOW)  # the user
         self.assertEqual(self.step()['conductor'], 'stopped')
 
-    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+    def test_an_old_question_that_the_timer_answered_ends_the_flow_with_no_result(self):
         self.last_story()
         old = questions.add(self.flow, 'driver', conductasks.epic_text('epic-publish', self.flow),
                             'design publish was refused', 'recovery', kind='choice',
@@ -1753,11 +1753,12 @@ class Epic(EpicHead):
         self.assertEqual(self.record()['epic']['ask']['qid'], old['qid'])  # the same question
         timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())  # the timer stops nothing
-        self.assertIsNone(self.record()['epic']['ask'])
-        self.assertIsNone(self.step())
-        new = self.epic_asked('epic-publish')
-        self.assertNotEqual(new['qid'], old['qid'])
-        self.assertEqual(self.flow_state(), 'active')
+        self.assertEqual(self.step()['conductor'], 'done')
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result']), ('done', 'incomplete'))
+        self.assertEqual([found['subject'] for found in retry.problems(self.flow).values()
+                          if found['state'] == retry.OPEN],
+                         ['epic'])  # the refused publish has a problem: no second one
 
 
 if __name__ == '__main__':

@@ -54,8 +54,8 @@ What a caller does with an end (most of them through `conductstop.unrecovered`):
     closed ──────► go on, and record nothing more
     unrecovered ─┬─ the user gave a stop answer (`stop_answer`) ──► the flow stops
                  ├─ a story of `steps` ──► block it. The other stories go on
-                 └─ no other story can replace it ──► `asked`: one driver question with no timer
-                                       (`ask`), then the path of a decision that gave up
+                 └─ no other story can replace it ──► `asked`: one driver question (`ask`), then
+                                       the path of a decision that gave up
 
 Note: the pointer of the decision that the caller knows keeps the qid, so each later view has it as
 `driver_question`. `Try the decision again` starts a model only after `old_ended`.
@@ -190,8 +190,8 @@ def with_question(found, data):
 
 def ask(ref):
     """The qid of the one driver question of the decision ref (the one that the caller knows), whose
-    recovery gave no result: fixed text, the options of a decision that gave up and no timer. None:
-    the flow is quiet, or the queue did not take it, so the next pass asks. The text finds an earlier
+    recovery gave no result: fixed text and the options of a decision that gave up. None: the flow is
+    quiet, a timer used the question before, or the queue did not take it now. The text finds an earlier
     one again, and a question that is gone from the queue is asked again."""
     flow, did = decidestore.parse_ref(ref)
     with decidestore.record_lock(flow, did):
@@ -206,14 +206,15 @@ def ask(ref):
 
 def asked(ref, found):
     """For a caller that has no story to block: the view found (`unrecovered`) of the decision ref
-    with its driver question, open or answered. None: the caller waits, because the question is not
-    in the queue yet, or an old model still runs and the answer asks for a new one."""
+    with its driver question, open or answered, or with none when a timer used it before
+    (`decideask.used`): the caller ends the part then. None: the caller waits, because the question is
+    not in the queue yet, or an old model still runs and the answer asks for a new one."""
     def question(qid):
         return next((q for q in flows.flow_questions(found['flow']) if qid and q['qid'] == qid), None)
 
     q = question(found.get('driver_question')) or question(ask(ref))
     if q is None:
-        return None
+        return dict(found, driver_question=None) if decideask.used(found) else None
     if not flows.unanswered(q) and not conductanswer.user_stops(q) \
             and not old_ended(found, 'a new decision takes its place'):
         return None

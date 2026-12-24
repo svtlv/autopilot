@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductprompt, conductrec, decide, decidejob, flows, flowtext,
-    flowwatch, questions, retry, supervisor, timing)
+    common, conductanswer, conductprompt, conductrec, decide, decidebudget, decidejob, flows,
+    flowtext, flowwatch, questions, retry, supervisor, timing)
 from autopilot_driver.patterns import (  # noqa: E402
     DESIGN_REVIEW_PICK_Q, REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q,
     REVIEW_SAME, REVIEW_SKIP)
@@ -170,30 +170,68 @@ class GaveUp(PromptCase):
         self.assertEqual((q['from'], q['options']), ('driver', decide.OPTIONS))
         return w, ref, qid
 
-    def test_a_decision_with_no_story_has_no_timer_and_only_the_user_stops_the_flow(self):
-        """The design stage has no other story to go on: the driver question has no timer."""
+    def test_a_decision_with_no_story_recommends_a_retry_and_only_the_user_stops_the_flow(self):
+        """The design stage has no other story to go on, so the recommendation is no stop answer."""
         w, ref, qid = self.gave_up()
         q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
-        self.assertEqual((q['kind'], q['recommend'], q['options']), ('question', None,
-                                                                    decide.OPTIONS))
-        self.assertEqual(self.handle()['did'], 'gave-up')  # it waits for the user
+        self.assertEqual((q['kind'], q['recommend']['summary'], q['options']),
+                         ('question', conductprompt.RETRY, decide.OPTIONS))
+        self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
+        self.assertEqual(self.handle()['did'], 'gave-up')  # it waits for the answer
         questions.answer(qid, choice=1)  # `Stop the story`, by the user
         out = self.handle()
         self.assertEqual((out['did'], out['by']), ('stop', 'user'))
 
-    def retried(self, reply):
-        """The user (or a cancel) answers the driver question of a decision that gave up with
-        reply(qid): the result is a retry of the same decision."""
+    def taken(self):
+        return [key.partition(':')[0] for key in self.record().get('taken', {}).get('design', ())]
+
+    def test_the_timer_takes_the_retry_one_time_for_each_prompt(self):
         w, ref, qid = self.gave_up()
-        reply(qid)
+        timer_answer(self.flow, qid)
         out = self.handle()
-        self.assertEqual((out['did'], out['old']), ('retry', ref))
+        self.assertEqual((out['did'], out['old'], self.taken()), ('retry', ref, ['design-prompt']))
+        self.assertIsNone(self.model_gives_up(out['ref']))  # no second question
+        out = self.handle()
+        self.assertEqual((out['did'], out['by'], out['qid']), ('stop', None, None))
+        self.assertEqual(len(flows.flow_questions(self.flow)), 1)
+        # another prompt has a question of its own
+        self.sup.state.update(waiting=None)
+        self.ask({'kind': 'choice', 'question': 'Which port?', 'options': ['1', '2']})
+        self.assertIsNotNone(self.model_gives_up(self.handle()['ref']))
 
-    def test_a_free_reply_of_the_user_is_a_retry(self):
-        self.retried(lambda qid: questions.answer(qid, text='I fixed the file, go on'))
+    def test_a_kill_after_the_answer_of_the_timer_gives_no_second_try(self):
+        w, ref, qid = self.gave_up()
+        timer_answer(self.flow, qid)
+        with mock.patch.object(decide, 'start', side_effect=Killed('start')), \
+                self.assertRaises(Killed):
+            self.handle()
+        self.assertEqual(self.taken(), ['design-prompt'])
+        out = self.handle()
+        self.assertEqual(out['did'], 'retry')
+        self.assertIsNone(self.model_gives_up(out['ref']))
 
-    def test_a_cancelled_question_with_no_timer_is_a_retry(self):
-        self.retried(lambda qid: questions.cancel(self.flow, 'the user cancelled it', qid=qid))
+    def test_a_free_reply_of_the_user_is_a_retry_and_clears_the_mark(self):
+        w, ref, qid = self.gave_up()
+        conductrec.note_answer(self.flow, None, 'start', 'auto')
+        questions.answer(qid, text='I fixed the file, go on')
+        out = self.handle()
+        self.assertEqual((out['did'], out['old'], self.record()['taken']), ('retry', ref, {}))
+
+    def test_a_cancelled_question_is_no_retry(self):
+        w, ref, qid = self.gave_up()
+        questions.cancel(self.flow, 'no reply', qid=qid)
+        out = self.handle()
+        self.assertEqual((out['did'], out['by'], out['qid']), ('stop', None, qid))
+        self.assertEqual(self.decision_refs(), ['d1'])
+
+    def test_with_no_start_left_no_option_is_recommended(self):
+        w = self.ask()
+        ref = self.handle()['ref']
+        with mock.patch.object(decidebudget, 'starts_left', return_value=False):
+            qid = self.model_gives_up(ref)
+        q = conductprompt.find_question(self.flow, qid)
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertTrue(q['reason'].endswith(decidebudget.NO_REPLY))
 
     def test_a_prompt_that_closed_during_the_delay_gets_no_new_start(self):
         decisions.autopilot_fence.limits(self, decision_retry_delay='5m')

@@ -5,8 +5,8 @@ the commit, also for the final request. The texts hold ids and fixed words only,
 
 `conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepic` for the epic step
 (`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. The epic
-questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
-flow (`NO_TIMER`).
+questions recommend no option, except `epic-no-pr`: no other story can go on, so only the user stops
+the flow (`NO_TIMER`), and no reply ends it (`conductgiveup`).
 
 Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory` and `retry`. Only `conductend`,
 `conductepic` and `publishretry` import it.
@@ -72,7 +72,7 @@ EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
 
 def epic_fix_text(why, flow):
     """The fixed text of the limit question of the fix cycle of the epic (`epicstory`): the flow id
-    only. Its only options are `Stop the flow` and `Try again`, and it has no timer."""
+    only. Its only options are `Stop the flow` and `Try again`."""
     text = {CI: f'The checks of the final pull request of the epic of flow {flow} failed, and no '
                 'fix attempt is left.',
             MERGE: f'The final pull request of the epic of flow {flow} has a conflict with its '

@@ -1539,8 +1539,8 @@ class WholeDesign(Lost, conductor_tests.ConductCase):
         for _ in range(3):
             self.assertIsNone(self.step())
         [q] = self.driver_asks()
-        self.assertEqual((q['options'], q['recommend']),
-                         ([conductor.STOP_FLOW, conductor.DESIGN_AGAIN], None))
+        self.assertEqual((q['options'], q['recommend']['summary']),
+                         ([conductor.STOP_FLOW, conductor.DESIGN_AGAIN], conductor.DESIGN_AGAIN))
         self.assertEqual((decide.advance(ref)['state'], len(self.launch.calls)), ('closed', 1))
         self.assertNotIn(flows.load_flow(self.flow)['state'], flows.QUIET_STATES)
 

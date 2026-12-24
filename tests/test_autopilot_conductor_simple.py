@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductor, conductprompt, conductrec, conductsimple, conductstop,
-    conductstory, flowcmd, flows, plancmd, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
+    conductstory, control, flowcmd, flows, plancmd, questions, remotes, retry, sessions,
+    simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
@@ -57,6 +58,7 @@ class SimpleCase(prompt_tests.PromptCase):
         for target, name, value in (
                 (plancmd, 'start_plan', self.fake_plan),
                 (flowcmd, 'stop_session', self.fake_stop),
+                (control, 'stop_session', self.fake_stop),  # `conductgiveup`
                 (wake, 'deliver', refuse('wake.deliver'))):  # no line for the owner chat
             patcher = mock.patch.object(target, name, value)
             patcher.start()
@@ -201,7 +203,7 @@ class NoTimer(SimpleCase):
         self.answer(new, conductstory.STOP_FLOW)
         self.assertEqual(self.step()['conductor'], 'stopped')
 
-    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+    def test_an_old_question_that_the_timer_answered_ends_the_flow_with_no_result(self):
         self.step()
         self.end_session('failed')
         old = questions.add(self.flow, conductrec.LABEL,
@@ -214,10 +216,12 @@ class NoTimer(SimpleCase):
         self.assertEqual(self.story()['ask']['qid'], old['qid'])
         timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())  # the stop of the timer is no stop of the flow
-        [_, new] = self.asks()
-        self.assertEqual((new['kind'], new['recommend']), ('question', None))
-        self.assertEqual(self.story()['ask']['qid'], new['qid'])
-        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(len(self.asks()), 1)  # no second question
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result']), ('done', 'incomplete'))
+        [found] = retry.problems(self.flow).values()
+        self.assertEqual((found['subject'], found['cause']), (simplestory.SIMPLE_ID, old['qid']))
 
 
 class LostNetwork(SimpleCase):

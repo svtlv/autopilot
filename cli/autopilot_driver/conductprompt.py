@@ -22,14 +22,17 @@ queue when no review file is available or the decision gives up.
 
 A prompt of a story run session goes to `ask_run`: one queue question (policy key `runtime`)
 with the safe answer as its recommendation, no model. A prompt with no safe answer (free text) has no
-recommendation. Its key is `recovery`, so the question has an end too (`askdeadline`).
+recommendation. Its key is `recovery`, so the question has an end too (`askdeadline`). The prompt then
+still waits, and nothing else ends it: `handle` and `ask_run` give the action `stop` with the prompt as
+one cleaned line (`no_reply`).
 
 A decision model answers a trivial prompt (`answered`: the conductor logs it with `trivial:
 true`, and `flow next` shows a `⏩` line), adds the queue question of a critical one (`asked`:
 nothing more to do) or gives up (`gave-up`: `decide` adds the driver question; `Try the decision
 again` starts one new decision, `Stop the story` gives the caller the action `stop` with `by`: the
-user stops the flow, a timer blocks one story, see `conductstop`; a free reply of the user counts as
-a retry, and so does a timer or a cancel on a story that no other story can replace).
+user stops the flow, and each other end blocks one story or ends the flow, see `conductstop`; a free
+reply of the user counts as a retry). The record keeps a retry that a timer took, before the new
+decision starts (`conductrec.note_answer`): `decide` then adds no second question.
 
 A decision whose record is lost has two ends (`decidelost`). `closed`: the prompt is answered, so
 nothing is left to do. `unrecovered`: a story of `steps` gets the action `stop` with `by: recovery`,
@@ -71,14 +74,15 @@ The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `ta
 other modules call them here.
 
 Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
-`decidebudget`, `decidejob`, `decidelost`, `flows`, `promptkind`, `questions`, `supervisor/` and `watch`.
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `promptkind`, `questions`, `retry`, `supervisor/` and
+`watch`.
 """
 import contextlib
 import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, questions)
+    decidelost, flows, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
@@ -97,6 +101,7 @@ ERROR_CHARS = 300               # the characters of the error of a failed start 
 DRIVER_KEY = 'recovery'         # the decision key of a driver question of the conductor
 RUN_REASON = ('the run of the story waits on a prompt of the runner; the conductor takes no '
               'decision on a run, and the recommendation is the safe answer')
+RUN_STOPPED = 'the run waits on a prompt with no safe answer'  # the reason of its action `stop`
 TEXT_REASON = ('the run of the story waits on a prompt of the runner; the conductor takes no '
                'decision on a run, and the prompt has no safe answer')
 # the helpers of conductanswer, which the other modules call here
@@ -134,9 +139,9 @@ def problem_of(exc, output):
 
 def driver_question(flow, text, options, reason, about='', recommend=1):
     """The qid of the open driver question of the conductor with this text, else of a new one
-    (with a note; about ends its text). recommend: None for a question with no recommended option,
-    which also takes free text; its reason says what no reply does. None in a quiet flow:
-    questions.add reopens a done flow."""
+    (with a note; about ends its text). recommend: the number of the recommended option, or None: then
+    its reason says what no reply does. Only a question that recommends its first option (a stop
+    answer) takes no free text. None in a quiet flow: questions.add reopens a done flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -146,7 +151,8 @@ def driver_question(flow, text, options, reason, about='', recommend=1):
         return None
     reason = reason if recommend else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
-                        kind='choice' if recommend else 'question', recommend=recommend)['qid']
+                        kind='choice' if recommend == 1 else 'question',
+                        recommend=recommend)['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
 
@@ -214,7 +220,8 @@ def handle(flow, sid, waiting, rec, kind=DESIGN):
     if what == 'review' and (ref or not value):  # not a rule, an answer of no start or a qid
         return review(flow, sid, waiting, rec, key, ref, kind)
     if value:
-        return {'did': 'handled', 'key': key, 'value': value}
+        return no_reply(flow, key, value, kind.stop_reason) \
+            or {'did': 'handled', 'key': key, 'value': value}
     if what == 'default':
         return take_answer(flow, sid, waiting, rec, key, fallback_answer(waiting), DEFAULT)
     if draft_changes(flow, sid, waiting, rec, kind):
@@ -229,7 +236,7 @@ def review(flow, sid, waiting, rec, key, ref, kind):
     """A review pick or a findings question of a plan session: a rule of the user answers it
     with no model (logged `by autopilot` with the rule as the reason), else a decision of the
     event `review-choice` does. A decision that a kill left with no record goes on. With no start
-left for the story, no decision starts: `no_start` answers, else `decision` asks the queue."""
+    left for the story, no decision starts: `no_start` answers, else `decision` asks the queue."""
     if ref is None and find_decision(flow, sid, waiting, kind=kind) is None:
         answer = conductrules.review_answer(flow, waiting, *review_tools(sid))
         if answer:
@@ -269,6 +276,17 @@ def ask_draft(flow, sid, waiting, rec, key, kind=DESIGN):
     return {'did': 'draft', 'key': key, 'qid': q['qid']}
 
 
+def no_reply(flow, key, value, reason):
+    """The action `stop` for an open prompt whose queue question value had no recommendation and ended
+    with no answer: the prompt has no safe answer, so the caller ends its session. `prompt` is its text
+    for the action of the owner. None for each other prompt."""
+    q = find_question(flow, value)
+    if q is None or q.get('state') != 'cancelled' or q.get('recommend'):
+        return None
+    return {'did': 'stop', 'key': key, 'qid': value, 'reason': reason, 'by': None,
+            'prompt': retry.clean(q['question'])}
+
+
 def ask_run(flow, sid, waiting, rec, reason=None):
     """Add the queue question of the open prompt of a run session (policy key `runtime`): the
     epic gives a run prompt no decision event, and the conductor takes no decision on it. The
@@ -284,7 +302,7 @@ def ask_run(flow, sid, waiting, rec, reason=None):
         return {'did': 'login', 'key': key}
     value = ((rec or {}).get('handled') or {}).get(key)
     if value and not decide.REF_RE.fullmatch(str(value)):  # a decision that gave up: ask now
-        return {'did': 'handled', 'key': key, 'value': value}
+        return no_reply(flow, key, value, RUN_STOPPED) or {'did': 'handled', 'key': key, 'value': value}
     safe, options = fallback_answer(waiting), waiting.get('options') or []
     recommend = None if not safe else (
         common.YESNO.index('no') + 1 if waiting.get('kind') == 'yesno'
@@ -427,10 +445,13 @@ def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
         return out_of_starts(flow, sid, waiting, rec, key, q, kind)
     if q is not None and flows.unanswered(q):
         return {'did': 'gave-up', 'key': key, 'ref': view['ref'], 'qid': qid}
-    story = decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
-    if chosen(q) != RETRY and not conductanswer.goes_on(flow, story, q):
+    by = conductanswer.by_of(q)
+    if chosen(q) != RETRY and not conductanswer.goes_on(q):
         return {'did': 'stop', 'key': key, 'ref': view['ref'], 'qid': qid,
-                'reason': kind.stop_reason, 'by': conductanswer.by_of(q)}
+                'reason': kind.stop_reason, 'by': by}
+    story = decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
+    conductrec.note_answer(flow, story, conductrec.decision_key(
+        event_of(waiting, kind), subject_of(sid, waiting)), by)
     newer = find_decision(flow, sid, waiting, after=view['id'], kind=kind)
     if newer is None:
         newer = start(flow, sid, waiting, kind)

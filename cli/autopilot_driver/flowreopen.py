@@ -8,7 +8,8 @@ and a new run use it.
         1  flow.json       `reopening` holds the story id; the story goes to `queued`;
                            `reopening_run` holds a new run of a SIMPLE flow
         2  retry.json      the entries of the marked stories and of `epic` go
-        3  conductor.json  new allowances, no refusal, no question of the end; `running`
+        3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
+                           timer (`taken`) and no part that was given up; `running`
         4  flow.json       `active`, `reopened`, no mark and no result (the last write)
 
 Note: the last write opens the flow. `reopening` stays in flow.json until then. So the next call does
@@ -221,7 +222,10 @@ def _write_record(info, rec, marked):
     if run or any((step.get('state') or 'queued') == 'queued'
                   for step in (info.get('steps') or {}).values()):
         rec.update(state='running', stage='stories', step=None if simple else 'stories')
-    rec.update(refused=None, restarts=0, restart_mark=None, updated=common.now())
+    fresh = {*marked, epicstory.EPIC_ID, *([simplestory.SIMPLE_ID] if run else ())}
+    taken = {name: keys for name, keys in (rec.get('taken') or {}).items() if name not in fresh}
+    rec.update(refused=None, restarts=0, restart_mark=None, taken=taken, given_up=None,
+               updated=common.now())
     common.write_json(conductrec.path(info['flow']), rec)
 
 

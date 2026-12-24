@@ -164,14 +164,14 @@ class Passes(conduct_tests.ConductCase):
         self.conductor = conductor.Conductor(self.flow, 'test')
         self.addCleanup(self.conductor.leases.close)
 
-    def test_a_restart_keeps_the_start_time_of_a_question_with_no_timer(self):
+    def test_a_restart_keeps_the_start_time_of_a_question(self):
         with mock.patch.dict(os.environ, {'AUTOPILOT_TIMEOUTS': 'recovery=never'}):
             self.finish(rel=None, result=False, status='failed')
             self.step()
             [q] = self.driver_asks()
-            self.assertEqual((q['timeout'], q['recommend']), (None, None))
-            self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
-            for hours, state in ((12, 'open'), (23, 'open'), (24, 'cancelled')):
+            self.assertEqual((q['timeout'], q['recommend']['summary']),
+                             (None, conductor.DESIGN_AGAIN))
+            for hours, state in ((12, 'open'), (23, 'open'), (24, 'answered')):
                 with self.subTest(hours=hours):
                     later(self, hours * H + 1)
                     self.restart()

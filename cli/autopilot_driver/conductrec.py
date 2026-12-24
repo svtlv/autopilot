@@ -96,6 +96,13 @@ asks no answered prompt again:
                         result, cause, skipped, unavailable, unfinished, permitted, failed,
                         total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
                         jobs          the runner tries of each job (`cicommit.JOB`)
+    taken           subject: the questions whose recommended option a timer took (`answered`). The
+                    subject is a story id, `simple`, `epic` or `design` (the design stage). A
+                    question is the `why` of a driver question, or `decision_key`. The driver asks
+                    such a question no second time (`conductgiveup`). An answer of the owner clears
+                    the marks of its subject, and a requeue the marks of its story and of `epic`
+    given_up        the part that ends the flow, since nobody can go on with it (`conductgiveup`):
+                    {subject, reason, cause, action}. Each pass does the rest of that end
     stop_reason     why the stop path ran (state `stopped`)
     restarts        the watchdog starts with no progress in the record (`count_restart`)
     restart_mark    the step fields at the last watchdog start (`progress_mark`)
@@ -138,12 +145,14 @@ FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
             'explain': None, 'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
-            'changes': {}, 'commits': {},
+            'changes': {}, 'commits': {}, 'taken': {}, 'given_up': None,
             'stop_reason': None, 'restarts': 0, 'restart_mark': None, 'refused': None,
             'updated': None}
 # the step fields: a start of the conductor that changes none of them made no progress
 PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled', 'check',
-            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits')
+            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits', 'taken',
+            'given_up')
+DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
@@ -221,8 +230,50 @@ def story(rec, sid):
     return _filled(data if isinstance(data, dict) else {}, defaults)
 
 
-def update_story(flow, sid, **fields):
-    """Set fields in the story record of the story sid; returns a copy of the story record."""
+def subject_of(sid):
+    """The subject of the story sid in `taken` and `given_up`; None is the design stage."""
+    return DESIGN if sid is None else str(sid)
+
+
+def decision_key(event, subject):
+    """The question of a decision in `taken`: its event and what it is about. So each prompt and each
+    failed run has its own one, and a new decision for the same thing has the same one."""
+    about = json.dumps(subject or {}, sort_keys=True, default=str)
+    return f'{event}:{hashlib.sha256(about.encode()).hexdigest()[:12]}'
+
+
+def is_taken(rec, sid, key):
+    """True when a timer took the recommended option of the question key of the story sid (None: the
+    design stage) before."""
+    return key in (((rec or {}).get('taken') or {}).get(subject_of(sid)) or ())
+
+
+def answered(rec, sid, key, by):
+    """In rec: what the answer to the question key of the story sid changes in `taken`. by: `auto` (a
+    timer) adds the mark, `user` ends each mark of the subject, another one changes nothing. True
+    when rec changed."""
+    marks, name = dict(rec.get('taken') or {}), subject_of(sid)
+    if by == 'user' and name in marks:
+        del marks[name]
+    elif by == 'auto' and key not in marks.get(name, ()):
+        marks[name] = [*marks.get(name, ()), key]
+    else:
+        return False
+    rec['taken'] = marks
+    return True
+
+
+def note_answer(flow, sid, key, by):
+    """`answered` in the record of the flow; no write when nothing changes. The caller does it before
+    it acts on the answer, so a kill never gives the timer a second try."""
+    if answered(dict(read(flow) or {}), sid, key, by):
+        with edit(flow) as rec:
+            answered(rec, sid, key, by)
+
+
+def update_story(flow, sid, taken=None, **fields):
+    """Set fields in the story record of the story sid; returns a copy of the story record. taken:
+    (question, who answered) of the answer that these fields act on (`answered`)."""
     if fields.get('stage', STORY_STAGES[0]) not in STORY_STAGES:
         raise ValueError(f"bad story stage {fields['stage']!r}: use {', '.join(STORY_STAGES)}")
     with edit(flow) as rec:
@@ -231,6 +282,8 @@ def update_story(flow, sid, **fields):
         saved = story(rec, sid)
         saved.update(fields)
         rec['stories'][sid] = saved
+        if taken:
+            answered(rec, sid, *taken)
     return story(rec, sid)
 
 

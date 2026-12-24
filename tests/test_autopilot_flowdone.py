@@ -15,7 +15,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, flowdone, flows, wake, wakecmd, wakeplan)
+    common, conductrec, flowdone, flows, retry, wake, wakecmd, wakeplan)
 from autopilot_driver.supervisor import attention  # noqa: E402
 import test_autopilot_wake as wakes  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -43,18 +43,66 @@ class Finished(unittest.TestCase):
                 self.assertFalse(flowdone.flow_finished(dict(info, reopened=1.0)))
 
 
+class Result(FlowState):
+    """The field `result` of a flow that ends: `incomplete` while one of its problems is open."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = flows.start_flow('complex', 'build it', str(self.repo))['flow']
+        with flows.edit_flow(self.flow) as info:
+            info['steps'] = {'1': {'state': 'done'}, '2': {'state': 'blocked'}}
+
+    def problem(self, subject):
+        retry.problem(self.flow, 'story', subject, 'q1', 'the driver question q1 has no reply')
+
+    def close(self):
+        with flows.edit_flow(self.flow) as info:
+            self.assertIsNone(flowdone.close(info, 'the test ends it'))
+        return flows.load_flow(self.flow)['result']
+
+    def states(self):
+        return {found['subject']: found['state'] for found in retry.problems(self.flow).values()}
+
+    def test_a_flow_with_no_problem_is_complete(self):
+        self.assertEqual(self.close(), flowdone.COMPLETE)
+
+    def test_the_problem_of_a_merged_story_is_solved_at_the_end(self):
+        self.problem('1')
+        self.assertEqual((self.close(), self.states()), (flowdone.COMPLETE, {'1': retry.SOLVED}))
+
+    def test_each_other_open_problem_makes_the_flow_incomplete(self):
+        for subject in ('1', '2', 'epic'):
+            self.problem(subject)
+        self.assertEqual((self.close(), self.states()), (
+            flowdone.INCOMPLETE, {'1': retry.SOLVED, '2': retry.OPEN, 'epic': retry.OPEN}))
+
+    def test_a_second_end_keeps_the_result_of_the_first_one(self):
+        self.close()
+        self.problem('epic')
+        self.assertEqual(self.close(), flowdone.COMPLETE)
+
+    def test_a_stopped_flow_gets_no_result(self):
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'stopping'
+            self.assertIn('flow stop', flowdone.close(info, 'the test ends it'))
+            self.assertNotIn('result', info)
+
+
 class Question(FlowState):
     """A new question opens a done flow; a runner launch goes through `flowreopen`."""
 
     def test_it_opens_the_flow_and_gives_no_conductor_back(self):
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
         conductrec.update(flow, state='done', step='done')
-        finish(flow)
+        with flows.edit_flow(flow) as info:
+            flowdone.close(info, 'the test ends it')
+        self.assertEqual(flows.load_flow(flow)['result'], 'complete')
         with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
             flowdone.reopen(flow)
         info = flows.load_flow(flow)
         self.assertEqual(info['state'], 'active')
         self.assertIn('reopened', info)
+        self.assertNotIn('result', info)
         self.assertEqual(conductrec.read(flow)['state'], 'done')
 
 

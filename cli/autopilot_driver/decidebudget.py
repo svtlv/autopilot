@@ -20,7 +20,8 @@ decisions of no story (the design stage and the flow) form one more group with t
     starts_left(flow, story)    True while the count is below the limit
     has_start(rec, info)        a start of its grant, or `starts_left` for the story of one record
     timed(rec, info)            True when the story of the record is a story of `steps`: the driver
-                                question of its decision has a timer, which blocks that story only
+                                question of its decision recommends the stop answer, which blocks
+                                that story only
     no_option(reason)           the reason of a question with no recommended option: it says what the
                                 driver does when no reply comes (`NO_REPLY`)
 
@@ -168,9 +169,9 @@ def no_option(reason):
 
 def timed(rec, info=None):
     """True when the story of the decision record is a story of `steps` in flow.json: the driver
-    question of a decision that gave up has the timer then (its stop answer blocks that story only,
+    question of a decision that gave up recommends the stop answer then (it blocks that story only,
     and the other stories go on). A decision of no story, of the SIMPLE story or of the epic has no
-    other story to go on: its question has no timer, so the flow never stops by a timer."""
+    other story to go on: its question recommends a new try, or nothing (`decideask.option`)."""
     info = (flows.load_flow(rec['flow']) or {}) if info is None else info
     story = story_of(rec, info)
     return story is not None and story in (info.get('steps') or {})

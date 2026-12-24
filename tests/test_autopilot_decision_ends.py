@@ -72,13 +72,14 @@ class Ends(Lost):
         self.assertEqual(decide.advance(ref)['state'], 'unreadable')
         self.reply(conductprompt.find_question(self.flow, qid), answer)
 
-    def lost_question(self, ref):
-        """The one driver question of the lost decision ref: it is open and has no recommendation."""
+    def lost_question(self, ref, option=RETRY):
+        """The one driver question of the lost decision ref: it is open and recommends the option."""
         [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
         self.assertIn(f'The record of decision {ref} (', q['question'])
-        self.assertEqual((q['from'], q['kind'], q['recommend'], q['options']),
-                         ('driver', 'question', None, decide.OPTIONS))
-        self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
+        self.assertEqual((q['from'], q['kind'], (q['recommend'] or {}).get('summary'), q['options']),
+                         ('driver', 'choice' if option == STOP else 'question', option,
+                          decide.OPTIONS))
+        self.assertEqual(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'), option is None)
         self.assertEqual(self.pointer(ref)['question'], q['qid'])
         return q
 
@@ -243,7 +244,7 @@ class StoryPrompt(Ends, fail_tests.FailCase):
 
 
 class DesignPrompt(Ends, prompt_tests.PromptCase):
-    """A prompt of the design session: no other story can go on, so no timer and no stop."""
+    """A prompt of the design session: no other story can go on, so no timer stops the flow."""
 
     def setUp(self):
         super().setUp()
@@ -279,12 +280,29 @@ class DesignPrompt(Ends, prompt_tests.PromptCase):
         self.assertEqual(decide.advance(out['ref'])['outcome'], 'answered')
         self.assertEqual([state for state, _ in self.lost_problems(self.ref)], ['solved'])
 
-    def test_a_cancelled_question_is_a_retry_and_the_user_stops_the_flow(self):
+    def test_a_cancelled_question_is_no_retry(self):
         self.gives_no_result(self.ref)
         self.handle()
         questions.cancel(self.flow, 'by hand', qid=self.lost_question(self.ref)['qid'])
         out = self.handle()
+        self.assertEqual((out['did'], out['by'], self.decision_refs()), ('stop', None, ['d1', 'd2']))
+
+    def test_the_timer_takes_the_retry_one_time_and_then_no_question_comes(self):
+        self.gives_no_result(self.ref)
+        self.handle()
+        prompt_tests.timer_answer(self.flow, self.lost_question(self.ref)['qid'])
+        out = self.handle()
         self.assertEqual((out['did'], out['ref']), ('retry', f'{self.flow}.d3'))
+        self.gives_no_result(out['ref'])
+        out = self.handle()
+        self.assertEqual((out['did'], out['by']), ('stop', None))
+        self.assertEqual(len(flows.flow_questions(self.flow)), 1)
+
+    def test_the_user_stops_the_flow_after_a_retry(self):
+        self.gives_no_result(self.ref)
+        self.handle()
+        self.reply(self.lost_question(self.ref), RETRY)
+        out = self.handle()
         self.gives_no_result(out['ref'])
         self.handle()
         self.reply(self.lost_question(out['ref']), STOP)
@@ -585,7 +603,7 @@ class FixAnswers(Ends, fix_tests.FixCase):
         view = decide.advance(ref)
         self.assertEqual((view['state'], view['event']), ('unrecovered', CI))
         view = decidelost.asked(ref, view)
-        self.reply(self.lost_question(ref), RETRY)
+        self.reply(self.lost_question(ref, STOP), RETRY)  # story 1 is a story of `steps`
         self.checks = ('passed',)
         attempt = mock.Mock()
         for back in (False, True):  # True: the old record is there again, but it counts no more

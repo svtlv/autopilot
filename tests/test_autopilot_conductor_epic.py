@@ -750,7 +750,7 @@ class Pushed(GateCase):
         self.assertEqual((self.epic_ask()[0], row['draft'], flows.load_flow(self.flow)['state']),
                          ('epic-publish', True, 'active'))
 
-    def test_a_closed_request_asks_the_owner_also_after_a_cancelled_question(self):
+    def test_a_closed_request_asks_the_owner_one_time(self):
         url = f'{Requests.GH}99'
         self.requests.add(url, state='closed')
         self.requests.rows[0]['base'] = self.branch
@@ -760,10 +760,10 @@ class Pushed(GateCase):
         why, q = self.epic_ask()
         self.assertEqual((why, self.requests.creates), ('epic-user', []))
         questions.cancel(self.flow, 'the queue was cleared', qid=q['qid'])
-        self.go(2)
-        self.assertEqual(self.epic_ask()[0], 'epic-user')  # asked again with the same type
-        self.assertEqual(len(self.notes(f"the driver question {q['qid']} of the epic has no reply "
-                                        'of the user')), 1)
+        self.go(2)  # no reply: no second question, and the flow ends with no request
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result'], self.requests.creates),
+                         ('done', 'incomplete', []))
 
     def test_a_kill_between_the_request_and_its_record_opens_one_request(self):
         self.dirty()

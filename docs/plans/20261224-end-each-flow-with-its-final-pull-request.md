@@ -133,24 +133,24 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - Modify: `conductrec.py`, `conductstop.py`, `conductanswer.py`, `conductor.py`, `conductstory.py`, `conductfail.py`, `decideask.py`, `conductprompt.py`, `flowdone.py`, `flowreopen.py`, `driver.md`
 - Modify: `tests/test_autopilot_conductor.py`, `test_autopilot_conductor_stop.py`, `test_autopilot_conductor_prompt.py`, `test_autopilot_conductor_fail.py`, `test_autopilot_decision_ends.py`, `test_autopilot_flowdone.py`
 
-- [ ] In `flowdone.close`, set the field `result` of `flow.json`: `incomplete` while a problem of the flow is open, else `complete`. Before this, solve each problem of a `done` story.
-- [ ] In `flowdone.reopen`, which opens a flow for a new question, remove the field `result`.
-- [ ] In `conductrec`, keep the field `taken`: the subject and question whose option a timer took. An answer of the owner clears it. `flowreopen` clears it for the queued stories and for `epic`.
-- [ ] In `conductor.ask` and `conductstory.ask`, read `taken` before the ask. If it is set, ask no question and call `conductgiveup`.
-- [ ] In `decideask`, also ask no question when `taken` is set. The caller of the decision then calls `conductgiveup`, with no import cycle.
-- [ ] Give the design stage questions and the decision questions their recommended option, as the table says.
-- [ ] Add `conductgiveup`: write one problem for the subject, when no open problem exists. Then end that part: stop its sessions and keep each branch and commit.
-- [ ] For the design stage, end the flow `incomplete` with no request, and set the record `done`.
-- [ ] In `conductstop.stop_story`, call `conductor.stop` only for an answer by `user`. A story of `steps` is blocked. Each other subject goes to `conductgiveup`.
-- [ ] Remove the ask-again paths with no timer (`reask_story`, `clear_ask`). Change `conductanswer.goes_on` so that only a free reply of the owner counts.
-- [ ] For a runner prompt with no safe answer in an epic story, stop the session with `conductheal.stop_old` and block the story. Put the cleaned prompt into the owner action.
-- [ ] Handle a text prompt of the design session with no decision start. Its question is cancelled, but `handled` keeps the qid.
-- [ ] In this case, stop the design session with `sessionstop.stop`. Then call `conductgiveup` for the design stage.
-- [ ] For a stopped run of an epic story, make the owner action `AP resume <session>`.
-- [ ] In `test_autopilot_conductor_fail.py`, change the test that expects no timer for a SIMPLE decision question.
-- [ ] Write tests: the timer option keeps the result `complete`. A recommended `Try again` that fails gives one problem. A stop answer of the owner still stops the flow. A requeue clears the mark.
-- [ ] Write tests: after the mark, no second question comes. A design text prompt with no decision start ends the flow.
-- [ ] Run the changed test files. They must pass before Task 4.
+- [x] In `flowdone.close`, set the field `result` of `flow.json`: `incomplete` while a problem of the flow is open, else `complete`. Before this, solve each problem of a `done` story.
+- [x] In `flowdone.reopen`, which opens a flow for a new question, remove the field `result`.
+- [x] In `conductrec`, keep the field `taken`: the subject and question whose option a timer took. An answer of the owner clears it. `flowreopen` clears it for the queued stories and for `epic`.
+- [x] In `conductor.ask` and `conductstory.ask`, read `taken` before the ask. If it is set, ask no question and call `conductgiveup`.
+- [x] In `decideask`, also ask no question when `taken` is set. The caller of the decision then calls `conductgiveup`, with no import cycle.
+- [x] Give the design stage questions and the decision questions their recommended option, as the table says.
+- [x] Add `conductgiveup`: write one problem for the subject, when no open problem exists. Then end that part: stop its sessions and keep each branch and commit.
+- [x] For the design stage, end the flow `incomplete` with no request, and set the record `done`.
+- [x] In `conductstop.stop_story`, call `conductor.stop` only for an answer by `user`. A story of `steps` is blocked. Each other subject goes to `conductgiveup`.
+- [x] Remove the ask-again paths with no timer (`reask_story`, `clear_ask`). Change `conductanswer.goes_on` so that only a free reply of the owner counts.
+- [x] For a runner prompt with no safe answer in an epic story, stop the session with `conductheal.stop_old` and block the story. Put the cleaned prompt into the owner action.
+- [x] Handle a text prompt of the design session with no decision start. Its question is cancelled, but `handled` keeps the qid.
+- [x] In this case, stop the design session with `sessionstop.stop`. Then call `conductgiveup` for the design stage.
+- [x] For a stopped run of an epic story, make the owner action `AP resume <session>`.
+- [x] In `test_autopilot_conductor_fail.py`, change the test that expects no timer for a SIMPLE decision question.
+- [x] Write tests: the timer option keeps the result `complete`. A recommended `Try again` that fails gives one problem. A stop answer of the owner still stops the flow. A requeue clears the mark.
+- [x] Write tests: after the mark, no second question comes. A design text prompt with no decision start ends the flow.
+- [x] Run the changed test files. They must pass before Task 4.
 
 ### Task 4: End a SIMPLE flow as its publish choice says
 

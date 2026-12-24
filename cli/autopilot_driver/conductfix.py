@@ -511,11 +511,10 @@ def asked(conductor, sid, event, entry, view, ask, attempt):
         return limit(conductor.flow, sid, event, entry, ask,
                      f"the question {view.get('qid')} of decision {view['ref']} has no answer")
     if answer.strip().lower() in conductprompt.STOPS:
-        # the user stops the flow; a timer blocks this story only, or the limit question comes
+        # only the user stops the flow
         return conductstop.stop_story(
             conductor, sid, f"the answer to the question {q['qid']} of decision {view['ref']}: "
-            f'{answer}', q, lambda: limit(conductor.flow, sid, event, entry, ask,
-                                          f"the question {q['qid']} had no reply of the user"))
+            f'{answer}', q)
     return attempt(answer=[q.get('question') or '', answer], answered=False,
                    grant=fixtries.grant_of(q))
 
@@ -568,7 +567,7 @@ def replied(conductor, sid, event, entry, view, attempt):
     state = fixtries.fail(flow, sid, event, entry)  # the delay counts from here, not the answer
     if q is not None and flows.unanswered(q):
         return WAIT
-    if not conductstop.retry(flow, sid, q):
+    if not conductstop.retry(flow, sid, q, view):
         return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     if state == 'waiting':  # no lookup of the host before the next attempt is due
         return WAIT

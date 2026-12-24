@@ -88,7 +88,9 @@ class Case(unittest.TestCase):
                              'ci-failed': cycle('e:d1'),
                              'merge-conflict': cycle('e:d2', exhausted=False)}}},
                 commits={SHA: commit, HEAD: dict(commit, url=PR), OTHER: commit},
-                epic={'pr': PR, 'ask': {'qid': 'q3', 'why': 'ci-failed'}, 'base_since': OTHER})
+                epic={'pr': PR, 'ask': {'qid': 'q3', 'why': 'ci-failed'}, 'base_since': OTHER},
+                taken={'1': ['run'], '4': ['run'], 'epic': ['epic-publish'], 'design': ['start']},
+                given_up={'subject': 'epic', 'reason': 'no reply', 'cause': 'q3', 'action': None})
         for sid in ('1', '2', '4', 'epic'):
             retry.start(FLOW, 'fix', sid, 'ci-failed:0', 'd1')
 
@@ -351,6 +353,8 @@ class Reopen(Case):
                          ('running', 'stories', 'stories'))
         self.assertEqual((rec['refused'], rec['restarts'], rec['restart_mark']), (None, 0, None))
         self.assertEqual(rec['epic'], {'pr': PR, 'ask': None, 'base_since': HEAD})
+        self.assertEqual((rec['taken'], rec['given_up']),  # a timer can take an option again
+                         ({'4': ['run'], 'design': ['start']}, None))
         one = rec['stories']['1']
         self.assertEqual(one['allowance'], {})
         self.assertEqual((one['fix']['ci-failed']['base'], one['fix']['ci-failed']['exhausted']),

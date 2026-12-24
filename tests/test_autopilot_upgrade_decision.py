@@ -122,13 +122,13 @@ class LegacyDecision(upgrade.UpgradeCase):
 
     def assert_gave_up(self, problem):
         """The decision gave up, and the user has one open question. The flow is a SIMPLE flow, so no
-        other story can go on: the question has no recommendation and no timer (Story 14)."""
+        other story can go on: the question recommends a new try, never the stop answer."""
         rec = self.decision()
         self.assertEqual((rec['state'], rec['outcome'], rec['problem']),
                          ('settled', 'gave-up', problem))
         [question] = self.driver_questions()
-        self.assertEqual((question['qid'], question['state'], question['recommend']),
-                         (rec['driver_question'], 'open', None))
+        self.assertEqual((question['qid'], question['state'], question['recommend']['summary']),
+                         (rec['driver_question'], 'open', decide.OPTIONS[1]))
         return question
 
     def assert_nothing_changed(self):
@@ -252,17 +252,19 @@ class GivesUp(LegacyDecision):
         self.assert_gave_up('session-failed')
         self.assertEqual(len(self.jobs()), 1)
 
-    def test_with_no_claude_the_question_has_no_timer_and_stays_open(self):
+    def test_with_no_claude_the_timer_takes_a_new_try_and_never_stops_the_flow(self):
         self.env['PATH'] = autopilot_fence.path_without('claude', self.env['PATH'])
         self.recover()
         question = self.assert_gave_up('no-cli')
         self.assertEqual(self.jobs(), [])
         shown = questions.shown(question['qid'])
-        self.assertEqual((shown['auto_answer_in_s'], shown['recommended']), (None, None))
-        self.assertIsNone(flows.flow_questions(self.flow)[0]['deadline'])
+        self.assertEqual((shown['recommended'], shown['auto_answer_in_s'] > 0),
+                         (decide.OPTIONS[1], True))
         with mock.patch.object(questions, 'now', return_value=common.now() + 30 * 86400):
             [found] = questions.list_questions(self.flow)['questions']  # a month later
-        self.assertEqual((found['state'], found['answer']), ('open', None))
+        self.assertEqual((found['state'], found['answer']['by'], found['answer']['summary']),
+                         ('answered', 'auto', decide.OPTIONS[1]))
+        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
 
     def test_a_job_with_a_secret_is_not_written(self):
         event = self.job.with_name('event.txt')

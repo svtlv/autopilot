@@ -1037,16 +1037,16 @@ class EpicSubject(DecisionCase):
         self.assertTrue(epicstory.is_epic('epic') and not epicstory.is_epic('2'))
         self.assertEqual({epicstory.step_of({}).get(key) for key in ('worktree', 'pr')}, {None})
 
-    def test_a_driver_question_of_the_epic_has_no_timer_and_names_the_epic(self):
+    def test_a_driver_question_of_the_epic_recommends_a_retry_and_names_the_epic(self):
         rec = self.begin('merge-conflict', self.SUBJECT)
         for _ in range(STARTS):
             self.end(rec, result={'outcome': 'gave-up', 'summary': 'no solution'})
             rec = self.advance(rec)
         q = self.assert_gave_up(rec, 'gave-up')
-        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertEqual((q['kind'], q['recommend']['summary']), ('question', decide.OPTIONS[1]))
         self.assertIn('(event merge-conflict, the epic)', q['question'])
-        self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
-        self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
+        for words in (decidebudget.BLOCKS_ONLY, decidebudget.NO_REPLY):
+            self.assertNotIn(words, q['reason'])
         self.assertFalse(decidebudget.timed(rec))
 
     def test_the_brief_of_the_epic_has_the_flow_task_and_no_story_section(self):

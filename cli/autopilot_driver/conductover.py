@@ -26,20 +26,20 @@ Rules:
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
   real flow.
 
-Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `flowdone`,
-`flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
+Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `conductstop`,
+`flowdone`, `flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
 """
 import hashlib
 import os
 
 from . import (
-    changeapply, common, conductfix, conductprompt, conductrec, flowdone, flows, questions, retry,
-    watchdogjob)
+    changeapply, common, conductfix, conductprompt, conductrec, conductstop, flowdone, flows,
+    questions, retry, watchdogjob)
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
 STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merge
-STORY = 'story'  # the class of the problem of such a story
+STORY = conductstop.STORY  # the class of the problem of such a story
 
 note = conductprompt.note
 conflicted = flowdone.conflicted  # its `merge-conflict` decision can still merge the story

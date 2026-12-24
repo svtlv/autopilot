@@ -411,7 +411,7 @@ def gave_up(conductor, revision, found):
     q = conductprompt.find_question(flow, qid)
     if q is not None and flows.unanswered(q):
         return None
-    if not conductstop.retry(flow, SIMPLE_ID, q):  # only the user stops the flow
+    if not conductstop.retry(flow, SIMPLE_ID, q, found):  # only the user stops the flow
         return conductstop.stop_story(conductor, SIMPLE_ID, conductprompt.PLAN.stop_reason, q)
     save(flow, revision, ref=None, after=ref)
     note(flow, f'a new decision replaces decision {ref}',

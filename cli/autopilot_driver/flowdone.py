@@ -10,6 +10,10 @@ nothing restarts a session or wakes the chat. No flow becomes done while one of 
 live. A runner launch opens the flow under the same lock, so the one that comes last wins: a run
 whose launch began while a simple flow was open gets its conductor back.
 
+`close` also writes the field `result` of flow.json: `incomplete` while a problem of the flow is
+open (`retry.problems`), else `complete`. Each problem of a `done` story is solved first, because its
+merge ended it. A flow that opens again has no result (`reopen`, `flowreopen`).
+
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
 opened the flow again, turns that older rule off: the record is of the work before. A merge
@@ -18,15 +22,16 @@ conflict that a conductor still handles (`conflict_open`) is work left too.
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
-Layer: it imports only `common`, `conductrec` and `flows`.
+Layer: it imports only `common`, `conductrec`, `flows` and `retry`.
 """
-from . import common, conductrec
+from . import common, conductrec, retry
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
     DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
     run_flow_command, STOP_STATES)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
+COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 
 
@@ -81,8 +86,23 @@ def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
 
+def result_of(info):
+    """The result of the flow of `info` at its end: INCOMPLETE while one of its problems is open.
+    First, each problem of a `done` story is solved."""
+    flow, steps, left = info['flow'], info.get('steps') or {}, False
+    for pid, found in retry.problems(flow).items():
+        if found['state'] != retry.OPEN:
+            continue
+        if (steps.get(found['subject']) or {}).get('state') == 'done':
+            retry.solved(flow, pid, 'the story is merged')
+        else:
+            left = True
+    return INCOMPLETE if left else COMPLETE
+
+
 def close(info, why, by='autopilot'):
-    """Make the flow of `info` done, inside an edit_flow block: None, or why it stays as it is."""
+    """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
+    as it is."""
     if info.get('state') in STOP_STATES:
         return f"it is {info['state']} (flow stop)"
     live = live_sessions(info['flow'])
@@ -90,7 +110,8 @@ def close(info, why, by='autopilot'):
         return f"it has a live session ({', '.join(live)})"
     if info.get('state') != DONE:
         # ends: `questions.sweep` cancels each open question that was asked before this end
-        info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1)
+        info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
+                    result=result_of(info))
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -162,6 +183,7 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
+        info.pop('result', None)  # it was of the end before this question
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
 

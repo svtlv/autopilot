@@ -16,7 +16,7 @@ only once for each `ciwait.POLL_S`, or at a new head of the branch: `epicready.s
                                   read the final request (`epicready`)
         ready ──► the flow is `done`           wait ──► nothing changes; read again later
         conflict ──► `merge-conflict`          failed ──► fix cycle `ci-failed` (epic)
-        only the user can act, or no attempt left ──► one driver question, no timer
+        only the user can act, or no attempt left ──► one driver question
 
 Note: Git and the host are the state. A restart of the conductor reads them again: a merge that
 exists is not made again, a push that exists is not repeated, a decision that exists is found
@@ -55,12 +55,13 @@ Rules:
   count: a temporary error gets new tries, and only the last one asks. So the commits of a publish
   whose push failed are not pushed outside the rule. `Try again` of each question gives new tries.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced, base_since}). They
-  have no timer, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply
-  that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
+  recommend no option, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow, and
+  no reply ends it with a problem (`conductgiveup`). A reply that is no option counts as `Try
+  again`, which renews the cycles and the wait of the head.
 - A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
   conductor passes `close=False` and closes the flow itself (`closed`, `flowdone.close_epic`).
 - The conductor opens no new final request after a closed one, or after a merged one without the
-  head of `epic/<slug>` (`prhost.existing_pr`): it asks `epic-user`, with no timer.
+  head of `epic/<slug>` (`prhost.existing_pr`): it asks `epic-user`.
 - A flow with a story that is not `done` has no final request: its draft stays (`NO_EPIC_PR`).
 - The news lines are notes with the key `epic_stage` (`epicstage`): `final checks`, `base merged
   into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge` and `waiting for
@@ -559,12 +560,12 @@ def wait_epic(conductor, asked):
     answer = conductprompt.chosen(q)
     if answer == FINISH:
         return finish_flow(flow)
-    if conductanswer.free_text(q, answer):  # no timer: a free reply counts as `Try again`
+    if conductanswer.free_text(q, answer):  # a free reply counts as `Try again`
         answer = TRY_AGAIN
-    if answer != TRY_AGAIN:  # no other story can go on: only the user stops the flow
+    if answer != TRY_AGAIN:  # only the user stops the flow; else it ends with no result
         return conductstop.stop_story(
-            conductor, None, f"the driver question {qid}: {answer or 'no answer'}", q,
-            functools.partial(reask_epic, flow, qid))
+            conductor, EPIC, f"the driver question {qid}: {answer or 'no answer'}", q)
+    conductrec.note_answer(flow, EPIC, asked.get('why'), conductanswer.by_of(q))
     info = flows.load_flow(flow)
     why, head = asked.get('why'), epicstory.head_of(info)
     for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info)):
@@ -578,14 +579,6 @@ def wait_epic(conductor, asked):
     note(flow, f'the answer to the driver question {qid} of the epic: {answer}',
          'the conductor goes on', question=qid)
     return None
-
-
-def reask_epic(flow, qid):
-    """The question of the epic step ended with no reply of the user (a timer of an old question, or
-    a cancel): clear it, and the next pass asks again. None."""
-    save_epic(flow, ask=None)
-    note(flow, f'the driver question {qid} of the epic has no reply of the user',
-         'the conductor asks again', question=qid)
 
 
 def finish_flow(flow):
