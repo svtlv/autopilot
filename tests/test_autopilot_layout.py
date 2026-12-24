@@ -1316,6 +1316,7 @@ FINAL_REPORT = (
     '| Task | Status ✓/✗/– | What was done | Model and effort | Chosen by | Minutes | Commit |',
     '| Step | Model and effort | Chosen by |',
     '| Story | State | Plan | Pull request | Depends on |',
+    '| Story | Check | State | Required |',
     '## Decision models',
     '| Event | Story | Model | Effort | Chosen by |',
     '## Backlog items added',

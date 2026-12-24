@@ -247,9 +247,13 @@ def read_github(host, found):
     head, rows = head_of(found, 'gh'), found.get('statusCheckRollup') or []
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
         raise ReadError()
-    checks, jobs = [], {}
+    checks, jobs, busy = [], {}, busy_runs(rows)
     for row in newest(rows) if head else ():
         run, job = job_ids(host, repo, row)
+        if run and row_state(row) == CANCELLED and int(run) < busy.get(row.get('workflowName'), 0):
+            # the newer run can still make this job: a retry of the old run could cancel the newer one
+            checks.append(Check(str(row.get('name') or ''), WAITS))
+            continue
         check = Check(str(row.get('name') or row.get('context') or ''), row_state(row), job, run,
                       repo if job else '', started=str(row.get('startedAt') or ''),
                       ended=str(row.get('completedAt') or ''))
@@ -272,6 +276,16 @@ def newest(rows):
         last[key] = max(last.get(key, 0), run)
     return [row for row in rows if row_state(row) != CANCELLED or not run_number(row)
             or run_number(row) == last[row.get('workflowName'), row.get('name')]]
+
+
+def busy_runs(rows):
+    """{workflow name: the newest run that has an open check}. GitHub makes a job with `needs` only
+    after the jobs before it, so such a run can still get more checks."""
+    busy = {}
+    for row in rows:
+        if run_number(row) and row_state(row) in OPEN:
+            busy[row['workflowName']] = max(busy.get(row['workflowName'], 0), run_number(row))
+    return busy
 
 
 def job_url(row):

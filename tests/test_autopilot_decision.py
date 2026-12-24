@@ -544,6 +544,14 @@ class Limits(DecisionCase):
         self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
         return self.advance(rec), common.now() + 600
 
+    def test_a_job_that_changed_during_the_delay_starts_no_model(self):
+        rec, later = self.retry_is_due()
+        Path(rec['job']).write_text('another job', encoding='utf-8')
+        with mock.patch.object(common, 'now', return_value=later):
+            rec = self.advance(rec)
+        self.assert_gave_up(rec, 'job-changed')
+        self.assertEqual(len(self.launch.calls), 1)
+
     def test_no_retry_while_a_resume_runs(self):
         rec, later = self.retry_is_due()
         lock = journal.ops_dir(sdir=self.folder(rec['session'])) / 'resume.lock'

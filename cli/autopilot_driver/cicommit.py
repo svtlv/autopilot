@@ -75,8 +75,9 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
 
     folder: the worktree of the story, for the tool. strict: the request had a conflict
     (`ciwait.judge`); the record keeps it. force: read now, also after a final result; it counts no
-    try and sends no request. A forced read with no answer keeps the stored result. since: a stored
-    result that permits no merge counts only when it was read after this time. with_state: a result
+    try and sends no request. A forced read with no answer keeps the stored result, and one that finds
+    another head keeps a result that permits no merge. since: a stored result that permits no merge
+    counts only when it was read after this time. with_state: a result
     that permits the merge needs the merge state of the host too (`reopen`). The field `offline` of
     the record says that this read found no network. A URL that is no request is a failed read."""
     entry = load(flow, sid, url, sha, strict)
@@ -104,7 +105,9 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     found = ciwait.after_read(entry, seen, rules, sha, now, limits, retry.clean, spent,
                               network=answered or not readable or netwait.online(url),
                               with_state=with_state)
-    if force and entry['result'] and found['cause'] in ciwait.FAILED_READ:
+    says_nothing = found['cause'] in ciwait.FAILED_READ or (
+        found['cause'] == ciwait.OTHER_HEAD and entry['result'] not in ciwait.MERGEABLE)
+    if force and entry['result'] and says_nothing:
         found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
     return conductrec.update_commit(flow, sha, found)
 

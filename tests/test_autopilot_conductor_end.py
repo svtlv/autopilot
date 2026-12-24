@@ -441,6 +441,28 @@ class Checks(EndCase):
             self.advance()  # it waits for no `ci_wait`
         self.assertEqual((self.stage(), self.merges), ('ran', []))
 
+    def test_a_story_that_changes_during_the_read_gets_no_result_in_this_pass(self):
+        self.to_ci()
+        real = cihost.read
+
+        def read(*args, **kwargs):
+            found = real(*args, **kwargs)
+            flows.set_step(self.flow, '1', 'failed', reason='by hand')
+            return found
+        with mock.patch.object(cihost, 'read', side_effect=read):
+            self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), self.states()['1'], self.merges), ('ci', 'failed', []))
+
+    def test_a_result_of_an_older_commit_blocks_nothing(self):
+        self.to_ci()
+        later = commit_of('1', 99)
+        self.checks(state='CLOSED')
+        self.edit_step('1', published_sha=later)  # a publish after the start of this wait
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.states()['1']),
+                         ('ci', later, 'running'))
+        self.assertEqual(self.problems(), [])
+
     def test_try_again_of_the_owner_starts_the_wait_again_and_a_timer_does_not(self):
         self.to_ci()
         self.checks_run()
@@ -609,6 +631,48 @@ class Proof(EndCase):
         self.advance()
         self.assertEqual((self.stage(), len(self.decisions(CI))), ('ended', 1))
 
+    def fix_ends(self):
+        """The first of three fix attempts of story 1 says `fixed`; its ref."""
+        autopilot_fence.limits(self, host_retries=0, fix_retries=2)
+        self.to_ci()
+        self.checks_fail()
+        self.advance()
+        ref = self.newest(CI)
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        return ref
+
+    def test_a_fix_whose_checks_need_the_user_blocks_the_story_with_no_new_attempt(self):
+        ref = self.fix_ends()
+        self.checks(run_check('CANCELLED', name='mac'))
+        self.advance()
+        self.assertEqual(self.decision(ref)['problem'], 'unavailable')
+        self.advance()
+        self.assertEqual(self.assert_blocked('unavailable')['names'], ['mac'])
+        self.assertEqual(self.decisions(CI), [ref])
+
+    def test_a_fix_whose_checks_nobody_can_read_offline_waits_and_then_merges(self):
+        ref = self.fix_ends()
+        began = self.ci_record()['t']
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(3):
+                self.assertIsNone(self.advance())
+        self.assertEqual((self.decision(ref)['problem'], self.stage(), self.states()['1']),
+                         ('lookup', 'ci', 'running'))
+        self.assertEqual((self.ci_record()['t'], self.problems(), self.merges), (began, [], []))
+        self.checks_pass()
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges), self.decisions(CI)),
+                         ('done', 1, [ref]))
+
+    def test_a_story_merges_with_a_merge_state_that_the_host_did_not_compute(self):
+        self.to_ci()
+        self.checks(run_check('SUCCESS'), merge='unknown')
+        self.advance()
+        self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges)), ('done', 1))
+
     def test_a_kill_after_the_spent_attempts_blocks_the_story_in_the_next_pass(self):
         self.spend()
         with mock.patch.object(conductend, 'block', side_effect=Killed), \
@@ -720,6 +784,52 @@ class LastLook(EndCase):
         self.checks_pass()
         self.step()
         self.assert_merged_once()
+
+    def test_a_look_with_no_network_reads_the_host_one_time_in_each_poll(self):
+        self.answer_file.write_text('error')
+        lookups = self.lookups()
+        with self.network_off(), mock.patch.object(ciwait, 'POLL_S', 3600):
+            for _ in range(3):
+                self.assertIsNone(self.step())
+        self.assertEqual((self.lookups(), self.epics), (lookups + 1, []))
+
+    def test_a_commit_that_the_user_pushed_does_not_hold_the_gate(self):
+        limits = retry.ci_limits
+        self.host_has(request('1'), headRefOid=commit_of('1', 77))
+        entry = dict(self.ci_record(), t=common.now())  # the wait is not over
+        conductrec.update_commit(self.flow, self.sha, entry)
+        with mock.patch.object(retry, 'ci_limits', lambda flow: limits(flow)._replace(wait=9999)):
+            for _ in range(3):
+                out = self.step()
+                if out:
+                    break
+        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual((self.ci_record()['result'], self.states()['1'], self.merges),
+                         ('unfinished', 'blocked', []))
+
+    def test_a_late_merge_that_did_not_end_holds_the_gate_and_runs_again(self):
+        def merging():
+            self.edit_step('1', state='merging', merging_sha=self.sha)  # as `design merge` does
+            raise flows.FlowError('the push failed')
+
+        def changed():
+            raise epicmerge.CommitChanged('another commit')
+        for fail, offline, state, stage in (
+                (changed, False, 'blocked', 'ended'),
+                (lambda: common.die('git push failed'), True, 'blocked', 'ended'),
+                (merging, False, 'merging', 'merge')):
+            with self.subTest(state=state, offline=offline):
+                self.checks_pass()
+                self.merge_results = [fail]
+                with self.network_off() if offline else contextlib.nullcontext():
+                    self.assertIsNone(self.step())
+                step = self.step_info()
+                self.assertEqual((step['state'], self.stage(), self.epics), (state, stage, []))
+                if state == 'blocked':
+                    self.assertEqual(step['no_proof'], self.sha)
+                self.assertEqual(len(self.problems()), 1)  # no second problem
+        self.assertIsNone(self.step())
+        self.assertEqual((self.states()['1'], self.epics, self.open_questions()), ('done', [], []))
 
     def test_a_late_merge_with_a_conflict_goes_to_its_fix_cycle(self):
         self.checks_pass()

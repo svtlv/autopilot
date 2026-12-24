@@ -82,6 +82,14 @@ request in the same way.
 | A failed check with no fix attempt left | You got a question | The story is `blocked` with a problem and no question |
 | The fix of a merge conflict | The decision model merged the story | The driver waits for the checks of the new commit, then it merges |
 
+To start a job with no runner again, the driver first cancels it. It does this
+when the job waits for a runner for 30 minutes (`runner_wait`). GitHub cancels a
+whole run only, so the driver cancels a run only when each open job of it waits
+that long. It never cancels a job that runs. The login of `gh` or `glab` must
+have the right to cancel and to start CI jobs (a fine-grained GitHub token:
+Actions, read and write). With no such right, the check gets no new start. To
+switch the new starts off, set `runner_retries = 0`.
+
 Before the final pull request, the driver reads the checks of each blocked story
 one more time. When they permit the merge now, it merges the story.
 
@@ -1004,6 +1012,7 @@ as it was.
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
 | `agrouter` (v1.0.0+ recommended) + classifier key | model choice 1, the recommended one: agrouter chooses the model for each step. Choice 2 (fixed models) needs neither; v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
+| `gh` (GitHub) or `glab` (GitLab), logged in | the pull requests and their checks; an epic needs it. The right to cancel and to start CI jobs lets the driver start a job with no runner again |
 
 ## Install
 

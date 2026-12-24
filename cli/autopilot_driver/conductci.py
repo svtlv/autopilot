@@ -112,6 +112,8 @@ def last_read(flow, sid, step):
     entry = conductrec.commit(conductrec.read(flow), sha)
     if entry and step.get('last_look'):
         return entry
+    if entry and entry['offline'] and common.now() - entry['polled'] < ciwait.POLL_S:
+        return None  # a forced read has no time of its own: with no network, one comes each POLL_S
     # a wait that goes on again has its own time for the next read
     force = not entry or bool(entry['result']) or not entry['polled']
     entry = cicommit.look(flow, sid, step.get('pr'), sha, step.get('worktree'), force=force)

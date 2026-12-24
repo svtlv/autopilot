@@ -236,12 +236,17 @@ def bad_line(key, label, reason):
     return f'limits: {key} in the {label}: {reason}'
 
 
+def noted(repo, flow):
+    """The values of `read`. With a flow, each bad or unknown key gets its note."""
+    values, bad = read(repo)
+    note_bad(flow, bad)
+    return values
+
+
 def lookup(step, field, repo, flow=None):
     """(value, source) of one step and one field (FIELDS). With a flow, each bad or unknown key
     gets its note."""
-    values, bad = read(repo)
-    note_bad(flow, bad)
-    return pick(values, step, field)
+    return pick(noted(repo, flow), step, field)
 
 
 def limit(step, field, flow):
@@ -251,8 +256,7 @@ def limit(step, field, flow):
 
 def ci_limits(flow):
     """The `ciwait.Limits` of a CI wait of the flow, with the notes of `lookup`."""
-    values, bad = read(repo_of(flow))
-    note_bad(flow, bad)
+    values = noted(repo_of(flow), flow)
     return ciwait.Limits(*(pick(values, step, field)[0] for step, field in (
         ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'), ('ci', 'wait'))))
 
@@ -260,16 +264,12 @@ def ci_limits(flow):
 def base_limit(flow):
     """The new heads of the final request that come only from its base: the common key `retries`,
     with the notes of `lookup`. It is no step, so it has no key of its own."""
-    values, bad = read(repo_of(flow))
-    note_bad(flow, bad)
-    return value_of(values, 'retries')[0]
+    return value_of(noted(repo_of(flow), flow), 'retries')[0]
 
 
 def story_start_limit(repo, flow=None):
     """(value, source) of `story_decision_starts`, with the notes of `lookup`."""
-    values, bad = read(repo)
-    note_bad(flow, bad)
-    return value_of(values, STORY_STARTS)
+    return value_of(noted(repo, flow), STORY_STARTS)
 
 
 def flow_info(flow):
@@ -412,8 +412,7 @@ def _edit(flow):
 
 def _limits(flow, step):
     """(retries, retry_delay, wait) of the step now."""
-    values, bad = read(repo_of(flow))
-    note_bad(flow, bad)
+    values = noted(repo_of(flow), flow)
     return tuple(pick(values, step, field)[0] for field in FIELDS)
 
 

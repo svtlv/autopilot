@@ -74,6 +74,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
 - [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
 - [Act on the answer of a fix question that used the last attempt](20261217-autopilot-fix-answer-after-last-attempt.md) (P2).
+- [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
+  GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 
 ## Later (`worth: later`)
 
@@ -122,6 +124,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     No tool can open a request or read its checks there, so `design start` refuses the repository.
 71. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
     Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
+72. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
+    The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
 
 ## Not worth doing now (`worth: no`)
 

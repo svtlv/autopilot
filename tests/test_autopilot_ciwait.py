@@ -186,6 +186,10 @@ class Judge(JudgeCase):
                 for merge in ('clean', 'conflict'):
                     self.assertIn(self.judge(*checks, merge=merge, with_state=True).result,
                                   ciwait.MERGEABLE)
+                self.assertIn(self.judge(*checks, merge='unknown').result, ciwait.MERGEABLE)
+        for strict in (False, True):  # a story needs the state for no checks only
+            out = self.judge(check('a', 'passed'), merge='unknown', strict=strict)
+            self.assertEqual(out.result, 'passed')
         failed = self.judge(check('a', 'failed'), merge='unknown', with_state=True)
         self.assertEqual(failed.result, 'failed')  # it needs no merge state
 

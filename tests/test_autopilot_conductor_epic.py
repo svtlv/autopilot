@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductend, conductepic, conductfix, conductrec, epicstage,
-    epicstory, epicsync, flows, questions, remotes, steps)
+    ciwait, common, conductasks, conductend, conductepic, conductfix, conductrec, decidecheck,
+    epicstage, epicstory, epicsync, flows, questions, remotes, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -440,6 +440,19 @@ class Checks(GateCase):
         self.head_checks(run_check('SUCCESS'))
         self.answer(self.epic_ask()[1], TRY_AGAIN)
         self.is_done(self.settle())
+
+    def test_a_lost_network_after_a_fix_waits_and_starts_no_attempt(self):
+        ref = self.failed()
+        head = self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.answer_file.write_text('error')
+        with self.network_off(), mock.patch.object(decidecheck, 'time_left', return_value=0):
+            self.go(3)  # `ci_wait` is over, but no read had an answer
+        self.assertEqual((self.decision(ref)['problem'], self.epic_ci()['sha']), ('lookup', head))
+        self.is_open()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.decisions(CI), [ref])
 
     def test_the_wait_of_the_head_goes_on_in_the_fix_and_after_a_restart(self):
         ref = self.failed()

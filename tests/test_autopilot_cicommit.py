@@ -222,6 +222,18 @@ class Shared:
             self.assertEqual(self.look(), [])
         self.assertEqual(self.passes(8), [])
 
+    def test_a_read_before_the_cancel_with_no_proof_sends_nothing(self):
+        for second in (None, cihost.Read('open', 'clean', OLD, 'master')):
+            with self.subTest(second=second):
+                self.setUp()
+                self.host(mac='queued')
+                self.passes(5)
+                first = cihost.read(self.ci.url)
+                with mock.patch.object(cihost, 'read', side_effect=[first, second]) as read:
+                    self.assertEqual(self.look(), [])
+                self.assertEqual((read.call_count, self.saved_job()['intent']), (2, None))
+                self.assertEqual(self.passes(1), ['cancel'])
+
     def test_a_kill_at_a_request_gives_one_effect_and_one_try(self):
         for op, number, tries in (('cancel', 1, [True]), ('retry', 2, [True, False])):
             for point in ('cicommit.intent', 'cicommit.requested'):
@@ -277,6 +289,18 @@ class Shared:
             self.look(force=True)  # an offline read counts nothing
         self.assertEqual((self.entry['result'], self.entry['errors'], self.entry['offline']),
                          ('passed', 1, True))
+
+    def test_a_forced_read_of_another_head_keeps_a_result_that_permits_no_merge(self):
+        for state, result in (('failed', 'failed'), ('passed', None)):
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(mac=state)
+                self.passes(1)
+                self.ci.sha = OLD  # the user pushed a commit
+                self.ci.serve()
+                self.look(force=True)
+                self.assertEqual(self.entry['result'], result)
+                self.assertLess(self.now - NOW, HOUR)
 
     def test_a_result_that_is_older_than_the_wait_of_the_story_is_read_again(self):
         self.host(mac='failed')

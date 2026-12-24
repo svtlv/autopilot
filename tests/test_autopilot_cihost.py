@@ -177,6 +177,27 @@ class GithubRead(HostCase):
         self.row['conclusion'] = 'FAILURE'  # a failure is work for a fix, so it stays
         self.assertEqual([check.state for check in self.read().checks], ['failed', 'passed'])
 
+    def test_a_cancelled_check_waits_while_a_newer_run_can_still_make_it(self):
+        other = dict(self.row, name='build', status='IN_PROGRESS', conclusion='',
+                     detailsUrl='https://github.com/svtlv/autopilot/actions/runs/51386773999/job/9')
+        self.api[f'{OWN}/actions/runs/51386773999/jobs'] = {'jobs': [
+            dict(self.mac, id=9, name='build', status='in_progress', conclusion=None, runner_id=77,
+                 run_url=f'https://api.github.com/{OWN}/actions/runs/51386773999')]}
+        self.view['statusCheckRollup'] = [self.row, other]
+        found = {check.name: (check.state, check.job) for check in self.read().checks}
+        # with no job, nobody sends a retry that could cancel the newer run
+        self.assertEqual(found, {'macos-latest': ('waits', ''), 'build': ('runs', '9')})
+        other['workflowName'] = 'Another workflow'
+        self.assertEqual(states(self.read())['macos-latest'], 'no-runner')
+        other.update(workflowName=self.row['workflowName'], status='COMPLETED', conclusion='SUCCESS')
+        self.assertEqual(states(self.read())['macos-latest'], 'no-runner')  # the newer run ended
+
+    def test_a_list_with_too_many_pages_is_a_failed_read(self):
+        self.jobs += [dict(self.jobs[0], id=n, name=f'job {n}') for n in range(1, 101)]
+        self.assertIsNotNone(self.read())
+        with mock.patch.object(cihost, 'MAX_PAGES', 1):
+            self.assertIsNone(self.read())  # the first page is full, so the list is cut
+
     def test_a_renamed_repository_uses_its_present_name(self):
         self.url = 'https://github.com/svtlv/old-name/pull/28'  # `url` of the answer has the new one
         self.assertEqual(states(self.read())['macos-latest'], 'no-runner')
@@ -242,6 +263,22 @@ class GithubRules(HostCase):
         self.api[RULES] = [{'type': 'deletion'}, self.ruleset('ubuntu-latest', 'later')]
         found = self.rules()
         self.assertEqual((found.required, found.missing), ((True, False, False), ('later',)))
+
+    def test_two_checks_with_one_name_are_required_when_one_of_them_is(self):
+        name = self.nodes[0]['name']
+        for flags in ((True, False), (False, True)):
+            with self.subTest(flags=flags):
+                self.contexts['nodes'] = [dict(self.nodes[0], isRequired=flag) for flag in flags] \
+                    + self.nodes[1:]
+                self.assertEqual(name, 'ubuntu-latest')
+                self.assertEqual(self.rules().required, (True, False, False))
+
+    def test_a_rule_with_a_list_that_nobody_can_read_makes_each_check_required(self):
+        for kind in ('required_status_checks', 'workflows'):
+            for items in ([], 'x', ['x'], None):
+                with self.subTest(kind=kind, items=items):
+                    self.api[RULES] = [{'type': kind, 'parameters': {kind: items}}]
+                    self.assertEqual(self.rules().required, (True, True, True))
 
     def test_the_check_of_another_app_is_not_the_required_one(self):
         self.api[RULES] = [self.ruleset('ubuntu-latest', app=15368)]
@@ -422,6 +459,9 @@ class GitlabRead(HostCase):
         self.pipeline['status'] = 'failed'  # an error in the pipeline file: it has no job
         check, = self.read().checks
         self.assertEqual((check.name, check.state, check.job), ('pipeline', 'failed', ''))
+        for status, expect in (('success', 'passed'), ('skipped', 'skipped')):
+            self.pipeline['status'] = status
+            self.assertEqual(states(self.read()), {'pipeline': expect})
 
     def test_a_job_with_allow_failure_is_marked(self):
         self.one_job('success', status='failed', allow_failure=True)
@@ -443,6 +483,8 @@ class GitlabRead(HostCase):
                 self.jobs[3]['pipeline'] = old
         self.assertIsNotNone(self.read())
         self.pipeline['project_id'] = 5  # not the target project and not the source project
+        self.api['projects/5/pipelines/3238630952/jobs'] = [
+            dict(job, pipeline=dict(job['pipeline'], project_id=5)) for job in self.jobs]
         self.assertIsNone(self.read())
 
     def test_a_request_with_no_pipeline_has_no_checks(self):
