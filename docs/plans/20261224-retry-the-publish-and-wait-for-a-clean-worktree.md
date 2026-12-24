@@ -207,10 +207,10 @@ When the recorded request is not open, the driver first looks for an open reques
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `plugin/README.md`
 - Delete: `docs/backlog/20261217-autopilot-publish-retry-after-a-server-error.md`
 
-- [ ] `driver.md`: update "The End Stages", "The SIMPLE Stages" and "The Retry Limits" with the publish retry, the request rules and the dirty worktree.
-- [ ] `AGENTS.md`: add the rule that each new publish path reads the recorded request first and uses the common rule.
-- [ ] `AGENTS.md`: add `publish_retries`, `publish_retry_delay`, `worktree_retries` and `worktree_retry_delay` to the list of the limits in force.
-- [ ] Remove the backlog item and its index line. Story 4 covers its third criterion (continue at the publish).
-- [ ] Raise the plugin version from 2.7.0 in each place that `AGENTS.md` names.
-- [ ] `plugin/README.md`: update the status line and the "What Is New" section.
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md tests.test_plugin_contract`. They must pass.
+- [x] `driver.md`: update "The End Stages", "The SIMPLE Stages" and "The Retry Limits" with the publish retry, the request rules and the dirty worktree.
+- [x] `AGENTS.md`: add the rule that each new publish path reads the recorded request first and uses the common rule.
+- [x] `AGENTS.md`: add `publish_retries`, `publish_retry_delay`, `worktree_retries` and `worktree_retry_delay` to the list of the limits in force.
+- [x] Remove the backlog item and its index line. Story 4 covers its third criterion (continue at the publish).
+- [x] Raise the plugin version from 2.7.0 in each place that `AGENTS.md` names.
+- [x] `plugin/README.md`: update the status line and the "What Is New" section.
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md tests.test_plugin_contract`. They must pass.

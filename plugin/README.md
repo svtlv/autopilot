@@ -58,6 +58,32 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.8.0
+
+Version 2.8.0 documents two changes of the final steps. A publish that fails
+with a temporary server error gets new tries. Changes that are not committed in
+the epic worktree no longer stop the epic at once. The change is in the CLI, so
+it needs a CLI that has it. The minimum CLI version of the plugin stays 1.1.0.
+
+```
+publish ─► temporary server error ─► wait ─► read the request ─► publish again
+epic    ─► dirty worktree ─► wait ─┬─ clean ───────► merge the base, then publish
+                                   └─ still dirty ─► draft request from the pushed commits
+```
+**Note:** the driver keeps your files. A new try repeats the publish only.
+
+| Case | Before | Now |
+|---|---|---|
+| A push or pull request fails with a server error | You got a question at once. With no reply, the story was blocked | The driver tries again 2 times, 5 minutes apart (`publish_retries`, `publish_retry_delay`) |
+| A request that a person closed | A new publish could open a second one | The driver opens no new one. A story is `blocked`; a SIMPLE flow and the epic ask you |
+| A request that was merged without the last commit | A new publish could open a second one | The driver opens no new one, and it asks you |
+| Uncommitted changes in the epic worktree | You got a question at once | The driver looks again 2 times (`worktree_retries`, `worktree_retry_delay`) |
+| The worktree stays dirty | The epic had no final pull request | The driver opens a draft request from the pushed commits, then it asks you |
+
+The commands `publish` and `design publish` by hand can open a new request after
+a closed or merged one. The rules are in
+[driver.md](skills/autopilot/references/driver.md), "The End Stages".
+
 ## What Is New in 2.7.0
 
 Version 2.7.0 documents the new CI wait of an epic. The driver merges a story
@@ -1016,7 +1042,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.7.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.8.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

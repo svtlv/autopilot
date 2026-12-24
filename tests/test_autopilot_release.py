@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+CI_HEADING = '## What Is New in 2.7.0'  # the CI wait with a proof
 LIMITS_HEADING = '## What Is New in 2.5.0'  # the retry limits
 SIDE_HEADING = '## What Is New in 2.4.0'  # the side work and the end of the old chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
@@ -181,13 +182,23 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(LIMITS_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(CI_HEADING))
         part = whats_new(CURRENT_HEADING)
+        for word in ('`publish_retries`', '`worktree_retries`', 'server error', 'pushed commits',
+                     'closed', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_7_0_names_the_proof_before_a_merge(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(CI_HEADING + '\n'), 1)
+        self.assertLess(text.index(CI_HEADING), text.index(LIMITS_HEADING))
+        part = whats_new(CI_HEADING)
         for word in ('`[limits]`', '`ci_wait`', '`runner_retries`', 'proof', 'Nothing merges',
                      'one more time', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
-        self.assertNotIn('--worker', part)
 
     def test_the_part_of_2_5_0_names_the_retry_limits(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
