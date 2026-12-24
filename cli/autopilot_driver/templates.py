@@ -206,7 +206,7 @@ def autopilot_template():
               '# request) in a repository with no router. Value: model[:effort]. One key for each',
               '# host: the key of the host that launches the decision is used. A repository with a',
               '# router ignores this section: the router chooses.',
-              '# claude_model = sonnet:medium',
+              '# claude_model = opus:medium',
               '# codex_model = gpt-6.2-sol:medium']
     return '\n'.join(lines) + '\n'
 

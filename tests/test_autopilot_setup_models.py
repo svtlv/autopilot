@@ -60,7 +60,7 @@ class Table(unittest.TestCase):
         self.assertEqual(setupmodels.for_executor('claude'), {
             'phases': {'plan_model': 'opus:high', 'design_model': 'opus:high',
                        'task_model': 'opus:medium', 'review_model': 'sonnet:medium'},
-            'decision': 'sonnet:medium',
+            'decision': 'opus:medium',
             'review': {'codex_model': 'gpt-6.2-sol', 'codex_reasoning_effort': 'high'}})
         self.assertEqual(setupmodels.for_executor('codex')['decision'], 'gpt-6.2-sol:medium')
 
