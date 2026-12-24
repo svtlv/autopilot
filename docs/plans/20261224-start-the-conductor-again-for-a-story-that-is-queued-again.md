@@ -185,10 +185,10 @@ design step N --state queued
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] Check each point of "Done when": a last story that a timer blocks, the end of the conductor, a requeue with the old sessions, a kill between the writes, and a stopped flow.
-- [ ] Put a new test file that starts real processes into `INTEGRATION` of `scripts/run_tests.py`, with the reason.
-- [ ] Run `python3 scripts/run_tests.py` (the unit run) - must pass.
-- [ ] Run `python3 scripts/validate_plugins.py` - must pass.
+- [x] Check each point of "Done when": a last story that a timer blocks, the end of the conductor, a requeue with the old sessions, a kill between the writes, and a stopped flow.
+- [x] Put a new test file that starts real processes into `INTEGRATION` of `scripts/run_tests.py`, with the reason. (No entry is necessary: `test_autopilot_reopen.py` starts only `git rev-parse`, with no supervisor, runner, fake CLI or Git repository.)
+- [x] Run `python3 scripts/run_tests.py` (the unit run) - must pass.
+- [x] Run `python3 scripts/validate_plugins.py` - must pass.
 
 ### Task 7: Update documentation, backlog and version
 
