@@ -91,6 +91,9 @@ EPIC = textwrap.dedent('''\
     ''')
 
 
+CONFIG_PATHS = timing.autopilot_config_paths  # the real one: TempCase replaces it
+
+
 class TempCase(unittest.TestCase):
     """A temporary state folder, home, config and a repository folder with the epic."""
 
@@ -157,6 +160,13 @@ class WriteExplain(TempCase):
                     text = self.explain()
                     self.assertIn(summary, text)
                     self.assertIn(note, text)
+
+    def test_the_limit_comes_from_the_repository_of_the_flow(self):
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        own.write_text('[epic]\nmax_active_stories = 5\n', encoding='utf-8')
+        with mock.patch.object(timing, 'autopilot_config_paths', CONFIG_PATHS):
+            self.assertIn('At most 5 stories run at the same time.', self.explain())
 
     def test_an_absolute_epic_path_gives_the_same_file(self):
         self.assertEqual(self.explain(str(self.epic)), self.explain())

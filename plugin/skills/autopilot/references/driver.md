@@ -11,7 +11,9 @@ Autopilot reads three sections of its config: the response times (`[timeouts]`,
 `AUTOPILOT_TIMEOUTS`), the models of a decision model in a repository with no
 router (`[decision]`, see "Routing of a Decision Model") and the limit of active
 stories of an epic (`[epic]`, see "The Limit of Active Stories"). Names, the update check, waking, limit waits
-and the stall and heartbeat times are fixed. Other `AUTOPILOT_*` timing
+and the stall and heartbeat times are fixed. When one config file cannot be read
+(not UTF-8, not a regular file or over 1 MiB), the built-in values apply to all
+three sections, and `config-summary` names the file. Other `AUTOPILOT_*` timing
 variables in the code are test hooks, not settings. Autopilot has one path: the
 driver runs each flow itself, with no worker of the chat. The conductor runs the design stage, the
 story stages and the end stages of an epic ("The Conductor", "The Story

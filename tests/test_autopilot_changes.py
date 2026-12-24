@@ -228,7 +228,8 @@ class EpicSection(ChangesCase):
         self.template['autopilot'] = old
         own = self.repo / '.autopilot/config'
         own.parent.mkdir()
-        own.write_text('[timeouts]\ndecide = 30m\n', encoding='utf-8')
+        own.write_text('[timeouts]\ndecide = 30m\n[epic]\nmax_active_stories = 5\n',
+                       encoding='utf-8')
         self.changes()  # the record holds the old template
         self.autopilot_version('2.1.0')
         self.template['autopilot'] = current

@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import cli, ini, setupcli, templates, userconfig  # noqa: E402
+from autopilot_driver import cli, ini, setupcli, templates, timing, userconfig  # noqa: E402
 from test_autopilot_gate import DoctorCase, TOKEN  # noqa: E402
 
 SETUP = ROOT / 'plugin/skills/autopilot-setup'
@@ -148,8 +148,8 @@ class DoctorKey(DoctorCase):
         code, out = self.ap('config-summary')
         self.assertEqual(code, 0, out)
         for key in ('decide', 'draft.remind'):
-            self.assertTrue(any(f'[timeouts] {key} cannot be read' in line
-                                for line in out['issues']), out['issues'])
+            [line] = [line for line in out['issues'] if key in line]
+            self.assertIn(f'[timeouts] {key} cannot be read', line)
         self.assertEqual(out['response_times'], {'question': 300})
 
     def test_config_summary_shows_the_limit_of_active_stories_and_names_a_bad_one(self):
@@ -169,13 +169,20 @@ class DoctorKey(DoctorCase):
     def test_config_summary_names_an_autopilot_config_that_it_cannot_read(self):
         self.routed()
         self.repo_config('.autopilot/config', '')
-        own = self.repo / '.autopilot/config'
-        own.write_bytes(b'[timeouts]\nquestion = 5m\n[epic]\nmax_active_stories = 5\n# \xff\n')
-        code, out = self.ap('config-summary')
-        self.assertEqual(code, 0, out)
-        self.assertEqual((out['max_active_stories'], out['response_times']), (3, {}))
-        self.assertTrue(any(line.startswith('the autopilot config ') and own.name in line
-                            and '.autopilot' in line for line in out['issues']), out['issues'])
+        own, shared = self.repo / '.autopilot/config', timing.global_autopilot_config()
+        broken = b'[timeouts]\nquestion = 5m\n[epic]\nmax_active_stories = 5\n# \xff\n'
+        for name, path, other in (('repository', own, shared), ('user', shared, own)):
+            with self.subTest(name):
+                path.write_bytes(broken)
+                other.write_text('[timeouts]\ndraft = 5m\n', encoding='utf-8')
+                code, out = self.ap('config-summary')
+                self.assertEqual(code, 0, out)
+                self.assertEqual((out['max_active_stories'], out['response_times']), (3, {}))
+                [line] = [line for line in out['issues'] if 'cannot be read' in line]
+                self.assertIn(str(path), line)
+                # a run reads the same values as the summary shows
+                self.assertEqual(timing.load_policy()['draft']['timeout'], 1800)
+                self.assertEqual(timing.autopilot_config('timeouts'), {})
 
 
 @unittest.skipUnless(POSIX, 'Windows has no POSIX modes')

@@ -163,12 +163,12 @@ def autopilot_text(path):
 def autopilot_limits(repo):
     """(response times that differ from the built-in ones, issues) of the autopilot config.
 
-    With a file that cannot be read, the built-in response times stand and the issue names it.
+    With a file that cannot be read, the built-in values apply and the issue names the file.
     """
     paths = autopilot_config_paths(repo)
     broken = [path for path in paths if autopilot_text(path) is None]
     unreadable = []
-    policy = {} if broken else load_policy(unreadable)
+    policy = load_policy(unreadable)
     times = {k: v['timeout'] for k, v in policy.items() if v['timeout'] != POLICY[k][0]}
     issues = [f'the autopilot config {path} cannot be read, so the built-in values apply: '
               'correct the file' for path in broken]

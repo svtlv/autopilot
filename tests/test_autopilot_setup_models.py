@@ -11,7 +11,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import capabilities, patterns, resources, setupmodels  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    capabilities, patterns, resources, setupmodels, templates)
 
 # the efforts that Ralphex accepts for a phase spec of each executor (Codex drops a phase `max`)
 EFFORTS = {'claude': {'low', 'medium', 'high', 'max'}, 'codex': {'low', 'medium', 'high'}}
@@ -63,6 +64,9 @@ class Table(unittest.TestCase):
             'decision': 'opus:medium',
             'review': {'codex_model': 'gpt-6.2-sol', 'codex_reasoning_effort': 'high'}})
         self.assertEqual(setupmodels.for_executor('codex')['decision'], 'gpt-6.2-sol:medium')
+        for executor in setupmodels.EXECUTORS:  # the template shows the models that setup writes
+            self.assertIn(f"# {executor}_model = {setupmodels.for_executor(executor)['decision']}\n",
+                          templates.autopilot_template())
 
     def test_a_table_with_a_wrong_family_name_fails_to_load(self):
         for executor, key, bad in (('claude', 'plan_model', 'gpt-6.2-sol:high'),

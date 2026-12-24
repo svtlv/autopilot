@@ -155,6 +155,17 @@ class ActiveStories(FlowRepo):
         self.assertEqual([states[sid] for sid in active], ['planning'] * 3)
         flows.set_step(flow, active[0], 'running')  # an active story still moves on
 
+    def test_a_merging_story_holds_a_slot(self):
+        flow = self.design_flow(FLAT)
+        self.limit(1)
+        first, second = list(self.states(flow))[:2]
+        steps = self.flow_json(flow)['steps']
+        steps[first]['state'] = 'merging'  # only design merge sets it
+        self.edit_flow_json(flow, steps=steps)
+        self.assertEqual(self.ready(flow), [])
+        with self.assertRaisesRegex(flows.SlotsFull, 'at the same time is 1$'):
+            self.start(flow, second)
+
 
 if __name__ == '__main__':
     unittest.main()

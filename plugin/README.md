@@ -71,6 +71,10 @@ Version 2.5.0 makes the number of active stories of an epic a setting.
 The minimum CLI version does not change. More stories at the same time use
 the limit of the account faster.
 
+A later CLI also changes one default. With fixed models, the Claude decision
+model is `opus:medium`, not `sonnet:medium`. A repository that has a value
+keeps it, unless you run setup with `--replace`.
+
 ## What Is New in 2.4.0
 
 Version 2.4.0 removes the old chat-worker path from the CLI. The conductor
@@ -844,7 +848,8 @@ first request and continues with it after the final check.
    .ralphex/scripts/codex-agrouter.sh  Codex through agrouter
    .agrouter/config                    router template: classifier provider, Codex quota prefix,
                                        disabled CLIs, long-context limits (TypeSafe with docs)
-   .autopilot/config                   autopilot template: response times and, with no router, the decision model
+   .autopilot/config                   autopilot template: response times, the decision model (no router)
+                                       and the limit of active stories of an epic
    ```
    **Note:** on Windows the wrapper is `codex-agrouter.cmd` plus
    `codex-agrouter.py`. With choice 2 (fixed models) there is no wrapper and no
@@ -890,7 +895,8 @@ global config, or built in). It lists issues such as doc drift or missing
 long-context keys, and changes only the properties you pick: executor, phase
 models, routing docs, router on/off, external review, limits, long-context
 routing, routable CLIs, classifier and key, response times (also whether to
-ask before each implementation), tool versions and notifications. A missing
+ask before each implementation), the active stories of an epic (when
+`AP config-summary` shows `max_active_stories`), tool versions and notifications. A missing
 `.agrouter/config` or `.autopilot/config` is listed as an issue and offered
 first. An older generated Codex wrapper is an issue too
 (`AP upgrade-wrapper` fixes it). Then it shows the diff and offers to commit

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import common
 from .common import die, emit, now, read_json, state_root, write_json
-from .ini import ini_active, read_config
+from .ini import merged
 
 
 def go_duration(text):
@@ -86,14 +86,16 @@ def autopilot_config_paths(repo=None):
 
 def autopilot_config(section, repo=None):
     """Merged [section] of ~/.config/autopilot/config (AUTOPILOT_CONFIG) and <repo>/.autopilot/config
-    (repo: the repository, else the one of the current folder)."""
-    values = {}
-    for cfg in autopilot_config_paths(repo):
-        if cfg.exists():
-            for sec, key, value in ini_active(cfg.read_text(encoding='utf-8')):
-                if sec == section:
-                    values[key] = value
-    return values
+    (repo: the repository, else the one of the current folder).
+
+    {} when one of the files cannot be read: the built-in values apply. ini.merged reads with
+    read_config, which refuses a pipe and a large file, so this call cannot block a caller that
+    holds a lock.
+    """
+    try:
+        return merged(autopilot_config_paths(repo)).get(section, {})
+    except (OSError, ValueError):
+        return {}
 
 
 def parse_active(text):
@@ -108,18 +110,12 @@ def max_active(repo=None):
     """The limit of active stories of repo (else of the repository of the current folder).
 
     The last file of autopilot_config_paths that sets the key counts. MAX_ACTIVE with no key,
-    with a bad value and with a file that cannot be read. read_config refuses a pipe and a large
-    file, so this call cannot block a caller that holds a lock.
+    with a bad value and with a file that cannot be read.
     """
-    value = None
+    value = autopilot_config(EPIC_SECTION, repo).get(ACTIVE_KEY)
     try:
-        for cfg in autopilot_config_paths(repo):
-            if cfg.exists():
-                for section, key, found in ini_active(read_config(cfg)):
-                    if (section, key) == (EPIC_SECTION, ACTIVE_KEY):
-                        value = found
         return MAX_ACTIVE if value is None else parse_active(value)
-    except (OSError, ValueError):
+    except ValueError:
         return MAX_ACTIVE
 
 
