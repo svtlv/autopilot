@@ -144,6 +144,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A commit between the end of a model and the resume counts as the commit of the resumed model.
 81. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
     A commit between the end of a model and the next pass of a conductor counts as the model's commit.
+82. [Keep the plan of a new SIMPLE run when a kill stops the reopening](20261224-autopilot-simple-plan-lost-after-a-kill-in-a-reopening.md) (P3).
+    The finished reopening keeps the plan of the published run.
 
 ## Not worth doing now (`worth: no`)
 
