@@ -19,10 +19,10 @@ The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it onc
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
 job_sha, file_sha, outcome, summary, qid, check, driver_question, and `stale_questions` from
 before the cancel of the model questions of an ended start until the queue takes it). Each pass
-cancels them again, and no new model starts and no driver question comes before that. The id is `d<N>`, counted
-under the lock of the decisions folder. `ref` (`<flow>.d<N>`) names it outside the flow, and it
-is the target and the `decision` of each session, so two flows of one repository never share a
-target.
+cancels them again, and no new model starts and no driver question comes before that. The id is
+`d<N>`, counted under the lock of the decisions folder (`decidestore.next_id`: no id comes a second
+time). `ref` (`<flow>.d<N>`) names it outside the flow, and it is the target and the `decision` of
+each session, so two flows of one repository never share a target.
 
 Rules:
 - A flow in `flows.QUIET_STATES` gets no model. `start` checks it first and makes no record.
@@ -129,8 +129,7 @@ def new_record(flow, event, subject, timeout, recovery=None):
     field says so."""
     root = common.make_dirs(decisions_dir(flow))
     with common.file_lock(root / 'ids.lock'):
-        numbers = [int(m[1]) for m in (ID_RE.fullmatch(d.name) for d in root.iterdir()) if m]
-        did = f'd{max(numbers, default=0) + 1}'
+        did = decidestore.next_id(flow)
         common.make_dirs(root / did)
         rec = {'id': did, 'ref': ref_of(flow, did), 'flow': flow, 'event': event,
                'story': subject.get('story'), 'subject': subject, 'state': 'starting',

@@ -20,10 +20,11 @@ of a decision.
 
 What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
 `auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
-`blockable` (the story is a story of `steps`, so other stories can go on without it) and `goes_on`
-(the answer to the driver question of a decision that gave up asks for one more decision, though it
-is no `Try the decision again`: a free reply of the user, or a timer or a cancel on a story that no
-other story can replace). `conductstop` uses them for the stop path of one story.
+`user_stops` (the user gave such a word), `blockable` (the story is a story of `steps`, so other
+stories can go on without it) and `goes_on` (the answer to the driver question of a decision that gave
+up asks for one more decision, though it is no `Try the decision again`: a free reply of the user, or a
+timer or a cancel on a story that no other story can replace). `conductstop` uses them for the stop
+path of one story.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
 `prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
@@ -175,6 +176,11 @@ def summary_of(q):
 def is_stop(answer):
     """True when the reply of the user is a stop word."""
     return (answer or '').strip().lower() in STOPS
+
+
+def user_stops(q):
+    """True when the user answered the question q with a stop word: the flow stops."""
+    return by_of(q) == 'user' and is_stop(summary_of(q))
 
 
 def blockable(flow, sid):

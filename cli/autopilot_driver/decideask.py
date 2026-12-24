@@ -49,16 +49,22 @@ def drop_questions(rec, why):
     return True
 
 
+def questions_of(rec):
+    """The questions of a decision whose record is lost: the ones of its model and its driver
+    question. Only the text of that one names the decision."""
+    named = f"decision {rec['ref']} ("  # as `question_text` has it: `d1` is no `d12`
+    return [q for q in flows.flow_questions(rec['flow']) if q.get('from') == f"decision-{rec['ref']}"
+            or q.get('from') == DRIVER and named in (q.get('question') or '')]
+
+
 def drop_lost(rec, why):
-    """`drop_questions`, and the same for the driver question of a decision whose record is lost: only
-    the text of that question names the decision. False when the queue did not take a cancel."""
+    """`drop_questions`, and the same for the driver question of a decision whose record is lost.
+    False when the queue did not take a cancel."""
     if not drop_questions(rec, why):
         return False
-    named = f"decision {rec['ref']} ("  # as `question_text` has it: `d1` is no `d12`
     try:
-        for q in flows.flow_questions(rec['flow']):
-            if q.get('from') == DRIVER and named in (q.get('question') or '') \
-                    and flows.unanswered(q):
+        for q in questions_of(rec):
+            if flows.unanswered(q):
                 questions.cancel(rec['flow'], why, qid=q['qid'])
     except FAILED:
         return False

@@ -32,6 +32,7 @@ Other decisions:
 - The source of a recovery is `decisions/<id>/job.md`. The mirror keeps it. It holds the event, the ids and the event text.
 - A missing `job.md` does not show that the source review is gone. For a prompt event, the caller gives the source from its session and its open prompt.
 - A new section `## The State at the Start` of `job.md` holds the published commit (`ci-failed`, `merge-conflict`) or the plan hash (`plan-change`). For `ci-failed` of the epic, it holds the pushed head of `epic/<slug>`. The recovery compares it with the real state.
+- No decision id comes a second time, also when a complete decision folder is lost: `decidestore.next_id` also reads the refs of the flow log. Else a caller could follow the decision of another story.
 - A recovered decision gets a new id. The pointer file `decisions/<id>/replaced.json` links the old id to it. `decide.advance(ref)` follows the pointer before it reads the old record.
 - The new record has the field `recovery` (the old ref), from its first save. Only this field identifies a replacement. `newest_decision` skips such a record.
 - A record with `recovery` that settles `gave-up` is `unrecovered`, also for a reason of `decidecheck.REFUTED`. `decide` asks no driver question for it. When nobody needs its result (`abandoned`), it ends as `closed`. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
@@ -98,6 +99,7 @@ end the old model sessions
    ▼
 cancel their questions and the old driver question (not possible: as above)
    ├─ the caller abandons ─────────────────▶ problem, `closed`
+   ├─ the user gave a stop answer to one ──▶ problem, `unrecovered` with that question: the flow stops
    ├─ the real state shows the work done ──▶ problem, `closed`
    │   lookup failed: count a try ─▶ `unreadable`; spent ─▶ problem, `unrecovered`
    ├─ an answer waits in the inbox ────────▶ `unreadable`

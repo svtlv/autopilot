@@ -19,7 +19,8 @@ above only reaches an old question, a cancel or a question of a story of `steps`
 A decision whose record is lost and whose recovery gave no result (`unrecovered`) has no question yet.
 `unrecovered` sends it on: a story of `steps` is blocked with the words of `RECOVERY`, and each other
 one gets its driver question first (`decidelost.asked`), then the path of a decision that gave up. So
-`stop_story` never comes with no question for a story that no other story can replace.
+`stop_story` never comes with no question for a story that no other story can replace. A stop answer
+that the user gave before the end of the recovery is in the view, and it stops the flow for each story.
 
 Rules:
 - `block` stops the sessions of the story first (`conductheal.stop_old`), then writes the step
@@ -116,7 +117,8 @@ def unrecovered(conductor, sid, ref, found, reason, gave_up):
     reason: the stop reason; gave_up(view): the path of a decision that gave up, for a story that no
     other story can replace. It reads the answer to the driver question of the view. The result of
     the stop path, or None: the story is blocked, or the caller waits."""
-    if conductanswer.blockable(conductor.flow, sid):
+    q = conductprompt.find_question(conductor.flow, found.get('driver_question'))
+    if conductanswer.blockable(conductor.flow, sid) and not conductanswer.user_stops(q):
         return stop_story(conductor, sid, reason, by=RECOVERY)
     found = decidelost.asked(ref, found)
     return gave_up(found) if found else None

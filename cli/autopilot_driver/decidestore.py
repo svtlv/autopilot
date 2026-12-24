@@ -10,8 +10,11 @@ decision whose record was lost (`decidelost`).
 
 `starts.json` is beside the record: the flow, the story, the session of the subject and the number
 of the starts. `save` writes it first, so the budget of the story (`decidebudget`) also counts a
-decision whose record cannot be read."""
+decision whose record cannot be read.
+
+`next_id` gives the id of a new decision: no id comes a second time, also when its folder is lost."""
 import json
+import os
 import re
 
 from . import common, decidejob, decidelaunch
@@ -43,6 +46,19 @@ def parse_ref(ref):
 
 def decisions_dir(flow):
     return common.flow_dir(flow) / 'decisions'
+
+
+def next_id(flow):
+    """The id of a new decision, above each id that the flow gave before. The caller holds the ids
+    lock. A folder can be lost while a caller still has its ref, and that caller would follow the new
+    decision as its own. So the refs of the flow log count too: each start has a line there."""
+    log_file = common.flow_dir(flow) / 'decisions.jsonl'
+    if not log_file.exists():
+        common.on_lost(log_file)
+    refs = [ref_of(flow, d.name) for d in decisions_dir(flow).iterdir()]
+    refs += [str(entry.get('decision')) for entry in common.read_jsonl(log_file)]
+    found = [match for match in map(REF_RE.fullmatch, refs) if match and match['flow'] == flow]
+    return f"d{max((int(match['id'][1:]) for match in found), default=0) + 1}"
 
 
 def folder(flow, did):
@@ -110,7 +126,7 @@ def read_job(flow, did):
     has another form, or it belongs to another decision. A lost file comes back from the state
     mirror first."""
     path = folder(flow, did) / JOB
-    if not path.exists():
+    if not os.path.exists(path):  # it raises nothing, also with no access to the folder
         common.on_lost(path)
     try:
         found = decidejob.parse_job(path.read_bytes().decode('utf-8'))

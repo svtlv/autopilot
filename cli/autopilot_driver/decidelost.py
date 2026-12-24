@@ -28,7 +28,9 @@ can be older than a record that only one read could not get. A read that works r
     stop the old models ─┬─ not possible: a try of `<id>:stop` ──► `unreadable`, then the end
                          └─ the record is back ──► pointer OLD: it counts again
     cancel their questions and the old driver question
-    nobody needs it, or the real state shows its work done ──► the end `closed`
+    nobody needs it ──► the end `closed`
+    the user gave a stop answer to one of them ──► the end `unrecovered` with that question
+    the real state shows its work done ──► the end `closed`
     a lookup failed: a try of `<id>:lookup` ──► `unreadable`, then the end
     an answer waits in the inbox, or the flow is quiet ──► `unreadable`
     no source, or no decision start left ──► the end `unrecovered`
@@ -50,7 +52,8 @@ recovery is `unrecovered` too (`decideask.recovery_end`).
 What a caller does with an end (most of them through `conductstop.unrecovered`):
 
     closed ──────► go on, and record nothing more
-    unrecovered ─┬─ a story of `steps` ──► block it. The other stories go on
+    unrecovered ─┬─ the user gave a stop answer (`stop_answer`) ──► the flow stops
+                 ├─ a story of `steps` ──► block it. The other stories go on
                  └─ no other story can replace it ──► `asked`: one driver question with no timer
                                        (`ask`), then the path of a decision that gave up
 
@@ -78,6 +81,7 @@ WHAT = {None: 'the record of decision {} cannot be read',  # the log note of a f
 # why a recovery ended
 NOT_NEEDED, WORK_DONE = 'nobody needs its result any more', 'the real state shows its work done'
 NO_SOURCE, NO_START = 'its source is gone', 'no decision start is left for its story'
+USER_STOP = 'the user gave a stop answer to its question'
 
 
 def failed_read(flow, did, why, abandon=False, source=None, start=None):
@@ -210,8 +214,7 @@ def asked(ref, found):
     q = question(found.get('driver_question')) or question(ask(ref))
     if q is None:
         return None
-    if not flows.unanswered(q) and not (conductanswer.by_of(q) == 'user' and
-                                        conductanswer.is_stop(conductanswer.summary_of(q))) \
+    if not flows.unanswered(q) and not conductanswer.user_stops(q) \
             and not old_ended(found, 'a new decision takes its place'):
         return None
     return dict(found, driver_question=q['qid'])
@@ -254,20 +257,31 @@ def stopped(flow, did, sid):
     return sid in (decidelaunch.pointer(flow, did).get('stopped') or ())
 
 
-def put(rec, state, why=None, ref=None):
+def stop_answer(rec):
+    """The qid of a question of the lost decision that the user answered with a stop word, or None.
+    The question stays open while the driver reads the record again, and nobody else reads that answer
+    then. The answer to a question of a session prompt went to that session."""
+    return next((q['qid'] for q in decideask.questions_of(rec)
+                 if not q.get('session') and conductanswer.user_stops(q)), None)
+
+
+def put(rec, state, why=None, ref=None, **more):
     """Write the pointer of the lost decision. It keeps `abandoned` and `question`."""
     decidestore.save_pointer(rec['flow'], rec['id'], {
         **decidelaunch.pointer(rec['flow'], rec['id']), 'state': state, 'event': rec['event'],
         'subject': rec['subject'], 'story': rec['story'], 'ref': ref, 'problem': why,
-        'stopped': rec['stopped'], 'time': common.now()})
+        'stopped': rec['stopped'], 'time': common.now(), **more})
 
 
 def end(rec, state, why, session=None):
     """End the recovery with no new decision: the problem first, then the pointer. So a kill between
-    the two writes the same problem again, which adds no note."""
+    the two writes the same problem again, which adds no note. A stop answer of the user counts at
+    each end `unrecovered`: its question is the driver question of the view."""
+    qid = stop_answer(rec) if state == UNRECOVERED else None
+    kept = {'question': qid} if qid else {}
     decidetries.lost(rec, state, why, session)
-    put(rec, state, why)
-    return view(rec, state, why)
+    put(rec, state, why, **kept)
+    return with_question(view(rec, state, why), kept)
 
 
 def adopted(flow, ref):
@@ -385,6 +399,8 @@ def recover(rec, abandon, source, start):
             return wait(STOP)
         if abandon:
             return end(rec, CLOSED, NOT_NEEDED)
+        if stop_answer(rec):
+            return end(rec, UNRECOVERED, USER_STOP)
         if not rec['event']:
             return end(rec, UNRECOVERED, NO_SOURCE)
         if delayed(LOOKUP):

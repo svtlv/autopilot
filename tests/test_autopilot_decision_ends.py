@@ -61,6 +61,14 @@ class Ends(Lost):
                 json.dumps({'outcome': 'gave-up', 'summary': 'no answer'}), encoding='utf-8')
         self.assertEqual(decide.advance(ref)['state'], 'unrecovered')
 
+    def stops_during_the_wait(self, ref, qid, answer=STOP):
+        """The record of ref is lost for good. The user gives a stop answer to the question qid of
+        that decision, while the driver still reads the record again."""
+        self.lose(ref)
+        self.limits(record_retries=1)
+        self.assertEqual(decide.advance(ref)['state'], 'unreadable')
+        self.reply(conductprompt.find_question(self.flow, qid), answer)
+
     def lost_question(self, ref):
         """The one driver question of the lost decision ref: it is open and has no timer."""
         [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
@@ -279,6 +287,15 @@ class DesignPrompt(Ends, prompt_tests.PromptCase):
         out = self.handle()
         self.assertEqual((out['did'], out['by']), ('stop', 'user'))
 
+    def test_the_stop_answer_of_the_user_during_the_wait_counts(self):
+        qid = self.model_gives_up(self.ref)
+        self.stops_during_the_wait(self.ref, qid)
+        for blockable in (False, True):  # True: as for a story of `steps`
+            with mock.patch.object(conductanswer, 'blockable', return_value=blockable):
+                out = self.handle()
+            self.assertEqual((out['did'], out['by'], out['qid']), ('stop', 'user', qid))
+        self.assertEqual(self.decision_refs(), ['d1'])
+
     def test_a_question_of_a_prompt_that_closed_is_cancelled(self):
         self.gives_no_result(self.ref)
         self.handle()
@@ -384,6 +401,14 @@ class EndStages(Ends, end_tests.EndCase):
         self.assertEqual(self.states()['1'], 'blocked')
         self.assert_blocked()
         self.assertEqual(self.merges, [])
+
+    def test_the_stop_answer_to_a_question_of_the_lost_model_stops_the_flow(self):
+        ref = self.fixing()
+        qid = questions.add(self.flow, f'decision-{ref}', 'Which side?', 'both', 'recovery',
+                            options=['Ours', 'Stop the flow'], recommend=1)['qid']
+        self.stops_during_the_wait(ref, qid, 'Stop the flow')
+        self.assertEqual(self.advance()['conductor'], 'stopped')
+        self.assertEqual(len(self.launch.calls), 1)
 
     def test_a_conflict_with_no_result_blocks_its_story_only(self):
         self.to_merge()
@@ -543,6 +568,17 @@ class DesignCheck(Ends, conductor_tests.ConductCase):
         self.assertIsNone(self.step())
         new = self.record()['check']['decision']
         self.assertEqual((new, self.decision(new)['state']), (f'{self.flow}.d2', 'running'))
+
+    def test_the_stop_answer_of_the_user_during_the_wait_stops_the_flow(self):
+        ref = self.to_decision()
+        for _ in range(3):
+            if self.decision(ref)['state'] != 'settled':
+                self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer'})
+                decide.advance(ref)
+        models = len(self.launch.calls)
+        self.stops_during_the_wait(ref, self.decision(ref)['driver_question'])
+        self.assertEqual(self.step()['conductor'], 'stopped')
+        self.assertEqual(len(self.launch.calls), models)
 
 
 class ChangeBatch(Ends, change_tests.RunCase):

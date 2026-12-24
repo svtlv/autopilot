@@ -374,6 +374,19 @@ class Mirrored(Lost, decisions.DecisionCase):
         self.assertEqual((view['state'], len(view['starts'])), ('running', 2))
         self.assertEqual(Path(self.rec['job']).read_bytes(), job)
 
+    def test_the_id_of_a_lost_folder_goes_to_no_other_decision(self):
+        folder = decide.folder(self.flow, 'd1')
+        self.assertIn(self.fence, folder.resolve().parents)  # the folder of this test
+        for lost in (folder, folder.parent):  # one decision, then all of them
+            shutil.rmtree(lost)
+            (common.flow_dir(self.flow) / 'decisions.jsonl').unlink()  # the mirror has it
+            other = self.begin('merge-conflict', {'story': '2'})  # during the wait for the record
+            self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+            view = self.advance(self.rec)
+            self.assertEqual((view['ref'], view['event'], view['state']),
+                             (self.rec['ref'], 'plan-prompt', 'running'))
+        self.assertEqual(other['id'], 'd3')
+
     def test_a_lost_folder_gives_the_result_back_so_no_second_model_starts(self):
         folder = decide.folder(self.flow, 'd1')
         self.end(self.rec, result={'outcome': 'answered', 'summary': 'fixed the test'})
@@ -467,6 +480,25 @@ class ClosedPrompt(Lost, prompt_tests.PromptCase):
         rec = self.decision(ref)
         self.assertEqual((rec['state'], rec['abandoned'], len(self.launch.calls)),
                          ('settled', True, 1))
+
+    @unittest.skipIf(os.name == 'nt' or not os.geteuid(), 'chmod does not take the access away')
+    def test_a_folder_with_no_access_does_not_end_the_conductor(self):
+        self.limits(record_retries=0)
+        w = self.ask()
+        ref = self.handle()['ref']
+        common.atomic_write(self.sdir / 'inbox' / '1.json', json.dumps(
+            {'send': '1\n', 'summary': 'SQLite', 'by': 'user', 'prompt_id': w['id']}))
+        self.sup.process_inbox()
+        folder = self.path(ref).parent
+        folder.chmod(0)
+        try:
+            for _ in range(2):
+                self.assertEqual(self.catch_up(), [])
+        finally:
+            folder.chmod(0o755)
+        self.assertEqual([state for state, _ in self.access_problems()], ['open'])
+        self.catch_up()
+        self.assertEqual([state for state, _ in self.access_problems()], ['solved'])
 
 
 class RecoverPrompt(Lost, prompt_tests.PromptCase):

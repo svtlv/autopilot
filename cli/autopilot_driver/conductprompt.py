@@ -498,12 +498,15 @@ def find_question(flow, qid):
 
 def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):
     """The record of the decision ref is lost, and its recovery gave no result: nobody guesses an
-    answer. A story of `steps` gets the action `stop` with no user, which blocks it only. Else one
-    driver question comes, and then `gave_up`; a review prompt with no start left needs none."""
+    answer. A stop answer that the user gave before stops the flow. A story of `steps` gets the action
+    `stop` with no user, which blocks it only. Else one driver question comes, and then `gave_up`; a
+    review prompt with no start left needs none."""
     story = view['story'] or decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
-    if conductanswer.blockable(flow, story):
-        return {'did': 'stop', 'key': key, 'ref': ref, 'qid': None, 'reason': kind.stop_reason,
-                'by': conductanswer.RECOVERY}
+    qid = view['driver_question']
+    by = 'user' if conductanswer.user_stops(find_question(flow, qid)) else conductanswer.RECOVERY
+    if by == 'user' or conductanswer.blockable(flow, story):
+        return {'did': 'stop', 'key': key, 'ref': ref, 'qid': qid, 'reason': kind.stop_reason,
+                'by': by}
     if kind_of(waiting, kind) != 'review' or decidebudget.session_has_start(flow, sid):
         view = decidelost.asked(ref, view)
     if view is None:
