@@ -673,7 +673,7 @@ network off ─┬─► the run ─────► the supervisor waits ─► 
 | Situation | Behavior |
 |---|---|
 | A run cannot reach Claude or Codex | It waits and tries again: after 30 seconds, then with pauses of up to 5 minutes. You get one line at the start and one when the work goes on. After 24 hours with no progress (`network_wait` in `[limits]`), the run is `failed`: `AP resume <session>` continues it. |
-| The CI checks of a pull request cannot be read | The conductor reads them again when the network is back. A lost network alone blocks no story. |
+| The CI checks of a pull request cannot be read | The conductor reads them again when the network is back. After `network_wait` (24 hours) with no network, the driver writes a problem. A story is then blocked, and the final pull request asks you. |
 | The conductor cannot reach the network | A later pass tries the step again. The watchdog starts a dead conductor again. A publish or a merge with no network for `network_wait` ends with a problem and a question. |
 | The chat ends, and nothing of the flow runs (the idle wake-up) | After 10 minutes the watchdog sends a wake line, then 3 more, 30 minutes apart. The time while the machine sleeps does not count, and the network must be on. The cause does not matter: a lost network, an API error or a closed window. |
 | The flow gets no idle wake-up | It is stopped, `done` or reported, it had no activity for 24 hours, or it waits for you or for a usage limit. |

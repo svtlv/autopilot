@@ -834,6 +834,18 @@ class Proof(EndCase):
         self.advance()
         self.assertEqual((self.states()['1'], len(self.merges)), ('done', 1))
 
+    def test_a_network_that_stays_off_blocks_the_story_after_network_wait(self):
+        self.to_ci()
+        tick = self.clock()
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(3):
+                self.assertIsNone(self.advance())
+                tick(20)
+            self.assertEqual((self.states()['1'], self.problems()), ('running', []))
+            self.assertIsNone(self.advance())
+        self.assert_blocked(ciwait.NO_NETWORK)
+
     def test_a_kill_after_the_spent_attempts_blocks_the_story_in_the_next_pass(self):
         self.spend()
         with mock.patch.object(conductend, 'block', side_effect=Killed), \
@@ -945,6 +957,17 @@ class LastLook(EndCase):
         self.checks_pass()
         self.step()
         self.assert_merged_once()
+
+    def test_a_network_that_stays_off_does_not_hold_the_gate_for_ever(self):
+        tick = self.clock()
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(3):
+                self.assertIsNone(self.step())
+                tick(20)
+            out = self.step() or self.step()
+        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual((self.step_info()['last_look'], self.merges, self.epics), (True, [], []))
 
     def test_a_look_with_no_network_reads_the_host_one_time_in_each_poll(self):
         self.answer_file.write_text('error')

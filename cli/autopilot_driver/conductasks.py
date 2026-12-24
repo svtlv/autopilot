@@ -39,6 +39,8 @@ WITH_NO_PROOF = {
     'closed': ('the pull request was closed with no merge', 'open the pull request again', None),
     'unknown': ('the driver could not read the checks from the host',
                 'look at the login of gh or glab and at the pull request', None),
+    'no-network': ('the network was off for `network_wait`, so nobody could read the checks',
+                   'connect the network, then look at the pull request', None),
     'other-head': ('the pull request has another commit than the published one',
                    'look at the branch of the pull request', None),
     NO_REQUEST: ('the story has no pull request, so nobody can read its checks',
@@ -63,7 +65,7 @@ EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
     MERGE: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the conflict of the final '
             f'pull request is reached; {LOG}. {WAITS}'),
     EPIC_USER: ([STOP_FLOW, TRY_AGAIN], 'only you can act on the final pull request (a login, a '
-                f'check that cannot run or a closed request); {LOG}. {WAITS}'),
+                f'lost network, a check that cannot run or a closed request); {LOG}. {WAITS}'),
 }
 
 
@@ -111,7 +113,8 @@ def proof_key(entry, url):
     """The key of `WITH_NO_PROOF` for the CI record of a commit whose checks permit no merge."""
     if not url:
         return NO_REQUEST
-    return entry['cause'] if entry['cause'] == ciwait.OTHER_HEAD else entry['result']
+    causes = (ciwait.OTHER_HEAD, ciwait.NO_NETWORK)  # they say more than the result `unknown`
+    return entry['cause'] if entry['cause'] in causes else entry['result']
 
 
 def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):

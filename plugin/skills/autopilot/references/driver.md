@@ -2139,7 +2139,8 @@ mark. So a kill at each point loses no read and no merge.
   dependent stories, and the epic step comes when each story ended again.
 - A look with no network, or with checks that run again inside `ci_wait`, gets
   no mark. The epic step waits for it. With no network, a new look comes one time
-  each minute.
+  each minute. After `network_wait` with no network, the look gets its mark and
+  the epic step goes on.
 - A look that finds another head (the user pushed a commit) keeps the old result
   and gets the mark. The epic step does not wait for that commit. To use it,
   queue the story again.
@@ -3026,7 +3027,7 @@ them. It never shows a skipped check as passed.
 | The start | One time for each commit. A restart, a new story record, a new request for the same commit and the end of a decision keep it. Only `Try again` of the user starts it again (`cicommit.reset`). The answer of a timer does not |
 | The head | A request whose head is not the recorded commit gives no result inside `ci_wait`. No check of such a read counts |
 | The merge state | `cihost.merge_state` gives `clean`, `conflict` or `unknown` (the host has not computed it). A host runs no checks for a request with a conflict. So for a request that had one, a `none` needs a state that is not `unknown` (`strict`). The final request needs it for each result that permits its merge. Each read with such an `unknown` is a failed read |
-| No network | A read that fails while the network is off counts nothing, so a lost network alone blocks no story. The check opens one connection to the host of the request, or to the proxy for it |
+| No network | A read that fails while the network is off counts no failed read. `network_wait` (24h) after the first such read, with no read that works, a commit with no result gets `unknown` (`no-network`). The story then has no proof for its merge, and the final request asks `epic-user`. More than 30 minutes between two reads do not count. A new wait has a new start. The check opens one connection to the host of the request, or to the proxy for it |
 | A result stays | A later read changes it in three cases only. (1) A forced read, but a read with no answer changes nothing, and a read of another head keeps a result that permits no merge. (2) The result permits no merge, and it is older than the wait of its caller: a fix can change the checks of the same commit. (3) The final request has a result that permits its merge, but its merge state is `unknown` |
 | Text | Only the CI record, the problem records and the report hold names of checks, and each name is cleaned first (`retry.clean`). No record and no text holds the output of the tool |
 
