@@ -58,6 +58,31 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.6.0
+
+Version 2.6.0 documents what happens when the driver cannot read a decision
+record: the file with the state of one decision model. Before, one such file
+ended the conductor of the flow. Now the conductor and the other stories go on.
+The change is in the CLI, so it needs a CLI that has it. The minimum CLI version
+of the plugin stays 1.1.0.
+
+| Step | What the driver does |
+|---|---|
+| 1. Read again | It reads the record 2 more times, with 5 minutes between two reads. The keys are `record_retries` and `record_retry_delay` in `[limits]`. |
+| 2. Take the copy | It takes the record from the state mirror, the copy of the flow state in the Git folder. |
+| 3. Start one new decision | With no copy, it reads the real state. When the work is still open, one new decision model starts. This happens one time for each record. |
+| 4. End | With no result, it blocks that one story and names the command that queues the story again. When no other story can go on, you get a question with no timer. |
+
+The decision model of a plan review also gets more now: each finding with its
+full text. When the findings are not available, or have more than 100,000
+characters, no model starts for them.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "A Lost
+Decision Record".
+
+**Note:** the table shows the order of the steps. The driver goes to the next
+step only when the step before it gives no record. It never guesses an answer.
+
 ## What Is New in 2.5.0
 
 Version 2.5.0 documents one retry rule. Its limits are in the `[limits]`
@@ -233,6 +258,7 @@ or a lost chat loses no work.
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged after its pull request checks pass. It is also merged with no CI wait (the flow log says why) when it has no pull request, when the driver cannot read the URL of the pull request, when its host is not GitHub or GitLab, or when `gh` or `glab` is missing. A valid pull request whose host shows no check after `no_checks_wait` (5 minutes by default) is merged too. |
 | The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
+| The record of a decision is lost | The driver reads it again, then takes the copy of the state mirror, then starts one new decision model. The other stories go on. With no result, that one story becomes `blocked`, and its reason names the command that queues it again. When no other story can go on, you get a question with no timer. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
 | The chat is lost | A new chat finds the flow with `AP flow list --active` and continues with `AP flow next`. The open question comes back with its old deadline. |
 | The host has no background command | The chat runs `AP flow next --timeout 60` in short chunks in the foreground and never blocks on a question. The conductor does the work as in every host. |
@@ -975,7 +1001,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.5.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.6.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

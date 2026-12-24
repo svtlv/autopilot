@@ -75,8 +75,8 @@ KEYS = {STORY_STARTS: STORY_STARTS, **{field: field for field in FIELDS},
 # the config template say that each other key has no effect yet
 EFFECTIVE = ('retries', 'retry_delay', STORY_STARTS, 'decision_retries', 'decision_retry_delay',
              'decision_wait', 'fix_retries', 'no_checks_wait', 'host_retries',
-             'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
-             'conductor_retries')
+             'host_retry_delay', 'record_retries', 'record_retry_delay', 'plan_retries',
+             'design_retries', 'run_retries', 'conductor_retries')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {
@@ -95,6 +95,8 @@ ABOUT = {
     'no_checks_wait': 'longest time until the first check of a commit starts',
     'host_retries': 'CI reads from the host that can fail in a row',
     'host_retry_delay': 'time between two reads after an error of the host',
+    'record_retries': 'new tries to read a lost decision record, and for each wait of its recovery',
+    'record_retry_delay': 'time between two tries to read a lost decision record',
     'plan_retries': 'restarts of one plan session; the flag --max-restarts wins',
     'design_retries': 'restarts of one design session; the flag --max-restarts wins',
     'run_retries': 'restarts of one run session, which is long; the flag --max-restarts wins',

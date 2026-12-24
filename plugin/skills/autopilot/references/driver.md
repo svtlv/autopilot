@@ -97,7 +97,7 @@ wrapper pair, Python selection and review-skip recovery.
 | `backlog add --title T --slug S --worth yes\|no\|later --priority P1\|P2\|P3 --finding-key K [--where path:line] --evidence-file F --criterion TEXT... [--related TEXT] [--flow ID] [--step ID]` | Write one item `docs/backlog/<YYYYMMDD>-<slug>.md` (no commit): front matter (`worth`, `added`, optional `where`, `finding_key`, `priority`), the title, `## Evidence` (the file F), `## Acceptance criteria` (one checkbox per `--criterion`), `## Related work`. Adds a link line under the heading of its `worth` in `docs/backlog/README.md` (makes the heading or the file when missing, keeps all other text, never adds a second line for a file). An item with the same `finding_key` in this checkout, or in the flow with `--flow`, is returned (`created: false`) and nothing is written. With `--flow` the check and the write hold the flow lock, and the flow record (`flows/<flow>/backlog.json`) keeps the full item, its step and `state` (`pending`, `written`, `merged`); in the base checkout of the flow (`repo` in `flow.json`) an item is refused when the epic or run worktree exists (the error names it), and before that it waits in `flows/<flow>/backlog/` (`pending: true`, no README change), except in a SIMPLE flow that already runs in that checkout (`backlog.md`); when the step of the first copy failed, was queued again or lost its file, the stored item is written here (`recovered: true`) and the record moves to this step. In a step worktree of a complex flow (`--step`, or the worktree or branch of a step in `flow.json`) the README stays as it is (`readme: skipped ...`): `design merge` updates it. In the epic worktree the README stays too: `design publish` updates it. A bad `worth` or `priority`, an empty field or a file name that another item uses is an `error`. |
 | `backlog list [--flow ID]` | The items of `docs/backlog` (`yes`, then `later`, then `no`; oldest first), or of the flow record with `--flow` (with `exists`: the file is still in its worktree, or in the flow folder while it is `pending`). |
 | `decide start --flow ID --event KIND --text-file F [--story N] [--session SID] [--prompt P] [--file PATH] [--pr URL] [--timeout S]` | Debug: start a decision model for one event of the flow (`decide.start`, Story 10). The event text comes from the file and goes into the job file and `event.txt` only. The start is routed like a flow start ("Routing of a Decision Model"): a repository with a router calls agrouter, and a failed call starts the host default and sends one `⚠` line. Prints one JSON line: `decision` (the id `<flow>.d<N>`), `session`, `state`, `outcome`, `problem` and `driver_question` (a start can settle at once, for example `no-cli`). A quiet flow (stopping, stopped or done) gets no model: `decision` null and a `note`. A wrong event kind, a missing subject key or a file that cannot be read gives one JSON error line and exit code 1. |
-| `decide wait ID [--timeout S]` | Debug: call `decide.advance` about every 2 s until the decision is `settled` or the time ends (default 240 s). Prints the record with the `session` of the newest start and `timed_out`. A `lost` record holds the `fix` (`AP resume <session>`). |
+| `decide wait ID [--timeout S]` | Debug: call `decide.advance` about every 2 s until the decision is `settled`, its lost record has an end (`closed` or `unrecovered`: "A Lost Decision Record") or the time ends (default 240 s). Prints the record with the `session` of the newest start and `timed_out`. A `lost` record holds the `fix` (`AP resume <session>`). |
 | `decide show ID` | Debug: print the record of the decision (`decisions/<id>/decision.json`) with the `session` of its newest start. It changes nothing. |
 | `change add --flow ID [--step N] (--text T \| --text-file F)` | Ask for a change of a story, or with no `--step` of each story that is not merged (Story 13). A simple flow has one story with the id `simple`: each change is for it, with or without `--step simple`. It appends the first line of the change to `flows/<flow>/changes.jsonl`; the conductor applies it at the next safe point. Prints one JSON line with no text: `change` (the id `<flow>.c<N>`), `id`, `flow`, `story`, `target` (`story` or `flow`), `state`, `task`, `reason`, `t` and `stories`. A merged story gives `state: refused` with the reason `story-merged` (also a simple flow that is done), and a flow that is stopping, stopped or done gives `flow-stopping` (exit code 0). One JSON error line, exit code 1 and no write for: a flow with no kind yet or with no conductor at work, an unknown story (`unknown-story`), an empty text, a text over 4000 characters, a text with a secret or the name of a secret key, and a file that cannot be read. |
 | `change list --flow ID` | The changes of the flow, oldest first, as `change add` prints them (no text). `state` is `recorded`, `applying`, `applied` or `refused`; `stories` has the state, the task and the reason of each target story. |
@@ -936,7 +936,8 @@ wins. So a shipped value wins over a common key of the user.
 | `agent` | wait 4h | none |
 | `agent_exit` | wait 10m | none |
 | `network`, `login`, `usage`, `answer` | 0 retries, wait 24h | none |
-| `runner`, `publish`, `worktree`, `record` | none | none |
+| `record` | none | `record_retries`, `record_retry_delay` |
+| `runner`, `publish`, `worktree` | none | none |
 
 The common keys `retries` and `retry_delay` and the key `story_decision_starts`
 have an effect too (`retry.EFFECTIVE` is the list).
@@ -958,7 +959,9 @@ nothing twice.
 **The problem records.** A problem is a note in the flow log with the key
 `problem`: the ID `<class>:<subject>:<cause>`, a number, the fields and the
 state `open` or `solved`. A record holds no secret. `retry.flush` completes a
-note that a kill stopped. Only the `decision` step writes problem records now.
+note that a kill stopped. Only a decision writes problem records now, with the
+class `decision`: one that ends with no usable start ("The Decision Model"), and
+one whose record is lost ("A Lost Decision Record").
 
 ## Restart Policy
 
@@ -1807,6 +1810,8 @@ a reason that names the question and the command that queues it again
 blocked too, and the other stories go on. The reason of a question with a timer
 ends with the sentence `No reply blocks this story only.` Only the answer
 `Stop the flow` of the user (`answer.by` is `user`) stops the whole flow.
+A decision whose record is lost and whose recovery gave no result blocks its
+story in the same way, with no question ("A Lost Decision Record").
 A question has no timer (`recommend` is none, and it takes free text) when no
 other story can go on: the SIMPLE story, the virtual story `epic`, the epic step,
 the design stage and a decision with no story. It stays open until the user
@@ -2796,17 +2801,19 @@ keeps an outcome only when the real state shows it.
 | `brief.md` | driver | The routed brief of the newest start: the text that agrouter rates ("Routing of a Decision Model"). It is not the job, and the model never reads it. Written only for a repository with a router |
 | `out/result.json` | model | One JSON object: `outcome` (`answered`, `fixed`, `asked` or `gave-up`), `summary` (one line, 1 to 200 characters) and `qid` (only for `asked`) |
 | `decision.json` | driver | The record: id, `ref`, flow, event, story, subject, state, `job`, `starts` (session, time, end, problem and the route of the start: `host`, `model`, `effort`, `source`, `reason`, `fail`, `brief_sha`, `job_sha`, `reused`, `warned`), `job_sha`, `file_sha`, `at_start` (the facts of "The State at the Start" of the job), outcome, summary, qid, check, `problem` (the reason class), `fix` (the command for a `lost` record), `driver_question`, and `recovery` (only for a decision that replaced a lost one: its ref) |
-| `replaced.json` | driver | Only for a decision whose record was lost: the pointer that says which decision counts. Its `state` is `pending` (the recovery goes on), `old` (the record came back), `replaced` (`ref` is the new decision), `closed` or `unrecovered` |
+| `starts.json` | driver | The flow, the story, the session of the subject and the number of starts, written before `decision.json`: the budget of the story counts a decision whose record is lost |
+| `replaced.json` | driver | Only for a decision whose record was lost: the pointer that says which decision counts. Its `state` is `pending` (the recovery goes on), `old` (the record came back), `replaced` (`ref` is the new decision), `closed` or `unrecovered` ("A Lost Decision Record") |
 
 The id is `d<N>`, counted under a lock. The ref `<flow>.d<N>` names the
 decision outside its flow. The ref is also the target and the `decision` of each
-of its sessions. The state mirror keeps `job.md`, `out/result.json` and `decision.json`
+of its sessions. The state mirror keeps `job.md`, `out/result.json`, `decision.json`, `starts.json` and `replaced.json`
 (the model writes `out/result.json` with no state hook, so the driver copies it when it reads it): a missing record or
 `session.json` asks the mirror first. Each launch and each resume makes the `out/` folder
 again, because a restore brings back files only. The `state` is `starting`, `running`,
 `waiting` (a new start waits for `decision_retry_delay`), `lost`, `checking` (the model ended, and its check waits for a state that is not
 final yet), `asking` (a kill came between the settle and the driver question: the
-next `advance` adds it) or `settled`.
+next `advance` adds it) or `settled`. The view of a lost record has three more
+states ("A Lost Decision Record").
 
 | Rule | Detail |
 |---|---|
@@ -2889,8 +2896,10 @@ the model (sender `decision-<ref>`): no model reads their answers.
 **The problem of a decision.** A decision that ends with no usable start writes
 the open problem `decision:<subject>:<decision id>` ("The Retry Limits"), also
 for an immediate failure such as `no-cli`. The classes `session-stopped` and
-`quiet` come from a stop, so they write none. When a later decision of the same
-event and subject succeeds, the driver writes `solved` for the open problem.
+`quiet` come from a stop, so they write none. A decision that replaced a lost one
+writes none too: the problem names the lost decision ("A Lost Decision Record").
+When a later decision of the same event and subject succeeds, the driver writes
+`solved` for the open problem.
 
 **A kill.** The record holds the session id before the launch, so a rerun
 after a kill starts no second session. The watchdog restarts a lost decide
@@ -2953,7 +2962,8 @@ repository never counts: no CLI gives `no-cli`.
 the reason classes `checks` and `no-merge`) adds no question: the fix cycle
 ("The End Stages") starts the next attempt or asks its limit question. The
 classes `manual` and `closed` (`decidecheck.NEEDS_USER`) add none too: the story
-asks `ci-other`. Each other decision that gives up adds one critical question to the queue: sender `driver`, decision key `recovery`, the options `Stop the
+asks `ci-other`. A decision that replaced a lost one adds none too ("A Lost
+Decision Record"). Each other decision that gives up adds one critical question to the queue: sender `driver`, decision key `recovery`, the options `Stop the
 story` and `Try the decision again`, recommendation 1. Its text holds the
 decision ref, the event kind and the story only: no model text and no
 repository text. A scan of the queue keeps it to one question for each
@@ -2967,8 +2977,64 @@ failed route ("Routing of a Decision Model").
 
 **The debug commands.** `AP decide start` starts a model for one event and
 prints the decision ref and the session. `AP decide wait <ref>` calls
-`advance` until the decision is `settled`. `AP decide show <ref>` prints the
-record. See the Commands table.
+`advance` until the decision is `settled`, or its lost record has an end.
+`AP decide show <ref>` prints the record, so it gives an error for a lost one.
+See the Commands table.
+
+### A Lost Decision Record
+
+The `decision.json` of a past decision can be missing or damaged, or the driver
+can have no access to it. A failed read raises nothing in `decide.advance`: it
+ends only this pass of the one decision. The conductor and the other stories go
+on (`decidelost.py`).
+
+```
+advance(ref) ─► pointer `replaced`? ── yes ──► follow it to the new decision
+                    │ no
+                    ▼
+                read decision.json ── valid ──► the normal path
+                    │ cannot be read
+                    ▼
+                count one try ── a try is left ──► `unreadable`
+                    │ none is left
+                    ▼
+                valid copy in the state mirror? ── yes ──► restore it, the normal path
+                    │ no
+                    ▼
+                recover, one time ─┬─► one new decision: pointer `replaced`
+                                   ├─► `closed`
+                                   └─► `unrecovered`
+```
+**Note:** the driver first reads again, then asks the state mirror, and only then
+replaces the decision. It never guesses an answer.
+
+A view of a lost record has one of three more states. `decidestore.ENDED` lists
+the states that move no more: `settled`, `closed` and `unrecovered`.
+
+| State of the view | Meaning | What the caller does |
+|---|---|---|
+| `unreadable` | The record cannot be read yet, or a step of the recovery is not possible yet. A model can still run | It waits, also when it stops or abandons the decision |
+| `closed` | The real state shows the work done, or nobody needs the result | It goes on and records nothing more. It never stops a story. After a lost `ci-failed` or `merge-conflict` decision, the checks are read again before a merge |
+| `unrecovered` | The recovery ended with no result | It blocks a story of `steps` only (`conductstop.unrecovered`), with no question. Each other story, and a decision with no story, gets one driver question with no timer (`decidelost.ask`). A change request of a SIMPLE flow is refused (`no-decision`) |
+
+The view has the keys of each decision view. An unknown value is `None`, `{}` or
+`[]`. `session` names the newest session of the old decision that can still run:
+a caller starts no new model while it lives (`decidelost.old_ended`).
+
+| Part | Rule |
+|---|---|
+| The tries | Step `record` of "The Retry Limits", with the decision ID as the cause: 1 + `record_retries` reads (3), with `record_retry_delay` (5 minutes) between two of them. A pass during the delay counts nothing, and a restart counts no try twice. So by default the driver asks the mirror about 10 minutes after the first failed read |
+| The waits of a recovery | An old model or question that does not end (cause `<id>:stop`) and a remote that gives no answer (cause `<id>:lookup`) each have their own tries with the same limits. After the last one, the end is `unrecovered` |
+| The mirror | It gives back a missing or damaged record only ("The State Mirror"). After an access error the file can be a good record, so the recovery starts with no restore |
+| The order | Pointer `pending`, stop the old models, cancel their questions and the old driver question, read the real state (`decidecheck.over`), read the inbox, start the new decision. So no old model runs beside a new one. A record that can be read again before the start counts again (pointer `old`) |
+| The work is done | A prompt event: the session does not wait on the prompt. `run-failed`: a newer run is alive or `done`. `ci-failed` and `merge-conflict`: the story is merged, or another commit is published than at the start. `plan-change`: the plan changed and passes its check. `design-format`: the epic is ready |
+| The source | `job.md`, else the open prompt of the session, which the caller gives. The review findings come from the plan session again. With no source, or with no decision start left for the story, the end is `unrecovered` |
+| An answer in the inbox, or a quiet flow | The view stays `unreadable`, and no model starts |
+| The new decision | It has a new ID and the field `recovery` (the ref of the lost one), and it counts as a decision start of the story. A search for a decision of the same event and subject skips it. When it gives up, it asks no driver question: the lost decision ends `unrecovered`. The classes `manual`, `closed`, `lookup` and `pending` keep their path ("The fix cycle") |
+| `replaced.json` | The pointer. The driver reads it before the record, and a lost pointer comes back from the mirror first, so an old record never counts again. It also keeps `abandoned` (nobody needs the result), `stopped` (the sessions that the recovery stopped) and `question` (the qid of the driver question) |
+| `starts.json` | The flow, the story, the session of the subject and the number of starts. The driver writes it before `decision.json`, and the number never goes down. So the budget of the story also counts a decision whose record cannot be read |
+| The problem | Each end writes one problem for the lost decision ("The Retry Limits"). For `closed` it is `solved` at once. For `unrecovered` it stays open and names the action of the owner: the command that queues the story again, `AP stop <session>` for an old model that does not stop, else `AP question list --flow <flow>` |
+| A kill | The pointer keeps the step, and the field `recovery` finds the new decision again. So a restart starts no second one |
 
 ## Routing of a Decision Model
 

@@ -273,11 +273,12 @@ Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It han
 **Files:**
 - Modify: `retry.py`, `AGENTS.md`, `driver.md`, `plugin/README.md`, `README.md`
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `tests/test_release_versions.py`
+- Modify, for the new version and the list of the keys: `tests/test_agents_md.py`, `tests/test_autopilot_release.py`, `tests/test_autopilot_retry.py`
 
-- [ ] Add `record_retries` and `record_retry_delay` to `retry.EFFECTIVE` and `retry.ABOUT`.
-- [ ] Update `AGENTS.md` (the limits in force, the rule of a decision that cannot be read) and `driver.md` ("The Decision Model", the views, the pointer and `starts.json`).
-- [ ] Raise the plugin version to 2.6.0 in each place that `AGENTS.md` names.
-- [ ] Run `python3 -m unittest tests.test_autopilot_retry tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md tests.test_backlog_items`.
+- [x] Add `record_retries` and `record_retry_delay` to `retry.EFFECTIVE` and `retry.ABOUT`.
+- [x] Update `AGENTS.md` (the limits in force, the rule of a decision that cannot be read) and `driver.md` ("The Decision Model", the views, the pointer and `starts.json`).
+- [x] Raise the plugin version to 2.6.0 in each place that `AGENTS.md` names.
+- [x] Run `python3 -m unittest tests.test_autopilot_retry tests.test_autopilot_layout tests.test_release_versions tests.test_agents_md tests.test_backlog_items`.
 
 ### Task 8: Verify acceptance criteria
 
