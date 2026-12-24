@@ -470,6 +470,19 @@ class EpicCycle(FixCase):
         self.assertEqual(conductfix.checked(self.flow, EPIC, story), (head, PR))
         self.assertEqual(conductfix.request_of(self.flow, EPIC, story), PR)
 
+    def test_a_ci_fix_that_is_not_pushed_is_a_wrong_fix_and_the_next_attempt_starts(self):
+        ref = self.start(CI)
+        self.git.work({'fix.txt': 'fixed\n'}, push=False)
+        self.checks, self.head = ('passed',), self.git.remote_head()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        with mock.patch.object(epicstory.remotes, 'remote_sha', return_value=None):
+            self.assertEqual(self.handle(CI), WAIT)  # no network: nothing is known yet
+        self.assertEqual((self.decision(ref)['state'], self.decision(ref)['check']),
+                         ('checking', 'lookup'))
+        self.assertEqual(self.handle(CI), WAIT)
+        self.assertEqual((self.decision(ref)['problem'], len(self.cycle(CI, EPIC)['refs'])),
+                         ('checks', 2))
+
     def test_the_checks_of_an_older_head_are_no_result_of_the_fix(self):
         ref = self.start(CI)
         old = self.git.head()

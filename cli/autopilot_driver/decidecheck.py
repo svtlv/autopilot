@@ -205,7 +205,8 @@ def checks_pass(rec, _result):
 
     The commit and the request come from one read before the look (`published`). They go into rec
     (`sha`, `checked_pr`): the caller merges only them, so a publish during the look never counts as
-    checked. A story with no request is in a publish (it drops the request first): not final."""
+    checked. A story with no request is in a publish (it drops the request first): not final. The
+    commit of the epic must be on the remote too (`epicstory.not_pushed`)."""
     rec['sha'], pr = published(rec)
     rec['checked_pr'] = pr
     if pr is None or rec['sha'] is None:
@@ -213,6 +214,10 @@ def checks_pass(rec, _result):
     if pr != rec['subject']['pr']:
         return False, 'new-pr'  # a publish replaced the request: these checks are of another one
     sid, since = str(rec['subject'].get('story')), model_end(rec) + ciwait.POLL_S
+    if epicstory.is_epic(sid):  # its model pushes: the host never checks a commit that it kept
+        why = epicstory.not_pushed(flows.load_flow(rec['flow']), rec['sha'])
+        if why:
+            return False, why
     # the host runs no checks for a request with a conflict, so such a request is read strict
     entry = cicommit.look(rec['flow'], sid, pr, rec['sha'], rec.get('folder'), since=since,
                           strict=epicstory.is_epic(sid) or flowdone.conflicted(step_of(rec)))

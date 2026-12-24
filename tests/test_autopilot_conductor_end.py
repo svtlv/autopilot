@@ -402,6 +402,17 @@ class Checks(EndCase):
         self.checks_pass()
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
 
+    def test_a_push_of_the_user_before_try_the_decision_again_starts_no_model(self):
+        ref = self.fail_checks()
+        qid = self.model_gives_up(ref)
+        self.advance()
+        pushed = commit_of('1', 99)  # from another clone: no publish recorded it
+        self.host_has(request('1'), headRefOid=pushed)
+        self.choose(qid, RETRY)
+        with mock.patch.object(conductpush, 'remote_tip', return_value=pushed):
+            self.advance()
+        self.assertEqual((self.stage(), self.decisions(CI)), ('ran', [ref]))
+
     def test_the_retry_of_a_gave_up_decision_merges_only_the_commit_that_it_checked(self):
         ref = self.fail_checks()
         qid = self.model_gives_up(ref)

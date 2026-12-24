@@ -176,6 +176,15 @@ def newer(flow, step):
     return any(not tip or not in_epic(flow, tip) for tip in tips)
 
 
+def new_on_remote(flow, sid):
+    """True when somebody pushed a commit to the story branch that no publish recorded, and the epic
+    does not have it: its own checks come before a new fix attempt. A remote that Git cannot read
+    says nothing."""
+    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    tip = remote_tip(flow, step)
+    return bool(tip) and tip != step.get('published_sha') and not in_epic(flow, tip)
+
+
 def behind(flow, sid, step, session):
     """True when the published commit of the story cannot merge yet: the story has a commit that no
     publish recorded, also one that is only on the remote, or its publish did not end (a kill or a

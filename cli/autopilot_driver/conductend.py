@@ -298,7 +298,8 @@ def ci_stage(conductor, sid, step, story, info):
         return no_proof(flow, sid, proof_key(entry, url), entry)
     out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
                                           'checks': entry},
-              lambda event: no_proof(flow, sid, 'failed', tries=conductfix.times(flow, sid, event)))
+              lambda event: no_proof(flow, sid, 'failed', tries=conductfix.times(flow, sid, event)),
+              functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
     if out not in (conductfix.FIXED, conductfix.USER, conductfix.LATER):
         return out
     # a new field `ci` goes into the same write as the stage: a kill never leaves the stage `ci`
@@ -516,8 +517,7 @@ def last_look(conductor, info):
 
 
 def late_merge(conductor, sid, step):
-    """The last look at one story with no proof. True when the epic gate must wait for the next
-    pass."""
+    """The last look at one story with no proof. True: the epic gate waits for the next pass."""
     flow, sha = conductor.flow, step['no_proof']
     mark_ended(flow, sid, conductrec.story(conductrec.read(flow), sid), step)
     entry = conductci.last_read(flow, sid, step)
