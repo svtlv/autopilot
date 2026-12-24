@@ -52,46 +52,60 @@ Rules of the change requests (Story 13, `AP change add`):
 - The end of the flow refuses each change that is still open (`close`).
 
 Rules of the publish:
-- Only a run that ended `done` is published. The flow keeps its `publish_choice`. A request is not
-  necessary: `AP publish` ends the flow also with a push only, with no `gh`, or with no remote.
+- A run that ended `done` is published, and then the flow ends. The flow keeps its `publish_choice`.
+  A request is not necessary: `AP publish` ends the flow also with a push only, with no `gh`, or with
+  no remote.
 - `published` in the story record is the guard. A publish that a kill left with no record is found
   in `flow.json` or in the log of the run session (`publish.ended_publish`).
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
-  pass tries again, until `network_wait` is over.
+  pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
 - `AP publish` closes the flow when no session of it is live. Else `close` does it in a later pass,
   with no second publish. It also ends a flow that a kill left published and not closed.
 - A newer run of the flow (the user started it) replaces the published one: back to the stage `run`.
 
+Rules of a flow that nobody can go on with (`given_up`, `end`):
+- Each driver question recommends the option that goes on (`conductstory.recommended`). A timer takes
+  it one time. After that, or with no option, the flow ends `done`, `incomplete` (`conductgiveup`).
+- The failed run is published first (`publish_failed`), as the `publish_choice` says: `pr` gives a
+  draft, `push` pushes the branch, `off` publishes nothing. A run that the driver stopped is a failed
+  run. A run that the owner stopped gets no publish (`failed_run`).
+- This publish never ends the flow itself (`AP publish` does this for a done run only), so it has its
+  own check (`unpublished`). With no try left its problem stays, and the flow ends all the same.
+- A run that the owner starts before the end wins: the conductor follows it.
+
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
-Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
-`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `control`, `decide`,
-`flowdone`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`, `questions`,
-`remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. Only `conductor` imports it.
+Layer: it imports `changeapply`, `changeresume`, `changerun`, `changes`, `common`, `conductend`,
+`conductfail`, `conductgiveup`, `conductheal`, `conductprompt`, `conductpush`, `conductrec`,
+`conductstory`, `control`, `decide`, `flowdone`, `flowreopen`, `flows`, `guard`, `layout`, `place`,
+`publish`, `publishretry`, `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and
+`simplestory`. Only `conductor` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
-    changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstory, control, decide, flowdone, flowreopen, flows, guard,
-    layout, publish, publishretry, questions, remotes, runcmd, simpledecide, simpleexplain,
-    simplestory)
+    changeapply, changeresume, changerun, changes, common, conductend, conductfail, conductgiveup,
+    conductheal, conductprompt, conductpush, conductrec, conductstory, control, decide, flowdone,
+    flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
+    simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
 
 PLAN_FILE = 'plan-file'  # the driver question of a given plan file that the runner cannot use
 PUBLISH = 'publish'      # the driver question of a refused publish
-# why: (options, reason) of each driver question that only a SIMPLE flow has
+# why: (options, reason, recommended option) of each driver question that only a SIMPLE flow has
 ASKS = {PLAN_FILE: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
                     'the driver never runs a plan that the runner cannot use; `Plan again` starts '
-                    'a plan session from the task of the flow'),
+                    'a plan session from the task of the flow', conductstory.ON),
         PUBLISH: ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
-                  'the publish of the run did not end; the flow decision log has the reason'),
+                  'the publish of the run did not end; the flow decision log has the reason',
+                  conductstory.ON),
         **simpledecide.ASKS}
 NO_REQUEST = 'its run is done and published with no pull request'  # why the flow is done
 CLOSE_WAITS = 'the flow is published: it ends when its live sessions end'
+NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 
 note = conductprompt.note
 
@@ -136,8 +150,6 @@ def visit(conductor, story, rec, info):
     if changeapply.owns(flow, SIMPLE_ID):
         return changed(conductor, story, rec, info)
     if story['ask']:
-        if story['ask'].get('why') == simpledecide.NO_PLACE:
-            return simpledecide.wait_place(conductor, story)
         if story['ask'].get('why') == PUBLISH:  # `Try again`: before the question clears
             publishretry.renew_on_retry(flow, story['ask'], SIMPLE_ID, story['run_session'])
         return conductstory.wait_ask(conductor, SIMPLE_ID, story, (info.get('plan'),))
@@ -368,20 +380,27 @@ def publish_stage(conductor, story, info):
             got = publishretry.attempt(
                 flow, SIMPLE_ID, session, functools.partial(publish_run, flow, story, info),
                 functools.partial(offline, flow, session),
-                'the pull request of the flow')
+                'the pull request of the flow', by_hand=functools.partial(by_hand, session))
             if got.kind == publishretry.WAIT:
                 return None
             if got.kind == publishretry.SPENT:
                 return refused(conductor, session, got.problem)
-            out = got.out
-            given = {'pr': (out['pr'] or {}).get('url'), 'pushed': out['pushed'],
-                     'skipped': out['skipped']}
+            given = result_of(got.out)
         publishretry.solve(flow, SIMPLE_ID)  # also after a publish by hand
-        conductpush.went_through(flow, SIMPLE_ID)  # before the mark: a kill repeats it
-        conductrec.update_story(flow, SIMPLE_ID, published=given)
-        note(flow, f'the publish of the run {session} of the flow ended',
-             given['pr'] or given['skipped'] or 'the branch is pushed, with no pull request')
+        save_published(flow, session, given)
     return close(conductor)
+
+
+def result_of(out):
+    """What the story record keeps of the result of `AP publish`."""
+    return {'pr': (out['pr'] or {}).get('url'), 'pushed': out['pushed'], 'skipped': out['skipped']}
+
+
+def save_published(flow, session, given):
+    conductpush.went_through(flow, SIMPLE_ID)  # before the mark: a kill repeats it
+    conductrec.update_story(flow, SIMPLE_ID, published=given)
+    note(flow, f'the publish of the run {session} of the flow ended',
+         given['pr'] or given['skipped'] or 'the branch is pushed, with no pull request')
 
 
 def earlier_publish(info, session):
@@ -393,15 +412,33 @@ def earlier_publish(info, session):
     return publish.ended_publish(conductprompt.session_folder(session))
 
 
-def publish_run(flow, story, info):
+def publish_run(flow, story, info, failed=False):
     """`AP publish` of the run in its folder, with the built-in text: (its result, None), or (its
-    result, the problem)."""
+    result, the problem). failed: the run did not end `done`, so a new request is a draft."""
     out, problem = conductpush.publish_story(
         flow, None, story['run_session'], simplestory.worktree_of(info, SIMPLE_ID),
-        title=story['title'], body_file=simpleexplain.pr_body(flow, info))
-    if problem is None and 'flow_done' not in out:  # the user must repeat such a publish
+        title=story['title'], body_file=simpleexplain.pr_body(flow, info),
+        draft=NOT_ENDED if failed else None)
+    # the user must repeat a publish of a done run that did not end the flow
+    if problem is None and (unpublished(out) if failed else 'flow_done' not in out):
         problem = common.one_line(out.get('skipped')) or 'the publish did not end'
     return out, problem
+
+
+def unpublished(out):
+    """True when the publish of a failed run did not do what the choice of the flow (`mode` of its
+    result) says: `pr` needs the URL of the request, `push` needs the pushed branch. A run with no
+    commit of its own (also one with no branch) has nothing to publish."""
+    if out['mode'] == 'off' or out.get('commits', 0) == 0:
+        return False
+    return not (out['pushed'] if out['mode'] == 'push' else (out['pr'] or {}).get('url'))
+
+
+def by_hand(session):
+    """The action of the owner for a publish with no try left, also after the end of the flow: the
+    command, then the branch that has the work (a long name is cut at the end)."""
+    meta, command = session_meta(session), f'correct the cause, then AP publish {session}'
+    return f'{command}; the work is on the branch {run_work(meta)[0]}' if meta else command
 
 
 def refused(conductor, session, problem):
@@ -455,3 +492,60 @@ def close(conductor):
     conductor.leases.end_all()
     conductor.leases.release()
     return conductor.result('done')
+
+
+# the end of a flow that nobody can go on with ----------------------------------------------------
+
+def end(conductor, rec, info):
+    """One pass of the end of a SIMPLE flow (`conductgiveup.end`), with the publish of its failed run.
+    The end can wait for a publish. A run that the owner started since then carries the work on, so the
+    conductor follows it: the end would stop it."""
+    flow, story = conductor.flow, conductrec.story(rec, SIMPLE_ID)
+    session = story['run_session']
+    newer = conductfail.newer_run(flow, SIMPLE_ID, session) if session else None
+    if newer and conductheal.state_of(newer).get('pid'):  # else its start failed: no work goes on
+        with conductrec.edit(flow) as saved:
+            saved['given_up'] = None
+            conductrec.answered(saved, SIMPLE_ID, None, 'user')  # as `flowreopen`: no mark of a timer
+            saved['stories'][SIMPLE_ID] = dict(conductrec.story(saved, SIMPLE_ID), stage='run',
+                                               run_session=newer, ask=None, published=None)
+        note(flow, f'the conductor follows the run {newer} of the flow',
+             f'it started after the run {session}, so the flow does not end now')
+        return None
+    return conductgiveup.end(conductor, rec['given_up'],
+                             functools.partial(publish_failed, flow, story, info))
+
+
+def failed_run(story):
+    """The run whose work the end of the flow publishes, or None: the flow has no run, its run is done
+    (its publish has its own stage), or the owner stopped it. The driver stops a run in two cases: at a
+    prompt with no safe answer (the question of the story record says so), and for a batch of change
+    requests (`stopped_after`), whose resume can fail."""
+    session = story['run_session']
+    st = conductheal.state_of(session) if session else {}
+    if st.get('status') == 'stopped':
+        by_batch = st.get('stopped_after') and not changeresume.user_stopped(session)
+        return session if by_batch or (story['ask'] or {}).get('why') == conductstory.RUN_PROMPT \
+            else None
+    return session if st.get('status') == 'failed' else None
+
+
+def publish_failed(flow, story, info):
+    """Publish the failed run of the flow once, as its `publish_choice` says. True when that ended, also
+    with nothing to publish or with no try left (its problem then stays); False: a later pass tries it
+    again."""
+    session = failed_run(story)
+    if session is None or story['published'] or not conductend.enabled():
+        return True
+    got = publishretry.attempt(
+        flow, SIMPLE_ID, session, functools.partial(publish_run, flow, story, info, failed=True),
+        functools.partial(offline, flow, session), 'the publish of the failed run',
+        by_hand=functools.partial(by_hand, session))
+    if got.kind == publishretry.WAIT:
+        return False
+    if got.kind == publishretry.DONE:
+        save_published(flow, session, result_of(got.out))
+    else:
+        note(flow, f'the conductor could not publish the failed run {session} of the flow',
+             got.problem)
+    return True

@@ -348,7 +348,9 @@ def push_run(args, sdir, meta, st, story, ops):
                        if replaced(fresh=True) else []),
                     decided=decided)
         drafted = args.draft or asked.get('draft')
-        reasons = (['--draft was set'] if drafted else []) + j.data['reasons']
+        # the conductor gives its own reason in place of the flag (`publish_story`)
+        first = [drafted if isinstance(drafted, str) else '--draft was set'] if drafted else []
+        reasons = first + j.data['reasons']
         out['draft_reasons'] = reasons
     # a story goes to the remote of its epic, also when another remote was added later
     recorded_remote = (load_flow(story[0])['epic'].get('remote')) if story else None

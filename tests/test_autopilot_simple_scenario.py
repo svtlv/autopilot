@@ -9,8 +9,8 @@ these programs are fakes:
 
     ralphex   `--plan` asks one planner question, shows a draft and writes the plan. A run makes its
               branch, does each task, archives the plan and commits. FAKE_VERSION is its version.
-              With FAKE_REPLY a run first asks for free text (a prompt with no safe answer) and
-              writes the answer into that file
+              With FAKE_REPLY a run first commits a part of its work, asks for free text (a prompt
+              with no safe answer) and writes the answer into that file
     claude    the decision model: it answers the planner question (choice 2) of a plan or design
               session, or adds a task for `Revise the plan`, as its job file says
     gh        keeps the requests in a file (test_autopilot_steps)
@@ -20,8 +20,8 @@ Note: no program of this computer with the name gh, glab, claude, codex or agrou
 of these tests (`tool_path`, `autopilot_route.path_without_router`).
 
 The class `NoChat` is a chat that never calls `flow next` (Story 14): the conductor starts the
-timer of each question, so each recommendation comes at its time, and a question with no
-recommendation waits for the test. The epic flow has the same tests in
+timer of each question, so each recommendation comes at its time. A question with no recommendation
+waits for the test, or it ends the flow with a draft of the work. The epic flow has the same tests in
 test_autopilot_epic_scenario, on the helpers of `ScenarioCase`.
 
 The kills are in test_autopilot_conductor_simple_kill. It starts real processes and makes real
@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductlaunch, conductrec, decide, flows, flowtext, simpleexplain,
+    common, conductend, conductlaunch, conductrec, decide, flows, flowtext, retry, simpleexplain,
     simplestory, timing)
 import test_autopilot_kill as kill  # noqa: E402  (a module import: its tests do not run twice)
 from autopilot_endtoend import EndToEnd  # noqa: E402
@@ -120,6 +120,9 @@ if git('branch', '--show-current').strip() != branch:
     git('checkout', '-q', '-b', branch)
 out('--- task iteration 1 ---')
 if os.environ.get('FAKE_REPLY'):  # a prompt with no safe answer: only the user can answer it
+    Path('store.txt').write_text('the first part of the work\\n')
+    git('add', 'store.txt')
+    git('commit', '-qm', 'feat: add the store')
     out('Enter your answer: ', end='')
     Path(os.environ['FAKE_REPLY']).write_text(sys.stdin.readline().strip(), encoding='utf-8')
 Path('src').mkdir(exist_ok=True)
@@ -537,6 +540,27 @@ class NoChat(ScenarioCase):
         [run] = self.asked(q['question'])
         self.assertEqual((run['answer']['by'], run['answer']['text']), ('user', REPLY))
         self.assertEqual(self.decisions(), [('plan-prompt', 'settled', 'answered', ['rule'])] * 2)
+
+    def test_a_run_prompt_with_no_reply_ends_the_flow_with_a_draft_of_the_work(self):
+        reply = Path(self.tmp.name) / 'reply.txt'
+        self.env.update(AUTOPILOT_TIMEOUTS=f'decide={TIMER_S}s,recovery={TIMER_S}s',
+                        FAKE_REPLY=str(reply))
+        self.given()
+        self.assertEqual(self.ended(), {'flow': self.flow, 'conductor': 'done'})
+        info = self.flow_json(self.flow)
+        self.assertEqual((info['state'], info['result']), (flows.DONE, 'incomplete'))
+        folder = Path(info['run']['path'])
+        self.assertEqual(self.remote_sha(BRANCH), git(folder, 'rev-parse', 'HEAD'))
+        self.assertEqual(git(folder, 'log', '-1', '--format=%s'), 'feat: add the store')
+        [create] = [call for call in self.gh() if call[:2] == ['pr', 'create']]
+        self.assertIn('--draft', create)
+        session = self.story()['run_session']
+        state = common.read_json(self.state / 'sessions' / session / 'state.json')
+        self.assertEqual((state['status'], reply.exists()), ('stopped', False))
+        [found] = retry.problems(self.flow).values()
+        self.assertEqual((found['class'], found['subject']), ('question', simplestory.SIMPLE_ID))
+        self.assertTrue(found['action'].startswith(f'AP resume {session}'), found['action'])
+        self.assert_no_worker()
 
 
 if __name__ == '__main__':

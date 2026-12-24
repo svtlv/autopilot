@@ -13,9 +13,10 @@ modules for an answer that stops, and for a question that ended with no answer:
                                             `incomplete` (`conductgiveup`)
 
 Note: a question of a story of `steps` recommends the stop answer, so its timer blocks that story
-only (`timer`). Each other question recommends the option that goes on, or no option. A timer takes
-that option one time for each subject and question (`taken` of the record). After a new failure
-the driver asks no second question and ends the part. An answer of the user clears the mark.
+only (`timer`). Each other question recommends the option that goes on, or no option (the SIMPLE
+story: `conductstory.recommended`). A timer takes that option one time for each subject and question
+(`taken` of the record). After a new failure the driver asks no second question and ends the part.
+An answer of the user clears the mark.
 
 A decision whose record is lost and whose recovery gave no result (`unrecovered`) has no question yet.
 `unrecovered` sends it on: a story of `steps` is blocked with the words of `RECOVERY`, and each other
@@ -59,8 +60,8 @@ ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_AN
 
 def timer(flow, sid):
     """The recommendation of a driver question of story sid: 1 (the stop answer, which blocks this
-    story only) for a story of `steps`; None (free text) for a story that no other story can
-    replace."""
+    story only) for a story of `steps`; None for a story that no other story can replace: its caller
+    knows the option that goes on."""
     return 1 if conductanswer.blockable(flow, sid) else None
 
 

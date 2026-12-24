@@ -94,58 +94,56 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 55. [Do not read a heading such as `## Tasks` as a task in the wrong format](20261209-autopilot-plan-check-plural-headings.md) (P3).
 56. [Name the test files that read a changed file](20261209-run-tests-files-that-read-a-changed-file.md) (P3).
     A test of a file text fails one or more tasks late, because a task runs only the tests of its modules.
-57. [Publish a failed or stopped SIMPLE run as a draft from the driver](20261211-autopilot-simple-draft-of-failed-run.md) (P3).
-    The conductor publishes a done run only, so the user must run `AP publish` for the commits of such a run.
-58. [Hand the plan over safely when a run by hand starts during a revision](20261211-autopilot-run-by-hand-during-a-revision.md) (P2).
+57. [Hand the plan over safely when a run by hand starts during a revision](20261211-autopilot-run-by-hand-during-a-revision.md) (P2).
     The runner can read a plan with half of a revision, because the model stops only after the run starts.
-59. [Rewrite the Autopilot CLI in Go](20261216-autopilot-rewrite-in-go.md) (P3).
-60. [Stop the tests from reading `.autopilot/config` of the checkout](20261216-autopilot-tests-read-the-repository-config.md) (P3).
+58. [Rewrite the Autopilot CLI in Go](20261216-autopilot-rewrite-in-go.md) (P3).
+59. [Stop the tests from reading `.autopilot/config` of the checkout](20261216-autopilot-tests-read-the-repository-config.md) (P3).
     A value that someone commits there changes the result of many tests.
-61. [Make `set-docs` and `doc_drift` skip hidden Markdown files like the wrapper](20261216-set-docs-counts-hidden-markdown-files.md) (P3).
+60. [Make `set-docs` and `doc_drift` skip hidden Markdown files like the wrapper](20261216-set-docs-counts-hidden-markdown-files.md) (P3).
     The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
-62. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
+61. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
-63. [Stop a SIMPLE run from changing its own limits](20261223-autopilot-simple-run-edits-the-limits.md) (P3).
+62. [Stop a SIMPLE run from changing its own limits](20261223-autopilot-simple-run-edits-the-limits.md) (P3).
     Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
-64. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
+63. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
-65. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
+64. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
     The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
-66. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
+65. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
     The story stays in the stage `run` with no question. A plan session with no records gets one.
-67. [Count the decision starts of a decision whose folder is gone](20261224-autopilot-budget-misses-a-lost-decision-folder.md) (P3).
+66. [Count the decision starts of a decision whose folder is gone](20261224-autopilot-budget-misses-a-lost-decision-folder.md) (P3).
     The budget of a story reads only the folders that exist, so the story can start more models than its limit.
-68. [Cancel the question of an unreadable decision when its story ends](20261224-autopilot-ended-story-leaves-an-open-question.md) (P3).
+67. [Cancel the question of an unreadable decision when its story ends](20261224-autopilot-ended-story-leaves-an-open-question.md) (P3).
     The question stays open until the flow ends, and its answer has no effect.
-69. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
+68. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
     The batch blocks one story or refuses the change, and the other stories go on.
-70. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
+69. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
     With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
-71. [Stop the time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
+70. [Stop the time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds, a test helper 60 and the finder 4. All three can be too short under load.
-72. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
+71. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
     No tool can open a request or read its checks there, so `design start` refuses the repository.
-73. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
+72. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
     Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
-74. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
+73. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
-75. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
+74. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
     One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
-76. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
+75. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
     The epic gate then never merges the base, so the final request can stay behind it.
-77. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
+76. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
-78. [End a wait of a session also when a new attempt has fewer sections](20261224-autopilot-wait-loss-section-count.md) (P3).
-79. [Find a hung agent also when another chat writes in the same folder](20261224-autopilot-hang-check-shared-folder.md) (P3).
-80. [Do not take a commit of the owner as the fix after `AP resume` of a decision](20261224-autopilot-owner-commit-before-a-decision-resume.md) (P3).
+77. [End a wait of a session also when a new attempt has fewer sections](20261224-autopilot-wait-loss-section-count.md) (P3).
+78. [Find a hung agent also when another chat writes in the same folder](20261224-autopilot-hang-check-shared-folder.md) (P3).
+79. [Do not take a commit of the owner as the fix after `AP resume` of a decision](20261224-autopilot-owner-commit-before-a-decision-resume.md) (P3).
     A commit between the end of a model and the resume counts as the commit of the resumed model.
-81. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
+80. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
     A commit between the end of a model and the next pass of a conductor counts as the model's commit.
 
-82. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
+81. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
     A kill in the publish leaves its own files, and the user must commit them.
 
-83. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
+82. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
     The gate merges the base first, so the merged request looks as if it misses a commit.
 
 ## Not worth doing now (`worth: no`)

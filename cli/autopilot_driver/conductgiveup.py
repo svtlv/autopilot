@@ -14,13 +14,16 @@ flow, with the result `incomplete`:
           ▼  each pass of the conductor, before each other step
     end ──► 1  one problem, when the subject has no open one
             2  the live sessions of the flow stop
-            3  flow.json `done`, `incomplete`; the record `done`
+            3  the publish of the failed run of a SIMPLE flow (`conductsimple.publish_failed`)
+            4  flow.json `done`, `incomplete`; the record `done`
 
 Note: `give_up` changes only the record, so its caller can drop the result. After a kill, or while a
-session cannot be stopped, the next pass does each step again, and nothing comes twice.
+session cannot be stopped or a publish waits for its next try, the next pass does each step again,
+and nothing comes twice.
 
 Rules:
-- It keeps each branch, worktree and commit, and it opens no pull request.
+- It keeps each branch, worktree and commit. Only the failed run of a SIMPLE flow can get a pull
+  request here.
 - Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`).
 - A given action (`resume_action`, `prompt_action`) always gets its problem, also beside an open one:
   only this problem names the command or the prompt that the owner needs.
@@ -50,6 +53,9 @@ def next_command(flow, sid):
         return flows.requeue_command(flow, sid)
     if sid is not None and epicstory.is_epic(sid):
         return f'AP design publish --flow {flow}'
+    run = conductrec.story(conductrec.read(flow), sid)['run_session'] if sid else None
+    if run and conductheal.state_of(run).get('status') != 'done':  # of a SIMPLE flow
+        return f'AP resume {run}'
     return 'start a new flow for the task'
 
 
@@ -86,11 +92,11 @@ def give_up(conductor, sid, reason, cause=None, action=None):
 
 def write_problem(flow, sid, given):
     """The one problem of the subject. None is written when it has an open one, unless the owner has
-    an action of its own here."""
+    an action of its own here. A wanted plan change (`flowdone.CHANGE`) says nothing about this end."""
     subject = given['subject']
     if not given['action'] and any(
             (found['subject'], found['state']) == (subject, retry.OPEN)
-            for found in retry.problems(flow).values()):
+            and found['class'] != flowdone.CHANGE for found in retry.problems(flow).values()):
         return
     retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision',
                   f'{simplestory.name_of(sid)} ended with no result: {given["reason"]}',
@@ -111,9 +117,10 @@ def stop_sessions(flow, sid, why):
     return not left
 
 
-def end(conductor, given):
+def end(conductor, given, publish=None):
     """One pass of the end of the subject given (the field `given_up`): the result `done`, or None
-    while a session cannot be stopped, or when the flow has work again."""
+    while a session cannot be stopped, or when the flow has work again. publish(): the publish of the
+    work that is there, after its sessions stopped; False: a later pass tries it again."""
     flow, name = conductor.flow, given['subject']
     sid = None if name == conductrec.DESIGN else name
     write_problem(flow, sid, given)
@@ -122,6 +129,9 @@ def end(conductor, given):
     if not stop_sessions(flow, sid, why):
         return None
     common.crash_point('giveup.stopped')
+    if publish and not publish():
+        return None
+    common.crash_point('giveup.published')
     with flows.edit_flow(flow) as info:
         if (conductrec.read(flow) or {}).get('given_up') != given:
             return None  # a requeue came first

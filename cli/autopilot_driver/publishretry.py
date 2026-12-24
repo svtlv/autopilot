@@ -22,6 +22,8 @@ Rules:
   tries (`retry.renew`, `renew_on_retry`), and the caller calls it before the question clears.
 - A success solves each open publish problem of the subject. A success of the base merge
   (`own_only`) solves only its own one.
+- The run of a SIMPLE flow gives its own action of the owner (`by_hand`): it names the run branch,
+  and it is also right after the end of the flow, when no question is left to answer.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
 `conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
@@ -52,13 +54,15 @@ def name_of(subject):
     return names.get(subject, f'story {subject}')
 
 
-def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_only=False):
+def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_only=False,
+            by_hand=None):
     """One try of a publish.
 
     call() runs the publish and gives (its result, None), or (its result or None, the problem).
     offline(problem): True for a lost network. skipped: the work that does not run when no try is
     left. own_closed: the caller writes its own problem for a closed request. own_only: a success
-    solves the problem of this cause only.
+    solves the problem of this cause only. by_hand(): the action of the owner in the problem; None:
+    the one of `failure`.
     """
     key = (flow, STEP, subject, cause)
     view = retry.check(*key)
@@ -67,7 +71,8 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
     if view['state'] == 'waiting':
         return Try(WAIT)
     if view['state'] == 'spent':
-        failure(flow, subject, cause, view, skipped)  # a kill can come before the problem note
+        # a kill can come before the problem note
+        failure(flow, subject, cause, view, skipped, by_hand=by_hand)
         return Try(SPENT, problem='no try is left: the answer `Try again` gives new tries')
     # a try that a kill stopped (`trying`) keeps its id, so it counts one time
     try_id = f"try-{view['used'] + (view['state'] != 'trying')}"
@@ -91,11 +96,11 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
         note(flow, f'a publish of {name_of(subject)} got a temporary error: the conductor tries '
                    'it again', problem)
         return Try(WAIT)
-    failure(flow, subject, cause, view, skipped, out)
+    failure(flow, subject, cause, view, skipped, out, by_hand)
     return Try(SPENT, out, problem)
 
 
-def failure(flow, subject, cause, view, skipped, out=None):
+def failure(flow, subject, cause, view, skipped, out=None, by_hand=None):
     """The problem of a publish with no try left. A note that is open with the same tries stays."""
     state, url = (out or {}).get('request_state'), (out or {}).get('request_url')
     if state == 'closed':
@@ -106,6 +111,7 @@ def failure(flow, subject, cause, view, skipped, out=None):
     else:
         what = 'the publish did not end'
         action = 'read the flow decision log, correct the cause, then answer `Try again`'
+    action = by_hand() if by_hand else action
     retry.problem(flow, STEP, subject, cause, what, tries=view['tries'], skipped=skipped,
                   action=': '.join(filter(None, (action, url))))
 

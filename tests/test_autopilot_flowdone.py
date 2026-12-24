@@ -15,7 +15,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, flowdone, flows, retry, wake, wakecmd, wakeplan)
+    common, conductrec, flowdone, flows, retry, simplestory, wake, wakecmd, wakeplan)
 from autopilot_driver.supervisor import attention  # noqa: E402
 import test_autopilot_wake as wakes  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -75,6 +75,15 @@ class Result(FlowState):
             self.problem(subject)
         self.assertEqual((self.close(), self.states()), (
             flowdone.INCOMPLETE, {'1': retry.SOLVED, '2': retry.OPEN, 'epic': retry.OPEN}))
+
+    def test_the_publish_of_the_done_run_solves_the_problems_of_a_simple_flow(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        for name in ('publish', flowdone.CHANGE):
+            retry.problem(flow, name, simplestory.SIMPLE_ID, 'x', 'it failed')
+        self.assertTrue(flowdone.close_run(flow))
+        self.assertEqual({found['class']: found['state'] for found in retry.problems(flow).values()},
+                         {'publish': retry.SOLVED, flowdone.CHANGE: retry.OPEN})
+        self.assertEqual(flows.load_flow(flow)['result'], flowdone.INCOMPLETE)
 
     def test_a_second_end_keeps_the_result_of_the_first_one(self):
         self.close()

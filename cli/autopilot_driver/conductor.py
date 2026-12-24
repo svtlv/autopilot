@@ -214,7 +214,8 @@ class Conductor:
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
         if rec.get('given_up'):  # before each start and question: the flow has its end only
-            return conductgiveup.end(self, rec['given_up'])
+            return conductsimple.end(self, rec, info) if simplestory.is_simple(info) \
+                else conductgiveup.end(self, rec['given_up'])
         askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
         if simplestory.is_simple(info):

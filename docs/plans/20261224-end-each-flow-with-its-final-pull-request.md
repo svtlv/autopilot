@@ -181,19 +181,19 @@ Result: the sources of Apple `ps` and of the CPython launcher agree with this ca
 - Modify: `tests/test_autopilot_conductor_simple.py`, `test_autopilot_simple_decide.py`, `test_autopilot_simple_scenario.py`
 - Delete: `docs/backlog/20261211-autopilot-simple-draft-of-failed-run.md` (and its line in `docs/backlog/README.md`)
 
-- [ ] Give each SIMPLE question its recommended option, as the table says.
-- [ ] Do not use `conductstop.timer` for this: it gives `None` for the SIMPLE story. Keep the recommended option beside each question in `ASKS`.
-- [ ] Make `conductstory.ask` pass that option for the SIMPLE story. `Try again` and `Plan again` are option 2, after `Stop the flow`.
-- [ ] Make `simpledecide.no_place` pass it too. With the mark `taken` set, each SIMPLE ask path asks no question and calls `conductgiveup`.
-- [ ] For a runner prompt with no safe answer, find the open prompt whose question in `handled` is cancelled. Stop the session with `conductheal.stop_old`.
-- [ ] For a failed run with no reply, publish it one time with `publish_choice`: `pr` opens a draft, `push` pushes the branch, `off` publishes nothing. Never change the choice.
-- [ ] Give this publish its own success check, because it never returns `flow_done`. `pr` needs the request URL. `push` needs a pushed branch.
-- [ ] Publish nothing for a run that the owner stopped, or when the flow has no run.
-- [ ] When the publish fails after its retries, keep its problem. The owner action names the branch. Then end the flow.
-- [ ] When "What must change?" gets no reply, write the problem, and show the implement question again.
-- [ ] End the flow `done` with the result, and set the record `done`.
-- [ ] Write tests: a failed run for each `publish_choice`, a stopped run, a text prompt, and each question with no reply. A kill before the publish publishes one time.
-- [ ] Run the changed test files. They must pass before Task 6.
+- [x] Give each SIMPLE question its recommended option, as the table says.
+- [x] Do not use `conductstop.timer` for this: it gives `None` for the SIMPLE story. Keep the recommended option beside each question in `ASKS`.
+- [x] Make `conductstory.ask` pass that option for the SIMPLE story. `Try again` and `Plan again` are option 2, after `Stop the flow`.
+- [x] Make `simpledecide.no_place` pass it too. With the mark `taken` set, each SIMPLE ask path asks no question and calls `conductgiveup`.
+- [x] For a runner prompt with no safe answer, find the open prompt whose question in `handled` is cancelled. Stop the session with `conductheal.stop_old`.
+- [x] For a failed run with no reply, publish it one time with `publish_choice`: `pr` opens a draft, `push` pushes the branch, `off` publishes nothing. Never change the choice.
+- [x] Give this publish its own success check, because it never returns `flow_done`. `pr` needs the request URL. `push` needs a pushed branch.
+- [x] Publish nothing for a run that the owner stopped, or when the flow has no run.
+- [x] When the publish fails after its retries, keep its problem. The owner action names the branch. Then end the flow.
+- [x] When "What must change?" gets no reply, write the problem, and show the implement question again.
+- [x] End the flow `done` with the result, and set the record `done`.
+- [x] Write tests: a failed run for each `publish_choice`, a stopped run, a text prompt, and each question with no reply. A kill before the publish publishes one time.
+- [x] Run the changed test files. They must pass before Task 6.
 
 ### Task 6: Write the draft state and the marked part of the final request
 

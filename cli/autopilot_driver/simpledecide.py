@@ -13,6 +13,7 @@ run starts before the user agrees: an answer, the timer of the question, or `[ti
                                                           └──► gave up: the driver question
 
 Note: each way back to `explain` gives a new round with a new explanation file and a new question.
+No reply to `what must change?` keeps the plan as it is, with one problem (`no_reply`).
 With `decide = 0` there is no explanation and no question: the stage `decide` takes the recommended
 place and writes one log line (`flow next` shows it as a `⏩` line).
 
@@ -30,6 +31,9 @@ Rules:
 - The revision uses the decision `plan-change` of `changerun`, in the flow repository: no run
   started, so the plan is there. The model asks at most one question. A second one, no answer or
   `Drop the change` ends the round with no change, and the user gets the implement question again.
+- The user wanted a change that nobody made when a question about it got no answer. This is a
+  problem of the class `change`, so the flow ends `incomplete`. The next answer of the user to the
+  implement question solves it. An answer of the timer does not, and also not the end of the run.
   `gave-up` waits for the driver question of `decide`.
 - The plan check runs again after each round. The callback `check` of `conductsimple` does it and
   closes the round in the same write.
@@ -39,37 +43,35 @@ Rules:
   (`withdraw`), and the next one has a new number. An answer that came before that counts: the
   change then waits for the next question or the run. After the batch, `conductsimple` checks the
   plan.
-- With no usable place there is nothing to recommend: the driver question `NO_PLACE` comes, and
-  each answer that does not stop the flow looks for a place again. No question of the SIMPLE
-  story has a timer that stops the flow: a stop answer of a decision question without the user
-  (a timer of an old question, a cancel) is a retry, and a model question that a timer answered
-  with a stop word ends the revision with no change (Story 14).
+- With no usable place, the driver question `NO_PLACE` comes: `Try again` (also of the timer, one
+  time) and a free reply look for a place again. No timer stops a SIMPLE flow: a model question
+  that a timer answered with a stop word ends the revision with no change (Story 14).
 - A driver question has fixed text with ids only, and no line goes to the owner chat from here.
 
 Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductanswer`,
 `conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `decidebudget`, `epicexplain`,
-`flows`, `place`, `questions`, `simpleexplain`, `simplestory`, `timing` and `worktree`. Only
-`conductsimple` imports it.
+`flowdone`, `flows`, `place`, `publishretry`, `questions`, `retry`, `simpleexplain`, `simplestory`,
+`timing` and `worktree`. Only `conductsimple` imports it.
 """
 from pathlib import Path
 
 from . import (
     changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
-    conductstop, conductstory, decide, decidebudget, epicexplain, flows, questions, simpleexplain,
-    timing)
+    conductstop, conductstory, decide, decidebudget, epicexplain, flowdone, flows, publishretry,
+    questions, retry, simpleexplain, timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
 
 NO_PLACE = 'no-place'    # the driver question of a checkout that has no place for the run
 REVISED = 'plan-revise'  # the driver question of a revised plan that the runner cannot use
-ASKS = {  # why: (options, reason), as `conductstory.ASKS`
+ASKS = {  # why: (options, reason, recommended option), as `conductstory.ASKS`
     NO_PLACE: ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
                'the checkout of the flow has no place for a run now; the flow decision log has the '
-               'reason. Correct it, then reply'),
+               'reason. Correct it, then reply', conductstory.ON),
     REVISED: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
               'the driver never runs a plan that the runner cannot use; a new plan session '
-              'starts again'),
+              'starts again', conductstory.ON),
 }
 CHANGE_QUESTION = 'Revision {} of the plan: what must change?'
 CHANGE_REASON = decidebudget.no_option(
@@ -120,26 +122,10 @@ def kept(option, info):
 
 
 def no_place(conductor, found):
-    """No place can hold the run: the driver question with no recommendation."""
+    """No place can hold the run: the driver question. After `Try again` or a free reply (`I committed
+    the files`), the next pass looks for a place again (`conductstory.wait_ask`)."""
     note(conductor.flow, 'no place can hold the run of the flow', found['why'])
-    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS, recommend=None)
-
-
-def wait_place(conductor, story):
-    """Act on the answer to the driver question `NO_PLACE`. The user can also reply with free text
-    (`I committed the files`): only a stop word stops the flow, each other answer looks for a place
-    again."""
-    flow, qid = conductor.flow, story['ask'].get('qid')
-    q = conductprompt.find_question(flow, qid)
-    if q is not None and flows.unanswered(q):
-        return None
-    answer = conductprompt.chosen(q)
-    if stops(answer):
-        return conductor.stop(f'the driver question {qid}: {answer}')
-    conductrec.update_story(flow, SIMPLE_ID, ask=None)
-    note(flow, 'the conductor looks for a place for the run again',
-         f'the driver question {qid} has its answer', question=qid)
-    return None
+    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS)
 
 
 # the stage `explain` -----------------------------------------------------------------------------
@@ -196,6 +182,9 @@ def follow(conductor, story, info, check):
         note(flow, f'the implement question {qid} ended with no answer',
              f'{FIRST}{ids_of(left)}' if left else 'the conductor asks again', question=qid)
         return None
+    if conductanswer.by_of(q) == 'user':  # also after a question that got no reply (`no_reply`)
+        publishretry.solve(flow, SIMPLE_ID, flowdone.CHANGE,
+                           f'the answer of the user to the implement question {qid}')
     if answer == simpleexplain.REVISE:
         if run_by_hand(story, info, flow):
             return hand_run(flow, story, qid)
@@ -375,7 +364,7 @@ def ask_change(conductor, story, check):
     if stops(text):
         return stop_here(conductor, story, qid)
     if not text:
-        return no_change(conductor, story, check, f'the question {qid} ended with no answer')
+        return no_reply(conductor, story, check, qid)
     save(flow, revision, text=text)
     return None
 
@@ -398,7 +387,7 @@ def asked(conductor, story, check, found):
                              'came with no reply of the user')
         return conductor.stop(f'the answer to the question {qid} of decision {ref}: {answer}')
     if not answer:
-        return no_change(conductor, story, check, f'the question {qid} ended with no answer')
+        return no_reply(conductor, story, check, qid)
     if answer.strip().lower() == changerun.DROP.lower():
         return no_change(conductor, story, check, f'the answer to the question {qid}: {answer}')
     save(flow, revision, ref=None, after=ref, answer=[q.get('question') or '', answer])
@@ -417,6 +406,17 @@ def gave_up(conductor, revision, found):
     note(flow, f'a new decision replaces decision {ref}',
          f'the answer to the driver question {qid}: {conductprompt.RETRY}', decision=ref)
     return None
+
+
+def no_reply(conductor, story, check, qid):
+    """The question qid about the change that the user wants ended with no answer, so nobody makes this
+    change: one problem, and the implement question again."""
+    retry.problem(conductor.flow, flowdone.CHANGE, SIMPLE_ID, qid,
+                  f'the question {qid} about a change of the plan got no reply',
+                  skipped=f"revision {story['revisions']} of the plan",
+                  action='answer the implement question, or ask for the change in a new flow after '
+                         'the run')
+    return no_change(conductor, story, check, f'the question {qid} ended with no answer')
 
 
 def no_change(conductor, story, check, why):

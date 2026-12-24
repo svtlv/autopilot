@@ -24,7 +24,8 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
 Note: the conductor takes no decision on a failed run itself. Only the rule of the user restarts
 a run with no model; each other case goes to a decision model or to the user. A stop answer of the
 user stops the flow. A timer or a cancel blocks this story only, and it ends the flow of a story that
-no other story can replace (`conductstop.stop_story`).
+no other story can replace (`conductstop.stop_story`). In a SIMPLE flow, a timer takes `Try again` one
+time. Then the failed run ends the flow, and `conductsimple.publish_failed` publishes its work.
 
 Rules:
 - The story record keeps each failed session in `failed` (`conductrec`): its decision refs, the

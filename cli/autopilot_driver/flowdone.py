@@ -12,7 +12,9 @@ whose launch began while a simple flow was open gets its conductor back.
 
 `close` also writes the field `result` of flow.json: `incomplete` while a problem of the flow is
 open (`retry.problems`), else `complete`. Each problem of a `done` story is solved first, because its
-merge ended it. A flow that opens again has no result (`reopen`, `flowreopen`).
+merge ended it. In the same way, the publish of the done run of a simple flow (`close_run`) solves
+the problems of its story, except a change that the user wanted and never named (`CHANGE`): no run
+has it. A flow that opens again has no result (`reopen`, `flowreopen`).
 
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
@@ -22,9 +24,9 @@ conflict that a conductor still handles (`conflict_open`) is work left too.
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
-Layer: it imports only `common`, `conductrec`, `flows` and `retry`.
+Layer: it imports only `common`, `conductrec`, `flows`, `retry` and `simplestory`.
 """
-from . import common, conductrec, retry
+from . import common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
     DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
@@ -32,6 +34,7 @@ from .flows import (
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
 COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
+CHANGE = 'change'  # the class of the problem of a wanted plan change (`simpledecide.no_reply`)
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 
 
@@ -86,23 +89,26 @@ def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
 
-def result_of(info):
+def result_of(info, published=None):
     """The result of the flow of `info` at its end: INCOMPLETE while one of its problems is open.
-    First, each problem of a `done` story is solved."""
+    First, each problem of a `done` story is solved. published: why the story of a simple flow ended
+    (its done run is published), or None."""
     flow, steps, left = info['flow'], info.get('steps') or {}, False
     for pid, found in retry.problems(flow).items():
         if found['state'] != retry.OPEN:
             continue
         if (steps.get(found['subject']) or {}).get('state') == 'done':
             retry.solved(flow, pid, 'the story is merged')
+        elif published and found['subject'] == simplestory.SIMPLE_ID and found['class'] != CHANGE:
+            retry.solved(flow, pid, published)
         else:
             left = True
     return INCOMPLETE if left else COMPLETE
 
 
-def close(info, why, by='autopilot'):
+def close(info, why, by='autopilot', published=None):
     """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
-    as it is."""
+    as it is. published: see `result_of`."""
     if info.get('state') in STOP_STATES:
         return f"it is {info['state']} (flow stop)"
     live = live_sessions(info['flow'])
@@ -111,7 +117,7 @@ def close(info, why, by='autopilot'):
     if info.get('state') != DONE:
         # ends: `questions.sweep` cancels each open question that was asked before this end
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
-                    result=result_of(info))
+                    result=result_of(info, published))
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -162,7 +168,7 @@ def close_run(flow, why='its run is done and published', unless=None):
     with edit_flow(flow) as info:
         if unless is not None and unless():
             return False
-        return close(info, why) is None
+        return close(info, why, published=why) is None
 
 
 def end_record(flow):

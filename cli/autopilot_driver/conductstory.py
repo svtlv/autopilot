@@ -38,8 +38,9 @@ Rules:
   session of the plan or the run) cancels it, and the conductor follows the new session: a stop
   never stops a resumed run (also a question that the timer answered or that a kill left cancelled).
 - `Stop the flow` by the user stops the flow. The timer, or a cancel, blocks that story only
-  (`conductstop.stop_story`). A question of the SIMPLE story takes free text, and no reply ends the
-  flow (`conductgiveup`). `ask` asks no question whose option a timer took before.
+  (`conductstop.stop_story`). A question of the SIMPLE story takes free text and recommends the option
+  that goes on (`recommended`), so the timer takes that one. `ask` asks no question whose option a
+  timer took before: the flow then ends (`conductgiveup`).
 - A prompt with no safe answer whose question got no reply (`conductprompt.no_reply`) becomes the
   field `ask` of the story (`end_prompt`), before the session stops: so a kill in between goes on
   with the same end, and the stopped run gets no question of its own. The problem of the story then
@@ -80,28 +81,29 @@ PLAN = conductprompt.PLAN
 STOP_FLOW, TRY_AGAIN, PLAN_AGAIN = 'Stop the flow', 'Try again', 'Plan again'
 RESUMED = 'I resumed the run'   # the user resumed a stopped or failed run (AP resume)
 GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED)  # the answers that do not stop the flow
+ON = 2  # the number of `Try again` and `Plan again` in ASKS: the SIMPLE story recommends this option
 USABLE = ('ready', 'warnings')  # the verdicts of `plan check` that the runner can run
 RUN_STOPPED = 'run-stopped'     # the driver question of a run that the user stopped
-ASKS = {  # why: (options, reason)
+ASKS = {  # why: (options, reason, the option that the SIMPLE story recommends or None)
     'worktree': ([STOP_FLOW, TRY_AGAIN],
                  'the worktree of the story did not open, or the work of an open merge in it is '
-                 'not saved; the flow decision log has the reason'),
+                 'not saved; the flow decision log has the reason', None),  # an epic only
     'plan-start': ([STOP_FLOW, TRY_AGAIN],
                    'the plan session of the story did not start; the flow decision log has the '
-                   'reason'),
+                   'reason', ON),
     'plan': ([STOP_FLOW, PLAN_AGAIN],
              'the driver never runs a plan that the runner cannot use; a new plan session '
-             'starts again'),
+             'starts again', ON),
     'run-start': ([STOP_FLOW, TRY_AGAIN],
-                  'the run of the story did not start; the flow decision log has the reason'),
+                  'the run of the story did not start; the flow decision log has the reason', ON),
     conductfail.WHY: ([STOP_FLOW, TRY_AGAIN],
                       'no decision start is left for the failed run; the flow decision log has '
-                      'the reason'),
+                      'the reason', ON),
     conductfail.BUDGET: ([STOP_FLOW, RESUMED],
                          'the budget of decision starts of the story is spent, so no model '
-                         'can resume the failed run; AP resume resumes it'),
+                         'can resume the failed run; AP resume resumes it', None),
     RUN_STOPPED: ([STOP_FLOW, RESUMED],
-                    'the conductor never resumes a run that was stopped; AP resume resumes it'),
+                    'the conductor never resumes a run that was stopped; AP resume resumes it', None),
 }
 RUN_PROMPT, PLAN_PROMPT = 'run-prompt', 'plan-prompt'  # the `why` of a prompt that got no reply
 OF_PLAN = ('plan', PLAN_PROMPT)  # the questions about a plan session: no newer run replaces it
@@ -471,17 +473,26 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None):
 
 # the driver questions of a story ---------------------------------------------------------------
 
-def ask(conductor, sid, why, session=None, asks=ASKS, recommend=1):
+def recommended(flow, sid, options, on):
+    """The number of the recommended option of a driver question of the story sid, or None. A story
+    of `steps`: the stop answer (`conductstop.timer`). The SIMPLE story: the option on, which goes on.
+    `Plan again` needs the task of the flow."""
+    if sid != simplestory.SIMPLE_ID:
+        return conductstop.timer(flow, sid)
+    task = ((flows.load_flow(flow) or {}).get('task') or '').strip()
+    return on if on and (task or options[on - 1] != PLAN_AGAIN) else None
+
+
+def ask(conductor, sid, why, session=None, asks=ASKS):
     """Ask the driver question `why` of the story once (an open one is reused); only this story
-    waits. asks: the options and reason of each. recommend None, or a story that no other story can
-    replace: no recommended option (`conductstop.timer`). When a timer took its option before, no
-    question comes, and the next pass ends the flow."""
-    flow, (options, reason) = conductor.flow, asks[why]
+    waits. asks: the options, the reason and the option of the SIMPLE story of each. When a timer took
+    its option before, no question comes, and the next pass ends the flow."""
+    flow, (options, reason, on) = conductor.flow, asks[why]
     if conductrec.is_taken(conductrec.read(flow), sid, why):
         return conductgiveup.give_up(conductor, sid, f'{reason}; {conductgiveup.AGAIN}', why)
     qid = conductprompt.driver_question(
         flow, ask_text(why, flow, sid, session), options, conductstop.reason_of(flow, sid, reason),
-        about=f' of {name_of(sid)}', recommend=recommend and conductstop.timer(flow, sid))
+        about=f' of {name_of(sid)}', recommend=recommended(flow, sid, options, on))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': session})
