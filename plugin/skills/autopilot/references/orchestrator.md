@@ -103,6 +103,8 @@ or the mirror.
 Each story starts only after all its dependencies are merged. The driver
 allows at most 3 active stories (planning, running or merging). Failed
 checks and a merge conflict start a decision model ("The Decision Model").
+A story merges only with a proof that its checks permit it. With no proof, it is
+`blocked` with a problem and no question, and the other stories go on.
 A conflict that the model cannot fix comes to the user as a question.
 
 `design merge` removes the story worktree and branches. It keeps a worktree
@@ -546,7 +548,7 @@ question.
 The flow is `done` when its work is published: the publish of a SIMPLE run that
 is `done`, or the final pull request of an epic. An epic is `done` only when
 that request can merge: the base is in `epic/<slug>`, the request has no
-conflict, and its checks passed (or the repository has no checks). The
+conflict, and its checks permit the merge. The
 conductor does this work ("The epic step" in `driver.md`). `flow next` then
 ends with `FLOW done` and the line `◆ ready to merge: <request>`.
 

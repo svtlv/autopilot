@@ -22,7 +22,8 @@ ENTRY = SCRIPTS / 'autopilot.py'
 PACKAGE = SCRIPTS / 'autopilot_driver'
 FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
 sys.path.insert(0, str(SCRIPTS))
-from autopilot_driver import hostenv, probe, resources, supervisor  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    cihost, ciwait, conductasks, hostenv, probe, resources, retry, supervisor)
 from autopilot_driver.cli import build_parser  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
@@ -138,7 +139,7 @@ class DriverLayout(unittest.TestCase):
                     for alias in node.names} | \
             {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertNotIn('epicmerge', imported)  # epicmerge imports steps: no cycle
-        moved = ('last_run', 'check_run', 'begin_merge', 'abort_leftover', 'merge_commit',
+        moved = ('last_run', 'check_run', 'begin_merge', 'merge_commit',
                  'update_epic_files', 'finish_merge', 'merge_step', 'merge_locked',
                  'cmd_design_merge')
         for name in moved:
@@ -1355,6 +1356,7 @@ FINAL_REPORT = (
     '| Task | Status ✓/✗/– | What was done | Model and effort | Chosen by | Minutes | Commit |',
     '| Step | Model and effort | Chosen by |',
     '| Story | State | Plan | Pull request | Depends on |',
+    '| Story | Check | State | Required |',
     '## Decision models',
     '| Event | Story | Model | Effort | Chosen by |',
     '## Backlog items added',
@@ -2165,12 +2167,42 @@ class DriverDocs(unittest.TestCase):
         for words in ('`design start` (`designstart.start_epic`) refuses a repository with no '
                       '`gh` or `glab`: the epic needs the request tool at its start',
                       'An epic does not start with no tool',
-                      'the path with no CI wait and with no pull request runs only when the tool '
-                      'goes away after the start of the epic'):
+                      'A tool that goes away after the start of the epic merges nothing'):
             with self.subTest(words=words):
                 self.assertIn(words, body)
+        self.assertNotIn('the path with no CI wait', body)
         # the decision of the story: the code keeps the refusal
         self.assertIn('publish_access(', (PACKAGE / 'designstart.py').read_text(encoding='utf-8'))
+
+    def test_the_ci_wait_names_each_result_each_state_and_each_limit_of_the_code(self):
+        body = self.section('driver.md', '## The CI Wait')
+        results = body.split('### The Result of a Commit', 1)[1]
+        for result in (*ciwait.MERGEABLE, 'failed', *ciwait.NO_PROOF):
+            with self.subTest(result=result):
+                row = re.search(rf'\| `{result}` \| [^|]+ \| (Yes|No) \|', results)
+                self.assertTrue(row, 'the result has no row')
+                self.assertEqual(row[1] == 'Yes', result in ciwait.MERGEABLE)
+        host = body.split('### The Host Interface', 1)[1].split('### The Result', 1)[0]
+        for state in (*cihost.OPEN, cihost.PASSED, cihost.FAILED, cihost.SKIPPED, cihost.CANCELLED,
+                      cihost.NO_RUNNER):
+            with self.subTest(state=state):
+                self.assertIn(f'`{state}`', host)
+        limits = [key for key in retry.EFFECTIVE
+                  if key.startswith(('runner_', 'ci_', 'no_checks_', 'host_'))]
+        self.assertEqual(len(limits), 7)
+        for key in limits:
+            with self.subTest(limit=key):
+                self.assertIn(f'`{key}`', body)
+
+    def test_the_end_stages_name_each_cause_of_a_story_with_no_proof(self):
+        body = self.section('driver.md', '### The End Stages')
+        causes = body.split('**A story with no proof.**', 1)[1].split('**The last look.**', 1)[0]
+        for key in ('failed', *ciwait.NO_PROOF, ciwait.OTHER_HEAD, '`no_proof`', 'asks no question'):
+            with self.subTest(cause=key):
+                self.assertIn(key, causes)
+        questions = body.split('**The driver questions.**', 1)[1].split('**The epic step.**', 1)[0]
+        asked = re.findall(r'\| `([a-z-]+)` \| ', questions)
+        self.assertEqual(sorted(asked), sorted(set(conductasks.ASKS) - {conductasks.CI}))
 
     def test_the_docs_name_the_decision_model_and_the_change_requests(self):
         for name in ('driver.md', 'hosts.md', 'orchestrator.md'):

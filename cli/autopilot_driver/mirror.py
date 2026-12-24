@@ -4,7 +4,8 @@ and the restore of the records that the state folder lost.
 The mirror has the layout of the state folder: flows/<flow>/ and sessions/<id>/, with the files
 of MIRRORED and NUMBERED only (no lease, no lock), and the subfolders of the NESTED folders (the
 decisions/<id>/ folders of the decision models, with one more level: decisions/<id>/out/; the
-changes/<id>/ folders with the plans before a change request).
+changes/<id>/ folders with the plans before a change request; the merges/<id>/ folders with the
+saved work of an open merge, with one more level: merges/<id>/files/).
 Importing this module puts its functions into the hooks of common (on_written, on_appended,
 on_removed, on_missing, on_lost,
 on_sessions). A mirror problem never fails the state write or read that
@@ -42,8 +43,8 @@ MIRRORED = {
 }
 # kind: the folders whose subfolders hold plain files, each one mirrored (decisions/<id>/job.md,
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
-# (decisions/<id>/out/result.json)
-NESTED = {'flows': ('decisions', 'changes')}
+# (decisions/<id>/out/result.json, merges/<id>/files/<hash>-app.py.staged)
+NESTED = {'flows': ('decisions', 'changes', 'merges')}
 # kind: the mirrored files with a number in the name: the plan explanation of each round
 NUMBERED = {'flows': re.compile(r'plan-explain-[0-9]+\.md')}
 DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision.json.damaged

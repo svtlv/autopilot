@@ -24,8 +24,9 @@ that the user gave before the end of the recovery is in the view, and it stops t
 
 Rules:
 - `block` stops the sessions of the story first (`conductheal.stop_old`), then writes the step
-  `blocked` in `flow.json` with no `conflicts` and no `conflict_sha` in the same write, so a kill
-  never leaves a blocked step that `conductend.ended` counts as open. A session that cannot be
+  `blocked` in `flow.json`. `flows.set_step` moves an active merge conflict to `saved_conflict` in
+  the same write, so a kill never leaves a blocked step that `conductend.ended` counts as open, and
+  a requeue finds the conflict again. A session that cannot be
   stopped yet leaves everything as it is: the next pass tries again. A story that already ended
   (`failed`, `done`) is no error.
 - The next pass of `conductend` ends the stages of the blocked story (`mark_ended`): the open
@@ -37,15 +38,14 @@ Rules:
 - A driver question holds fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `decidebudget`,
-`decidelost`, `flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `conductend`,
-`conductepic`, `conductor`, `changerun` and `simpledecide` import it.
+`decidelost`, `flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `fixtries`,
+`conductend`, `conductepic`, `conductor`, `changerun` and `simpledecide` import it.
 """
 from . import (
     conductanswer, conductheal, conductprompt, conductrec, decidebudget, decidelost, flows,
     simplestory)
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
-DROPPED = ('conflicts', 'conflict_sha')  # the step fields of the merge that a block removes
 RECOVERY = conductanswer.RECOVERY
 NO_ANSWER = 'the question ended with no answer'
 ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_ANSWER
@@ -85,8 +85,7 @@ def block(flow, sid, reason, by=None):
     if not all([conductheal.stop_old(flow, sid, s, why) for s in dict.fromkeys(sessions)]):
         return False
     try:
-        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}',
-                       drop=DROPPED)
+        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}')
     except flows.FlowError:  # the story ended before (failed or done): nothing to block
         return True
     conductprompt.note(flow, f'the conductor blocks story {sid} only, and the flow goes on', why)

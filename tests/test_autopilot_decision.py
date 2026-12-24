@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget, decidecheck,
+    cihost, ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget,
+    decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
     questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
@@ -376,6 +377,19 @@ class StoryBudget(DecisionCase):
         self.assert_gave_up(self.advance(rec), 'budget')
         self.assertEqual(len(self.launch.calls), 1)
 
+    def test_the_starts_of_a_grant_run_with_no_start_left_and_do_not_count(self):
+        self.spend(STORY_STARTS, story='2')
+        grant = {'question': 'q5', 'by': 'user', 'starts': 2}
+        self.assertFalse(decidebudget.grant_used(self.flow, 'q5'))
+        rec = self.begin(subject=self.subject('2'), grant=grant)
+        self.assertEqual((rec['grant'], len(self.launch.calls)), (grant, 1))
+        self.end(rec)
+        self.assertEqual(len(self.advance(rec)['starts']), 2)  # its retry is in the grant too
+        self.assertEqual(decidebudget.story_starts(self.flow, '2'), STORY_STARTS)
+        self.assertTrue(decidebudget.grant_used(self.flow, 'q5'))
+        self.assertFalse(decidebudget.starts_left(self.flow, '2'))
+        self.assertIsNone(self.begin(subject=self.subject('3'))['grant'])  # a usual decision
+
     def test_the_decisions_of_no_story_count_apart(self):
         self.spend(STORY_STARTS)  # the design stage and the flow: no story
         self.assertEqual([decidebudget.story_starts(self.flow, story)
@@ -555,6 +569,14 @@ class Limits(DecisionCase):
         rec = self.begin()
         self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
         return self.advance(rec), common.now() + 600
+
+    def test_a_job_that_changed_during_the_delay_starts_no_model(self):
+        rec, later = self.retry_is_due()
+        Path(rec['job']).write_text('another job', encoding='utf-8')
+        with mock.patch.object(common, 'now', return_value=later):
+            rec = self.advance(rec)
+        self.assert_gave_up(rec, 'job-changed')
+        self.assertEqual(len(self.launch.calls), 1)
 
     def test_no_retry_while_a_resume_runs(self):
         rec, later = self.retry_is_due()
@@ -1066,27 +1088,122 @@ class EpicSubject(DecisionCase):
         rec = self.result('merge-conflict', self.SUBJECT)
         self.assertEqual((rec['state'], rec['outcome'], rec['check']), ('settled', 'fixed', 'ok'))
 
-    def checks(self, **found):
-        """The checks of the host for the final request: found is the answer of a lookup."""
-        return mock.patch.object(ciwait, 'look_up', lambda url, folder=None: found)
-
     def test_the_checks_of_the_epic_read_strict_and_for_the_head_of_the_branch(self):
         subject = {'story': self.EPIC, 'pr': autopilot_epicgit.PR}
         rec = {'flow': self.flow, 'subject': subject, 'folder': None, 'starts': [{'end': 1}]}
-        head = self.git.head()
-        with mock.patch.object(ciwait, 'POLL_S', 0):
-            with self.checks(result='passed', head=head):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='passed', head='0' * 40):  # the host lags behind the push
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'pending'))
-            with self.checks(result='none', head=head, merge='unknown'):  # a `none` proves nothing
-                self.assertNotEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='none', head=head, merge='clean'):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='failed', head=head):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'checks'))
+        head, rules = self.git.head(), cihost.Rules((True,), (), True)
+        for states, merge, shown, expect in (
+                (['passed'], 'unknown', head, (True, None)),
+                (['passed'], 'clean', '0' * 40, (False, 'pending')),  # the host lags behind the push
+                ([], 'unknown', head, (False, 'lookup')),  # no checks: they prove nothing
+                ([], 'clean', head, (True, None)),
+                (['failed'], 'clean', head, (False, 'checks'))):
+            with self.subTest(states=states, merge=merge, shown=shown):
+                conductrec.update(self.flow, commits={})
+                seen = cihost.Read('open', merge, shown, 'master',
+                                   tuple(cihost.Check('a', state) for state in states))
+                with mock.patch.object(cihost, 'read', return_value=seen), \
+                        mock.patch.object(cihost, 'rules', return_value=rules), \
+                        mock.patch.object(ciwait, 'POLL_S', 0), \
+                        mock.patch.object(ciwait, 'NO_CHECKS_S', 0):
+                    self.assertEqual(decidecheck.checks_pass(dict(rec), {}), expect)
         other = dict(rec, subject=dict(subject, pr='https://github.com/o/r/pull/1'))
         self.assertEqual(decidecheck.checks_pass(other, {}), (False, 'new-pr'))
+
+
+class ConflictFix(DecisionCase):
+    """`fixed` of `merge-conflict` for a story: a published resolution of its conflict, over a real
+    story worktree and the worktree of the epic branch. No merge of the story is necessary."""
+
+    SUBJECT = {'story': '1'}
+
+    def setUp(self):
+        super().setUp()
+        self.epic = autopilot_epicgit.build(self)
+        self.tree = Path(self.tmp.name) / 'story-1'
+        self.git('worktree', 'add', '-q', '-b', 'story-1', str(self.tree), autopilot_epicgit.BRANCH,
+                 cwd=self.repo)
+        self.old = self.commit('story text\n')
+        self.head = self.epic.work({'README.md': 'epic text\n'})
+        with flows.edit_flow(self.flow) as info:
+            info['steps'] = {'1': {
+                'title': 'Crawler', 'state': 'blocked', 'branch': 'story-1',
+                'worktree': str(self.tree), 'published_sha': self.old, 'conflict_sha': self.old,
+                'conflicts': ['README.md']}}
+
+    def git(self, *argv, cwd=None, check=True):
+        return autopilot_epicgit.git(cwd or self.tree, *argv, check=check)
+
+    def commit(self, text):
+        """A commit of README.md on the story branch, which also ends an open merge."""
+        (self.tree / 'README.md').write_text(text, encoding='utf-8')
+        self.git('commit', '-qam', 'work on the story')
+        return self.git('rev-parse', 'HEAD')
+
+    def resolve(self):
+        """The work of the model with no publish: the epic branch in the story branch."""
+        self.git('merge', autopilot_epicgit.BRANCH, check=False)
+        return self.commit('both\n')
+
+    def publish(self, sha):
+        flows.record_step(self.flow, '1', published_sha=sha)
+
+    def check(self, rec):
+        return decidecheck.check(dict(rec), {'outcome': 'fixed'})
+
+    def test_a_published_resolution_is_fixed_and_a_retry_keeps_the_facts_of_the_first_start(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        self.publish(self.resolve())
+        self.end(rec, status='failed')  # the model stopped before its result file
+        self.epic.work({'other.txt': 'another story\n'})
+        rec = self.advance(rec)
+        self.assertEqual((len(rec['starts']), rec['story_sha'], rec['epic_head']),
+                         (2, self.old, self.head))
+        self.end(rec, result={'outcome': 'fixed', 'summary': 'published already'})
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], rec['outcome'], rec['check']), ('settled', 'fixed', 'ok'))
+        self.assertEqual(flows.load_flow(self.flow)['steps']['1']['state'], 'blocked')  # no merge
+
+    def test_a_resolution_with_no_published_commit_is_a_wrong_fix_with_no_question(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        self.resolve()
+        self.end(rec, result={'outcome': 'fixed', 'summary': 'resolved, not published'})
+        self.assert_gave_up(self.advance(rec), 'no-merge', asked=False)
+
+    def test_the_fix_needs_the_epic_head_and_no_open_merge(self):
+        wrong, right = (False, 'no-merge'), (True, None)
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        self.publish(self.commit('more text of the story\n'))
+        self.assertEqual(self.check(rec), wrong)  # a new commit with no epic head
+        self.publish(self.resolve())
+        self.assertEqual(self.check(rec), right)
+        later = self.begin('merge-conflict', self.SUBJECT)  # the next attempt finds the resolution
+        self.assertEqual((later['story_sha'], self.check(later)), (self.old, right))
+        self.epic.work({'README.md': 'epic text again\n'})
+        self.git('merge', autopilot_epicgit.BRANCH, check=False)
+        self.assertEqual(self.check(rec), wrong)  # a second merge is open
+        self.git('merge', '--abort')
+        self.assertEqual(self.check(rec), right)  # the epic head of the start counts
+        with mock.patch.object(common, 'run_quiet', return_value=(None, common.TIMED_OUT)):
+            self.assertEqual(self.check(rec), wrong)  # Git gives no answer: no proof
+        flows.record_step(self.flow, '1', worktree=str(self.tree) + '-gone')
+        self.assertEqual(self.check(rec), wrong)
+
+    def test_an_old_record_needs_the_epic_head_of_now_and_another_commit_than_the_conflict(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        for name in ('story_sha', 'epic_head'):
+            del rec[name]
+        self.assertEqual(self.check(rec), (False, 'no-merge'))  # the commit that conflicted
+        self.publish(self.resolve())
+        self.assertEqual(self.check(rec), (True, None))
+        self.epic.work({'other.txt': 'another story\n'})
+        self.assertEqual(self.check(rec), (False, 'no-merge'))  # the epic has a newer head
+
+    def test_a_story_that_is_merged_already_needs_no_resolution(self):
+        rec = self.begin('merge-conflict', self.SUBJECT)
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1']['state'] = 'done'
+        self.assertEqual(self.check(rec), (True, None))
 
 
 class LegacyJob(DecisionCase):

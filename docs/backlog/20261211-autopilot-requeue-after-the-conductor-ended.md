@@ -63,4 +63,3 @@ On December 19, all six Autopilot story PRs merged into the epic branch. The con
 
 - [Remove the worker-path code of the driver](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/backlog/20261211-autopilot-remove-the-worker-path-code.md): the worker items that this flow still gets
 - [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md): the same missing start for a rebuilt flow
-- [Check the worktree of a requeued story for an open merge](20261210-autopilot-requeue-open-merge.md)

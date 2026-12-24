@@ -70,7 +70,14 @@ NEW_KEYS = {
                                 'of the same id is followed',
         '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
                       'starts its model',
-        '.at_start': 'the facts of the start: a recovery of a lost record compares them'},
+        '.at_start': 'the facts of the start: a recovery of a lost record compares them',
+        '.grant': 'the question, its author and the starts of an accepted answer (`fixtries`)',
+        '.head': 'the head of the story branch when the model started (`conductprogress`)'},
+    FLOW + 'conductor.json': {
+        '.commits': 'the CI record of each commit (driver.md)',
+        '.stories.simple.resume': 'a queued story whose run is done goes on',
+        '.stories.simple.progress': 'the progress of each stage of a story',
+        '.stories.simple.allowance': 'the fix attempts that a timer answer added'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '

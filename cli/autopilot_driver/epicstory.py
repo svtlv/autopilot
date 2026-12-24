@@ -24,6 +24,7 @@ The helpers below give such a path one answer for a story of `steps` and for the
                    remote and the base, with the failed checks or the conflict files of the caller
     words          the words of a text for the user: `, the epic`, or `, story <id>`
     fixed          the check of a `merge-conflict` fix of the epic (below)
+    not_pushed     the reason class when the branch on the remote does not have a commit of a fix
 
 The fix of a conflict of the epic is a merge of the base into `epic/<slug>` in the epic worktree
 (never a rebase, never a force push, never a write to the base). `fixed` says it is done when:
@@ -110,6 +111,23 @@ def facts(info, checks=None, conflicts=None):
 def words(sid):
     """The words that name story sid after a comma in a text for the user."""
     return ', the epic' if is_epic(sid) else f', story {sid}'
+
+
+def not_pushed(info, sha):
+    """The reason class of a `ci-failed` fix of the epic whose commit sha the host cannot check:
+    `checks` when the branch on the remote does not have it (the model did not push), `lookup` when
+    the remote cannot be read. None when the remote has it, also below a newer commit, and when the
+    remote has no such branch: then the request says what happened."""
+    epic = (info or {}).get('epic') or {}
+    branch, remote, wt = epic.get('branch'), epic.get('remote'), worktree_of(info)
+    if not (wt and branch and remote and Path(wt).is_dir()):
+        return None
+    tip = remotes.remote_sha(wt, remote, branch)
+    if tip in ('', sha):
+        return None
+    if tip is None or remotes.fetch_pushed(wt, remote, branch)[0] != 0:
+        return 'lookup'
+    return None if git(info, 'merge-base', '--is-ancestor', sha, tip)[0] == 0 else 'checks'
 
 
 def fixed(info):

@@ -26,8 +26,8 @@ Rules:
 `publish_story` and `no_network` for the run of a SIMPLE flow, which has no story and no epic.
 
 Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `flows`, `gitlock`, `journal`,
-`netwait`, `publish`, `readiness`, `remotes` and `steps`. `conductend` and `conductsimple` import
-it.
+`netwait`, `openmerge`, `publish`, `readiness`, `remotes` and `steps`. `conductend`, `conductepic`,
+`conductsimple` and `epicsync` import it.
 """
 import argparse
 import contextlib
@@ -37,8 +37,8 @@ import os
 import sys
 
 from . import (
-    common, conductprompt, decide, epicmerge, flows, gitlock, journal, netwait, publish, readiness,
-    remotes, steps)
+    common, conductprompt, decide, epicmerge, flows, gitlock, journal, netwait, openmerge, publish,
+    readiness, remotes, steps)
 
 # what a refused publish or merge raises: `common.die`, a wrong state, a held lock or a lost folder
 REFUSALS = (SystemExit, flows.FlowError, common.LockTimeout, journal.JournalError, OSError)
@@ -80,11 +80,14 @@ def publish_story(flow, sid, session, wt, title=None, body_file=None):
 def merge_story(flow, sid, expect=None, expect_pr=None):
     """`AP design merge <sid>`, outside the story worktree that its cleanup removes: (its result,
     the problem or None). A `done` story gets only its cleanup again. expect, expect_pr: the checked
-    commit and request; another published one gives {'changed': True}."""
+    commit and request; another published one gives {'changed': True}. {'waits': True}: the merge of
+    the base into the integration branch must end first."""
     try:
         return epicmerge.merge_step(flow, sid, expect, expect_pr), None
     except epicmerge.CommitChanged:
         return {'changed': True}, None
+    except openmerge.MergeWaits:
+        return {'waits': True}, None
     except REFUSALS as exc:
         return {}, conductprompt.problem_of(exc, '')
 
@@ -105,6 +108,13 @@ def epic_remote(flow):
     return (folder, *remotes.git_remote(folder, epic_data.get('remote')))
 
 
+def no_host(flow):
+    """True when the remote of the epic has no host, such as a local folder: nothing runs checks for
+    it. A remote with no URL is no such case: it was removed, so nobody knows its host."""
+    folder, _, url = epic_remote(flow)
+    return bool(url) and remotes.connect_url(url, folder) is None
+
+
 def remote_tip(flow, step):
     """The commit of the story branch on the remote of the epic: '' with no such branch (or no
     remote), None when Git cannot read it."""
@@ -119,7 +129,9 @@ def pushed_elsewhere(flow, step):
 
 
 def in_epic(flow, tip):
-    """True when the integration branch on the remote has the commit tip."""
+    """True when the integration branch on the remote has the commit tip (None: no commit)."""
+    if not tip:
+        return False
     folder, remote, _ = epic_remote(flow)
     branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
     there = remotes.remote_sha(folder, remote, branch) if remote and branch else ''
@@ -127,6 +139,34 @@ def in_epic(flow, tip):
         return False
     remotes.fetch_pushed(folder, remote, branch)
     return steps.git(folder, 'merge-base', '--is-ancestor', tip, there)[0] == 0
+
+
+def epic_conflicts(flow, sha):
+    """The conflict files of a trial merge of the commit sha into the integration branch: the one of
+    the remote when Git can read it, else the local one. It changes no branch and no worktree. Empty
+    when the merge is clean or Git cannot tell (Git before 2.38 has no such trial merge)."""
+    folder, remote, _ = epic_remote(flow)
+    branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
+    if not branch or not sha:
+        return []
+    there = remotes.remote_sha(folder, remote, branch) if remote else ''
+    if there:
+        remotes.fetch_pushed(folder, remote, branch)
+    code, out = common.run_quiet(
+        ['git', 'merge-tree', '--write-tree', '--name-only', '--no-messages',
+         there or f'refs/heads/{branch}', sha], cwd=str(folder), timeout=300, stderr=False)
+    return out.splitlines()[1:] if code == 1 else []  # the first line is the tree
+
+
+def take_epic(flow, sid):
+    """Fast-forward the integration worktree to its branch on the remote before a conflict fix that
+    no `design merge` found: the fix model merges the local branch. The problem, or None."""
+    try:
+        with gitlock.git_lock(flow):
+            epicmerge.take_remote(flow, sid)
+    except REFUSALS as exc:
+        return conductprompt.problem_of(exc, '')
+    return None
 
 
 def newer(flow, step):
@@ -139,6 +179,15 @@ def newer(flow, step):
     if pushed_elsewhere(flow, step):
         tips.append(remote_tip(flow, step))
     return any(not tip or not in_epic(flow, tip) for tip in tips)
+
+
+def new_on_remote(flow, sid):
+    """True when somebody pushed a commit to the story branch that no publish recorded, and the epic
+    does not have it: its own checks come before a new fix attempt. A remote that Git cannot read
+    says nothing."""
+    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    tip = remote_tip(flow, step)
+    return bool(tip) and tip != step.get('published_sha') and not in_epic(flow, tip)
 
 
 def behind(flow, sid, step, session):

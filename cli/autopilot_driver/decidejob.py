@@ -78,8 +78,8 @@ EVENTS = {
                        ('flow status', 'publish', 'question add', 'question list'),
                        skill=True, route='run'),
     'merge-conflict': Event(('story',), ('fixed', 'asked'),
-                            ('flow status', 'publish', 'design merge', 'question add',
-                             'question list'), skill=True, route='run'),
+                            ('flow status', 'publish', 'question add', 'question list'),
+                            skill=True, route='run'),
     'plan-change': Event(('story', 'file'), ('fixed', 'asked'),
                          ('check-plan', 'flow status', 'question add', 'question list'),
                          skill=True, route='plan'),
@@ -99,7 +99,6 @@ DESIGN_EVENTS = ('design-prompt', 'design-format')  # the events that also get t
 REVIEW_EVENT = 'review-choice'  # the event of the reviewer pick and of the findings question
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
-CHECK_WAIT_S = 3600      # the time after the end of a model that a check that is not final waits
 
 TEXT_LIMIT = 12000       # the characters of the event text that the job keeps (head and tail)
 TEXT_MARKER = '[... {n} characters of the event text left out ...]'

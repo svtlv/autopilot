@@ -4,41 +4,60 @@
 end stages need no worker, no chat and no model of their own:
 
     run done: `ran` ──► publish ──► `ci`: poll ──► `merge`: design merge ──► `done` in flow.json
-                          │              │  │                  │                     │
-      no request (no gh   │       failed │  │ other            │ conflict            ▼
-      or glab): no wait   └─► `merge`    ▼  ▼                  ▼           close: the decision
-                              `ci-failed`  question      `merge-conflict`  ended, the cleanup
-                              decisions    `ci-other`    decisions         again ──► `ended`
+                          │              │  │         │        │                     │
+      the remote has no   │       failed │  │ no      │ no     │ conflict            ▼
+      host: no checks     └─► `merge`    ▼  ▼ proof   │ proof  ▼           close: the decision
+                              `ci-failed`   problem,  ▼     `merge-conflict`  ended, the cleanup
+                              decisions     `blocked` `ci`  decisions         again ──► `ended`
+                                                       ▲       │ `fixed`: a published resolution
+                                                       └───────┘
 
-    after the pass ──► all_ended ──► the epic gate (`conductepic`) ──► flow `done` ──► finish
-                                      │
-                                      └─ a story failed or is blocked: no request, finish
+    after the pass ──► all_ended ──► last_look ──► the epic gate (`conductepic`) ──► flow `done`
+                                        │                  │
+                                        │                  └─ a story failed or is blocked: no
+                                        │                     request, finish
+                                        └─ a story merged, or a look has no result yet: next pass
 
-Note: a pass does one step of each story. The epic gate runs when each story ended.
+Note: a pass does one step of each story. The last look and the epic gate run when each story ended.
 
-Rules:
-- A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
-  `conflicts` waits for its `merge-conflict` decision. A `done` story still in an end stage
-  (`merged`) was merged by that decision, and its live session keeps the worktree open: `close`
-  waits for the decision, tries the cleanup again and ends the stage.
+Rules (the end rule has its own in `conductover`):
+- The `merge-conflict` decision publishes a resolution and merges nothing. Its commit is a new one:
+  it gets its own CI record, its checks and its proof, then the conductor merges it (`resolution`).
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
-- The merge takes the published commit, and only after the checks of that commit passed, or the
-  repository is known to have no checks. A story with another commit (a hand-pushed fix), or with a
-  publish that did not end (`conductpush.behind`), goes back to `ran`. The checks belong to the
-  commit and request of the CI record (`sha`, `url`): `design merge` refuses another one, so
-  `recheck` waits for new checks. A failure of an older commit needs no fix (`conductci.stale`). A
-  conflict that a push repaired (`conductci.merge_ci`) goes to `recheck` too, and its `none` needs
-  a clean merge state (strict). A conflict that the user merged on the host (`in_epic`), or that
-  the `merge-conflict` decision resolved, keeps its path: no new checks first.
+- Nothing is published over an open merge of the story worktree. A merge of the integration branch
+  stays: the story gets its conflict (`conflicts`, `conflict_sha`) and the stage `merge`, where a
+  `merge-conflict` attempt finishes it (`openmerge.settle_worktree`). Another merge is saved and
+  aborted first.
+- The merge takes the published commit, and only with a proof (`proof_of`): the CI record of this
+  commit and request permits the merge (`commits[sha]`), the epic on the host has the commit, the
+  remote has no host, or a kill stopped this merge. Else `recheck` waits for the checks. A failure of
+  an older commit needs no fix (`conductci.stale`). A story that had a conflict reads its checks
+  strict. A story with another commit (a hand-pushed fix), or with a publish that did not end
+  (`conductpush.behind`), goes back to `ran`.
+- Each end stage writes what the driver verified into `progress` of the story record: `publish`,
+  `conflict` and `merge`. The result of the checks is in the CI record of the commit. A new cycle
+  keeps both.
+- A fix model that ended with no result can have made its commit (`conductfix.TAKEN`). The story
+  goes to `ran` with that commit and the same cycle (`go_on`): publish, checks, merge. Until the
+  cause comes back, a new publish and a new CI wait keep the cycle (`recovered`).
+- A story with no proof (`no_proof`) asks nothing: a required check got no runner, did not end or was
+  skipped, nobody can read the checks, the request was closed, or no fix attempt is left. The driver
+  writes a problem with the action of the owner, and blocks this story only, with the commit in the
+  step field `no_proof`. A conflict of the story is saved (`saved_conflict`). The request stays open.
+- `last_look` reads the checks of each such commit one more time when no other work is left. Checks
+  that permit the merge now merge the story, and the next pass starts its dependents. The mark in
+  `flow.json` comes after the stored result, and the merge after the mark, so a kill loses no read
+  and no merge.
 - A newer run of the story replaces the work: the story goes back to the stage `run`. It, a requeue
   and an end with no merge stop the fix model and cancel the open question (`release`).
-- With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, a
-  CI result that is no pass and no failure, and the end of a fix cycle get one driver question
-  (`ask`, fixed text and ids only). `Try again` resets the cause first and clears the question after
-  it. Each other answer runs the stop path: the user stops the flow, and the timer (or a cancel)
-  blocks that story only (`conductstop`). The question of the epic step that can only stop the flow
-  (`epic-publish`) has no timer: it waits for the user and takes free text.
+- With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, and
+  the end of the `merge-conflict` cycle, get one driver question (`ask`, fixed text and ids only).
+  `Try again` resets the cause first and clears the question after it. Each other answer runs the
+  stop path: the user stops the flow, and the timer (or a cancel) blocks that story only
+  (`conductstop`). An open question `ci-failed` or `ci-other` of an older driver is still handled.
+  The question of the epic step that can only stop the flow (`epic-publish`) has no timer: it waits
+  for the user and takes free text.
 - The end of the epic is `conductepic` (the gate: the base into `epic/<slug>`, the final request,
   and `done` only when that request can merge). Its questions are in the record field `epic`
   ({pr, ask}), not in `ask`. The virtual story `epic` uses `renewed`, `drop_ask` and `changes_open`
@@ -46,114 +65,36 @@ Rules:
 - A change request that still has work (`changeapply.route`, Story 13) holds `epic` and `finish`: no
   epic step and no final pull request start. A batch owns its story (`changeapply.owns`):
   `conductstory` runs no stage of it, so no publish, CI wait or merge (`ran`, `ci`, `merge`).
+- A story merge waits while the merge of the base into the integration branch is not complete
+  (`openmerge.base_first`): no merge, no new fix attempt and no question. Before a fix attempt, the
+  newest saved work of an open merge comes back into the story worktree (`openmerge.story_work`).
 - Nothing runs in a quiet or finished flow, and nothing goes through `wake.deliver`.
-- `AUTOPILOT_END_STAGES=off` (test only) keeps a story in `ran`, and a SIMPLE flow in `publish`.
-  `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
-  real flow.
 
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
-`conductfix`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `decide`, `epicmerge`,
-`flowdone`, `flows`, `questions` and `watchdogjob`. `conductstory`, `conductepic` and
-`conductsimple` import it.
+`conductfix`, `conductover`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
+`conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge` and `retry`.
+`conductstart`, `conductstory`, `conductepic` and `conductsimple` import it.
 """
 import functools
-import os
 
 from . import (
-    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprompt, conductpush,
-    conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, watchdogjob)
-from .conductasks import ASKS, STOP_FLOW, TRY_AGAIN, WHYS, ask_text  # the texts of the questions
+    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprogress,
+    conductprompt, conductpush, conductrec, conductstop, decide, epicmerge, flowdone, flows,
+    openmerge, retry)
+from .conductasks import (  # the fixed texts and the problem of a missing proof
+    ASKS, CI_OTHER, PROOF, REFUSED, STOP_FLOW, TRY_AGAIN, WHYS, WITH_NO_PROOF, ask_text, proof_key,
+    solve_problems, write_problem)
+from .conductover import (  # the end rule; the callers of this module use its names here
+    STAGES, SWITCH, all_ended, changes_open, conflicted, drop_ask, enabled, end_stage, ended,
+    finish, live_sessions, mark_ended, merged, recovered, renewed)
 
-SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
-STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
+BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note
 
 note = conductprompt.note
 
 
-# the end rule --------------------------------------------------------------------------------
-
-conflicted = flowdone.conflicted  # its `merge-conflict` decision can still merge the story
-live_sessions = flowdone.live_sessions
-
-
-def ended(step):
-    """True for a story that needs no stage any more: done, failed, or blocked with no conflict."""
-    return step.get('state') in ('done', 'failed', 'blocked') and not conflicted(step)
-
-
-def merged(story, step):
-    """True for a story that is done in flow.json while its record is still in an end stage:
-    `close` ends it."""
-    return step.get('state') == 'done' and story['stage'] in STAGES and enabled()
-
-
-def all_ended(info, rec=None):
-    """True when every story of the flow ended in flow.json and none waits for `close`. rec: the
-    conductor record. A finished flow has no pass over its stories, so it waits for none."""
-    found = (info or {}).get('steps') or {}
-    if not found or not all(ended(step) for step in found.values()):
-        return False
-    return flowdone.flow_finished(info) or not any(
-        merged(conductrec.story(rec, sid), step) for sid, step in found.items())
-
-
-def end_stage(flow, sid, story, step):
-    """True when the story ended in flow.json; its stage becomes `ended` (once, with a note). A
-    story that `close` ends is False."""
-    if not ended(step) or merged(story, step):
-        return False
-    mark_ended(flow, sid, story, step)
-    return True
-
-
-def mark_ended(flow, sid, story, step):
-    """The stage `ended`, once. A story with no merge leaves no fix model and no question behind (a
-    stop that fails holds no end: the flow log has a note)."""
-    if story['stage'] != 'ended':
-        why = f"story {sid} is {step['state']}"
-        drop_ask(flow, story, why)
-        if step['state'] != 'done':
-            conductfix.settled(flow, sid, story, why, stop=True)
-        # the open cycles close in the same write: no later pass asks or stops the story again
-        conductrec.update_story(flow, sid, stage='ended', ask=None, fix=renewed(story)['fix'])
-        note(flow, f"story {sid} is {step['state']}: the conductor ends its stages",
-             'the state of the story in flow.json')
-
-
-def changes_open(conductor, info):
-    """True while a change request has work (Story 13), also a batch that could not end yet. Each
-    late story becomes `ended` first, so its changes get their final line."""
-    flow = conductor.flow
-    stories = (conductrec.read(flow) or {}).get('stories') or {}
-    for sid, step in sorted(((info or {}).get('steps') or {}).items()):
-        if sid in stories and ended(step):
-            mark_ended(flow, sid, conductrec.story({'stories': stories}, sid), step)
-    return bool(changeapply.route(conductor, conductrec.read(flow), info))
-
-
-def finish(conductor, info):
-    """The end rule: every story ended, so the record is `done` and the process ends. Each late
-    story becomes `ended` first, then the note comes: a kill never writes the note twice. None
-    while a change request still has work: the next pass comes here again."""
-    flow = conductor.flow
-    if changes_open(conductor, info):
-        return None
-    if not conductprompt.logged(flow, kind='note', text=STORIES_RAN):
-        note(flow, STORIES_RAN, 'every story is done, failed or blocked in flow.json')
-    conductrec.update(flow, state='done', step='done')
-    conductor.leases.end_all()
-    conductor.leases.release()
-    return conductor.result('done')
-
-
 # the end stages ------------------------------------------------------------------------------
-
-def enabled(root=None):
-    """False only when the test-only switch is `off` and the state root lies in a temp folder."""
-    return os.environ.get(SWITCH) != 'off' \
-        or not watchdogjob.in_temp(root if root is not None else common.state_root())
-
 
 def owns(story):
     """True when `visit` runs the story: it has a driver question of this module, or it has no
@@ -162,15 +103,6 @@ def owns(story):
         return False
     asked = story['ask']
     return asked.get('why') in WHYS if asked else story['stage'] in STAGES
-
-
-def renewed(story):
-    """The end-stage fields of a story whose work starts again: no CI record, and a new cycle of
-    each event. The old decision refs stay, so the new cycle never takes an old decision as its
-    own."""
-    fix = {event: {'refs': list(entry.get('refs') or ()), 'base': len(entry.get('refs') or ())}
-           for event, entry in story['fix'].items()}
-    return {'ci': None, 'fix': fix}
 
 
 def visit(conductor, sid, step, story, rec, info):
@@ -223,9 +155,20 @@ def step_of(flow, sid):
 # the publish ---------------------------------------------------------------------------------
 
 def publish_stage(conductor, sid, step, story, info):
-    """The stage `ran`: publish the run once, then wait for its checks, or merge when there is
-    nothing to wait for."""
+    """The stage `ran`: publish the run once, then wait for its checks. Only a remote with no host has
+    no checks to wait for. A merge of the integration branch that is open in the worktree ends
+    first."""
     flow, session = conductor.flow, story['run_session']
+    try:
+        kept = openmerge.settle_worktree(flow, sid, step.get('worktree'))
+    except openmerge.FAILURES as exc:
+        return refused(conductor, sid, 'publish', conductprompt.problem_of(exc, ''))
+    if kept:
+        flows.record_step(flow, sid, **kept)
+        conductrec.update_story(flow, sid, stage='merge')
+        note(flow, f'the publish of story {sid} waits for the open merge in its worktree',
+             'a fix attempt finishes the merge first')
+        return None
     if conductpush.published(flow, sid, step, session) and not conductpush.unpublished(step):
         problem = conductpush.fast_forward(flow, sid, step)
         if problem:
@@ -238,40 +181,62 @@ def publish_stage(conductor, sid, step, story, info):
         if problem:
             return refused(conductor, sid, 'publish', problem)
         note(flow, f'the conductor published story {sid}', step.get('pr') or out.get('skipped'))
-    why = conductci.no_wait(step.get('pr'), step.get('worktree'))
-    if why:  # ci=None: no old request for the merge to compare
-        conductrec.update_story(flow, sid, stage='merge', ci=None)
-        note(flow, f'story {sid} goes on with no CI wait', why)
-    else:
-        conductrec.update_story(flow, sid, stage='ci',
-                                ci=conductci.new(step['pr'], step.get('published_sha')))
-        note(flow, f'the conductor waits for the checks of story {sid}', step['pr'])
+    pr, sha = step.get('pr'), step.get('published_sha')
+    progress = conductrec.stage_progress(story, publish={'sha': sha, 'pr': pr})
+    if conductpush.no_host(flow):  # ci=None: no old request for the merge to compare
+        conductrec.update_story(flow, sid, stage='merge', ci=None, progress=progress)
+        note(flow, f'story {sid} goes on with no CI wait', 'its remote has no host')
+    else:  # also with no request: nobody can read its checks, so the wait ends with no proof
+        conductrec.update_story(flow, sid, stage='ci', progress=progress,
+                                ci=conductci.new(pr, sha))
+        note(flow, f'the conductor waits for the checks of story {sid}',
+             pr or 'the story has no pull request')
     return None
 
 
 # the checks ----------------------------------------------------------------------------------
 
 def ci_stage(conductor, sid, step, story, info):
-    """The stage `ci`: at most one lookup in a pass, then the result of the checks."""
-    flow = conductor.flow
-    if step.get('pr'):  # a later publish can have a new request: it gets its own wait
-        story = conductci.begin(flow, sid, step['pr'], step.get('published_sha'))
-    url = story['ci']['url']
-    result = conductci.poll(flow, sid, story, step.get('worktree'), strict=conflicted(step))
+    """The stage `ci`: at most one read of the host in a pass, then the result of the commit."""
+    flow, began = conductor.flow, common.now()
+    # a later publish can have a new request: it gets its own field `ci`
+    story = conductci.begin(flow, sid, step.get('pr') or (story['ci'] or {}).get('url'),
+                            step.get('published_sha'))
+    entry = conductci.poll(flow, sid, story, step, strict=conflicted(step))
+    old, step = step, step_of(flow, sid)
+    if step.get('state') != old.get('state'):
+        return None  # somebody changed the story during the read: the next pass looks again
+    result, url = entry['result'], story['ci']['url']
+    fresh = result or (entry['polled'] or 0) >= began and not entry['offline']
+    if fresh and entry['cause'] == ciwait.OTHER_HEAD \
+            and conductpush.behind(flow, sid, step, story['run_session']):
+        return publish_again(flow, sid, story)  # a push of the user: no wait until `ci_wait` ends
+    if result in ciwait.MERGEABLE:
+        # a commit that a fix attempt left passed: its cycle is over
+        return to_merge(flow, sid, step, story, f'the result of its checks: {result}',
+                        **conductfix.over(flow, sid, story))
+    if conductci.stale(story['ci'], step.get('published_sha')) \
+            and (result != 'failed' or conductfix.idle(story)):
+        # the wait is of an older commit: no fix, and no block. The used attempts stay
+        return recheck(flow, sid, fix=story['fix'])
+    if fresh and result != 'failed' and entry['merge'] == 'conflict' \
+            and entry['cause'] != ciwait.OTHER_HEAD:
+        files = conductpush.epic_conflicts(flow, step.get('published_sha'))
+        if files:  # the host runs no checks for this request: no wait for them
+            problem = conductpush.take_epic(flow, sid)  # the fix model merges the local branch
+            return refused(conductor, sid, 'merge', problem) if problem \
+                else conflict_found(flow, sid, step, files)
     if result is None:
         return None
-    if result in ciwait.MERGEABLE:
-        return to_merge(flow, sid, step, story, f'the result of its checks: {result}')
     if result != 'failed':
-        return ask(conductor, sid, 'ci-other', result)
-    if conductci.stale(story['ci'], step.get('published_sha')) and conductfix.idle(story):
-        return recheck(flow, sid)  # the failure is of an older commit: no fix
-    story = conductrec.story(conductrec.read(flow), sid)  # with the count of the failed checks
+        return no_proof(flow, sid, proof_key(entry, url), entry)
     out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
-                                          'checks': story['ci'].get('checks')})
+                                          'checks': entry},
+              lambda event: no_proof(flow, sid, 'failed', tries=conductfix.times(flow, sid, event)),
+              functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
     if out not in (conductfix.FIXED, conductfix.USER, conductfix.LATER):
         return out
-    # a new CI record goes into the same write as the stage: a kill never leaves the stage `ci`
+    # a new field `ci` goes into the same write as the stage: a kill never leaves the stage `ci`
     # with a fix that counts for later checks. It has the commit and request that the check read
     step, found = step_of(flow, sid), conductfix.checked(flow, sid, story)
     if found is None:  # the record of the decision cannot be read: no commit is verified
@@ -279,15 +244,61 @@ def ci_stage(conductor, sid, step, story, info):
     sha, pr = found
     ci = conductci.new(pr or step.get('pr') or url, sha)
     if out == conductfix.FIXED:
-        return to_merge(flow, sid, step, story, 'its checks pass now', ci=ci)
+        return to_merge(flow, sid, step, story, 'its checks pass now', ci=ci,
+                        progress=conductrec.stage_progress(story, **conductfix.tested(story)),
+                        **conductfix.over(flow, sid, story))
     if out == conductfix.LATER:  # slow checks, or no network: the same cycle goes on
         conductrec.update_story(flow, sid, ci=ci)
         note(flow, f'the conductor waits for the checks of story {sid} again',
              'the checks of the fix have no result yet')
         return None
-    # the checks of the fix need the user: the next read of them asks `ci-other`
+    # the checks of the fix need the user: the next read of them blocks the story
     conductrec.update_story(flow, sid, **dict(renewed(story), ci=ci))
     return None
+
+
+def conflict_found(flow, sid, step, files):
+    """The published commit conflicts with the integration branch: block the story as a stopped
+    `design merge` does, then the stage `merge`. A kill between the writes does both again. None."""
+    try:
+        flows.set_step(flow, sid, 'blocked',
+                       reason=f"merge conflict with the integration branch: {', '.join(files[:5])}",
+                       extra={'conflicts': files, 'conflict_sha': step.get('published_sha')})
+    except flows.FlowError:  # the story ended meanwhile: the next pass looks again
+        return None
+    conductprogress.save_conflict(flow, sid)
+    conductrec.update_story(flow, sid, stage='merge')
+    note(flow, f'the request of story {sid} has a conflict: no wait for its checks',
+         f'{len(files)} conflict file(s)')
+    return None
+
+
+def no_proof(flow, sid, key, entry=None, tries=()):
+    """No check result permits the merge of the published commit of the story: write the problem with
+    the action of the owner, then block this story only. It asks no question, and the request stays
+    open. key: the reason in `WITH_NO_PROOF`; entry: the CI record of the commit, for the names of the
+    checks; tries: the time of each fix attempt. None."""
+    step = step_of(flow, sid)
+    sha = step.get('published_sha')
+    # the record of the commit keeps that the story had a conflict: the block saves `conflicts`
+    conductci.renew(flow, sid, step.get('pr'), sha, strict=conflicted(step))
+    block(flow, sid, step, key, entry, tries, no_proof=sha)
+    return None
+
+
+def block(flow, sid, step, key, entry=None, tries=(), **extra):
+    """The problem of the story for the reason key, then the step `blocked`. A kill between the two
+    writes the problem no second time. extra: more fields of the step."""
+    what, action, _ = WITH_NO_PROOF[key]
+    write_problem(flow, sid, step.get('published_sha'), step.get('pr'), key, entry, tries,
+                  f'the merge of story {sid}')
+    try:
+        flows.set_step(flow, sid, 'blocked', extra=extra,
+                       reason=f'{what}. The action: {action}. To do the story again: '
+                              f'{conductstop.command(flow, sid)}')
+    except flows.FlowError:  # the story ended meanwhile (merged or failed): nothing to block
+        return
+    note(flow, f'the conductor blocks story {sid} only, and the flow goes on', what)
 
 
 def to_merge(flow, sid, step, story, why, **fields):
@@ -300,89 +311,160 @@ def to_merge(flow, sid, step, story, why, **fields):
 
 
 def publish_again(flow, sid, story):
-    """Back to the stage `ran`, with new end-stage fields."""
-    conductrec.update_story(flow, sid, stage='ran', **renewed(story))
+    """Back to the stage `ran`, with new end-stage fields (`recovered`)."""
+    conductrec.update_story(flow, sid, stage='ran', **recovered(story))
     note(flow, f'story {sid} has a commit that is not published: the conductor publishes it',
          'the merge takes the published commit and its request, so its checks must run first')
 
 
-def fix(conductor, sid, story, event, facts, gone=None):
+def go_on(flow, sid, event):
+    """The commit of the newest fix attempt goes through the stages from `ran`, in the same cycle: one
+    write, so a kill repeats the step or finds it done."""
+    story = conductrec.story(conductrec.read(flow), sid)
+    conductrec.update_story(flow, sid, stage='ran', ci=None,
+                            fix=conductfix.with_taken(story, event))
+
+
+def prepare(flow, sid, event):
+    """Before a new fix attempt: the saved work of an open merge comes back, and the progress gets the
+    two commits of the conflict (`conductprogress.fix_commit` compares with them)."""
+    work = openmerge.story_work(flow, sid)
+    if event == MERGE:
+        conductprogress.save_conflict(flow, sid)
+    return work
+
+
+def fix(conductor, sid, story, event, facts, spent, gone=None):
     """One step of the fix cycle of the event (`conductfix.handle`): FIXED, USER, LATER, None while
-    it waits, or the result of the stop path. gone: True when the user ended the cause. CLOSED (its
-    record is lost, but its work is done) ends here: a merged story goes on, and a new commit gets its
-    checks before a merge (`recheck`)."""
+    it waits or after its commit is taken (`go_on`), or the result of the stop path. spent(event):
+    what comes when no attempt is left; gone: True when the user ended the cause. CLOSED (its record
+    is lost, but its work is done) ends here: a merged story goes on, and a new commit gets its checks
+    before a merge (`recheck`), as the commit of a used attempt (`taken`)."""
     subject = {'story': sid, **({'pr': facts['pr']} if event == CI else {})}
     out = conductfix.handle(
         conductor, sid, story, event, subject,
         functools.partial(conductfix.event_text, event, conductor.flow, sid, facts),
-        functools.partial(ask, conductor, sid), gone)
+        spent, gone,
+        functools.partial(prepare, conductor.flow, sid, event))
+    if out == conductfix.TAKEN:
+        return go_on(conductor.flow, sid, event)
     if out == conductfix.CLOSED and step_of(conductor.flow, sid).get('state') != 'done':
-        recheck(conductor.flow, sid, 'the record of its fix decision is lost')
+        return recheck(conductor.flow, sid, fix=conductfix.with_taken(story, event))
     return None if out in (conductfix.WAIT, conductfix.CLOSED) else out
 
 
 # the merge -----------------------------------------------------------------------------------
 
-def recheck(flow, sid, why='old checks do not count'):
-    """A publish came after the checks: back to the stage `ci` for the new commit. The stage, the
-    new CI record and the new fix cycles are one write, so a kill repeats it or finds it done."""
+def recheck(flow, sid, **fields):
+    """The published commit has no proof for its merge: back to the stage `ci`. The stage, the new
+    field `ci` and the fix cycles (`recovered`) are one write, so a kill repeats it or finds it done.
+    The wait of a commit that has a CI record goes on, with its old start. fields: more fields of the
+    same write."""
     step, story = step_of(flow, sid), conductrec.story(conductrec.read(flow), sid)
     if not step.get('pr'):  # a publish that a kill stopped before its request ends first
         return publish_again(flow, sid, story)
-    new = conductci.new(step['pr'], step.get('published_sha'))
-    conductrec.update_story(flow, sid, stage='ci', **dict(renewed(story), ci=new))
-    note(flow, f'story {sid} has a new commit: its checks start again', why)
+    ci = conductci.renew(flow, sid, step['pr'], step.get('published_sha'),
+                         strict=conflicted(step))
+    conductrec.update_story(flow, sid, stage='ci', **{**recovered(story), 'ci': ci, **fields})
+    note(flow, f'story {sid} waits for the checks of its published commit',
+         'the merge takes only a commit whose checks permit it')
 
 
-def merge_now(conductor, sid, ci=None):
-    """`design merge` of the published commit: MERGE when it stopped on a conflict, else the result
-    of the stage (a refusal asks). ci: the CI record whose commit and request passed its checks."""
-    flow, ci = conductor.flow, ci or {}
-    out, problem = conductpush.merge_story(flow, sid, ci.get('sha'), ci.get('url'))
+def proof_of(flow, step):
+    """{sha, url} of the published commit when `design merge` can take it now, or None. The checks of
+    this commit and request permit it, or it needs no checks: a kill stopped its merge, its remote
+    has no host, or the epic on the host has it already (then the request does not matter)."""
+    sha = step.get('published_sha')
+    if conductci.merge_ci(flow, step):
+        return {'sha': sha, 'url': step.get('pr')}
+    goes_on = step.get('state') == 'merging' and step.get('merging_sha') == sha
+    free = sha and (goes_on or conductpush.no_host(flow) or conductpush.in_epic(flow, sha))
+    return {'sha': sha, 'url': None} if free else None
+
+
+def merge_now(conductor, sid):
+    """`design merge` of the published commit, or `recheck` when nothing proves its checks: MERGE
+    when it stopped on a conflict, else the result of the stage (a refusal asks)."""
+    flow = conductor.flow
+    proof = proof_of(flow, step_of(flow, sid))
+    if proof is None:
+        return recheck(flow, sid)
+    out, problem = conductpush.merge_story(flow, sid, proof['sha'], proof['url'])
     if out.get('changed'):
         return recheck(flow, sid)
+    if out.get('waits'):
+        return base_goes_first(flow)
     if problem:
         return refused(conductor, sid, 'merge', problem)
+    return None if merge_note(flow, sid, out) else MERGE  # the next pass closes a merged story
+
+
+def merge_note(flow, sid, out):
+    """The note about a `design merge` that ended. True when it merged the story, False when it
+    stopped on a conflict."""
     if not out.get('merged'):
         note(flow, f'the merge of story {sid} stopped on a conflict',
              f"{len(out.get('conflicts') or ())} conflict file(s)")
-        return MERGE
+        conductprogress.save_conflict(flow, sid)
+        return False
     ready = ', '.join(out.get('ready') or ())
     note(flow, f'the conductor merged story {sid}',
          f'the next pass starts the ready stories: {ready}' if ready else 'no other story is ready')
-    return None  # the next pass closes it
+    return True
+
+
+def base_goes_first(flow):
+    """The story merges wait for the merge of the base: one note, and a later pass tries again."""
+    if not conductprompt.logged(flow, kind='note', text=BASE_FIRST):
+        note(flow, BASE_FIRST, 'a fix attempt of the epic goes on with it')
 
 
 def merge_stage(conductor, sid, step, story, info):
     """The stage `merge`: merge the published commit. A conflict goes to the fix cycle until its
     decision settles. A conflict that the user resolved and published, or merged on the host, merges
-    with no decision. The story can be `behind`: a push while a question waits, or a publish of a
-    fix that did not end."""
+    with no decision. The commit of a used attempt (`taken`) merges first too: only a new conflict
+    starts the next attempt. The story can be `behind`: a push while a question waits, or a publish
+    of a fix that did not end. A merge that a kill stopped (`merging`) goes on with its own commit.
+    With a merge of the integration branch open in the story worktree, an attempt finishes it
+    first."""
     flow, entry = conductor.flow, conductfix.entry_of(story, MERGE)
+    if openmerge.base_first(flow, info):  # `design merge` of a fix model is refused too
+        return base_goes_first(flow)
     on_host = functools.partial(conductpush.in_epic, flow, step.get('published_sha'))
-    if not conductfix.used(entry) and not entry['exhausted']:  # no cycle is open
+    held = step.get('state') != 'merging' and conflicted(step) \
+        and openmerge.open_base(info, sid, step.get('worktree'))
+    if (not conductfix.used(entry) or conductfix.is_taken(entry)) and not entry['exhausted'] \
+            and not held:
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')
-        there = hit and on_host()
-        # a merge that a kill stopped (`merging`) goes on with its own commit
+        # `design merge` starts with the commit that conflicted only when the epic has it
+        there = hit and (step.get('state') == 'merging' or on_host())
         if not there and step.get('state') != 'merging' \
                 and conductpush.behind(flow, sid, step, story['run_session']):
             return publish_again(flow, sid, story)
         if there or not hit:
-            found, ci = (True, None) if there else conductci.merge_ci(step, story, on_host)
-            if not found:  # a push repaired the conflict: the checks of the new commit come first
-                return recheck(flow, sid, 'the push that repaired the conflict has no checks yet')
-            out = merge_now(conductor, sid, ci)
+            out = merge_now(conductor, sid)
             if out != MERGE:
                 return out
             step = step_of(flow, sid)
-    epic = info.get('epic') or {}
     out = fix(conductor, sid, story, MERGE, {
-        'session': story['run_session'], 'branch': epic.get('branch'),
-        'worktree': epic.get('worktree'), 'conflicts': step.get('conflicts')}, on_host)
-    if out == conductfix.FIXED:  # the model merged it: the next pass closes it. Else the epic on
-        # the remote has the commit: the user merged it there, or `design merge` stopped after it
-        out = merge_now(conductor, sid) if step_of(flow, sid).get('state') != 'done' else None
+        'session': story['run_session'], 'branch': (info.get('epic') or {}).get('branch'),
+        'conflicts': step.get('conflicts')}, functools.partial(ask, conductor, sid), on_host)
+    if out == conductfix.FIXED:
+        out = resolution(conductor, sid)
     return None if out == MERGE else out
+
+
+def resolution(conductor, sid):
+    """The conflict of the story has its fix: a published resolution, whose checks come first
+    (`recheck`), or a commit that needs none (`proof_of`): the user merged it on the host. The fix
+    cycle ends before the merge: when the epic moved on, the new conflict gets its own cycle, also
+    after a kill. A story that is `done` already is for `close`."""
+    flow = conductor.flow
+    if step_of(flow, sid).get('state') == 'done':
+        return None
+    story = conductrec.story(conductrec.read(flow), sid)
+    conductrec.update_story(flow, sid, fix=renewed(story)['fix'])
+    return merge_now(conductor, sid)
 
 
 def close(flow, sid, step, story):
@@ -400,6 +482,49 @@ def close(flow, sid, step, story):
     return None
 
 
+# the last look -------------------------------------------------------------------------------
+
+def last_look(conductor, info):
+    """Each story ended, and the epic gate comes next: read the checks of each story with no proof one
+    more time, and merge a story whose checks permit it now. True when the gate must wait: a story
+    merged, so the next pass starts its dependents, or a look has no result yet."""
+    flow, steps = conductor.flow, info.get('steps') or {}
+    if not enabled() or decide.flow_quiet(flow) or flowdone.flow_finished(info):
+        return False
+    solve_problems(flow, lambda sid: (steps.get(sid) or {}).get('state') == 'done',
+                   'the story is merged')  # also of a merge that a kill stopped here
+    waits = [late_merge(conductor, sid, step) for sid, step in steps.items()
+             if step.get('state') == 'blocked' and step.get('no_proof')
+             and step['no_proof'] == step.get('published_sha') and not changeapply.owns(flow, sid)]
+    return any(waits)
+
+
+def late_merge(conductor, sid, step):
+    """The last look at one story with no proof. True: the epic gate waits for the next pass."""
+    flow, sha = conductor.flow, step['no_proof']
+    mark_ended(flow, sid, conductrec.story(conductrec.read(flow), sid), step)
+    entry = conductci.last_read(flow, sid, step)
+    if entry is None:
+        return True  # no network, or the checks run again
+    if entry['result'] not in ciwait.MERGEABLE:
+        return False
+    # the stage first: after a kill in the merge, or with a conflict, `merge_stage` goes on
+    conductrec.update_story(flow, sid, stage='merge')
+    out, problem = conductpush.merge_story(flow, sid, sha, step.get('pr'))
+    if not problem and not out.get('changed'):
+        if merge_note(flow, sid, out):
+            retry.solved(flow, f'{PROOF}:{sid}:{sha}', 'the checks permit the merge now')
+        return True
+    if step_of(flow, sid).get('state') == 'merging':
+        return True  # `merge_stage` tries it again, or asks
+    conductrec.update_story(flow, sid, stage='ended')
+    if out.get('changed') or conductpush.offline(flow, f'merge of story {sid}', problem):
+        return True
+    note(flow, f'the conductor could not merge story {sid}', problem)
+    block(flow, sid, step, REFUSED, tries=[entry['t'], common.now()])  # no `no_proof`: no new look
+    return False
+
+
 # the driver questions of the end stages ------------------------------------------------------
 
 def refused(conductor, sid, why, problem):
@@ -411,25 +536,17 @@ def refused(conductor, sid, why, problem):
     return ask(conductor, sid, why)
 
 
-def ask(conductor, sid, why, result=None):
-    """Ask the driver question `why` of the story once (an open one with the same text is reused).
-    result: the class of `ci-other`."""
+def ask(conductor, sid, why):
+    """Ask the driver question `why` of the story once (an open one with the same text is reused)."""
     flow = conductor.flow
     qid = conductprompt.driver_question(
-        flow, ask_text(why, flow, sid, result), [STOP_FLOW, TRY_AGAIN],
+        flow, ask_text(why, flow, sid), [STOP_FLOW, TRY_AGAIN],
         conductstop.reason_of(flow, sid, ASKS[why]), about=f' of story {sid}',
         recommend=conductstop.timer(flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': None})
     return None
-
-
-def drop_ask(flow, story, why):
-    """Cancel the open driver question of the story: nobody needs its answer now."""
-    q = conductprompt.find_question(flow, (story['ask'] or {}).get('qid'))
-    if q is not None and flows.unanswered(q):
-        questions.cancel(flow, why, qid=q['qid'])
 
 
 def wait_ask(conductor, sid, story):
@@ -449,9 +566,10 @@ def wait_ask(conductor, sid, story):
             conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
             functools.partial(conductstop.reask_story, conductor, sid, asked, q))
     if why in (CI, MERGE):
-        conductfix.renew(flow, sid, why)
-    if why in (CI, 'ci-other'):  # the user can have pushed a fix
-        conductci.reset(flow, sid, step_of(flow, sid).get('published_sha'))
+        conductfix.renew(flow, sid, why, q)
+    if why in (CI, CI_OTHER):  # the user can have pushed a fix. A timer starts no new wait
+        conductci.reset(flow, sid, step_of(flow, sid).get('published_sha'),
+                        owner=conductanswer.by_of(q) == 'user')
     conductrec.update_story(flow, sid, ask=None)
     note(flow, f"the answer to the driver question {asked.get('qid')} of story {sid}: {answer}",
          'the conductor goes on', question=asked.get('qid'))

@@ -387,7 +387,7 @@ class EndStages(Ends, end_tests.EndCase):
         self.assertEqual([(sid, sha) for sid, sha, *_ in self.merges], [('1', new)])
         self.assertEqual((self.states()['1'], len(self.launch.calls)), ('done', 1))
 
-    def test_a_published_fix_whose_checks_fail_starts_a_new_cycle(self):
+    def test_a_published_fix_whose_checks_fail_starts_the_next_attempt_of_its_cycle(self):
         ref = self.fixing()
         self.publishes_fix()
         self.lose(ref)
@@ -395,6 +395,7 @@ class EndStages(Ends, end_tests.EndCase):
         self.assertIsNone(self.advance())
         self.assertEqual((len(self.launch.calls), self.merges, self.stage()), (2, [], 'ci'))
         self.assertNotEqual(self.newest(CI), ref)
+        self.assertEqual(conductfix.used(conductfix.entry_of(self.story(), CI)), 2)
 
     def test_a_conflict_that_the_model_merged_needs_nothing_more(self):
         self.to_merge()
@@ -450,14 +451,15 @@ class FixAnswers(Ends, fix_tests.FixCase):
         self.assertEqual((view['state'], view['event']), ('unrecovered', CI))
         view = decidelost.asked(ref, view)
         self.reply(self.lost_question(ref), RETRY)
-        self.checks = {'result': 'passed'}
+        self.checks = ('passed',)
         attempt = mock.Mock()
         for back in (False, True):  # True: the old record is there again, but it counts no more
             with self.subTest(back=back), mock.patch.object(
                     conductanswer, 'blockable', return_value=False):  # as for the epic
                 if back:
                     self.path(ref).write_bytes(raw)
-                self.assertEqual(conductfix.replied(self.conductor, '1', CI, view, attempt),
+                self.assertEqual(conductfix.replied(
+                    self.conductor, '1', CI, conductfix.entry_of(self.story('1'), CI), view, attempt),
                                  conductfix.CLOSED)
         attempt.assert_not_called()
 

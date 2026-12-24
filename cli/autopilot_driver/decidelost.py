@@ -364,6 +364,14 @@ def end_models(rec):
     return {s['session'] for s in decidebudget.model_sessions(flow, did)} <= {*found, *live}
 
 
+def left_grant(rec):
+    """The accepted retry of the lost decision (`fixtries`) with the starts that it did not use, or {}:
+    the new decision of the recovery goes on with it."""
+    flow, did = rec['flow'], rec['id']
+    grant, used = decidebudget.kept_grant(flow, did), decidebudget.kept_starts(flow, did, {})[1]
+    return grant and dict(grant, starts=max(0, (grant.get('starts') or 0) - used))
+
+
 def answer_waits(rec):
     """True when the prompt of the event has an answer in the inbox, or it changes now: no model may
     answer it a second time. False for an event with no prompt."""
@@ -439,11 +447,13 @@ def recover(rec, abandon, source, start):
             return view(rec, UNREADABLE, 'answer')
         if rec['text'] is None:
             return end(rec, UNRECOVERED, NO_SOURCE)
-        if not decidebudget.starts_left(flow, rec['story']):
+        grant = left_grant(rec)
+        if not grant.get('starts') and not decidebudget.starts_left(flow, rec['story']):
             return end(rec, UNRECOVERED, NO_START)
         if decidestore.read_safe(flow, did)[0]:
             return put(rec, OLD)
         new = start(flow, rec['event'], rec['text'], rec['subject'], recovery=ref,
+                    grant=grant or None,
                     findings=decidejob.read_findings(rec['event'], rec['subject'], rec['text']))
         if new is None:
             return view(rec, UNREADABLE, 'quiet')

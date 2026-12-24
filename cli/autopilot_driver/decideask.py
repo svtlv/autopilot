@@ -100,9 +100,11 @@ def asked_before(rec, text):
 def recovery_end(rec):
     """The end of a decision that replaced a lost one (`recovery`) and gave up: CLOSED when nobody
     needs its result, else UNRECOVERED. None for each other decision, and for a fix whose checks need
-    the user or have no result yet: its caller goes on as for each other decision."""
+    the user or have no result yet, or whose commit is there with no result (`COMMITTED`): its caller
+    goes on as for each other decision."""
     if not rec.get('recovery') or rec.get('outcome') != 'gave-up' \
-            or rec.get('problem') in decidecheck.NEEDS_USER + decidecheck.NOT_FINAL:
+            or rec.get('problem') in (*decidecheck.NEEDS_USER, *decidecheck.NOT_FINAL,
+                                      decidecheck.COMMITTED):
         return None
     return decidelaunch.CLOSED if rec.get('abandoned') else decidelaunch.UNRECOVERED
 

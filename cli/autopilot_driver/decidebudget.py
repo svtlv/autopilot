@@ -12,9 +12,13 @@ decisions of no story (the design stage and the flow) form one more group with t
     starts_of(flow, did, info)  (story, starts) of one decision, also when its record cannot be read
     kept_starts(flow, did, info)  the same with no look at the record
     model_sessions(flow, did)   the sessions of the models of one decision, oldest first
+    granted(rec)                the starts that an accepted retry of the owner added to the decision
+                                (`grant` of its record, `fixtries`): they do not count
+    kept_grant(flow, did)       that grant, also when the record cannot be read (`starts.json`)
+    grant_used(flow, qid)       True when a decision holds the grant of the question qid
     limit(flow)                 `story_decision_starts` of the flow
     starts_left(flow, story)    True while the count is below the limit
-    has_start(rec, info)        `starts_left` for the story of one record
+    has_start(rec, info)        a start of its grant, or `starts_left` for the story of one record
     timed(rec, info)            True when the story of the record is a story of `steps`: the driver
                                 question of its decision has a timer, which blocks that story only
 
@@ -86,15 +90,45 @@ def kept_starts(flow, did, info):
     return story or simplestory.story_of(info, begun[0] if begun else {}), len(begun)
 
 
-def story_starts(flow, story):
-    """The decision starts so far of one story of the flow, of every decision. story None: the
-    decisions of no story. The flow loads once, whatever the number of records."""
-    info = flows.load_flow(flow) or {}
+def decision_ids(flow):
+    """The id of each decision folder of the flow."""
     root = decidestore.decisions_dir(flow)
-    found = [starts_of(flow, d.name, info) for d in root.iterdir()
-             if FOLDER_RE.fullmatch(d.name)] if root.is_dir() else ()
+    return [d.name for d in root.iterdir() if FOLDER_RE.fullmatch(d.name)] if root.is_dir() else []
+
+
+def grant_of(rec):
+    """The grant of the decision record ({question, by, starts}), or {}."""
+    grant = rec.get('grant')
+    return grant if isinstance(grant, dict) else {}
+
+
+def granted(rec):
+    """The starts that the grant of the decision record adds."""
+    return grant_of(rec).get('starts') or 0
+
+
+def kept_grant(flow, did):
+    """`grant_of` for a decision id. A record that cannot be read: its `starts.json`."""
+    return grant_of(decidestore.read_safe(flow, did)[0] or decidestore.read_starts(flow, did))
+
+
+def grant_used(flow, qid):
+    """True when a decision of the flow started for the answer to the question qid."""
+    return any(kept_grant(flow, did).get('question') == qid for did in decision_ids(flow))
+
+
+def story_starts(flow, story):
+    """The decision starts so far of one story of the flow, of every decision, with no granted
+    start. story None: the decisions of no story. The flow loads once, whatever the number of
+    records."""
+    info = flows.load_flow(flow) or {}
     want = None if story is None else str(story)
-    return sum(count for of, count in found if of == want)
+    total = 0
+    for did in decision_ids(flow):
+        of, count = starts_of(flow, did, info)
+        if of == want:
+            total += max(0, count - (kept_grant(flow, did).get('starts') or 0))
+    return total
 
 
 def limit(flow):
@@ -108,8 +142,10 @@ def starts_left(flow, story):
 
 
 def has_start(rec, info=None):
-    """`starts_left` for the story of the decision record. info: the flow.json, when the caller
-    has it."""
+    """True while the decision record has a start of its grant, or its story has one left. info: the
+    flow.json, when the caller has it."""
+    if len(rec.get('starts') or []) < granted(rec):
+        return True
     info = (flows.load_flow(rec['flow']) or {}) if info is None else info
     return starts_left(rec['flow'], story_of(rec, info))
 

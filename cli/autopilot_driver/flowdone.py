@@ -25,11 +25,14 @@ from .flows import (
     run_flow_command, STOP_STATES)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
+CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 
 
 def conflicted(step):
-    """True for a story of flow.json that a merge conflict blocked: a fix can still merge it."""
-    return step.get('state') == 'blocked' and bool(step.get('conflicts'))
+    """True for a story of flow.json with an active merge conflict: a fix can still merge it. Also a
+    story that is queued again or runs again keeps the conflict until its merge. A saved conflict
+    (`saved_conflict` of a story that stopped, `flows.save_conflict`) does not count."""
+    return step.get('state') in CONFLICT_STATES and bool(step.get('conflicts'))
 
 
 def conflict_open(info):

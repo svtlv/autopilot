@@ -8,9 +8,9 @@ record; this module only reads and writes it.
 `read_job` gives the event of a decision from its `job.md`, and `save_pointer` writes the end of a
 decision whose record was lost (`decidelost`).
 
-`starts.json` is beside the record: the flow, the story, the session of the subject and the number
-of the starts. `save` writes it first, so the budget of the story (`decidebudget`) also counts a
-decision whose record cannot be read.
+`starts.json` is beside the record: the flow, the story, the session of the subject, the number of
+the starts and the grant of an accepted retry. `save` writes it first, so the budget of the story
+(`decidebudget`) also counts a decision whose record cannot be read.
 
 `next_id` gives the id of a new decision: no id comes a second time, also when its folder is lost."""
 import json
@@ -174,7 +174,8 @@ def save(rec, story=None):
     old = read_starts(flow, did)
     new = {'flow': flow, 'story': rec.get('story') or old.get('story') or story,
            'subject': {'session': rec['subject'].get('session')},
-           'starts': max(len(rec['starts']), old.get('starts', 0))}
+           'starts': max(len(rec['starts']), old.get('starts', 0)),
+           **({'grant': rec['grant']} if rec.get('grant') else {})}
     if new != old:
         common.write_json(folder(flow, did) / STARTS, new)
     common.write_json(folder(flow, did) / RECORD, rec)

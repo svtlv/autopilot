@@ -63,11 +63,12 @@ class Case(unittest.TestCase):
 
 class SearchOrder(Case):
 
-    def test_the_limits_of_a_ci_wait_are_the_host_and_no_checks_keys(self):
+    def test_the_limits_of_a_ci_wait_are_the_host_no_checks_and_ci_keys(self):
         self.make_flow()
-        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(30, 60, 300))
-        self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m')
-        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(3, 120, 600))
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(30, 60, 300, 4 * H))
+        self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m',
+                         'ci_wait = 90m')
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(3, 120, 600, 5400))
 
     def test_no_file_gives_the_shipped_value_else_the_default(self):
         self.assertEqual(self.value('plan', 'retries'), (2, 'default'))
@@ -153,7 +154,7 @@ class Documents(unittest.TestCase):
         part = text.split('\n## The Retry Limits\n', 1)[1].split('\n## ', 1)[0]
         table = part.split('| Keys that code reads now |', 1)[1].split('\n\n', 1)[0]
         steps = [row.rsplit('|', 2)[1] for row in table.splitlines() if row.startswith('| `')]
-        common_keys = ['retries', 'retry_delay', retry.STORY_STARTS]
+        common_keys = [*retry.FIELDS, retry.STORY_STARTS]
         self.assertEqual(self.keys(' '.join(steps)),
                          sorted(set(retry.EFFECTIVE) - set(common_keys)))
 

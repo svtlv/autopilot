@@ -8,21 +8,23 @@ the decision is `settled`:
                        └─ the session ended: the strict read of result.json, the check of the
                           outcome against the real state (`decidecheck`): a state that is not
                           final yet (the CI of a fix runs) is `checking` until an advance finds
-                          it final (one check each `ciwait.POLL_S`, at most `decidejob.CHECK_WAIT_S`
-                          after the end of the model); a failed check settles `gave-up` (no
+                          it final (one check each `ciwait.POLL_S`, until the end of `ci_wait`
+                          of the commit: `decidecheck.time_left`); a failed check settles `gave-up` (no
                           question when `decidecheck.NO_QUESTION` has the reason); a missing, wrong
                           or `gave-up` result gets a retry with the same job bytes (`waiting` for
                           `decision_retry_delay`, then a new start), else `gave-up` with one
-                          question; a session that the user stopped: no retry
+                          question; a session that the user stopped: no retry; a fix whose commit is
+                          there (`conductprogress.fix_commit`): no retry, `gave-up` (`committed`)
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
-job_sha, file_sha, outcome, summary, qid, check, driver_question, and `stale_questions` from
-before the cancel of the model questions of an ended start until the queue takes it). Each pass
-cancels them again, and no new model starts and no driver question comes before that. The id is
-`d<N>`, counted under the lock of the decisions folder (`decidestore.next_id`: no id comes a second
-time). `ref` (`<flow>.d<N>`) names it outside the flow, and it is the target and the `decision` of
-each session, so two flows of one repository never share a target.
+job_sha, file_sha, for a conflict `story_sha` and `epic_head`, outcome, summary, qid, check,
+driver_question, and `stale_questions` from before the cancel of the model questions of an ended
+start until the queue takes it). Each pass cancels them again, and no new model starts and no driver
+question comes before that. The id is `d<N>`, counted under the lock of the decisions folder
+(`decidestore.next_id`: no id comes a second time). `ref` (`<flow>.d<N>`) names it outside the flow,
+and it is the target and the `decision` of each session, so two flows of one repository never share a
+target.
 
 Rules:
 - A flow in `flows.QUIET_STATES` gets no model. `start` checks it first and makes no record.
@@ -66,8 +68,7 @@ Rules:
   (`decideroute.announce`; fixed text, the flow id, the event kind, the fail class).
 - A job of 2.2.1 that names a file of the old plugin, which is gone, gets a new `job.md` and a new
   start (`legacy_repair`): in `step`, so in each `advance`, and in `flow recover` (`repair_flow`).
-  The start that it replaces has the problem `legacy-job`. It is no failed model start, so
-  `counted_starts` leaves it out. The budget of the story counts it.
+  The replaced start (`legacy-job`) counts in the budget of the story, not in `counted_starts`.
 - Each start is routed (Story 9) in `new_start` (`decideroute.route_start`), and the command gets
   the flags of the route (`decidecommand.command_for`). The route is in the saved start record
   before any launch.
@@ -79,9 +80,9 @@ import re
 from pathlib import Path
 
 from . import (
-    ciwait, common, control, decideask, decidebudget, decidecheck, decidecommand, decidejob,
-    decidelaunch, decidelegacy, decidelost, decideroute, decidestore, decidetries, flows, guard,
-    sessions)
+    ciwait, common, conductprogress, control, decideask, decidebudget, decidecheck, decidecommand,
+    decidejob, decidelaunch, decidelegacy, decidelost, decideroute, decidestore, decidetries, flows,
+    guard, sessions)
 
 DRIVER, OPTIONS = decideask.DRIVER, decideask.OPTIONS  # the driver question: its sender, its options
 flow_quiet = decideask.flow_quiet
@@ -91,7 +92,6 @@ NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'findings', 
             'job-changed', 'interrupted', 'session-stopped')
 SUBJECT_KEYS = ('session', 'prompt', 'file', 'story', 'pr', 'review')
 ID_RE = re.compile(r'd([0-9]+)')
-
 
 # the storage of the record (`decidestore`), by the names that the callers of this module use
 DecisionError, REF_RE = decidestore.DecisionError, decidestore.REF_RE
@@ -125,7 +125,7 @@ def subject_of(event, subject):
 folder_of, in_folder = decidecommand.folder_of, decidecommand.in_folder
 
 
-def new_record(flow, event, subject, timeout, recovery=None):
+def new_record(flow, event, subject, timeout, recovery=None, grant=None):
     """The record of a new decision, with the next id of the flow (under the ids lock). recovery:
     the ref of the lost decision that it replaces. The first save has it: after a kill only this
     field says so."""
@@ -135,8 +135,8 @@ def new_record(flow, event, subject, timeout, recovery=None):
         common.make_dirs(root / did)
         rec = {'id': did, 'ref': ref_of(flow, did), 'flow': flow, 'event': event,
                'story': subject.get('story'), 'subject': subject, 'state': 'starting',
-               'created': common.now(), 'timeout_s': timeout,
-               'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None,
+               'created': common.now(), 'timeout_s': timeout, 'grant': grant,
+               'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None, 'head': None,
                'command': None, 'starts': [], 'outcome': None, 'summary': None, 'qid': None,
                'file_sha': None, 'check': None, 'problem': None, 'driver_question': None,
                **({'recovery': recovery} if recovery else {})}
@@ -144,11 +144,12 @@ def new_record(flow, event, subject, timeout, recovery=None):
     return rec
 
 
-def start(flow, event, text, subject, timeout=None, recovery=None, findings=None):
+def start(flow, event, text, subject, timeout=None, recovery=None, findings=None, grant=None):
     """Start a decision model for one event of the flow; the record (`view`), or None for a
     quiet flow (no record and no model). DecisionError for a wrong call. recovery: only
     `decidelost.recover` gives it. findings: the review findings that the job must hold, or None for
-    an event that needs none (`decidejob.findings_of`)."""
+    an event that needs none (`decidejob.findings_of`). grant: the accepted retry that asked for it,
+    {question, by, starts: the ones outside the budget of the story} (`fixtries`)."""
     info = flows.load_flow(flow)
     if info is None:
         raise DecisionError(f'unknown flow: {flow}')
@@ -163,7 +164,7 @@ def start(flow, event, text, subject, timeout=None, recovery=None, findings=None
         return None
     # a kill can leave the new decision of a recovery with no start: it gets its start now
     rec = recovery and decidelost.adopted(flow, recovery) \
-        or new_record(flow, event, subject, timeout, recovery)
+        or new_record(flow, event, subject, timeout, recovery, grant)
     with record_lock(flow, rec['id']):
         first_start(rec, text, info, findings)
     return view(rec)
@@ -191,7 +192,9 @@ def first_start(rec, text, info, findings=None):
     decideroute.save_event(rec, text)  # after the secret check: a retry composes its brief from it
     common.make_dirs(out.parent)
     command, problem = decidecommand.command_for(workdir, job_path, out.parent)
-    rec.update(job_sha=hashlib.sha256(raw).hexdigest(), command=command)
+    head = conductprogress.head_now(flow, rec['event'], rec['story'])  # the state before the model
+    rec.update(job_sha=hashlib.sha256(raw).hexdigest(), command=command, head=head,
+               **decidecheck.conflict_facts(rec, info))
     if problem:
         return failed_start(rec, problem)
     new_start(rec)
@@ -478,7 +481,7 @@ def ended(rec, begun, sid, st):
         return after_end(rec, 'gave-up')
     ok, why = decidecheck.check(rec, result)  # the real state, never the model text
     rec['check'] = 'ok' if ok else why
-    if why in decidecheck.NOT_FINAL and common.now() - begun['end'] < decidejob.CHECK_WAIT_S:
+    if why in decidecheck.NOT_FINAL and decidecheck.time_left(rec) > 0:
         rec.update(state='checking', fix=None, checked=common.now())  # the CI of a fix runs
         save(rec)
         return None
@@ -499,6 +502,8 @@ def after_end(rec, problem):
         return settle(rec, 'gave-up', problem)
     if problem in NO_RETRY:
         return give_up(rec, problem)
+    if conductprogress.fix_commit(rec['flow'], rec['story'], rec['event'], rec.get('head')):
+        return settle(rec, 'gave-up', decidecheck.COMMITTED)
     state = decidetries.next_start(rec, problem)
     if state == 'spent':
         return give_up(rec, problem)
@@ -534,8 +539,8 @@ def after_end(rec, problem):
 def settle(rec, outcome, problem=None):
     """Record and log the outcome. `gave-up` cancels the model questions and adds the driver
     question (not in a quiet flow, nor for a `decidecheck.NO_QUESTION` problem). Each other
-    outcome solves the problem of an earlier decision of the event."""
-    if outcome != 'gave-up':
+    outcome, and `committed`, solves the problem of an earlier decision of the event."""
+    if outcome != 'gave-up' or problem == decidecheck.COMMITTED:
         decidetries.solve(rec)  # before the save: a settled decision moves no more
     rec.update(outcome=outcome, problem=problem, fix=None,
                state='asking' if outcome == 'gave-up' else 'settled')

@@ -114,6 +114,12 @@ EPIC = {
         {'id': '1', 'title': 'UserService', 'state': 'done', 'pr': f'{PR}7', 'reason': 'an old one'},
         {'id': '2a', 'title': 'Cache', 'state': 'failed', 'pr': None, 'reason': 'no Redis'},
         {'id': '3', 'title': 'Pages', 'state': None, 'pr': None, 'reason': None}],
+    'checks': [
+        {'story': '1', 'pr': f'{PR}7', 'name': 'build', 'state': 'skipped', 'required': True},
+        {'story': '1', 'pr': f'{PR}7', 'name': 'docs', 'state': 'skipped', 'required': False},
+        {'story': '2a', 'pr': f'{PR}8', 'name': 'mac', 'state': 'unavailable', 'required': True},
+        {'story': 'epic', 'pr': f'{PR}9', 'name': 'lint', 'state': 'permitted', 'required': False},
+        {'story': 'epic', 'pr': f'{PR}9', 'name': '', 'state': 'unfinished', 'required': True}],
     'backlog_pending': {'folder': '/state/backlog', 'items': [
         {'finding_key': 'k', 'title': 'Slow query', 'path': '/state/backlog/slow.md'}]}}
 
@@ -140,7 +146,14 @@ None. No runner started.
 Epic: {PR}9
 Story 1: {PR}7
 
-4. Backlog items that wait
+4. Checks that did not pass
+- Story 1: build · skipped · required
+- Story 1: docs · skipped · not required
+- Story 2a: mac · did not run (no runner, or it was cancelled) · required
+- Epic: lint · failed, and the project permits it · not required
+- Epic: no name · did not end · required
+
+5. Backlog items that wait
 These items are in no branch:
 - Slow query
 Their files are in /state/backlog
@@ -160,9 +173,17 @@ class TerminalReport(unittest.TestCase):
         self.assertEqual(termreport.render(SIMPLE, info), SIMPLE_TEXT)
         self.assertEqual(SIMPLE, before)
 
-    def test_the_report_of_an_epic_has_its_stories_its_pull_requests_and_the_waiting_items(self):
+    def test_the_report_of_an_epic_has_its_stories_requests_checks_and_waiting_items(self):
         self.assertEqual(termreport.render(EPIC, {'task': 'add users', 'state': 'active'}),
                          EPIC_TEXT)
+
+    def test_each_state_of_a_check_has_a_text_and_none_says_passed(self):
+        self.assertEqual(tuple(termreport.CHECKS), report.CHECK_STATES)
+        for state in report.CHECK_STATES:
+            line = termreport.check_line({'story': '1', 'name': 'a', 'state': state,
+                                          'required': True})
+            with self.subTest(line):
+                self.assertNotRegex(line, 'pass(ed)?')
 
     def test_the_fixed_text_tells_no_chat_to_do_a_step(self):
         for text in (SIMPLE_TEXT, EPIC_TEXT):

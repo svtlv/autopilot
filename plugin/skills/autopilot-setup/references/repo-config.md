@@ -87,7 +87,9 @@ skips some of them.
    opens a pull request into the branch it started from; the user changes
    that in the chat during a flow. Say what the pull request needs: `gh`
    (GitHub) or `glab` (GitLab) installed and logged in (`gh auth status`);
-   without it, runs push only.
+   without it, runs push only. In an epic, the driver also cancels and starts
+   a CI job that gets no runner, so the login needs the right to do that (a
+   fine-grained GitHub token: Actions, read and write).
 
 ## The Session Resume
 

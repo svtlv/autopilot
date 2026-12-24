@@ -28,10 +28,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
-    decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
-    epicstory, flows, guard, mirror, procinfo, publish, questions, readers, remotes, retry, sessions,
-    sessionstop, watch, watchdog)
+    common, conductend, conductepic, conductfix, conductor, conductprogress, conductprompt,
+    conductrec, control, decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch,
+    decidelost, decidestore, epicstory, flows, guard, mirror, procinfo, publish, questions, readers,
+    remotes, retry, sessions, sessionstop, watch, watchdog)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -1108,12 +1108,14 @@ class FixCycle(Lost, fix_tests.FixCase):
     def test_a_fix_with_no_place_for_its_commit_waits_and_writes_nothing(self):
         self.gives_up(self.first(), fix_tests.RETRY)
         ref = self.cycle()['refs'][-1]
-        self.checks = {'result': 'passed'}  # the user fixed the cause: the retry check is good
+        self.checks = ('passed',)  # the user fixed the cause: the retry check is good
         view, attempt = decide.advance(ref), mock.Mock()
         with self.unreadable(ref, 'damaged') as path:
             raw = path.read_bytes()
             self.assertFalse(conductfix.keep_sha(view))
-            self.assertEqual(conductfix.gave_up(self.conductor, '1', CI, view, attempt), WAIT)
+            self.assertEqual(conductfix.gave_up(
+                self.conductor, '1', CI, conductfix.entry_of(self.story('1'), CI), view, attempt),
+                WAIT)
             self.assertEqual(path.read_bytes(), raw)
         attempt.assert_not_called()
         self.assertEqual(self.handle(), FIXED)
@@ -1122,7 +1124,7 @@ class FixCycle(Lost, fix_tests.FixCase):
 
     def test_a_fix_that_is_published_or_merged_needs_no_decision(self):
         for event, fields in ((CI, {'published_sha': 'sha-2'}), (MERGE, {'published_sha': 'sha-3'}),
-                              (CI, {'merged_sha': 'm-1', 'conflicts': None})):
+                              (CI, {'state': 'done', 'merged_sha': 'm-1'})):
             with self.subTest(event=event, fields=fields):
                 subject = {'story': '1', 'pr': fix_tests.PR} if event == CI else {'story': '1'}
                 ref, models = decide.start(self.flow, event, 'x', subject)['ref'], \
@@ -1147,12 +1149,36 @@ class FixCycle(Lost, fix_tests.FixCase):
         self.assertEqual(self.lost_problems(ref), [
             ('open', f'AP design step 1 --flow {self.flow} --state queued')])
 
+    def test_the_accepted_retry_of_a_lost_decision_goes_on_in_the_new_one(self):
+        grant = {'question': 'q90', 'by': 'user', 'starts': 3}
+        self.limits(record_retries=0, story_decision_starts=1)
+        decide.start(self.flow, MERGE, 'x', {'story': '1'})  # it uses the budget of the story
+        ref = decide.start(self.flow, CI, 'x', {'story': '1', 'pr': fix_tests.PR}, grant=grant)['ref']
+        self.lose(ref)
+        self.limits(record_retries=0, story_decision_starts=1)
+        self.assertTrue(decidebudget.grant_used(self.flow, 'q90'))
+        self.assertEqual(decidebudget.story_starts(self.flow, '1'), 1)
+        view = decide.advance(ref)
+        self.assertEqual((view['state'], view['grant']), ('running', dict(grant, starts=2)))
+        self.assertEqual(decidebudget.story_starts(self.flow, '1'), 1)
+
+    def test_the_commit_of_the_new_decision_goes_on_with_no_result(self):
+        ref = self.first()
+        self.lose(ref)
+        self.assertEqual(self.handle(), WAIT)
+        with mock.patch.object(conductprogress, 'fix_commit', return_value='sha-9'), \
+                mock.patch.object(conductprogress, 'open_stage', return_value=conductprogress.RAN):
+            self.model_ends(decide.current(ref), {'outcome': 'gave-up', 'summary': 'no time'})
+            self.assertEqual(self.handle(), conductfix.TAKEN)
+        self.assertEqual(self.lost_problems(ref), [])
+        self.assertNotEqual(flows.load_flow(self.flow)['steps']['1']['state'], 'blocked')
+
     def test_the_callers_read_the_record_of_the_new_decision(self):
         ref = self.first()
         self.lose(ref)
         self.handle()
         new = decide.current(ref)
-        self.checks = {'result': 'manual'}  # only the user can change it: the path of today
+        self.request = 'closed'  # only the user can change it: the path of today
         self.model_ends(new, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.assertEqual(self.handle(), conductfix.USER)
         view = dict(decide.advance(ref), sha='sha-9', checked_pr=fix_tests.PR)
