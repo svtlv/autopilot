@@ -107,14 +107,14 @@ When the recorded request is not open, the driver first looks for an open reques
 - Modify: `cli/autopilot_driver/publish.py`, `cli/autopilot_driver/steps.py`, `cli/autopilot_driver/conductpush.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/prhost.py`
 - Modify: `tests/test_autopilot_steps.py`
 
-- [ ] Call `remember` directly after each creation, before the journal step ends. Also call it when a publish reuses a request.
-- [ ] Give `push_run` and `steps.publish_epic` a conductor mode. In this mode they use `find` and the rules of the table. By hand, they keep the behavior of today.
-- [ ] `steps.publish_epic` gets no new parameter: `close=False` is the conductor mode. So the fakes of this function in the tests stay valid.
-- [ ] For `push_run`, `conductpush.publish_story` sets a new field `conductor` in `args`. `push_run` reads it with `getattr`.
-- [ ] A closed request, or a merged request without the commit, gives no request when the branch has no open one. The result names the URL and the state (`request_state`).
-- [ ] The rerun check of the journal step `pull-request` uses the same rules.
-- [ ] Write tests: reuse of an open request, a closed one, a merged one with and without the commit, a kill between creation and record, a manual publish after a closed request, and a new open request after a recorded closed one.
-- [ ] Run the changed test files. They must pass before task 3.
+- [x] Call `remember` directly after each creation, before the journal step ends. Also call it when a publish reuses a request.
+- [x] Give `push_run` and `steps.publish_epic` a conductor mode. In this mode they use `find` and the rules of the table. By hand, they keep the behavior of today.
+- [x] `steps.publish_epic` gets no new parameter: `close=False` is the conductor mode. So the fakes of this function in the tests stay valid.
+- [x] For `push_run`, `conductpush.publish_story` sets a new field `conductor` in `args`. `push_run` reads it with `getattr`.
+- [x] A closed request, or a merged request without the commit, gives no request when the branch has no open one. The result names the URL and the state (`request_state`).
+- [x] The rerun check of the journal step `pull-request` uses the same rules.
+- [x] Write tests: reuse of an open request, a closed one, a merged one with and without the commit, a kill between creation and record, a manual publish after a closed request, and a new open request after a recorded closed one.
+- [x] Run the changed test files. They must pass before task 3.
 
 ### Task 3: Apply the common rule to the publish
 

@@ -212,19 +212,63 @@ def create_pr(folder, host, url, branch, base, title, body, draft):
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
-def open_pr(folder, url, branch, base, title, body, draft, strict=False):
-    """Open (or reuse) the pull request of branch into base: (pr, skipped reason).
+def has_commit(folder, head, commit):
+    """True when the head of a request is commit or comes after it; False when Git cannot tell."""
+    return bool(head) and (head == commit or common.run_quiet(
+        ['git', 'merge-base', '--is-ancestor', commit, head], cwd=folder)[0] == 0)
 
-    The open request of branch is looked up first on both hosts (PrLookupError when that
-    fails). strict (the PRs of a design) raises BaseMismatch when it goes into another base.
+
+def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False):
+    """The request of branch that a publish has to respect: (pr, None) to use it, (None, None)
+    when a new one may open, (None, blocked) when no new one may open. PrLookupError when the
+    host cannot be read.
+
+    By hand (commit None) only an open request counts. The conductor gives the commit that it
+    pushed, and the request of `find` counts in each state: an open one is used, a merged one is
+    used when its head has the commit, and a closed one or a merged one without it blocks.
+    strict (the requests of a design): BaseMismatch for an open request into another base, and a
+    merged request into another base blocks, because base does not have its work.
+    blocked: {'skipped' (the reason), 'request_state', 'request_url'}.
+    """
+    found = open_pr_of(folder, host, branch, url) if commit is None \
+        else find(flow, folder, host, branch, url)
+    if not found:
+        return None, None
+    state = found.get('state', 'open')  # `open_pr_of` gives only open requests
+    if state == 'open':
+        return reuse_pr(found, branch, base, strict), None
+    what = f'is {state}: open it again, or run the publish command by hand'
+    if state == 'merged':
+        if not has_commit(folder, found['head'], commit):
+            what = f'is merged without the commit {commit[:12]}: run the publish command by hand'
+        elif strict and found['base'] != base:
+            what = f"is merged into {found['base']}, not into {base}: run the publish command by hand"
+        else:
+            return reuse_pr(found, branch, base), None
+    # the URL comes first: the conductor keeps only the start of a long message
+    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}",
+                  'request_state': state, 'request_url': found['url']}
+
+
+def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None):
+    """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
+    that blocks a new one also 'request_state' and 'request_url'.
+
+    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
+    and strict). The request that is used or opened is recorded at once (`remember`).
     """
     host, why = pr_tool(folder, url)
     if why:
-        return None, why
-    existing = open_pr_of(folder, host, branch, url)
-    if existing:
-        return reuse_pr(existing, branch, base, strict), None
-    return create_pr(folder, host, url, branch, base, title, body, draft)
+        return {'pr': None, 'skipped': why}
+    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict)
+    if blocked:
+        return {'pr': None, **blocked}
+    skipped = None
+    if not pr:
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
+    if pr:
+        remember(flow, branch, base, pr['url'])
+    return {'pr': pr, 'skipped': skipped}
 
 
 def mark_ready(folder, host, url):

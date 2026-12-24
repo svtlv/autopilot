@@ -43,6 +43,8 @@ Rules:
   that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
 - A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
   conductor passes `close=False` and closes the flow itself (`closed`, `flowdone.close_epic`).
+- The conductor opens no new final request after a closed one, or after a merged one without the
+  head of `epic/<slug>` (`prhost.existing_pr`): it asks `epic-user`, with no timer.
 - A flow with a story that is not `done` has no final request: its draft stays (`NO_EPIC_PR`).
 - The news lines are notes with the key `epic_stage` (`epicstage`): `final checks`, `base merged
   into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge` and `waiting for
@@ -302,7 +304,8 @@ def open_request(flow, info):
         if conductpush.offline(flow, 'publish of the epic', skipped):
             return OFFLINE
         note(flow, 'the publish of the epic opened no pull request', skipped)
-        return EPIC_NO_PR
+        # a closed or merged request: only the user can act, and no timer ends the flow
+        return EPIC_USER if out.get('request_state') else EPIC_NO_PR
     note(flow, 'the conductor published the epic pull request',
          f"{pr['url']}: {skipped}" if skipped else pr['url'])
     return None

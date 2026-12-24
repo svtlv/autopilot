@@ -17,7 +17,8 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, designstart, epicmerge, flows, netwait, prhost, remotes, steps)
+    cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
+    netwait, prhost, remotes, steps)
 
 # a complete design with two parallel stories and one that needs both
 SMALL = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
@@ -486,6 +487,132 @@ class HostRequests(EpicRepo):
             self.assertEqual((pr['created'], skipped), (True, None))
 
 
+class Killed(BaseException):
+    """A kill between the creation of a request and its record."""
+
+
+class PublishRules(EpicRepo):
+    """The request rules of the conductor mode, and the manual publish that keeps its behavior."""
+
+    def setUp(self):
+        super().setUp()
+        self.prs = Path(self.tmp.name) / 'prs.json'
+        extra = {'FAKE_PR_STATE': str(self.prs)}
+        self.env.update(extra)
+        patcher = unittest.mock.patch.dict(os.environ, extra)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.flow, _ = self.start()
+
+    def requests(self):
+        return json.loads(self.prs.read_text(encoding='utf-8'))
+
+    def change(self, n=0, **fields):
+        """Change the request n on the fake host."""
+        prs = self.requests()
+        prs[n].update(fields)
+        self.prs.write_text(json.dumps(prs), encoding='utf-8')
+
+    def creates(self):
+        return sum(1 for call in self.gh() if call[:2] == ['pr', 'create'])
+
+    def recorded(self, branch):
+        return (self.flow_json(self.flow).get('requests') or {}).get(branch, {}).get('url')
+
+    def published(self):
+        """One published story: (its step, its run session, the URL of its request)."""
+        wt, name = self.story(self.flow, '1', {'one.txt': 'one\n'})
+        step = self.flow_json(self.flow)['steps']['1']
+        return step, name, step['pr']
+
+    def conduct(self, name, step):
+        out, problem = conductpush.publish_story(self.flow, '1', name, step['worktree'])
+        self.assertIsNone(problem)
+        return out
+
+    def test_each_publish_records_its_request(self):
+        step, name, url = self.published()
+        self.assertEqual(self.recorded(step['branch']), url)
+        with flows.edit_flow(self.flow) as info:
+            del info['requests']
+        self.assertEqual(self.conduct(name, step)['pr']['url'], url)  # reused
+        self.assertEqual((self.recorded(step['branch']), self.creates()), (url, 1))
+
+    def test_a_closed_or_merged_request_gets_no_new_one(self):
+        step, name, url = self.published()
+        tip = git(step['worktree'], 'rev-parse', 'HEAD')
+        older = git(self.repo, 'rev-parse', self.branch)
+        epic = self.flow_json(self.flow)['epic']['branch']
+        for state, oid, base, used in (('closed', tip, epic, False),
+                                       ('merged', tip, epic, True),
+                                       ('merged', older, epic, False),
+                                       ('merged', tip, self.branch, False)):
+            with self.subTest(state=state, oid=oid[:8], base=base):
+                self.change(state=state, oid=oid, base=base)
+                out = self.conduct(name, step)
+                self.assertEqual(self.creates(), 1)
+                story = self.flow_json(self.flow)['steps']['1']
+                self.assertEqual(story['published_sha'], tip)
+                if used:
+                    self.assertEqual((out['pr']['url'], out['skipped'], story['pr']),
+                                     (url, None, url))
+                    self.assertNotIn('request_state', out)
+                else:
+                    self.assertEqual((out['pr'], out['request_state'], out['request_url']),
+                                     (None, state, url))
+                    self.assertIn(url, out['skipped'])
+                    self.assertNotIn('pr', story)
+        self.assertEqual(self.recorded(step['branch']), url)
+
+    def test_a_new_open_request_replaces_a_recorded_closed_one(self):
+        step, name, url = self.published()
+        self.change(state='closed')
+        other = 'https://github.com/o/r/pull/99'
+        self.prs.write_text(json.dumps(self.requests() + [
+            {'url': other, 'head': step['branch'], 'base': self.requests()[0]['base'],
+             'draft': False, 'state': 'open'}]), encoding='utf-8')
+        self.assertEqual(self.conduct(name, step)['pr']['url'], other)
+        self.assertEqual((self.recorded(step['branch']), self.creates()), (other, 1))
+
+    def test_a_manual_publish_opens_a_new_request_after_a_closed_one(self):
+        step, name, url = self.published()
+        self.change(state='closed')
+        out = self.publish(name, step['worktree'])
+        self.assertTrue(out['pr']['created'])
+        self.assertNotEqual(out['pr']['url'], url)
+        self.assertEqual((self.recorded(step['branch']), self.creates()), (out['pr']['url'], 2))
+
+    def test_a_kill_between_the_creation_and_the_record_opens_one_request(self):
+        wt, name = self.story(self.flow, '1', {'one.txt': 'one\n'}, publish=False)
+        step = self.flow_json(self.flow)['steps']['1']
+        with unittest.mock.patch.object(prhost, 'remember', side_effect=Killed):
+            with self.assertRaises(Killed):
+                conductpush.publish_story(self.flow, '1', name, str(wt))
+        self.assertEqual((self.creates(), self.recorded(step['branch'])), (1, None))
+        out = self.conduct(name, step)
+        self.assertEqual((self.creates(), out['pr']['created']), (1, True))
+        self.assertEqual(self.recorded(step['branch']), out['pr']['url'])
+
+    def test_the_epic_publish_follows_the_same_rules(self):
+        first = steps.publish_epic(self.flow, close=False)
+        url, branch = first['pr']['url'], first['epic']
+        self.assertEqual(self.recorded(branch), url)
+        self.change(state='closed')
+        out = steps.publish_epic(self.flow, close=False)
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
+                         (None, 'closed', url, 1))
+        info = self.flow_json(self.flow)
+        info['epic'].pop('pr')  # else the conductor counts the epic as published
+        self.assertEqual(conductepic.open_request(self.flow, info), conductasks.EPIC_USER)
+        self.change(state='merged', oid=git(self.repo, 'rev-parse', branch))
+        out = steps.publish_epic(self.flow, close=False)
+        self.assertEqual((out['pr']['url'], self.creates()), (url, 1))
+        self.change(state='closed')
+        out = steps.publish_epic(self.flow)  # `design publish` by hand
+        self.assertTrue(out['pr']['created'])
+        self.assertEqual((self.recorded(branch), self.creates()), (out['pr']['url'], 2))
+
+
 class ServerErrors(unittest.TestCase):
 
     def test_which_errors_can_end_with_time(self):
@@ -575,9 +702,9 @@ class RepositoryUrls(unittest.TestCase):
                 ('git@host.example:o/r.git', 'git@host.example:o/r.git')):
             with self.subTest(url=url):
                 self.assertEqual(remotes.safe_url(url), safe)
-        _, skipped = prhost.open_pr('.', 'https://u:secret@host.example/o/r.git', 'b', 'main',
-                                     't', 'b', False)
-        self.assertNotIn('secret', skipped)
+        made = prhost.open_pr('.', 'https://u:secret@host.example/o/r.git', 'b', 'main',
+                              't', 'b', False)
+        self.assertNotIn('secret', made['skipped'])
 
 
 if __name__ == '__main__':

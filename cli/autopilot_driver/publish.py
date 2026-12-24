@@ -438,15 +438,31 @@ def push_run(args, sdir, meta, st, story, ops):
     host, why = prhost.pr_tool(folder, url)
     no_tool = bool(why)
 
+    def remember(pr):
+        """The identity of the request goes into flow.json at once: a later publish reads it."""
+        if pr:
+            try:
+                prhost.remember(meta.get('flow'), branch, base, pr['url'])
+            except (FlowError, common.LockTimeout) as exc:
+                die(f'pushed, but could not record the pull request in flow.json: {exc}')
+
     def find_pr():
-        """The open request of the branch, reused; one that an earlier run of this operation
-        created (the journal holds its intent) counts as created by it."""
-        existing = None if why else prhost.open_pr_of(folder, host, branch, url)
-        if not existing:
+        """The request of the branch that this publish respects (`prhost.existing_pr`): the one
+        that it reuses, or the reason of no new one. None when a new one may open. One that an
+        earlier run of this operation created (the journal holds its intent) counts as created
+        by it. By hand only an open request counts; the conductor reads it in each state."""
+        if why:
             return None
-        pr = prhost.reuse_pr(existing, branch, base, strict=bool(story))
+        pr, blocked = prhost.existing_pr(
+            meta.get('flow'), folder, host, branch, url, base,
+            local if getattr(args, 'conductor', False) else None, strict=bool(story))
+        if blocked:
+            return {'pr': None, **blocked}
+        if not pr:
+            return None
         if j.data.get('pr_create'):
-            pr = dict(pr, created=True, draft=bool(existing.get('draft')))
+            pr = dict(pr, created=True)
+        remember(pr)
         return {'pr': pr, 'skipped': None}
 
     def create():
@@ -455,6 +471,7 @@ def push_run(args, sdir, meta, st, story, ops):
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
             pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft)
+        remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 
     stored = j.mark('pull-request') is not None
@@ -478,4 +495,5 @@ def push_run(args, sdir, meta, st, story, ops):
         pr = dict(pr, draft=bool(skipped))
     if reasons and pr and pr.get('created') and pr.get('draft'):
         note = 'opened as a draft: ' + '; '.join(reasons)
-    return finish(skipped, note=note, complete=bool(pr or why), pr=pr)
+    return finish(skipped, note=note, complete=bool(pr or why), pr=pr,
+                  **{k: made[k] for k in ('request_state', 'request_url') if k in made})

@@ -395,12 +395,14 @@ def publish_epic(flow, body=None, title=None, close=True):
     """`design publish`: the final pull request from epic/<slug> into the flow's base branch.
 
     It opens as a draft while a story is not done, and a reused draft becomes ready when
-    every story is done. The stored backlog items of stories that did
+    every story is done. close false is the mode of the conductor: then a closed or merged
+    request of the branch counts too (`prhost.existing_pr`), and the result names one that blocks
+    a new request (`request_state`, `request_url`). The stored backlog items of stories that did
     not merge are written and committed first. With every story done, the design moves to the
     completed folder before the push (designmove). The base is the recorded one; it must be on
     the remote, and an open request of the branch must go into it. No journal: a rerun after
     a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) finds the moved design, the push
-    (push_branch checks the remote) and the open request (open_pr looks it up), so it moves the
+    (push_branch checks the remote) and the request (open_pr looks it up), so it moves the
     design once, pushes once and opens one request. With every story done and its request open,
     the flow is done (flowdone), unless close is false: the conductor (Story 14) closes the flow
     itself, only when the request can merge (`conductepic`).
@@ -435,12 +437,14 @@ def publish_epic(flow, body=None, title=None, close=True):
         pushed = push_branch(wt, remote, branch)
         common.crash_point('design-publish.pushed')  # a rerun finds the push and the request
         _, url = git_remote(wt, remote)  # the request goes where the branch was pushed
+        head = None if close else git_ok(wt, 'rev-parse', f'refs/heads/{branch}')
         try:
-            pr, skipped = prhost.open_pr(
+            made = prhost.open_pr(
                 wt, url, branch, base, title or epic.get('title') or branch,
-                body or epic_body(info), bool(waiting), strict=True)
+                body or epic_body(info), bool(waiting), strict=True, flow=flow, commit=head)
         except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
             raise FlowError(str(exc))
+        pr, skipped = made.pop('pr'), made.pop('skipped')
         if pr and not waiting and pr.get('draft'):  # reused: opened while a story was not done
             skipped = prhost.mark_ready(wt, remote_host(url, wt), pr['url'])
             pr['draft'] = bool(skipped)
@@ -453,7 +457,7 @@ def publish_epic(flow, body=None, title=None, close=True):
             info['epic'].update(pr=pr['url'], published_at=now(), published_all=not waiting,
                                published_waiting=waiting)
             done = close and not waiting and close_epic(info)
-    return {'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
+    return {**made, 'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,
             'draft': bool(pr.get('draft')) if pr else bool(waiting),
             'backlog': {'items': landed, 'commit': backlog}}
