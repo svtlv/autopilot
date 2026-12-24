@@ -30,8 +30,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
     decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
-    epicstory, flows, mirror, procinfo, publish, questions, readers, remotes, retry, sessions,
-    sessionstop, watch)
+    epicstory, flows, guard, mirror, procinfo, publish, questions, readers, remotes, retry, sessions,
+    sessionstop, watch, watchdog)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -359,6 +359,48 @@ class Mirrored(Lost, decisions.DecisionCase):
         self.assertEqual((len(self.restores()), len(self.launch.calls)), (2, 1))
         self.end(self.rec, status='failed')
         self.assertEqual(len(self.advance(self.rec)['starts']), 2)  # today's path: a new start
+
+    def lose_model(self, rec):
+        """The supervisor of the model is gone, and the session is no young one."""
+        sdir = self.folder(rec['session'])
+        meta, st = (common.read_json(sdir / name) for name in ('session.json', 'state.json'))
+        meta.update(created=meta['created'] - watchdog.START_GRACE_S,
+                    start_branch=guard.current_branch(guard.run_folder(meta)))
+        common.write_json(sdir / 'session.json', meta)
+        common.write_json(sdir / 'state.json', dict(st, pid=decisions.dead_pid()))
+        guard.start(sdir, meta)
+
+    def watch(self, rec):
+        """What one check of the watchdog does with the model; its resume child is a call here."""
+        def child(session, env):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+                control.cmd_resume(argparse.Namespace(session=session, by=guard.WATCHDOG))
+            return end.exception.code, out.getvalue()
+        everyone = watchdog.load_sessions()
+        with mock.patch.object(watchdog, 'resume_child', child):
+            return watchdog.check_session(everyone[rec['session']], everyone, common.now())
+
+    def test_a_lost_model_gets_its_restart_when_its_record_is_back(self):
+        """A power loss can stop the supervisor and damage the record at the same time."""
+        self.lose_model(self.rec)
+        sdir, meta = self.folder(self.rec['session']), self.meta(self.rec['session'])
+        for how in ('denied', 'damaged'):
+            with self.subTest(how=how):
+                with self.unreadable(self.rec['ref'], how) if how == 'denied' \
+                        else contextlib.nullcontext(self.lose_record(self.rec['ref'], how)):
+                    found = self.watch(self.rec)
+                    self.assertEqual((found.action, found.work), (watchdog.RETRY, True))
+                    self.assertIn('cannot be read now', found.reason)
+                    with self.assertRaises(common.LockTimeout):  # an account switch waits too
+                        control.check_resume(sdir, meta)
+                for _ in range(2):  # the second read asks the mirror
+                    view = self.advance(self.rec)
+                self.assertEqual((view['state'], view['session']), ('lost', self.rec['session']))
+                everyone = watchdog.load_sessions()
+                self.assertEqual(watchdog.decide(everyone[self.rec['session']], everyone,
+                                                 common.now()).action, watchdog.RESTART)
+                control.check_resume(sdir, meta)
 
     def test_an_access_error_replaces_no_file(self):
         self.limits(record_retries=3)

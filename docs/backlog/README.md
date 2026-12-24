@@ -128,6 +128,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The question stays open until the flow ends, and its answer has no effect.
 74. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
     The batch blocks one story or refuses the change, and the other stories go on.
+75. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
+    With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
 
 ## Not worth doing now (`worth: no`)
 

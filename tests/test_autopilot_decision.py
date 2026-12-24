@@ -834,7 +834,8 @@ class Limits(DecisionCase):
         record.rename(kept)
         with self.assertRaisesRegex(flows.FlowError, 'record of its decision is gone'):
             control.check_resume(self.folder(sid), self.meta(sid))
-        with mock.patch.object(common, 'on_lost', lambda path: kept.rename(record)), \
+        with mock.patch.object(common, 'on_lost',
+                               lambda path: path == record and kept.rename(record)), \
                 self.assertRaisesRegex(flows.FlowError, 'its decision ended'):
             control.check_resume(self.folder(sid), self.meta(sid))
 
