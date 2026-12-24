@@ -264,14 +264,14 @@ def removed_rows(data, lines):
 
 
 def invalid_rows(data, repo, files, lines):
-    """The values that the last check of repo proved not valid, and the response times that the
-    driver cannot parse now. A change whose line is gone is not open."""
+    """The values that the last check of repo proved not valid, and the autopilot settings that
+    the driver cannot parse now. A change whose line is gone is not open."""
     checked = (data.get('repos') or {}).get(repo_key(repo)) or {}
     found = [(tool, entry.get('version'), bad) for tool, entry in checked.items()
              for bad in entry.get('invalid') or ()]
     version = autopilot_version()
     found += [('autopilot', version, bad)
-              for bad in configvalid.response_times(files['autopilot'])]
+              for bad in configvalid.autopilot_values(files['autopilot'])]
     for tool, version, bad in found:
         section, key = setting = bad['section'], bad['key']
         if bad['file'] not in lines[tool].get(setting, ()):

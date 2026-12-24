@@ -3,7 +3,8 @@
 ralphex and agrouter load a copy of the global and repository files in a temporary folder. The
 copy has no comment, no secret, no `vcs_command`, no notification setting and no `log_dir`. So
 the check runs no configured command, starts no channel, writes nothing outside the folder,
-uses no key and sends no request. The response times of autopilot are parsed in this process.
+uses no key and sends no request. The values that the driver reads from the autopilot config are
+parsed in this process.
 No result holds a value of a user file or the text of a tool.
 """
 import json
@@ -17,7 +18,7 @@ from pathlib import Path
 from . import common
 from .ini import (config_lines, ini_active, is_secret_key, key_as_read, names_secret,
                   quoted_rest, read_config, reader, section_name, SECRET_ARG, split_key)
-from .timing import parse_duration, POLICY
+from .timing import ACTIVE_KEY, EPIC_SECTION, parse_active, parse_duration, POLICY
 
 TIMEOUT_S = 30
 SCOPES = ('global', 'local')  # the words of both tools, in the order of the config paths
@@ -213,12 +214,20 @@ def unchecked(tool, key):
                                           ('log_dir',) if tool == 'agrouter' else ())
 
 
-def unreadable_time(section, key, value):
-    """True for a response time that the driver cannot parse."""
-    if section != 'timeouts' or key.removesuffix('.remind') not in POLICY:
+def value_parser(section, key):
+    """The parser of an autopilot setting that the driver reads, or None for another setting."""
+    if section == 'timeouts' and key.removesuffix('.remind') in POLICY:
+        return parse_duration
+    return parse_active if (section, key) == (EPIC_SECTION, ACTIVE_KEY) else None
+
+
+def unreadable_value(section, key, value):
+    """True for a value of the autopilot config that the driver cannot parse."""
+    parse = value_parser(section, key)
+    if not parse:
         return False
     try:
-        parse_duration(value)
+        parse(value)
     except ValueError:
         return True
     return False
@@ -234,7 +243,7 @@ def check_setting(tool, program, section, key, lines):
     head = [f'[{section}]'] if section else []
     text = '\n'.join(head + [SECRET_ARG.sub(r'\1<set>', line) for line in lines]) + '\n'
     if tool == 'autopilot':
-        return not any(unreadable_time(*found) for found in ini_active(text))
+        return not any(unreadable_value(*found) for found in ini_active(text))
     if not program or tool == 'ralphex' and can_hold(text, BLOCKED):
         raise NotRun
     out, err = load(tool, program, {'global': text})
@@ -244,10 +253,11 @@ def check_setting(tool, program, section, key, lines):
     return False if found[0][1:] == (section, key) else None
 
 
-def response_times(paths):
-    """[{section, key, file}] of the response times that the driver cannot parse.
+def autopilot_values(paths):
+    """[{section, key, file}] of the autopilot settings that the driver cannot parse.
 
-    The value of the last file that sets a key counts, as load_policy merges the files.
+    The value of the last file that sets a key counts, as load_policy and max_active merge the
+    files.
     """
     effective = {}
     for path in paths:
@@ -256,8 +266,8 @@ def response_times(paths):
         except (OSError, ValueError):
             continue
         for section, key, value in ini_active(text):
-            if section == 'timeouts' and key.removesuffix('.remind') in POLICY:
-                effective[key] = value, str(path)
-    return [{'section': 'timeouts', 'key': key, 'file': path}
-            for key, (value, path) in effective.items()
-            if unreadable_time('timeouts', key, value)]
+            if value_parser(section, key):
+                effective[section, key] = value, str(path)
+    return [{'section': section, 'key': key, 'file': path}
+            for (section, key), (value, path) in effective.items()
+            if unreadable_value(section, key, value)]

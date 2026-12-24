@@ -50,6 +50,12 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 - **CRITICAL: every task MUST include new/updated tests**
 - **CRITICAL: all tests must pass before starting next task**
 
+## Safety rules for every task (autopilot)
+
+- Run each test or smoke test with your own folder: make it with `mktemp -d`, keep it in a variable with a new name (for example `TMP_STATE`) and use it inside one shell call.
+- Never delete or write the live autopilot state folder (`~/.local/state/autopilot`), a flow file, the state mirror or the worktree of another story.
+- Never run `rm` on this worktree, the state root or the mirror, or on `AUTOPILOT_STATE_DIR` or another variable that the runner set.
+
 ## Implementation Steps
 
 ### Task 1: Read the key and prove a bad value
@@ -60,12 +66,12 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 - Modify: `cli/autopilot_driver/configchanges.py`
 - Modify: `tests/test_autopilot_changes.py`
 
-- [ ] in `timing.py` add the default `MAX_ACTIVE = 3`, the names of the section (`epic`) and the key (`max_active_stories`), and `parse_active(text)`: a whole number of 1 or more, else `ValueError`
-- [ ] add `timing.max_active(repo=None)`: it reads each file of `autopilot_config_paths(repo)` that exists with `ini.read_config()`, as `configvalid.response_times` does, and the last file that sets the key counts. Do not use `autopilot_config` here: its `Path.read_text()` has no limit, and a pipe can block `flows.set_step()` while it holds the flow lock. It gives `MAX_ACTIVE` for no key, a bad value, or an `OSError` or `ValueError` of a file; update the module docstring
-- [ ] in `configvalid.py` extend `unreadable_time` and `response_times` to the new key, and give them names that fit both settings (for example `unreadable_value` and `autopilot_values`); keep the rule that the last file that sets a key counts; `check_setting` then refuses a bad new value too
-- [ ] update the call and the docstring of `configchanges.invalid_rows`
-- [ ] write tests in `tests/test_autopilot_changes.py`: default, global value, repository value over the global value, each kind of bad value, a file that is not UTF-8, a file over the size limit of `read_config`, a config file that is a named pipe (it gives 3 and does not block; skip this case on Windows); an `invalid` row for `[epic] max_active_stories = 0`, and `config-changes --set` that refuses a bad value and writes a good one
-- [ ] run `python3 -m unittest tests.test_autopilot_changes` - must pass before task 2
+- [x] in `timing.py` add the default `MAX_ACTIVE = 3`, the names of the section (`epic`) and the key (`max_active_stories`), and `parse_active(text)`: a whole number of 1 or more, else `ValueError`
+- [x] add `timing.max_active(repo=None)`: it reads each file of `autopilot_config_paths(repo)` that exists with `ini.read_config()`, as `configvalid.response_times` does, and the last file that sets the key counts. Do not use `autopilot_config` here: its `Path.read_text()` has no limit, and a pipe can block `flows.set_step()` while it holds the flow lock. It gives `MAX_ACTIVE` for no key, a bad value, or an `OSError` or `ValueError` of a file; update the module docstring
+- [x] in `configvalid.py` extend `unreadable_time` and `response_times` to the new key, and give them names that fit both settings (for example `unreadable_value` and `autopilot_values`); keep the rule that the last file that sets a key counts; `check_setting` then refuses a bad new value too
+- [x] update the call and the docstring of `configchanges.invalid_rows`
+- [x] write tests in `tests/test_autopilot_changes.py`: default, global value, repository value over the global value, each kind of bad value, a file that is not UTF-8, a file over the size limit of `read_config`, a config file that is a named pipe (it gives 3 and does not block; skip this case on Windows); an `invalid` row for `[epic] max_active_stories = 0`, and `config-changes --set` that refuses a bad value and writes a good one
+- [x] run `python3 -m unittest tests.test_autopilot_changes` - must pass before task 2
 
 ### Task 2: Use the configured limit for the start of stories
 

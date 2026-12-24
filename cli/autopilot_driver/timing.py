@@ -1,4 +1,5 @@
-"""Durations, the response-time policy and the policy, timer and ask-timer commands."""
+"""Durations, the response-time policy, the limit of active stories and the policy, timer and
+ask-timer commands."""
 import os
 import re
 import time
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from . import common
 from .common import die, emit, now, read_json, state_root, write_json
-from .ini import ini_active
+from .ini import ini_active, read_config
 
 
 def go_duration(text):
@@ -42,6 +43,12 @@ POLICY = {
     'triage': (900, None, 'one story or an epic: the path of a new task'),
     'design': (3600, 900, 'design (epic) draft review'),
 }
+
+
+# the number of stories of one epic that plan, run or merge at the same time, and the key of the
+# autopilot config that changes it: `[epic] max_active_stories`
+MAX_ACTIVE = 3
+EPIC_SECTION, ACTIVE_KEY = 'epic', 'max_active_stories'
 
 
 # the reason of an implement decision that `[timeouts] decide = 0` made: nobody was asked
@@ -87,6 +94,33 @@ def autopilot_config(section, repo=None):
                 if sec == section:
                     values[key] = value
     return values
+
+
+def parse_active(text):
+    """The limit of active stories: a whole number of 1 or more, else ValueError."""
+    number = str(text).strip()
+    if not re.fullmatch('[0-9]+', number) or int(number) < 1:
+        raise ValueError(f'bad number of active stories: {number}')
+    return int(number)
+
+
+def max_active(repo=None):
+    """The limit of active stories of repo (else of the repository of the current folder).
+
+    The last file of autopilot_config_paths that sets the key counts. MAX_ACTIVE with no key,
+    with a bad value and with a file that cannot be read. read_config refuses a pipe and a large
+    file, so this call cannot block a caller that holds a lock.
+    """
+    value = None
+    try:
+        for cfg in autopilot_config_paths(repo):
+            if cfg.exists():
+                for section, key, found in ini_active(read_config(cfg)):
+                    if (section, key) == (EPIC_SECTION, ACTIVE_KEY):
+                        value = found
+        return MAX_ACTIVE if value is None else parse_active(value)
+    except (OSError, ValueError):
+        return MAX_ACTIVE
 
 
 def load_policy(bad=None):

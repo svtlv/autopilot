@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -22,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, configchanges, configvalid, configwrite, gate, resources, templaterecord,
-    templates)
+    cli, common, configchanges, configvalid, configwrite, gate, ini, resources, templaterecord,
+    templates, timing)
 
 FIXTURES = ROOT / 'tests/fixtures'
 EXE = '.cmd' if os.name == 'nt' else ''
@@ -541,6 +542,75 @@ class Writes(WriteCase):
         self.assertEqual((out['open'], mine.read_text(encoding='utf-8')),
                          (False, '[timeouts]\ndecide = 2h\n'))
         self.assertEqual(self.loads, [])
+
+
+BAD_ACTIVE = ('autopilot', 'epic', 'max_active_stories', 'invalid')
+
+
+def active(value):
+    return f'[epic]\nmax_active_stories = {value}\n'
+
+
+class ActiveStories(WriteCase):
+    """`[epic] max_active_stories`: the reader of the limit and the proof of a bad value."""
+
+    def setUp(self):
+        super().setUp()
+        self.mine = self.tmp / 'autopilot.config'
+
+    def limit(self):
+        return timing.max_active(str(self.repo))
+
+    def test_the_repository_value_wins_over_the_global_value(self):
+        self.assertEqual(self.limit(), 3)  # no file
+        self.write(self.mine, '[timeouts]\ndecide = 30m\n')
+        self.assertEqual(self.limit(), 3)  # no key
+        self.write(self.mine, active(5))
+        self.assertEqual((self.limit(), timing.max_active()), (5, 5))
+        self.local(active(1), '.autopilot/config')
+        self.assertEqual((self.limit(), timing.max_active()), (1, 1))
+        self.write(self.mine, active('two'))  # the repository file sets the key last
+        self.assertEqual((self.limit(), self.changes()), (1, []))
+
+    def test_a_bad_value_gives_the_default_and_is_invalid(self):
+        self.write(self.mine, active(5))
+        for value in ('0', '-1', '+2', '1.5', 'two', ''):
+            with self.subTest(value=value):
+                own = self.local(active(value), '.autopilot/config')
+                self.assertEqual(self.limit(), 3)
+                found = self.changes()
+                self.assertEqual(self.slots(found), [BAD_ACTIVE])
+                self.assertEqual(found[0]['file'], str(own))
+
+    def test_a_file_that_cannot_be_read_gives_the_default(self):
+        self.write(self.mine, active(5))
+        own = self.local(active(4), '.autopilot/config')
+        self.assertEqual(self.limit(), 4)
+        for name, data in (('not UTF-8', active(4).encode() + b'# \xff\n'),
+                           ('too large', active(4).encode() + b'#' * ini.MAX_CONFIG_BYTES)):
+            with self.subTest(name):
+                own.write_bytes(data)
+                self.assertEqual(self.limit(), 3)
+
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'no named pipe on Windows')
+    def test_a_named_pipe_gives_the_default_and_does_not_block(self):
+        self.write(self.mine, active(5))
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        os.mkfifo(own)
+        got = []
+        call = threading.Thread(target=lambda: got.append(self.limit()), daemon=True)
+        call.start()
+        call.join(30)
+        self.assertEqual(got, [3])
+
+    def test_config_changes_sets_only_a_good_value(self):
+        self.write(self.mine, active(0))
+        ident = self.change('max_active_stories')
+        self.refused('invalid_value', ident, 'user', '--value', 'two')
+        out = self.put(ident, 'user', '--value', '4', '--write')
+        self.assertEqual((out['open'], self.mine.read_text(encoding='utf-8')),
+                         (False, active(4)))
 
 
 def section(path, heading=None):
