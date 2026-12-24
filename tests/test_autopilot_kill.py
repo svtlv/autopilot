@@ -36,7 +36,8 @@ DRIVER_DOC = ROOT / 'plugin/skills/autopilot/references/driver.md'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
     backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, epicsync, flows, gate,
-    gitlock, journal, layout, procinfo, publish, questions, retry, runcmd, sessions, steps)
+    gitlock, journal, layout, procinfo, publish, questions, retry, runcmd, sessionlaunch,
+    sessions, steps)
 from autopilot_driver.supervisor import Supervisor  # noqa: E402
 from autopilot_driver.worktree import porcelain_paths  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1522,7 +1523,7 @@ class SupervisorRegistration(KillCase):
     def test_the_registration_waits_for_the_register_lock(self):
         lock = self.sdir / 'register.lock'
         with common.file_lock(lock):
-            with mock.patch.object(sessions, 'REGISTER_WAIT_S', 0.3), \
+            with mock.patch.object(sessionlaunch, 'REGISTER_WAIT_S', 0.3), \
                     self.assertRaises(common.LockTimeout):
                 self.registered({'status': 'starting'})
         self.assertNotIn('pid', common.read_json(self.sdir / 'state.json'))

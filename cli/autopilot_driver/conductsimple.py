@@ -39,6 +39,10 @@ Rules of the run:
   rule).
 - The limit rule starts the run again in the folder of the run (`start_again`), never in a second
   worktree.
+- A kill can leave a recorded run with no supervisor (`flowreopen` records the new run of an ended
+  flow first). Before the conductor finishes such a start, it reads the final request (`unstarted`).
+  A merged request: nothing starts, and the flow and the record end (`end_merged`). A request that
+  cannot be read: the driver question of a run that did not start.
 
 Rules of the change requests (Story 13, `AP change add`):
 - `changeapply.route` runs first in each pass. It puts an open change into the text of a plan
@@ -62,17 +66,18 @@ Rules of the publish:
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
 Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
-`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `decide`, `flowdone`,
-`flows`, `layout`, `place`, `publish`, `publishretry`, `questions`, `remotes`, `runcmd`,
-`simpledecide`, `simpleexplain` and `simplestory`. Only `conductor` imports it.
+`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `control`, `decide`,
+`flowdone`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`, `questions`,
+`remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. Only `conductor` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstory, decide, flowdone, flows, layout, publish, publishretry,
-    questions, remotes, runcmd, simpledecide, simpleexplain, simplestory)
+    conductpush, conductrec, conductstory, control, decide, flowdone, flowreopen, flows, guard,
+    layout, publish, publishretry, questions, remotes, runcmd, simpledecide, simpleexplain,
+    simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
 
@@ -216,6 +221,10 @@ def run(conductor, story, rec, info):
     """Find or start the run of the plan, and watch it to its end."""
     flow, first = conductor.flow, story['run_session']
     opened = conductheal.open_worktree_journal(flow, story['plan_file'])
+    late = unstarted(flow, first)
+    why = flowreopen.final_request(info) if opened or late else None
+    if why:
+        return not_opened(conductor, late, why)
     if opened or not first:
         found = None if opened else conductheal.last_run(flow, SIMPLE_ID)
         first = adopt(conductor, info, found) if found else start(conductor, story, info)
@@ -225,6 +234,46 @@ def run(conductor, story, rec, info):
     return conductstory.watch_run(conductor, SIMPLE_ID, story, rec, first,
                                   functools.partial(ran, flow),
                                   functools.partial(start_again, conductor, info))
+
+
+def unstarted(flow, session):
+    """The run whose start a kill left open, with no registered supervisor: the newest one of the
+    resume chain of session, or the newer run that replaced it after its end (as in
+    `conductstory.watch_run`). None when there is none, or when nobody knows its state."""
+    newest = session and guard.newest(session)
+    st = conductheal.state_of(newest) if newest else {}
+    if st.get('pid') and st.get('status') in ('failed', 'stopped'):
+        newest = conductfail.newer_run(flow, SIMPLE_ID, newest)
+        st = conductheal.state_of(newest) if newest else {}
+    return newest if st and not st.get('pid') else None
+
+
+def not_opened(conductor, session, why):
+    """The final request does not let the run session start (`flowreopen.final_request` gives why):
+    the end of the flow when it is merged, else the driver question."""
+    if why.endswith(flowreopen.MERGED):
+        return end_merged(conductor, session, why)
+    return not_started(conductor, why)
+
+
+def end_merged(conductor, session, why):
+    """The final request is merged, so the run session (None: it has no folder yet) never starts: the
+    flow and the record end. A supervisor that registered first keeps the flow open: the next pass
+    follows its run."""
+    flow = conductor.flow
+
+    def runs():
+        """Under the flow lock: the launch of the user is over. A late supervisor finds the end of
+        the session and starts no runner."""
+        if session is None:
+            return False
+        control.end_unregistered(conductprompt.session_folder(session), why)
+        return bool(conductheal.state_of(session).get('pid'))
+    if session:
+        conductrec.update_story(flow, SIMPLE_ID, run_session=session)
+    if not flowdone.close_run(flow, f'no run starts: {why}', unless=runs):
+        return None
+    return close(conductor)
 
 
 def ran(flow, session):
@@ -299,6 +348,10 @@ def publish_stage(conductor, story, info):
     flow, session = conductor.flow, story['run_session']
     newer = conductfail.newer_run(flow, SIMPLE_ID, session)
     if newer:
+        late = unstarted(flow, newer)
+        why = flowreopen.final_request(info) if late else None
+        if why:
+            return not_opened(conductor, late, why)
         if not conductheal.launched(flow, newer):  # a kill can leave the start of the run open
             note(flow, f'the conductor could not finish the start of the run {newer}',
                  'the run of the flow stays as it is')

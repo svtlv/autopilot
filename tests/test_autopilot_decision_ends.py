@@ -8,6 +8,8 @@ restart of the conductor is a new object with the same state folder.
 `no_source` gives the end `unrecovered` at once: the record and `job.md` are gone, and the caller has
 no source. A prompt has a source, so there the new decision gives up (`gives_no_result`), or its story
 has no decision start left.
+
+`ResumedStart` is about a start that ended and that `AP resume` runs again: the record is there.
 """
 import argparse
 import contextlib
@@ -23,8 +25,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeresume, common, conductanswer, conductend, conductepic, conductfix, conductprompt, decide,
-    decidecli, decidelost, decidestore, flows, publish, questions, simpleexplain)
+    changeresume, common, conductanswer, conductend, conductepic, conductfix, conductprompt, control,
+    decide, decidecheck, decidecli, decidelost, decidestore, decidetries, flows, guard, publish,
+    questions, sessions, simpleexplain)
 import test_autopilot_change_run as change_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor as conductor_tests  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -436,6 +439,137 @@ class EndStages(Ends, end_tests.EndCase):
         self.assertNotIn('conflicts', self.step_info())
         self.assert_blocked()
         self.assertEqual(len(self.merges), 1)  # the one that stopped on the conflict
+
+
+class ResumedStart(Ends, end_tests.EndCase):
+    """`AP resume` of a decision start that ended (`decidetries.save_head`): the commits that the owner
+    made before the resume are not the fix of a model. The worktree of story 1 is a real repository."""
+
+    def setUp(self):
+        super().setUp()
+        self.kill = None  # `before` or `after` the launch: the next resume dies there
+        patcher = mock.patch.object(sessions, 'launch_reserved', self.launch_model)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.limits(decision_retry_delay='5m')
+
+    def launch_model(self, sid, kind, target, cli_args, max_restarts, flow=None, extra=None):
+        """`sessions.launch_reserved`: a resume gives no `command`, which FakeLaunch needs."""
+        killed, self.kill = self.kill, None
+        if killed == 'before':
+            raise KeyboardInterrupt
+        result = self.launch(sid, kind, target, cli_args, max_restarts, flow,
+                             {'command': {'argv': []}, **extra})
+        if killed == 'after':
+            raise KeyboardInterrupt
+        return result
+
+    def fixing(self):
+        """The checks of story 1 failed, and the model works on them; its ref."""
+        self.ran()
+        self.first = self.commit('1', 'story.txt')
+        self.advance()  # it publishes the commit
+        self.checks_fail()
+        self.assertIsNone(self.advance())
+        return self.newest(CI)
+
+    def times_out(self, ref):
+        """The newest model of the decision ends with no result."""
+        self.end(guard.newest(self.decision(ref)['session']), status='failed', last_error='timeout')
+        self.advance()
+
+    def ended(self):
+        """The first start ended with no commit, and the decision waits for the next one; its ref."""
+        ref = self.fixing()
+        self.times_out(ref)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], rec['end_head'], rec['starts'][0]['head']),
+                         ('waiting', self.first, self.first))
+        return ref
+
+    def resume(self, ref):
+        """The real `AP resume` of the start; the new session."""
+        sdir = self.folder(self.decision(ref)['session'])
+        with decide.in_folder(self.repo):  # the resume changes the folder
+            return control.resume_session(sdir, common.read_json(sdir / 'session.json'))['session']
+
+    def dies(self, ref, point):
+        self.kill = point
+        with self.assertRaises(KeyboardInterrupt):
+            self.resume(ref)
+
+    def heads(self, ref):
+        """(`head` of the only start, `end_head` of the decision)."""
+        rec = self.decision(ref)
+        [begun] = rec['starts']
+        return begun['head'], rec['end_head']
+
+    def assert_no_fix(self, ref, head):
+        """The resumed model ends with no commit: the commit head of the owner is not its fix."""
+        published = len(self.publishes)
+        self.times_out(ref)
+        rec = self.decision(ref)
+        self.assertNotEqual((rec['state'], rec['problem']), ('settled', decidecheck.COMMITTED))
+        self.assertEqual(self.heads(ref), (head, self.first))
+        self.assertEqual((self.stage(), len(self.publishes)), ('ci', published))
+
+    def assert_fix(self, ref, head, fix):
+        """The resumed model ended after its commit fix, and the story goes on with it."""
+        self.times_out(ref)
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], rec['problem']), ('settled', decidecheck.COMMITTED))
+        self.assertEqual((self.heads(ref), self.stage()), ((head, fix), 'ran'))
+
+    def test_a_commit_of_the_owner_before_the_resume_is_no_fix(self):
+        ref = self.ended()
+        owner = self.commit('1', 'owner.txt')
+        self.assertEqual(self.resume(ref), guard.newest(self.decision(ref)['session']))
+        self.assert_no_fix(ref, owner)
+
+    def test_a_commit_of_the_resumed_model_is_its_fix(self):
+        ref = self.ended()
+        owner = self.commit('1', 'owner.txt')
+        self.resume(ref)
+        self.assert_fix(ref, owner, self.commit('1', 'fix.txt'))
+
+    def test_a_killed_resume_with_no_model_takes_the_later_commit_of_the_owner_too(self):
+        ref = self.ended()
+        self.commit('1', 'owner.txt')
+        self.dies(ref, 'before')
+        owner = self.commit('1', 'more.txt')
+        self.resume(ref)
+        self.assert_no_fix(ref, owner)
+
+    def test_a_killed_resume_with_a_model_keeps_the_head(self):
+        ref = self.ended()
+        owner = self.commit('1', 'owner.txt')
+        self.dies(ref, 'after')
+        fix = self.commit('1', 'fix.txt')  # the model works while the resume is dead
+        self.resume(ref)
+        self.assertEqual(self.heads(ref)[0], owner)
+        self.assert_fix(ref, owner, fix)
+
+    def test_a_start_with_no_recorded_end_keeps_its_head(self):
+        ref = self.fixing()
+        fix = self.commit('1', 'fix.txt')  # its model made it, and no pass saw the end yet
+        self.end(self.decision(ref)['session'], status='failed', last_error='timeout')
+        self.resume(ref)
+        self.assert_fix(ref, self.first, fix)
+
+    def test_a_busy_or_unreadable_record_starts_no_model_and_the_next_resume_goes_on(self):
+        ref = self.ended()
+        owner, calls = self.commit('1', 'owner.txt'), len(self.launch.calls)
+        flow, did = decide.parse_ref(ref)
+        with mock.patch.object(decidetries, 'HEAD_LOCK_S', 0), decide.record_lock(flow, did), \
+                self.assertRaises(common.LockTimeout):
+            self.resume(ref)
+        with mock.patch.object(decidestore, 'read_safe', return_value=(None, 'damaged')), \
+                self.assertRaises(common.LockTimeout):
+            self.resume(ref)
+        self.assertEqual((len(self.launch.calls), self.heads(ref)), (calls, (self.first,) * 2))
+        self.resume(ref)
+        self.assertEqual(len(self.launch.calls), calls + 1)
+        self.assert_no_fix(ref, owner)
 
 
 class FixAnswers(Ends, fix_tests.FixCase):

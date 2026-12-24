@@ -46,7 +46,7 @@ SCRIPT_USES = {
     ('qnudge', 'launch'): 'the detached nudge of a question',
     ('qnudge', 'launch_timer'): 'the detached nudge of a timer',
     ('sessions', 'write_shims'): 'the fzf and editor shims run the entry file with this Python',
-    ('sessions', 'start_job'): 'the detached supervisor of a session',
+    ('sessionlaunch', 'start_job'): 'the detached supervisor of a session',
     ('watchdog', 'child'): 'one child command of the watchdog',
     ('watchdogjob', 'own_job'): 'the job record names the Python and the entry file',
     ('watchdogjob', 'session_start'): 'the detached `watchdog ensure`',

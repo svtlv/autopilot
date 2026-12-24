@@ -13,18 +13,30 @@ again`) counts from the start.
     no access to the folder of a past decision ──► no_access (`record:<subject>:<id>`, open)
     the access is back ──► access (solved)
 
+`save_head` is the step `decision-head` of the resume journal (`control.resume_session`):
+
+    a start with a recorded end ─► (commits of the owner) ─► AP resume ─► the tip is its new `head`
+
+Note: `decide.end_head` compares the tip at the next end with this `head`. So only a commit of the
+resumed model counts as its fix.
+
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
 calls it under the lock of the decision.
 `conductfix` only reads `due` and `problem_id`, and `fixtries` reads `retries`.
 """
 from . import (
-    common, decidebudget, decidejob, decidelaunch, decidelegacy, decidestore, flows, guard, retry)
+    common, conductprogress, decidebudget, decidejob, decidelaunch, decidelegacy, decidestore, flows,
+    guard, retry)
 
 STEP = 'decision'  # the step of the retry rule, and the class of its problem
 READ_STEP = 'record'  # the step of the reads of a record that cannot be read (`decidelost`)
 DEFAULT_WAIT = retry.SHIPPED[STEP]['wait']  # of a start that has no time limit in any record
 STOPS = ('session-stopped', 'quiet')  # they come from a stop: no problem
+HEAD_STEP = 'decision-head'  # the step of the resume journal
+# how long a resume waits for the lock of the decision. The recovery of a lost record holds this lock
+# and waits for `resume.lock`, which the resume holds: a longer wait would block both
+HEAD_LOCK_S = 5
 
 
 def retries(flow):
@@ -102,6 +114,40 @@ def resumed(begun):
         return False
     st = common.read_json(common.state_root() / 'sessions' / newest / 'state.json', {}) or {}
     return bool(st.get('pid')) or st.get('status') == 'starting'
+
+
+def save_head(j, meta, runs):
+    """The step `decision-head` of the resume journal j: the branch tip becomes the `head` of a start
+    with a recorded end, before its new model starts. runs: the supervisor of the new session
+    registered, so the model can have made a commit and the value stays. With no such supervisor, a
+    rerun saves the tip again: only the owner can have made a commit since. LockTimeout: the lock of
+    the decision is busy, or its record cannot be read now; the journal stays open."""
+    again = j.mark(HEAD_STEP) is not None
+    saved = j.step(HEAD_STEP, lambda: {} if runs else new_head(meta))
+    if again and not runs:
+        new_head(meta, always=bool((saved or {}).get('head')))
+
+
+def new_head(meta, always=False):
+    """Save the branch tip as the new `head` of the newest start of the decision of a decide session:
+    {'head': tip}, or {} when the start has no recorded end (its commits are of the model) or the
+    event needs no commit. always: an earlier try of this resume saved it already."""
+    flow, _, did = str(meta.get('decision') or '').rpartition('.')
+    if not decidelaunch.is_decide(meta) or not flow:
+        return {}
+    with decidestore.record_lock(flow, did, wait=HEAD_LOCK_S):
+        rec, why = decidestore.read_safe(flow, did)
+        if rec is None:
+            raise common.LockTimeout(f'the record of decision {did} cannot be read now ({why})')
+        begun = rec['starts'][-1] if rec['starts'] else {}
+        if not (always or begun.get('end')):
+            return {}
+        tip = conductprogress.head_now(flow, rec['event'], rec.get('story'))
+        if not (begun and tip):
+            return {}
+        begun['head'] = tip
+        decidestore.save(rec)
+    return {'head': tip}
 
 
 def due(rec):

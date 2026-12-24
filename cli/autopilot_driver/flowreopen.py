@@ -60,7 +60,7 @@ def blocker(flow, sid=None):
     if info is None:
         return f'unknown flow {flow}: it has no flow.json'
     why = _refusal(info, conductrec.read(flow), flows.step_id(sid))
-    return why or _final_request(info)
+    return why or final_request(info)
 
 
 def due(flow, info):
@@ -88,13 +88,20 @@ def ended(flow):
 
 
 def drop_mark(flow, why):
-    """End a reopening that must not finish: remove the mark, with one note. No mark, no write."""
+    """End a reopening that must not finish: the record is `done` again (a kill can come after
+    `reopen` wrote it), then the mark goes, with one note. No mark, no write: it can go while this
+    waits for the lock, because the call that made it completes the reopening."""
     if MARK not in (flows.load_flow(flow) or {}):
         return
     with flows.edit_flow(flow) as info:
-        info.pop(RUN, None)
-        if info.pop(MARK, None) is not None:
-            flowdone.note(flow, 'the flow does not open again', why)
+        if MARK not in info:
+            return
+        if conductrec.read(flow) is not None:
+            conductrec.update(flow, state='done', step='done')  # first: a kill keeps the mark
+            common.crash_point('reopen.dropped')
+        for key in (MARK, RUN):
+            info.pop(key, None)
+        flowdone.note(flow, 'the flow does not open again', why)
 
 
 def completed(info, rec, sid=None):
@@ -109,9 +116,9 @@ def completed(info, rec, sid=None):
 def reopen(flow, sid=None, held=None, run=None, **fields):
     """Open the flow again for the story sid (None: no story, as for a resume or a new run). The
     caller calls `blocker` first. held: the path of `flow.lock` that the caller holds
-    (`sessions.launch_lock`). run: the id of the new run session that starts; only a SIMPLE flow
-    records it. fields: `reason`, `plan`, `session` and `pr` of `set_step`. The result has the form
-    of `set_step`. FlowError: a refusal under the locks."""
+    (`sessionlaunch.launch_lock`). run: the id of the new run session that starts; only a SIMPLE
+    flow records it. fields: `reason`, `plan`, `session` and `pr` of `set_step`. The result has the
+    form of `set_step`. FlowError: a refusal under the locks."""
     flows.require_flow(flow)  # no lock file in the folder of an unknown flow
     sid, folder = flows.step_id(sid), common.flow_dir(flow)
     lock = contextlib.nullcontext() if held else common.file_lock(folder / 'flow.lock')
@@ -174,8 +181,9 @@ def _refusal(info, rec, sid):
     return None
 
 
-def _final_request(info):
-    """Why the recorded final request of the flow keeps it closed, or None. One read of the host."""
+def final_request(info):
+    """Why the recorded final request of the flow keeps it closed, or None. One read of the host, and
+    none for a flow with no request. A reason that ends with MERGED is for good."""
     url = (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
     if not url:
         return None

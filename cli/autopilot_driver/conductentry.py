@@ -20,7 +20,8 @@ again, or the process of the requeue runs after it.
 Rules:
 - A flow that is due (`flowreopen.due`) opens again first: a reopening that a kill stopped, or a
   queued story of an ended flow. A refusal keeps the open question of the epic step. A refusal for
-  a merged final request also removes the mark, so the watchdog starts no conductor again.
+  a merged final request also sets the record to `done` and removes the mark, so the watchdog starts
+  no conductor again.
 - One conductor for each flow: the process holds the lock `conductor.lock` while it runs.
 - A pending or quiet flow, or a record that is `done` or `stopped`: it exits with no work.
 - Only a start by a requeue waits for the lock (the default wait of `common.file_lock`). Each

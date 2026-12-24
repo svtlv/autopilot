@@ -69,7 +69,7 @@ from .watch import answer_pending
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
 POLL_S = float(os.environ.get('AUTOPILOT_CONDUCT_POLL_S', 2))
 # how long a quiet flow waits for the model of a change request that does not stop yet: longer than
-# `sessions.REGISTER_WAIT_S`, the time in which a supervisor may still register
+# `sessionlaunch.REGISTER_WAIT_S`, the time in which a supervisor may still register
 END_WAIT_S = 90
 FORMAT_EVENT = 'design-format'
 RESULT_EVENT = 'design-written'  # the event of the result line of a design session

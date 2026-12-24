@@ -381,8 +381,9 @@ def watch_run(conductor, sid, story, rec, first, done, restart):
     flow = conductor.flow
     newest = guard.newest(first)
     st = state_of(newest)
-    # a kill of `AP resume` left its start open: finish it before `follow`, so a retry finds it again
-    if newest != first and st.get('status') in ('starting', 'failed') and not st.get('pid') \
+    # a kill of `AP run` or `AP resume` left the start open: finish it before `follow`, so a retry
+    # finds it again. `newest == first`: `flowreopen` records a run before its supervisor starts
+    if st.get('status') in ('starting', 'failed') and not st.get('pid') \
             and not conductheal.launched(flow, newest):
         note(flow, f'the conductor could not finish the start of the run {newest}',
              f'the run of {name_of(sid)} stays as it is')

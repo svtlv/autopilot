@@ -24,7 +24,8 @@ from pathlib import Path
 import sys
 
 from . import (
-    common, conductprompt, decide, flows, guard, journal, sessions, sessionstop, simplestory)
+    common, conductprompt, decide, flows, guard, journal, sessionlaunch, sessions, sessionstop,
+    simplestory)
 
 FAILED_STARTS = sessionstop.FAILED
 state_of, may_hold = sessionstop.state_of, sessionstop.may_hold
@@ -66,10 +67,13 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
 def launched(flow, session):
     """True when the supervisor of the run session runs or has ended, or its launch is finished
     now. A kill between `session.json` and the supervisor leaves a session that no watchdog
-    restarts, and the limit rule makes its replacement with no journal."""
+    restarts: the limit rule makes its replacement with no journal, and `flowreopen` records a new
+    run of a SIMPLE flow before its supervisor starts. The command of the user can still start it:
+    `sessionlaunch.launch_supervisor` waits for that launch and starts no second supervisor."""
     folder = conductprompt.session_folder(session)
     meta = common.read_json(folder / 'session.json', {}) or {}
-    with sessions.register_lock(folder):  # a supervisor of a concurrent retry registers under it
+    # a supervisor of a concurrent retry registers under this lock
+    with sessionlaunch.register_lock(folder):
         st = state_of(session)
         if st.get('status') == 'failed' and not st.get('pid'):
             # the launch failed before its supervisor registered: no runner ran, so it is open again

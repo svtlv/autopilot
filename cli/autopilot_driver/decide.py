@@ -29,8 +29,8 @@ target.
 
 Rules:
 - A flow in `flows.QUIET_STATES` gets no model. `start` checks it first and makes no record.
-  `sessions.launch_supervisor` and `questions.add` reopen a done flow, so the check runs again right
-  before each `launch_reserved` call and each `questions.add` call: a quiet flow then settles
+  `sessionlaunch.launch_supervisor` and `questions.add` reopen a done flow, so the check runs again
+  right before each `launch_reserved` call and each `questions.add` call: a quiet flow then settles
   `gave-up` with no launch and no question. The window that stays is the time inside
   `launch_supervisor`; the flow lock of the launch covers it.
 - The command and its rights, never wider than those of a ralphex agent, are in `decidecommand`. The
@@ -47,6 +47,8 @@ Rules:
 - A session that resumes an ended start (`AP resume` during the delay) takes the place of the
   retry: the decision follows it and keeps its result. So does a session that ended with no
   supervisor and gets one later (`decidetries.resumed`). A decision that ended resumes no session.
+  Before that model starts, the resume saves the branch tip as the new `head` of the start
+  (`decidetries.save_head`): a commit of the owner after the first end is no commit of the model.
 - A start whose supervisor never registered gets the same id again, but not beside or after an
   `AP resume` of it. A resume that stopped before its supervisor registered is `lost`.
 - `step` holds `control.no_resume` while it can end the decision or start a model. While a resume
@@ -462,9 +464,10 @@ def repair_flow(flow):
 
 
 def end_head(rec, begun):
-    """`end_head` of the decision at the first end of the start begun: the tip of the branch when the
-    start moved it, else the value before (`head` of the decision when there is none). So a commit
-    that the owner makes later is not the commit of a model."""
+    """`end_head` of the decision at the first end of the start begun, and at the first end after each
+    resume of it: the tip of the branch when the model moved it, else the value before (`head` of the
+    decision when there is none). So a commit that the owner makes later, also before a resume, is
+    not the commit of a model."""
     tip = conductprogress.head_now(rec['flow'], rec['event'], rec['story'])
     if tip not in (None, begun.get('head') or rec.get('head')):
         return tip

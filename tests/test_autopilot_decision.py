@@ -24,7 +24,7 @@ from autopilot_driver import (  # noqa: E402
     cihost, ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget,
     decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
-    questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
+    questions, retry, sessionlaunch, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
@@ -1459,7 +1459,7 @@ class LegacyJob(DecisionCase):
         self.state_of(rec, pid=None, status='starting')
         path = self.folder(rec['session']) / 'session.json'
         common.write_json(path, dict(common.read_json(path),
-                                     created=common.now() - sessions.REGISTER_WAIT_S - 1))
+                                     created=common.now() - sessionlaunch.REGISTER_WAIT_S - 1))
         self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
 
     def test_an_end_with_no_result_to_check_is_replaced(self):

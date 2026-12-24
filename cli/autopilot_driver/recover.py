@@ -55,7 +55,8 @@ from .flows import (
     DONE, flow_questions, flow_sessions, PENDING, require_flow, step_id, story_label)
 from .flowwatch import worker_quiet
 from .publish import RESULT_RE
-from .sessions import ENDED, REGISTER_WAIT_S
+from .sessionlaunch import REGISTER_WAIT_S
+from .sessions import ENDED
 from .uncommitted import resume_lost, RESUME_LOST
 from .watch import lease_live
 

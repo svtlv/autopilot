@@ -24,7 +24,7 @@ import os
 from pathlib import Path
 import re
 
-from . import common, decidejob, decidelaunch, decideroute, sessions
+from . import common, decidejob, decidelaunch, decideroute, sessionlaunch, sessions
 
 PROBLEM = 'legacy-job'  # the reason class of a start that the repair replaced
 ENDED = 'its job named the old plugin, which is gone'  # the `last_error` of its lost session
@@ -85,7 +85,7 @@ def replaceable(result, meta, st):
     if status in sessions.ENDED:  # also right after the repair ended it
         return not has_result(result)
     if status == 'starting' and not st.get('pid'):  # a resume whose supervisor registers soon
-        return common.now() - (meta.get('created') or 0) >= sessions.REGISTER_WAIT_S
+        return common.now() - (meta.get('created') or 0) >= sessionlaunch.REGISTER_WAIT_S
     return not common.session_active(st)
 
 
