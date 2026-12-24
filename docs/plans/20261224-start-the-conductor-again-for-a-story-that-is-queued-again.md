@@ -94,29 +94,29 @@ design step N --state queued
 - Modify: `cli/autopilot_driver/flows.py`, `cli/autopilot_driver/retry.py`, `cli/autopilot_driver/cicommit.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `plugin/README.md`
 
-- [ ] First merge the epic branch. When Story 5 or 7 moved the key tables to `retrykeys.py`, use that. Else make the same move, because `retry.py` is full.
-- [ ] `flows.set_step`: add an optional `held` flow record, for a caller that holds `flow.lock` and writes the file itself. Add no net lines past 600.
-- [ ] `retry.py`: add a function that removes the entries of the given subjects.
-- [ ] `cicommit.py`: add a function that gives the new CI record of a reset and writes nothing. `cicommit.reset` uses it.
-- [ ] `flowreopen.blocker(flow, sid=None)`: give the reason of a refusal, or None. It writes nothing and takes no lock.
-- [ ] Reasons of `blocker`: a `stopping` or `stopped` flow, a conductor record `stopped`, a dependency of `sid` that is `failed` or `blocked` (name the story to queue first), and a story that cannot go to `queued`.
-- [ ] `blocker` also reads the recorded final request (`epic.pr`, or `publish.pr`) with `cihost.read`. It refuses `merged` and a failed read.
-- [ ] `flowreopen.reopen`: take `flow.lock`, then the record lock. Add an optional held `flow.lock` (the path that `sessions.launch_lock` yields); with it, take no second flow lock. `common.file_lock` cannot take one lock two times.
-- [ ] Under the locks, check the stopped state and the dependencies again. Write in the order of the epic table "How an ended flow opens again", with a `crash_point` after each write.
-- [ ] First write: `reopening` in `flow.json` holds the story ID (no ID for a run with no story). A second requeue adds its ID. The story goes to `queued` through `set_step` in the same write. Branches, commits, sessions and the saved conflict stay.
-- [ ] A story that the mark names gets all writes again. A story that is `queued` with no mark, in a flow that is not `done` and a record that is not `done`, is a completed request: write nothing.
-- [ ] Allowances come from the IDs of the mark, not from the queued stories: `set_step` also queues the dependent stories. Remove the retry entries of these stories and of `epic`.
-- [ ] Allowances in the record: clear `allowance` and renew the fix cycles of each marked story. Start the CI record of its published commit and of the epic head again.
-- [ ] Write the CI records into the record that `reopen` holds, with the new function of `cicommit`. Do not call `cicommit.reset` or `conductrec.update_commit` there: they take the record lock again.
-- [ ] Final request cycles: renew `ci-failed`. Renew `merge-conflict` only when it is exhausted, so an open merge keeps its cycle. Set `base_since` to the epic head.
-- [ ] Record write (with the allowances of the record): `running`, `step` and `stage` `stories` (SIMPLE: `step` null). Clear `refused`, `restarts`, `restart_mark` and `epic.ask`. A flow with no record gets none.
-- [ ] Last write: `active`, `reopened`, and no `reopening`, `reported` or `result`.
-- [ ] Each other story keeps its state and its counts.
-- [ ] Add `flowreopen` to the Code Layout diagram (its own line above `changes · cicommit`) and table of `driver.md`, and to the table of `plugin/README.md`.
-- [ ] Tests: each refusal writes nothing; a `done` flow and an `active` flow with a `done` record; a kill after each write, then the same call again; a reopening with a CI record takes no lock two times; `flow_finished` is false for a published flow with a queued story.
-- [ ] Test: a kill after the first write, with two dependent stories and one unrelated story. The next call resets the counts of the marked story only. The dependents are `queued`, and the unrelated story does not change.
-- [ ] Test: a second call after a completed reopening resets no retry count and no CI deadline.
-- [ ] Run the tests of `reopen`, `retry`, `flows`, `cicommit` and `layout` - must pass before task 3.
+- [x] First merge the epic branch. When Story 5 or 7 moved the key tables to `retrykeys.py`, use that. Else make the same move, because `retry.py` is full.
+- [x] `flows.set_step`: add an optional `held` flow record, for a caller that holds `flow.lock` and writes the file itself. Add no net lines past 600.
+- [x] `retry.py`: add a function that removes the entries of the given subjects.
+- [x] `cicommit.py`: add a function that gives the new CI record of a reset and writes nothing. `cicommit.reset` uses it.
+- [x] `flowreopen.blocker(flow, sid=None)`: give the reason of a refusal, or None. It writes nothing and takes no lock.
+- [x] Reasons of `blocker`: a `stopping` or `stopped` flow, a conductor record `stopped`, a dependency of `sid` that is `failed` or `blocked` (name the story to queue first), and a story that cannot go to `queued`.
+- [x] `blocker` also reads the recorded final request (`epic.pr`, or `publish.pr`) with `cihost.read`. It refuses `merged` and a failed read.
+- [x] `flowreopen.reopen`: take `flow.lock`, then the record lock. Add an optional held `flow.lock` (the path that `sessions.launch_lock` yields); with it, take no second flow lock. `common.file_lock` cannot take one lock two times.
+- [x] Under the locks, check the stopped state and the dependencies again. Write in the order of the epic table "How an ended flow opens again", with a `crash_point` after each write.
+- [x] First write: `reopening` in `flow.json` holds the story ID (no ID for a run with no story). A second requeue adds its ID. The story goes to `queued` through `set_step` in the same write. Branches, commits, sessions and the saved conflict stay.
+- [x] A story that the mark names gets all writes again. A story that is `queued` with no mark, in a flow that is not `done` and a record that is not `done`, is a completed request: write nothing.
+- [x] Allowances come from the IDs of the mark, not from the queued stories: `set_step` also queues the dependent stories. Remove the retry entries of these stories and of `epic`.
+- [x] Allowances in the record: clear `allowance` and renew the fix cycles of each marked story. Start the CI record of its published commit and of the epic head again.
+- [x] Write the CI records into the record that `reopen` holds, with the new function of `cicommit`. Do not call `cicommit.reset` or `conductrec.update_commit` there: they take the record lock again.
+- [x] Final request cycles: renew `ci-failed`. Renew `merge-conflict` only when it is exhausted, so an open merge keeps its cycle. Set `base_since` to the epic head.
+- [x] Record write (with the allowances of the record): `running`, `step` and `stage` `stories` (SIMPLE: `step` null). Clear `refused`, `restarts`, `restart_mark` and `epic.ask`. A flow with no record gets none.
+- [x] Last write: `active`, `reopened`, and no `reopening`, `reported` or `result`.
+- [x] Each other story keeps its state and its counts.
+- [x] Add `flowreopen` to the Code Layout diagram (its own line above `changes · cicommit`) and table of `driver.md`, and to the table of `plugin/README.md`.
+- [x] Tests: each refusal writes nothing; a `done` flow and an `active` flow with a `done` record; a kill after each write, then the same call again; a reopening with a CI record takes no lock two times; `flow_finished` is false for a published flow with a queued story.
+- [x] Test: a kill after the first write, with two dependent stories and one unrelated story. The next call resets the counts of the marked story only. The dependents are `queued`, and the unrelated story does not change.
+- [x] Test: a second call after a completed reopening resets no retry count and no CI deadline.
+- [x] Run the tests of `reopen`, `retry`, `flows`, `cicommit` and `layout` - must pass before task 3.
 
 ### Task 3: A requeue starts the conductor, and the end of the conductor loses no story
 

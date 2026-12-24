@@ -331,19 +331,19 @@ def record_step(flow, sid, drop=(), unless=None, **fields):
         return dict(step)
 
 
-def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None):
+def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None,
+             held=None):
     """Change the state of one design step; returns the change and the ready steps.
 
-    A failed or blocked step blocks every step that needs it; a retry (failed or blocked
-    back to queued) frees them again. `planning` needs every dependency done and a free
-    slot (at most MAX_ACTIVE active steps). extra holds more step fields to record. A value
-    that is callable gets the step and returns the value, so it reads the step inside the lock.
+    A failed or blocked step blocks each step that needs it; a retry (back to queued) frees them.
+    `planning` needs each dependency done and a free slot (at most MAX_ACTIVE steps). extra holds
+    more step fields; a callable value gets the step inside the lock and returns the value. held:
+    flow.json of a caller that holds `flow.lock` and writes it itself.
 
-    A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In the
-    same write, a step that becomes failed or blocked saves its conflict, and a queued one gets it
-    back. A new conflict in extra (`design merge`) replaces the old one and stays active. The fields
-    of NO_PROOF go away with each call that does not set them in extra.
-    """
+    A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In one
+    write, a step that becomes failed or blocked saves its conflict, and a queued one gets it back.
+    A new conflict in extra (`design merge`) replaces the old one and stays active. The fields of
+    NO_PROOF go away with each call that does not set them in extra."""
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
                         'the integration branch first')
@@ -352,7 +352,7 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
     if state not in MOVES:
         raise FlowError(f"bad state {state!r}: use {', '.join(SETTABLE)}")
     sid = step_id(sid)
-    with edit_flow(flow) as info:
+    with (edit_flow(flow) if held is None else contextlib.nullcontext(held)) as info:
         steps = info.get('steps') or {}
         if not steps:
             raise FlowError(f'flow {flow} has no design steps: run design start first')

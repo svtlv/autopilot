@@ -157,9 +157,14 @@ def reset(flow, sid, url, sha):
     for key, job in old['jobs'].items():
         for number in range(1, job['try'] + 1):
             retry.forget(flow, STEP, sid, f'{sha}:{key}', str(number))
-    return conductrec.update_commit(flow, sha, {
-        'url': url, 't': common.now(), 'strict': old['strict'],
-        'jobs': {key: dict(JOB) for key in old['jobs']}})
+    return conductrec.update_commit(flow, sha, new_record(url, old))
+
+
+def new_record(url, old):
+    """The CI record of a reset, from the record `old` of the commit: the wait of the request at url
+    starts now, and each job of old keeps its place with new tries. It writes nothing."""
+    return {'url': url, 't': common.now(), 'strict': old['strict'],
+            'jobs': {key: dict(JOB) for key in old['jobs']}}
 
 
 def key_of(check):

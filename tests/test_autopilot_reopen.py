@@ -1,0 +1,300 @@
+"""flowreopen: the one function that opens an ended flow again.
+
+Each test has its own state folder. The host is a fake read of `cihost`: no test starts a process, a
+CI job or a request.
+"""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
+from autopilot_driver import (  # noqa: E402
+    cihost, common, conductrec, epicstory, flowdone, flowreopen, flows, retry)
+
+FLOW = 'flow-reopen'
+PR = 'https://github.com/o/r/pull/9'
+STORY_PR = 'https://github.com/o/r/pull/1'
+SHA, HEAD, OTHER = 'a' * 40, 'e' * 40, 'b' * 40
+POINTS = ('reopen.story', 'reopen.retry', 'reopen.record', 'reopen.flow')
+
+
+class Killed(BaseException):
+    """The process was killed at a crash point."""
+
+
+def cycle(*refs, exhausted=True):
+    return {'refs': list(refs), 'base': 0, 'exhausted': exhausted, 'answered': True,
+            'answer': ['q', 'a'], 'taken': None, 'grant': None}
+
+
+def story_record(sid):
+    return {'stage': 'ended', 'run_session': f'run-{sid}', 'allowance': {'ci-failed': 'q1'},
+            'fix': {'ci-failed': cycle(f'{sid}:d1', f'{sid}:d2')}}
+
+
+class Case(unittest.TestCase):
+    """A done epic flow: story 1 failed and holds stories 2 and 3, story 4 failed on its own, and
+    story 5 is done."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo, self.now = tmp.name, 1_000_000.0
+        self.seen = cihost.Read('open')
+        for patcher in (
+                mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(Path(tmp.name) / 'state')}),
+                mock.patch.object(common, 'now', lambda: self.now),
+                mock.patch.object(common, 'LOCK_WAIT_S', 0.2),  # a lock taken two times fails
+                mock.patch.object(cihost, 'read', lambda url, folder=None: self.seen),
+                mock.patch.object(epicstory, 'head_of', lambda info: HEAD)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.folder = common.flow_dir(FLOW, create=True)
+
+    def epic(self, state='done', record='done'):
+        steps = {'1': {'state': 'failed', 'depends_on': [], 'published_sha': SHA, 'pr': STORY_PR,
+                       'branch': 'story-1'},
+                 '2': {'state': 'blocked', 'depends_on': ['1'], 'blocked_by': ['1']},
+                 '3': {'state': 'blocked', 'depends_on': ['1'], 'blocked_by': ['1']},
+                 '4': {'state': 'failed', 'depends_on': []},
+                 '5': {'state': 'done', 'depends_on': []}}
+        self.write_flow(kind='complex', state=state, steps=steps, epic={'pr': PR},
+                        reported=1.0, result='incomplete')
+        if record:
+            commit = {'url': STORY_PR, 't': 5.0, 'strict': True, 'result': 'failed', 'jobs': {}}
+            conductrec.update(
+                FLOW, state=record, stage='stories', step='done', refused='no progress',
+                restarts=3, restart_mark='mark',
+                stories={**{sid: story_record(sid) for sid in ('1', '2', '4')},
+                         'epic': {'stage': 'ended', 'allowance': {'ci-failed': 'q2'}, 'fix': {
+                             'ci-failed': cycle('e:d1'),
+                             'merge-conflict': cycle('e:d2', exhausted=False)}}},
+                commits={SHA: commit, HEAD: dict(commit, url=PR), OTHER: commit},
+                epic={'pr': PR, 'ask': {'qid': 'q3', 'why': 'ci-failed'}, 'base_since': OTHER})
+        for sid in ('1', '2', '4', 'epic'):
+            retry.start(FLOW, 'fix', sid, 'ci-failed:0', 'd1')
+
+    def write_flow(self, **fields):
+        common.write_json(self.folder / 'flow.json',
+                          {'flow': FLOW, 'repo': self.repo, **fields})
+
+    def info(self):
+        return flows.load_flow(FLOW)
+
+    def rec(self):
+        return conductrec.read(FLOW)
+
+    def states(self):
+        return {sid: step['state'] for sid, step in self.info()['steps'].items()}
+
+    def subjects(self):
+        data = common.read_json(self.folder / retry.TRIES_FILE)
+        return sorted(entry['subject'] for entry in data['entries'].values())
+
+    def files(self):
+        """Each file of the flow with its bytes: a refusal and a completed request change none."""
+        return {str(p.relative_to(self.folder)): p.read_bytes()
+                for p in sorted(self.folder.rglob('*')) if p.is_file()}
+
+    def kill_at(self, point, sid=None):
+        def crash(name):
+            if name == point:
+                raise Killed
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            flowreopen.reopen(FLOW, sid)
+
+
+class Refusals(Case):
+    def refused(self, sid, text, locked=True):
+        before = self.files()
+        self.assertIn(text, flowreopen.blocker(FLOW, sid))
+        if locked:  # the records give this reason again under the locks
+            with self.assertRaisesRegex(flows.FlowError, 'flow|step'):
+                flowreopen.reopen(FLOW, sid)
+        self.assertEqual(self.files(), before)
+
+    def test_a_stopping_and_a_stopped_flow(self):
+        for state in flows.STOP_STATES:
+            with self.subTest(state):
+                self.epic(state=state)
+                self.refused('1', f'is {state}')
+
+    def test_a_stopped_record_counts_as_stopped(self):
+        self.epic(state='active', record='stopped')
+        self.refused('1', 'is stopped')
+
+    def test_a_dependency_that_is_failed_or_blocked(self):
+        self.epic()
+        self.refused('2', 'design step 1 --flow flow-reopen --state queued')
+        with flows.edit_flow(FLOW) as info:
+            info['steps']['1']['state'] = 'blocked'
+        self.refused('2', 'which is blocked')
+
+    def test_a_story_that_cannot_go_to_queued(self):
+        self.epic()
+        self.refused('5', 'cannot go from done to queued')
+        self.refused('9', 'has no step 9')
+
+    def test_a_merged_request_and_a_failed_read(self):
+        self.epic()
+        for seen, text in ((cihost.Read('merged'), 'is merged'), (None, 'cannot read')):
+            with self.subTest(text):
+                self.seen = seen
+                self.refused('1', text, locked=False)
+
+    def test_the_request_of_a_simple_flow(self):
+        self.write_flow(kind='simple', state='done', steps={}, publish={'pr': PR})
+        self.seen = cihost.Read('merged')
+        self.refused(None, 'is merged', locked=False)
+
+
+class Reopen(Case):
+    def check_open(self):
+        info = self.info()
+        self.assertEqual((info['state'], info['reopened']), ('active', self.now))
+        for key in (flowreopen.MARK, 'reported', 'result'):
+            self.assertNotIn(key, info)
+        self.assertEqual(self.states(),
+                         {'1': 'queued', '2': 'queued', '3': 'queued', '4': 'failed', '5': 'done'})
+        self.assertEqual(info['steps']['1']['branch'], 'story-1')
+        rec = self.rec()
+        self.assertEqual((rec['state'], rec['stage'], rec['step']),
+                         ('running', 'stories', 'stories'))
+        self.assertEqual((rec['refused'], rec['restarts'], rec['restart_mark']), (None, 0, None))
+        self.assertEqual(rec['epic'], {'pr': PR, 'ask': None, 'base_since': HEAD})
+        one = rec['stories']['1']
+        self.assertEqual(one['allowance'], {})
+        self.assertEqual((one['fix']['ci-failed']['base'], one['fix']['ci-failed']['exhausted']),
+                         (2, False))
+        self.assertEqual(one['run_session'], 'run-1')
+        for sid in ('2', '4'):  # each other story keeps its counts
+            self.assertEqual(rec['stories'][sid]['allowance'], {'ci-failed': 'q1'})
+            self.assertEqual(rec['stories'][sid]['fix']['ci-failed']['base'], 0)
+        epic = rec['stories']['epic']
+        self.assertEqual(epic['allowance'], {})
+        self.assertEqual(epic['fix']['ci-failed']['base'], 1)
+        self.assertEqual(epic['fix']['merge-conflict'], cycle('e:d2', exhausted=False))
+        for sha in (SHA, HEAD):
+            entry = conductrec.commit(rec, sha)
+            self.assertEqual((entry['t'], entry['result'], entry['strict']),
+                             (self.now, None, True))
+        self.assertEqual(conductrec.commit(rec, OTHER)['result'], 'failed')
+        self.assertEqual(self.subjects(), ['2', '4'])
+
+    def test_a_done_flow_opens(self):
+        self.epic()
+        self.assertIsNone(flowreopen.blocker(FLOW, '1'))
+        change = flowreopen.reopen(FLOW, '1')
+        self.assertEqual((change['from'], change['state'], change['unblocked']),
+                         ('failed', 'queued', ['2', '3']))
+        self.check_open()
+        self.assertIn('story 1 is queued again',
+                      (self.folder / 'decisions.jsonl').read_text(encoding='utf-8'))
+
+    def test_an_active_flow_with_a_done_record_opens(self):
+        self.epic(state='active')
+        flowreopen.reopen(FLOW, 'Story 1')
+        self.check_open()
+
+    def test_an_exhausted_merge_cycle_of_the_epic_starts_again(self):
+        self.epic()
+        with conductrec.edit(FLOW) as rec:
+            rec['stories']['epic']['fix']['merge-conflict'] = cycle('e:d2')
+        flowreopen.reopen(FLOW, '1')
+        self.assertEqual(self.rec()['stories']['epic']['fix']['merge-conflict']['base'], 1)
+
+    def test_the_held_flow_lock_is_not_taken_two_times(self):
+        self.epic()
+        with common.file_lock(self.folder / 'flow.lock') as held:
+            flowreopen.reopen(FLOW, '1', held=held)
+        self.check_open()
+
+    def test_a_simple_flow_gets_its_conductor_back(self):
+        self.write_flow(kind='simple', state='done', steps={}, publish={'pr': PR})
+        conductrec.update(FLOW, state='done', step='done')
+        flowreopen.reopen(FLOW)
+        rec = self.rec()
+        self.assertEqual((rec['state'], rec['stage'], rec['step']), ('running', 'stories', None))
+        self.assertEqual(self.info()['state'], 'active')
+
+    def test_a_complex_flow_with_nothing_queued_keeps_its_done_record(self):
+        self.epic()
+        flowreopen.reopen(FLOW)
+        self.assertEqual((self.info()['state'], self.rec()['state']), ('active', 'done'))
+        self.assertEqual(self.states()['1'], 'failed')
+
+    def test_a_flow_with_no_record_gets_none(self):
+        self.epic(record=None)
+        flowreopen.reopen(FLOW, '1')
+        self.assertIsNone(self.rec())
+        self.assertEqual(self.info()['state'], 'active')
+
+    def test_a_published_flow_with_a_queued_story_is_not_finished(self):
+        info = {'kind': 'complex', 'state': 'active', 'epic': {'pr': PR},
+                'steps': {'1': {'state': 'done'}, '2': {'state': 'queued'}}}
+        self.assertFalse(flowdone.flow_finished(info))
+
+
+class Kills(Case):
+    def test_the_same_call_completes_a_reopening_that_a_kill_stopped(self):
+        for point in POINTS:
+            with self.subTest(point):
+                self.epic()
+                self.kill_at(point, '1')
+                if point != 'reopen.flow':  # the last write did not come: the flow is closed
+                    self.assertEqual((self.info()['state'], self.info()[flowreopen.MARK]),
+                                     ('done', ['1']))
+                self.assertIsNone(flowreopen.blocker(FLOW, '1'))
+                flowreopen.reopen(FLOW, '1')
+                info, rec = self.info(), self.rec()
+                self.assertEqual((info['state'], rec['state']), ('active', 'running'))
+                self.assertNotIn(flowreopen.MARK, info)
+                self.assertEqual(rec['stories']['1']['allowance'], {})
+                self.assertEqual(self.subjects(), ['2', '4'])
+
+    def test_the_counts_come_from_the_mark_not_from_the_queued_stories(self):
+        self.epic()
+        self.kill_at('reopen.story', '1')
+        self.assertEqual([self.states()[sid] for sid in ('2', '3')], ['queued', 'queued'])
+        unrelated = self.info()['steps']['4'], self.rec()['stories']['4']
+        flowreopen.reopen(FLOW, '1')
+        rec = self.rec()
+        self.assertEqual(rec['stories']['1']['allowance'], {})
+        self.assertEqual(rec['stories']['2']['allowance'], {'ci-failed': 'q1'})
+        self.assertEqual(self.subjects(), ['2', '4'])
+        self.assertEqual([self.states()[sid] for sid in ('2', '3')], ['queued', 'queued'])
+        self.assertEqual((self.info()['steps']['4'], rec['stories']['4']), unrelated)
+
+    def test_a_second_requeue_adds_its_story_to_the_mark(self):
+        self.epic()
+        self.kill_at('reopen.story', '1')
+        flowreopen.reopen(FLOW, '4')
+        rec = self.rec()
+        self.assertEqual([rec['stories'][sid]['allowance'] for sid in ('1', '4')], [{}, {}])
+        self.assertEqual(self.subjects(), ['2'])
+
+    def test_a_reopening_with_no_story_has_its_mark_too(self):
+        self.write_flow(kind='simple', state='done', steps={})
+        self.kill_at('reopen.story')
+        self.assertEqual(self.info()[flowreopen.MARK], [])
+        self.assertFalse(flowreopen.completed(self.info(), None))
+
+    def test_a_second_call_after_a_completed_reopening_writes_nothing(self):
+        self.epic()
+        flowreopen.reopen(FLOW, '1')
+        retry.start(FLOW, 'fix', '1', 'ci-failed:2', 'd3')  # work of the new attempt
+        self.now += 600
+        before = self.files()
+        change = flowreopen.reopen(FLOW, '1')
+        self.assertEqual((change['state'], change['from']), ('queued', 'queued'))
+        self.assertEqual(self.files(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()
