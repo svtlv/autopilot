@@ -31,6 +31,8 @@ Rules:
   deletion, and the text of the worktree when it differs from the staged one. An unstaged edit of a
   file that the merge did not change is not in it: `git merge --abort` keeps that edit. A file of
   `git add -N` has no staged content: it is saved as a file that is not staged.
+- An untracked file in place of a folder of a saved path, or below a saved path, stops the save
+  (`in_the_way`): the abort would delete it.
 - `merge.json` comes last, so a folder with no `merge.json` is no save. A save is never replaced: a
   new one gets a number. The same work gives the same save, so a kill before the abort makes no
   second one, also when the abort had started to clean the worktree (`same_work`).
@@ -57,7 +59,8 @@ import re
 
 from . import common, conductrec, epicstory, flows, gitlock, retry, steps
 from .mergefiles import (
-    GITLINK, SYMLINK, conflicts, git, head_of, joined, merge_head, names, on_disk, read, staged)
+    GITLINK, SYMLINK, conflicts, git, head_of, in_the_way, joined, merge_head, names, on_disk, read,
+    remove, staged)
 
 EPIC = epicstory.EPIC_ID
 BASE, STORY, OTHER = 'base', 'story', 'other'  # the kinds of an open merge
@@ -190,7 +193,7 @@ def save_and_abort(flow, info, owner, wt, fresh=False):
     git(wt, 'update-index', '--force-remove', '-z', '--stdin', data=joined(gone))
     for path in gone:
         if closed[path]['work']:
-            (Path(wt) / path).unlink(missing_ok=True)
+            remove(wt, path)
     code, out = steps.git(wt, 'merge', '--abort')
     if code != 0 or merge_head(wt):
         raise flows.FlowError(f'git merge --abort failed in {wt}: {steps.tail(out)}; the work of '
@@ -246,6 +249,10 @@ def save(flow, owner, wt, head, kind, fresh=False):
         start = head_of(wt)
         cause = f'{start[:12]}-{head[:12]}'
         files, copies = read(wt)
+        blocking = shown(in_the_way(wt, files))
+        if blocking:
+            raise ValueError('move these untracked files away, the abort would delete them: '
+                             + ', '.join(blocking[:SHOWN]))
         record = {'owner': owner, 'kind': kind, 'worktree': str(wt), 'start': start, 'head': head,
                   't': common.now(), 'fresh': fresh, 'files': files, 'restored': None}
         folder, number = common.flow_dir(flow) / FOLDER / f'{owner}-{cause}', 1
@@ -409,8 +416,7 @@ def put_staged(folder, path, found, wt):
     a copy that is damaged."""
     if not found['entry']:
         git(wt, 'rm', '-q', '-f', '--cached', '--ignore-unmatch', '--', f':(literal){path}')
-        with contextlib.suppress(FileNotFoundError):
-            (Path(wt) / path).unlink()
+        remove(wt, path)
         return True
     mode, oid = found['entry']
     if mode != GITLINK:
@@ -428,11 +434,10 @@ def put_work(folder, path, work, wt):
     """Write the saved file of the worktree, when it differed from the staged one."""
     if not work:
         return
-    file = Path(wt) / path
     if work.get('gone'):
-        with contextlib.suppress(FileNotFoundError):
-            file.unlink()
+        remove(wt, path)
         return
+    file = Path(wt) / path
     raw = (folder / work['copy']).read_bytes()
     if work['mode'] == SYMLINK:
         with contextlib.suppress(FileNotFoundError):

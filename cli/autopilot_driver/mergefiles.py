@@ -4,14 +4,14 @@
     HEAD ─── changed, deleted, `git add -N` ────────┼──► read: the record and the copy of each path
     worktree ── the edited files ───────────────────┘
 
-Note: nothing here changes a file, the index or a branch. A path and a content stay bytes for Git: a
+Note: only `remove` changes a file; nothing here changes the index or a branch. A path and a content stay bytes for Git: a
 name of a file can have bytes that are no text (`os.fsdecode` keeps them).
 
 Layer: it imports `common`, `flows` and `steps`. Only `openmerge` imports it.
 """
 import hashlib
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import subprocess
@@ -97,14 +97,38 @@ def blobs(wt, oids):
     return found
 
 
+def above(path):
+    """The folders above a path of Git, as paths of Git."""
+    return [str(folder) for folder in PurePosixPath(path).parents][:-1]
+
+
 def on_disk(wt, path):
-    """(mode, bytes) of a file of the worktree, or None when no file is there."""
+    """(mode, bytes) of a file of the worktree, or None when no file is there. A file behind a link
+    in place of a folder has another path, so it is not this file."""
+    if any((Path(wt) / folder).is_symlink() for folder in above(path)):
+        return None
     file = Path(wt) / path
     if file.is_symlink():
         return SYMLINK, os.fsencode(os.readlink(file))
     if not file.is_file():
         return None
     return ('100755' if file.stat().st_mode & stat.S_IXUSR else '100644'), file.read_bytes()
+
+
+def remove(wt, path):
+    """Delete a file of the worktree when it is there (see `on_disk`)."""
+    if on_disk(wt, path):
+        (Path(wt) / path).unlink()
+
+
+def in_the_way(wt, files):
+    """The untracked files that no save has and that an abort must remove: a file or a link in place
+    of the folder of a saved path, or a file below a saved path. An ignored file is no work."""
+    folders = {folder for path in files for folder in above(path)}
+    found = [name.rstrip('/') for name in names(
+        git(wt, 'ls-files', '--others', '--exclude-standard', '-z'))]
+    return [path for path in found if path not in files and (
+        path in folders or any(folder in files for folder in above(path)))]
 
 
 def read(wt):

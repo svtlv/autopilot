@@ -324,6 +324,59 @@ class EpicWorktree(OpenCase):
         self.assertEqual(os.readlink(self.wt / 'link'), 'shared.txt')
         self.assertEqual(openmerge.saves(self.flow, 'epic')[0][0], folder)
 
+    def test_a_folder_that_became_a_link_deletes_no_file_behind_the_link(self):
+        """The staged deletion of dir/one.txt has no file, but dir/ links to a folder that has one."""
+        self.work(self.wt, {'dir/one.txt': 'one\n', 'other/one.txt': 'other\n'})
+        self.base_merge()
+        git(self.wt, 'rm', '-rq', 'dir')
+        os.symlink('other', self.wt / 'dir')
+        git(self.wt, 'add', 'dir')
+        openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.is_clean(self.wt)
+        self.assertEqual((self.wt / 'dir' / 'one.txt').read_text(encoding='utf-8'), 'one\n')
+        self.assertEqual(openmerge.epic_work(self.flow)['left'], [])
+        self.assertEqual(os.readlink(self.wt / 'dir'), 'other')
+        self.assertEqual((self.wt / 'other' / 'one.txt').read_text(encoding='utf-8'), 'other\n')
+
+    def test_a_staged_file_that_is_a_folder_again_is_saved(self):
+        self.work(self.wt, {'dir/one.txt': 'one\n'})
+        self.base_merge()
+        git(self.wt, 'rm', '-rq', 'dir')
+        (self.wt / 'dir').write_text('file\n', encoding='utf-8')
+        git(self.wt, 'add', 'dir')
+        (self.wt / 'dir').unlink()
+        (self.wt / 'dir').mkdir()
+        (self.wt / 'dir' / 'one.txt').write_text('edited\n', encoding='utf-8')
+        openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.is_clean(self.wt)
+        self.assertEqual((self.wt / 'dir' / 'one.txt').read_text(encoding='utf-8'), 'one\n')
+        self.assertEqual(openmerge.epic_work(self.flow)['left'], [])
+        self.assertEqual((self.wt / 'dir' / 'one.txt').read_text(encoding='utf-8'), 'edited\n')
+        self.assertIn('AD dir\n', git(self.wt, 'status', '--porcelain'))
+
+    def test_an_untracked_file_in_the_way_stops_the_abort(self):
+        """A file in place of a folder with staged work, and a file below a file staged as deleted."""
+        self.work(self.wt, {'dir/one.txt': 'one\n', 'gone': 'gone\n'})
+        self.base_merge()
+        (self.wt / 'dir' / 'one.txt').write_text('staged\n', encoding='utf-8')
+        git(self.wt, 'add', 'dir/one.txt')
+        (self.wt / 'dir' / 'one.txt').unlink()
+        (self.wt / 'dir').rmdir()
+        (self.wt / 'dir').write_text('mine\n', encoding='utf-8')
+        git(self.wt, 'rm', '-q', 'gone')
+        (self.wt / 'gone').mkdir()
+        (self.wt / 'gone' / 'new.txt').write_text('mine\n', encoding='utf-8')
+        with self.assertRaisesRegex(openmerge.SaveFailed, 'delete them: dir, gone/new.txt'):
+            openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.assertTrue(openmerge.merge_head(self.wt))
+        self.assertEqual(self.saved(), [])
+        for path in (self.wt / 'dir', self.wt / 'gone' / 'new.txt'):
+            self.assertEqual(path.read_text(encoding='utf-8'), 'mine\n')
+            path.unlink()
+        (self.wt / 'gone').rmdir()
+        self.assertTrue(openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt))
+        self.is_clean(self.wt)
+
     def test_a_damaged_and_a_lost_copy_are_named_and_the_other_files_come_back(self):
         self.base_merge()
         self.model_works(self.wt)
