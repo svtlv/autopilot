@@ -53,11 +53,15 @@ PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that
 NOT_FINAL = ('pending', 'lookup')
 # the reason classes of a `fixed` that the real state refutes: `decide` asks no driver question,
 # because the caller starts the next attempt or asks its own question (`conductfix`)
-REFUTED = ('checks', 'no-merge', 'new-pr')
+FAILED = 'checks'  # the checks of the fix failed
+REFUTED = (FAILED, 'no-merge', 'new-pr')
 # the results of the checks of a fix that only the user can change: no check failed, so no attempt
 # follows, and the caller asks its own question
 NEEDS_USER = ciwait.NO_PROOF
-NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL
+# the class of a decision with no usable result whose fix commit is there (`conductprogress`): no new
+# model starts, and the caller goes on with that commit
+COMMITTED = 'committed'
+NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL + (COMMITTED,)
 
 
 def subject_path(rec):
@@ -227,7 +231,7 @@ def checks_pass(rec, _result):
     if result is None or entry['polled'] < since:
         failed_read = entry['offline'] or entry['cause'] in ciwait.FAILED_READ
         return False, 'lookup' if failed_read else 'pending'
-    return False, result if result in NEEDS_USER else 'checks'
+    return False, result if result in NEEDS_USER else FAILED
 
 
 def time_left(rec):

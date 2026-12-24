@@ -20,13 +20,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductanswer, conductend, conductepic, conductfix, conductheal, conductprompt,
-    conductrec, conductstop, flows, questions)
+    conductrec, conductstop, flows, questions, retry)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 
-CI, MERGE, RETRY = conductend.CI, conductend.MERGE, conductprompt.RETRY
+CI, MERGE = conductend.CI, conductend.MERGE
 STOP_FLOW = conductend.STOP_FLOW
 
 
@@ -132,19 +132,23 @@ class PromptTimer(fail_tests.FailCase):
 
 
 class EndTimer(end_tests.EndCase):
-    """The limit question of a fix cycle: the timer ends the story, with no `conflicts` left."""
+    """The limit question of a fix cycle: the timer ends the story, and its conflict is saved."""
+
+    def setUp(self):
+        super().setUp()
+        self.conflict_questions = []  # the limit questions of a merge conflict
 
     def limit_question(self):
         """Story 1 spends each attempt of the `merge-conflict` cycle; its limit question."""
         self.to_merge()
         self.conflicts['1'] = end_tests.FILES
         self.assertIsNone(self.advance())
-        for _ in range(conductfix.attempts(self.flow)):
-            qid = self.model_gives_up(self.newest(MERGE))
+        for _ in range(conductfix.attempts(self.flow)):  # a wrong `fixed`: a used attempt
+            self.model_ends(self.newest(MERGE), {'outcome': 'fixed', 'summary': 'fixed, it says'})
             self.advance()
-            self.choose(qid, RETRY)
-            self.advance()
-        return self.asked(MERGE)
+        q = self.asked(MERGE)
+        self.conflict_questions.append(q['qid'])
+        return q
 
     def timer_blocks(self, q):
         timer_answer(self.flow, q['qid'])
@@ -152,6 +156,9 @@ class EndTimer(end_tests.EndCase):
         step = self.step_info()
         self.assertEqual(step['state'], 'blocked')
         self.assertEqual([k for k in ('conflicts', 'conflict_sha') if k in step], [])
+        self.assertEqual(step.get('saved_conflict'), {
+            'conflicts': end_tests.FILES, 'conflict_sha': step['published_sha']}
+            if q['qid'] in self.conflict_questions else None)
         self.assertTrue(conductend.ended(step))
         return step
 
@@ -174,11 +181,51 @@ class EndTimer(end_tests.EndCase):
         self.advance()
         self.assertNotEqual(self.stage(), 'ended')
 
+    def test_a_saved_conflict_does_not_hold_the_end_and_a_requeue_moves_it_back(self):
+        def all_ended():
+            return conductend.all_ended(flows.load_flow(self.flow), self.record())
+        q = self.limit_question()
+        self.others_merged()
+        self.assertFalse(all_ended())  # the active conflict of story 1 holds the end
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        saved = self.step_info()['saved_conflict']
+        self.assertTrue(all_ended())
+        flows.set_step(self.flow, '1', 'queued')
+        step = self.step_info()
+        self.assertEqual({k: step.get(k) for k in ('conflicts', 'conflict_sha')}, saved)
+        self.assertNotIn('saved_conflict', step)
+        self.assertTrue(conductend.conflicted(step))
+        self.assertFalse(all_ended())
+
     def test_the_timer_on_an_old_question_about_failed_checks_blocks_the_story(self):
         self.to_ci()
         conductend.ask(self.conductor, '1', CI)  # an older driver asked it
         self.timer_blocks(self.asked(CI))
         self.assert_ended()
+
+    def test_a_requeue_renews_the_allowance_and_a_merge_solves_the_problem_of_the_cycle(self):
+        self.to_ci()
+        self.checks_fail()
+        self.advance()
+        for _ in range(conductfix.attempts(self.flow)):  # a wrong `fixed`: a used attempt
+            self.model_ends(self.newest(CI), {'outcome': 'fixed', 'summary': 'fixed, it says'})
+            self.advance()
+        self.assertEqual((self.states()['1'], self.story()['ask']), ('blocked', None))
+        conductfix.save(self.flow, '1', CI, allowance='q1')
+        self.restart()
+        self.assert_ended()
+        self.assertEqual((len(self.problems()), len(retry.problems(self.flow))), (1, 1))
+        self.assertEqual(self.story()['allowance'], {CI: 'q1'})  # the end of the story keeps it
+        flows.set_step(self.flow, '1', 'queued')
+        self.checks_pass()
+        self.advance()
+        self.assertEqual(self.story()['allowance'], {})
+        self.others_merged()
+        for _ in range(8):  # it goes on with its done run: publish, checks, merge
+            self.conductor.step()
+        self.assertEqual((self.states()['1'], self.stage()), ('done', 'ended'))
+        self.assertEqual((self.problems(), len(self.problems('solved'))), ([], 1))
 
     def test_a_kill_between_the_block_and_the_record_does_the_record_write_next(self):
         self.timer_blocks(self.limit_question())
@@ -207,7 +254,7 @@ class EndTimer(end_tests.EndCase):
     def open_or_answered(self, q):
         return conductprompt.find_question(self.flow, q['qid'])
 
-    def test_the_epic_ends_with_the_other_stories_when_one_story_is_blocked(self):
+    def test_the_epic_ends_when_the_blocked_story_has_a_saved_conflict(self):
         q = self.limit_question()
         self.others_merged()
         timer_answer(self.flow, q['qid'])
@@ -219,6 +266,7 @@ class EndTimer(end_tests.EndCase):
         self.assertEqual(self.notes(conductepic.NO_EPIC_PR)[0]['reason'],
                          'these stories are not done: 1')
         self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
+        self.assertEqual(self.step_info()['saved_conflict']['conflicts'], end_tests.FILES)
 
 
 class TypedStop(unittest.TestCase):

@@ -139,7 +139,7 @@ class DriverLayout(unittest.TestCase):
                     for alias in node.names} | \
             {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertNotIn('epicmerge', imported)  # epicmerge imports steps: no cycle
-        moved = ('last_run', 'check_run', 'begin_merge', 'abort_leftover', 'merge_commit',
+        moved = ('last_run', 'check_run', 'begin_merge', 'merge_commit',
                  'update_epic_files', 'finish_merge', 'merge_step', 'merge_locked',
                  'cmd_design_merge')
         for name in moved:

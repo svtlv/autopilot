@@ -9,9 +9,12 @@ decisions of no story (the design stage and the flow) form one more group with t
     session_story(flow, sid, info)  the story of the session sid of the flow, else None
     session_has_start(flow, sid)    `starts_left` for the story of that session
     story_starts(flow, story)   the starts of that story, of every decision; the flow loads once
+    granted(rec)                the starts that an accepted retry of the owner added to the decision
+                                (`grant` of its record, `fixtries`): they do not count
+    grant_used(flow, qid)       True when a decision holds the grant of the question qid
     limit(flow)                 `story_decision_starts` of the flow
     starts_left(flow, story)    True while the count is below the limit
-    has_start(rec, info)        `starts_left` for the story of one record
+    has_start(rec, info)        a start of its grant, or `starts_left` for the story of one record
     timed(rec, info)            True when the story of the record is a story of `steps`: the driver
                                 question of its decision has a timer, which blocks that story only
 
@@ -44,16 +47,38 @@ def story_of(rec, info):
     return session_story(rec.get('flow'), (rec.get('subject') or {}).get('session'), info)
 
 
-def story_starts(flow, story):
-    """The decision starts so far of one story of the flow, of every decision. story None: the
-    decisions of no story. The flow loads once, whatever the number of records."""
-    info = flows.load_flow(flow) or {}
+def records(flow):
+    """The record of each decision of the flow that can be read."""
     root = common.flow_dir(flow) / 'decisions'
-    records = (common.read_json(d / 'decision.json', {}) for d in root.iterdir()
-               if FOLDER_RE.fullmatch(d.name)) if root.is_dir() else ()
+    found = (common.read_json(d / 'decision.json', {}) for d in root.iterdir()
+             if FOLDER_RE.fullmatch(d.name)) if root.is_dir() else ()
+    return (rec for rec in found if isinstance(rec, dict))
+
+
+def grant_of(rec):
+    """The grant of the decision record ({question, by, starts}), or {}."""
+    grant = rec.get('grant')
+    return grant if isinstance(grant, dict) else {}
+
+
+def granted(rec):
+    """The starts that the grant of the decision record adds."""
+    return grant_of(rec).get('starts') or 0
+
+
+def grant_used(flow, qid):
+    """True when a decision of the flow started for the answer to the question qid."""
+    return any(grant_of(rec).get('question') == qid for rec in records(flow))
+
+
+def story_starts(flow, story):
+    """The decision starts so far of one story of the flow, of every decision, with no granted
+    start. story None: the decisions of no story. The flow loads once, whatever the number of
+    records."""
+    info = flows.load_flow(flow) or {}
     want = None if story is None else str(story)
-    return sum(len(r.get('starts') or []) for r in records
-               if isinstance(r, dict) and story_of(r, info) == want)
+    return sum(max(0, len(rec.get('starts') or []) - granted(rec)) for rec in records(flow)
+               if story_of(rec, info) == want)
 
 
 def limit(flow):
@@ -67,8 +92,10 @@ def starts_left(flow, story):
 
 
 def has_start(rec, info=None):
-    """`starts_left` for the story of the decision record. info: the flow.json, when the caller
-    has it."""
+    """True while the decision record has a start of its grant, or its story has one left. info: the
+    flow.json, when the caller has it."""
+    if len(rec.get('starts') or []) < granted(rec):
+        return True
     info = (flows.load_flow(rec['flow']) or {}) if info is None else info
     return starts_left(rec['flow'], story_of(rec, info))
 

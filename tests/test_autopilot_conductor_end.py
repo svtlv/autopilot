@@ -26,9 +26,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cicommit, cihost, ciwait, common, conductasks, conductci, conductend, conductepic, conductfix,
+    cihost, ciwait, common, conductasks, conductci, conductend, conductfix,
     conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowdone,
-    flows, publish, questions, remotes, report, retry, steps, termreport, wake)
+    flows, openmerge, publish, questions, remotes, report, retry, steps, termreport, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -208,7 +208,8 @@ class EndCase(fail_tests.FailCase):
         with flows.edit_flow(flow) as info:
             info['steps'][sid].update(state='done', merged_sha=f'merged-{sha}',
                                       merged_at=common.now())
-            for key in ('conflicts', 'conflict_sha', 'manual_block', *flows.NO_PROOF):
+            for key in ('conflicts', 'conflict_sha', 'saved_conflict', 'manual_block',
+                        *flows.NO_PROOF):
                 info['steps'][sid].pop(key, None)
             flows.free_dependents(info['steps'], sid)
         return {'merged': True, 'state': 'done', 'cleanup': self.clean(sid),
@@ -916,14 +917,37 @@ class Merges(EndCase):
         self.assertEqual((self.states()['1'], self.stage()), ('done', 'ended'))
         self.assertNotEqual(self.newest(MERGE), ref)
 
+    def test_a_story_merge_waits_for_the_merge_of_the_base_with_no_question(self):
+        self.to_merge()
+
+        def refused():  # the base merge opened after the check of this pass
+            raise openmerge.MergeWaits('the base goes first')
+        self.merge_results = [refused]
+        self.assertIsNone(self.advance())
+        with mock.patch.object(openmerge, 'base_first', return_value=True):
+            self.advance()
+            self.advance()
+        self.assertEqual((self.stage(), len(self.merges), self.open_questions()),
+                         ('merge', 1, []))
+        self.assertEqual(len(self.notes(conductend.BASE_FIRST)), 1)
+        self.advance()
+        self.assertEqual(self.states()['1'], 'done')
+
     def test_a_requeue_waits_for_a_model_that_cannot_be_stopped(self):
-        self.conflict()
+        ref = self.conflict()
+        before = self.story()
         flows.set_step(self.flow, '1', 'queued')
         with mock.patch.object(control, 'stop_session', side_effect=flows.FlowError('busy')):
             self.advance()
-            self.assertEqual(self.stage(), 'merge')  # no new plan next to the old model
-        self.advance()
-        self.assertEqual(self.stage(), 'plan')
+            self.assertEqual((self.stage(), self.states()['1']), ('merge', 'queued'))
+        self.advance()  # the model is stopped: the story goes on with its done run
+        after = self.story()
+        self.assertIn(self.decision(ref)['session'], self.stops)
+        self.assertEqual((after['stage'], after['resume'], self.states()['1']),
+                         ('ran', False, 'running'))
+        for key in ('plan_session', 'plan_file', 'run_session', 'superseded'):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(([sid for sid, _, _ in self.plans], len(self.runs)), (['1', '3'], 1))
 
 
 class Resolutions(EndCase):
@@ -1051,11 +1075,15 @@ class Resolutions(EndCase):
         self.advance()
         self.assertEqual((self.stage(), len(self.decisions(CI)), self.merged()), ('ci', 1, [old]))
 
-    def test_a_resolution_with_no_published_commit_gets_the_next_attempt(self):
+    def test_a_resolution_that_the_model_did_not_publish_goes_on_with_no_new_attempt(self):
         old = self.conflict()
-        self.resolve(published=False)
+        new = self.resolve(published=False)
         self.assertEqual((self.stage(), len(self.decisions(MERGE)), self.merged()),
-                         ('merge', 2, [old]))
+                         ('ran', 1, [old]))
+        for _ in range(5):  # the driver publishes it, waits for its checks and merges it
+            self.advance()
+        self.assertEqual((self.merged(), self.states()['1'], len(self.decisions(MERGE))),
+                         ([old, new], 'done', 1))
         self.assertEqual(self.open_questions(), [])
 
     def test_a_kill_after_the_fix_waits_for_the_checks_and_merges_one_time(self):
@@ -1180,6 +1208,48 @@ class Repaired(EndCase):
         self.assertEqual((self.stage(), self.ci_record()['result']), ('merge', 'none'))
         self.advance()
         self.assertEqual([(sid, sha) for sid, sha, _, _ in self.merges], [('1', new)])
+
+    def test_a_requeued_story_with_a_restored_conflict_waits_for_new_checks_strict(self):
+        old, new = self.repair()
+        flows.set_step(self.flow, '1', 'blocked', reason='the timer')
+        self.assertFalse(conductend.conflicted(self.step_info()))
+        flows.set_step(self.flow, '1', 'queued')
+        for state in ('queued', 'running'):
+            with self.subTest(state=state):
+                conductrec.update(self.flow, commits={})  # no result of the commit is known
+                with flows.edit_flow(self.flow) as info:
+                    info['steps']['1']['state'] = state
+                conductrec.update_story(self.flow, '1', stage='merge',
+                                        ci=conductci.new(request('1'), old))
+
+                def stage(run):
+                    info = flows.load_flow(self.flow)
+                    self.assertIsNone(run(self.conductor, '1', info['steps']['1'], self.story(),
+                                          info))
+                    return self.stage(), self.merges
+                self.assertEqual(stage(conductend.merge_stage), ('ci', []))  # no merge
+                self.assertEqual(self.story()['ci']['sha'], new)
+                self.checks(merge='unknown')  # the host runs no checks and knows no merge state
+                self.assertEqual(stage(conductend.ci_stage), ('ci', []))
+                self.checks(merge='clean')
+                self.assertEqual(stage(conductend.ci_stage), ('merge', []))
+        self.advance()
+        self.assertEqual([(sid, sha, state) for sid, sha, state, _ in self.merges],
+                         [('1', new, 'running')])
+        self.assertEqual(self.states()['1'], 'done')
+
+    def test_a_killed_merge_of_the_conflicted_commit_goes_on_with_no_fix(self):
+        """The epic had the commit that conflicted, so `design merge` began (`merging`). After a
+        kill, a remote that Git cannot read starts no fix model."""
+        self.to_merge()
+        sha = self.step_info()['published_sha']
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1'].update(state='merging', merging_sha=sha, conflicts=FILES,
+                                      conflict_sha=sha)
+        with mock.patch.object(conductpush, 'in_epic', return_value=False):
+            self.advance()
+        self.assertEqual((self.states()['1'], len(self.merges), self.decisions(MERGE)),
+                         ('done', 1, []))
 
     def test_a_repaired_conflict_with_no_proof_ends_the_stories(self):
         self.rechecked()
@@ -1361,6 +1431,21 @@ class NewerRun(EndCase):
         new = self.resume(self.story()['run_session'], 'run')
         self.advance()
         self.assertEqual((self.stage(), self.story()['run_session'], self.stops), ('run', new, []))
+
+    def test_a_new_run_ends_the_cycle_of_a_taken_commit_and_keeps_the_progress(self):
+        self.to_ci()
+        self.checks_fail()
+        self.advance()
+        ref, progress = self.newest(CI), self.story()['progress']
+        self.assertEqual(progress['publish']['sha'], self.step_info()['published_sha'])
+        conductrec.update_story(self.flow, '1', stage='ran', ci=None,
+                                fix=conductfix.with_taken(self.story(), CI))
+        self.resume(self.story()['run_session'], 'run')
+        self.advance()
+        entry = self.cycle(CI)
+        self.assertEqual((self.stage(), entry['taken'], entry['base'], entry['refs']),
+                         ('run', None, 1, [ref]))
+        self.assertEqual(self.story()['progress'], progress)
 
 
 class Epic(EpicHead):
