@@ -47,10 +47,10 @@ STANDARD_MODULES = frozenset((
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
-    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'worktree_mode',
-             'run_branch', 'launch', 'runner_env', 'remove_runner_folder', 'spawn',
-             'break_external_review', 'kill_child',
+    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'runner_env',
+             'remove_runner_folder', 'spawn', 'break_external_review', 'kill_child',
              'safe_point', 'attempt', 'classify', 'run', 'sleep_interruptible'],
+    'launch': ['worktree_mode', 'run_branch', 'launch'],
     'scan': ['reader', 'take_output', 'read_line', 'scan_line', 'hold_or_join_warning', 'flush_warning',
              'post_warning',
              'scan_review', 'scan_design', 'take_epic_file', 'scan_epic_problems',
@@ -62,9 +62,11 @@ SUPERVISOR_METHODS = {
                'restored_wait', 'wait_restored_limit'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',
               'login_answered', 'login_pause', 'login_question_over', 'login_renewed',
-              'end_login', 'leave_login'],
+              'end_login', 'give_up_login', 'leave_login'],
     'network': ['wait_out_network', 'wait_restored_network', 'network_pause', 'give_up_network',
                 'note_progress', 'end_network'],
+    'waits': ['note_loss', 'forget_loss', 'note_work', 'second_section', 'wait_limit', 'wait_over',
+              'end_wait', 'wait_subject', 'write_wait_problem', 'solve_waits'],
     'prompts': ['send', 'detect_prompt', 'extract_draft', 'publish_draft', 'clean_draft', 'own_answer', 'handle_prompt',
                 'review_prompt', 'review_plan_file', 'process_inbox', 'take_stop', 'take_switch',
                 'take_answer', 'queue_answer_line', 'deliver', 'set_deadline', 'check_deadline',
@@ -77,7 +79,8 @@ SUPERVISOR_METHODS = {
     'survive': ['start_watch', 'watch_checkout', 'worktree_gone', 'leave_worktree',
                 'records_lost', 'check_loss', 'restore_records', 'reopen_log', 'rewrite_events',
                 'rewrite_shims', 'give_up_state', 'give_up_worktree'],
-    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'report_restart',
+    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'restore_losses',
+                'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
     'decision': ['decide_env', 'start_decision', 'run_decide', 'end_decision'],
@@ -910,7 +913,7 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         body = self.section(self.README, '### Sleep and Network Loss')
         for text in (f'after {network.FIRST_PAUSE_S} seconds',
                      f'pauses of up to {network.LONGEST_PAUSE_S // 60} minutes',
-                     f'After {network.LONGEST_WAIT_S // 3600} hours with no progress',
+                     f"After {retry.SHIPPED['network']['wait'] // 3600} hours with no progress",
                      f'After {idlewake.IDLE_S // 60} minutes the watchdog sends a wake line, then '
                      f'{idlewake.RESENDS} more, {idlewake.RESEND_S // 60} minutes apart',
                      f'no activity for {idlewake.OLD_S // 3600} hours', 'no restart used'):
@@ -927,11 +930,11 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
                 self.assertIn(f'`{name}`', start)
 
     def test_driver_md_has_the_restart_rule_of_a_lost_network(self):
-        from autopilot_driver.supervisor import network
         self.assertIn('| network | a network error of the Claude or Codex CLI |',
                       self.section('driver.md', '## Restart Policy'))
-        self.assertIn(f'`no network for {network.LONGEST_WAIT_S // 3600} hours` '
-                      '(`category: network`)', self.section('driver.md', '## The `wait` Report'))
+        default = retry.show('network_wait', retry.SHIPPED['network']['wait'])
+        self.assertIn(f'`no network for {default}` (`category: network`)',
+                      self.section('driver.md', '## The `wait` Report'))
 
     def test_the_final_report_of_an_epic_waits_for_a_request_that_can_merge(self):
         # Story 14: the chat reports an epic only at `FLOW done`, and a conflict or a failed check

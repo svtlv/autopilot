@@ -3,7 +3,8 @@
 A restart cannot help such a run, so the pause spends none. It ends when the user answers the
 login question, or when the login status says that the login works again (loginwait.renewed):
 then the same runner command starts again and goes on at its step. A stop, a switch of the chat
-account and a lost worktree end the pause with no new runner of this supervisor.
+account and a lost worktree end the pause with no new runner of this supervisor. After `login_wait`
+of `[limits]` the run is `failed` with the category `login` (waits.py).
 
 A session of a flow asks the one question of its tool and account in the queue of the flow. A
 session of no flow with flow.json shows the same text as its own prompt, with no time limit.
@@ -33,6 +34,9 @@ class LoginMixin:
 
         note: why no other tool takes the work over, for the decision log.
         """
+        self.note_loss('login')
+        if self.wait_over('login'):  # it failed again after the end of the wait: ask no more
+            return self.give_up_login(tool)
         first = loginwait.status(tool, self.meta)
         self.state['login'] = {'tool': tool, 'since': now(), 'first': first, 'qid': None}
         self.state.update({'status': 'restarting', 'waiting': None, 'next_attempt_at': None})
@@ -106,12 +110,14 @@ class LoginMixin:
 
     def login_pause(self):
         """Wait until the login works again: True to start the runner, False when this
-        supervisor starts no new one (a stop, a switch of the account, a loss)."""
-        checked = now()
+        supervisor starts no new one (the end of the wait, a stop, a switch of the account, a
+        loss)."""
+        checked, too_long = now(), False
         while True:
             over = self.login_question_over()
             if not over and now() - checked >= CHECK_S:
                 over = RENEWED if self.login_renewed() else None
+                too_long = self.wait_over('login')  # after a last look at the login
                 checked = now()
             if self.check_loss():
                 self.leave_login('its run cannot go on')
@@ -128,6 +134,8 @@ class LoginMixin:
                 return False
             if over:
                 return self.end_login(over)
+            if too_long:
+                return self.give_up_login(self.state['login']['tool'])
             self.check_wake()
             time.sleep(POLL_S)
 
@@ -168,6 +176,12 @@ class LoginMixin:
         self.event('login-restored', tool=login['tool'], how=how,
                    minutes=round((now() - login['since']) / 60))
         return True
+
+    def give_up_login(self, tool):
+        """The wait took too long: the run failed. False."""
+        self.leave_login('the wait of its run ended')
+        return self.end_wait('login', f'the {tool} login does not work', f'{tool} login',
+                             loginwait.command_text(tool, self.meta.get('account')))
 
     def leave_login(self, why):
         """This session waits no longer: its own prompt goes, and the question of the flow too

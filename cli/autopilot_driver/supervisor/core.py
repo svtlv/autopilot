@@ -16,25 +16,21 @@ from ..patterns import (
 from ..common import (
     append_jsonl, clean_line, command_kwargs, log_decision, now, PROGRESS_S, read_json,
     write_json)
-from ..ini import cli_config_paths, is_true, runner_settings
+from ..ini import cli_config_paths, runner_settings
 from ..capabilities import (codex_fallback_args, codex_fallback_blocker, review_capability,
                             runner_has_design)
-from ..place import plan_branch
 from ..events import model_setup
 from ..flows import launch_problem
 from ..sessions import ENDED, register_lock, runner_of, write_shims
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
+from .launch import LaunchMixin, ResumeBlocked
 from .prompts import describe_prompt
 from .restore import RestoreMixin
 
 
-class ResumeBlocked(Exception):
-    """Restarting this worktree run would lose its progress."""
-
-
-class SupervisorCore(RestoreMixin):
-    """State and events, the launch of each attempt, the runner process and the run loop."""
+class SupervisorCore(RestoreMixin, LaunchMixin):
+    """State and events, the runner process and the run loop."""
 
     def __init__(self, sdir):
         self.sdir = Path(sdir)
@@ -138,8 +134,8 @@ class SupervisorCore(RestoreMixin):
         self.state['last_seq'] = self.state['seq']
 
     def event(self, kind, **data):
-        if self.state.get('network'):  # a wait for the network: progress ends it
-            self.note_progress(kind)
+        if self.state.get('lost'):  # a wait began before: the work ends it (waits.py)
+            self.note_work(kind, data.get('prompt'))
         if kind in ('done', 'failed', 'stopped'):
             self.state['ended'] = now()
         if kind not in WAIT_QUIET:
@@ -154,70 +150,6 @@ class SupervisorCore(RestoreMixin):
             self.state['seq'] = self.state['last_seq'] = seq
             self.state['events'] = (self.state['events'] + [ev])[-40:]
             self.save()
-
-    def worktree_mode(self):
-        argv = self.meta['argv']
-        if '--worktree' in argv:
-            return 'flag'
-        cfg = runner_settings(cli_config_paths(self.meta['repo']))
-        return 'config' if is_true(cfg.get('use_worktree')) else None
-
-    def run_branch(self):
-        """The branch the runner uses for this plan (--branch, or the plan name sans date)."""
-        return plan_branch(self.meta)
-
-    def launch(self):
-        """(cwd, argv) for the next attempt.
-
-        A worktree run that already has its branch must not start with --worktree again: the
-        runner would copy the source checkout's plan (unchecked, when it was never committed
-        there) over the branch's ticked plan and redo finished tasks. Such a run continues
-        inside the branch's worktree without --worktree; the runner then works on the
-        checked-out branch and reads its plan with the progress kept.
-        """
-        repo, argv = self.meta['repo'], list(self.meta['argv'])
-        mode = self.meta.get('kind') == 'run' and self.worktree_mode()
-        if not mode:
-            return repo, argv
-        branch = self.run_branch()
-        target = Path(self.meta['target'])
-        try:
-            rel = (target if not target.is_absolute()
-                   else target.resolve().relative_to(Path(repo).resolve())).as_posix()
-        except ValueError:
-            return repo, argv
-        if common.run_quiet(['git', 'rev-parse', '--verify', '-q', f'refs/heads/{branch}'], cwd=repo)[0] != 0 \
-                or common.run_quiet(['git', 'cat-file', '-e', f'{branch}:{rel}'], cwd=repo)[0] != 0:
-            return repo, argv  # first start: the runner creates the branch and commits the plan
-        wt = Path(repo) / '.ralphex' / 'worktrees' / branch
-        if not wt.is_dir():
-            common.run_quiet(['git', 'worktree', 'prune'], cwd=repo)
-            code, out = common.run_quiet(['git', 'worktree', 'add', str(wt), branch], cwd=repo, timeout=60)
-            if code != 0:
-                raise ResumeBlocked(f'cannot check out {branch} in {wt}: {out}')
-        paths = [cli_config_paths(None)[0], wt / '.ralphex/config']
-        if mode == 'config' or is_true(runner_settings(paths).get('use_worktree')):
-            raise ResumeBlocked(
-                f'use_worktree = true would make the runner copy the unticked plan over the '
-                f'progress on {branch}; set use_worktree = false (or remove it) and start the run '
-                f'again with -- --worktree, which autopilot resumes in {wt}')
-        result, skip = [], False
-        for arg in argv:
-            if skip:
-                skip = False
-            elif arg == '--branch':
-                skip = True
-            elif arg == '--worktree' or arg.startswith('--branch='):
-                continue
-            else:
-                result.append(rel if arg == self.meta['target'] else arg)
-        if not self.state.get('resumed_in'):
-            self.state['resumed_in'] = str(wt)
-            log_decision(self.sdir, kind='recovery', by='autopilot',
-                         text=f'continued the run on branch {branch} in {wt} without --worktree',
-                         reason='the branch already holds the ticked plan; --worktree would '
-                                'replace it with the unticked source plan')
-        return str(wt), result
 
     def runner_env(self):
         """The environment of the runner: no host session variable, and no path of the real
@@ -475,6 +407,7 @@ class SupervisorCore(RestoreMixin):
                 self.clean_draft(self.created_document)
                 self.state['status'] = 'done'
                 self.state['waiting'] = None
+                self.solve_waits()
                 self.event('done', plan_file=self.state.get('plan_file'),
                            epic_file=self.state.get('epic_file'))
                 return

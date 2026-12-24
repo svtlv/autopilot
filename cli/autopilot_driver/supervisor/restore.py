@@ -2,13 +2,13 @@
 
 A session is lost when its supervisor died before the session ended. The supervisor that starts
 again for it continues with the restart counters, the queued stop, an open wait (for a limit, a
-login or the network) and the open prompt. A session that ended (done, failed, stopped) gives
-nothing: its queued stop would stop the new run at once, and its spent restart counter would fail
-it at once.
+login or the network) with the time of its first loss, and the open prompt. A session that ended
+(done, failed, stopped) gives nothing: its queued stop would stop the new run at once, and its
+spent restart counter would fail it at once.
 
 A switch of the chat account ends a supervisor with no end status, so its session reads as lost and
-gives the same state. Only its limit and its login pause do not count any more: they are of the old
-account.
+gives the same state. Only its limit and its login pause do not count any more, with their times:
+they are of the old account.
 """
 import contextlib
 
@@ -22,10 +22,10 @@ from ..sessions import ENDED, session_lost
 # the keys of state.json that a new supervisor takes over
 RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_rounds',
                  'review_revised', 'review_reviewer', 'task_log', 'steps', 'limit',
-                 'router_warned', 'login', 'network', 'epic_file', 'repo_draft')
+                 'router_warned', 'login', 'network', 'lost', 'epic_file', 'repo_draft')
 # what a new start in the folder of an ended session must not keep
 ENDED_KEYS = ('stop_after', 'stopped_after', 'limit', 'restored_prompt', 'router_warned',
-              'login', 'network')
+              'login', 'network', 'lost')
 QUEUE_WAIT_S = 10  # how long the runner may wait for the queue lock
 
 
@@ -64,6 +64,7 @@ class RestoreMixin:
                 dropped = self.state.pop(key, None)
                 if key == 'login':  # report_restored takes its question back
                     self.dropped_login = dropped
+        self.restore_losses(session, prior)
         waiting = prior.get('waiting')
         if (waiting or {}).get('login'):
             waiting = None  # the prompt of a login pause: the pause asks again (login.py)
@@ -81,6 +82,19 @@ class RestoreMixin:
         if prompt:
             self.state['restored_prompt'] = prompt
         self.restored = session
+
+    def restore_losses(self, session, prior):
+        """The time of each first loss stays: a loss of another account does not count. A CLI
+        before `lost` kept the times only in the records of its waits."""
+        lost = {key: prior[key]['since'] for key in ('login', 'network') if prior.get(key)}
+        lost.update(prior.get('lost') or {})
+        for kind, key in (('usage', 'limit'), ('login', 'login')):
+            # with no record of the wait, the loss can be of each tool
+            if kind in lost and self.other_account(session, prior.get(key) or {'tool': None}):
+                del lost[kind]
+        self.state.pop('lost', None)
+        if lost:
+            self.state['lost'] = lost
 
     def report_restart(self):
         """One event, and one line in the decision log of the flow, for a watchdog restart."""

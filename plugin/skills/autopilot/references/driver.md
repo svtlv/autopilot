@@ -792,7 +792,8 @@ the runner printed check problems with the draft. A review prompt says
 fatal error such as an unknown flag, missing file, refused key, uncommitted
 changes or an existing worktree), `restart limit reached`, `same error three
 times with no progress`, `the worktree of the run was removed`, `the state
-folder cannot be written`, or `no network for 24 hours` (`category: network`). A
+folder cannot be written`, `no network for 24h` (`category: network`), or
+`no claude login for 24h` (`category: login`; the text names the tool). A
 `failed` event of the watchdog has no `reason`: it has `category: watchdog` and
 the text in `error`.
 
@@ -935,7 +936,8 @@ wins. So a shipped value wins over a common key of the user.
 | `conductor` | 5 retries | `conductor_retries` |
 | `agent` | wait 4h | none |
 | `agent_exit` | wait 10m | none |
-| `network`, `login`, `usage`, `answer` | 0 retries, wait 24h | none |
+| `network`, `login` | 0 retries, wait 24h | `network_wait`, `login_wait` |
+| `usage`, `answer` | 0 retries, wait 24h | none |
 | `runner` | none | `runner_retries`, `runner_retry_delay`, `runner_wait` |
 | `publish`, `worktree`, `record` | none | none |
 
@@ -977,13 +979,14 @@ nothing twice.
 **The problem records.** A problem is a note in the flow log with the key
 `problem`: the ID `<class>:<subject>:<cause>`, a number, the fields and the
 state `open` or `solved`. A record holds no secret. `retry.flush` completes a
-note that a kill stopped. Three classes write problem records now:
+note that a kill stopped. These classes write problem records now:
 
 | Class | Subject and cause | When it is `solved` |
 |---|---|---|
 | `decision` | The subject and the ID of a decision that ended with no usable start | A later decision of the same event and subject succeeds |
 | `runner` | The story, and the commit with the CI job that got no runner | The check passes later |
 | `ci` | The story (or `epic`), and the commit with no proof for its merge ("The End Stages") | The story is merged, or the final request can merge |
+| `login`, `network` | The story, `design` or `flow`, and the session whose wait ended ("The Expired Login", "The Lost Network") | A session of the same subject ends `done` |
 
 ## Restart Policy
 
@@ -1293,6 +1296,7 @@ takes the state of the lost one over.
 | `router_warned` | The router warning of the run does not come again ("Grouped Updates"). The supervisor holds a warning that ends in `:` up to 2 s for its reason on the next line (a line that the runner wrapped), then posts one event. |
 | `login` | The supervisor goes on with the login pause and keeps its first status. A login pause of another account is not restored. |
 | `network` | The network wait goes on with its start time. When the network is on, the runner starts at once. |
+| `lost` | The time of the first loss of each kind (`usage`, `login`, `network`) stays, so a wait has one end. The usage and login times of another account are not restored. |
 | `waiting` | It becomes `restored_prompt`. The first prompt of the new runner is the same one (event `prompt-restored`) or another one (`prompt-dropped`). |
 
 **Note:** each row is one part of the state. The supervisor logs the decision
@@ -3681,7 +3685,7 @@ entry file
         account · epicstage
         common
         procinfo · guide · setupmodels
-        gitpath · hostenv · netwait · patterns · readers · resources · updateblock
+        gitpath · hostenv · netwait · patterns · readers · resources · retrykeys · updateblock
 ```
 **Note:** each line imports only from the lines below it, so the package
 has no import cycles. The shared helpers (`WINDOWS`, `run_quiet`,
@@ -3711,7 +3715,8 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `probeaccount.py` | `probe account-resume`: the same-session check of a Claude or Codex resume under another account folder, with the carry between the two calls |
 | `patterns.py` | regular expressions and fixed texts that read the runner output; the lines of a design session (`DESIGN_REVIEW_LINE_RE`, `DESIGN_FINDINGS_END_RE`, `DESIGN_EPIC_WRITTEN_RE`, `DESIGN_RESULT_RE`, `DESIGN_REVIEW_DONE_RE`, the draft problem lines, `EPIC_PROBLEMS_HEAD`, `START_STORY_Q`, `STOP_HERE`) |
 | `timing.py` | durations, the response-time policy, `policy`, `timer`, `ask-timer` |
-| `retry.py` | the retry rule: the limits of `[limits]` in the user and repository autopilot config (the steps, the common keys, `story_decision_starts`, the shipped step values and the ranges), the value and the source of one step and field (`lookup`, `limit`, `story_start_limit`), the bad and unknown keys with one note each in the flow log, and the repository of the limits (`repo_of`); it never raises for a config that it cannot read; the count of the tries in `flows/<flow>/retry.json` (`start`, `failed`, `reopen`, `fatal`, `check`, `succeed`) and the problem records in the flow log (`problem`, `solved`, `problems`, `flush`); the restart limit of a runner session (`restart_limit`: the number of `--max-restarts` or of an old session, else `<retry_step>_retries`); imports only `ciwait`, `common`, `ini` and `timing` |
+| `retry.py` | the retry rule: the limits of `[limits]` in the user and repository autopilot config (the steps, the common keys, `story_decision_starts`, the shipped step values and the ranges), the value and the source of one step and field (`lookup`, `limit`, `story_start_limit`), the bad and unknown keys with one note each in the flow log, and the repository of the limits (`repo_of`); it never raises for a config that it cannot read; the count of the tries in `flows/<flow>/retry.json` (`start`, `failed`, `reopen`, `fatal`, `check`, `succeed`) and the problem records in the flow log (`problem`, `solved`, `problems`, `flush`); the restart limit of a runner session (`restart_limit`: the number of `--max-restarts` or of an old session, else `<retry_step>_retries`); imports only `ciwait`, `common`, `ini`, `retrykeys` and `timing` |
+| `retrykeys.py` | the tables of `[limits]`: the steps, the fields, the defaults, the shipped step values, the ranges, the keys that code reads now (`EFFECTIVE`) and the text of each key (`ABOUT`); `retry` gives each name again; imports nothing from the package |
 | `limits.py` | usage-limit reset times, the limit view of a session |
 | `resumematch.py` | the ralphex session resume: the runner versions that have it (`session_resume`), the warnings about settings that break it (`setting_warnings`), the notes about model pins (`model_notes`) and the decision lines of a start that cannot resume (`start_decisions`, `executor_change`, `note_rules`); imports only `common`, `ini` and `patterns` |
 | `ini.py` | INI files and config paths, the line readers of agrouter (`ini_items`) and ralphex (`ralphex_items`), the runner settings as ralphex reads them (`runner_settings`), all lines of one setting (`setting_spans`), the reader of a tool (`reader`), the test for a file inside a repository (`in_repository`), `config-set`, `config-show`, `config-unset` |
@@ -3855,11 +3860,13 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `control.py` | `stop` (it waits for an account switch, a watchdog restart or the resume of a batch of change requests that moves the session, then stops the session that goes on), `resume` (the `resume` journal, `RESUME_STEPS`; it keeps the story of the session, and its caller can give the account; `--by watchdog` gives exit code 75 for a busy lock), the stop of the runner that a lost supervisor left (`stop_orphan_runner`), the end of a lost session that a new start replaces (`end_replaced`), `_shim` |
 | `cli.py` | the argparse parser and `main` |
 | `supervisor/__init__.py` | `Supervisor` (composed of the mixins below), `cmd_supervise` (`_supervise`) |
-| `supervisor/core.py` | the registration (one supervisor per session: `register`), state and events, the launch of each attempt, the runner environment and its temp folder, the runner process, the restart loop, `ResumeBlocked` |
+| `supervisor/core.py` | the registration (one supervisor per session: `register`), state and events, the runner environment and its temp folder, the runner process, the restart loop |
+| `supervisor/launch.py` | the folder and the command of the next attempt, also for a worktree run that goes on (`launch`), `ResumeBlocked` |
 | `supervisor/scan.py` | the output reader (with `scanned_lines`), sections, plan and design review lines (`scan_review` selects them by the mode), the lines of a design session (`scan_design`: the epic path with `take_epic_file`, the result and end lines; `scan_draft_problems`: `draft-problems.md`; `scan_epic_problems`: `epic-problems`), model and router selections, the runner line of a session that is gone (`sessioncarry.log_not_found`) |
 | `supervisor/limits.py` | rate-limit episodes and the wait after a limit exit |
 | `supervisor/login.py` | the pause of a login that stopped working: the question or the own prompt, the status checks, the end of the pause (`login-restored`) |
-| `supervisor/network.py` | the wait of a run whose CLI lost its network: the pauses, the tries, the 24-hour limit, the progress that ends the wait (`network-restored`) |
+| `supervisor/network.py` | the wait of a run whose CLI lost its network: the pauses, the tries, the progress that ends the wait (`network-restored`) |
+| `supervisor/waits.py` | the end of a wait for a usage limit, a login or the network: the time of each first loss (`lost` in `state.json`), the signs that the work goes on, the limit `<kind>_wait`, the `failed` end and the problem record (class `usage`, `login` or `network`) with its `solved` note |
 | `supervisor/prompts.py` | prompts, the inbox, answers, deadlines (for a `queue_prompts` session, `queue: true`: a safety deadline of 3 x `runtime` that a queue question holds, and the supervisor decides an answer at it under the queue lock `questions.lock`, where `question add` checks that the prompt is open; it decides every answer at a deadline under the session lock `answer.lock`, where `answer`, `recommend`, `extend` and the queue delivery check the prompt and write, so a reply that one of them accepted is never replaced; under those locks it only puts the answer in the inbox, and it writes to the runner after it releases them), `describe_prompt`, `fallback_answer`; the runner receipt of a queue answer (`take_answer`, `deliver`); the plan and design drafts (`extract_draft`, `publish_draft`, `problems_file`), the review context of a plan or design review (`review_prompt`, `review_plan_file`), the answers that the driver always gives itself (`own_answer`: no to "Continue with plan implementation?", `Stop here` to "Start the first story now?") |
 | `supervisor/progress.py` | plan progress, task starts and ends (`task-done` only with its commit), `task-waiting`, `all-tasks-done`, heartbeats, stalls, commits; the phase line of a design session (`noun: design`) |
 | `supervisor/attention.py` | why the owner chat is needed (for a flow session no routine event), waking it (the flow's chat and one wake line per flow for a flow session), the line that waits for a pending wake-up (`left_to_wake_up`) or that the idle wake-up sends (`left_to_idle_wake`), the one line of a run that ended after the last wake line (`late_end`), lingering after the end, a later session of the same flow and step |

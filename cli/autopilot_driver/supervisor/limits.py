@@ -152,6 +152,7 @@ class LimitMixin:
         """The CLI exited on a limit: wait for the reset and restart, or hand over."""
         limit = self.state.get('limit') or {'since': now(), 'retries': 0,
                                             'account': episode_account(self.meta)}
+        self.note_loss('usage', limit['since'])
         default = int(os.environ.get('AUTOPILOT_LIMIT_WAIT', 900))
         longest = int(os.environ.get('AUTOPILOT_MAX_LIMIT_WAIT', 6 * 3600))
         margin = int(os.environ.get('AUTOPILOT_LIMIT_MIN', 60))
