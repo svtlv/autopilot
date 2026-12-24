@@ -177,21 +177,21 @@ When the recorded request is not open, the driver first looks for an open reques
 - Modify: `cli/autopilot_driver/epicdirty.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/conductpr.py`, `cli/autopilot_driver/prhost.py`
 - Modify: `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_publish_retry.py`
 
-- [ ] When no try is left, read the head of `epic/<slug>` on the remote and fetch it.
-- [ ] Verify that the head contains `merged_sha` of each `done` story. A missing commit or `merged_sha` opens no request and records the blocker.
-- [ ] Open or reuse a draft request with `prhost`, not with `steps.publish_epic`. When the host has no drafts, open a normal request.
-- [ ] Add `prhost.no_drafts(text)`. It is true for the `gh` text `Draft pull requests are not supported` and for the old `glab` text `unknown flag: --draft`. GitLab has drafts on each tier.
-- [ ] `create_pr` keeps such a line in its reason. Only this path then calls `create_pr` again with no draft.
-- [ ] Add one fixed line to the body: "This request was opened from the pushed commit `<sha>` of `epic/<slug>`." It stays true when the normal publish reuses the request.
-- [ ] Give `conductpr.body` the verified head. It then reads the epic file with `git show <sha>:<path>`, not from the worktree.
-- [ ] Make no commit, no push, no base merge and no change in the worktree.
-- [ ] Set `epic.pr`, `published_all=False` and `published_waiting=None`, so that the normal publish runs later. `flowdone.epic_published` then stays false, also after an earlier full publish.
-- [ ] The problem names the local files, the backlog items that did not land and the design move to `completed/`.
-- [ ] Ask `epic-publish`. `Try again` renews the `worktree` entry.
-- [ ] A temporary server error here uses the step `publish`.
-- [ ] Write tests: the worktree stays dirty and has the same files and the same local commits; a remote head without a done story; a clean worktree after `Try again` reuses the request and marks it ready.
-- [ ] Write tests: a host with no drafts (`gh` and `glab`), a temporary server error on this path, uncommitted text in the epic file that does not go into the body, and an earlier full publish.
-- [ ] Run the changed test files. They must pass before task 6.
+- [x] When no try is left, read the head of `epic/<slug>` on the remote and fetch it.
+- [x] Verify that the head contains `merged_sha` of each `done` story. A missing commit or `merged_sha` opens no request and records the blocker.
+- [x] Open or reuse a draft request with `prhost`, not with `steps.publish_epic`. When the host has no drafts, open a normal request.
+- [x] Add `prhost.no_drafts(text)`. It is true for the `gh` text `Draft pull requests are not supported` and for the old `glab` text `unknown flag: --draft`. GitLab has drafts on each tier.
+- [x] `create_pr` keeps such a line in its reason. Only this path then calls `create_pr` again with no draft.
+- [x] Add one fixed line to the body: "This request was opened from the pushed commit `<sha>` of `epic/<slug>`." It stays true when the normal publish reuses the request.
+- [x] Give `conductpr.body` the verified head. It then reads the epic file with `git show <sha>:<path>`, not from the worktree.
+- [x] Make no commit, no push, no base merge and no change in the worktree.
+- [x] Set `epic.pr`, `published_all=False` and `published_waiting=None`, so that the normal publish runs later. `flowdone.epic_published` then stays false, also after an earlier full publish.
+- [x] The problem names the local files, the backlog items that did not land and the design move to `completed/`.
+- [x] Ask `epic-publish`. `Try again` renews the `worktree` entry.
+- [x] A temporary server error here uses the step `publish`.
+- [x] Write tests: the worktree stays dirty and has the same files and the same local commits; a remote head without a done story; a clean worktree after `Try again` reuses the request and marks it ready.
+- [x] Write tests: a host with no drafts (`gh` and `glab`), a temporary server error on this path, uncommitted text in the epic file that does not go into the body, and an earlier full publish.
+- [x] Run the changed test files. They must pass before task 6.
 
 ### Task 6: Verify the acceptance criteria
 

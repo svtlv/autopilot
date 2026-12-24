@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductpush, conductrec, conductstop, epicstory, flows, prhost,
+    common, conductend, conductpush, conductrec, conductstop, epicdirty, epicstory, flows, prhost,
     publishretry, questions, remotes, retry, simplestory)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_simple as simple_tests  # noqa: E402
@@ -275,6 +275,37 @@ class EpicPublish(end_tests.EpicHead):
         [problem] = publish_problems(self.flow)
         self.assertEqual(problem['action'], 'open the pull request again, or run the publish '
                                             f'command by hand: {EPIC_PR}')
+
+
+class PushedPublish(end_tests.EpicHead):
+    """The publish of the request from the pushed commits (`epicdirty.from_pushed`)."""
+
+    def test_a_server_error_of_the_read_of_the_pushed_head_waits_for_a_new_try(self):
+        info = flows.load_flow(self.flow)
+        with mock.patch.object(remotes, 'remote_read',
+                               return_value=(None, f'remote: {SERVER}\nfatal: it ended')):
+            got = epicdirty.from_pushed(self.flow, info)
+        self.assertEqual(got.kind, publishretry.WAIT)
+        entry = publish_entry(self.flow, epicstory.EPIC_ID, publishretry.epic_cause(info))
+        self.assertEqual((entry['state'], entry['used']), ('waiting', 1))
+        self.assertEqual(retry.problems(self.flow), {})  # no problem before the last try
+
+
+class NoDrafts(unittest.TestCase):
+    """The error of a host or a tool with no draft requests."""
+
+    def test_the_line_stays_in_the_reason_of_a_failed_create(self):
+        for host, output in (
+                ('github', 'pull request create failed: GraphQL: Draft pull requests are not '
+                           'supported in this repository. (createPullRequest)'),
+                ('gitlab', 'unknown flag: --draft\n\nUsage:  glab mr create [flags]\n  -h, --help')):
+            with self.subTest(host=host), \
+                    mock.patch.object(common, 'run_quiet', return_value=(1, output)):
+                pr, why = prhost.create_pr('.', host, f'https://{host}.com/o/r.git', 'b', 'main',
+                                           'title', 'body', True)
+                self.assertIsNone(pr)
+                self.assertTrue(prhost.no_drafts(why), why)
+        self.assertFalse(prhost.no_drafts('pull request not created: HTTP 502: Bad Gateway'))
 
 
 class SimplePublish(simple_tests.SimpleCase):

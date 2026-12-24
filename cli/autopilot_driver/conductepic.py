@@ -5,7 +5,8 @@
 request can merge into the base as it is now. Each pass of the gate reads the state again (the remote
 only once for each `ciwait.POLL_S`, or at a new head of the branch: `epicready.sync_due`):
 
-    every story done ──► keep_open ──► dirty epic worktree? ──► wait (`epicdirty`)
+    every story done ──► keep_open ──► dirty epic worktree? ──► wait (`epicdirty`), then the
+                                           │                    request from the pushed commits
                                            ▼ clean
                                   sync: the base into epic/<slug>, pushed
                                            │ conflict ──► fix cycle `merge-conflict` (epic)
@@ -34,7 +35,8 @@ Rules:
   renewed (`conductend.renewed`), so the next event starts a new cycle.
 - Files that are not committed in the epic worktree hold the base merge and the publish. The
   conductor keeps them, asks no question and looks again (step `worktree`, `epicdirty`). After
-  the last try it asks `epic-publish`, and `Try again` gives new tries.
+  the last try it opens the final request from the pushed commits (`epicdirty.from_pushed`) and
+  asks `epic-publish`, and `Try again` gives new tries.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network.
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
@@ -255,7 +257,7 @@ def base(conductor, info):
     flow = conductor.flow
     held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
     if held:
-        return None if held == epicdirty.WAIT else ask_epic(conductor, EPIC_PUBLISH)
+        return None if held == epicdirty.WAIT else from_pushed(conductor, info)
     saved = epic_record(flow)
     if not epicready.sync_due(saved.get('synced'), epicstory.head_of(info), common.now()):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
@@ -283,6 +285,25 @@ def base(conductor, info):
         rec['epic'] = {'pr': None, 'ask': None, **(rec.get('epic') or {}),
                        'synced': {'head': got['head'], 't': common.now()}}
     return GO
+
+
+def from_pushed(conductor, info):
+    """The epic worktree stays dirty: the final request from the pushed commits, then the question
+    of the epic step. None while the publish waits for a new try."""
+    flow = conductor.flow
+    got = epicdirty.from_pushed(flow, info)
+    if got.kind == publishretry.WAIT:
+        return None
+    if got.out is None:  # no try was left, so none ran: the question of the last try
+        return ask_epic(conductor, epic_record(flow).get('refused') or EPIC_PUBLISH)
+    if got.out.get('pr'):
+        note(flow, 'the conductor opened the epic pull request from the pushed commits',
+             got.out['pr']['url'])
+    else:
+        note(flow, 'the conductor opened no epic pull request from the pushed commits', got.problem)
+    why = EPIC_USER if got.out.get('request_state') else EPIC_PUBLISH  # closed or merged: the user
+    save_epic(flow, refused=why)
+    return ask_epic(conductor, why)
 
 
 # the final request ---------------------------------------------------------------------------

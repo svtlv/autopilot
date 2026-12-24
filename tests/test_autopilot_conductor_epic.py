@@ -9,6 +9,7 @@ of `EndCase` (it writes the request into flow.json). A model works by hand: the 
 fix does in Git and writes the result of its decision. `wake.deliver` must never be called.
 """
 import inspect
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -20,14 +21,16 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductend, conductepic, conductfix, conductrec, decidecheck,
-    epicdirty, epicstage, epicstory, epicsync, flows, questions, remotes, retry, steps)
+    backlog, ciwait, common, conductasks, conductend, conductepic, conductfix, conductpush,
+    conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync, flowdone, flows, prhost,
+    publishretry, questions, remotes, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_end import EPIC_PR, TRY_AGAIN, run_check  # noqa: E402
 
 REAL_SYNC, REAL_REMOTE_SHA = epicsync.sync, remotes.remote_sha  # before `EndCase` patches them
+REAL_PUBLISH = steps.publish_epic
 CI, MERGE, EPIC = conductfix.CI, conductfix.MERGE, epicstory.EPIC_ID
 DONE = {'flow': None, 'conductor': 'done'}
 
@@ -336,6 +339,216 @@ class Dirty(GateCase):
         self.assertEqual(self.record()['epic']['dirty']['files'],
                          ['docs/backlog/20261224-item.md'])
         self.is_open()
+
+
+class Requests:
+    """The requests of the fake `gh` and `glab`: list, create, view of `prhost` and ready."""
+    GH, GL = 'https://github.com/o/r/pull/', 'https://gitlab.com/o/r/-/merge_requests/'
+
+    def __init__(self):
+        self.rows, self.creates, self.refusals = [], [], []
+        self.no_drafts = None  # the output of each create of a draft
+
+    def add(self, url, draft=False, state='open'):
+        self.rows.append({'url': url, 'draft': draft, 'state': state, 'base': None, 'body': ''})
+
+    def shown(self, row, github):
+        if github:
+            return {'url': row['url'], 'state': row['state'].upper(), 'baseRefName': row['base'],
+                    'isDraft': row['draft'], 'headRefOid': None, 'isCrossRepository': False}
+        return {'web_url': row['url'], 'state': {'open': 'opened'}.get(row['state'], row['state']),
+                'target_branch': row['base'], 'draft': row['draft'], 'sha': None,
+                'source_project_id': 1, 'target_project_id': 1}
+
+    def of(self, word):
+        return next(row for row in self.rows
+                    if row['url'] == word or row['url'].rsplit('/', 1)[-1] == word)
+
+    def run(self, argv):
+        """(code, output), or None for a call that is not one of these."""
+        github, verb = argv[0] == 'gh', argv[2]
+        if argv[1] not in ('pr', 'mr'):
+            return None
+        if verb == 'list':
+            return 0, json.dumps([self.shown(row, github) for row in self.rows])
+        if verb == 'view' and (not github or argv[-1] == prhost.GH_FIELDS):
+            return 0, json.dumps(self.shown(self.of(argv[3]), github))
+        if verb == 'create':
+            draft = '--draft' in argv
+            self.creates.append(draft)
+            if self.refusals:
+                return 1, self.refusals.pop(0)
+            if draft and self.no_drafts:
+                return 1, self.no_drafts
+            url = f'{self.GH if github else self.GL}{99 + len(self.rows)}'
+            self.add(url, draft)
+            flag = '--base' if github else '--target-branch'
+            self.rows[-1].update(base=argv[argv.index(flag) + 1],
+                                 body=argv[argv.index('--body' if github else '--description') + 1])
+            return 0, url
+        if verb in ('ready', 'update'):
+            self.of(argv[3])['draft'] = False
+            return 0, ''
+        return None
+
+
+class Pushed(GateCase):
+    """The worktree stays dirty: the final request from the pushed commits (`epicdirty`)."""
+
+    DESIGN = 'docs/designs/20261224-digest.md'
+
+    def setUp(self):
+        self.requests = Requests()
+        super().setUp()
+        autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s',
+                               publish_retry_delay='0s')
+        (self.git.worktree / self.DESIGN).parent.mkdir(parents=True)
+        self.git.work({self.DESIGN: self.design('Pushed goal.')})
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['pr'] = None
+            info['design'] = {'path': self.DESIGN,
+                              'file': str(self.git.worktree / self.DESIGN)}
+        self.merged(self.git.head())
+
+    @staticmethod
+    def design(goal):
+        return f'# Epic: Digest\n\n## Goal\n\n{goal}\n'
+
+    def fake_run_quiet(self, argv, *args, **kwargs):
+        if argv[0] in ('gh', 'glab') and self.tool:
+            done = self.requests.run(argv)
+            if done:
+                return done
+        return super().fake_run_quiet(argv, *args, **kwargs)
+
+    def merged(self, sha, *ids):
+        with flows.edit_flow(self.flow) as info:
+            for sid in ids or ('1', '2', '3'):
+                info['steps'][sid].update(merged_sha=sha, merged_at=1)
+
+    def dirty(self, name='notes.txt', text='not committed\n'):
+        path = self.git.worktree / name
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def repo_state(self):
+        """What the pushed path must not change: the commits and the files."""
+        return (self.git.head(), self.git.remote_head(),
+                autopilot_epicgit.git(self.git.worktree, 'status', '--porcelain'))
+
+    def worktree_problem(self):
+        [found] = [note for note in retry.problems(self.flow).values()
+                   if (note['class'], note['state']) == ('worktree', 'open')]
+        return found
+
+    def test_the_request_has_the_pushed_commits_only_and_the_worktree_stays(self):
+        path = self.dirty()
+        self.dirty(self.DESIGN, self.design('Local goal.'))
+        common.write_json(backlog.record_path(self.flow), {'items': {
+            'k': {'state': 'pending', 'file': 'docs/backlog/20261224-item.md'}}})
+        before = self.repo_state()
+        self.go(2)
+        self.assertEqual(self.epic_ask()[0], 'epic-publish')
+        [row] = self.requests.rows
+        self.assertEqual((self.requests.creates, row['draft'], row['base']),
+                         ([True], True, self.branch))
+        self.assertIn(f'This request was opened from the pushed commit `{before[0]}` of '
+                      f'`{autopilot_epicgit.BRANCH}`.', row['body'])
+        self.assertIn('Pushed goal.', row['body'])
+        self.assertNotIn('Local goal.', row['body'])
+        self.assertEqual((self.repo_state(), path.read_text(encoding='utf-8'), self.epics),
+                         (before, 'not committed\n', []))
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['epic']['pr'], info['epic']['published_all'],
+                          info['epic']['published_waiting']), (row['url'], False, None))
+        self.assertFalse(flowdone.epic_published(info))
+        moved = self.DESIGN.replace('designs/', 'designs/completed/')
+        self.assertEqual(self.worktree_problem()['names'], [
+            self.DESIGN, 'notes.txt', 'backlog item that did not land: '
+            'docs/backlog/20261224-item.md',
+            f'design move that did not land: {self.DESIGN} to {moved}'])
+        self.restart()
+        self.go(2)
+        self.assertEqual((len(self.open_questions()), len(self.requests.creates)), (1, 1))
+
+    def test_a_remote_head_without_a_done_story_opens_no_request(self):
+        only_local = self.git.work({'story2.txt': 'x\n'}, 'merge of story 2', push=False)
+        self.merged(only_local, '2')
+        with flows.edit_flow(self.flow) as info:
+            del info['steps']['3']['merged_sha']
+        self.dirty()
+        before = self.repo_state()
+        self.go(2)
+        self.assertEqual(self.epic_ask()[0], 'epic-publish')
+        self.assertEqual((self.requests.creates, self.repo_state()), ([], before))
+        self.assertIsNone(flows.load_flow(self.flow)['epic']['pr'])
+        self.assertIn('no final request is open', self.worktree_problem()['what'])
+        [note] = self.notes('the conductor opened no epic pull request from the pushed commits')
+        self.assertTrue(note['reason'].endswith('of these stories: 2, 3'), note['reason'])
+
+    def test_an_earlier_full_publish_is_not_the_publish_of_the_last_state(self):
+        url = f'{Requests.GH}99'
+        self.requests.add(url)
+        self.requests.rows[0]['base'] = self.branch
+        with flows.edit_flow(self.flow) as info:
+            info['epic'].update(pr=url, published_all=True, published_waiting=[],
+                                published_at=common.now())
+        prhost.remember(self.flow, autopilot_epicgit.BRANCH, self.branch, url)
+        self.assertTrue(flowdone.epic_published(flows.load_flow(self.flow)))
+        self.dirty()
+        self.go(2)
+        self.assertEqual((self.epic_ask()[0], self.requests.creates), ('epic-publish', []))
+        self.assertFalse(flowdone.epic_published(flows.load_flow(self.flow)))
+
+    def test_a_host_with_no_drafts_gets_a_normal_request(self):
+        for host, output in (
+                ('github', 'pull request create failed: GraphQL: Draft pull requests are not '
+                           'supported in this repository. (createPullRequest)'),
+                ('gitlab', 'unknown flag: --draft\n\nUsage:  glab mr create [flags]\n\n'
+                           'Flags:\n  -h, --help   show help')):
+            with self.subTest(host=host):
+                self.requests.__init__()
+                self.requests.no_drafts = output
+                url = f'https://{host}.com/o/r.git'
+                with mock.patch.object(conductpush, 'epic_remote',
+                                       return_value=(self.tmp.name, 'origin', url)), \
+                        mock.patch.object(prhost, 'pr_tool', return_value=(host, None)):
+                    got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
+                self.assertEqual((got.kind, self.requests.creates),
+                                 (publishretry.DONE, [True, False]))
+                self.assertFalse(self.requests.rows[0]['draft'])
+                with flows.edit_flow(self.flow) as info:
+                    info.pop('requests')
+
+    def test_a_temporary_server_error_gets_a_new_try_of_the_publish(self):
+        self.requests.refusals = ['HTTP 502: Bad Gateway']
+        self.dirty()
+        self.go(2)
+        self.is_open()  # the publish waits: no question
+        self.assertEqual(self.requests.creates, [True])
+        self.assertIsNone(self.step())
+        self.assertEqual((self.epic_ask()[0], self.requests.creates),
+                         ('epic-publish', [True, True]))
+        self.assertEqual(len(self.requests.rows), 1)
+
+    def test_a_clean_worktree_after_try_again_reuses_the_request_and_marks_it_ready(self):
+        path = self.dirty()
+        with mock.patch.object(steps, 'publish_epic', REAL_PUBLISH), \
+                mock.patch.object(steps, 'git_remote',
+                                  return_value=('origin', 'https://github.com/o/r.git')):
+            self.go(2)
+            [row] = self.requests.rows
+            self.assertTrue(row['draft'])
+            path.unlink()
+            self.answer(self.epic_ask()[1], TRY_AGAIN)
+            self.go(2)  # the answer, then the normal publish
+            self.assertEqual((self.requests.creates, row['draft']), ([True], False))
+            info = flows.load_flow(self.flow)
+            self.assertEqual((info['epic']['pr'], info['epic']['published_all']), (row['url'], True))
+            self.assertIn('/completed/', info['design']['path'])
+            self.assertEqual(self.git.remote_head(), self.git.head())
+            self.head_checks(run_check('SUCCESS'))
+            self.is_done(self.settle())
 
 
 class BaseLimit(GateCase):

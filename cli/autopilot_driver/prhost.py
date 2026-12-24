@@ -21,6 +21,8 @@ TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
     r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED), re.IGNORECASE)
+# the error of a host with no draft requests (gh), and of an old glab with no such option
+NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft')
 # the state words of gh and glab; a `locked` merge request is one that GitLab merges now
 STATES = {'open': 'open', 'opened': 'open', 'locked': 'open', 'merged': 'merged',
           'closed': 'closed'}
@@ -45,6 +47,11 @@ def error_line(text):
     """The line of an output that says why: the first temporary one, else the last line."""
     lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
     return next((line for line in lines if temporary(line)), lines[-1] if lines else '?')
+
+
+def no_drafts(text):
+    """True for the error of a host or a tool that cannot open a draft request."""
+    return any(mark in (text or '') for mark in NO_DRAFTS)
 
 
 def open_pr_of(folder, host, branch, url):
@@ -208,7 +215,9 @@ def create_pr(folder, host, url, branch, base, title, body, draft):
     code, msg = common.run_quiet(argv, cwd=folder, timeout=120, label='pr-create')
     link = re.findall(r'https?://\S+', msg or '')
     if code != 0 or not link:
-        return None, 'pull request not created: ' + error_line(msg)[:300]
+        # a usage text can follow the line of an old tool, so this line is not the last one
+        said = next((line for line in (msg or '').splitlines() if no_drafts(line)), None)
+        return None, 'pull request not created: ' + (said or error_line(msg))[:300]
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
