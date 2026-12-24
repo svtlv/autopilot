@@ -42,6 +42,7 @@ Other decisions:
 - The problem of a `closed` end is marked solved at once, because the owner has nothing to do. An open problem would keep the final pull request a draft.
 - The pointer keeps `abandoned: true` when a caller needs no result. A later pass with no `abandon` then also ends as `closed`.
 - An `unrecovered` view names an old model that can still run in `session`. A caller starts no new model while it lives (Task 5).
+- A finding with no text makes the whole list not available. When the prompt is closed or its session is gone, the event text says if the prompt was the findings question (`decidejob.read_findings`).
 - A decision with no story, the SIMPLE story and the epic story are never blocked. They get the driver question of today, with no timer. Story 8 gives it an end.
 
 ## Design
@@ -211,15 +212,15 @@ A failed remote lookup gives `unreadable`, so a later pass looks again. It count
 - Modify: `decidejob.py`, `decide.py`, `conductprompt.py`, `decidelost.py`, `decidelegacy.py`
 - Modify: `tests/test_autopilot_decision_job.py`, `tests/test_autopilot_conductor_prompt.py`, `tests/test_autopilot_decision.py`
 
-- [ ] Give `decide.start` the argument `findings`. `None` means no section. A list means that the section is necessary.
-- [ ] Pass a list only for the findings question of a plan review (`review.step == 'apply'`, not a design). The reviewer pick, a clarifying question, a draft review and the events with no prompt pass `None`.
-- [ ] Take the findings from `prompt['review']['findings']`, else from the plan session `state.json` (`review_findings`). The recovery uses the same source.
-- [ ] Add the section `## Review Findings` to `build_job`: `<id> <SEVERITY>: <full text>` in a fence that the text cannot end. `bounded` never cuts it.
-- [ ] An empty list, or a section over 100,000 characters, raises `JobError('findings')`. Add `findings` to `NO_RETRY`. `give_up` records the blocker as a problem.
-- [ ] Add the findings to the `outside` text that `safe_job` checks for a secret.
-- [ ] `decidelegacy.rewrite_job` also builds a job. When the prompt of the plan session is a findings question, give `safe_job` all findings from that session. Unavailable findings give the reason `findings`. Put the shared read of the findings below `decidelegacy`.
-- [ ] Test: a real `job.md` with more than 12,000 characters of findings holds each id with its full text; the event text is still cut; a list over 100,000 characters gives no job and one problem; a secret in a finding refuses the job; a reviewer pick starts with no findings section; a rebuilt 2.2.1 review job holds each finding.
-- [ ] Run `python3 -m unittest tests.test_autopilot_decision_job tests.test_autopilot_conductor_prompt tests.test_autopilot_decision`.
+- [x] Give `decide.start` the argument `findings`. `None` means no section. A list means that the section is necessary.
+- [x] Pass a list only for the findings question of a plan review (`review.step == 'apply'`, not a design). The reviewer pick, a clarifying question, a draft review and the events with no prompt pass `None`.
+- [x] Take the findings from `prompt['review']['findings']`, else from the plan session `state.json` (`review_findings`). The recovery uses the same source.
+- [x] Add the section `## Review Findings` to `build_job`: `<id> <SEVERITY>: <full text>` in a fence that the text cannot end. `bounded` never cuts it.
+- [x] An empty list, or a section over 100,000 characters, raises `JobError('findings')`. Add `findings` to `NO_RETRY`. `give_up` records the blocker as a problem.
+- [x] Add the findings to the `outside` text that `safe_job` checks for a secret.
+- [x] `decidelegacy.rewrite_job` also builds a job. When the prompt of the plan session is a findings question, give `safe_job` all findings from that session. Unavailable findings give the reason `findings`. Put the shared read of the findings below `decidelegacy`.
+- [x] Test: a real `job.md` with more than 12,000 characters of findings holds each id with its full text; the event text is still cut; a list over 100,000 characters gives no job and one problem; a secret in a finding refuses the job; a reviewer pick starts with no findings section; a rebuilt 2.2.1 review job holds each finding.
+- [x] Run `python3 -m unittest tests.test_autopilot_decision_job tests.test_autopilot_conductor_prompt tests.test_autopilot_decision`.
 
 ### Task 5: Use the result in each caller
 

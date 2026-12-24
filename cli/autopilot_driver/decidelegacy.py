@@ -99,13 +99,15 @@ def has_result(path):
 
 
 def rewrite_job(rec, result, repos):
-    """Write the job of the decision `rec` again, from its record and its saved event text:
+    """Write the job of the decision `rec` again, from its record, its saved event text and, for a
+    findings question, the findings of its plan session (`decidejob.read_findings`):
     (the new sha256, None), or (None, reason class) and the old file stays. result: the path of
     result.json. repos: the folders whose runner configs hold the known secrets."""
     try:
         # not `event_text`: with no saved text the model would get an empty event
         text = decideroute.event_file(rec).read_text(encoding='utf-8', errors='replace')
-        raw = decidejob.safe_job(rec, text, str(result), repos).encode('utf-8')
+        findings = decidejob.read_findings(rec['event'], rec['subject'], text)
+        raw = decidejob.safe_job(rec, text, str(result), repos, findings).encode('utf-8')
         common.atomic_write(Path(rec['job']), raw)
     except decidejob.JobError as exc:
         return None, exc.reason

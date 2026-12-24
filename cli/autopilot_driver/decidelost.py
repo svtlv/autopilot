@@ -39,15 +39,16 @@ Note: an end writes one problem (`decidetries.lost`), then the pointer. `closed`
 stop: the view then has it in `session`, and nobody starts a new model while it lives.
 
 The source of the new decision is `job.md`, else the caller (`source`: a function that gives the event,
-the subject and the event text of the open prompt). A decision that ends with no result after a
+the subject and the event text of the open prompt). The review findings of a findings question come from
+its plan session again (`decidejob.read_findings`). A decision that ends with no result after a
 recovery is `unrecovered` too (`decideask.recovery_end`).
 
 Layer: it imports `common`, `conductanswer`, `control`, `decideask`, `decidebudget`, `decidecheck`,
-`decidecommand`, `decidelaunch`, `decidestore`, `decidetries`, `flows`, `guard`, `mirror`, `retry`,
-`sessions`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists.
+`decidecommand`, `decidejob`, `decidelaunch`, `decidestore`, `decidetries`, `flows`, `guard`, `mirror`,
+`retry`, `sessions`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists.
 """
 from . import (
-    common, conductanswer, control, decideask, decidebudget, decidecheck, decidecommand,
+    common, conductanswer, control, decideask, decidebudget, decidecheck, decidecommand, decidejob,
     decidelaunch, decidestore, decidetries, flows, guard, mirror, retry, sessions, sessionstop)
 from .decidelaunch import CLOSED, OLD, PENDING, REPLACED, UNRECOVERED
 from .watch import answer_lock
@@ -310,7 +311,8 @@ def recover(rec, abandon, source, start):
             return end(rec, UNRECOVERED, NO_START)
         if decidestore.read_safe(flow, did)[0]:
             return put(rec, OLD)
-        new = start(flow, rec['event'], rec['text'], rec['subject'], recovery=ref)
+        new = start(flow, rec['event'], rec['text'], rec['subject'], recovery=ref,
+                    findings=decidejob.read_findings(rec['event'], rec['subject'], rec['text']))
         if new is None:
             return view(rec, UNREADABLE, 'quiet')
         return put(rec, REPLACED, ref=new['ref'])

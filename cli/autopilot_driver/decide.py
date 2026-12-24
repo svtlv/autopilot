@@ -38,8 +38,9 @@ Rules:
   flow repository; the first that is a Git root.
 - A start launches a reserved session id that the record holds first, so a rerun after a kill starts
   no second session. A failed start counts as a start. No CLI, a secret in the job, the sandbox, no
-  folder, a missing skill text (`no-skill`) and the budget of the story settle at once, with no
-  retry. The retry rule counts the tries and writes the `decision` problem (`decidetries`).
+  folder, a missing skill text (`no-skill`), review findings that are not available (`findings`) and
+  the budget of the story settle at once, with no retry. The retry rule counts the tries and writes
+  the `decision` problem (`decidetries`).
 - A session that resumes an ended start (`AP resume` during the delay) takes the place of the
   retry: the decision follows it and keeps its result. So does a session that ended with no
   supervisor and gets one later (`decidetries.resumed`). A decision that ended resumes no session.
@@ -86,8 +87,8 @@ DRIVER, OPTIONS = decideask.DRIVER, decideask.OPTIONS  # the driver question: it
 flow_quiet = decideask.flow_quiet
 # the reason classes that end a decision at once: a retry cannot change them, or the user stopped
 # the model (`AP stop`)
-NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'budget', 'job-changed',
-            'interrupted', 'session-stopped')
+NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'findings', 'budget',
+            'job-changed', 'interrupted', 'session-stopped')
 SUBJECT_KEYS = ('session', 'prompt', 'file', 'story', 'pr', 'review')
 ID_RE = re.compile(r'd([0-9]+)')
 
@@ -141,10 +142,11 @@ def new_record(flow, event, subject, timeout, recovery=None):
     return rec
 
 
-def start(flow, event, text, subject, timeout=None, recovery=None):
+def start(flow, event, text, subject, timeout=None, recovery=None, findings=None):
     """Start a decision model for one event of the flow; the record (`view`), or None for a
     quiet flow (no record and no model). DecisionError for a wrong call. recovery: only
-    `decidelost.recover` gives it."""
+    `decidelost.recover` gives it. findings: the review findings that the job must hold, or None for
+    an event that needs none (`decidejob.findings_of`)."""
     info = flows.load_flow(flow)
     if info is None:
         raise DecisionError(f'unknown flow: {flow}')
@@ -159,11 +161,11 @@ def start(flow, event, text, subject, timeout=None, recovery=None):
         return None
     rec = new_record(flow, event, subject, timeout, recovery)
     with record_lock(flow, rec['id']):
-        first_start(rec, text, info)
+        first_start(rec, text, info, findings)
     return view(rec)
 
 
-def first_start(rec, text, info):
+def first_start(rec, text, info, findings=None):
     """Write the job and launch the first start, or settle at once (see NO_RETRY)."""
     flow = rec['flow']
     if not decidebudget.has_start(rec, info):
@@ -177,9 +179,9 @@ def first_start(rec, text, info):
     job_path = Path(rec['job'])
     out = result_file(flow, rec['id'])
     try:
-        raw = decidejob.safe_job(rec, text or '', str(out),
-                                 (workdir, info.get('repo'))).encode('utf-8')
-    except decidejob.JobError as exc:  # `no-skill`, or `secret`: the text is stored nowhere
+        raw = decidejob.safe_job(rec, text or '', str(out), (workdir, info.get('repo')),
+                                 findings).encode('utf-8')
+    except decidejob.JobError as exc:  # its reason class; for `secret`, the text is stored nowhere
         return failed_start(rec, exc.reason)
     common.atomic_write(job_path, raw)
     decideroute.save_event(rec, text)  # after the secret check: a retry composes its brief from it

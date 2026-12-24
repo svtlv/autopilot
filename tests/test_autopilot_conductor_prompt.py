@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductprompt, conductrec, decide, flows, flowtext,
+    common, conductanswer, conductprompt, conductrec, decide, decidejob, flows, flowtext,
     flowwatch, questions, retry, supervisor, timing)
 from autopilot_driver.patterns import (  # noqa: E402
     DESIGN_REVIEW_PICK_Q, REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q,
@@ -251,6 +251,12 @@ class NoStartCase(Drafts):
             'options': [REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP], 'free_text': False}
     APPLY = {'kind': 'question', 'question': REVIEW_APPLY_Q, 'options': [REVIEW_ALL, REVIEW_NONE],
              'free_text': False}
+    FINDINGS = [{'n': 1, 'severity': 'MAJOR', 'text': 'Task 1 - no test of the lock'},
+                {'n': 2, 'severity': 'MINOR', 'text': 'Task 2 - a wrong file name'}]
+
+    def setUp(self):
+        super().setUp()
+        self.sup.state['review_findings'] = self.FINDINGS  # as the supervisor reads them
 
     def spend(self, count, story='2'):
         """A settled decision of the story that used count starts: the model never ran."""
@@ -285,6 +291,57 @@ class NoStartCase(Drafts):
                          {conductprompt.handled_key(SID, w): conductprompt.NO_START})
         self.assertEqual((len(self.launch.calls), self.queue()), (models, []))
         self.assertEqual(conductprompt.catch_up(self.flow, self.record(), kind=self.KIND), [])
+
+
+class Findings(NoStartCase):
+    """The decision of the findings question of a plan review gets each finding in full."""
+
+    TITLE = '## Review Findings'
+
+    def job_of(self, prompt):
+        """The job text of the one decision that the prompt starts."""
+        view = self.decision(self.handle(self.ask(prompt))['ref'])
+        self.assertEqual((view['state'], len(self.launch.calls)), ('running', 1))
+        return Path(view['job']).read_text(encoding='utf-8')
+
+    def test_a_long_list_is_in_the_job_with_each_id_and_its_full_text(self):
+        found = [dict(self.FINDINGS[0], n=n, text=f'Task {n} - ' + 'word ' * 1200 + f'end {n}')
+                 for n in range(1, 5)]
+        self.sup.state['review_findings'] = found
+        text = self.job_of(self.APPLY)
+        self.assertGreater(sum(len(f['text']) for f in found), 2 * decidejob.TEXT_LIMIT - 1000)
+        for one in found:
+            self.assertIn(f"\n{one['n']} MAJOR: {one['text']}\n", text)
+
+    def test_a_prompt_with_no_findings_takes_the_ones_of_the_session(self):
+        w = self.ask(self.APPLY)
+        self.assertEqual(w['review'].pop('findings'), self.FINDINGS)
+        view = self.decision(self.handle(w)['ref'])
+        self.assertIn('\n1 MAJOR: Task 1 - no test of the lock\n2 MINOR: Task 2 - a wrong file name\n',
+                      Path(view['job']).read_text(encoding='utf-8'))
+
+    def test_the_reviewer_pick_starts_with_no_findings_section(self):
+        self.assertNotIn(self.TITLE, self.job_of(self.PICK))
+
+    def test_a_clarifying_question_starts_with_no_findings_section(self):
+        self.assertNotIn(self.TITLE, self.job_of(CHOICE))
+
+    def test_findings_that_are_not_available_start_no_model_and_give_one_problem(self):
+        long = [dict(self.FINDINGS[0], text='x' * decidejob.FINDINGS_LIMIT)]
+        for number, found in enumerate(([], long), start=1):
+            with self.subTest(findings=len(found)):
+                self.sup.state['review_findings'] = found
+                w = self.ask(dict(self.APPLY, options=[REVIEW_ALL, f'None {number}']))
+                view = self.decision(self.handle(w)['ref'])
+                self.assertEqual((view['state'], view['outcome'], view['problem']),
+                                 ('settled', 'gave-up', 'findings'))
+                self.assertFalse(Path(view['job']).exists())
+                self.assertEqual(self.handle(w)['did'], 'gave-up')  # the next pass adds nothing
+                [note] = [note for note in retry.problems(self.flow).values()
+                          if note['cause'] == view['id']]
+                self.assertEqual((note['state'], note['subject'], note['what']), (
+                    'open', '2', 'the decision model gave no result: findings'))
+        self.assertEqual((len(self.launch.calls), len(retry.problems(self.flow))), (0, 2))
 
 
 class NoStart(NoStartCase):

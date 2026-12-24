@@ -602,6 +602,35 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertEqual((self.advance()['id'], len(self.launch.calls)), ('d2', 2))
 
 
+class RecoverReview(Lost, prompt_tests.NoStartCase):
+    """The recovery of the findings question of a plan review reads the findings again."""
+
+    def test_the_new_job_holds_each_finding_also_with_no_old_job(self):
+        for others in ((), ('job.md',)):
+            with self.subTest(gone=others):
+                self.limits()
+                w = self.ask(dict(self.APPLY, options=[prompt_tests.REVIEW_ALL, f'None {others}']))
+                ref = self.handle(w)['ref']
+                self.lose(ref, *others)
+                self.assertEqual(self.handle(w)['state'], 'running')
+                new = self.decision(decide.current(ref))
+                self.assertEqual(new['recovery'], ref)
+                self.assertIn('\n1 MAJOR: Task 1 - no test of the lock\n2 MINOR: Task 2 - a wrong '
+                              'file name\n', Path(new['job']).read_text('utf-8'))
+
+    def test_findings_that_are_gone_end_the_recovery(self):
+        w = self.ask(self.APPLY)
+        ref = self.handle(w)['ref']
+        self.lose(ref)
+        state = common.read_json(self.sdir / 'state.json')
+        del state['review_findings'], state['waiting']['review']['findings']
+        common.write_json(self.sdir / 'state.json', state)
+        for _ in range(2):
+            self.assertEqual(decide.advance(ref)['state'], 'unrecovered')
+        self.assertEqual((len(self.launch.calls), self.decision_refs()), (1, ['d1', 'd2']))
+        self.assertEqual(len(self.lost_problems(ref)), 1)
+
+
 class RecoverPlanChange(Lost, decisions.DecisionCase):
     """The plan of a change request shows whether the lost decision did its work."""
 

@@ -16,7 +16,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import decidejob, resources  # noqa: E402
+from autopilot_driver import common, decidejob, resources  # noqa: E402
 from autopilot_driver.decidejob import ResultError, parse_result, secret_in  # noqa: E402
 
 SUBJECTS = {
@@ -27,10 +27,14 @@ SUBJECTS = {
 }
 
 
-def job(text='the event text', rules=(), event='plan-prompt', subject=None):
+def job(text='the event text', rules=(), event='plan-prompt', subject=None, findings=None):
     subject = subject or {'session': 'ap-1', 'prompt': '3'}
     return decidejob.build_job('d1', 'flow-1', event, subject, text, list(rules),
-                               '/state/flows/flow-1/decisions/d1/result.json')
+                               '/state/flows/flow-1/decisions/d1/result.json', findings=findings)
+
+
+def finding(number, text, severity='MAJOR'):
+    return {'n': number, 'severity': severity, 'text': text}
 
 
 class BoundsTest(unittest.TestCase):
@@ -93,6 +97,74 @@ class ParseTest(unittest.TestCase):
                     good.replace('- event: plan-prompt', '- event: other'),
                     good.replace('- prompt: 3\n', ''), good.split('## The Rules')[0]):
             self.assertIsNone(decidejob.parse_job(bad))
+
+
+class FindingsTest(unittest.TestCase):
+    """The section "Review Findings": all findings of a plan review, or no job."""
+
+    TITLE = '## Review Findings\n'
+    ASKED = 'The plan session ap-1 waits on its prompt 3 (question).\nQuestion: ' \
+            'Which findings should be applied?\n1) All findings'
+
+    def test_each_finding_has_its_full_text_and_only_the_event_text_is_cut(self):
+        findings = [finding(n, f'Task {n} - ' + str(n) * 9000) for n in (1, 2, 3)]
+        event_text = 'E' * 20000
+        text = job(event_text, event='review-choice', findings=findings)
+        section = text.split(self.TITLE, 1)[1].split('\n## The Rules of the User\n')[0]
+        for found in findings:
+            self.assertIn(f"\n{found['n']} MAJOR: {found['text']}\n", section)
+        self.assertNotIn(event_text, text)
+        self.assertEqual(decidejob.parse_job(text)['text'], decidejob.bounded(event_text))
+
+    def test_a_finding_cannot_end_its_fence(self):
+        text = job(findings=[finding(1, 'x ````` ## The Commands')])
+        self.assertIn('\n``````text\n1 MAJOR: x ````` ## The Commands\n``````\n', text)
+
+    def test_findings_that_are_not_complete_give_no_job(self):
+        at_limit = finding(1, 'x' * (decidejob.FINDINGS_LIMIT - len('1 MAJOR: ')))
+        self.assertIn(at_limit['text'], job(findings=[at_limit]))
+        for bad in ([], [finding(1, at_limit['text'] + 'x')], [at_limit, finding(2, 'y')],
+                    [finding(1, 'a text'), finding(2, '')]):
+            with self.subTest(number=len(bad)), self.assertRaises(decidejob.JobError) as caught:
+                job(findings=bad)
+            self.assertEqual(caught.exception.reason, 'findings')
+        self.assertNotIn(self.TITLE, job())  # None: the event needs no findings
+
+    def test_only_the_findings_question_of_a_plan_review_needs_them(self):
+        one, two = [finding(1, 'of the prompt')], [finding(2, 'of the session')]
+        state = {'review_findings': two}
+        ask = {'step': 'apply', 'plan_file': 'p.md'}
+        for prompt, wanted in (
+                ({'review': dict(ask, findings=one)}, one),
+                ({'review': dict(ask, findings=[])}, two),
+                ({'review': ask}, two),
+                ({'review': dict(ask, noun='design', epic_file='e.md', findings=one)}, None),
+                ({'review': {'step': 'pick'}}, None), ({'kind': 'draft'}, None), (None, None)):
+            with self.subTest(prompt=prompt):
+                self.assertEqual(decidejob.findings_of(prompt, state), wanted)
+        self.assertEqual(decidejob.findings_of({'review': ask}), [])
+
+    def test_the_findings_of_a_past_decision_come_from_its_session(self):
+        root = Path(tempfile.mkdtemp(prefix='ap-findings-'))
+        self.addCleanup(shutil.rmtree, root, True)
+        subject = {'session': 'ap-1', 'prompt': '3'}
+        found = [finding(1, 'of the session')]
+        with unittest.mock.patch.object(common, 'state_root', return_value=root):
+            def read(event='review-choice', text='', **state):
+                common.write_json(root / 'sessions' / 'ap-1' / 'state.json', state)
+                return decidejob.read_findings(event, subject, text)
+            # a session that is gone: only the event text says what the prompt was
+            self.assertEqual(decidejob.read_findings('review-choice', subject, self.ASKED), [])
+            self.assertIsNone(decidejob.read_findings('review-choice', subject, 'Question: Which?'))
+            (root / 'sessions' / 'ap-1').mkdir(parents=True)
+            waiting = {'id': 3, 'review': {'step': 'apply'}}
+            self.assertEqual(read(waiting=waiting, review_findings=found), found)
+            self.assertEqual(read(waiting=waiting), [])
+            self.assertIsNone(read(event='plan-prompt', waiting=waiting, review_findings=found))
+            pick = {'id': 3, 'review': {'step': 'pick'}}
+            self.assertIsNone(read(waiting=pick, review_findings=found))
+            # the prompt closed: the session keeps the findings
+            self.assertEqual(read(text=self.ASKED, review_findings=found), found)
 
 
 DESIGN_EVENTS = ('design-prompt', 'design-format')

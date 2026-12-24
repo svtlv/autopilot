@@ -424,9 +424,12 @@ def event_text(sid, waiting, kind=DESIGN, left=()):
 
 
 def source_of(flow, sid, waiting, kind=DESIGN):
-    """The event, the subject and the event text of a decision of the open prompt."""
+    """The event, the subject, the event text and the review findings (None: it needs none) of a
+    decision of the open prompt."""
+    state = common.read_json(session_folder(sid) / 'state.json', {}) or {}
     return {'event': event_of(waiting, kind), 'subject': subject_of(sid, waiting),
-            'text': event_text(sid, waiting, kind, open_changes(flow, sid, kind))}
+            'text': event_text(sid, waiting, kind, open_changes(flow, sid, kind)),
+            'findings': decidejob.findings_of(waiting, state)}
 
 
 def start(flow, sid, waiting, kind=DESIGN):

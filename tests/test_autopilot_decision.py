@@ -284,6 +284,18 @@ class Start(DecisionCase):
                 self.assertEqual(rec['problem'], 'secret')
         self.assertEqual(self.launch.calls, [])
 
+    def test_a_secret_in_a_finding_starts_no_model(self):
+        """The line of a finding in the job starts with its id, so the driver also reads the bare
+        text: a key at its start is a secret line."""
+        self.config('notify_webhook_urls = https://ntfy.sh/topic-s3cret-x\n')
+        for text in ('api_key = sk-live-0123456789abcdef', 'Task 1 - it posts to topic-s3cret-x'):
+            with self.subTest(text=text):
+                rec = self.begin('review-choice', findings=[
+                    {'n': 1, 'severity': 'MAJOR', 'text': text}])
+                self.assertFalse(Path(rec['job']).exists())
+                self.assertEqual(rec['problem'], 'secret')
+        self.assertEqual(self.launch.calls, [])
+
 
 class Folder(DecisionCase):
     """decide.folder_of: the subject session, the story worktree, the flow repository."""
@@ -1227,6 +1239,29 @@ class LegacyJob(DecisionCase):
         rec = self.advance(self.legacy(text='x' * 50000))
         self.assertIn('[... 38000 characters of the event text left out ...]',
                       Path(rec['job']).read_text(encoding='utf-8'))
+
+    def test_a_new_review_job_holds_each_finding_of_the_plan_session(self):
+        """A 2.2.1 job has no findings section: the repair reads them from the plan session."""
+        sid, found = '20261209-100000-plan-a1a1', [
+            {'n': n, 'severity': 'MAJOR', 'text': f'Task {n} - ' + 'x' * 9000} for n in (1, 2)]
+        path = self.make_session(self.flow, sid, kind='plan', created=common.now()) / 'state.json'
+        plan = dict(common.read_json(path), status='waiting', waiting={
+            'id': 5, 'kind': 'question', 'question': 'Which findings should be applied?',
+            'review': {'step': 'apply'}})
+        args = {'event': 'review-choice', 'subject': {'session': sid, 'prompt': '5'},
+                'findings': found}
+        first = self.legacy(**args)
+        common.write_json(path, dict(plan, review_findings=found))
+        text = Path(self.advance(first)['job']).read_text(encoding='utf-8')
+        for one in found:
+            self.assertIn(f"\n{one['n']} MAJOR: {one['text']}\n", text)
+        self.assertEqual(len(self.launch.calls), 1)
+
+        second = self.legacy(**args)
+        common.write_json(path, plan)  # the session has no findings: no model gets a part of the job
+        before = Path(second['job']).read_bytes()
+        self.assert_gave_up(self.advance(second), 'findings')
+        self.assertEqual((self.launch.calls, Path(second['job']).read_bytes()), ([], before))
 
     def test_the_repair_is_no_failed_start(self):
         rec = self.advance(self.legacy(starts=['no-result']))
