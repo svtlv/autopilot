@@ -630,6 +630,9 @@ class EndKill(StoryCase):
         self.assertEqual((self.story('1')['stage'], merges.exists()), ('ci', False))
         common.atomic_write(self.answer_file, host_answer(merge='clean', head=self.SHA))
         self.wait_for(lambda: self.story('1')['stage'] == 'ended', 'end of A')
+        # the conductor now makes the worktree of B: a kill in that step can leave a process of
+        # git in it, and then Windows cannot remove the temporary folder
+        self.wait_for(lambda: self.stories_at('plan', '2'), 'plan session of B')
         self.assertEqual(merges.read_text().splitlines(), [f'1 {self.SHA}'])  # the checked commit
         self.assertEqual(self.checked()['result'], 'none')
         self.assertEqual(self.flow_questions(), [])
