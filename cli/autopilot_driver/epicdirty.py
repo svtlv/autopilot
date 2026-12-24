@@ -34,7 +34,7 @@ Rules:
   the worktree is clean, and `flowdone.epic_published` stays False until then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `epicsync`, `flows`, `gitlock`, `prhost`,
+`conductrec`, `designmove`, `epicstory`, `flows`, `gitlock`, `openmerge`, `prhost`,
 `publishretry`, `remotes`, `retry` and `steps`. `conductepic` imports it.
 """
 import functools
@@ -42,7 +42,7 @@ from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    epicsync, flows, gitlock, prhost, publishretry, remotes, retry, steps)
+    flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -81,7 +81,7 @@ def renew(flow, info):
 def look(flow, info):
     """None when no file holds the gate, else WAIT or SPENT."""
     wt = epicstory.worktree_of(info)
-    if not wt or not Path(wt).is_dir() or epicsync.merge_open(wt):
+    if not wt or not Path(wt).is_dir() or openmerge.merge_head(wt):
         return None  # `epicsync` says what is wrong with the worktree, or gives the conflict
     try:
         files, unread = sorted(steps.dirty_files(wt)), None

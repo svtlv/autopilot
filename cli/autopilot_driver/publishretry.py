@@ -175,14 +175,16 @@ def story_stage(flow, sid, step, story):
         step = step_of(flow, sid)
         note(flow, f'the conductor published story {sid}', step.get('pr') or got.out.get('skipped'))
     solve(flow, sid)  # also after a publish by hand
+    pr, sha = step.get('pr'), step.get('published_sha')
+    progress = conductrec.stage_progress(story, publish={'sha': sha, 'pr': pr})
     if conductpush.no_host(flow):  # ci=None: no old request for the merge to compare
-        conductrec.update_story(flow, sid, stage='merge', ci=None)
+        conductrec.update_story(flow, sid, stage='merge', ci=None, progress=progress)
         note(flow, f'story {sid} goes on with no CI wait', 'its remote has no host')
     else:  # also with no request: nobody can read its checks, so the wait ends with no proof
-        conductrec.update_story(flow, sid, stage='ci',
-                                ci=conductci.new(step.get('pr'), step.get('published_sha')))
+        conductrec.update_story(flow, sid, stage='ci', progress=progress,
+                                ci=conductci.new(pr, sha))
         note(flow, f'the conductor waits for the checks of story {sid}',
-             step.get('pr') or 'the story has no pull request')
+             pr or 'the story has no pull request')
     return None, None
 
 

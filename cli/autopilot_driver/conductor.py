@@ -52,9 +52,9 @@ Rules:
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
   a question of the design stage: those questions have no timer (`conductstop`, Story 14).
 
-Layer: it imports `changeapply`, `common`, `conductanswer`, `conductlaunch`, `conductlease`,
-`conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
-`designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
+Layer: it imports `changeapply`, `common`, `conductanswer`, `conductheal`, `conductlaunch`,
+`conductlease`, `conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`,
+`design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
 `qnudge`, `questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
 and the watchdog start it through `conductlaunch`.
 """
@@ -66,8 +66,8 @@ import sys
 import time
 
 from . import (
-    changeapply, common, conductanswer, conductlaunch, conductlease, conductprompt, conductrec,
-    conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
+    changeapply, common, conductanswer, conductheal, conductlaunch, conductlease, conductprompt,
+    conductrec, conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
     epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, retry, simplestory,
     watchdogjob)
 from .watch import answer_pending
@@ -249,7 +249,7 @@ class Conductor:
         sdir = session_folder(newest)
         st = common.read_json(sdir / 'state.json', {}) or {}
         self.leases.watch_set([newest])  # a resume replaces the old session
-        status = st.get('status')
+        status = st.get('status') or conductheal.gone(self.flow, newest)
         waiting = st.get('waiting') if status == 'waiting' else None
         conductprompt.catch_up(self.flow, rec, newest, waiting)
         if self.draft_rejected(rec):
@@ -276,7 +276,7 @@ class Conductor:
                 note(self.flow, f'the design session {newest} waits for a long usage limit',
                      'the chat wakes at the reset and resumes it ("Long Limits")')
             return None
-        if status in ('failed', 'stopped'):
+        if status in ('failed', 'stopped', conductheal.GONE):
             return self.ask(rec, 'recovery', sid)
         return None
 
@@ -323,7 +323,10 @@ class Conductor:
         ref, answered = chk.get('decision'), None
         if ref:
             view = decide.advance(ref)
-            if view.get('state') != 'settled':
+            if view.get('state') == decide.UNRECOVERED:
+                return conductstop.unrecovered(self, None, ref, view, DECISION_STOPPED,
+                                               lambda found: self.format_gave_up(rec, found))
+            if view.get('state') not in decide.ENDED:
                 return None
             if view.get('outcome') == 'gave-up':
                 return self.format_gave_up(rec, view)

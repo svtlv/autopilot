@@ -46,6 +46,29 @@ def session_lost(st):
         and common.owner_gone(st['pid'], st.get('pid_token'))
 
 
+def read_state(sdir):
+    """The state.json of the session folder sdir: {} for a session with no record, None when nobody
+    knows the state. `start_session` writes state.json before session.json, so a session.json with no
+    state is no end of the session. A lost file comes back from the state mirror first."""
+    path = sdir / 'state.json'
+    st = read_json(path, {})
+    if not (isinstance(st, dict) and st):
+        common.on_missing(sdir)  # a lost state folder
+        common.on_lost(path)  # or only this file
+        st = read_json(path, {})
+    if isinstance(st, dict) and st:
+        return st
+    return None if path.exists() or (sdir / 'session.json').exists() else {}
+
+
+def prompt_unknown(st):
+    """True when the state st cannot say which prompt waits: its `waiting` is no object, or its
+    status is `waiting` and it names no prompt id. Such a state shows no closed prompt."""
+    waiting = st.get('waiting') or {}
+    return not isinstance(waiting, dict) \
+        or st.get('status') == 'waiting' and waiting.get('id') is None
+
+
 def list_sessions(repo=None, all_repos=False):
     root = state_root() / 'sessions'
     out = []

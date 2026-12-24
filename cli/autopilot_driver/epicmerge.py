@@ -4,18 +4,22 @@ One journaled operation per story (kind merge, key the story id, in the flow's o
 MERGE_STEPS): a kill at any point leaves a journal, and the same command continues at its
 first open step with one merge commit, one table commit, one push and one history line. The
 shared Git and file helpers come from steps; steps does not import this module.
+
+An open merge in the integration worktree goes to `openmerge`: a merge of the base that the fix
+cycle still works on stays, and `MergeWaits` refuses the story merge. Each other one is saved, then
+aborted.
 """
 import subprocess
 from pathlib import Path
 
-from . import common, journal
+from . import common, journal, openmerge
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
 from .cleanup import clean_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
-    NO_PROOF, FlowError, add_history, edit_flow, free_dependents, ready_steps, require_flow,
-    run_flow_command, set_step, step_id)
+    CONFLICT_KEYS, NO_PROOF, FlowError, add_history, conflict_of, edit_flow, free_dependents,
+    ready_steps, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
 from .remotes import fetch_pushed, remote_sha
@@ -54,17 +58,20 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
     """FlowError unless the story has a finished, published run that is new to the epic.
 
     A retry of an interrupted merge takes a commit that the epic already has. `no_request` says
-    which story needs no pull request. expect: the commit whose checks the conductor read. A story
-    that is blocked with no proof (`no_proof`) merges only with this commit, so the manual `design
-    merge` refuses it.
+    which story needs no pull request. expect: the commit whose checks the conductor read. A blocked
+    story needs one of two things. (1) A merge conflict, active or saved (a timer blocked it): a later
+    publish can resolve it. The commit that conflicted is refused in each state, because a requeue
+    keeps the conflict. (2) No proof (`no_proof`): it merges only with the commit expect, so the
+    manual `design merge` refuses it, also with a saved conflict.
     """
+    conflict = conflict_of(step)
     unproven = step.get('no_proof') if state == 'blocked' else None
     if unproven and unproven != expect:
         raise FlowError(f'story {sid} is blocked, because no check result permits the merge of its '
                         f'commit {unproven[:12]}: correct its checks and queue the story again '
                         f'(design step {sid} --flow {flow} --state queued)')
     if state not in ('running', 'merging') and not unproven \
-            and not (state == 'blocked' and step.get('conflicts')):
+            and not (state == 'blocked' and conflict):
         raise FlowError(f'story {sid} is {state}: design merge takes a story whose run ended '
                         'done and that was published')
     session, status = last_run(flow, sid)
@@ -91,8 +98,7 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
                         'repository: publish the story again')
     # `take_remote` brings in a request that was merged on the host, also one whose conflict the
     # user resolved there: the commit that conflicted is merged now
-    there = not retry and is_ancestor(wt, sha, branch)
-    if state == 'blocked' and step.get('conflict_sha') == sha and not there:
+    if conflict.get('conflict_sha') == sha and not retry and not is_ancestor(wt, sha, branch):
         raise FlowError(f'story {sid} still has the commit that conflicted ({sha[:12]}): merge '
                         f'{branch} into the story branch, resolve the conflicts, publish again')
 
@@ -105,12 +111,6 @@ def begin_merge(flow, sid, state, sha):
             raise FlowError(f"story {sid} changed to {step.get('state')} meanwhile: try again")
         step.update(state='merging', merging_sha=sha)
         add_history(step, state, 'merging', 'design merge')
-
-
-def abort_leftover(wt):
-    """Abort a merge that an interrupted design merge left in the integration worktree."""
-    if git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')[0] == 0:
-        git(wt, 'merge', '--abort')
 
 
 def take_remote(flow, sid):
@@ -134,7 +134,7 @@ def take_remote(flow, sid):
     if not tip or is_ancestor(wt, tip, branch):
         return
     require_checkout(wt, branch)
-    abort_leftover(wt)
+    openmerge.settle_epic(flow, info)
     fetch_pushed(wt, remote, branch)  # from where `remote_sha` read the tip
     code, out = git(wt, 'merge', '--ff-only', tip, timeout=300)
     if code != 0:
@@ -147,14 +147,16 @@ def take_remote(flow, sid):
         reason='somebody merged or pushed it there')
 
 
-def merge_commit(wt, sha, message):
-    """Merge sha with --no-ff: None, or the conflicting files (the merge is aborted then)."""
+def merge_commit(flow, info, sha, message):
+    """Merge sha into the integration worktree with --no-ff: None, or the conflicting files (the
+    merge is saved and aborted then)."""
+    wt = info['epic']['worktree']
     code, out = git(wt, 'merge', '--no-ff', '--no-edit', '-m', message, sha, timeout=300)
     if code == 0:
         return None
     _, names = git(wt, 'diff', '--name-only', '--diff-filter=U')
     conflicts = [n for n in (names or '').splitlines() if n.strip()]
-    git(wt, 'merge', '--abort')
+    openmerge.save_and_abort(flow, info, openmerge.EPIC, wt, fresh=True)
     if not conflicts:
         raise FlowError(f'git merge of {sha[:12]} failed in {wt}: {tail(out)}')
     return conflicts
@@ -271,7 +273,7 @@ def finish_merge(flow, sid, wt):
         step = require_step(info, sid)
         old = step.get('state')
         step.update(state='done', merged_sha=head, merged_at=now())
-        for key in ('merging_sha', 'manual_block', 'conflicts', 'conflict_sha', *NO_PROOF):
+        for key in ('merging_sha', 'manual_block', 'saved_conflict', *CONFLICT_KEYS, *NO_PROOF):
             step.pop(key, None)
         add_history(step, old, 'done', 'design merge')
         return {'merged_sha': head, 'unblocked': free_dependents(info['steps'], sid)}
@@ -293,10 +295,14 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     (table), push, set `done` (done). Each step is journaled (merge-<sid>.json, params the
     story and the published commit), so a rerun after a kill continues at the first open step
     and makes no second merge commit, table commit, push or history line. A retry checks the
-    run again (it can be resumed meanwhile). A conflict aborts the merge and blocks the story
-    with the conflicting files. After `done`, cleanup removes the story worktree and branches
-    (cleanup.clean_story); a second merge of a done story tries that again. Locks: the operation lock, git_lock, the story publish lock (a
-    publish of the story in progress ends first). Before it, every other story's unfinished
+    run again (it can be resumed meanwhile). An open merge that a kill left is saved and aborted
+    first; a merge of the base that is not complete refuses this one (`openmerge.settle_epic`).
+    A conflict aborts the merge and blocks the story
+    with the conflicting files; a story with a saved conflict (its stages ended) keeps the new one
+    saved, because no fix cycle waits for it. After `done`, cleanup removes the story worktree and
+    branches (cleanup.clean_story); a second merge of a done story tries that again. Locks: the
+    operation lock, git_lock, the story publish lock (a publish of the story in progress ends
+    first). Before it, every other story's unfinished
     merge is rolled forward (settle_pending), and the new commits of the remote branch come in
     (take_remote).
     """
@@ -330,6 +336,8 @@ def settle_pending(flow, sid, ops, guard):
             with journal.adopted(ops, 'merge', other, guard), publish_lock(flow, other):
                 # only the commit of its journal: a newer publish has had no checks
                 out = merge_locked(flow, other, ops, (record.get('params') or {}).get('sha'))
+        except openmerge.MergeWaits:
+            break  # the merge of the base goes first; each story merge goes on after it
         except FlowError as exc:
             common.log_decision(
                 common.flow_dir(flow), kind='decision', by='autopilot', op_id=record.get('op_id'),
@@ -372,7 +380,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
     resume = isinstance(pending, dict) and \
         pending.get('op_id') == journal.op_id('merge', sid, params)
     ended = state == 'done' or (state == 'blocked' and bool(sha) and
-                                step.get('conflict_sha') == sha)
+                                conflict_of(step).get('conflict_sha') == sha)
     if state == 'done' and not resume:
         return dict(result, state='done', already=True, merged_sha=step.get('merged_sha'),
                     ready=ready_steps(info), cleanup=clean_story(flow, sid))
@@ -382,7 +390,8 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
                             f"request {step.get('pr')}, and the checks belong to "
                             f'{str(expect)[:12]} and {expect_pr}')
     require_checkout(wt, branch)  # before the abort: another branch has its own merge
-    abort_leftover(wt)
+    if state != 'done':  # a done story gets only its cleanup
+        openmerge.settle_epic(flow, info)
     retry = state == 'merging' and bool(sha) and step.get('merging_sha') == sha
     if not (ended and resume):
         check_run(flow, sid, step, state, wt, branch, retry, expect)
@@ -403,11 +412,12 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
 
     def merge():
         pr = f" ({step['pr']})" if step.get('pr') else ''
-        conflicts = merge_commit(wt, sha, f"Merge story {sid}: {step.get('title')}{pr}")
+        conflicts = merge_commit(flow, info, sha, f"Merge story {sid}: {step.get('title')}{pr}")
         if conflicts is not None:
+            found = {'conflicts': conflicts, 'conflict_sha': sha}
             out = set_step(flow, sid, 'blocked', reason='merge conflict in '
                            f"{branch}: {', '.join(conflicts[:5])}",
-                           extra={'conflicts': conflicts, 'conflict_sha': sha})
+                           extra={'saved_conflict': found} if step.get('saved_conflict') else found)
             return {'conflicts': conflicts, 'blocked': out['blocked']}
         head = git(wt, 'rev-parse', 'HEAD')[1]
         return {'merge_commit': head, 'head': head}
@@ -417,9 +427,10 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
             commit = merge_point(wt, sha, branch)
             return {'merge_commit': commit, 'head': commit or git(wt, 'rev-parse', 'HEAD')[1]}
         now_step = story()
-        if now_step.get('state') == 'blocked' and now_step.get('conflict_sha') == sha:
+        found = conflict_of(now_step)
+        if now_step.get('state') == 'blocked' and found.get('conflict_sha') == sha:
             steps = require_flow(flow)['steps']
-            return {'conflicts': now_step.get('conflicts') or [],
+            return {'conflicts': found['conflicts'],
                     'blocked': [k for k, s in steps.items() if sid in (s.get('blocked_by') or [])]}
         return None
 

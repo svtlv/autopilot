@@ -1,0 +1,162 @@
+"""The start of a story in the conductor: its first record, its worktree and its requeue (Story 4).
+
+`conductstory` calls `begin` for each story that is ready or that the user queued again, and then
+`worktree` in each pass until the story leaves this stage:
+
+    ready, or queued again ──► begin ──► stage `worktree` ──► open_step ──► ready_worktree
+                                 │                                               │
+              its newest run is done, and it has each change?                    │
+                 no  ──► `resume` false ────── each open merge is saved ─────────┼──► `plan`
+                 yes ──► `resume` true ─────── no open merge, or it is saved ────┼──► `ran`
+                                        └───── a merge of the epic branch stays ─┴──► `merge`
+
+Note: with `resume`, the story keeps its plan and its done run. No plan and no run starts, and the
+end stages (`conductend`) do only the work that is left.
+
+Rules:
+- A story that is queued again (`requeued`: also from `planning`, or with no pass in its end state)
+  first ends its old work: each session that still runs, the run-step journal, the fix model and the
+  open question. The timer can then give one extra fix attempt for each event again (`allowance`).
+- A story that is queued again goes on with its newest run when that run is done and no change
+  request is missing in it (`done_run`): the field `resume` of its record is true in the stage
+  `worktree`, and then the story is `running` in the stage `ran`, with no new plan and no new
+  run. A change that comes before that moment starts new work (`late_change`).
+- `ready_worktree` looks for an open merge before the next stage. A resume keeps a merge of the
+  integration branch: the story gets its conflict and the stage `merge`, so a `merge-conflict`
+  attempt finishes it and nothing is published before. Each other merge, and each merge before a new
+  plan, is saved and aborted (`openmerge`). A failed save asks the question `worktree`.
+- The record comes after `flow.json`, so a kill between two writes repeats the step: the open
+  worktree is used again, and the state `running` is set again.
+
+Layer: it imports `changes`, `conductend`, `conductfail`, `conductheal`, `conductprompt`,
+`conductrec`, `flows`, `guard`, `openmerge`, `readiness` and `steps`. Only `conductstory` imports it,
+and it gives the question function (`ask`).
+"""
+import contextlib
+import io
+from pathlib import Path
+import sys
+
+from . import (
+    changes, conductend, conductfail, conductheal, conductprompt, conductrec, flows, guard,
+    openmerge, readiness, steps)
+
+# the stages of a story that left `queued` in flow.json
+AFTER_WORKTREE = ('plan', 'run', 'ran', 'ci', 'merge')
+
+note, problem_of = conductprompt.note, conductprompt.problem_of
+
+
+def requeued(step, story):
+    """True when the user queued the story again (`design step <id> --state queued`) and no pass
+    saw an end state between: from `planning`, or from `failed` or `blocked` while no conductor
+    ran. Its record keeps a stage of the old work, which a queued story never has."""
+    return (step.get('state') or 'queued') == 'queued' and story['stage'] in AFTER_WORKTREE
+
+
+def starts_again(flow, sid, step, story):
+    """True when a story that the conductor knows starts from its first stage again."""
+    return requeued(step, story) or late_change(flow, sid, step, story)
+
+
+def late_change(flow, sid, step, story):
+    """True when a change request came for a story that waits to go on with its done run: it starts
+    new work, because the run does not have the change."""
+    return story['resume'] and story['stage'] == 'worktree' \
+        and step.get('state') in ('queued', 'planning') \
+        and changes.missed(flow, sid, started(story['run_session']))
+
+
+def started(run):
+    """The start time of the run session."""
+    return guard.age_key(run, guard.session_metas().get(run))[0]
+
+
+def done_run(flow, sid, step, story):
+    """The run that a story queued again goes on with, or None when it needs new work: its newest
+    run (`conductheal.completed_run`) has each change request, and its commits are still here."""
+    run = conductheal.completed_run(flow, sid, story)
+    if run is None or changes.missed(flow, sid, started(run)):
+        return None
+    wt, branch = step.get('worktree'), step.get('branch')
+    here = wt and Path(wt).is_dir() or branch and readiness.branch_tip(
+        (flows.load_flow(flow) or {}).get('repo') or '.', branch)
+    return run if here else None
+
+
+def begin(flow, sid, step, story, again, ready=True):
+    """Write the story record of a ready story before its first step. A story that is queued
+    again goes on with its done run (`done_run`), or starts with a new plan session (the old one is
+    superseded). When not ready, it waits in the stage `worktree` for its slot. None when an old
+    session could not be stopped: the next pass tries again."""
+    olds = conductheal.old_plans(flow, sid, story, again)
+    runs = [story['run_session'], *(conductheal.old_runs(flow, sid) if again else ())]
+    if not all([conductheal.stop_old(flow, sid, s) for s in dict.fromkeys((*olds, *runs))]):
+        return None
+    # the fix model and the open question are of the old work: none of them blocks the new one
+    if again and not (conductheal.drop_run_journal(flow, sid, runs) and conductend.release(
+            flow, sid, story, f'story {sid} is queued again: its old work is superseded')):
+        return None
+    run = done_run(flow, sid, step, story) if again else None
+    work = {'run_session': run} if run else {
+        'plan_session': None, 'plan_file': None, 'run_session': None,
+        'superseded': story['superseded'] + [s for s in olds if s not in story['superseded']]}
+    story = conductrec.update_story(flow, sid, stage='worktree', resume=bool(run), ask=None,
+                                    decision=None, limit_rule=None, allowance={}, **work,
+                                    **conductend.renewed(story))
+    note(flow, f'the conductor starts story {sid}' + (' again' if again else ''),
+         ('the story is ready: its dependencies are done and a slot is free' if ready
+          else 'the story is queued again: it waits for its dependencies and a free slot')
+         + (f'; it goes on with its done run {run}' if run else ''))
+    return story
+
+
+# the worktree ----------------------------------------------------------------------------------
+
+def worktree(flow, sid, step, story, ready, ask):
+    """`design worktree` of the story (journaled: a second call reuses the open worktree), then
+    `ready_worktree`. ask(): the driver question `worktree` of the story. None, or the result of
+    ask."""
+    state = step.get('state') or 'queued'
+    if state != 'queued' and step.get('worktree'):  # planning: the worktree is open
+        return ready_worktree(flow, sid, step['worktree'], story, ask)
+    if state == 'queued' and sid not in ready:
+        return None  # no free slot now: the next pass tries again
+    out = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out):
+            made = steps.open_step(flow, sid)
+    except conductheal.FAILED_STARTS as exc:
+        sys.stdout.write(out.getvalue())
+        note(flow, f'the conductor could not open the worktree of story {sid}',
+             problem_of(exc, out.getvalue()))
+        return ask()
+    sys.stdout.write(out.getvalue())
+    note(flow, f"the conductor opened the worktree of story {sid}: {made.get('worktree')}",
+         'design worktree' + (' (reused)' if made.get('reused') else ''))
+    return ready_worktree(flow, sid, made.get('worktree'), story, ask)
+
+
+def ready_worktree(flow, sid, wt, story, ask):
+    """The step after the worktree opened: the rule of an open merge in it, then the stage `plan`.
+    A story that goes on with its done run gets the state `running` and the stage `ran`, or `merge`
+    with the conflict of a merge that stays. The record comes last, so a kill repeats the step. A
+    run that somebody started meanwhile works in the worktree: `conductend.follow_run` takes it."""
+    run = story['run_session'] if story['resume'] else None
+    newer = conductfail.newer_run(flow, sid, run) if run else None
+    try:
+        kept = {} if newer else openmerge.settle_worktree(flow, sid, wt, keep=bool(run))
+        if run:
+            flows.set_step(flow, sid, 'running', session=newer or run, extra=kept,
+                           reason=f'the story goes on with its done run {run}')
+    except openmerge.FAILURES as exc:
+        note(flow, f'the conductor could not prepare the worktree of story {sid}',
+             problem_of(exc, ''))
+        return ask()
+    conductrec.update_story(flow, sid, resume=False,
+                            stage='plan' if not run else 'merge' if kept else 'ran')
+    if run:
+        note(flow, f'story {sid} goes on with its done run {run}: no new plan and no new run',
+             'a merge of the epic branch is open in its worktree: a fix attempt finishes it first'
+             if kept else 'its publish comes next')
+    return None

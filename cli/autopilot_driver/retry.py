@@ -66,10 +66,8 @@ def parse(field, text):
 
 
 def shown_key(key):
-    """A key that the driver does not know, as a note can show it: one short line, no secret.
-
-    A line such as `api_key: <key>=1` reaches the driver with the secret inside the key.
-    """
+    """A key that the driver does not know, as a note can show it: one short line, no secret. A
+    line such as `api_key: <key>=1` reaches the driver with the secret inside the key."""
     key = ''.join(c if c.isprintable() else '?' for c in common.one_line(key))
     if not PLAIN_KEY_RE.fullmatch(key) and (names_secret(key) or is_secret_key(key)):
         return '<set>'
@@ -145,11 +143,8 @@ def show(key, number):
 def rows(repo):
     """[{key, value, source}] of each effective key, for the report. It writes no note."""
     values, _bad = read(repo)
-    out = []
-    for key in EFFECTIVE:
-        number, source = value_of(values, key)
-        out.append({'key': key, 'value': show(key, number), 'source': source})
-    return out
+    found = ((key, *value_of(values, key)) for key in EFFECTIVE)
+    return [{'key': key, 'value': show(key, n), 'source': source} for key, n, source in found]
 
 
 def bad_line(key, label, reason):
@@ -466,6 +461,19 @@ def renew(flow, step, subject, cause):
     success. It makes no entry."""
     return _change(flow, step, subject, cause, lambda entry: entry.update(
         started=None, tries=[], next=None, fatal=False, done=False), create=False)
+
+
+def tried(flow, step, causes):
+    """The keys of the entries of the step with one of these causes. It takes no lock."""
+    return [key for key, entry in _load(common.flow_dir(flow))['entries'].items()
+            if entry['step'] == step and entry['cause'] in causes]
+
+
+def clear(flow, keys):
+    """Remove these entries: a later failure of the same cause counts from the start."""
+    with _edit(flow) as data:
+        for key in keys:
+            data['entries'].pop(key, None)
 
 
 def problems(flow):

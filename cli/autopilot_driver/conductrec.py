@@ -20,6 +20,8 @@ asks no answered prompt again:
                         plan_session  the plan session of the story (`guard.newest` follows it)
                         plan_file     the plan file of the done plan session
                         run_session   the run session of the story (`guard.newest` follows it)
+                        resume        true in the stage `worktree` of a story that is queued again
+                                      and goes on with its done run: no plan and no run starts
                         superseded    the plan sessions that `Plan again` replaced; of a
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
@@ -35,7 +37,16 @@ asks no answered prompt again:
                                       count}. The start of `ci_wait` and the result are in `commits`
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
-                                      of the cycles before, exhausted: the limit is reached}
+                                      of the cycles before, exhausted: the limit is reached,
+                                      taken: the decision whose commit goes through the stages,
+                                      grant: the accepted retry that has no decision yet,
+                                      {question, by} (`fixtries`)}
+                        allowance     event: the question whose timer answer used the one extra
+                                      fix attempt of the event. Only a requeue clears it
+                        progress      the commits that the driver verified at each end stage
+                                      (`conductprogress`): {conflict: {story, epic: the two
+                                      commits}, publish: {sha, pr}, merge: {sha, epic}}. A new
+                                      cycle keeps it. The checks of a commit are in `commits`
                     these fields are of a simple flow only:
                         title, goal   of the plan, for the pull request when its file is gone
                         places        the places that the implement question offers, in the order
@@ -132,8 +143,10 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
-                  'run_session': None, 'superseded': [], 'ask': None, 'limit_rule': None,
-                  'decision': None, 'failed': {}, 'ci': None, 'fix': {},
+                  'run_session': None, 'resume': False, 'superseded': [], 'ask': None,
+                  'limit_rule': None,
+                  'decision': None, 'failed': {}, 'ci': None, 'fix': {}, 'allowance': {},
+                  'progress': {'conflict': None, 'publish': None, 'merge': None},
                   # of a SIMPLE flow only
                   'title': None, 'goal': None, 'places': [], 'place': None, 'explain': None,
                   'question': None, 'revisions': 0, 'revise': None, 'published': None}
@@ -214,6 +227,11 @@ def update_story(flow, sid, **fields):
         saved.update(fields)
         rec['stories'][sid] = saved
     return story(rec, sid)
+
+
+def stage_progress(story, **entries):
+    """The field `progress` of a story record with new entries, for the write of its end stage."""
+    return {**STORY_DEFAULTS['progress'], **story['progress'], **entries}
 
 
 def change(rec, sid):

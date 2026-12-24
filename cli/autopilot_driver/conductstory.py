@@ -20,9 +20,9 @@ each story, so a conductor that starts again continues each story at the stage o
 Rules:
 - The start path: `flows.ready_steps` gives the stories to start (at most `MAX_ACTIVE` stories
   are active). It is the one "next ready story" path, also after a merge (Story 12). A quiet or
-  finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`). A story that
-  is queued again (`requeued`: also from `planning`, or with no pass in its end state) starts
-  at `worktree` with a new plan session.
+  finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`). The start and the
+  stage `worktree` are in `conductstart`: a story that is queued again starts there too, with a new
+  plan session or with its done run.
 - Each step reads the story record and the story of `flow.json` first, and finds its earlier
   work before a start: the worktree of a story in `planning`, the plan session of the story that
   `superseded` does not name, and the run session that the run-step journal marked in
@@ -51,10 +51,10 @@ Rules:
 - `conductsimple` uses `plan_session`, `watch_run`, `ask`, `wait_ask` and `end_pass` for the
   virtual story of a SIMPLE flow (`simplestory.SIMPLE_ID`): its texts name the flow (`name_of`).
 
-Layer: it imports `changeapply` (a story that a change request owns waits), `common`,
-`conductanswer`, `conductend`, `conductepic`, `conductfail`, `conductheal`, `conductprompt`,
-`conductrec`, `conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`, `plancmd`,
-`questions`, `runcmd`, `simplestory`, `steps` and `watch`. Only `conductor`, `conductsimple` and
+Layer: it imports `changeapply` (a story that a change request owns waits), `conductanswer`,
+`conductend`, `conductepic`, `conductfail`, `conductheal`, `conductprompt`, `conductrec`,
+`conductstart`, `conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`, `plancmd`,
+`questions`, `runcmd`, `simplestory` and `watch`. Only `conductor`, `conductsimple` and
 `simpledecide` import it.
 """
 import contextlib
@@ -64,9 +64,9 @@ from pathlib import Path
 import sys
 
 from . import (
-    changeapply, common, conductanswer, conductend, conductepic, conductfail, conductheal,
-    conductprompt, conductrec, conductstop, decide, flowdone, flows, guard, plancheck, plancmd,
-    questions, runcmd, simplestory, steps)
+    changeapply, conductanswer, conductend, conductepic, conductfail, conductheal, conductprompt,
+    conductrec, conductstart, conductstop, decide, flowdone, flows, guard, plancheck, plancmd,
+    questions, runcmd, simplestory)
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -76,12 +76,11 @@ PLAN = conductprompt.PLAN
 STOP_FLOW, TRY_AGAIN, PLAN_AGAIN = 'Stop the flow', 'Try again', 'Plan again'
 RESUMED = 'I resumed the run'   # the user resumed a stopped or failed run (AP resume)
 GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED)  # the answers that do not stop the flow
-# the stages of a story that left `queued` in flow.json
-AFTER_WORKTREE = ('plan', 'run', 'ran', 'ci', 'merge')
 USABLE = ('ready', 'warnings')  # the verdicts of `plan check` that the runner can run
 ASKS = {  # why: (options, reason)
     'worktree': ([STOP_FLOW, TRY_AGAIN],
-                 'the worktree of the story did not open; the flow decision log has the reason'),
+                 'the worktree of the story did not open, or the work of an open merge in it is '
+                 'not saved; the flow decision log has the reason'),
     'plan-start': ([STOP_FLOW, TRY_AGAIN],
                    'the plan session of the story did not start; the flow decision log has the '
                    'reason'),
@@ -128,12 +127,8 @@ def ask_text(why, flow, sid, session=None):
             'the runner can use. Stop the flow, or plan again?')
 
 
-note = conductprompt.note
-problem_of = conductprompt.problem_of
-
-
-state_of = conductheal.state_of
-plan_sessions = conductheal.plan_sessions
+note, problem_of = conductprompt.note, conductprompt.problem_of
+state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
 
 
 def conduct(conductor, rec, info):
@@ -149,6 +144,9 @@ def conduct(conductor, rec, info):
     if conductend.all_ended(now, conductrec.read(flow)) and not conductend.last_look(conductor, now):
         held = conductepic.epic(conductor, now)
         return conductend.finish(conductor, now) if held is True else held
+    held = conductepic.base_cycle(conductor, now)  # the story merges wait for this fix
+    if held is not None:
+        return held
     fresh = conductrec.read(flow) or {}  # after the last look: it can merge a story
     return end_pass(conductor, rec, fresh, claim_stage(fresh.get('stories') or {}))
 
@@ -205,8 +203,8 @@ def advance(conductor, rec, info):
     for sid, step in (info.get('steps') or {}).items():
         story = conductrec.story(rec, sid)
         if sid in ready and (sid not in known or story['stage'] == 'ended') \
-                or sid in known and requeued(step, story):
-            story = begin(flow, sid, story, sid in known, sid in ready)
+                or sid in known and conductstart.starts_again(flow, sid, step, story):
+            story = conductstart.begin(flow, sid, step, story, sid in known, sid in ready)
             if story is None:
                 continue  # an old session still runs: the next pass stops it again
         elif sid not in known:
@@ -216,37 +214,6 @@ def advance(conductor, rec, info):
             return out
     conductfail.catch_up(flow, conductrec.read(flow))  # after the visits: the newest runs
     return None
-
-
-def requeued(step, story):
-    """True when the user queued the story again (`design step <id> --state queued`) and no pass
-    saw an end state between: from `planning`, or from `failed` or `blocked` while no conductor
-    ran. Its record keeps a stage of the old work, which a queued story never has."""
-    return (step.get('state') or 'queued') == 'queued' and story['stage'] in AFTER_WORKTREE
-
-
-def begin(flow, sid, story, again, ready=True):
-    """Write the story record of a ready story before its first step. A story that is queued
-    again starts with a new plan session (the old one is superseded) and, when not ready, waits in
-    the stage `worktree` for its slot. None when an old session could not be stopped: the next pass
-    tries again."""
-    olds = conductheal.old_plans(flow, sid, story, again)
-    runs = [story['run_session'], *(conductheal.old_runs(flow, sid) if again else ())]
-    if not all([conductheal.stop_old(flow, sid, s) for s in dict.fromkeys((*olds, *runs))]):
-        return None
-    # the fix model and the open question are of the old work: none of them blocks the new one
-    if again and not (conductheal.drop_run_journal(flow, sid, runs) and conductend.release(
-            flow, sid, story, f'story {sid} is queued again: its old work is superseded')):
-        return None
-    superseded = story['superseded'] + [s for s in olds if s not in story['superseded']]
-    story = conductrec.update_story(flow, sid, stage='worktree', plan_session=None,
-                                    plan_file=None, run_session=None, ask=None, decision=None,
-                                    limit_rule=None, superseded=superseded,
-                                    **conductend.renewed(story))
-    note(flow, f'the conductor starts story {sid}' + (' again' if again else ''),
-         'the story is ready: its dependencies are done and a slot is free' if ready
-         else 'the story is queued again: it waits for its dependencies and a free slot')
-    return story
 
 
 def visit(conductor, sid, step, story, rec, info, ready):
@@ -259,38 +226,12 @@ def visit(conductor, sid, step, story, rec, info, ready):
     if story['ask']:
         return wait_ask(conductor, sid, story)
     if story['stage'] == 'worktree':
-        return worktree(conductor, sid, step, ready)
+        return conductstart.worktree(flow, sid, step, story, ready,
+                                     functools.partial(ask, conductor, sid, 'worktree'))
     if story['stage'] == 'plan':
         return plan(conductor, sid, step, story, rec, info)
     if story['stage'] == 'run':
         return run(conductor, sid, step, story, rec, info)
-    return None
-
-
-# the worktree ----------------------------------------------------------------------------------
-
-def worktree(conductor, sid, step, ready):
-    """`design worktree` of the story (journaled: a second call reuses the open worktree)."""
-    flow = conductor.flow
-    state = step.get('state') or 'queued'
-    if state != 'queued' and step.get('worktree'):  # planning: the worktree is open
-        conductrec.update_story(flow, sid, stage='plan')
-        return None
-    if state == 'queued' and sid not in ready:
-        return None  # no free slot now: the next pass tries again
-    out = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(out):
-            made = steps.open_step(flow, sid)
-    except FAILED_STARTS as exc:
-        sys.stdout.write(out.getvalue())
-        note(flow, f'the conductor could not open the worktree of story {sid}',
-             problem_of(exc, out.getvalue()))
-        return ask(conductor, sid, 'worktree')
-    sys.stdout.write(out.getvalue())
-    conductrec.update_story(flow, sid, stage='plan')
-    note(flow, f"the conductor opened the worktree of story {sid}: {made.get('worktree')}",
-         'design worktree' + (' (reused)' if made.get('reused') else ''))
     return None
 
 
@@ -332,7 +273,7 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
     newest = follow(flow, sid, 'plan_session', first)
     sdir = conductprompt.session_folder(newest)
     st = state_of(newest)
-    status = st.get('status')
+    status = st.get('status') or conductheal.gone(flow, newest)
     waiting = st.get('waiting') if status == 'waiting' else None
     if waiting and not answer_pending(sdir, st):
         out = conductprompt.handle(flow, newest, waiting, rec, PLAN)
@@ -348,7 +289,7 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
                        'limit', 'the session resumes after the reset ("Long Limits")',
                  session=newest, limit=True)
         return None
-    if status in ('failed', 'stopped'):
+    if status in ('failed', 'stopped', conductheal.GONE):
         note(flow, f'the plan session {newest} of {name_of(sid)} is {status}',
              'the conductor never guesses a plan')
         return ask(conductor, sid, 'plan', newest)

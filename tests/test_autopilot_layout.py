@@ -139,7 +139,7 @@ class DriverLayout(unittest.TestCase):
                     for alias in node.names} | \
             {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertNotIn('epicmerge', imported)  # epicmerge imports steps: no cycle
-        moved = ('last_run', 'check_run', 'begin_merge', 'abort_leftover', 'merge_commit',
+        moved = ('last_run', 'check_run', 'begin_merge', 'merge_commit',
                  'update_epic_files', 'finish_merge', 'merge_step', 'merge_locked',
                  'cmd_design_merge')
         for name in moved:
@@ -1166,6 +1166,46 @@ def host_tools(text, code):
     for line in re.findall(r'(?m)^allowed-tools: (.+)$', text):
         found.update(name.strip() for name in line.split(','))
     return found
+
+
+class LostDecisionDocs(unittest.TestCase):
+    """The documents describe a decision whose record is lost, and the review findings of a job, as the
+    code has them."""
+
+    text, section = RecoveryDocs.text, RecoveryDocs.section
+
+    def test_the_driver_doc_has_each_state_and_reason_class(self):
+        from autopilot_driver import decide, decidecheck, decidejob, decidelaunch, decidelost
+        body = self.section('driver.md', '## The Decision Model')
+        lost = self.section('driver.md', '### A Lost Decision Record')
+        for state in (decidelost.UNREADABLE, decidelaunch.CLOSED, decidelaunch.UNRECOVERED):
+            with self.subTest(state=state):
+                self.assertIn(f'| `{state}` |', lost)
+        pointer = body.split('| `replaced.json` |', 1)[1].split('| ', 2)[2]
+        question = body.split('**The driver question.**', 1)[1].split('**The debug commands.**')[0]
+        classes = body.split('These reason classes settle at once', 1)[1].split('A result file')[0]
+        for where, names in ((pointer, decidelaunch.POINTER_STATES), (classes, decide.NO_RETRY),
+                             (question, decidecheck.REFUTED + decidecheck.NEEDS_USER)):
+            for name in names:
+                with self.subTest(name=name):
+                    self.assertIn(f'`{name}`', where)
+        self.assertIn(f'more than {decidejob.FINDINGS_LIMIT} characters of all findings', body)
+
+    def test_each_document_names_the_modules_the_keys_and_the_findings_section(self):
+        section = decidejob_heading()
+        for path in (DRIVER_DOC, ROOT / 'AGENTS.md', ROOT / 'plugin/README.md'):
+            text = path.read_text(encoding='utf-8')
+            for name in ('`decidelost', '`decideask', '`record_retries`', '`record_retry_delay`',
+                         section):
+                with self.subTest(document=path.name, name=name):
+                    self.assertIn(name, text)
+
+
+def decidejob_heading():
+    """The heading of the section of a job that holds the review findings."""
+    from autopilot_driver import decidejob
+    job = decidejob.findings_section([{'n': 1, 'severity': 'MAJOR', 'text': 'a finding'}])
+    return re.search(r'^## (.+)$', job, re.MULTILINE)[1]
 
 
 def fallback_rows(text):
