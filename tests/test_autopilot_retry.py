@@ -371,6 +371,42 @@ class Count(Tries):
             retry.start(FLOW, 'nothing', '1', 'c', 'a')
 
 
+class Waits(Tries):
+    """A wait with no tries: the lost network of a publish or a merge."""
+
+    KEY = (FLOW, 'network', '1', 'publish')
+
+    def looks(self, *minutes):
+        """One look after each number of minutes; the answers."""
+        out = []
+        for number in minutes:
+            self.now += number * 60
+            out.append(retry.wait_for(*self.KEY))
+        return out
+
+    def test_the_first_loss_is_the_start_and_the_wait_has_one_end(self):
+        self.user_config('network_wait = 1h')
+        self.assertEqual(self.looks(0, 20, 20), [(1000.0, False)] * 3)
+        self.assertEqual(self.looks(20, 5), [(1000.0, True)] * 2)
+        self.user_config('network_wait = 2h')  # a new time applies at the next look
+        self.assertEqual(self.looks(5), [(1000.0, False)])
+
+    def test_a_long_gap_between_two_looks_does_not_count(self):
+        self.user_config('network_wait = 1h')
+        self.assertEqual(self.looks(0, 600, 30, 29), [(1000.0, False)] * 4)  # the machine slept
+        self.assertEqual(self.looks(1), [(1000.0, True)])
+
+    def test_clear_removes_the_waits_of_the_step_only(self):
+        retry.clear(FLOW, 'network')
+        self.assertFalse((common.flow_dir(FLOW) / retry.TRIES_FILE).exists())
+        retry.start(FLOW, 'plan', '1', 'commit-a', 'a')
+        self.looks(0)
+        retry.wait_for(FLOW, 'network', '2', 'merge')
+        retry.clear(FLOW, 'network')
+        self.assertEqual(list(self.entries()), ['plan|1|commit-a'])
+        self.assertEqual(self.looks(5), [(1300.0, False)])
+
+
 class Problems(Tries):
 
     PID = 'decision:1:commit-a'

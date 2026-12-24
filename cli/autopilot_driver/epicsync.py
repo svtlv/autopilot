@@ -28,11 +28,13 @@ Rules:
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
   merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after the
   common `retries`.
-- A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again.
+- A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again. After
+  `network_wait`, it is a `FlowError`.
 
-Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `remotes`, `steps` and `worktree`.
+Layer: it imports `common`, `conductpush`, `epicstory`, `flows`, `gitlock`, `remotes`, `steps` and
+`worktree`.
 """
-from . import common, conductpush, flows, gitlock, remotes, steps
+from . import common, conductpush, epicstory, flows, gitlock, remotes, steps
 from .worktree import porcelain_paths, without_runner
 
 CURRENT, MERGED, CONFLICT, OFFLINE = 'current', 'merged', 'conflict', 'offline'  # the results
@@ -167,6 +169,7 @@ def locked(flow, info, take_base):
             return result(OFFLINE, wt, branch, merged=merged)
         raise
     common.crash_point('epic-sync.pushed')  # a rerun finds the push: nothing is pushed twice
+    conductpush.went_through(flow, epicstory.EPIC_ID)
     return result(MERGED if merged else CURRENT, wt, branch, merged=merged, pushed=pushed)
 
 

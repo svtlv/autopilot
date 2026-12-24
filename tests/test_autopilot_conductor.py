@@ -155,6 +155,25 @@ class StartFailure(ConductCase):
         self.assertEqual(self.record()['design_session'], SID2)
 
 
+class FailedSession(ConductCase):
+    """A design session that failed gets the `recovery` question, also after a usage limit."""
+
+    def test_a_design_session_that_ended_on_a_usage_limit_asks(self):
+        self.finish(rel=None, result=False, status='failed')
+        st = common.read_json(self.sdir / 'state.json')
+        common.write_json(self.sdir / 'state.json', dict(st, limit={'handled_by': 'agent'}))
+        self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((q['question'], q['options'], q['recommend']),
+                         (conductor.ask_text('recovery', self.flow, SID),
+                          [conductor.STOP_FLOW, conductor.DESIGN_AGAIN], None))
+        self.creates.append(SID2)
+        questions.answer(q['qid'], choice=2)
+        self.step()
+        self.step()
+        self.assertEqual(self.record()['design_session'], SID2)
+
+
 class NoTimer(ConductCase):
     """The design stage has no other story to go on: its driver questions have no timer, and only
     an answer of the user stops the flow (Story 14). The fixture of the refused start."""

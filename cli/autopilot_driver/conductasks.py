@@ -8,10 +8,10 @@ the commit, also for the final request. The texts hold ids and fixed words only,
 questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
 flow (`NO_TIMER`).
 
-Layer: it imports `ciwait`, `conductfix`, `epicstory` and `retry`. Only `conductend` and
-`conductepic` import it.
+Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory` and `retry`. Only `conductend`
+and `conductepic` import it.
 """
-from . import ciwait, conductfix, epicstory, retry
+from . import ciwait, conductfix, conductpush, epicstory, retry
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -125,7 +125,9 @@ def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
 
 
 def solve_problems(flow, done, by):
-    """Each open problem of a missing proof is solved when done(its story) is true."""
+    """Each open problem of a missing proof or of a lost network is solved when done(its story) is
+    true: the owner can publish and merge a story by hand."""
     for pid, found in retry.problems(flow).items():
-        if (found['class'], found['state']) == (PROOF, retry.OPEN) and done(found['subject']):
+        if found['class'] in (PROOF, conductpush.NETWORK) and found['state'] == retry.OPEN \
+                and done(found['subject']):
             retry.solved(flow, pid, by)

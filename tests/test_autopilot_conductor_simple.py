@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductor, conductprompt, conductrec, conductstop, conductstory, flowcmd, flows,
-    plancmd, questions, sessions, simplestory, supervisor, timing, wake)
+    common, conductor, conductprompt, conductrec, conductsimple, conductstop, conductstory, flowcmd,
+    flows, plancmd, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
@@ -218,6 +218,27 @@ class NoTimer(SimpleCase):
         self.assertEqual((new['kind'], new['recommend']), ('question', None))
         self.assertEqual(self.story()['ask']['qid'], new['qid'])
         self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
+
+
+class LostNetwork(SimpleCase):
+    """The publish of the run has no network: a wait with one end, then the question."""
+
+    def test_the_wait_ends_with_a_problem_and_the_question(self):
+        autopilot_fence.limits(self, network_wait='1h')
+        run, start = '20261210-120000-run-r1r1', common.now()
+        self.plan_session(run, kind='run', target=PLAN_REL)
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, stage='publish', run_session=run)
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}), \
+                mock.patch.object(remotes, 'git_remote',
+                                  return_value=('origin', 'https://github.com/o/r.git')), \
+                mock.patch.object(remotes, 'remote_sha', return_value=None):
+            for minute, asks in ((0, 0), (30, 0), (59, 0), (60, 1)):
+                with mock.patch.object(common, 'now', return_value=start + minute * 60):
+                    self.assertIsNone(conductsimple.refused(self.conductor, run, 'push failed'))
+                self.assertEqual(len(self.asks()), asks)
+        note = retry.problems(self.flow)['network:simple:publish']
+        self.assertEqual((note['state'], note['tries'], note['action']),
+                         ('open', [start], f'AP publish {run}'))
 
 
 class Restarts(SimpleCase):

@@ -121,16 +121,16 @@ The start of a runner, its first section and one more error of the same kind nev
 - Modify: `cli/autopilot_driver/conductpush.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/epicsync.py`, `cli/autopilot_driver/conductstory.py`, `cli/autopilot_driver/conductor.py`, `cli/autopilot_driver/retry.py`
 - Modify: `tests/test_autopilot_conductor_end.py`, `tests/test_autopilot_conductor_story.py`, `tests/test_autopilot_conductor.py`, `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_epic_sync.py`
 
-- [ ] In `conductpush.no_network`, keep the time of the first loss in `retry.json` (step `network`), so a new conductor keeps it.
-- [ ] After `network_wait`, write the problem record with the publish or merge command and return False. The question of today follows.
-- [ ] Clear the `network` entries of the flow after a publish, a merge or a base sync that worked: in `conductpush.py`, `epicsync.py` and, for the epic publish, `conductepic.py`. Add a small `clear` function to `retry.py`.
-- [ ] Clear them also when `no_network` finds the network on. So a step that fails for another reason keeps no old start time.
-- [ ] Remove the branch in `conductstory.plan_session` that waits on `handled_by = agent`. A failed plan session gets the `plan` question with the default recommendation of today.
-- [ ] Remove the same branch for the design session in `conductor.py`. It gets the `recovery` question.
-- [ ] Keep the run path: `conductfail` handles it as today, also the rule `skip-review`.
-- [ ] Write tests: a publish and a merge with a network that does not come back, a restart that keeps the time, a second loss after a success, the plan and design questions.
-- [ ] Write a test: the network comes back and the step fails for another reason. A later loss has a new start time.
-- [ ] Run the changed test files. They must pass before task 4.
+- [x] In `conductpush.no_network`, keep the time of the first loss in `retry.json` (step `network`), so a new conductor keeps it.
+- [x] After `network_wait`, write the problem record with the publish or merge command and return False. The question of today follows.
+- [x] Clear the `network` entries of the flow after a publish, a merge or a base sync that worked: in `conductpush.py`, `epicsync.py` and, for the epic publish, `conductepic.py`. Add a small `clear` function to `retry.py`.
+- [x] Clear them also when `no_network` finds the network on. So a step that fails for another reason keeps no old start time.
+- [x] Remove the branch in `conductstory.plan_session` that waits on `handled_by = agent`. A failed plan session gets the `plan` question with the default recommendation of today.
+- [x] Remove the same branch for the design session in `conductor.py`. It gets the `recovery` question.
+- [x] Keep the run path: `conductfail` handles it as today, also the rule `skip-review`.
+- [x] Write tests: a publish and a merge with a network that does not come back, a restart that keeps the time, a second loss after a success, the plan and design questions.
+- [x] Write a test: the network comes back and the step fails for another reason. A later loss has a new start time.
+- [x] Run the changed test files. They must pass before task 4.
 
 ### Task 4: Tell the three cases of an agent process apart
 

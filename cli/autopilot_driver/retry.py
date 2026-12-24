@@ -19,6 +19,9 @@ has an id, so a second call after a kill counts nothing twice.
 The entry holds only facts: the times and the ids. Each read computes the state from the limits
 of now, so a new count or time applies at the next read, and the used count stays.
 
+A wait with no tries (a lost network of the conductor) has an entry too: `wait_for` keeps its start,
+and `clear` ends it.
+
 A problem is a set of notes in the flow log with the key `problem`; the notes of one id are
 joined, and the newest number wins. A note is first saved in retry.json as pending, then
 appended, then the pending mark goes. So a kill loses no note and `flush` writes no second copy.
@@ -51,6 +54,7 @@ LOCK = 'retry.lock'
 OPEN, SOLVED = 'open', 'solved'  # the states of a problem
 NAME_CHARS = 200  # one name or text of a problem note
 MAX_NAMES = 50
+GAP_S = 30 * 60  # a longer time between two looks at a wait: the machine slept, or no conductor ran
 # `name=value` or `name: value` inside a line, and the login of a URL
 ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&]+)''')
 LOGIN_RE = re.compile(r'(\w+://)[^/\s@]+@')
@@ -464,6 +468,27 @@ def succeed(flow, step, subject, cause):
     """Record the success of the entry."""
     return _change(flow, step, subject, cause, lambda entry: entry.update(done=True),
                    create=False)
+
+
+def wait_for(flow, step, subject, cause):
+    """One more look at a wait that has no tries: (its start, True when `<step>_wait` is over). The
+    first look gives the start, and a new conductor keeps it. A gap between two looks (GAP_S) does
+    not count."""
+    t, limit_s = common.now(), limit(step, 'wait', flow)
+    with _edit(flow) as data:
+        entry = data['entries'].setdefault(f'{step}|{subject}|{cause}', {
+            **_new_entry(step, subject, cause), 'started': t, 'seen': t, 'slept': 0})
+        gap = t - entry['seen']
+        entry.update(seen=t, slept=entry['slept'] + (gap if gap > GAP_S else 0))
+        return entry['started'], t - entry['started'] - entry['slept'] >= limit_s
+
+
+def clear(flow, step):
+    """Remove each entry of the step: the next loss has its own start."""
+    if any(entry['step'] == step for entry in _load(common.flow_dir(flow))['entries'].values()):
+        with _edit(flow) as data:  # no lock for the usual case: no such entry
+            data['entries'] = {key: entry for key, entry in data['entries'].items()
+                               if entry['step'] != step}
 
 
 def problems(flow):

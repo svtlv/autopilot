@@ -46,8 +46,6 @@ Rules:
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
   timer of the head question, and the sweep takes its recommendation at the deadline. A question
   with no recommendation waits for the user.
-- A design session that handed a long usage limit to the agent (`limit.handled_by = agent`) is
-  not lost: the conductor asks no question and waits for its resume after the reset.
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
   a question of the design stage: those questions have no timer (`conductstop`, Story 14).
@@ -170,7 +168,6 @@ class Conductor:
     def __init__(self, flow, by='user'):
         self.flow, self.by = flow, by
         self.leases = conductlease.Leases(flow, LABEL)  # the claim, its lease, the watch leases
-        self.limited = None       # the design session whose long usage limit has a note
 
     # the process ----------------------------------------------------------------------------
 
@@ -269,12 +266,6 @@ class Conductor:
                               check={'file': rel, 'verdict': None, 'decision': None})
             note(self.flow, f'the design session {newest} wrote the epic {rel}',
                  'the result line of the design session')
-            return None
-        if status == 'failed' and (st.get('limit') or {}).get('handled_by') == 'agent':
-            if self.limited != newest:  # a long limit: no lost design, so no question
-                self.limited = newest
-                note(self.flow, f'the design session {newest} waits for a long usage limit',
-                     'the chat wakes at the reset and resumes it ("Long Limits")')
             return None
         if status in ('failed', 'stopped'):
             return self.ask(rec, 'recovery', sid)

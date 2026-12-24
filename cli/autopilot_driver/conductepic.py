@@ -31,7 +31,8 @@ Rules:
   says `failed`. After `LATER`, the gate reads the checks again. A cycle that ended with `FIXED` is
   renewed (`conductend.renewed`), so the next event starts a new cycle.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
-  of an older commit, a `none` read during a conflict, and a lost network.
+  of an older commit, a `none` read during a conflict, and a lost network. A sync or a publish that
+  has no network for `network_wait` asks `epic-publish` (`conductpush.offline`).
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
   asks `epic-user` (`no_proof`). At `ready`, the problem is solved.
 - Each merge of the base makes a new head, whose checks start again. After the common `retries`
@@ -303,6 +304,7 @@ def open_request(flow, info):
             return OFFLINE
         note(flow, 'the publish of the epic opened no pull request', skipped)
         return EPIC_NO_PR
+    conductpush.went_through(flow, EPIC)
     note(flow, 'the conductor published the epic pull request',
          f"{pr['url']}: {skipped}" if skipped else pr['url'])
     return None

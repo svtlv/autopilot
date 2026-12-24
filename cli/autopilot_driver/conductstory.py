@@ -31,7 +31,6 @@ Rules:
   of the plan session and of the run session and stores the new id.
 - The conductor takes no decision on the scope of a story: the prompts of a plan session go to
   `conductprompt`; a prompt of a run session gets one queue question (`ask_run`, the safe answer).
-- A plan session with a long usage limit (`limit.handled_by = agent`) is not lost: no question.
 - A failed start, a plan that `plan check` refuses or a lost plan session gets one driver
   question with fixed text and ids only (`ask`); only that story waits for its answer. A run
   that was stopped (`AP stop`) gets one too (`Stop the flow`, `I resumed the run`): the
@@ -342,12 +341,6 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
         return None
     if status == 'done':
         return done(newest, st)
-    if status == 'failed' and (st.get('limit') or {}).get('handled_by') == 'agent':
-        if not conductprompt.logged(flow, kind='note', session=newest, limit=True):
-            note(flow, f'the plan session {newest} of {name_of(sid)} waits for a long usage '
-                       'limit', 'the session resumes after the reset ("Long Limits")',
-                 session=newest, limit=True)
-        return None
     if status in ('failed', 'stopped'):
         note(flow, f'the plan session {newest} of {name_of(sid)} is {status}',
              'the conductor never guesses a plan')
