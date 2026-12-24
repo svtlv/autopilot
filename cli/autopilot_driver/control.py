@@ -9,8 +9,8 @@ import time
 from pathlib import Path
 
 from . import (
-    account, capabilities, chataccount, common, decidelaunch, decidelegacy, guard, jobs, journal,
-    loginwait, procinfo, questions, sessioncarry, sessions, uncommitted)
+    account, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore, guard, jobs,
+    journal, loginwait, procinfo, questions, sessioncarry, sessions, uncommitted)
 from .common import (
     die, emit, log_decision, now, read_json, session_active, session_dir, state_root, write_json)
 from .flows import FlowError, load_flow, record_step, step_id
@@ -146,8 +146,9 @@ def cmd_resume(args):
     """Start a stopped, failed or lost session (a run or a plan) again: the same runner command,
     folder, flow and story.
 
-    --by watchdog: a busy lock, a child of a killed resume that still runs, and a story that
-    could not be recorded give the exit code guard.BUSY and no error. The watchdog tries again.
+    --by watchdog: a busy lock, a decision record that cannot be read now, a child of a killed
+    resume that still runs, and a story that could not be recorded give the exit code guard.BUSY
+    and no error. The watchdog tries again.
     """
     sdir = session_dir(args.session).resolve()  # resume changes the folder
     meta = read_json(sdir / 'session.json', {}) or {}
@@ -290,8 +291,22 @@ def no_resume(session):
             yield True
 
 
+def refuse_unreadable(sdir, meta):
+    """LockTimeout while the record of the decision of a decide session is there and cannot be read.
+    It is like a busy lock: the next read, the state mirror or the recovery (`decidelost`) ends it.
+    So the watchdog and an account switch try again, and they keep no refusal for good."""
+    flow, _, did = str(meta.get('decision') or '').rpartition('.')
+    if not decidelaunch.is_decide(meta) or not flow or decidelaunch.inactive(flow, did):
+        return
+    why = decidestore.read_safe(flow, did)[1]
+    if why in (decidestore.DAMAGED, decidestore.DENIED):
+        raise common.LockTimeout(f'cannot resume {sdir.name}: the record of its decision cannot be '
+                                 f'read now ({why}); try again later')
+
+
 def check_resume(sdir, meta):
-    """Refuse when the session cannot start again now."""
+    """Refuse when the session cannot start again now. LockTimeout: a later try can work."""
+    refuse_unreadable(sdir, meta)
     refusal = (decidelaunch.resume_refusal(sdir.name, meta)
                or decidelegacy.resume_refusal(meta))
     if refusal:

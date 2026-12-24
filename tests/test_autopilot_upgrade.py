@@ -55,6 +55,7 @@ FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
     FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
+    FLOW + 'decisions/d<N>/starts.json': 'the counted starts of a decision (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
     SESSION + 'seen.json': 'the cursor of the chat in a session (driver.md)'}
@@ -69,6 +70,7 @@ NEW_KEYS = {
                                 'of the same id is followed',
         '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
                       'starts its model',
+        '.at_start': 'the facts of the start: a recovery of a lost record compares them',
         '.grant': 'the question, its author and the starts of an accepted answer (`fixtries`)',
         '.head': 'the head of the story branch when the model started (`conductprogress`)'},
     FLOW + 'conductor.json': {
@@ -87,7 +89,8 @@ NEW_KEYS = {
         '.delivered': 'the answer went to its session'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',
-        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)'},
+        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)',
+        '.budget_story': 'the story of a model session, for a decision that lost its files'},
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',

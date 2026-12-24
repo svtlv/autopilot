@@ -115,21 +115,31 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
 66. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
-67. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
-    A retry that waits can start a model after the user answered the prompt.
-68. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
+67. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
+    The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
+68. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
+    The story stays in the stage `run` with no question. A plan session with no records gets one.
+69. [Count the decision starts of a decision whose folder is gone](20261224-autopilot-budget-misses-a-lost-decision-folder.md) (P3).
+    The budget of a story reads only the folders that exist, so the story can start more models than its limit.
+70. [Cancel the question of an unreadable decision when its story ends](20261224-autopilot-ended-story-leaves-an-open-question.md) (P3).
+    The question stays open until the flow ends, and its answer has no effect.
+71. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
+    The batch blocks one story or refuses the change, and the other stories go on.
+72. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
+    With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
+73. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds and a test helper permits 60 seconds. At a load above 60 both are too short.
-69. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
+74. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
     No tool can open a request or read its checks there, so `design start` refuses the repository.
-70. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
+75. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
     Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
-71. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
+76. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
-72. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
+77. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
     One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
-73. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
+78. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
     The epic gate then never merges the base, so the final request can stay behind it.
-74. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
+79. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 
 ## Not worth doing now (`worth: no`)

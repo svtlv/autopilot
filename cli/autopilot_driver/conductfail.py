@@ -11,8 +11,10 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
         │                              follows the newer run
         │                 ├─► asked:   the queue question waits; its answer starts one follow-up
         │                 │            decision that holds the answer (a stop answer: stop path)
-        │                 └─► gave-up: its driver question: `Try the decision again` starts one
-        │                              more, `Stop the story` runs the stop path
+        │                 ├─► gave-up: its driver question: `Try the decision again` starts one
+        │                 │            more, `Stop the story` runs the stop path
+        │                 └─► its record is lost: `closed` follows the newer run, `unrecovered`
+        │                              blocks the story, or asks the driver question (SIMPLE)
         ▼
     no start left: the retry or the follow-up is used: one driver question of the story (`Stop
     the flow`, `Try again`); `Try again` allows one more start. The budget of the story is spent
@@ -136,7 +138,7 @@ def catch_up(flow, rec):
                 continue  # no decision, or `handle` follows it
             # the story left this run (another run, or it ended): no model starts again
             view = decide.advance(refs[-1], abandon=True)
-            if view.get('state') != 'settled':
+            if view.get('state') not in decide.ENDED:
                 continue
             qid = view.get('qid') if view.get('outcome') == 'asked' \
                 else view.get('driver_question')
@@ -159,8 +161,12 @@ def handle(conductor, sid, story, session, st, ask, restart):
     if not entry['refs']:
         return begin(flow, sid, session, st, entry, ask)
     view = decide.advance(entry['refs'][-1])
+    if view.get('state') == decide.UNRECOVERED:
+        return conductstop.unrecovered(
+            conductor, sid, entry['refs'][-1], view, STOP_REASON,
+            lambda found: gave_up(conductor, sid, session, st, entry, found, ask))
     if view.get('state') != 'settled' or view.get('outcome') == 'fixed':
-        return None  # it runs; or the model resumed the run, and the conductor follows it
+        return None  # it runs; or a newer run is there (also `closed`), and the conductor follows it
     if view.get('outcome') == 'asked':
         return asked(conductor, sid, session, st, entry, view, ask)
     return gave_up(conductor, sid, session, st, entry, view, ask)

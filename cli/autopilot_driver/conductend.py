@@ -238,7 +238,10 @@ def ci_stage(conductor, sid, step, story, info):
         return out
     # a new field `ci` goes into the same write as the stage: a kill never leaves the stage `ci`
     # with a fix that counts for later checks. It has the commit and request that the check read
-    step, (sha, pr) = step_of(flow, sid), conductfix.checked(flow, sid, story)
+    step, found = step_of(flow, sid), conductfix.checked(flow, sid, story)
+    if found is None:  # the record of the decision cannot be read: no commit is verified
+        return None
+    sha, pr = found
     ci = conductci.new(pr or step.get('pr') or url, sha)
     if out == conductfix.FIXED:
         return to_merge(flow, sid, step, story, 'its checks pass now', ci=ci,
@@ -334,7 +337,9 @@ def prepare(flow, sid, event):
 def fix(conductor, sid, story, event, facts, spent, gone=None):
     """One step of the fix cycle of the event (`conductfix.handle`): FIXED, USER, LATER, None while
     it waits or after its commit is taken (`go_on`), or the result of the stop path. spent(event):
-    what comes when no attempt is left; gone: True when the user ended the cause."""
+    what comes when no attempt is left; gone: True when the user ended the cause. CLOSED (its record
+    is lost, but its work is done) ends here: a merged story goes on, and a new commit gets its checks
+    before a merge (`recheck`), as the commit of a used attempt (`taken`)."""
     subject = {'story': sid, **({'pr': facts['pr']} if event == CI else {})}
     out = conductfix.handle(
         conductor, sid, story, event, subject,
@@ -343,7 +348,9 @@ def fix(conductor, sid, story, event, facts, spent, gone=None):
         functools.partial(prepare, conductor.flow, sid, event))
     if out == conductfix.TAKEN:
         return go_on(conductor.flow, sid, event)
-    return None if out == conductfix.WAIT else out
+    if out == conductfix.CLOSED and step_of(conductor.flow, sid).get('state') != 'done':
+        return recheck(conductor.flow, sid, fix=conductfix.with_taken(story, event))
+    return None if out in (conductfix.WAIT, conductfix.CLOSED) else out
 
 
 # the merge -----------------------------------------------------------------------------------

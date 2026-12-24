@@ -117,9 +117,10 @@ def end_decisions(flow, sid, refs):
         if not conductheal.stop_old(flow, sid, rec['session'], why):
             return False
         rec = decide.advance(ref)  # settle it now that its model stopped
-        if rec['state'] != 'settled':  # an `AP resume` runs: its model can still start
+        if rec['state'] not in decide.ENDED:  # an `AP resume` runs: its model can still start
             return False
-        questions.cancel(flow, why, sender=f'decision-{ref}')  # a question of the model
+        # a question of the model; a new decision can have the place of the lost one of ref
+        questions.cancel(flow, why, sender=f"decision-{rec['ref']}")
         cancel_question(flow, rec['driver_question'], why)
     return True
 

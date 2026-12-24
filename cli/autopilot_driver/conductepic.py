@@ -220,12 +220,20 @@ def cycle(conductor, event, info, files=None, ask=None):
             else story['ci']
         conductrec.update_story(flow, EPIC, ci=ci, fix=conductfix.with_taken(story, event))
         return None
-    if out == conductfix.FIXED:
+    if out == conductfix.FIXED or out == conductfix.CLOSED and event == MERGE:
         return fixed(flow, event, story, info)
+    if out == conductfix.CLOSED:  # nobody checked the new head: with no CI record the gate reads it
+        conductrec.update_story(flow, EPIC, **conductend.renewed(story))
+        note(flow, 'the conductor reads the checks of the epic again',
+             'the record of its fix decision is lost')
+        return None
     if out == conductfix.LATER:
         return later(flow, event, story, info)
     if out == conductfix.USER:  # the check of the fix read these checks a moment ago
-        sha, pr = conductfix.checked(flow, EPIC, story)
+        found = conductfix.checked(flow, EPIC, story)
+        if found is None:
+            return None  # the record of the decision cannot be read now
+        sha, pr = found
         return no_proof(conductor, pr, sha, conductrec.commit(conductrec.read(flow), sha))
     return out  # the result of the stop path
 
@@ -250,9 +258,14 @@ def land(conductor, info, story, ask):
 def fixed(flow, event, story, info):
     """The fix of the event is done and checked: new cycles and a new field `ci` for the commit that
     was checked, in one write. The news line and the new count of the base merges come before it (the
-    ref of the line is the decision), so a kill repeats the step and writes no second line."""
-    sha, pr = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
+    ref of the line is the decision), so a kill repeats the step and writes no second line. A decision
+    whose record cannot be read has no verified commit: nothing changes, and the next pass looks
+    again."""
+    found = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
         else conductfix.checked(flow, EPIC, story)
+    if found is None:
+        return None
+    sha, pr = found
     ref = conductfix.entry_of(story, event)['refs'][-1]
     conductfix.solve(flow, EPIC, story, f'decision {ref}', (event,))
     stage(flow, epicstage.CONFLICT if event == MERGE else epicstage.CHECKS, f'decision {ref}',
@@ -277,7 +290,10 @@ def later(flow, event, story, info):
             return None
         sha = epicstory.head_of(info)
     else:
-        sha, pr = conductfix.checked(flow, EPIC, story)
+        found = conductfix.checked(flow, EPIC, story)
+        if found is None:
+            return None  # the record of the decision cannot be read now
+        sha, pr = found
     conductrec.update_story(flow, EPIC, ci=conductci.new(pr, sha))
     return None
 

@@ -9,15 +9,20 @@ again`) counts from the start.
     new start ──► count ──► the start fails ──► next_start ──► spent | waiting | ready
     decision gave up ──► record (`decision:<subject>:<decision id>`, open)
     a later decision of the same event and subject succeeds ──► solve (solved)
+    the record of a past decision is lost for good ──► lost (`decision:<subject>:<old id>`)
+    no access to the folder of a past decision ──► no_access (`record:<subject>:<id>`, open)
+    the access is back ──► access (solved)
 
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
 calls it under the lock of the decision.
 `conductfix` only reads `due` and `problem_id`, and `fixtries` reads `retries`.
 """
-from . import common, decidebudget, decidejob, decidelegacy, flows, guard, retry
+from . import (
+    common, decidebudget, decidejob, decidelaunch, decidelegacy, decidestore, flows, guard, retry)
 
 STEP = 'decision'  # the step of the retry rule, and the class of its problem
+READ_STEP = 'record'  # the step of the reads of a record that cannot be read (`decidelost`)
 DEFAULT_WAIT = retry.SHIPPED[STEP]['wait']  # of a start that has no time limit in any record
 STOPS = ('session-stopped', 'quiet')  # they come from a stop: no problem
 
@@ -101,13 +106,15 @@ def resumed(begun):
 
 def due(rec):
     """True when the decision waits and its delay is over: its next advance starts a model."""
-    return rec.get('state') == 'waiting' and not resumed(rec['starts'][-1]) \
+    return rec.get('state') == 'waiting' and bool(rec['starts']) \
+        and not resumed(rec['starts'][-1]) \
         and retry.check(*key(rec))['state'] == 'ready'
 
 
 def record(rec, problem):
-    """The open problem of a decision that ends with no usable start; none for a stop."""
-    if problem in STOPS or flows.load_flow(rec['flow']) is None:
+    """The open problem of a decision that ends with no usable start; none for a stop, and none for a
+    decision that replaced a lost one: `lost` names the lost one."""
+    if problem in STOPS or rec.get('recovery') or flows.load_flow(rec['flow']) is None:
         return
     begun = (rec['starts'] or [{}])[-1]
     if begun.get('session'):
@@ -119,6 +126,46 @@ def record(rec, problem):
                   skipped=f"the event {rec['event']} of decision {rec['ref']}")
 
 
+def lost(rec, end, why, session=None):
+    """The one problem of a past decision whose record is lost, when its recovery ends. rec: its flow,
+    id, event, story and subject. end: `decidelaunch.CLOSED` (nothing is missing, so the problem is
+    solved at once) or UNRECOVERED (with the action of the owner). session: an old model that does
+    not stop: the owner stops it first."""
+    flow, cls, subject, cause = key(rec)
+    pid, story = f'{cls}:{subject}:{cause}', rec.get('story')
+    closed = end == decidelaunch.CLOSED
+    if closed and (retry.problems(flow).get(pid) or {}).get('state') == retry.SOLVED:
+        return  # a kill came before the end was saved
+    steps = (flows.load_flow(flow) or {}).get('steps') or {}
+    action = None if closed else f'AP stop {session}' if session else \
+        flows.requeue_command(flow, story) if story in steps else f'AP question list --flow {flow}'
+    event = rec.get('event') or 'unknown'
+    retry.problem(flow, cls, subject, cause, f'the record of the decision is lost: {why}',
+                  names=[event], action=action,
+                  tries=retry.check(flow, READ_STEP, story or 'flow', cause)['tries'],
+                  skipped='' if closed else
+                  f"the event {event} of decision {decidestore.ref_of(flow, cause)}")
+    if closed:
+        retry.solved(flow, pid, why)
+
+
+def no_access(rec, why):
+    """The open problem of a past decision whose folder gives an access error after the last try: no
+    recovery can start in it, so only the owner can end the wait."""
+    flow, subject, did = rec['flow'], rec['story'] or 'flow', rec['id']
+    retry.problem(flow, READ_STEP, subject, did, f'the record of the decision cannot be read: {why}',
+                  action=f'restore the access to {decidestore.folder(flow, did)}',
+                  tries=retry.check(flow, READ_STEP, subject, did)['tries'],
+                  skipped=f"decision {rec['ref']}")
+
+
+def access(flow, did):
+    """`solved` for the open problem of `no_access`: the driver can use the folder again."""
+    for pid, note in retry.problems(flow).items():
+        if (note.get('class'), note.get('cause'), note.get('state')) == (READ_STEP, did, retry.OPEN):
+            retry.solved(flow, pid, 'the driver has access again')
+
+
 def solve(rec):
     """The decision succeeded: `solved` for each open `decision` problem of an earlier decision
     of the same event and subject."""
@@ -127,8 +174,8 @@ def solve(rec):
     for pid, note in retry.problems(flow).items():
         if (note.get('class'), note.get('state')) != (STEP, retry.OPEN):
             continue
-        old = common.read_json(common.flow_dir(flow) / 'decisions' / note['cause']
-                               / 'decision.json', {})
-        if isinstance(old, dict) and int(note['cause'][1:]) < int(rec['id'][1:]) \
+        old = decidestore.read_safe(flow, note['cause'])[0] \
+            or decidelaunch.pointer(flow, note['cause'])  # its record is lost
+        if int(note['cause'][1:]) < int(rec['id'][1:]) \
                 and (old.get('event'), old.get('subject')) == (rec['event'], rec['subject']):
             retry.solved(flow, pid, f"decision {rec['ref']}")

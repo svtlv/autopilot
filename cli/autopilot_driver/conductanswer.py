@@ -15,30 +15,32 @@ value in the conductor record. The prompt state decides under the answer lock:
 takes its default (`conductrules.no_start_answer`). Its log line has `trivial: true`, so `flow next`
 shows one `⏩` line (`flowwatch.not_asked`). The reason is fixed text with the story id, and it does
 not start with `trivial:`: `qshow` and `termreport` read that prefix as the answer of a model. The
-entry has no key `decision`, so `conductprompt.log_trivial` and `catch_up` never take it as the line
+entry has no key `decision`, so `log_trivial` and `conductprompt.catch_up` never take it as the line
 of a decision.
 
 What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
 `auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
-`blockable` (the story is a story of `steps`, so other stories can go on without it) and `goes_on`
-(the answer to the driver question of a decision that gave up asks for one more decision, though it
-is no `Try the decision again`: a free reply of the user, or a timer or a cancel on a story that no
-other story can replace). `conductstop` uses them for the stop path of one story.
+`user_stops` (the user gave such a word), `blockable` (the story is a story of `steps`, so other
+stories can go on without it) and `goes_on` (the answer to the driver question of a decision that gave
+up asks for one more decision, though it is no `Try the decision again`: a free reply of the user, or a
+timer or a cancel on a story that no other story can replace). `conductstop` uses them for the stop
+path of one story.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
-`prompt_state`, `LOCK_WAIT_S`) live here, since `take_answer` needs them and `conductprompt` has no
-room (600 lines).
+`prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
+needs them or `conductprompt` has no room (600 lines). So does `still_open`, the check of `catch_up`.
 
-Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows` and
-`watch`.
+Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows`,
+`sessions` and `watch`.
 """
-from . import answers, common, conductrec, conductrules, decidebudget, flows
+from . import answers, common, conductrec, conductrules, decidebudget, flows, sessions
 from .watch import answer_lock, answer_pending
 
 LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 NO_START = 'no-start'           # the handled value of a prompt that no start was left for
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
+RECOVERY = 'recovery'           # who blocks a story: a lost decision whose recovery gave no result
 
 
 def session_folder(sid):
@@ -73,6 +75,25 @@ def prompt_state(sdir, waiting):
     return ('pending' if answer_pending(sdir, st) else 'open'), now_waiting
 
 
+def still_open(flow, key):
+    """True when the prompt of a handled key still waits in its session (the session id and the
+    prompt id of the key), or when nobody knows it now. A state that is lost shows no closed prompt:
+    the state mirror gives it back first. A session with no record at all is gone for good
+    (`conductheal.gone`), and its prompt with it."""
+    sid, _, rest = key.partition(':')
+    folder = session_folder(sid)
+    path = folder / 'state.json'
+    st = common.read_json(path, {})
+    if not (isinstance(st, dict) and st):
+        common.on_sessions(flow)  # the whole folder was lost
+        common.on_lost(path)  # or only this file
+        st = common.read_json(path, {})
+        if not (isinstance(st, dict) and st):
+            return path.exists() or (folder / 'session.json').exists()
+    return sessions.prompt_unknown(st) or st.get('status') == 'waiting' \
+        and str((st.get('waiting') or {}).get('id')) == rest.partition(':')[0]
+
+
 def answer_of(sid, prompt_id):
     """(question, answer summary, reason, by) of a prompt from the timeline of its session: its
     `waiting` event and the first answer event after it. None for each one that is not there."""
@@ -98,6 +119,22 @@ def log_answer(flow, sid, waiting, summary, reason, trivial=False):
         common.log_decision(common.flow_dir(flow), text=short(
             f'{answers.describe_prompt(waiting)} → {summary}'), reason=reason,
             **entry, **({'trivial': True} if trivial else {}))
+
+
+def log_trivial(flow, view):
+    """Log a prompt that the decision model answered, once: `kind decision`, `by agent`, the
+    text `<question> → <answer summary>`, the reason `trivial: <why>` and `trivial: true`."""
+    ref, subject = view['ref'], view.get('subject') or {}
+    if logged(flow, decision=ref, trivial=True):
+        return
+    sid, prompt_id = subject.get('session'), subject.get('prompt')
+    question, summary, why, _ = answer_of(sid, prompt_id)
+    question = short(question) or f'prompt {prompt_id} of session {sid}'
+    summary = short(summary or view.get('summary')) or 'answered'
+    why = short(why or view.get('summary')) or 'the decision model answered it'
+    common.log_decision(common.flow_dir(flow), kind='decision', by='agent',
+                        text=f'{question} → {summary}', reason=f'trivial: {why}', trivial=True,
+                        decision=ref, session=sid, prompt=prompt_id)
 
 
 def take_answer(flow, sid, waiting, rec, key, answer, value, trivial=False):
@@ -158,6 +195,11 @@ def summary_of(q):
 def is_stop(answer):
     """True when the reply of the user is a stop word."""
     return (answer or '').strip().lower() in STOPS
+
+
+def user_stops(q):
+    """True when the user answered the question q with a stop word: the flow stops."""
+    return by_of(q) == 'user' and is_stop(summary_of(q))
 
 
 def blockable(flow, sid):

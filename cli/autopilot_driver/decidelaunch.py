@@ -18,6 +18,10 @@ resume and of the watchdog do not apply to it:
     orphan_view   the meta that the orphan check of a resume compares with a process: its target
                   is the job file, which the prompt names as one word
 
+    pointer       `replaced.json` of a decision whose record was lost (`decidelost` writes it): its
+                  `state` says which decision counts. It lives here, since `resume_refusal` reads it
+                  first: no session of a replaced decision runs again
+
 The meta of a decide session also holds `decision` (the decision ref `<flow>.d<N>`, which is the
 target too), `job` (the path of `job.md` that the prompt names), `story` (or None) and
 `timeout_s`.
@@ -39,6 +43,11 @@ COMMAND_KEYS = ('argv', 'cli_args', 'executor', 'runner_command', 'policy')
 DROPPED = ('command', 'step')  # the extra keys that a decide session never records
 OUT_DIR = 'out'  # the folder of a decision, beside its job.md, that the model may write
 DETAIL_CHARS = 300  # of the error of a failed launch
+POINTER = 'replaced.json'  # beside decision.json: the end of a decision whose record was lost
+# the states of the pointer. PENDING: the recovery goes on. OLD: the record came back and counts
+# again. REPLACED: the decision `ref` counts. The other two are the ends with no new decision
+PENDING, OLD, REPLACED, CLOSED, UNRECOVERED = 'pending', 'old', 'replaced', 'closed', 'unrecovered'
+POINTER_STATES = (PENDING, OLD, REPLACED, CLOSED, UNRECOVERED)
 
 
 def is_decide(meta_or_kind):
@@ -106,15 +115,40 @@ def resume_skips(meta):
     return is_decide(meta)
 
 
+def pointer(flow, did):
+    """The pointer of the decision, {} for none. A lost file comes back from the state mirror first:
+    else the old record would count again. A file that is not valid counts as PENDING: the recovery
+    then finds the new decision by its field `recovery`, and starts no second one."""
+    path = common.flow_dir(flow) / 'decisions' / did / POINTER
+    if not os.path.exists(path):  # it raises nothing, also with no access to the folder
+        common.on_missing(common.flow_dir(flow))
+        common.on_lost(path)
+        if not os.path.exists(path):
+            return {}
+    data = common.read_json(path)
+    if not isinstance(data, dict) or data.get('state') not in POINTER_STATES \
+            or data['state'] == REPLACED and not isinstance(data.get('ref'), str):
+        return {'state': PENDING}
+    return data
+
+
+def inactive(flow, did):
+    """True when the record of the decision counts no more, also when it can be read again."""
+    return pointer(flow, did).get('state') not in (None, OLD)
+
+
 def resume_refusal(session, meta):
     """Why decide session `session` must not resume, else None. Nobody would read the result of
-    the new model: its decision started a newer model, it ended, or its record is gone. Or an old
-    model question is still open, and it would block each question of the new model."""
+    the new model: its decision started a newer model, it ended, or its record is gone (a decision
+    with a new one in its place: `inactive`). Or an old model question is still open, and it would
+    block each question of the new model."""
     if not is_decide(meta):
         return None
     flow, _, did = str(meta.get('decision') or '').rpartition('.')
     if not flow:
         return None
+    if inactive(flow, did):
+        return 'the record of its decision was lost, and the driver replaces that decision'
     path = common.flow_dir(flow) / 'decisions' / did / 'decision.json'
     if not path.exists():  # a lost state folder or file: the mirror brings it back
         common.on_missing(common.flow_dir(flow))

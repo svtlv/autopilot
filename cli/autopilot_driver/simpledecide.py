@@ -333,7 +333,11 @@ def revise(conductor, story, info, check):
             return None  # the old model may still run: the next pass tries again
         return hand_run(flow, story)
     found = decide.advance(revision['ref'])
-    if found.get('state') != 'settled':
+    if found.get('state') == decide.UNRECOVERED:  # its record is lost: the driver question comes
+        return conductstop.unrecovered(conductor, SIMPLE_ID, revision['ref'], found,
+                                       conductprompt.PLAN.stop_reason,
+                                       lambda view: gave_up(conductor, revision, view))
+    if found.get('state') not in decide.ENDED:
         return None
     if found.get('outcome') == 'asked':
         return asked(conductor, story, check, found)

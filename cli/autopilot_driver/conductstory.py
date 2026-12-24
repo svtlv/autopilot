@@ -273,7 +273,7 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
     newest = follow(flow, sid, 'plan_session', first)
     sdir = conductprompt.session_folder(newest)
     st = state_of(newest)
-    status = st.get('status')
+    status = st.get('status') or conductheal.gone(flow, newest)
     waiting = st.get('waiting') if status == 'waiting' else None
     if waiting and not answer_pending(sdir, st):
         out = conductprompt.handle(flow, newest, waiting, rec, PLAN)
@@ -289,7 +289,7 @@ def plan_session(conductor, sid, wt, story, rec, info, start, done):
                        'limit', 'the session resumes after the reset ("Long Limits")',
                  session=newest, limit=True)
         return None
-    if status in ('failed', 'stopped'):
+    if status in ('failed', 'stopped', conductheal.GONE):
         note(flow, f'the plan session {newest} of {name_of(sid)} is {status}',
              'the conductor never guesses a plan')
         return ask(conductor, sid, 'plan', newest)

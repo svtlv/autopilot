@@ -9,8 +9,12 @@ decisions of no story (the design stage and the flow) form one more group with t
     session_story(flow, sid, info)  the story of the session sid of the flow, else None
     session_has_start(flow, sid)    `starts_left` for the story of that session
     story_starts(flow, story)   the starts of that story, of every decision; the flow loads once
+    starts_of(flow, did, info)  (story, starts) of one decision, also when its record cannot be read
+    kept_starts(flow, did, info)  the same with no look at the record
+    model_sessions(flow, did)   the sessions of the models of one decision, oldest first
     granted(rec)                the starts that an accepted retry of the owner added to the decision
                                 (`grant` of its record, `fixtries`): they do not count
+    kept_grant(flow, did)       that grant, also when the record cannot be read (`starts.json`)
     grant_used(flow, qid)       True when a decision holds the grant of the question qid
     limit(flow)                 `story_decision_starts` of the flow
     starts_left(flow, story)    True while the count is below the limit
@@ -20,12 +24,13 @@ decisions of no story (the design stage and the flow) form one more group with t
 
 A plan prompt or a review choice has no `story` in its subject, so its record counts for the story
 of its session. An old record with no `story` key counts the same way, with no migration. A start
-that `decide.legacy_repair` replaced still counts: it bounds the cost. This module reads the
-records and writes nothing.
+that `decide.legacy_repair` replaced still counts: it bounds the cost. A decision whose record
+cannot be read counts with its `starts.json`, and with neither file with the sessions of its models.
+This module reads the records and writes nothing.
 """
 import re
 
-from . import common, decidecheck, flows, retry, simplestory
+from . import decidecheck, decidelaunch, decidestore, flows, retry, simplestory
 
 FOLDER_RE = re.compile(r'd[0-9]+')  # the folder of one decision in `<flow dir>/decisions/`
 BLOCKS_ONLY = 'No reply blocks this story only.'  # the last sentence of the reason of a timed question
@@ -47,12 +52,48 @@ def story_of(rec, info):
     return session_story(rec.get('flow'), (rec.get('subject') or {}).get('session'), info)
 
 
-def records(flow):
-    """The record of each decision of the flow that can be read."""
-    root = common.flow_dir(flow) / 'decisions'
-    found = (common.read_json(d / 'decision.json', {}) for d in root.iterdir()
-             if FOLDER_RE.fullmatch(d.name)) if root.is_dir() else ()
-    return (rec for rec in found if isinstance(rec, dict))
+def model_sessions(flow, did):
+    """The sessions of the models of one decision (`flows.session_entry`), oldest first, also the
+    ones that resume another one."""
+    ref = decidestore.ref_of(flow, did)
+    return [s for s in flows.flow_sessions(flow)
+            if decidelaunch.is_decide(s['kind']) and s['target'] == ref]
+
+
+def launch_story(rec):
+    """The story for the meta of a model session (`budget_story`): the subject of a prompt names
+    none, and `kept_starts` reads it when both files of the decision are lost."""
+    kept = decidestore.read_starts(rec['flow'], rec['id'])
+    return story_of(kept or rec, flows.load_flow(rec['flow']) or {})
+
+
+def starts_of(flow, did, info):
+    """(story, number of starts) of one decision: the larger number of its record and of its
+    `starts.json`. A record that cannot be read: `kept_starts`."""
+    rec = decidestore.read_safe(flow, did)[0]
+    if rec is None:
+        return kept_starts(flow, did, info)
+    kept = decidestore.read_starts(flow, did)
+    return story_of(rec, info), max(len(rec['starts']), kept.get('starts', 0))
+
+
+def kept_starts(flow, did, info):
+    """`starts_of` with no record: its `starts.json`, else the sessions of its models. A session
+    that resumes another one is no start."""
+    kept = decidestore.read_starts(flow, did)
+    if kept:
+        return story_of(kept, info), kept['starts']
+    metas = [decidecheck.session_files(s['session'])[0] for s in model_sessions(flow, did)]
+    begun = [meta for meta in metas if not meta.get('restore_from')]
+    found = (meta.get('budget_story') or meta.get('story') for meta in begun)
+    story = next((str(one) for one in found if one), None)
+    return story or simplestory.story_of(info, begun[0] if begun else {}), len(begun)
+
+
+def decision_ids(flow):
+    """The id of each decision folder of the flow."""
+    root = decidestore.decisions_dir(flow)
+    return [d.name for d in root.iterdir() if FOLDER_RE.fullmatch(d.name)] if root.is_dir() else []
 
 
 def grant_of(rec):
@@ -66,9 +107,14 @@ def granted(rec):
     return grant_of(rec).get('starts') or 0
 
 
+def kept_grant(flow, did):
+    """`grant_of` for a decision id. A record that cannot be read: its `starts.json`."""
+    return grant_of(decidestore.read_safe(flow, did)[0] or decidestore.read_starts(flow, did))
+
+
 def grant_used(flow, qid):
     """True when a decision of the flow started for the answer to the question qid."""
-    return any(grant_of(rec).get('question') == qid for rec in records(flow))
+    return any(kept_grant(flow, did).get('question') == qid for did in decision_ids(flow))
 
 
 def story_starts(flow, story):
@@ -77,8 +123,12 @@ def story_starts(flow, story):
     records."""
     info = flows.load_flow(flow) or {}
     want = None if story is None else str(story)
-    return sum(max(0, len(rec.get('starts') or []) - granted(rec)) for rec in records(flow)
-               if story_of(rec, info) == want)
+    total = 0
+    for did in decision_ids(flow):
+        of, count = starts_of(flow, did, info)
+        if of == want:
+            total += max(0, count - (kept_grant(flow, did).get('starts') or 0))
+    return total
 
 
 def limit(flow):

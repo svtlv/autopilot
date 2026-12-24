@@ -445,7 +445,7 @@ class OneStorySpendsItsStarts(DecisionBudget):
         for _ in range(STORY_STARTS // STARTS):
             rec = decide.new_record(self.flow, 'run-failed', {'story': story, 'session': 'old'}, 60)
             rec.update(state='settled', outcome='fixed',
-                       starts=[{'source': 'rule', 'problem': None}] * STARTS)
+                       starts=[{'session': None, 'source': 'rule', 'problem': 'launch'}] * STARTS)
             decide.save(rec)
             refs.append(rec['ref'])
         return refs

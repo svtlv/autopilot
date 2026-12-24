@@ -29,10 +29,8 @@ import re
 from pathlib import Path
 
 from . import ciwait, common
-from .ini import (
-    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config)
-from .timing import (
-    autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration)
+from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_config
+from .timing import autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration
 
 SECTION = 'limits'
 STEPS = ('decision', 'fix', 'runner', 'ci', 'no_checks', 'host', 'publish', 'worktree', 'record',
@@ -75,9 +73,9 @@ KEYS = {STORY_STARTS: STORY_STARTS, **{field: field for field in FIELDS},
 # the config template say that each other key has no effect yet
 EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
              'decision_retry_delay', 'decision_wait', 'fix_retries', 'fix_retry_delay',
-             'runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait', 'host_retries',
-             'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
-             'conductor_retries')
+             'runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait',
+             'host_retries', 'host_retry_delay', 'record_retries', 'record_retry_delay',
+             'plan_retries', 'design_retries', 'run_retries', 'conductor_retries')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {
@@ -99,6 +97,8 @@ ABOUT = {
     'no_checks_wait': 'longest time until the first check of a commit starts',
     'host_retries': 'CI reads from the host that can fail in a row',
     'host_retry_delay': 'time between two reads after an error of the host',
+    'record_retries': 'new tries to read a lost decision record, and for each wait of its recovery',
+    'record_retry_delay': 'time between two tries to read a lost decision record',
     'plan_retries': 'restarts of one plan session; the flag --max-restarts wins',
     'design_retries': 'restarts of one design session; the flag --max-restarts wins',
     'run_retries': 'restarts of one run session, which is long; the flag --max-restarts wins',
@@ -145,10 +145,8 @@ def parse(field, text):
 
 
 def shown_key(key):
-    """A key that the driver does not know, as a note can show it: one short line, no secret.
-
-    A line such as `api_key: <key>=1` reaches the driver with the secret inside the key.
-    """
+    """A key that the driver does not know, as a note can show it: one short line, no secret. A
+    line such as `api_key: <key>=1` reaches the driver with the secret inside the key."""
     key = ''.join(c if c.isprintable() else '?' for c in common.one_line(key))
     if not PLAIN_KEY_RE.fullmatch(key) and (names_secret(key) or is_secret_key(key)):
         return '<set>'
@@ -224,11 +222,8 @@ def show(key, number):
 def rows(repo):
     """[{key, value, source}] of each effective key, for the report. It writes no note."""
     values, _bad = read(repo)
-    out = []
-    for key in EFFECTIVE:
-        number, source = value_of(values, key)
-        out.append({'key': key, 'value': show(key, number), 'source': source})
-    return out
+    found = ((key, *value_of(values, key)) for key in EFFECTIVE)
+    return [{'key': key, 'value': show(key, n), 'source': source} for key, n, source in found]
 
 
 def bad_line(key, label, reason):
@@ -540,6 +535,19 @@ def succeed(flow, step, subject, cause):
     """Record the success of the entry."""
     return _change(flow, step, subject, cause, lambda entry: entry.update(done=True),
                    create=False)
+
+
+def tried(flow, step, causes):
+    """The keys of the entries of the step with one of these causes. It takes no lock."""
+    return [key for key, entry in _load(common.flow_dir(flow))['entries'].items()
+            if entry['step'] == step and entry['cause'] in causes]
+
+
+def clear(flow, keys):
+    """Remove these entries: a later failure of the same cause counts from the start."""
+    with _edit(flow) as data:
+        for key in keys:
+            data['entries'].pop(key, None)
 
 
 def problems(flow):

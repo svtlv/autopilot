@@ -11,8 +11,7 @@ from pathlib import Path
 from . import common, layout
 from .common import FLOW_ID_RE, die, emit, now, read_json, session_active, write_json
 from .design import (
-    ACTIVE_STATES, MAX_ACTIVE, blob_hash, check_design, design_problem, ready,
-    step_brief)
+    ACTIVE_STATES, MAX_ACTIVE, blob_hash, check_design, design_problem, ready, step_brief)
 from .wake import host_session_id, own_agent, own_tab
 from .worktree import dirty_snapshot
 
@@ -432,6 +431,11 @@ def flow_sessions(flow):
     return out
 
 
+def requeue_command(flow, sid):
+    """The command that queues a story of the flow again: the owner action of a blocked story."""
+    return f'AP design step {sid} --flow {flow} --state queued'
+
+
 def flow_questions(flow):
     """The question records of the flow's queue (questions/q<N>.json), oldest first."""
     folder = common.flow_dir(flow) / 'questions'
@@ -534,8 +538,7 @@ def worker_lease(flow, worker, command):
 
     The lease is renewed every LEASE_RENEW_S from a thread, so a command that waits long (a
     question wait, a push, a merge) never looks like a lost worker to `flow next`. Without a
-    worker label or a flow.json it does nothing.
-    """
+    worker label or a flow.json it does nothing."""
     worker = (worker or '').strip()
     if not worker or load_flow(flow) is None:
         yield
@@ -559,8 +562,7 @@ def worker_lease(flow, worker, command):
 def lease_time(flow, claim_info):
     """The last sign of life of a claimed worker: its lease, else its claim time."""
     lease = read_json(lease_file(flow, claim_info['worker']), {}) or {}
-    return max(lease.get('t') or 0, claim_info.get('claimed') or 0,
-               claim_info.get('renewed') or 0)
+    return max(lease.get('t') or 0, claim_info.get('claimed') or 0, claim_info.get('renewed') or 0)
 
 
 def lapsed_workers(flow, info=None):
@@ -579,10 +581,8 @@ def lapsed_workers(flow, info=None):
 
 def watcher_state(flow):
     """The flow watcher lease (flows/<flow>/watcher.json): who watches and whether it is live.
-
     `watched`: a `flow next` process holds the lease now. `between_watches`: the last watch
-    ended less than the watch gap ago, so its chat starts the next one in a moment.
-    """
+    ended less than the watch gap ago, so its chat starts the next one in a moment."""
     w = read_json(common.flow_dir(flow) / 'watcher.json', {}) or {}
     # the process token: a pid that another process uses now is not the watch
     watched = bool(w.get('pid')) and not common.owner_gone(w.get('pid'), w.get('proc'))

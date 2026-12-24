@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cihost, ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
+    cihost, ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget,
+    decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
     questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
@@ -280,6 +281,18 @@ class Start(DecisionCase):
                 rec = self.begin(text='see topic-s3cret-x' if where == 'text' else TEXT,
                                  subject={'session': 'topic-s3cret-x', 'prompt': 'p1'}
                                  if where == 'subject' else None)
+                self.assertFalse(Path(rec['job']).exists())
+                self.assertEqual(rec['problem'], 'secret')
+        self.assertEqual(self.launch.calls, [])
+
+    def test_a_secret_in_a_finding_starts_no_model(self):
+        """The line of a finding in the job starts with its id, so the driver also reads the bare
+        text: a key at its start is a secret line."""
+        self.config('notify_webhook_urls = https://ntfy.sh/topic-s3cret-x\n')
+        for text in ('api_key = sk-live-0123456789abcdef', 'Task 1 - it posts to topic-s3cret-x'):
+            with self.subTest(text=text):
+                rec = self.begin('review-choice', findings=[
+                    {'n': 1, 'severity': 'MAJOR', 'text': text}])
                 self.assertFalse(Path(rec['job']).exists())
                 self.assertEqual(rec['problem'], 'secret')
         self.assertEqual(self.launch.calls, [])
@@ -789,7 +802,7 @@ class Limits(DecisionCase):
         asked = questions.add(self.flow, f"decision-{rec['ref']}", 'Which side?', 'both changed',
                               'recovery')
         self.end(rec)
-        with mock.patch.object(decide, 'drop_questions', side_effect=KeyboardInterrupt), \
+        with mock.patch.object(decideask, 'drop_questions', side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
             self.advance(rec)
         self.assertEqual(self.advance(rec)['state'], 'waiting')
@@ -843,7 +856,8 @@ class Limits(DecisionCase):
         record.rename(kept)
         with self.assertRaisesRegex(flows.FlowError, 'record of its decision is gone'):
             control.check_resume(self.folder(sid), self.meta(sid))
-        with mock.patch.object(common, 'on_lost', lambda path: kept.rename(record)), \
+        with mock.patch.object(common, 'on_lost',
+                               lambda path: path == record and kept.rename(record)), \
                 self.assertRaisesRegex(flows.FlowError, 'its decision ended'):
             control.check_resume(self.folder(sid), self.meta(sid))
 
@@ -1344,6 +1358,29 @@ class LegacyJob(DecisionCase):
         self.assertIn('[... 38000 characters of the event text left out ...]',
                       Path(rec['job']).read_text(encoding='utf-8'))
 
+    def test_a_new_review_job_holds_each_finding_of_the_plan_session(self):
+        """A 2.2.1 job has no findings section: the repair reads them from the plan session."""
+        sid, found = '20261209-100000-plan-a1a1', [
+            {'n': n, 'severity': 'MAJOR', 'text': f'Task {n} - ' + 'x' * 9000} for n in (1, 2)]
+        path = self.make_session(self.flow, sid, kind='plan', created=common.now()) / 'state.json'
+        plan = dict(common.read_json(path), status='waiting', waiting={
+            'id': 5, 'kind': 'question', 'question': 'Which findings should be applied?',
+            'review': {'step': 'apply'}})
+        args = {'event': 'review-choice', 'subject': {'session': sid, 'prompt': '5'},
+                'findings': found}
+        first = self.legacy(**args)
+        common.write_json(path, dict(plan, review_findings=found))
+        text = Path(self.advance(first)['job']).read_text(encoding='utf-8')
+        for one in found:
+            self.assertIn(f"\n{one['n']} MAJOR: {one['text']}\n", text)
+        self.assertEqual(len(self.launch.calls), 1)
+
+        second = self.legacy(**args)
+        common.write_json(path, plan)  # the session has no findings: no model gets a part of the job
+        before = Path(second['job']).read_bytes()
+        self.assert_gave_up(self.advance(second), 'findings')
+        self.assertEqual((self.launch.calls, Path(second['job']).read_bytes()), ([], before))
+
     def test_the_repair_is_no_failed_start(self):
         rec = self.advance(self.legacy(starts=['no-result']))
         self.assertEqual((rec['state'], self.problems(rec)),
@@ -1404,7 +1441,7 @@ class LegacyJob(DecisionCase):
     def test_a_kill_before_the_question_of_a_failed_repair(self):
         rec = self.legacy()
         with mock.patch.object(decidelegacy, 'rewrite_job', return_value=(None, 'legacy-job')), \
-                mock.patch.object(decide, 'ask', side_effect=KeyboardInterrupt), \
+                mock.patch.object(decideask, 'ask', side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):
             self.advance(rec)
         self.assert_gave_up(self.advance(rec), 'legacy-job')  # the question, and no new repair

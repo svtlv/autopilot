@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     changeapply, changes, common, conductrec, conductstory, control, flows, journal, plancmd,
-    questions, runcmd, steps, timing)
+    procinfo, questions, runcmd, sessions, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -222,6 +222,23 @@ class Restarts(StoryCase):
         self.assertEqual((self.stops, self.story('1')['plan_session']), ([], old))
         self.advance()  # no such runner now
         self.assertIsNone(self.story('1')['plan_session'])
+
+    def test_a_session_whose_state_is_lost_holds_the_story_only_while_it_can_run(self):
+        for name in ('missing', 'damaged'):
+            with self.subTest(name):
+                old, sdir = self.requeue_old_plan(
+                    {'status': 'running'}, created=common.now() - sessions.REGISTER_WAIT_S - 1)
+                (sdir / 'state.json').unlink()
+                if name == 'damaged':
+                    (sdir / 'state.json').write_bytes(b'')
+                supervisor = [(7, f'python3 autopilot.py _supervise {sdir}')]
+                with mock.patch.object(procinfo, 'process_list', return_value=supervisor):
+                    self.advance()
+                self.assertEqual(self.story('1')['plan_session'], old)
+                with mock.patch.object(procinfo, 'process_list', return_value=[(1, 'init')]):
+                    self.advance()
+                self.assertNotEqual(self.story('1')['plan_session'], old)
+                self.assertIn(old, self.story('1')['superseded'])
 
 
 class Requeue(StoryCase):
