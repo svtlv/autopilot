@@ -55,11 +55,12 @@ Read the sources from the database.
 - [ ] run the tests
 '''
 # gh: auth status, pr list and pr view (an open PR into FAKE_PR_BASE), pr create (a new URL
-# each time) and pr ready. With FAKE_PR_STATE (a JSON file) the requests persist: pr create
-# stores one, pr list and pr view read them and pr ready changes one. A request has a `state`
-# (open, closed or merged), a `created` time, an `oid` (its head commit) and `fork`.
+# each time), pr ready (also with --undo) and the api call that writes the text of a request. With
+# FAKE_PR_STATE (a JSON file) the requests persist: pr create stores one, pr list and pr view read
+# them, and pr ready and api change one. A request has a `state` (open, closed or merged), a
+# `created` time, an `oid` (its head commit), a `body` and `fork`.
 # FAKE_GH_LOOKUP_FAILS makes pr list and pr view fail. The first FAKE_PR_CREATE_ERRORS creates
-# fail with the output FAKE_PR_CREATE_ERROR.
+# fail with the output FAKE_PR_CREATE_ERROR. FAKE_NO_DRAFTS is a host with no draft requests.
 FAKE_PRS = '''\
 import json, os, sys, time
 from pathlib import Path
@@ -86,7 +87,21 @@ def number(p):
     return p['url'].rsplit('/', 1)[-1]
 
 
-def created(calls, url_of, head, base):
+def no_drafts():
+    if os.environ.get('FAKE_NO_DRAFTS'):
+        print('GraphQL: Draft pull requests are not supported in this repository.', file=sys.stderr)
+        sys.exit(1)
+
+
+def change(n, **fields):
+    for p in prs:
+        if number(p) == n:
+            p.update(fields)
+    save()
+    sys.exit(0)
+
+
+def created(calls, url_of, head, base, body):
     n = sum(1 for line in calls.read_text().splitlines() if '"create"' in line)
     if n <= int(os.environ.get('FAKE_PR_CREATE_ERRORS') or 0):
         print(os.environ['FAKE_PR_CREATE_ERROR'], file=sys.stderr)
@@ -99,8 +114,10 @@ def created(calls, url_of, head, base):
             f.write(f'{os.getpid()}\\n')
         time.sleep(float(os.environ['FAKE_PR_CREATE_DELAY']))
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
+    if '--draft' in args:
+        no_drafts()
     url = url_of(10 + n)
-    prs.append({'url': url, 'head': head, 'base': base, 'draft': '--draft' in args,
+    prs.append({'url': url, 'head': head, 'base': base, 'draft': '--draft' in args, 'body': body,
                 'state': 'open', 'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
     save()
     print(url)
@@ -120,7 +137,7 @@ if args[:2] == ['auth', 'status']:
     sys.exit(1 if os.environ.get('FAKE_GH_LOGGED_OUT') else 0)
 def shown(p):
     return {'url': p['url'], 'state': p['state'].upper(), 'baseRefName': p['base'],
-            'isDraft': p['draft'], 'headRefOid': p.get('oid'),
+            'isDraft': p['draft'], 'headRefOid': p.get('oid'), 'body': p.get('body'),
             'isCrossRepository': bool(p.get('fork')), 'createdAt': p.get('created')}
 
 
@@ -151,12 +168,15 @@ if args[:2] == ['pr', 'ready']:
     if os.environ.get('FAKE_GH_READY_FAILS'):
         print('not allowed')
         sys.exit(1)
-    for p in prs:
-        p['draft'] = p['draft'] and p['url'] != args[2]
-    save()
-    sys.exit(0)
+    if '--undo' in args:
+        no_drafts()
+    change(args[2].rsplit('/', 1)[-1], draft='--undo' in args)
+if args[0] == 'api' and opt('-X') == 'PATCH':
+    [path] = [arg for arg in args if arg.startswith('repos/')]
+    change(path.rsplit('/', 1)[-1], body=opt('-f').partition('=')[2])
 if args[:2] == ['pr', 'create']:
-    created(calls, lambda n: f'https://github.com/o/r/pull/{n}', opt('--head'), opt('--base'))
+    created(calls, lambda n: f'https://github.com/o/r/pull/{n}', opt('--head'), opt('--base'),
+            opt('--body'))
 sys.exit(2)
 '''
 # glab with the same request state: auth status, mr list, mr create and mr update --ready
@@ -186,7 +206,7 @@ if args[:2] == ['mr', 'list']:
     sys.exit(0)
 if args[:2] == ['mr', 'create']:
     created(calls, lambda n: f'https://gitlab.com/o/r/-/merge_requests/{n}',
-            opt('--source-branch'), opt('--target-branch'))
+            opt('--source-branch'), opt('--target-branch'), opt('--description'))
 if args[:2] == ['mr', 'update'] and '--ready' in args:
     for p in prs:
         p['draft'] = p['draft'] and not p['url'].endswith('/' + args[2])

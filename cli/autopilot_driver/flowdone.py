@@ -14,7 +14,8 @@ whose launch began while a simple flow was open gets its conductor back.
 open (`retry.problems`), else `complete`. Each problem of a `done` story is solved first, because its
 merge ended it. In the same way, the publish of the done run of a simple flow (`close_run`) solves
 the problems of its story, except a change that the user wanted and never named (`CHANGE`): no run
-has it. A flow that opens again has no result (`reopen`, `flowreopen`).
+has it. A flow that opens again has no result (`reopen`, `flowreopen`). The conductor first writes
+these problems into the final request (`open_problems`, `finalpr`), and then it closes the flow.
 
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
@@ -35,6 +36,7 @@ from .flows import (
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
 COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
 CHANGE = 'change'  # the class of the problem of a wanted plan change (`simpledecide.no_reply`)
+REQUEST = 'final-'  # the start of the cause of a problem with the draft state of the final request
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 
 
@@ -89,11 +91,17 @@ def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
 
-def result_of(info, published=None):
-    """The result of the flow of `info` at its end: INCOMPLETE while one of its problems is open.
-    First, each problem of a `done` story is solved. published: why the story of a simple flow ended
-    (its done run is published), or None."""
-    flow, steps, left = info['flow'], info.get('steps') or {}, False
+def about_request(found):
+    """True for a problem with the draft state or the text of the final request (`finalpr`). It says
+    nothing about the work of the flow."""
+    return found['cause'].startswith(REQUEST)
+
+
+def open_problems(info, published=None):
+    """The problems that stay open at the end of the flow of `info`. First, each problem of a `done`
+    story is solved. published: why the story of a simple flow ended (its done run is published), or
+    None."""
+    flow, steps, left = info['flow'], info.get('steps') or {}, []
     for pid, found in retry.problems(flow).items():
         if found['state'] != retry.OPEN:
             continue
@@ -102,13 +110,13 @@ def result_of(info, published=None):
         elif published and found['subject'] == simplestory.SIMPLE_ID and found['class'] != CHANGE:
             retry.solved(flow, pid, published)
         else:
-            left = True
-    return INCOMPLETE if left else COMPLETE
+            left.append(found)
+    return left
 
 
 def close(info, why, by='autopilot', published=None):
     """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
-    as it is. published: see `result_of`."""
+    as it is. published: see `open_problems`."""
     if info.get('state') in STOP_STATES:
         return f"it is {info['state']} (flow stop)"
     live = live_sessions(info['flow'])
@@ -117,7 +125,7 @@ def close(info, why, by='autopilot', published=None):
     if info.get('state') != DONE:
         # ends: `questions.sweep` cancels each open question that was asked before this end
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
-                    result=result_of(info, published))
+                    result=INCOMPLETE if open_problems(info, published) else COMPLETE)
         note(info['flow'], 'the flow is done', why, by)
     return None
 

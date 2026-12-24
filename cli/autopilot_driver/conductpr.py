@@ -17,7 +17,8 @@ Rules:
   one line gives their count. The last line stays.
 
 Layer: it imports `common`, `designmove` and `epicexplain`. `conductepic` and `epicdirty` call
-`body`, and `simpleexplain` uses `fitted` for the pull request of a SIMPLE flow.
+`body`. `simpleexplain` uses `fitted` for the pull request of a SIMPLE flow, and `finalpr` uses it for
+the list of the open problems.
 """
 from pathlib import Path
 
@@ -79,7 +80,7 @@ def body(flow, info, sha=None):
 
 
 def fitted(head, rows, more, end):
-    """The lines of head, the rows of its table and the line end as one text of at most LIMIT
+    """The lines of head, the rows of its table or list and the line end as one text of at most LIMIT
     characters. A long table loses whole rows at its end; more: the line with their count ({})."""
     def text(count):
         left = len(rows) - count

@@ -24,10 +24,13 @@ Rules:
   (`own_only`) solves only its own one.
 - The run of a SIMPLE flow gives its own action of the owner (`by_hand`): it names the run branch,
   and it is also right after the end of the flow, when no question is left to answer.
+- The draft state of the final request (`finalpr`) also goes through `attempt`. Its problem has its
+  own words (`what`), and its success solves no problem of the publish.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
 `conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
-`conductend`, `conductsimple`, `conductepic` and `epicdirty` import it. It imports none of them.
+`conductend`, `conductsimple`, `conductepic`, `epicdirty` and `finalpr` import it. It imports none of
+them.
 """
 from typing import NamedTuple, Optional
 
@@ -39,6 +42,7 @@ from .conductasks import TRY_AGAIN, WITH_NO_PROOF
 STEP = 'publish'  # the step of the retry rule, and the class of its problem
 DONE, WAIT, CLOSED, SPENT = 'done', 'wait', 'closed', 'spent'  # the end of one try
 REFUSED = 'refused'  # of `story_stage`: the story asks its question
+NOT_ENDED = 'the publish did not end'  # what the problem says
 
 note = conductprompt.note
 
@@ -55,14 +59,14 @@ def name_of(subject):
 
 
 def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_only=False,
-            by_hand=None):
+            by_hand=None, what=NOT_ENDED):
     """One try of a publish.
 
     call() runs the publish and gives (its result, None), or (its result or None, the problem).
     offline(problem): True for a lost network. skipped: the work that does not run when no try is
     left. own_closed: the caller writes its own problem for a closed request. own_only: a success
     solves the problem of this cause only. by_hand(): the action of the owner in the problem; None:
-    the one of `failure`.
+    the one of `failure`. what: what the problem says happened.
     """
     key = (flow, STEP, subject, cause)
     view = retry.check(*key)
@@ -72,7 +76,7 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
         return Try(WAIT)
     if view['state'] == 'spent':
         # a kill can come before the problem note
-        failure(flow, subject, cause, view, skipped, by_hand=by_hand)
+        failure(flow, subject, cause, view, skipped, by_hand=by_hand, what=what)
         return Try(SPENT, problem='no try is left: the answer `Try again` gives new tries')
     # a try that a kill stopped (`trying`) keeps its id, so it counts one time
     try_id = f"try-{view['used'] + (view['state'] != 'trying')}"
@@ -96,11 +100,11 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
         note(flow, f'a publish of {name_of(subject)} got a temporary error: the conductor tries '
                    'it again', problem)
         return Try(WAIT)
-    failure(flow, subject, cause, view, skipped, out, by_hand)
+    failure(flow, subject, cause, view, skipped, out, by_hand, what)
     return Try(SPENT, out, problem)
 
 
-def failure(flow, subject, cause, view, skipped, out=None, by_hand=None):
+def failure(flow, subject, cause, view, skipped, out=None, by_hand=None, what=NOT_ENDED):
     """The problem of a publish with no try left. A note that is open with the same tries stays."""
     state, url = (out or {}).get('request_state'), (out or {}).get('request_url')
     if state == 'closed':
@@ -109,7 +113,6 @@ def failure(flow, subject, cause, view, skipped, out=None, by_hand=None):
         what = 'the pull request was merged without the published commit'
         action = 'run the publish command by hand'
     else:
-        what = 'the publish did not end'
         action = 'read the flow decision log, correct the cause, then answer `Try again`'
     action = by_hand() if by_hand else action
     retry.problem(flow, STEP, subject, cause, what, tries=view['tries'], skipped=skipped,

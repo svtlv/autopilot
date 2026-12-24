@@ -20,6 +20,8 @@ same source in the test process: a test of many answers starts no process. `reco
 `tests/fixtures/ci`: answers of the real hosts, cut to the fields that the driver reads.
 
 `FakeCI` is a host with one request whose CI jobs change: it does what the driver asked for.
+
+`FakeRequest` is a host with one request whose draft state and text change at once.
 """
 import contextlib
 import io
@@ -330,3 +332,68 @@ class FakeCI:
                 assert not (self.github and busy), f'GitHub refuses a rerun while {busy} are open'
                 self.rerun(name)
         return sent
+
+
+class FakeRequest:
+    """One request on a GitHub (`gh`) or a GitLab (`glab`) that keeps its draft state and its text. The
+    calls of the driver run in the test process, with no program.
+
+    `writes`: the changes that the host made, in order: `draft`, `ready` or `text`. `reads`: the count of
+    its answers. `errors`: {`read`, `draft`, `ready` or `text`: the outputs of its failed calls}. A list
+    gives one output to each next call, and a text goes to every call."""
+
+    def __init__(self, case, tool, text='', draft=False, state='open'):
+        FakeHost(case)  # the driver looks for the program on the PATH
+        self.tool, self.text, self.draft, self.state = tool, text, draft, state
+        self.url = 'https://github.com/o/r/pull/7' if tool == 'gh' \
+            else 'https://gitlab.com/g/s/r/-/merge_requests/7'
+        self.writes, self.errors, self.reads = [], {}, 0
+        from autopilot_driver import common
+        self.real = common.run_quiet
+        patcher = mock.patch.object(common, 'run_quiet', self.run_quiet)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+
+    def run_quiet(self, argv, **kwargs):
+        if argv[0] not in ('gh', 'glab'):
+            return self.real(argv, **kwargs)
+        assert argv[0] == self.tool, argv
+        what, change = self.asked(list(argv[1:]))
+        errors = self.errors.get(what)
+        if errors:
+            return 1, errors if isinstance(errors, str) else errors.pop(0)
+        if what == 'read':
+            self.reads += 1
+            return 0, json.dumps(self.view())
+        self.writes.append(what)
+        vars(self).update(change)
+        return 0, ''
+
+    def asked(self, args):
+        """(what, the new fields) of one call. A call that the real tool does not know fails the test."""
+        if self.tool == 'gh':
+            if args[:3] == ['pr', 'view', self.url]:
+                return 'read', {}
+            if args[:3] == ['pr', 'ready', self.url] and args[3:] in ([], ['--undo']):
+                return ('draft', {'draft': True}) if args[3:] else ('ready', {'draft': False})
+            start, field = ['api', '--hostname', 'github.com', '-X', 'PATCH', 'repos/o/r/pulls/7',
+                            '-f'], 'body='
+        else:
+            place = ['--repo', 'https://gitlab.com/g/s/r']
+            if args == ['mr', 'view', '7', *place, '--output', 'json']:
+                return 'read', {}
+            for flag, draft in (('--draft', True), ('--ready', False)):
+                if args == ['mr', 'update', '7', flag, *place]:
+                    return flag[2:], {'draft': draft}
+            start, field = ['api', '--hostname', 'gitlab.com', '-X', 'PUT',
+                            'projects/g%2Fs%2Fr/merge_requests/7', '-f'], 'description='
+        assert args[:-1] == start and args[-1].startswith(field), args
+        return 'text', {'text': args[-1][len(field):]}
+
+    def view(self):
+        if self.tool == 'gh':
+            return {'url': self.url, 'state': self.state.upper(), 'baseRefName': 'master',
+                    'isDraft': self.draft, 'headRefOid': 'a' * 40, 'body': self.text}
+        return {'web_url': self.url, 'state': 'opened' if self.state == 'open' else self.state,
+                'target_branch': 'master', 'draft': self.draft, 'sha': 'a' * 40,
+                'description': self.text}

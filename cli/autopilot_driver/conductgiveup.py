@@ -14,7 +14,8 @@ flow, with the result `incomplete`:
           ▼  each pass of the conductor, before each other step
     end ──► 1  one problem, when the subject has no open one
             2  the live sessions of the flow stop
-            3  the publish of the failed run of a SIMPLE flow (`conductsimple.publish_failed`)
+            3  of a SIMPLE flow: the publish of its failed run, then the draft state and the list
+               of problems of its request (`conductsimple.last_writes`)
             4  flow.json `done`, `incomplete`; the record `done`
 
 Note: `give_up` changes only the record, so its caller can drop the result. After a kill, or while a
@@ -92,11 +93,13 @@ def give_up(conductor, sid, reason, cause=None, action=None):
 
 def write_problem(flow, sid, given):
     """The one problem of the subject. None is written when it has an open one, unless the owner has
-    an action of its own here. A wanted plan change (`flowdone.CHANGE`) says nothing about this end."""
+    an action of its own here. A wanted plan change (`flowdone.CHANGE`) and the text of the final request
+    say nothing about this end."""
     subject = given['subject']
     if not given['action'] and any(
             (found['subject'], found['state']) == (subject, retry.OPEN)
-            and found['class'] != flowdone.CHANGE for found in retry.problems(flow).values()):
+            and found['class'] != flowdone.CHANGE and not flowdone.about_request(found)
+            for found in retry.problems(flow).values()):
         return
     retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision',
                   f'{simplestory.name_of(sid)} ended with no result: {given["reason"]}',
@@ -119,8 +122,8 @@ def stop_sessions(flow, sid, why):
 
 def end(conductor, given, publish=None):
     """One pass of the end of the subject given (the field `given_up`): the result `done`, or None
-    while a session cannot be stopped, or when the flow has work again. publish(): the publish of the
-    work that is there, after its sessions stopped; False: a later pass tries it again."""
+    while a session cannot be stopped, or when the flow has work again. publish(): the writes on the
+    host for the work that is there, after its sessions stopped; False: a later pass tries them again."""
     flow, name = conductor.flow, given['subject']
     sid = None if name == conductrec.DESIGN else name
     write_problem(flow, sid, given)

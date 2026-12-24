@@ -55,8 +55,9 @@ Rules:
 
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
 `conductheal`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`, `conductstop`,
-`conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `qnudge`,
-`questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `conductentry` imports it.
+`conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `finalpr`,
+`flowcmd`, `flowdone`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simplestory`, `watch` and
+`watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
@@ -67,8 +68,8 @@ import time
 from . import (
     askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlease,
     conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
-    designsession, designstart, epicexplain, flowcmd, flowdone, flows, guard, qnudge, questions,
-    retry, simplestory, watchdogjob)
+    designsession, designstart, epicexplain, finalpr, flowcmd, flowdone, flows, guard, qnudge,
+    questions, retry, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -206,6 +207,9 @@ class Conductor:
             self.end_changes()  # a stopping flow refuses its open changes
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
+                if info.get(finalpr.FIELD) and simplestory.is_simple(info) \
+                        and rec and rec.get('state') not in conductrec.FINAL:
+                    return conductsimple.close(self)  # its request still has the list of problems
                 if rec and rec.get('state') not in conductrec.FINAL and \
                         flowdone.end_record(self.flow):  # a run can open the flow: go on then
                     self.leases.release()  # a kill came after the end of the flow

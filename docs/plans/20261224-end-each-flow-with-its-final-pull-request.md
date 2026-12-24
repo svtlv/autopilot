@@ -201,17 +201,17 @@ Result: the sources of Apple `ps` and of the CPython launcher agree with this ca
 - Create: `cli/autopilot_driver/finalpr.py`, `tests/test_autopilot_finalpr.py`
 - Modify: `prhost.py`, `conductpr.py`, `conductsimple.py`, `conductgiveup.py`, `tests/autopilot_fakegh.py`, `tests/test_autopilot_conductor_simple.py`, `driver.md`
 
-- [ ] Build the marked part between `<!-- autopilot:problems -->` and `<!-- /autopilot:problems -->`. It starts with `Do not merge yet`.
-- [ ] List each open problem: the story or check, the reason, the tries, the waiting stories and the owner action. Keep the length inside a limit.
-- [ ] Add `finalpr.apply(flow, url, problems)`. With problems, write only the marked part at the top, and make the request a draft (`gh pr ready --undo`, `glab mr update --draft`).
-- [ ] With no problem and a marked part, remove the part and mark the request ready. Keep the other text.
-- [ ] Do nothing with a merged or closed request.
-- [ ] When the host has no drafts, keep a normal request with the marked part. Save this fact in the field `final` of `flow.json`.
-- [ ] Run each host write through the retry rule of a publish. After the last try, write the problem and go on.
-- [ ] Call `finalpr.apply` from each SIMPLE end that has a request, also with no open problem. A later end then removes the marked part.
-- [ ] Write a test: a SIMPLE draft has the marked part and the list of problems. A later end with no problem removes the part.
-- [ ] Write tests with a fake GitHub and a fake GitLab for each rule above. A test checks that no secret goes into the text.
-- [ ] Run the changed test files. They must pass before Task 7.
+- [x] Build the marked part between `<!-- autopilot:problems -->` and `<!-- /autopilot:problems -->`. It starts with `Do not merge yet`.
+- [x] List each open problem: the story or check, the reason, the tries, the waiting stories and the owner action. Keep the length inside a limit.
+- [x] Add `finalpr.apply(flow, url, problems)`. With problems, write only the marked part at the top, and make the request a draft (`gh pr ready --undo`, `glab mr update --draft`).
+- [x] With no problem and a marked part, remove the part and mark the request ready. Keep the other text.
+- [x] Do nothing with a merged or closed request.
+- [x] When the host has no drafts, keep a normal request with the marked part. Save this fact in the field `final` of `flow.json`.
+- [x] Run each host write through the retry rule of a publish. After the last try, write the problem and go on.
+- [x] Call `finalpr.apply` from each SIMPLE end that has a request, also with no open problem. A later end then removes the marked part.
+- [x] Write a test: a SIMPLE draft has the marked part and the list of problems. A later end with no problem removes the part.
+- [x] Write tests with a fake GitHub and a fake GitLab for each rule above. A test checks that no secret goes into the text.
+- [x] Run the changed test files. They must pass before Task 7.
 
 ### Task 7: Open the final request at each end with a merged story
 

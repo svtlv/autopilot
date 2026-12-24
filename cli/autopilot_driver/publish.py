@@ -99,7 +99,8 @@ def publish_run(args):
 
 def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
-    its state. A complex flow and a flow without flow.json record nothing."""
+    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it. A
+    complex flow and a flow without flow.json record nothing."""
     info = load_flow(flow)
     if info is None or info.get('kind') == 'complex':
         return
@@ -241,7 +242,8 @@ def push_run(args, sdir, meta, st, story, ops):
         elif url:
             record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
                           remote=out.get('remote'), session=sdir.name,
-                          done=st.get('status') == 'done' and not replaced())  # a draft of a failed run ends nothing
+                          done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
+                          **({'draft': True} if reasons else {}))
         draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         because = '; '.join(reasons) if draft else ''
         text = (f"Opened {'draft ' if draft else ''}pull request {out['pr']['url']} "
@@ -273,6 +275,9 @@ def push_run(args, sdir, meta, st, story, ops):
 
     def end_flow(complete):
         if ends_flow(complete):
+            if getattr(args, 'conductor', False):  # it ends the flow after the last writes on the request
+                out['flow_done'] = False
+                return
             try:
                 out['flow_done'] = close_run(meta.get('flow'), unless=lambda: replaced(fresh=True))
             except (FlowError, common.LockTimeout) as exc:
@@ -443,7 +448,8 @@ def push_run(args, sdir, meta, st, story, ops):
                 f'implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n')
     elif body is None:
         body = f'Implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n'
-    if draft:
+    at_end = draft and isinstance(drafted, str)  # the conductor ends the flow with a failed run
+    if draft and not at_end:  # else `finalpr` writes why, and it takes that text away again
         body = body.rstrip('\n') + '\n\nDraft because:\n' + ''.join(f'- {r}\n' for r in reasons)
     host, why = prhost.pr_tool(folder, url)
     no_tool = bool(why)
@@ -481,6 +487,8 @@ def push_run(args, sdir, meta, st, story, ops):
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
             pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft)
+            if not pr and at_end and prhost.no_drafts(skipped):  # the work must be visible
+                pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, False)
         remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 

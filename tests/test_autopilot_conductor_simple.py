@@ -1,9 +1,10 @@
 """conductsimple: the passes of the conductor over a SIMPLE flow (Story 15): the stage `plan`, and the
-end of a flow that nobody can go on with (`NoReply`, and `FailedRun` with the real publish).
+end of a flow that nobody can go on with (`NoReply`, and `FailedRun` and `LaterEnd` with the real
+publish).
 The stages `explain` and `decide` are in test_autopilot_simple_decide, and the change requests of
 the user are in test_autopilot_simple_changes.
 
-The classes start no process but Git and the fakes of `ssh` and `gh` (`FailedRun`). They call
+The classes start no process but Git and the fakes of `ssh` and `gh` (`FailedCase`). They call
 `Conductor.step` in this process over a SIMPLE flow. `plancmd.start_plan` is a fake that writes the
 session folder by hand, as the supervisor does. A plan session is a `Supervisor` object with a fake
 runner (`FakeProc`), so a test makes its prompts.
@@ -13,6 +14,7 @@ scripts/run_tests.py).
 """
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -25,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductgiveup, conductor, conductprompt, conductrec, conductsimple,
-    conductstop, conductstory, control, flowcmd, flows, plancmd, publish, questions, remotes, retry,
-    sessions, simplestory, supervisor, timing, wake)
+    conductstop, conductstory, control, finalpr, flowcmd, flowdone, flowreopen, flows, plancmd,
+    publish, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
@@ -279,9 +281,9 @@ class NoReply(SimpleCase):
         self.assert_incomplete(old['qid'], 'start a new flow for the task')
 
 
-class FailedRun(SimpleCase, step_tests.EpicRepo):
-    """The end of a flow whose run did not end `done`, with the real publish: a bare remote and the
-    fake `gh` of test_autopilot_steps."""
+class FailedCase(SimpleCase, step_tests.EpicRepo):
+    """A flow with a run that ended, and the real publish: a bare remote and the fake `gh` of
+    test_autopilot_steps, which keeps its requests."""
 
     RUN, NEWER = '20261210-120000-run-r1r1', '20261210-130000-run-r2r2'
     BRANCH = 'feature/cache'
@@ -290,6 +292,11 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
         super().setUp()
         os.environ.pop(conductend.SWITCH, None)  # the publish is on. The fence puts it back
         autopilot_fence.limits(self, publish_retry_delay='0s')
+        self.prs = Path(self.tmp.name) / 'prs.json'
+        env = mock.patch.dict(os.environ, {'FAKE_PR_STATE': str(self.prs)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.env['FAKE_PR_STATE'] = str(self.prs)  # of a driver command
 
     def run_session(self, status='failed', choice=None, commit=True):
         """The run RUN on its branch in the flow repository, after its end."""
@@ -323,6 +330,25 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
     def creates(self):
         return [call for call in self.gh() if call[:2] == ['pr', 'create']]
 
+    def writes(self):
+        """The calls that wrote the text or the draft state of a request."""
+        return [call for call in self.gh() if call[0] == 'api' or call[:2] == ['pr', 'ready']]
+
+    def request(self):
+        [found] = json.loads(self.prs.read_text(encoding='utf-8'))
+        return found
+
+    def assert_draft(self, *texts):
+        """The request is a draft, and its text starts with one marked part that has these texts."""
+        found = self.request()
+        self.assertTrue(found['draft'])
+        self.assertTrue(found['body'].startswith(f'{finalpr.START}\n**{finalpr.WARNING}.**'))
+        self.assertEqual(found['body'].count(finalpr.START), 1)
+        marked, _, rest = found['body'].partition(finalpr.END)
+        for text in texts:
+            self.assertIn(text, marked)
+        self.assertIn('Add the cache', rest)
+
     def problems(self):
         return {found['class']: found for found in retry.problems(self.flow).values()}
 
@@ -339,6 +365,24 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
         self.assertEqual(self.remote_sha(self.BRANCH),
                          git(self.repo, 'rev-parse', self.BRANCH) if pushed else None)
 
+    def killed_at(self, point):
+        """A kill at a crash point, or before the write of the story field `published`."""
+        def kill(name):
+            if name == point:
+                raise Killed(name)
+        real = conductrec.update_story
+
+        def update(flow, sid, **fields):
+            if fields.get(point):
+                raise Killed(point)
+            return real(flow, sid, **fields)
+        return mock.patch.object(common, 'crash_point', kill) if '.' in point \
+            else mock.patch.object(conductrec, 'update_story', update)
+
+
+class FailedRun(FailedCase):
+    """The end of a flow whose run did not end `done`."""
+
     def test_the_choice_pr_opens_a_draft(self):
         self.run_session(choice='pr')
         self.fails_again()
@@ -353,6 +397,8 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
         self.assertIn(conductsimple.NOT_ENDED, line['text'])
         self.assertIn(f'AP resume {self.RUN}', self.problems()['question']['action'])
         self.assertEqual(flows.load_flow(self.flow)['publish_choice'], {'mode': 'pr', 'draft': False})
+        self.assert_draft('**the flow**: `the flow ended with no result', f'AP resume {self.RUN}')
+        self.assertNotIn('Draft because', self.request()['body'])  # it would stay in the text
 
     def test_the_choice_push_pushes_the_branch_with_no_request(self):
         self.run_session(choice='push')
@@ -360,6 +406,7 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
         self.assertEqual(self.step()['conductor'], 'done')
         self.assert_ended(True, 'question')
         self.assertEqual((self.creates(), self.story()['published']['pushed']), ([], True))
+        self.assertEqual(self.writes(), [])
 
     def test_the_choice_off_publishes_nothing(self):
         self.run_session(choice='off')
@@ -451,30 +498,16 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
     def test_a_kill_around_the_publish_publishes_one_time(self):
         self.run_session()
         self.fails_again()
-        with mock.patch.dict(os.environ, {'FAKE_PR_STATE': str(Path(self.tmp.name) / 'prs.json')}):
-            for point, creates in (('giveup.stopped', 0), ('published', 1), ('giveup.published', 1),
-                                   ('giveup.closed', 1)):
-                with self.subTest(point=point), self.killed_at(point), self.assertRaises(Killed):
-                    self.step()
-                self.assertEqual(len(self.creates()), creates)
-                self.new_conductor()
-            self.step()
+        for point, creates in (('giveup.stopped', 0), ('published', 1), ('finalpr.text', 1),
+                               ('finalpr.draft', 1), ('giveup.published', 1), ('giveup.closed', 1)):
+            with self.subTest(point=point), self.killed_at(point), self.assertRaises(Killed):
+                self.step()
+            self.assertEqual(len(self.creates()), creates)
+            self.new_conductor()
+        self.step()
         self.assert_ended(True, 'question')
-        self.assertEqual(len(self.creates()), 1)
-
-    def killed_at(self, point):
-        """A kill at a crash point, or before the write of the story field `published`."""
-        def kill(name):
-            if name == point:
-                raise Killed(name)
-        real = conductrec.update_story
-
-        def update(flow, sid, **fields):
-            if fields.get(point):
-                raise Killed(point)
-            return real(flow, sid, **fields)
-        return mock.patch.object(common, 'crash_point', kill) if '.' in point \
-            else mock.patch.object(conductrec, 'update_story', update)
+        self.assertEqual((len(self.creates()), len(self.writes())), (1, 1))
+        self.assert_draft('What to do')
 
     def test_a_run_that_the_owner_starts_before_the_end_goes_on(self):
         self.run_session()
@@ -486,6 +519,89 @@ class FailedRun(SimpleCase, step_tests.EpicRepo):
                           story['run_session']), (None, {}, 'run', self.NEWER))
         self.assertEqual((flows.load_flow(self.flow)['state'], self.creates()), ('active', []))
         self.assertEqual(common.read_json(self.sdir / 'state.json')['status'], 'running')
+
+
+class LaterEnd(FailedCase):
+    """The request of a flow that ended with a failed run, at each later end."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_session()
+        self.fails_again()
+
+    def ends(self):
+        """The passes to the end of the flow; its result."""
+        for _ in range(6):
+            out = self.step()
+            if out is not None:
+                self.assertEqual((out['conductor'], self.record()['state']), ('done', 'done'))
+                return flows.load_flow(self.flow)['result']
+        raise AssertionError(f'the flow does not end: {self.story()}')
+
+    def runs_again(self, status):
+        """The owner starts a new run, which opens the flow and ends with the status."""
+        self.new_run(self.NEWER, status)
+        self.assertIsNone(flowreopen.blocker(self.flow))
+        flowreopen.reopen(self.flow, run=self.NEWER)
+
+    def test_a_done_run_removes_the_list_and_makes_the_request_ready(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], len(self.creates())), (False, 1))
+        self.assertNotIn(finalpr.START, found['body'])
+        self.assertNotIn(finalpr.FIELD, flows.load_flow(self.flow))
+        self.assertIn('Add the cache', found['body'])
+
+    def test_the_draft_that_the_user_chose_stays_a_draft(self):
+        flowcmd.set_publish_choice(self.flow, 'pr', draft=True)
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertTrue(found['draft'])
+        self.assertNotIn(finalpr.START, found['body'])
+
+    def test_a_done_run_with_a_problem_that_stays_open_keeps_the_draft(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        retry.problem(self.flow, flowdone.CHANGE, simplestory.SIMPLE_ID, 'q1', 'no change was made')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'incomplete')
+        self.assert_draft('no change was made')
+        self.assertNotIn(f'AP resume {self.RUN}', self.request()['body'])  # its problem is solved
+
+    def test_a_kill_after_the_publish_of_the_done_run_loses_no_change_of_the_request(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        for point in ('published', 'finalpr.ready', 'finalpr.cleared'):
+            with self.subTest(point=point), self.killed_at(point), self.assertRaises(Killed):
+                self.ends()
+            self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+            self.new_conductor()
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], finalpr.START in found['body']), (False, False))
+
+    def test_a_publish_by_hand_also_removes_the_list(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.publish(self.NEWER, self.repo)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], finalpr.START in found['body']), (False, False))
+
+    def test_a_host_with_no_drafts_gets_a_normal_request_with_the_list(self):
+        with mock.patch.dict(os.environ, {'FAKE_NO_DRAFTS': '1'}):
+            self.assertEqual(self.ends(), 'incomplete')
+        found = self.request()
+        self.assertEqual((found['draft'], len(self.creates())), (False, 2))
+        self.assertTrue(found['body'].startswith(finalpr.START))
+        self.assertNotIn('Draft because', found['body'])
+        self.assertEqual(flows.load_flow(self.flow)[finalpr.FIELD],
+                         {'url': found['url'], 'state': finalpr.NO_DRAFTS})
+        self.assertEqual(list(self.problems()), ['question'])
 
 
 class LostNetwork(SimpleCase):

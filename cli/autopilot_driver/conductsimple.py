@@ -60,8 +60,10 @@ Rules of the publish:
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
   pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
-- `AP publish` closes the flow when no session of it is live. Else `close` does it in a later pass,
-  with no second publish. It also ends a flow that a kill left published and not closed.
+- `close` ends the flow after the publish, when no session of it is live. Before that, the request
+  gets its draft state and its list of open problems (`settle_request`, `finalpr`). A kill between
+  these steps leaves the flow open, and the next pass does the rest with no second publish. A flow
+  that the user ended with `AP publish` gets this too, while its record is open (`conductor`).
 - A newer run of the flow (the user started it) replaces the published one: back to the stage `run`.
 
 Rules of a flow that nobody can go on with (`given_up`, `end`):
@@ -70,16 +72,17 @@ Rules of a flow that nobody can go on with (`given_up`, `end`):
 - The failed run is published first (`publish_failed`), as the `publish_choice` says: `pr` gives a
   draft, `push` pushes the branch, `off` publishes nothing. A run that the driver stopped is a failed
   run. A run that the owner stopped gets no publish (`failed_run`).
-- This publish never ends the flow itself (`AP publish` does this for a done run only), so it has its
-  own check (`unpublished`). With no try left its problem stays, and the flow ends all the same.
+- This publish says nothing about the end of the flow, so it has its own check (`unpublished`). With
+  no try left its problem stays, and the flow ends all the same.
+- A flow that has a request, also one of an earlier end, then gets the list of its problems there.
 - A run that the owner starts before the end wins: the conductor follows it.
 
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
 Layer: it imports `changeapply`, `changeresume`, `changerun`, `changes`, `common`, `conductend`,
 `conductfail`, `conductgiveup`, `conductheal`, `conductprompt`, `conductpush`, `conductrec`,
-`conductstory`, `control`, `decide`, `flowdone`, `flowreopen`, `flows`, `guard`, `layout`, `place`,
-`publish`, `publishretry`, `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and
+`conductstory`, `control`, `decide`, `finalpr`, `flowdone`, `flowreopen`, `flows`, `guard`, `layout`,
+`place`, `publish`, `publishretry`, `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and
 `simplestory`. Only `conductor` imports it.
 """
 import functools
@@ -87,8 +90,8 @@ from pathlib import Path
 
 from . import (
     changeapply, changeresume, changerun, changes, common, conductend, conductfail, conductgiveup,
-    conductheal, conductprompt, conductpush, conductrec, conductstory, control, decide, flowdone,
-    flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
+    conductheal, conductprompt, conductpush, conductrec, conductstory, control, decide, finalpr,
+    flowdone, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
     simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
@@ -103,7 +106,8 @@ ASKS = {PLAN_FILE: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
                   'the publish of the run did not end; the flow decision log has the reason',
                   conductstory.ON),
         **simpledecide.ASKS}
-NO_REQUEST = 'its run is done and published with no pull request'  # why the flow is done
+PUBLISHED = 'its run is done and published'  # why the flow is done
+NO_REQUEST = f'{PUBLISHED} with no pull request'
 CLOSE_WAITS = 'the flow is published: it ends when its live sessions end'
 NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 
@@ -471,19 +475,38 @@ def run_after(flow, info):
     return bool(known) and all(conductfail.newer_run(flow, SIMPLE_ID, s) for s in known)
 
 
+def settle_request(flow, published=None):
+    """The request of the flow gets the problems that the end of the flow leaves open: a draft with
+    their list, or a ready one with no list (`finalpr.apply`). published: see
+    `flowdone.open_problems`. True when that ended, also with no request; False: a later pass tries it
+    again."""
+    info = flows.load_flow(flow) or {}
+    left, saved = flowdone.open_problems(info, published), info.get('publish') or {}
+    if not saved.get('pr') or not conductend.enabled():
+        return True
+    # the reasons of a run that did not end are over with its problems
+    return finalpr.apply(flow, saved['pr'], left,
+                         keep_draft=bool(saved.get('done') and saved.get('draft')))
+
+
 def close(conductor):
     """End the published flow, then the record: the result `done`. None while a session of the flow
-    lives: the next pass tries again."""
+    lives, or its request waits for a write: the next pass tries again."""
     flow = conductor.flow
     info = flows.load_flow(flow) or {}
-    if info.get('state') != flows.DONE:  # else `AP publish` ended it
+    is_open = info.get('state') != flows.DONE  # else `AP publish` of the user ended it
+    if is_open:
         live = flowdone.live_sessions(flow)
         if live:  # no write of flow.json in each pass
             simpledecide.note_once(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
             return None
-        why = {} if info.get('publish') else {'why': NO_REQUEST}
-        if not flowdone.close_run(flow, unless=lambda: run_after(flow, info), **why):
-            return None  # a session, a newer run or a stop came between
+        if run_after(flow, info):
+            return None  # its result decides about the request
+    why = PUBLISHED if info.get('publish') else NO_REQUEST
+    if not settle_request(flow, why if is_open else None):
+        return None
+    if is_open and not flowdone.close_run(flow, why, unless=lambda: run_after(flow, info)):
+        return None  # a session, a newer run or a stop came between
     # a change request that came in this pass gets its refusal: no later pass does it
     changeapply.route(conductor, conductrec.read(flow), flows.load_flow(flow))
     questions.cancel(flow)  # nobody acts on an answer now
@@ -497,8 +520,8 @@ def close(conductor):
 # the end of a flow that nobody can go on with ----------------------------------------------------
 
 def end(conductor, rec, info):
-    """One pass of the end of a SIMPLE flow (`conductgiveup.end`), with the publish of its failed run.
-    The end can wait for a publish. A run that the owner started since then carries the work on, so the
+    """One pass of the end of a SIMPLE flow (`conductgiveup.end`), with its `last_writes`. The end can
+    wait for a publish. A run that the owner started since then carries the work on, so the
     conductor follows it: the end would stop it."""
     flow, story = conductor.flow, conductrec.story(rec, SIMPLE_ID)
     session = story['run_session']
@@ -513,7 +536,13 @@ def end(conductor, rec, info):
              f'it started after the run {session}, so the flow does not end now')
         return None
     return conductgiveup.end(conductor, rec['given_up'],
-                             functools.partial(publish_failed, flow, story, info))
+                             functools.partial(last_writes, flow, story, info))
+
+
+def last_writes(flow, story, info):
+    """The publish of the failed run, then the state of the request of the flow. True when both ended;
+    False: a later pass tries again."""
+    return publish_failed(flow, story, info) and settle_request(flow)
 
 
 def failed_run(story):
