@@ -1,6 +1,6 @@
 """The text of the epic pull request (Story 12), with no model.
 
-`conductepic.open_request` gives it to `steps.publish_epic` when every story is done, and
+`conductepic.open_request` gives it to `steps.publish_epic` when every story ended, and
 `epicdirty` uses it for the request from the pushed commits:
 
     the title of the epic

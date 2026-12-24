@@ -146,6 +146,9 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 82. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
     The gate merges the base first, so the merged request looks as if it misses a commit.
 
+83. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
+    `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
+
 ## Not worth doing now (`worth: no`)
 
 ## Existing plans

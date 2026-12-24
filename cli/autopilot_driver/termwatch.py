@@ -21,8 +21,8 @@ terminal waits for a reply.
   still the own one.
 
 The end of a watch is its exit code: 0 for a done flow, for `Ctrl+C` and for a takeover; 1 for a
-stopped flow, for an epic that cannot start and for an epic whose work ended with a story that is
-not done (its flow stays `active`).
+stopped flow, for an epic that cannot start and for an epic that ended with a story that is not
+done.
 
 Layer: it imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`,
 `questions`, `report`, `termlease` and `termreport`.
@@ -44,7 +44,8 @@ from . import (
     common, conductrec, flowcmd, flowdone, flowwatch, qshow, questions, report, termlease,
     termreport)
 from .flows import (
-    DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, require_flow, unanswered)
+    DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, requeue_command, require_flow,
+    unanswered)
 from .flowtext import news_lines, place_parts, wake_lines
 
 TERM_POLL_S = float(os.environ.get('AUTOPILOT_TERM_POLL_S', 30))  # the longest `flow_next` call
@@ -56,7 +57,7 @@ PROMPT = '> '
 REPORT, LINE, NO_INPUT, INTERRUPT, TAKEOVER, FAILED = (
     'report', 'line', 'no input', 'interrupt', 'takeover', 'failed')
 # a command in a text for the chat: `AP` is the short name of the launcher in the skill
-CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question) )')
+CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question|design) )')
 
 # the triage question of the chat ("Start the Flow" in `orchestrator.md`), with a fixed reason
 TRIAGE = {
@@ -99,15 +100,14 @@ def triage_step(flow):
 
 
 def unfinished(flow):
-    """The stories that are not done, {id: state}, of an epic whose work ended: every story ended,
-    so its conductor is `done`, but no pull request of the epic comes and the flow stays `active`.
-    Else {}. The record is read first: the conductor of an epic that is done ends the flow before
-    it."""
-    if (conductrec.read(flow) or {}).get('state') != 'done':
-        return {}
+    """The stories that are not done, {id: state}, of an epic that ended: its flow is `done`, or an
+    older conductor ended and left the flow `active`. Else {}. The record is read first: a conductor
+    ends the flow before it."""
+    record = (conductrec.read(flow) or {}).get('state')
     info = load_flow(flow) or {}
-    if info.get('kind') != 'complex' or info.get('state') in QUIET_STATES \
-            or flowdone.live_sessions(flow):  # the user resumed a run
+    if info.get('kind') != 'complex' or info.get('state') != DONE and (
+            record != 'done' or info.get('state') in QUIET_STATES
+            or flowdone.live_sessions(flow)):  # the user resumed a run
         return {}
     return {sid: step.get('state') for sid, step in (info.get('steps') or {}).items()
             if step.get('state') != 'done'}
@@ -351,14 +351,14 @@ class Watcher:
         """Print the final report, and mark the flow as reported."""
         self.asked = None
         self.say('', termreport.render(report.report_data(self.flow), load_flow(self.flow)))
-        left = {} if state in ENDS else unfinished(self.flow)
+        left = unfinished(self.flow)
         if left:
-            self.say('The work of the epic ended, but these stories are not done: '
+            self.say('The epic ended, but these stories are not done: '
                      + ', '.join(f'{sid} ({why})' for sid, why in left.items())
-                     + '. Autopilot opens no pull request of the epic. Open the flow in a chat to '
-                       'repair them.')
+                     + '. Correct the cause, then queue a story again: '
+                     + requeue_command(self.flow, '<id>'))
         flowdone.mark_flow(self.flow)
-        return 0 if state == DONE else 1
+        return 0 if state == DONE and not left else 1
 
     # --- the screen
 

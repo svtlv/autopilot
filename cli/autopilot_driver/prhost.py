@@ -277,12 +277,14 @@ def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False
                   'request_state': state, 'request_url': found['url']}
 
 
-def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None):
+def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None,
+            normal=False):
     """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
     that blocks a new one also 'request_state' and 'request_url'.
 
     The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
-    and strict). The request that is used or opened is recorded at once (`remember`).
+    and strict). The request that is used or opened is recorded at once (`remember`). normal: a host
+    or a tool with no draft requests gets a normal one in place of the draft.
     """
     host, why = pr_tool(folder, url)
     if why:
@@ -293,6 +295,8 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
     skipped = None
     if not pr:
         pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
+        if normal and draft and not pr and no_drafts(skipped):
+            pr, skipped = create_pr(folder, host, url, branch, base, title, body, False)
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}

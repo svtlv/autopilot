@@ -47,7 +47,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, decide, decidebudget, epicexplain, flows, retry)
+    common, conductrec, decide, decidebudget, epicexplain, finalpr, flowdone, flows, retry)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, git  # noqa: E402
@@ -347,6 +347,33 @@ class NoChat(EpicCase):
             ('Accept the epic draft?', 'auto'), (epicexplain.QUESTION, 'auto'),
             *[('Accept the plan draft?', 'auto')] * 3, (q['question'], 'user')]))
         self.assert_no_worker()
+
+
+class NoReply(EpicCase):
+    """Story 8 of the retry epic: nobody answers the run prompt of story 3, which has no safe answer. The
+    story ends `blocked`, and the other two are merged. The flow ends with the final request as a draft
+    that lists the story."""
+
+    def test_a_story_with_no_answer_gives_a_draft_that_lists_it(self):
+        timer = simple.TIMER_S
+        self.env.update(AUTOPILOT_TIMEOUTS=','.join(
+            f'{key}={timer}s' for key in ('design', 'draft', 'recovery')),
+            FAKE_REPLY=str(Path(self.tmp.name) / 'reply.txt'), FAKE_REPLY_STORY='3')
+        self.begin()
+        self.assertEqual(self.ended(), {'flow': self.flow, 'conductor': 'done'})
+        info = self.flow_json(self.flow)
+        self.assertEqual((info['state'], info['result']), (flows.DONE, flowdone.INCOMPLETE))
+        self.assertEqual({sid: step['state'] for sid, step in info['steps'].items()},
+                         {'1': 'done', '2': 'done', '3': 'blocked'})
+        self.assertEqual([(c['--head'], c['--base']) for c in self.creates()][2:],
+                         [(EPIC, self.branch)])
+        rows = common.read_json(Path(self.env['FAKE_PR_STATE']))
+        [final] = [row for row in rows if row['url'] == info['epic']['pr']]
+        self.assertEqual((final['draft'], final['state']), (True, 'open'))
+        self.assertTrue(final['body'].startswith(f'{finalpr.START}\n**{finalpr.WARNING}.**'))
+        self.assertIn('- **story 3**: `', final['body'])
+        self.assertIn('The runner asked', final['body'])
+        self.assertFalse([q for q in flows.flow_questions(self.flow) if flows.unanswered(q)])
 
 
 class DecisionBudget(EpicCase):

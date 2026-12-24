@@ -54,6 +54,8 @@ INTEGRATION = (
     # an epic from a task to its pull request: a real conductor, fake runner, bare remote, fake gh
     'test_autopilot_epic_scenario',
     'test_autopilot_epic_sync',  # a real Git repository, a bare remote and an epic worktree for each test
+    # a real Git repository, a bare remote and an epic worktree for each test
+    'test_autopilot_flow_end',
     'test_autopilot_flowcmd',  # the fake runner and live sessions: flow stop, the inline loop
     'test_autopilot_flowwatch',  # a lease that threads renew and processes that wait for it
     # a real supervisor and runner with fake agents that hang: it waits until they are ended

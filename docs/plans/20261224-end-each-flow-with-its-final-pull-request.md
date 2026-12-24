@@ -220,23 +220,23 @@ Result: the sources of Apple `ps` and of the CPython launcher agree with this ca
 - Modify: `conductepic.py`, `conductasks.py`, `conductend.py`, `epicdirty.py`, `steps.py`, `flowdone.py`, `conductgiveup.py`, `termwatch.py`, `driver.md`
 - Modify: `tests/test_autopilot_conductor_epic.py`, `test_autopilot_conductor_end.py`, `test_autopilot_conductor_stop.py`, `test_autopilot_epic_scenario.py`, `scripts/run_tests.py`
 
-- [ ] Move the questions of the epic step from `conductepic.py` into `conductepicask.py`.
-- [ ] Add `flowend`: the one end of a flow. It solves the stale problems, applies `finalpr`, then closes the flow.
-- [ ] Make the `ready` path of the gate (`conductepic.closed`) call `flowend`. A live session still keeps the flow open.
-- [ ] Make `flowend` use `flowdone.close`, not `flowdone.close_epic`, which refuses a story that is not `done`. Keep `close_epic` for `AP design publish`.
-- [ ] In `conductepicask.ask_epic`, read `taken` before the ask. If it is set, ask no question and call `conductgiveup`.
-- [ ] In `test_autopilot_conductor_end.py`, remove the use of `NO_TIMER`. In `test_autopilot_conductor_stop.py`, expect a draft request, not no request.
-- [ ] With missing stories and no merged story, open no request and end the flow `incomplete`.
-- [ ] With missing stories and a merged story, run the gate. Change the "stories left" test of `base` so that it counts only stories that did not end.
-- [ ] Give `steps.publish_epic` the draft state and the marked part. A draft that the driver wants is a success, not a problem. Never mark it ready while a problem is open. Open a normal request when the host has no drafts.
-- [ ] Give each epic question its recommended option. Remove `NO_TIMER`.
-- [ ] When an epic question ends with no option, open the request from the pushed commits (no base merge), then end the flow `incomplete`.
-- [ ] When the request cannot open, the problem names the pushed branch and the reason. The flow still ends.
-- [ ] Build no guard: no watchdog pass for the request, no commit status, no merge date and no hold branch.
-- [ ] Never merge the final request.
-- [ ] Write tests: one blocked story gives a draft that lists it. Failed final checks give a draft. A missing approval keeps a normal request. A requeue that solves the last problem makes the draft ready.
-- [ ] Write tests: the driver does not touch a draft that a person marked ready. `flow stop` and a stop answer open no request. A conflict and a dirty worktree open the request from the pushed commits.
-- [ ] Run the changed test files. They must pass before Task 8.
+- [x] Move the questions of the epic step from `conductepic.py` into `conductepicask.py`.
+- [x] Add `flowend`: the one end of a flow. It solves the stale problems, applies `finalpr`, then closes the flow.
+- [x] Make the `ready` path of the gate (`conductepic.closed`) call `flowend`. A live session still keeps the flow open.
+- [x] Make `flowend` use `flowdone.close`, not `flowdone.close_epic`, which refuses a story that is not `done`. Keep `close_epic` for `AP design publish`.
+- [x] In `conductepicask.ask_epic`, read `taken` before the ask. If it is set, ask no question and call `conductgiveup`.
+- [x] In `test_autopilot_conductor_end.py`, remove the use of `NO_TIMER`. In `test_autopilot_conductor_stop.py`, expect a draft request, not no request.
+- [x] With missing stories and no merged story, open no request and end the flow `incomplete`.
+- [x] With missing stories and a merged story, run the gate. Change the "stories left" test of `base` so that it counts only stories that did not end.
+- [x] Give `steps.publish_epic` the draft state and the marked part. A draft that the driver wants is a success, not a problem. Never mark it ready while a problem is open. Open a normal request when the host has no drafts.
+- [x] Give each epic question its recommended option. Remove `NO_TIMER`.
+- [x] When an epic question ends with no option, open the request from the pushed commits (no base merge), then end the flow `incomplete`.
+- [x] When the request cannot open, the problem names the pushed branch and the reason. The flow still ends.
+- [x] Build no guard: no watchdog pass for the request, no commit status, no merge date and no hold branch.
+- [x] Never merge the final request.
+- [x] Write tests: one blocked story gives a draft that lists it. Failed final checks give a draft. A missing approval keeps a normal request. A requeue that solves the last problem makes the draft ready.
+- [x] Write tests: the driver does not touch a draft that a person marked ready. `flow stop` and a stop answer open no request. A conflict and a dirty worktree open the request from the pushed commits.
+- [x] Run the changed test files. They must pass before Task 8.
 
 ### Task 8: Let the watchdog end a flow whose conductor it gave up
 

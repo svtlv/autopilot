@@ -1,7 +1,8 @@
 """The end of a flow: its state `done`, and the mark that its final report was posted.
 
-    active ──► done     design publish (every story is done and the pull request exists), the
-                        publish of the done run of a simple flow, or `flow done`
+    active ──► done     design publish (every story is done and the pull request exists), the end
+                        of an epic on the conductor (`flowend`), the publish of the done run of a
+                        simple flow, or `flow done`
     done   ──► active   a new question (`reopen`), or a runner launch, a requeue or `AP flow
                         conduct` (`flowreopen`)
 
@@ -38,6 +39,8 @@ COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done 
 CHANGE = 'change'  # the class of the problem of a wanted plan change (`simpledecide.no_reply`)
 REQUEST = 'final-'  # the start of the cause of a problem with the draft state of the final request
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
+FINAL = 'final'  # the field of flow.json with the draft state that the driver gave the final request
+DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
 
 
 def conflicted(step):
@@ -95,6 +98,15 @@ def about_request(found):
     """True for a problem with the draft state or the text of the final request (`finalpr`). It says
     nothing about the work of the flow."""
     return found['cause'].startswith(REQUEST)
+
+
+def opened_draft(info, pr):
+    """In info (flow.json, the caller writes it): a publish that wanted a draft got the request pr. The
+    field `final` says what the driver opened, so a later look knows a draft that a person marked
+    ready. For a request that was there before, only the end of the flow decides (`finalpr`)."""
+    if (info.get(FINAL) or {}).get('url') != pr['url']:
+        state = (DRAFT if pr.get('draft') else NO_DRAFTS) if pr.get('created') else None
+        info[FINAL] = {'url': pr['url'], 'state': state}
 
 
 def open_problems(info, published=None):

@@ -34,7 +34,7 @@ Rules:
 
 Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
 `epicstory`, `flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry` and `simplestory`.
-`conductsimple` and `conductor` import it.
+`flowend` and `conductepic` import it.
 """
 import functools
 import re
@@ -50,8 +50,8 @@ PART_RE = re.compile(f'{re.escape(START)}.*?{re.escape(END)}(?:\r?\n){{0,2}}', r
 WARNING = 'Do not merge yet'
 MORE = 'More open problems: {}. See the decision log of the flow.'
 NAMES = 5  # the names of checks or files that one problem shows
-FIELD = 'final'  # the field of flow.json
-DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state`
+FIELD = flowdone.FINAL  # the field of flow.json
+DRAFT, NO_DRAFTS, READY = flowdone.DRAFT, flowdone.NO_DRAFTS, flowdone.READY  # its `state`
 WHAT = 'draft state and the list of problems of the final pull request'
 
 

@@ -31,7 +31,8 @@ Rules:
 
 Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `epicstory`, `flows`, `gitlock`,
 `journal`, `netwait`, `openmerge`, `publish`, `readiness`, `remotes`, `retry` and `steps`.
-`conductend`, `conductepic`, `conductsimple` and `epicsync` import it.
+`conductend`, `conductepic`, `conductsimple`, `epicdirty`, `finalpr`, `publishretry` and `epicsync`
+import it.
 """
 import argparse
 import contextlib

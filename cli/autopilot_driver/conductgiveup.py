@@ -14,8 +14,10 @@ flow, with the result `incomplete`:
           ▼  each pass of the conductor, before each other step
     end ──► 1  one problem, when the subject has no open one
             2  the live sessions of the flow stop
-            3  of a SIMPLE flow: the publish of its failed run, then the draft state and the list
-               of problems of its request (`conductsimple.last_writes`)
+            3  the last writes on the host: the publish of the failed run of a SIMPLE flow
+               (`conductsimple.last_writes`), or the final request from the pushed commits when a
+               story is merged (`flowend.last_writes`). Then its draft state and its list of
+               problems
             4  flow.json `done`, `incomplete`; the record `done`
 
 Note: `give_up` changes only the record, so its caller can drop the result. After a kill, or while a
@@ -23,8 +25,7 @@ session cannot be stopped or a publish waits for its next try, the next pass doe
 and nothing comes twice.
 
 Rules:
-- It keeps each branch, worktree and commit. Only the failed run of a SIMPLE flow can get a pull
-  request here.
+- It keeps each branch, worktree and commit, and it merges nothing.
 - Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`).
 - A given action (`resume_action`, `prompt_action`) always gets its problem, also beside an open one:
   only this problem names the command or the prompt that the owner needs.
@@ -35,7 +36,7 @@ Rules:
 
 Layer: it imports `common`, `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `epicstory`,
 `flowdone`, `flows`, `guard`, `questions`, `retry`, `sessionstop` and `simplestory`. `conductstop`,
-`conductstory` and `conductor` import it.
+`conductstory`, `conductsimple`, `conductepicask`, `flowend` and `conductor` import it.
 """
 from . import (
     common, conductanswer, conductheal, conductprompt, conductrec, epicstory, flowdone, flows, guard,
@@ -93,12 +94,13 @@ def give_up(conductor, sid, reason, cause=None, action=None):
 
 def write_problem(flow, sid, given):
     """The one problem of the subject. None is written when it has an open one, unless the owner has
-    an action of its own here. A wanted plan change (`flowdone.CHANGE`) and the text of the final request
-    say nothing about this end."""
+    an action of its own here. A wanted plan change (`flowdone.CHANGE`), the text of the final request
+    and a lost network, which the last writes can solve, say nothing about this end."""
     subject = given['subject']
     if not given['action'] and any(
             (found['subject'], found['state']) == (subject, retry.OPEN)
             and found['class'] != flowdone.CHANGE and not flowdone.about_request(found)
+            and found['cause'] not in retry.NETWORK_CAUSES
             for found in retry.problems(flow).values()):
         return
     retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision',

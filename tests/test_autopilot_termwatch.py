@@ -906,20 +906,20 @@ class Ends(WatcherCase):
             sid[1:]: {'title': 'Api', 'state': state} for sid, state in steps.items()})
         conductrec.update(self.flow, state=record)
 
-    def test_an_epic_whose_work_ended_with_a_failed_story_gives_its_report(self):
+    def test_an_epic_that_ended_with_a_failed_story_gives_its_report(self):
         self.epic('running', s1='done', s2='running')
 
         def end():
             self.edit_flow_json(self.flow, steps={'1': {'title': 'Api', 'state': 'done'},
-                                                  '2': {'title': 'Web', 'state': 'failed'}})
+                                                  '2': {'title': 'Web', 'state': 'failed'}},
+                                state='done', result='incomplete')
             conductrec.update(self.flow, state='done')
         self.assertEqual(self.watch(end, lambda: None), 1)
-        line = 'these stories are not done: 2 (failed). Autopilot opens no pull request'
+        line = ('The epic ended, but these stories are not done: 2 (failed). Correct the cause, then '
+                f'queue a story again: autopilot design step <id> --flow {self.flow} --state queued')
         for text in (f'Autopilot report: {self.flow}\n', 'The epic has no pull request.\n', line):
             self.assertIn(text, self.text())
-        info = flows.load_flow(self.flow)
-        self.assertTrue(info['reported'])
-        self.assertEqual(info.get('state') or 'active', 'active')
+        self.assertTrue(flows.load_flow(self.flow)['reported'])
         self.screen = Screen()
         self.assertEqual(self.watch(), 1)  # the next watch
         self.assertIn(line, self.text())
@@ -927,7 +927,8 @@ class Ends(WatcherCase):
     def test_an_epic_with_work_goes_on_after_a_failed_story(self):
         self.epic('running', s1='failed', s2='running')
         self.assertEqual(termwatch.unfinished(self.flow), {})
-        conductrec.update(self.flow, state='done')
+        conductrec.update(self.flow, state='done')  # an older conductor left the flow active
+        self.assertEqual(termwatch.unfinished(self.flow), {'1': 'failed', '2': 'running'})
         self.make_session(self.flow, 's1')  # the user resumed the run
         self.assertEqual(termwatch.unfinished(self.flow), {})
 

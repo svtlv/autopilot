@@ -16,8 +16,8 @@ Note: `flow.json` says if a story ended. The record of the conductor follows it.
 Rules:
 - A `failed` or `blocked` story of `steps` has one problem record (`write_story`, class `story`),
   unless it waits for another story (`blocked_by`) or another path wrote an open problem for it
-  after its newest requeue. `mark_ended` writes it, and `finish` writes it for a story that got
-  none. It is `solved` when the story merges (`solve_stories`).
+  after its newest requeue. `mark_ended` writes it. The epic gate and `finish` write it for a story
+  that got none (`write_stories`). It is `solved` when the story merges (`solve_stories`).
 - A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
   `conflicts` waits for its `merge-conflict` decision. A story that a timer blocked has its conflict
   in `saved_conflict`, so it ended. `close` ends the stage of a `done` story that is still in an end
@@ -136,6 +136,13 @@ def write_story(flow, sid, story, steps):
                   action=flows.requeue_command(flow, sid))
 
 
+def write_stories(flow):
+    """`write_story` for each story of the flow, also for one with no story record."""
+    rec, steps = conductrec.read(flow), (flows.load_flow(flow) or {}).get('steps') or {}
+    for sid in sorted(steps):
+        write_story(flow, sid, conductrec.story(rec, sid), steps)
+
+
 def solve_stories(flow, merged_ids):
     """Each open problem of these merged stories is solved."""
     for pid, note in retry.problems(flow).items():
@@ -168,9 +175,7 @@ def finish(conductor, info):
         steps = (flows.load_flow(flow) or {}).get('steps') or {}
         if any((step.get('state') or 'queued') == 'queued' for step in steps.values()):
             return None
-        rec = conductrec.read(flow)
-        for sid in sorted(steps):  # also a story with no story record
-            write_story(flow, sid, conductrec.story(rec, sid), steps)
+        write_stories(flow)
         conductrec.update(flow, state='done', step='done')
     conductor.leases.end_all()
     conductor.leases.release()

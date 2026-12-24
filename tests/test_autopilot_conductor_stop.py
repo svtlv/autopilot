@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductanswer, conductend, conductepic, conductfix, conductheal, conductprompt,
-    conductrec, conductstop, decidebudget, flows, questions, retry)
+    conductrec, conductstop, decidebudget, finalpr, flows, questions, retry)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
@@ -212,7 +212,7 @@ class RunEnds(fail_tests.FailCase):
         self.assertIn(plan, self.stops)
 
 
-class EndTimer(end_tests.EndCase):
+class EndTimer(end_tests.EpicHead):
     """The limit question of a fix cycle: the timer ends the story, and its conflict is saved."""
 
     def setUp(self):
@@ -339,14 +339,17 @@ class EndTimer(end_tests.EndCase):
         q = self.limit_question()
         self.others_merged()
         timer_answer(self.flow, q['qid'])
-        for _ in range(4):
+        for _ in range(8):
             out = self.conductor.step()
             if out:
                 break
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual(self.notes(conductepic.NO_EPIC_PR)[0]['reason'],
-                         'these stories are not done: 1')
-        self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
+        self.assertEqual((self.epic_drafts, self.notes(conductepic.NO_EPIC_PR)), ([True], []))
+        draft, text = self.final_request()  # the other stories are merged: a draft that lists story 1
+        self.assertTrue(draft and text.startswith(finalpr.START), text)
+        self.assertIn('- **story 1**: ', text)
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result']), ('done', 'incomplete'))
         self.assertEqual(self.step_info()['saved_conflict']['conflicts'], end_tests.FILES)
 
 
