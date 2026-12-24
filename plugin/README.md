@@ -58,6 +58,32 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.11.0
+
+Version 2.11.0 documents how a flow goes on after its conductor ended. Before,
+a story that you queued again then stayed `queued`, and nothing ran it. Now the
+driver opens the flow again and starts a conductor. The change is in the CLI,
+so it needs a CLI that has it. The minimum CLI version of the plugin stays
+1.1.0.
+
+| Situation | What the driver does |
+|---|---|
+| You queue a story again (`AP design step <id> --flow <flow> --state queued`) | It opens the flow and starts a conductor. The story keeps its branch, commits and sessions. |
+| A kill stops this | `flow recover` gives one `continue` item: `AP flow conduct --flow <flow>`. The watchdog can also finish it. |
+| You resume or start a run in an ended flow | It opens the flow again. A simple flow gets its conductor back. |
+| The flow is stopped, or its final pull request is merged | It refuses and writes nothing. |
+| A try waits for its delay, or a story cannot go on | It records the time of the next try, or the exact blocker with the next command. |
+
+A decision model also changes. The driver takes a commit as its fix only when
+the model made it. A commit that you make is taken only when you answer the
+question of that decision.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "How an
+ended flow opens again".
+
+**Note:** each row is one situation. A requeue also gives the story new tries.
+The limit `story_decision_starts` stays, because it is a budget.
+
 ## What Is New in 2.9.0
 
 Version 2.9.0 documents what happens when the driver cannot read a decision
@@ -1074,7 +1100,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.9.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.11.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

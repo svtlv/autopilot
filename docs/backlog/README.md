@@ -72,7 +72,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Read `git log` output with no signature lines](20261224-autopilot-git-log-readers-and-show-signature.md) (P3).
   With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
 - [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
-- [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 
@@ -143,6 +142,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 80. [Do not take a commit of the owner as the fix after `AP resume` of a decision](20261224-autopilot-owner-commit-before-a-decision-resume.md) (P3).
     A commit between the end of a model and the resume counts as the commit of the resumed model.
+81. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
+    A commit between the end of a model and the next pass of a conductor counts as the model's commit.
 
 ## Not worth doing now (`worth: no`)
 

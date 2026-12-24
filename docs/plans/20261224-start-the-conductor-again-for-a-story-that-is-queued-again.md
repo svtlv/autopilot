@@ -197,11 +197,11 @@ design step N --state queued
 - Modify: the plugin version files, `plugin/README.md`, `README.md`
 - Delete: `docs/backlog/20261217-autopilot-conductor-ends-with-queued-stories.md`
 
-- [ ] `driver.md`: update "The Conductor", "The Story Stages" and "The Done State".
-- [ ] `driver.md`, c5: correct the table of the four facts. Correct also the paragraph "The starts": before a retry, the driver takes only a commit of the model, not each later commit.
-- [ ] `recovery.md`: a requeue starts the conductor again.
-- [ ] `AGENTS.md`: add the rule that each path that opens an ended flow uses `flowreopen`. Name the one exception of the watchdog: it goes on with a `done` flow that has the `reopening` mark.
-- [ ] Delete the backlog item and its index line.
-- [ ] Add one backlog item: a commit of the owner between the end of a model and the next pass of a conductor counts as the model's commit.
-- [ ] Raise the plugin version to the next free one, in each place that `AGENTS.md` names.
-- [ ] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions` - must pass.
+- [x] `driver.md`: update "The Conductor", "The Story Stages" and "The Done State".
+- [x] `driver.md`, c5: correct the table of the four facts. Correct also the paragraph "The starts": before a retry, the driver takes only a commit of the model, not each later commit.
+- [x] `recovery.md`: a requeue starts the conductor again.
+- [x] `AGENTS.md`: add the rule that each path that opens an ended flow uses `flowreopen`. Name the one exception of the watchdog: it goes on with a `done` flow that has the `reopening` mark.
+- [x] Delete the backlog item and its index line.
+- [x] Add one backlog item: a commit of the owner between the end of a model and the next pass of a conductor counts as the model's commit.
+- [x] Raise the plugin version to the next free one, in each place that `AGENTS.md` names.
+- [x] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions` - must pass.

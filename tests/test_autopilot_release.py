@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+DECISION_HEADING = '## What Is New in 2.9.0'  # the decision record that the driver cannot read
 FIX_HEADING = '## What Is New in 2.8.0'  # the conflict resume and the accepted retry
 CI_HEADING = '## What Is New in 2.7.0'  # the CI wait and the runner tries
 LIMITS_HEADING = '## What Is New in 2.5.0'  # the retry limits
@@ -183,13 +184,23 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(FIX_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(DECISION_HEADING))
         part = whats_new(CURRENT_HEADING)
+        for word in ('queue a story again', 'starts a conductor', '`AP flow conduct --flow <flow>`',
+                     'next try', 'exact blocker', '`story_decision_starts`', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_9_0_names_the_lost_decision_record(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(DECISION_HEADING + '\n'), 1)
+        self.assertLess(text.index(DECISION_HEADING), text.index(FIX_HEADING))
+        part = whats_new(DECISION_HEADING)
         for word in ('`[limits]`', '`record_retries`', '`record_retry_delay`', 'state mirror',
                      'one new decision model', 'question with no timer', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
-        self.assertNotIn('--worker', part)
 
     def test_the_part_of_2_8_0_names_the_conflict_and_the_accepted_retry(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
