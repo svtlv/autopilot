@@ -7,11 +7,13 @@ this record before anybody opens a request, so a closed or merged request is not
 """
 from datetime import datetime
 import json
+import math
 import re
 import shutil
 
 from . import common
 from .flows import edit_flow, load_flow
+from .ini import scrub
 from .remotes import remote_host, repo_args, safe_url, view_argv
 
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
@@ -44,11 +46,11 @@ def temporary(text):
 
 
 def error_line(text, most=None):
-    """The line of an output that says why: the first temporary one, else the last line. A line
-    longer than most keeps its start and its end: Git puts the status of the server at the end,
-    and `temporary` must still find it."""
+    """The line of an output that says why, with no secret: the first temporary one, else the last
+    line. A line longer than most keeps its start and its end: Git puts the status of the server
+    at the end, and `temporary` must still find it."""
     lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
-    line = next((line for line in lines if temporary(line)), lines[-1] if lines else '?')
+    line = scrub(next((line for line in lines if temporary(line)), lines[-1] if lines else '?'))
     if most and len(line) > most:
         half = (most - 3) // 2
         line = f'{line[:half]}...{line[-half:]}'
@@ -81,9 +83,10 @@ def open_pr_of(folder, host, branch, url):
     except ValueError:
         found = None
     if not isinstance(found, list):
+        said = scrub(((view or '').splitlines() or ['no list'])[-1])[:200]
         raise PrLookupError(
             f'cannot look up the open pull request of {branch} ({argv[0]} exit {code}: '
-            f"{((view or '').splitlines() or ['no list'])[-1][:200]}): check the network and "
+            f'{said}): check the network and '
             'the login of the tool, then run the same command again')
     for item in found:
         if isinstance(item, dict) and not forked(host, item):
@@ -172,7 +175,8 @@ def find(flow, folder, host, branch, url):
     opened = next((request for request, _ in others if request['state'] == 'open'), None)
     if opened or recorded:
         return opened or recorded
-    start = info.get('created')
+    # `epoch` has whole seconds (gh gives no more), so the start of the flow has them too
+    start = math.floor(info['created']) if info.get('created') is not None else None
     later = [(at, request) for request, at in others
              if at is not None and start is not None and at >= start]
     return max(later, key=lambda pair: pair[0])[1] if later else None
@@ -224,7 +228,7 @@ def create_pr(folder, host, url, branch, base, title, body, draft):
     if code != 0 or not link:
         # a usage text can follow the line of an old tool, so this line is not the last one
         said = next((line for line in (msg or '').splitlines() if no_drafts(line)), None)
-        return None, 'pull request not created: ' + (said or error_line(msg))[:300]
+        return None, 'pull request not created: ' + (scrub(said or '') or error_line(msg))[:300]
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
@@ -296,4 +300,4 @@ def mark_ready(folder, host, url):
     code, msg = common.run_quiet(argv, cwd=folder, timeout=60)
     if code == 0:
         return None
-    return 'the pull request stays a draft: ' + ((msg or '').splitlines() or ['?'])[-1][:300]
+    return 'the pull request stays a draft: ' + error_line(msg, 300)

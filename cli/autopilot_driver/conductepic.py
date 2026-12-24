@@ -267,15 +267,21 @@ def base(conductor, info):
     limit = retry.base_limit(flow)
     takes = epicsync.base_merges(info, limit, saved.get('base_since')) < limit
 
+    unclean = []
+
     def call():
         try:
             out = epicsync.sync(flow, info, take_base=takes)
+        except steps.HeldWorktree as exc:
+            unclean.append(exc)
+            return {}, conductprompt.problem_of(exc, '')
         except conductpush.REFUSALS as exc:
             return {}, conductprompt.problem_of(exc, '')
         return out, epicsync.OFFLINE if out['result'] == epicsync.OFFLINE else None
 
-    def offline(problem):
-        return problem == epicsync.OFFLINE or conductpush.offline(flow, epicsync.WHAT, problem)
+    def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
+        return bool(unclean) or problem == epicsync.OFFLINE \
+            or conductpush.offline(flow, epicsync.WHAT, problem)
 
     tried = publishretry.attempt(
         flow, EPIC, publishretry.sync_cause(info), call, offline,
@@ -338,18 +344,25 @@ def open_request(flow, info):
         publishretry.solve(flow, EPIC)  # also after a publish by hand
         return None
 
+    unclean = []
+
     def call():
         try:
             out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
+        except steps.HeldWorktree as exc:
+            unclean.append(exc)
+            return {}, conductprompt.problem_of(exc, '')
         except conductpush.REFUSALS as exc:
             return {}, conductprompt.problem_of(exc, '')  # {}: design publish was refused
         if out.get('pr') and not out.get('draft'):  # a draft: `gh pr ready` failed
             return out, None
         return out, common.one_line(out.get('skipped')) or 'the publish opened no pull request'
 
+    def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
+        return bool(unclean) or conductpush.offline(flow, 'publish of the epic', problem)
+
     got = publishretry.attempt(
-        flow, EPIC, publishretry.epic_cause(info), call,
-        functools.partial(conductpush.offline, flow, 'publish of the epic'),
+        flow, EPIC, publishretry.epic_cause(info), call, offline,
         'the final pull request and the end of the flow')
     if got.kind == publishretry.WAIT:
         return publishretry.WAIT

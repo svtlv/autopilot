@@ -21,8 +21,7 @@ Rules:
   refuses is a `FlowError`.
 - An open merge in the epic worktree is the conflict that a decision works on: `sync` leaves it
   as it is and gives `conflict` again, with the files that are still unmerged. A dirty worktree
-  with no open merge is refused. The files of the runner (`worktree.without_runner`) and the
-  untracked copies of the repository configs (`steps.untracked_configs`) are no change.
+  with no open merge is refused (`steps.refuse_dirty`, also when `git status` fails).
 - The remote epic branch can be ahead (a user pressed "Update branch" on the host): the worktree
   takes it as a fast-forward first, so the push is never refused for it.
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
@@ -30,15 +29,12 @@ Rules:
   common `retries`.
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again.
 
-Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `prhost`, `remotes`, `steps` and
-`worktree`.
+Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `prhost`, `remotes` and `steps`.
 """
 from . import common, conductpush, flows, gitlock, prhost, remotes, steps
-from .worktree import porcelain_paths, without_runner
 
 CURRENT, MERGED, CONFLICT, OFFLINE = 'current', 'merged', 'conflict', 'offline'  # the results
 EPIC_SYNC_POINTS = ('epic-sync.merged', 'epic-sync.pushed')  # test-only
-SHOWN = 5  # file names in a refusal
 WHAT = 'merge of the base into the epic branch'  # the note of a lost network
 
 
@@ -61,23 +57,6 @@ def unmerged(wt):
     """The files that the open merge of the worktree has not merged yet."""
     _, names = steps.git(wt, 'diff', '--name-only', '--diff-filter=U')
     return sorted(n for n in (names or '').splitlines() if n.strip())
-
-
-def dirty_files(wt):
-    """The files of the worktree with changes that are not committed. The files of the runner and
-    the untracked copies of the repository configs are no change."""
-    own = set(steps.untracked_configs(wt))
-    return [p for p in without_runner(porcelain_paths(str(wt))) if p not in own]
-
-
-def refuse_dirty(wt):
-    """FlowError when the worktree has a change that a merge could take or lose."""
-    dirty = dirty_files(wt)
-    if dirty:
-        names = ', '.join(dirty[:SHOWN]) + (', ...' if len(dirty) > SHOWN else '')
-        raise flows.FlowError(
-            f'the epic worktree {wt} has changes that are not committed ({names}): the base is '
-            'merged into it only with a clean worktree; commit or remove them')
 
 
 def take_epic(wt, remote, branch):
@@ -157,7 +136,7 @@ def locked(flow, info, take_base):
     steps.require_checkout(wt, branch)
     if merge_open(wt):
         return result(CONFLICT, wt, branch, files=unmerged(wt))
-    refuse_dirty(wt)
+    steps.refuse_dirty(wt, 'the base is merged into it only with a clean worktree')
     take_epic(wt, remote, branch)
     tip, off = fetched(flow, wt, remote, base) if take_base else (None, None)
     if off:

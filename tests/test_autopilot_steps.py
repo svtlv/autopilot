@@ -469,6 +469,13 @@ class HostRequests(EpicRepo):
                     self.assertEqual(found and found['url'],
                                      wanted and self.URLS[host][1].format(wanted))
 
+    def test_a_request_of_the_same_second_as_the_flow_start_is_of_this_flow(self):
+        self.start_time = int(self.start_time) + 0.7  # the host gives whole seconds
+        with flows.edit_flow(self.flow) as info:
+            info['created'] = self.start_time
+        found = self.find(self.request(1, 'closed', age=0))
+        self.assertEqual(found and found['state'], 'closed')
+
     def test_a_failed_read_keeps_the_error_and_is_temporary(self):
         with unittest.mock.patch.dict(os.environ, {'FAKE_GH_LOOKUP_FAILS': '1'}):
             for host, recorded in (('github', None), ('github', 1), ('gitlab', None),
@@ -702,6 +709,14 @@ class ServerErrors(unittest.TestCase):
         short = prhost.error_line(long, 160)
         self.assertTrue(len(short) <= 160 and short.startswith('fatal: unable to access'), short)
         self.assertTrue(prhost.temporary(short), short)
+        said = prhost.error_line('remote: HTTP 502 https://me:pa@ss@host/r.git token=abc123', 160)
+        self.assertEqual(said, 'remote: HTTP 502 https://<set>@host/r.git token=<set>')
+
+    def test_a_draft_that_is_not_ready_keeps_the_line_with_the_server_error(self):
+        with unittest.mock.patch.object(common, 'run_quiet',
+                                        return_value=(1, 'HTTP 502: Bad Gateway\nsee the log')):
+            why = prhost.mark_ready('.', 'github', 'https://github.com/o/r/pull/1')
+        self.assertTrue(prhost.temporary(why), why)
 
 
 class RewrittenRemotes(EpicRepo):

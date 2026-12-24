@@ -5,6 +5,7 @@ helpers from here.
 """
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 from . import common, journal, prhost
@@ -25,6 +26,7 @@ EPIC_PREFIX = 'epic/'
 DESIGN_WORKTREE_STEPS = ('reserve', 'worktree', 'record')
 DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened')  # test-only
 SLUG_LIMIT = 40  # characters of a story title in its branch name
+SHOWN = 5  # file names in a refusal
 NAV = f'{BACKLOG_DIR}/{README}'
 
 
@@ -139,6 +141,34 @@ def untracked_configs(source):
         names += sorted(p.relative_to(source).as_posix() for p in scripts.rglob('*')
                         if p.is_file())
     return [n for n in names if git(source, 'ls-files', '--error-unmatch', '--', n)[0] != 0]
+
+
+class HeldWorktree(FlowError):
+    """The worktree has a change that is not committed, or Git cannot say that it has none."""
+
+
+def dirty_files(wt):
+    """The files of the worktree with changes that are not committed. The files of the runner and
+    the untracked copies of the repository configs are no change. HeldWorktree when `git status`
+    fails."""
+    own = set(untracked_configs(wt))
+    try:
+        paths = porcelain_paths(str(wt), strict=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        said = getattr(exc, 'stderr', None)
+        why = prhost.error_line(said if isinstance(said, str) and said else str(exc), 160)
+        raise HeldWorktree(f'git status failed in {wt}: {why}')
+    return [p for p in without_runner(paths) if p not in own]
+
+
+def refuse_dirty(wt, rule):
+    """HeldWorktree when the epic worktree has a change that a merge or a publish could take or
+    lose. rule: the text of the reason."""
+    dirty = dirty_files(wt)
+    if dirty:
+        names = ', '.join(dirty[:SHOWN]) + (', ...' if len(dirty) > SHOWN else '')
+        raise HeldWorktree(f'the epic worktree {wt} has changes that are not committed ({names}): '
+                           f'{rule}; commit or remove them')
 
 
 def copy_configs(source, target):
@@ -416,10 +446,13 @@ def publish_epic(flow, body=None, title=None, close=True):
         base = info.get('base_branch') or epic.get('base')
         require_checkout(wt, branch)
         take_back(wt, info['design']['path'])
+        if not close:  # under the lock: a file can change after the look of the conductor
+            refuse_dirty(wt, 'the conductor publishes the epic only from a clean worktree')
         landed = land_items(flow, wt, steps=info.get('steps') or {})
         # A failed commit leaves the landed items `merged` but untracked: a retry lands nothing
         # new, so it also takes every dirty file of the backlog folder.
-        left = [p for p in porcelain_paths(str(wt)) if p.startswith(f'{BACKLOG_DIR}/')]
+        left = [p for p in porcelain_paths(str(wt))
+                if close and p.startswith(f'{BACKLOG_DIR}/')]  # the conductor: its own files only
         files = [i['file'] for i in landed] + left
         written = [i for i in landed if i['written']] or [p for p in left if p != NAV]
         message = (f'docs(backlog): add {len(written)} item(s) of stories that did not merge'

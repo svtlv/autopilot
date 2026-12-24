@@ -21,9 +21,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    backlog, ciwait, common, conductasks, conductend, conductepic, conductfix, conductpush,
-    conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync, flowdone, flows, prhost,
-    publishretry, questions, remotes, retry, steps)
+    backlog, ciwait, common, conductasks, conductend, conductepic, conductfix, conductpr,
+    conductpush, conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync, flowdone, flows,
+    prhost, publishretry, questions, remotes, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -418,6 +418,32 @@ class Dirty(GateCase):
                          ['docs/backlog/20261224-item.md'])
         self.is_open()
 
+    def test_a_git_status_that_fails_is_no_clean_worktree(self):
+        index = Path(autopilot_epicgit.git(self.git.worktree, 'rev-parse',
+                                           '--path-format=absolute', '--git-path', 'index'))
+        good, head = index.read_bytes(), self.git.head()
+        self.git.move_base({'base.txt': 'x\n'})
+        index.write_bytes(b'no index')  # `git status` exits 128
+        self.go(2)
+        self.assertEqual((self.epics, self.git.head()), ([], head))
+        self.assertEqual(self.record()['epic']['dirty'],
+                         {'files': [], 'stage': 'base', 'unread': True})
+        self.is_open()
+        index.write_bytes(good)
+        self.head_checks(run_check('SUCCESS'))
+        self.assertIsNone(self.step())  # the base merge and the publish: a new head
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+
+    def test_a_file_that_gets_dirty_after_the_look_holds_the_base_merge_with_no_question(self):
+        self.git.move_base({'base.txt': 'x\n'})
+        head = self.git.head()
+        self.dirty()
+        with mock.patch.object(epicdirty, 'look', return_value=None):
+            self.go(3)
+        self.assertEqual((self.epics, self.git.head()), ([], head))
+        self.is_open()
+
 
 class Requests:
     """The requests of the fake `gh` and `glab`: list, create, view of `prhost` and ready."""
@@ -692,6 +718,39 @@ class Pushed(GateCase):
         [row] = self.requests.rows
         self.assertEqual((self.requests.creates, flows.load_flow(self.flow)['epic']['pr']),
                          ([True], row['url']))
+
+    def test_a_file_that_gets_dirty_before_the_publish_is_not_committed(self):
+        self.real_publish()
+        before = (self.git.head(), self.git.remote_head())
+        body = conductpr.body
+
+        def late(*args):  # after the look of the gate, before the publish takes the lock
+            path = self.git.worktree / 'docs/backlog/20261224-item.md'
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('of the user\n', encoding='utf-8')
+            return body(*args)
+
+        with mock.patch.object(conductpr, 'body', late):
+            self.assertIsNone(self.step())
+        self.assertEqual(((self.git.head(), self.git.remote_head()), self.requests.creates),
+                         (before, []))
+        self.is_open()  # no question: the next pass waits for a clean worktree
+        self.assertIsNone(self.step())
+        self.assertEqual(self.record()['epic']['dirty']['files'],
+                         ['docs/backlog/20261224-item.md'])
+
+    def test_a_force_push_before_the_fetch_opens_no_request(self):
+        fetch = remotes.fetch_pushed
+
+        def forced(*args):
+            autopilot_epicgit.git(self.git.worktree, 'push', '-q', '-f', 'origin',
+                                  f'HEAD~1:refs/heads/{autopilot_epicgit.BRANCH}')
+            return fetch(*args)
+
+        self.dirty()
+        with mock.patch.object(remotes, 'fetch_pushed', forced):
+            self.go(2)
+        self.assertEqual((self.epic_ask()[0], self.requests.creates), ('epic-publish', []))
 
     def test_a_stopping_flow_opens_no_request_from_the_pushed_commits(self):
         with flows.edit_flow(self.flow) as info:

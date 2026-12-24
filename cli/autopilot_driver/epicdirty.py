@@ -19,6 +19,7 @@ After `SPENT`, the gate calls `from_pushed` (step `publish`):
 Note: nothing here changes the worktree. It makes no commit, push or base merge.
 
 Rules:
+- A `git status` that fails is no clean worktree: it holds the gate like a dirty file.
 - The driver keeps each file: it makes no commit, stash or restore. An open merge is no such
   case: it goes to the fix cycle `merge-conflict` (`epicsync`).
 - The record field `epic.dirty` of `conductor.json` holds the exact files and the stage of the
@@ -33,22 +34,24 @@ Rules:
   the worktree is clean, and `flowdone.epic_published` stays False until then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `epicsync`, `flows`, `prhost`, `publishretry`, `remotes`
-and `retry`. `conductepic` imports it.
+`conductrec`, `designmove`, `epicstory`, `epicsync`, `flows`, `gitlock`, `prhost`,
+`publishretry`, `remotes`, `retry` and `steps`. `conductepic` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    epicsync, flows, gitlock, prhost, publishretry, remotes, retry)
+    epicsync, flows, gitlock, prhost, publishretry, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
 WAIT, SPENT = 'wait', 'spent'
 WAITING = 'the conductor waits for a clean epic worktree'  # the note: no file name is in it
 DIRTY = 'the epic worktree has changes that are not committed'  # the problem, with a request
-NO_REQUEST = f'{DIRTY}, and no final request is open'
+UNREAD = '`git status` fails in the epic worktree'  # the problem when nobody can read it
+NONE_OPEN = ', and no final request is open'
+NO_REQUEST = f'{DIRTY}{NONE_OPEN}'
 
 
 def key(flow, info):
@@ -80,20 +83,23 @@ def look(flow, info):
     wt = epicstory.worktree_of(info)
     if not wt or not Path(wt).is_dir() or epicsync.merge_open(wt):
         return None  # `epicsync` says what is wrong with the worktree, or gives the conflict
-    files = sorted(epicsync.dirty_files(wt))
+    try:
+        files, unread = sorted(steps.dirty_files(wt)), None
+    except steps.HeldWorktree as exc:  # nobody knows that it is clean: it holds the gate too
+        files, unread = [], str(exc)
     old = saved(flow)
-    if not files:
+    if not files and not unread:
         if old:
             renew(flow, info)
             publishretry.solve(flow, epicstory.EPIC_ID, STEP, 'the epic worktree is clean')
             save(flow, None)
         return None
-    found = {'files': files, 'stage': STAGE}
+    found = {'files': files, 'stage': STAGE, **({'unread': True} if unread else {})}
     if old != found:
         save(flow, found)
     if not old:
-        conductprompt.note(flow, WAITING, f'files with changes that are not committed: '
-                                          f'{len(files)}')
+        conductprompt.note(flow, WAITING, unread or
+                           f'files with changes that are not committed: {len(files)}')
     view = retry.check(*key(flow, info))
     if view['state'] in ('new', 'ready'):
         view = retry.failed(*key(flow, info), f"try-{view['used'] + 1}")
@@ -114,7 +120,11 @@ def pushed_head(info):
         return None, f'the epic branch {branch} is not on {remote}'
     code, out = remotes.fetch_pushed(wt, remote, branch)
     if code != 0:
-        return None, f'git fetch of the epic branch failed: {retry.clean(prhost.error_line(out, 160))}'
+        return None, f'git fetch of the epic branch failed: {prhost.error_line(out, 160)}'
+    # the branch can move between the two reads: the stories and the text need the fetched commit
+    code, sha = steps.git(wt, 'rev-parse', '--verify', 'FETCH_HEAD^{commit}')
+    if code != 0:
+        return None, 'cannot read the fetched commit of the epic branch'
     return sha, None
 
 
@@ -175,13 +185,16 @@ def left_out(flow, info, sha):
 def report(flow, info, out):
     """The problem of the worktree with no try left. out: the result of `pushed_request`."""
     wt, opened = epicstory.worktree_of(info), bool(out.get('pr'))
-    files = (saved(flow) or {}).get('files') or []
+    dirty = saved(flow) or {}
+    files, unread = dirty.get('files') or [], dirty.get('unread')
     skipped = 'the last state of the final pull request and the end of the flow' if opened \
         else 'the final pull request and the end of the flow'
-    retry.problem(*key(flow, info), DIRTY if opened else NO_REQUEST,
+    what = (UNREAD if unread else DIRTY) + ('' if opened else NONE_OPEN)
+    fix = f'make `git status` work in {wt}' if unread else f'commit or remove the files in {wt}'
+    retry.problem(*key(flow, info), what,
                   names=files + left_out(flow, info, out.get('sha')),
                   tries=retry.check(*key(flow, info))['tries'], skipped=skipped,
-                  action=f'commit or remove the files in {wt}, then answer `Try again`')
+                  action=f'{fix}, then answer `Try again`')
 
 
 def from_pushed(flow, info):
