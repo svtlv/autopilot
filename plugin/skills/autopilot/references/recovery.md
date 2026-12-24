@@ -495,7 +495,7 @@ and the items that `flow recover` gives it:
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. Then the conductor runs `design merge` again ("The End Stages" in `driver.md`). |
 | A conflict the model cannot resolve safely | The model gives up, and the user gets one question. Never take one side of a conflict without a check. |
-| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. |
+| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. A blocked story with a finished run goes on at its publish, checks or merge, with no new plan ("The requeue" in `driver.md`). |
 
 The 3 recovery rounds count per session. The watchdog gives up after 3
 starts of the conductor with no progress, and the flow log has one

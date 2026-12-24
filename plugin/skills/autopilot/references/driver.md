@@ -920,7 +920,7 @@ wins. So a shipped value wins over a common key of the user.
 | `retries` | new tries after the first try (N retries permit N + 1 tries) | 0 to 50 | 2 |
 | `retry_delay` | time between two tries | 0 to 24h | 5m |
 | `wait` | longest time of one try | 1m to 168h | 30m |
-| `story_decision_starts` | all decision starts of one story; it has no step form | 1 to 200 | 40 |
+| `story_decision_starts` | all decision starts of one story, with no granted start ("The extra attempt" below); it has no step form | 1 to 200 | 40 |
 | `<step>_retries`, `<step>_retry_delay`, `<step>_wait` | the same, for one step | as above | the table below |
 
 | Step | Shipped values | Keys that code reads now |
@@ -953,12 +953,28 @@ have an effect too (`retry.EFFECTIVE` is the list).
 and cause: the start time, the try times and the next try time. A cause is a
 stable ID (a commit, a session, a decision or a question), so two causes of one
 story have two counts. Each try has an ID, so a second call after a kill counts
-nothing twice.
+nothing twice. A fix cycle has one entry of the step `fix`: the subject is the
+story, the cause is `<event>:<base>`, and the ID of a try is the ref of its
+decision.
+
+**The extra attempt.** The limits count the tries that the driver starts itself.
+An answer that accepts a retry can add one fix attempt after the last one. The
+answer of the owner adds it each time, and it also adds the decision starts of
+this attempt when the story has none left. These granted starts do not count in
+`story_decision_starts`. The answer of a timer adds one attempt for each event of
+a story, and only while the story has a decision start left. "The accepted retry"
+in "The End Stages" has the rules. No other step has an extra attempt.
 
 **The problem records.** A problem is a note in the flow log with the key
 `problem`: the ID `<class>:<subject>:<cause>`, a number, the fields and the
 state `open` or `solved`. A record holds no secret. `retry.flush` completes a
-note that a kill stopped. Only the `decision` step writes problem records now.
+note that a kill stopped. These classes exist now:
+
+| Class | Written when | Solved when |
+|---|---|---|
+| `decision` | A decision ends with no usable start | A later decision of the same event and subject succeeds |
+| `fix` | A fix cycle has no attempt or no decision start left | The driver verified a fix for the same story and event, or the story is merged |
+| `merge-save` | The driver cannot save the work of an open merge, so the merge stays open. The record names the files | The same merge is saved |
 
 ## Restart Policy
 
@@ -1709,15 +1725,16 @@ story that ended in flow.json (the end rule) ───────────�
 ```
 **Note:** each box is a stage of the story record (`stories` in
 `conductor.json`). One pass does one step of each story. A new conductor
-continues each story at the stage of its record.
+continues each story at the stage of its record. A story that is queued again can
+go from `worktree` to `ran` or `merge` ("The requeue" below).
 
 | Stage | The conductor | Next stage |
 |---|---|---|
-| `worktree` | `steps.open_step` (journaled). A story in `planning` with a worktree keeps it | `plan` |
+| `worktree` | `steps.open_step` (journaled). A story in `planning` with a worktree keeps it. Then the rule of an open merge in this worktree (`openmerge.settle_worktree`) | `plan`. For a story that goes on with its done run: `ran`, or `merge` with an open merge of the epic branch |
 | `plan` | Finds the plan session of the story (kind `plan`, no mode, `step` of the story, the first of its chain, no session in `superseded`), else starts it (`plancmd.start_plan` in the worktree, with the `cli_args` of `flow.json`). Each prompt goes to `conductprompt` (kind `PLAN`). A `done` session gives the plan file, and `plan check` must give `ready` or `warnings` | `run` |
 | `run` | Finds the run session that the run-step journal marked in `flow.json`, else starts it (`runcmd.start_run` in the worktree). A prompt of the run gets one queue question (`conductprompt.ask_run`: policy key `runtime`, the safe answer of the supervisor as the recommendation, none for a text prompt, no model). A `done` run ends the stage | `ran` |
 | `ran`, `ci`, `merge` | The publish, the CI wait and the merge: "The End Stages" | `ended` |
-| `ended` | Nothing: the story is `done`, `failed`, or `blocked` with no `conflicts` in `flow.json`. A story that is queued again starts at `worktree` with a new plan session (the old one goes into `superseded`) | `worktree` |
+| `ended` | Nothing: the story is `done`, `failed`, or `blocked` with no `conflicts` in `flow.json`. A story that is queued again starts at `worktree` ("The requeue" below) | `worktree` |
 
 **The start.** `flows.ready_steps` gives the stories to start: their
 dependencies are done, and at most `MAX_ACTIVE` (3) stories are active. This is
@@ -1725,9 +1742,39 @@ the one "next ready story" path, also after a merge. A quiet or
 finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`).
 A story that is `queued` in `flow.json` while its record is in `plan`, `run`,
 `ran`, `ci` or `merge` was queued again with no pass in an end state (from
-`planning`, or while no conductor ran). It starts at `worktree` with a new plan
-session, as an `ended` story does, and waits there for its dependencies and a
-free slot.
+`planning`, or while no conductor ran). It starts at `worktree`, as an `ended`
+story does, and waits there for its dependencies and a free slot.
+
+**The requeue** (`conductstart.py`). `AP design step <id> --flow <flow> --state
+queued` starts a story again. The conductor first ends the old work: the sessions
+that still run, the run-step journal, the fix model and the open question. Then
+the newest run decides how much of the work starts again:
+
+```
+queued again ─► end the old work ─► is the newest run `done`, with each change request?
+                                      │ no                       │ yes: `resume`
+                                      ▼                          ▼
+                            save each open merge       is a merge of the epic branch open?
+                                      │                  │ no                 │ yes: it stays
+                                      ▼                  ▼                    ▼
+                                   `plan`              `ran`               `merge`
+                            new plan, new run      publish, checks      a fix attempt ends it,
+                                                   and merge            then publish and checks
+```
+**Note:** a story with a done run keeps its plan and its run. Only the end stages
+that are not complete run again. Each other story starts with a new plan.
+
+| Point | Rule |
+|---|---|
+| A done run (`conductheal.completed_run`) | The newest run of the story ended `done`, and no plan session is newer. Its worktree or its branch still exists |
+| A change request | An open change, or a change that went into the story text after the run started, needs new work ("Change Requests"). A change that comes before the story is `running` again has the same effect (`late_change`) |
+| The record | `plan_session`, `plan_file` and `run_session` stay, and `resume` is true until the story leaves `worktree`. For new work, the old plan session goes into `superseded` |
+| The merge conflict | A `saved_conflict` becomes active again ("The active and the saved conflict" in "The End Stages") |
+| The fix cycles | Each event gets a new cycle, and the timer can give its one extra attempt again (`allowance` is cleared) |
+| An open merge in the story worktree | A done run keeps a merge of the epic branch. Each other merge is saved and aborted, and so is each merge before a new plan. When the save fails, the story asks the question `worktree` |
+
+The story record changes after `flow.json`. So a kill between the two repeats the
+step: the open worktree is used again, and no second plan or run starts.
 
 **The prompts of a plan session.**
 
@@ -1791,10 +1838,10 @@ backlog item `20261210-autopilot-conductor-resume-limit-at-reset.md` records
 the gap. A plan session with a long usage limit gets no question: it waits for
 its resume after the reset.
 
-**The driver questions of a story.** A refused worktree, a start that fails,
-a plan that `plan check` refuses, a lost plan session or a stopped run gets one
-driver question of the story (`Stop the flow`, and `Try again`, `Plan again` or
-`I resumed the run`). Its text is fixed and holds ids only. Only that story
+**The driver questions of a story.** A refused worktree, an open merge that
+cannot be saved, a start that fails, a plan that `plan check` refuses, a lost
+plan session or a stopped run gets one driver question of the story (`Stop the
+flow`, and `Try again`, `Plan again` or `I resumed the run`). Its text is fixed and holds ids only. Only that story
 waits for its answer. `Plan again` puts the plan session into `superseded`, so a
 new one starts. Each other answer runs the stop path of a story. The end stages
 have their own table of questions ("The End Stages").
@@ -1803,7 +1850,8 @@ have their own table of questions ("The End Stages").
 stops the flow. `Stop the flow` is the recommendation of each such question, so
 the timer takes it when no reply comes. Then only that story is `blocked`, with
 a reason that names the question and the command that queues it again
-(`AP design step <id> --flow <flow> --state queued`). Its dependents are
+(`AP design step <id> --flow <flow> --state queued`). A merge conflict of the
+story moves to `saved_conflict` in the same write. Its dependents are
 blocked too, and the other stories go on. The reason of a question with a timer
 ends with the sentence `No reply blocks this story only.` Only the answer
 `Stop the flow` of the user (`answer.by` is `user`) stops the whole flow.
@@ -1817,6 +1865,8 @@ most `story_decision_starts` (40) starts, and the decisions of no story (the des
 and the flow) form one more group with the same limit. A story with no start
 left starts no model and sends no trivial prompt to the user ("The Story
 Stages"). A new path that starts a decision checks `decidebudget.starts_left`.
+The starts that an accepted retry of the owner adds are in the `grant` of the
+decision record. They do not count here ("The accepted retry").
 
 **The claim.** The conductor holds one claim of the label `driver` with no
 step: the stage is `plan` while a story plans and no story runs, else `run`.
@@ -1830,7 +1880,8 @@ session of each story goes through `conductlease` (`watch_set`, `end_all`);
 never started again. So the record is `done` only when each story ended in
 `flow.json` (`conductend.ended`): it is `done`, `failed`, or `blocked` with no
 `conflicts`. The note `the stories ran` is written once. A story that is
-`blocked` with `conflicts` waits for its merge, so it keeps its stage.
+`blocked` with `conflicts` waits for its merge, so it keeps its stage. A story
+with only a `saved_conflict` ended, so it does not hold the end of the epic.
 While a story is not terminal, the step stays `stories` and the state is
 `waiting` (`running` when a story record changed in the pass), and the process
 polls. A story in `ran`, `ci` or `merge` goes on in the end stages, and a
@@ -1857,17 +1908,18 @@ starts the conductor again (`conductwatch`). No chat starts a worker for it.
 
 **Kill safety.** Each step reads the story record and `flow.json` first and
 finds its earlier work: the worktree of a story in `planning`, the plan session
-that `superseded` does not name, the run session of the run-step journal and
-each decision of the same subject. So a kill and a restart start no second
-plan session, run or decision. The conductor reads the sessions through their
+that `superseded` does not name, the run session of the run-step journal, the
+done run of a story that is queued again and each decision of the same subject.
+So a kill and a restart start no second plan session, run or decision. The conductor reads the sessions through their
 `state.json` only and waits with `time.sleep(POLL_S)`. It starts no model of
 its own and calls no `wake.deliver`.
 
 ### The End Stages
 
 A story whose run is `done` goes through the end stages (Story 12,
-`conductend.py`): the publish, the CI wait and the merge. After the last story,
-the epic step (`conductepic.py`) opens the pull request of the epic and ends
+`conductend.py`): the publish, the CI wait and the merge. So does a story that is
+queued again with a done run ("The requeue" in "The Story Stages"). After the
+last story, the epic step (`conductepic.py`) opens the pull request of the epic and ends
 the flow only when that request can merge ("The epic step"). No worker
 and no chat do this work. A model runs only for failed checks and for a merge
 conflict.
@@ -1887,9 +1939,9 @@ does one step of each story, so a story that waits never holds another one.
 
 | Stage | The conductor | Next stage |
 |---|---|---|
-| `ran` | `AP publish` of the run in the story worktree (`publish_story`), once: the final fields of a publish of this run in `flow.json` skip it. With no request tool for the host (no `gh` or `glab`, or another host) there is no pull request and no CI wait, with a note in the flow log | `ci` or `merge` |
+| `ran` | First the rule of an open merge in the story worktree ("An open merge"): nothing is published over it. Then `AP publish` of the run in that worktree (`publish_story`), once: the final fields of a publish of this run in `flow.json` skip it. With no request tool for the host (no `gh` or `glab`, or another host) there is no pull request and no CI wait, with a note in the flow log | `ci` or `merge`. An open merge of the epic branch: `merge` |
 | `ci` | One lookup of the checks when it is due (`conductci.poll`). `passed`, `none` and `merged` end the stage. `failed` starts the fix cycle `ci-failed` (`conductfix`), and its `fixed` ends the stage with a new CI record. `manual`, `closed` and `unknown` ask one driver question | `merge`, or `ran` for a commit that is not published, also one that is only on the remote |
-| `merge` | `design merge` outside the story worktree (`merge_story`). A conflict starts the fix cycle `merge-conflict`. A story that is `done` waits for the end of its decision model, gets its cleanup once more and ends | `ended` |
+| `merge` | `design merge` outside the story worktree (`merge_story`). It waits with no question while the merge of the base into the epic branch is not complete (`openmerge.base_first`). A conflict starts the fix cycle `merge-conflict`. A story that is `done` waits for the end of its decision model, gets its cleanup once more and ends | `ended` |
 
 `design start` (`designstart.start_epic`) refuses a repository with no `gh` or
 `glab`: the epic needs the request tool at its start. An epic does not start
@@ -1993,6 +2045,21 @@ between the answer `Try again` and the `recheck` gives one merge later: the
 `recheck` is one write, and the story merges the commit that its record names.
 The manual `design merge` makes no such check.
 
+**The active and the saved conflict.** `flow.json` keeps the merge conflict of a
+story in one of two places. Only an active conflict is work for a fix cycle:
+
+| Fields of the story | When | Effect |
+|---|---|---|
+| `conflicts` (the files) and `conflict_sha` (the commit that conflicted): active | `design merge` found the conflict, or a merge of the epic branch is open in the story worktree. The story is `blocked`, `queued`, `planning`, `running` or `merging` | The story did not end (`flowdone.conflicted`). A fix attempt or a later publish resolves the conflict. `design merge` refuses the commit that conflicted |
+| `saved_conflict` (both fields): saved | The story became `failed` or `blocked` for another reason: a stop answer, `design step` or a dependency | The story ended, so it does not hold the end of the epic. No fix attempt starts |
+
+`flows.set_step` moves the fields in the write that changes the state, so a kill
+leaves no half state. A story that becomes `queued` gets its conflict back. A
+manual `design merge` also takes a `blocked` story with a saved conflict, when its
+published commit is a later one. When that merge conflicts again, the conflict
+stays saved. A merge that succeeds removes the fields. So nobody edits
+`flow.json` to go on with a resolution that came after a timer.
+
 **A lost network.** A publish or a merge that fails with no network asks no
 question (`conductpush.offline`): the timer of the question would stop the flow
 of a user who is away. The flow log gets one note with the problem, and a later
@@ -2003,7 +2070,8 @@ read the remote. Each other refusal asks. The epic step uses the same rule.
 A newer run, a requeue (`design step <id> --state queued`) and an end with no
 merge (`failed`) take the story away from its fix cycle (`release`). The
 conductor then stops the decision model that still runs, because it would
-commit in the worktree of the new work. It also cancels the open questions.
+commit in the worktree of the new work. It also cancels the open questions. A
+requeued story with a done run then comes back to these stages with new cycles.
 
 A story that waits for its checks stays `running` in `flow.json`. So it keeps
 its slot of `MAX_ACTIVE` (3). A story with a merge conflict is `blocked` and
@@ -2067,6 +2135,7 @@ these rules:
 |---|---|---|
 | Story | A commit of the epic branch | Keeps it: the next attempt goes on with it |
 | Story | Another commit | Saves it, then aborts it |
+| Story, before a new plan | Each commit | Saves it, then aborts it: new work never starts on an open merge |
 | Integration | A story merge that a kill stopped | Saves it, aborts it, and merges the story again |
 | Integration | The base, and the fix cycle can go on | Keeps it. Each story merge waits, with no question |
 | Integration | The base with no attempt left, or an unknown commit | Saves it, then aborts it |
@@ -2088,14 +2157,14 @@ driver pushes it (`conductepic.land`, through `epicsync.sync`).
 (recommended) and `Try again`. Its text is fixed: ids and the result class only.
 The flow log holds the problem. Only that story waits for the answer. When the
 timer takes the recommendation, only that story is `blocked` (the stop path of a
-story): its `conflicts` and `conflict_sha` move to `saved_conflict` in the same
-write, so the story ends and does not hold the end of the epic. A requeue makes
-the conflict active again. A story of the stage `ci`, `merge` or `publish` that the timer
-blocked starts again only with a requeue.
+story), and its conflict is saved ("The active and the saved conflict"). A story
+of the stage `ci`, `merge` or `publish` that the timer blocked starts again only
+with a requeue. Its run is done, so it goes on at these stages with no new plan
+and no new run.
 
 | Question | Why | `Try again` does this first |
 |---|---|---|
-| `publish` | `AP publish` was refused, it recorded no request to merge, or the story worktree cannot take a newer commit of the remote | Nothing: the next pass publishes again |
+| `publish` | `AP publish` was refused, it recorded no request to merge, the story worktree cannot take a newer commit of the remote, or the work of an open merge in it cannot be saved | Nothing: the next pass publishes again |
 | `merge` | `design merge` was refused | Nothing: the next pass merges again, or publishes a newer commit of the story first |
 | `ci-other` | The result is `manual`, `closed` or `unknown` | A new CI record: the checks are read again |
 | `ci-failed` | The limit of the fix cycle | A new cycle and a new CI record |
@@ -3137,8 +3206,8 @@ on its own path, so one change can have a different result for each story.
 | The flow is `stopping` | Refused: `flow-stopping` |
 | The story is merged | Refused: `story-merged` |
 | The story merges, or its run ended (the stages `ran`, `ci`, `merge` and `ended`: the publish, the checks and the merge wait for no change) | Refused: `run-finished` |
-| It is failed or blocked | It waits. When the story is queued again, the change goes into its story text |
-| It did not start (`queued`, the stage `worktree`, or no plan session yet) | The line "Changes asked by the user" goes into the text that `plan` gets. The epic file does not change |
+| It is failed or blocked | It waits. When the story is queued again, the change goes into its story text, and the story gets a new plan and a new run |
+| It did not start, or it is queued again (`queued`, the stage `worktree`, or no plan session yet) | The line "Changes asked by the user" goes into the text that `plan` gets. The epic file does not change |
 | Its plan session has an open draft that the user was not asked about | The answer `revise` with the changes, in place of the question to the user. The change is `applied` when the session log has the receipt of the answer |
 | Its plan session has an open question | The job of its decision model names the changes. They stay open for the next draft |
 | Its plan is ready, and no run started | The batch with no stop and no resume |
@@ -3152,6 +3221,18 @@ The conductor ends when each story is done, failed or blocked. An open change of
 a failed or blocked story then stays open. When the user queues the story again,
 the next `AP plan --step` takes the change into its text and marks it `applied`
 (`changes.take_open`).
+
+**A queued story that goes on with its done run.** A story that is queued again
+with a done run gets no new plan and no new run ("The requeue" in "The Story
+Stages"). A change would then be lost, so the conductor looks for one first
+(`changes.missed`):
+
+| The change of the story | The story |
+|---|---|
+| No change, or the done run has each change | Goes on at its first end stage that is not complete |
+| It is open, or it went into the story text after that run started | Gets a new plan and a new run, with the change in the text |
+| It comes while the story waits in the stage `worktree` | The same: the resume ends, and new work starts |
+| It comes after the story is `running` again | Is refused with `run-finished`, as for each finished run |
 
 **The batch of a running run** (`changerun.py`, `changeresume.py`,
 `changecheck.py`). One batch

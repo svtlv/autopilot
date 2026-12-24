@@ -58,6 +58,36 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.6.0
+
+Version 2.6.0 documents how a story of an epic goes on after a merge conflict, a
+time limit or your answer to a question. The change is in the CLI, so it needs a
+CLI that has it. The minimum CLI version of the plugin stays 1.1.0.
+
+```
+you queue a story again ─┬─ its run is done ──► publish ─► checks ─► merge
+                         └─ each other case ──► a new plan ─► a new run
+```
+**Note:** a story with a finished run keeps its plan and its run. The driver does
+only the work that is left. A change request that the run does not have needs a
+new plan.
+
+| Case | Before | Now |
+|---|---|---|
+| You queue a story with a finished run again | It got a new plan and a new run | It goes on at the publish, the checks or the merge |
+| No reply to the question about a merge conflict | The driver forgot the conflict, and a later fix could not merge | The story is `blocked`, and its conflict is saved. A later fix can merge, and the epic does not wait for the story |
+| A stopped decision model leaves a merge open | The driver aborted the merge and lost its staged files, or a new plan started on top of it | The driver keeps the merge, or saves its files and gives them to the next fix attempt |
+| A decision model reaches its time limit after its commit | A new model started | The driver publishes, tests and merges that commit |
+| You accept a retry after the last fix attempt | The driver did not use your answer: it asked the limit question | The driver starts one more attempt, each time |
+| No reply, and the recommended answer is a retry | The same | One more attempt, one time for each event of a story |
+
+`fix_retry_delay` in `[limits]` has an effect now: it is the time before the next
+fix attempt (0 by default). A fix cycle that has no attempt left writes a problem
+record.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "The Story
+Stages" and "The End Stages".
+
 ## What Is New in 2.5.0
 
 Version 2.5.0 documents one retry rule. Its limits are in the `[limits]`
@@ -145,7 +175,7 @@ the driver does each step. `AP` is the driver; see
 |---|---|---|
 | Driver runs the steps | The conductor (`AP flow conduct`) runs each step of an epic: the design, each plan, each run, the publish, the CI wait, the merge and the final pull request. It runs a SIMPLE flow up to the publish, and the flow ends there. If the publish makes a pull request, you merge it. | [The Conductor and Its Chat](#the-conductor-and-its-chat), [Driver Commands](#driver-commands) |
 | Decision model | At an event that needs a decision, the driver starts a short model session (`claude -p` or `codex exec`). `AP decide start`, `AP decide wait` and `AP decide show` are debug commands. | [Driver Commands](#driver-commands) |
-| Change requests | You can add a change request to a flow while its epic is designed or its stories plan or run. A SIMPLE flow takes changes while it plans and runs. `AP change add` records it. `AP change list` and `AP change show` show it. The conductor applies it to the draft, the plan or the run that it targets. The driver refuses a change when the run of the story is finished (`run-finished`, also during the publish, the CI wait and the merge) or when the story is merged (`story-merged`). A change for a failed or blocked story waits until you queue that story again (`AP design step <id> --flow <flow> --state queued`). If the conductor ends first, the change stays open. | [Driver Commands](#driver-commands) |
+| Change requests | You can add a change request to a flow while its epic is designed or its stories plan or run. A SIMPLE flow takes changes while it plans and runs. `AP change add` records it. `AP change list` and `AP change show` show it. The conductor applies it to the draft, the plan or the run that it targets. The driver refuses a change when the run of the story is finished (`run-finished`, also during the publish, the CI wait and the merge) or when the story is merged (`story-merged`). A change for a failed or blocked story waits until you queue that story again (`AP design step <id> --flow <flow> --state queued`). The story then gets a new plan and a new run with the change. If the conductor ends first, the change stays open. | [Driver Commands](#driver-commands) |
 | Ralphex design step | The plan runner writes the epic (`ralphex --design`) and reviews it (`--design-review`). `AP design create` and `AP design review` start these sessions. | [Skills](#skills), [Driver Commands](#driver-commands) |
 | Epic gate | An epic needs `ralphex.windows` v1.7.0-windows.7 or newer. With an older runner, `AP setup-check` shows the item `epic_runner` and the flow refuses an epic. SIMPLE flows are not affected. | [The Gate for New Work](#the-gate-for-new-work), [Requirements](#requirements) |
 | Design model | The new key `design_model` of `.ralphex/config` pins the model of the design sessions. Setup offers it. | [Setup](#setup) |
@@ -230,7 +260,7 @@ or a lost chat loses no work.
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
 | A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes: the request is ready to merge when you get the report. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
-| A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
+| A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. With no reply, the story stays `blocked`, and its conflict is saved. The stories that do not need it go on. When you queue the story again, it goes on with its finished run. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged after its pull request checks pass. It is also merged with no CI wait (the flow log says why) when it has no pull request, when the driver cannot read the URL of the pull request, when its host is not GitHub or GitLab, or when `gh` or `glab` is missing. A valid pull request whose host shows no check after `no_checks_wait` (5 minutes by default) is merged too. |
 | The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
@@ -975,7 +1005,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.5.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.6.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

@@ -245,13 +245,14 @@ The rules for an open merge:
 **Files:**
 - Modify: `plugin/skills/autopilot/references/driver.md`, `AGENTS.md`, `docs/backlog/README.md`
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `SKILL.md`, `README.md`, `tests/test_release_versions.py`
+- Modify: `plugin/README.md` (the news of 2.6.0 and the version), `plugin/skills/autopilot/references/recovery.md`, `docs/backlog/20261211-autopilot-requeue-after-the-conductor-ended.md` (its link to a deleted item), `tests/test_agents_md.py`, `tests/test_autopilot_release.py` (they check the version and its news)
 - Delete: `docs/backlog/20261217-autopilot-fix-answer-after-last-attempt.md`, `docs/backlog/20261210-autopilot-requeue-open-merge.md`
 
-- [ ] In `driver.md`, update "The Story Stages", "The End Stages" and "The Retry Limits". Describe the resume, the saved conflict, the open merge and the extra attempt.
-- [ ] In `driver.md`, update "Change Requests" for the queued story that resumes.
-- [ ] In `AGENTS.md`, add the rules: only `openmerge` aborts a merge that can hold work, and only an accepted answer grants starts.
-- [ ] Remove the two backlog items with `git rm`. Remove their index lines, and correct the list numbers.
-- [ ] Raise the plugin version from 2.5.0 to 2.6.0 in each place that `AGENTS.md` names.
-- [ ] Set `PLUGIN_VERSION` to `2.6.0` in `tests/test_release_versions.py`.
-- [ ] Run `python3 scripts/validate_plugins.py`.
-- [ ] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions tests.test_plugin_contract`.
+- [x] In `driver.md`, update "The Story Stages", "The End Stages" and "The Retry Limits". Describe the resume, the saved conflict, the open merge and the extra attempt.
+- [x] In `driver.md`, update "Change Requests" for the queued story that resumes.
+- [x] In `AGENTS.md`, add the rules: only `openmerge` aborts a merge that can hold work, and only an accepted answer grants starts.
+- [x] Remove the two backlog items with `git rm`. Remove their index lines, and correct the list numbers.
+- [x] Raise the plugin version from 2.5.0 to 2.6.0 in each place that `AGENTS.md` names.
+- [x] Set `PLUGIN_VERSION` to `2.6.0` in `tests/test_release_versions.py`.
+- [x] Run `python3 scripts/validate_plugins.py`.
+- [x] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions tests.test_plugin_contract`. Result: all 244 tests passed. `tests.test_autopilot_release` and `tests.test_autopilot_import` also read these documents, and they passed.

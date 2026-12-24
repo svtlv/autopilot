@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+LIMITS_HEADING = '## What Is New in 2.5.0'  # the retry limits
 SIDE_HEADING = '## What Is New in 2.4.0'  # the side work and the end of the old chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
@@ -180,12 +181,22 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(SIDE_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(LIMITS_HEADING))
         part = whats_new(CURRENT_HEADING)
-        for word in ('`[limits]`', 'story_decision_starts', '`AP doctor`', '`AP report`', '1.1.0'):
+        for word in ('queue a story', 'conflict is saved', 'leaves a merge open', 'one more attempt',
+                     '`fix_retry_delay`', '`[limits]`', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_5_0_names_the_retry_limits(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(LIMITS_HEADING + '\n'), 1)
+        self.assertLess(text.index(LIMITS_HEADING), text.index(SIDE_HEADING))
+        part = whats_new(LIMITS_HEADING)
+        for word in ('`[limits]`', 'story_decision_starts', '`AP doctor`', '`AP report`', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
 
     def test_the_part_of_the_manifest_version_says_that_agrouter_is_recommended(self):
         part = whats_new(RELEASE_HEADING)
