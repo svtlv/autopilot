@@ -107,15 +107,13 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The Bash wrapper skips `.notes.md`; the driver counts it. The Windows wrapper counts it too.
 64. [Repair a pending decision whose job names a CLI version that is gone](20261216-decision-job-names-the-old-cli-after-an-upgrade.md) (P3).
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
-65. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
-    The finder gives `--version` 4 seconds; under a high load (about 31) the hook prints nothing and the test fails with a JSON error.
-66. [Stop a SIMPLE run from changing its own limits](20261223-autopilot-simple-run-edits-the-limits.md) (P3).
+65. [Stop a SIMPLE run from changing its own limits](20261223-autopilot-simple-run-edits-the-limits.md) (P3).
     Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
-67. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
+66. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
-68. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
+67. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
     A retry that waits can start a model after the user answered the prompt.
-69. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
+68. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds and a test helper permits 60 seconds. At a load above 60 both are too short.
 
 ## Not worth doing now (`worth: no`)

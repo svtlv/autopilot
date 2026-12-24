@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, conductci, conductfix, conductprogress, conductrec, decide, decidecheck, epicstory,
-    flows, openmerge, publish, retry)
+    ciwait, conductci, conductfix, conductprogress, conductrec, decide, decidecheck, decidejob,
+    epicstory, flows, openmerge, publish, retry)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -577,6 +577,34 @@ class Results(ResumeCase):
         self.on_remote['story/1'] = pushed
         self.advance()
         self.assertEqual((self.stage(), self.merges), ('ran', []))
+
+    def test_a_publish_by_hand_during_the_wait_starts_the_checks_of_its_commit(self):
+        self.to_ci()
+        new = self.commit('1', 'new.txt')
+        self.model_publishes()  # the user runs `AP publish`: the record has the old commit
+        self.head_checks(new, run_check('SUCCESS'))
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merges), ('ci', new, []))
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((self.states()['1'], self.merged()), ('done', [new]))
+
+    def test_a_publish_by_hand_during_the_wait_of_a_fix_keeps_the_used_attempts(self):
+        ref = self.failed_checks()
+        fix = self.commit('1', 'fix.txt')
+        self.model_publishes()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.checks_run()
+        with mock.patch.object(decidejob, 'CHECK_WAIT_S', 0):
+            self.advance()  # slow checks: the same cycle waits for them
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.used(CI)), ('ci', fix, 1))
+        new = self.commit('1', 'new.txt')
+        self.model_publishes()
+        self.head_checks(new, run_check('SUCCESS'))
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.used(CI)), ('ci', new, 1))
+        self.advance()
+        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), new)))
 
     def test_the_check_of_a_fix_takes_no_result_of_another_head(self):
         ref = self.failed_checks()

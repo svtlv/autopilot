@@ -331,12 +331,20 @@ def ci_stage(conductor, sid, step, story, info):
 
 def other_head(flow, sid, step, story):
     """The checks have no result. When the lookup of this pass found another head of the request, a
-    commit that somebody pushed goes to `ran`. An older head only waits. story: as before the
-    lookup, so the remote is read once for each lookup."""
+    commit that somebody pushed goes to `ran`. A commit that somebody published during the wait gets
+    its own CI record: the old one never has a result now. The fix cycles and their attempts stay.
+    An older head only waits. story: as before the lookup, so the remote is read once for each
+    lookup."""
     fresh = conductrec.story(conductrec.read(flow), sid)
-    if fresh['ci'] != story['ci'] and conductci.other_head(fresh['ci']) \
-            and conductpush.behind(flow, sid, step, story['run_session']):
+    if fresh['ci'] == story['ci'] or not conductci.other_head(fresh['ci']):
+        return None
+    if conductpush.behind(flow, sid, step, story['run_session']):
         return publish_again(flow, sid, fresh)
+    url, sha = step.get('pr') or fresh['ci']['url'], step.get('published_sha')
+    if conductci.stale(fresh['ci'], sha):
+        conductrec.update_story(flow, sid, ci=conductci.wait_for(fresh, url, sha))
+        note(flow, f'story {sid} has a new commit: its checks start again',
+             'a publish came during the wait for the checks')
     return None
 
 

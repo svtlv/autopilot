@@ -96,6 +96,8 @@ SPLIT = {'test_autopilot_kill': 4}
 ALONE = (
     # a child process must print its line within 3 s: on a busy machine Python can start later
     'test_run_tests.RunTests',
+    # the finder gives `--version` of the real CLI 4 s: on a busy machine the hook prints nothing
+    'test_plugin_calls_cli.Hook',
 )
 
 

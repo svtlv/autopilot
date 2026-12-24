@@ -21,7 +21,3 @@ The open question: is a test that depends on the load of other programs worth a 
 - [ ] The side line test proves that a start ends no wait, and the start time of a process does not change its result. For example, it counts the waits and reads no clock.
 - [ ] The tests of `FlowRepo.ap` still end when a command hangs.
 - [ ] No test raises a time limit.
-
-## Related work
-
-- [The hook test has the same cause](20261217-hook-test-fails-under-load.md).
