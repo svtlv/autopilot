@@ -1917,7 +1917,7 @@ A story whose remote has no host goes from `ran` to `merge` at once.
 | Stage | The conductor | Next stage |
 |---|---|---|
 | `ran` | `AP publish` of the run in the story worktree (`publish_story`), once: the final fields of a publish of this run in `flow.json` skip it. Only a remote with no host, such as a local folder, has no checks to wait for (`no_host`). Each other story waits for its checks, also one with no request | `ci`, or `merge` for a remote with no host |
-| `ci` | One read of the checks when it is due (`conductci.poll`). A result that permits the merge ends the stage. `failed` starts the fix cycle `ci-failed` (`conductfix`), and its `fixed` ends the stage too. Each other result is no proof: the story becomes `blocked` with no question | `merge`, or `ran` for a commit that is not published, also one that is only on the remote |
+| `ci` | One read of the checks when it is due (`conductci.poll`). A result that permits the merge ends the stage. `failed` starts the fix cycle `ci-failed` (`conductfix`), and its `fixed` ends the stage too. A conflict of the request ends the wait ("The merge after a conflict"). Each other result is no proof: the story becomes `blocked` with no question | `merge`, or `ran` for a commit that is not published, also one that is only on the remote |
 | `merge` | `design merge` outside the story worktree (`merge_story`), only with a proof for the published commit. With no proof, the story goes back to its checks (`recheck`). A conflict starts the fix cycle `merge-conflict`. A story that is `done` waits for the end of its decision model, gets its cleanup once more and ends | `ended`, or `ci` |
 
 `design start` (`designstart.start_epic`) refuses a repository with no `gh` or
@@ -1985,9 +1985,9 @@ the exact commit that it merges (`proof_of`). One of these is a proof:
 With no proof, `recheck` sends the story back to the stage `ci`, with new fix
 cycles, in one write. A commit that has a CI record goes on with its old wait.
 So a commit with no result, and an old story in the stage `merge`, read their
-checks first. A story whose publish did not end goes back to `ran`. A failed
-result of an older commit needs no fix: the story waits for the checks of the
-published commit (`conductci.stale`). The manual `design merge` reads no checks,
+checks first. A story whose publish did not end goes back to `ran`. A publish
+during the wait moves the wait to the new commit (`conductci.stale`), so a failed
+result of an older commit needs no fix. The manual `design merge` reads no checks,
 but it refuses a story that is blocked with no proof.
 
 **The merge after a conflict.** The decision model only makes and publishes the
@@ -2012,6 +2012,10 @@ commit. Then it merges it.
   such a story is `strict`: a `none` needs a merge state that is not `unknown`
   ("The Result of a Commit"). When the host still says `conflict` and no check is
   required, the story goes on to `design merge`, which finds the conflict by Git.
+- A required check never starts for a request with a conflict. So when the host
+  says `conflict`, the driver makes a trial merge in Git, which changes no branch
+  (`conductpush.epic_conflicts`, Git 2.38 or later). With a conflict there too,
+  it records the conflict and starts `merge-conflict`, with no `design merge`.
 - A kill between the answer `Try again` and the `recheck` gives one merge later:
   the `recheck` is one write, and the story merges the commit that its record
   names.

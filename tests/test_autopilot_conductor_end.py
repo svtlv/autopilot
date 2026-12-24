@@ -441,6 +441,17 @@ class Checks(EndCase):
             self.advance()  # it waits for no `ci_wait`
         self.assertEqual((self.stage(), self.merges), ('ran', []))
 
+    def test_a_publish_during_the_wait_moves_the_wait_to_the_new_commit(self):
+        self.to_ci()
+        self.checks_run()
+        self.advance()
+        later = commit_of('1', 99)
+        self.edit_step('1', published_sha=later)  # `AP publish` while the old checks still run
+        self.host_has(request('1'), headRefOid=later)
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['sha'], self.merges),
+                         ('ci', later, []))
+
     def test_a_story_that_changes_during_the_read_gets_no_result_in_this_pass(self):
         self.to_ci()
         real = cihost.read
@@ -966,6 +977,31 @@ class Resolutions(EndCase):
         self.assertEqual((self.merged(), self.states()['1'], self.stage()),
                          ([old, new], 'done', 'ended'))
         self.assertEqual((len(self.decisions(MERGE)), self.open_questions()), (1, []))
+
+    def test_a_conflict_with_a_required_check_that_never_starts_gets_its_fix(self):
+        line = self.tree / 'both.txt'
+        line.write_text('the story\n')
+        self.git(self.tree, 'add', line.name)
+        self.git(self.tree, 'commit', '-qm', 'the story side')
+        old = self.git(self.tree, 'rev-parse', 'HEAD')
+        other = Path(self.tmp.name) / 'other'
+        self.git(self.tree, 'worktree', 'add', '-q', str(other), EPIC['branch'])
+        (other / line.name).write_text('another story\n')
+        self.git(other, 'add', line.name)
+        self.git(other, 'commit', '-qm', 'the epic side')
+        self.edit_step('1', published_sha=old)
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['sha']), ('ci', old))
+        self.checks(merge='conflict', headRefOid=old)  # no check row: the host starts no workflow
+        rules = cihost.Rules((), ('test',), None)
+        with mock.patch.object(cihost, 'rules', return_value=rules), \
+                mock.patch.object(conductpush, 'epic_remote', return_value=(
+                    str(self.tree), None, '')):
+            self.advance()
+        step = self.step_info()
+        self.assertEqual((step['state'], step['conflicts'], step['conflict_sha'], self.stage()),
+                         ('blocked', [line.name], old, 'merge'))
+        self.assertEqual((self.merges, self.problems()), ([], []))
 
     def test_failed_checks_of_a_resolution_start_the_ci_cycle_and_no_merge(self):
         old = self.conflict()

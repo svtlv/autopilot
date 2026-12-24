@@ -31,7 +31,9 @@ it). A host runs no checks for a request that has a conflict, so a `none` of a r
 proves nothing. With `strict`, a `none` counts only with a state that is not `unknown`. With
 `with_state` (the final request of an epic), this is the rule for each result that permits the merge.
 Such an `unknown` is a failed read (`merge-unknown`), so a host that never says it ends in `unknown`.
-A request that the host still calls `conflict` is no wait: the merge finds its conflict by Git.
+A request that the host still calls `conflict` is no wait: the merge finds its conflict by Git. A
+required check with no row still waits here. `conductend` then finds the conflict of a story with a
+trial merge in Git, and it starts the conflict fix with no `design merge`.
 
 The caller gives the limits (`Limits`, from `retry.ci_limits`): this module reads no config. After a
 failed read, the next one comes `delay` later, else POLL_S later.

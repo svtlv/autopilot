@@ -126,6 +126,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
 72. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
+73. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
+    One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
 
 ## Not worth doing now (`worth: no`)
 

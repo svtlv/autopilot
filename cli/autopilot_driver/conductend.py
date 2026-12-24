@@ -280,13 +280,18 @@ def ci_stage(conductor, sid, step, story, info):
     if fresh and entry['cause'] == ciwait.OTHER_HEAD \
             and conductpush.behind(flow, sid, step, story['run_session']):
         return publish_again(flow, sid, story)  # a push of the user: no wait until `ci_wait` ends
-    if result is None:
-        return None
     if result in ciwait.MERGEABLE:
         return to_merge(flow, sid, step, story, f'the result of its checks: {result}')
     if conductci.stale(story['ci'], step.get('published_sha')) \
             and (result != 'failed' or conductfix.idle(story)):
-        return recheck(flow, sid)  # the result is of an older commit: no fix, and no block
+        return recheck(flow, sid)  # the wait is of an older commit: no fix, and no block
+    if fresh and result != 'failed' and entry['merge'] == 'conflict' \
+            and entry['cause'] != ciwait.OTHER_HEAD:
+        files = conductpush.epic_conflicts(flow, step.get('published_sha'))
+        if files:  # the host runs no checks for this request: no wait for them
+            return conflict_found(flow, sid, step, files)
+    if result is None:
+        return None
     if result != 'failed':
         return no_proof(flow, sid, proof_key(entry, url), entry)
     out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
@@ -307,6 +312,22 @@ def ci_stage(conductor, sid, step, story, info):
         return None
     # the checks of the fix need the user: the next read of them blocks the story
     conductrec.update_story(flow, sid, **dict(renewed(story), ci=ci))
+    return None
+
+
+def conflict_found(flow, sid, step, files):
+    """Git and the host say that the published commit conflicts with the integration branch: the
+    state of a `design merge` that stopped, then the stage `merge`, whose fix cycle takes it. A kill
+    between the two writes does both again. None."""
+    try:
+        flows.set_step(flow, sid, 'blocked',
+                       reason=f"merge conflict with the integration branch: {', '.join(files[:5])}",
+                       extra={'conflicts': files, 'conflict_sha': step.get('published_sha')})
+    except flows.FlowError:  # the story ended meanwhile: the next pass looks again
+        return None
+    conductrec.update_story(flow, sid, stage='merge')
+    note(flow, f'the request of story {sid} has a conflict: no wait for its checks',
+         f'{len(files)} conflict file(s)')
     return None
 
 

@@ -136,6 +136,23 @@ def in_epic(flow, tip):
     return steps.git(folder, 'merge-base', '--is-ancestor', tip, there)[0] == 0
 
 
+def epic_conflicts(flow, sha):
+    """The conflict files of a trial merge of the commit sha into the integration branch: the one of
+    the remote when Git can read it, else the local one. It changes no branch and no worktree. Empty
+    when the merge is clean or Git cannot tell (Git before 2.38 has no such trial merge)."""
+    folder, remote, _ = epic_remote(flow)
+    branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
+    if not branch or not sha:
+        return []
+    there = remotes.remote_sha(folder, remote, branch) if remote else ''
+    if there:
+        remotes.fetch_pushed(folder, remote, branch)
+    code, out = common.run_quiet(
+        ['git', 'merge-tree', '--write-tree', '--name-only', '--no-messages',
+         there or f'refs/heads/{branch}', sha], cwd=str(folder), timeout=300, stderr=False)
+    return out.splitlines()[1:] if code == 1 else []  # the first line is the tree
+
+
 def newer(flow, step):
     """True when the story has another commit than the published one, here or on the remote, and
     the epic does not have it yet. The user can push a commit and merge the request on the host:
