@@ -6,7 +6,8 @@ Each watchdog check looks at each record:
 
     no work      the flow is pending or quiet, a complex flow is finished, the record is `done`,
                  `stopped` or `refused`. A simple flow that is published but not closed still
-                 has work (`simplestory.has_work`)
+                 has work (`simplestory.has_work`). A flow with the mark of a reopening that a
+                 kill stopped (`flowreopen.MARK`) has work, also when it or its record is `done`
     live         a live conductor holds the record or its process lock: the watchdog stays alive
     restarted    a lost conductor: the detached start `conductlaunch.start(flow, 'watchdog')`
     retry        the start failed: the next check tries again
@@ -19,12 +20,12 @@ of the base: the conductor continues at the step of its record.
 
 The keys of a check result are `conductor <flow>`: the wake passes use the flow id.
 
-Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flows`, `guard`,
-`termlease` and `wake`. Only `watchdog` imports it.
+Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flowreopen`, `flows`,
+`guard`, `termlease` and `wake`. Only `watchdog` imports it.
 """
 import contextlib
 
-from . import common, conductlaunch, conductrec, flowdone, flows, guard, termlease
+from . import common, conductlaunch, conductrec, flowdone, flowreopen, flows, guard, termlease
 from .wake import deliver, wake_mode
 
 KEY = 'conductor'  # the key of a conductor in a check result: `conductor <flow>`
@@ -61,8 +62,10 @@ def work_left(flow):
     if info.get('conduct') is True and info.get('kind') in flows.KINDS \
             and (info.get('state') or 'active') == 'active' and conductrec.read(flow) is None:
         conductrec.update(flow)  # `flow start` stopped before the record: the intent is kept
-    rec = conductrec.pending(flow, flowdone.flow_finished(info), info)
-    return info, rec
+    if flowreopen.MARK in info and flowreopen.due(flow, info):  # also in a done flow
+        rec = conductrec.read(flow)
+        return info, None if rec.get('refused') else rec
+    return info, conductrec.pending(flow, flowdone.flow_finished(info), info)
 
 
 def check_flow(flow):

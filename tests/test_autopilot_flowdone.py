@@ -14,7 +14,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import common, flowdone, flows, wake, wakecmd, wakeplan  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, conductrec, flowdone, flows, wake, wakecmd, wakeplan)
 from autopilot_driver.supervisor import attention  # noqa: E402
 import test_autopilot_wake as wakes  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -40,6 +41,21 @@ class Finished(unittest.TestCase):
             with self.subTest(info['kind']):
                 self.assertTrue(flowdone.flow_finished(info))
                 self.assertFalse(flowdone.flow_finished(dict(info, reopened=1.0)))
+
+
+class Question(FlowState):
+    """A new question opens a done flow; a runner launch goes through `flowreopen`."""
+
+    def test_it_opens_the_flow_and_gives_no_conductor_back(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        conductrec.update(flow, state='done', step='done')
+        finish(flow)
+        with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
+            flowdone.reopen(flow)
+        info = flows.load_flow(flow)
+        self.assertEqual(info['state'], 'active')
+        self.assertIn('reopened', info)
+        self.assertEqual(conductrec.read(flow)['state'], 'done')
 
 
 class Supervisor(FlowState):

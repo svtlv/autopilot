@@ -24,6 +24,8 @@ Rules:
 - For `merge-conflict`, the tip must also have the other side of the conflict (`save_conflict`: the
   commit of the epic branch, or for the story `epic` the commit of the base).
 - A decision of an older version has no `head`: the commit that failed or conflicted counts then.
+- The model must have made the commit: the tip is `end_head` of the decision (`decide`). A commit of
+  the owner is no fix. Only the retry that the user chose takes each later commit (`ANY`).
 - `fix_commit` makes no network call and ends at its first `no`: `decide` and `conductfix` call it
   in each pass. `open_stage` reads the remote once, after the commit is found.
 
@@ -37,6 +39,7 @@ from . import (
 
 CHECKS_FAILED, CONFLICT = 'ci-failed', openmerge.EVENT  # the events whose fix is a commit
 FIX, RAN, CI, MERGE = 'fix', 'ran', 'ci', 'merge'  # the stages; `fix` is a fix attempt
+ANY = object()  # `end` of `fix_commit`: no check of who made the commit
 
 
 def step_of(info, sid):
@@ -67,9 +70,10 @@ def has_commit(wt, sha, tip):
 
 # the four facts ------------------------------------------------------------------------------------
 
-def fix_commit(flow, sid, event, head=None):
+def fix_commit(flow, sid, event, head=None, end=ANY):
     """The commit of a complete fix in the worktree of story sid, or None. head: the commit of the
-    branch when the decision started. A story that is merged needs no fix: its merged commit."""
+    branch when the decision started. end: `ANY`, else `end_head` of the decision: the tip must equal
+    it, so None gives no commit. A story that is merged needs no fix: its merged commit."""
     if event not in (CHECKS_FAILED, CONFLICT):
         return None
     info = flows.load_flow(flow) or {}
@@ -80,6 +84,8 @@ def fix_commit(flow, sid, event, head=None):
     old = head or (conflict if event == CONFLICT else (story['ci'] or {}).get('sha'))
     tip, wt = tip_of(step), step.get('worktree')
     if not old or tip in (None, old) or event == CONFLICT and tip == conflict:
+        return None
+    if end is not ANY and tip != end:
         return None
     if openmerge.merge_head(wt) or not has_commit(wt, old, tip):
         return None
@@ -107,10 +113,10 @@ def merged_there(info, sid, tip):
         info, 'merge-base', '--is-ancestor', tip, f'refs/heads/{branch}')[0] == 0
 
 
-def open_stage(flow, sid, event, head=None):
+def open_stage(flow, sid, event, head=None, end=ANY):
     """The first stage of story sid that is not complete after a fix of the event: FIX, RAN, CI or
-    MERGE."""
-    tip = fix_commit(flow, sid, event, head)
+    MERGE. head and end: see `fix_commit`."""
+    tip = fix_commit(flow, sid, event, head, end)
     if tip is None:
         return FIX
     info = flows.load_flow(flow) or {}

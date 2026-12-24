@@ -58,6 +58,32 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.11.0
+
+Version 2.11.0 documents how a flow goes on after its conductor ended. Before,
+a story that you queued again then stayed `queued`, and nothing ran it. Now the
+driver opens the flow again and starts a conductor. The change is in the CLI,
+so it needs a CLI that has it. The minimum CLI version of the plugin stays
+1.1.0.
+
+| Situation | What the driver does |
+|---|---|
+| You queue a story again (`AP design step <id> --flow <flow> --state queued`) | It opens the flow and starts a conductor. The story keeps its branch, commits and sessions. |
+| A kill stops this | `flow recover` gives one `continue` item: `AP flow conduct --flow <flow>`. The watchdog can also finish it. |
+| You resume or start a run in an ended flow | It opens the flow again. A simple flow gets its conductor back. |
+| The flow is stopped, or its final pull request is merged or cannot be read | It refuses and writes nothing. When it cannot read the request, check the network and the `gh` or `glab` login, then run the command again. |
+| A try waits for its delay, or a story cannot go on | It records the time of the next try, or the exact blocker with the next command. |
+
+A decision model also changes. The driver takes a commit as its fix only when
+the model made it. A commit that you make is taken only when you answer the
+question of that decision.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "How an
+ended flow opens again".
+
+**Note:** each row is one situation. A requeue also gives the story new tries.
+The limit `story_decision_starts` stays, because it is a budget.
+
 ## What Is New in 2.10.0
 
 Version 2.10.0 documents two changes of the final steps. A publish that fails
@@ -422,10 +448,11 @@ branch. A story worktree lives only until its merge.
            the work is published
  active ──────────────────────────► done ──► final report, no watcher
    ▲                                  │
-   └────── a new run in the flow ─────┘
+   └── new work (see the note) ───────┘
 ```
 **Note:** the publish ends the flow. A new run, also after `AP resume`, opens it
-again.
+again. A requeue and `AP flow conduct` open it too. A stopped flow or a merged
+final pull request keeps it closed.
 
 | Situation | Behavior |
 |---|---|
@@ -648,7 +675,7 @@ starts the watchdog when none runs.
 |---|---|
 | A supervisor dies | The next check resumes the session: the same flow, the same step. The chat shows `↻ The watchdog restarted the lost session ...`. |
 | The lost run waits for a usage limit | The watchdog waits until 2 minutes after the reset. |
-| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. |
+| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. One exception: it finishes a reopening that a kill stopped. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
 | The CLI is updated | The next session start replaces the older watchdog, also one of the 2.2.1 plugin. The runs continue. |
@@ -853,7 +880,7 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |
@@ -895,8 +922,9 @@ The CLI runs from a copy of `cli/` alone.
 | `templaterecord`, `configvalid`, `configchanges`, `configwrite` | the questions after a new version: the record of the config templates, the validity check, the open changes and the write of one change |
 | `plancheck`, `sessions`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `prhost`, `readiness`, `control`, `sessionstop`, `resumematch` | plans and runs: `check-plan`, session start and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the requests on the host and their record, the reasons for a draft, stop and resume, the stop of an old session that must run no more (`sessionstop`), the checks of the session resume |
 | `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `termreport`, `termwatch`, `termcmd`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, its text for a terminal, the terminal watcher of a flow, its commands, agrouter log lines per session |
-| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `openmerge`, `mergefiles`, `epicsync`, `epicdirty`, `epicready`, `epicstory`, `epicstage`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `conductprompt`, `conductstart`, `conductstory`, `conductepic`, `conductend`, `conductover`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `publishretry`, `conductfix`, `fixtries`, `conductprogress`, `conductfail`, `conductstop`, `conductheal`, `conductlaunch`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck`, `side`, `sideplace`, `sidecli` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the save of an open merge before its abort, the files of an open merge, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the start of a story and the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan, the record of the side work and its work place (a worktree, a folder or none), the commands `side start`, `side show`, `side done`, `side list` and `side clean`, and the clean-up of a side worktree |
+| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `openmerge`, `mergefiles`, `epicsync`, `epicdirty`, `epicready`, `epicstory`, `epicstage`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `conductprompt`, `conductstart`, `conductstory`, `conductepic`, `conductend`, `conductover`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `publishretry`, `conductfix`, `fixtries`, `conductprogress`, `conductfail`, `conductstop`, `conductheal`, `conductlaunch`, `conductentry`, `conductor`, `conductsimple`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck`, `side`, `sideplace`, `sidecli` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the save of an open merge before its abort, the files of an open merge, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the start of a story and the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the repairs of the story stages after a kill, the detached start of the conductor, the process of `flow conduct` with its lock, the conductor itself, its passes over a SIMPLE flow, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan, the record of the side work and its work place (a worktree, a folder or none), the commands `side start`, `side show`, `side done`, `side list` and `side clean`, and the clean-up of a side worktree |
 | `retry`, `retrykeys` | the retry rule and its key tables: the limits of `[limits]` in the autopilot config, their sources, the bad keys, the repository of the limits, the count of the tries and the problem records |
+| `flowreopen` | the one function that opens an ended flow again, and the reasons that keep it closed |
 | `account`, `chataccount`, `quota`, `quotadisk` | the account record of a session, a limit episode and the chat of a flow, and `quota-probe` (see "Which Account Is Limited" in [limits.md](skills/autopilot/references/limits.md)) |
 | `acctswitch`, `switchreport`, `sessioncarry` | the account switch: move the sessions to the new account of the chat, the `ACCOUNT CHANGED` text, and the copy of the conversation files in `resume` |
 | `hostenv`, `jobs`, `sleepguard`, `probe`, `proberesume`, `probeaccount` | the supervisor outside the chat: the clean environment, the user job and its fallback, the sleep assertion, and the checks `probe host-lifetime`, `probe codex-resume` and `probe account-resume` |
@@ -1099,7 +1127,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.10.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.11.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

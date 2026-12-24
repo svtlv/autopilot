@@ -11,6 +11,7 @@ scripts/run_tests.py.
 """
 from pathlib import Path
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -19,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    conductci, conductfix, conductprogress, conductrec, decide, decidecheck, epicstory,
+    common, conductci, conductfix, conductprogress, conductrec, decide, decidecheck, epicstory,
     flows, openmerge, publish, retry)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
@@ -163,28 +164,111 @@ class Timeout(ResumeCase):
         self.assertEqual((self.decision(ref)['problem'], self.stage()), ('no-merge', 'ran'))
         self.assertEqual(self.decisions(MERGE), [ref])
 
-    def test_a_commit_during_the_delay_of_the_retry_starts_no_model(self):
+    def test_a_commit_of_the_owner_during_the_delay_is_not_taken(self):
+        self.limits(decision_retry_delay='5m')
+        ref = self.failed_checks()
+        self.times_out(ref)
+        self.advance()
+        published = len(self.publishes)
+        self.commit('1', 'by-owner.txt')
+        self.advance()
+        self.assertEqual(self.decision(ref)['state'], 'waiting')
+        with mock.patch.object(common, 'now', return_value=time.time() + 600):
+            self.advance()
+        self.assertEqual(len(self.decision(ref)['starts']), 2)
+        self.times_out(ref)  # the second start makes no commit
+        self.advance()
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], rec['problem']), ('settled', 'session-failed'))
+        self.assertEqual((self.stage(), len(self.publishes), len(self.open_questions())),
+                         ('ci', published, 1))
+
+    def waits_with_a_commit_of_the_owner(self):
+        """The driver question waits, and then the owner commits a part of a fix: (ref, qid,
+        the publishes before)."""
+        ref = self.failed_checks()
+        qid = self.model_gives_up(ref)
+        self.advance()
+        published = len(self.publishes)
+        self.commit('1', 'part.txt')
+        self.advance()
+        return ref, qid, published
+
+    def test_a_commit_of_the_owner_while_the_question_waits_needs_try_again(self):
+        ref, qid, published = self.waits_with_a_commit_of_the_owner()
+        self.assertEqual([q['qid'] for q in self.open_questions()], [qid])
+        problem = f"decision:1:{ref.partition('.')[2]}"
+        self.assertEqual(retry.problems(self.flow)[problem]['state'], retry.OPEN)
+        self.assertEqual((self.stage(), len(self.publishes)), ('ci', published))
+        self.choose(qid, RETRY)
+        self.advance()
+        self.assertEqual((self.stage(), self.open_questions()), ('ran', []))
+        self.assertEqual(retry.problems(self.flow)[problem]['state'], retry.SOLVED)
+        self.assertEqual(self.decisions(CI), [ref])
+
+    def test_the_timer_is_no_answer_of_the_owner_for_the_commit_of_the_owner(self):
+        _, qid, published = self.waits_with_a_commit_of_the_owner()
+        timer_answer(self.flow, qid)
+        self.advance()
+        self.assertEqual((self.states()['1'], len(self.publishes)), ('blocked', published))
+
+    def resume_ends(self, ref):
+        """`AP resume` of the newest session of the decision, which then ends with no new result."""
+        old, new = self.decision(ref)['session'], '20991231-235959-decide-beef'
+        self.make_session(self.flow, new, kind='decide', restore_from=old,
+                          created=common.now() + 1)
+        common.write_json(self.folder(new) / 'state.json', {'status': 'failed'})
+
+    def test_a_commit_of_the_model_after_a_resume_is_taken(self):
         self.limits(decision_retry_delay='5m')
         ref = self.failed_checks()
         self.times_out(ref)
         self.advance()
         self.assertEqual(self.decision(ref)['state'], 'waiting')
-        self.commit('1', 'fix.txt')
+        fix = self.commit('1', 'fix.txt')  # the resumed model
+        self.resume_ends(ref)
         self.advance()
         self.assert_committed(ref)
-        self.assertEqual(self.stage(), 'ran')
+        self.assertEqual((self.decision(ref)['end_head'], self.stage()), (fix, 'ran'))
 
-    def test_a_commit_while_the_question_waits_cancels_the_question(self):
+    def test_a_commit_of_the_owner_during_the_check_keeps_the_end(self):
+        ref = self.failed_checks()
+        first = self.commit('1', 'fix.txt')
+        self.model_publishes()
+        self.checks_run()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.advance()
+        self.commit('1', 'owner.txt')
+        self.advance()
+        self.assertEqual(self.decision(ref)['end_head'], first)
+
+    def test_a_resume_during_the_check_records_the_end_again(self):
+        ref = self.failed_checks()
+        first = self.commit('1', 'fix.txt')
+        self.model_publishes()
+        self.checks_run()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.advance()
+        rec = self.decision(ref)
+        self.assertEqual((rec['state'], rec['end_head']), ('checking', first))
+        more = self.commit('1', 'more.txt')  # the resumed model
+        self.resume_ends(ref)
+        self.advance()
+        self.assertEqual(self.decision(ref)['end_head'], more)
+
+    def test_a_record_with_no_end_head_takes_no_commit_and_gives_no_error(self):
         ref = self.failed_checks()
         qid = self.model_gives_up(ref)
         self.advance()
-        self.assertEqual([q['qid'] for q in self.open_questions()], [qid])
-        problem = f"decision:1:{ref.partition('.')[2]}"
-        self.assertEqual(retry.problems(self.flow)[problem]['state'], retry.OPEN)
+        with decide.record_lock(*decide.parse_ref(ref)):
+            rec = self.decision(ref)
+            del rec['end_head']
+            for begun in rec['starts']:
+                del begun['head']
+            decide.save(rec)
         self.commit('1', 'fix.txt')
         self.advance()
-        self.assertEqual((self.stage(), self.open_questions()), ('ran', []))
-        self.assertEqual(retry.problems(self.flow)[problem]['state'], retry.SOLVED)
+        self.assertEqual((self.stage(), [q['qid'] for q in self.open_questions()]), ('ci', [qid]))
 
     def older_version(self, event, ref, work):
         """The decision has no `head`: the commit that failed or conflicted counts then."""

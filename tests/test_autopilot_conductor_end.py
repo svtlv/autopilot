@@ -26,9 +26,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cihost, ciwait, common, conductasks, conductci, conductend, conductfix,
-    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowdone,
-    flows, openmerge, publish, questions, remotes, report, retry, steps, termreport, wake)
+    cihost, ciwait, common, conductasks, conductci, conductend, conductfix, conductlaunch,
+    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowcmd,
+    flowdone, flows, openmerge, publish, questions, remotes, report, retry, steps, termreport, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -365,6 +365,39 @@ class EndCase(fail_tests.FailCase):
         found = [common.read_json(d / 'decision.json') for d in root.iterdir()
                  if decide.ID_RE.fullmatch(d.name)] if root.is_dir() else []
         return [rec['ref'] for rec in found if rec['event'] == event]
+
+
+class Requeue(EndCase):
+    """A timer blocks the last story, the conductor ends, and the user queues it again."""
+
+    def passes(self):
+        for _ in range(20):
+            out = self.conductor.step()
+            if out is not None:
+                return out
+        raise AssertionError(f'the conductor does not end: {self.record()}')
+
+    def test_the_new_conductor_goes_on_with_the_old_run(self):
+        self.others_merged()
+        run = self.ran()
+        self.publish_results = [lambda: common.die('git push failed')]
+        self.assertIsNone(self.conductor.step())
+        [q] = self.open_questions()
+        timer_answer(self.flow, q['qid'])
+        self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual((self.states()['1'], self.record()['state']), ('blocked', 'done'))
+        counts = len(self.plans), len(self.runs), len(self.publishes)
+        with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}) as start:
+            out = flowcmd.requeue(self.flow, '1')
+        self.assertEqual(out['conductor'], 'started')
+        start.assert_called_once_with(self.flow, conductlaunch.REQUEUE)
+        self.restart()
+        for _ in range(4):
+            self.conductor.step()
+        self.assertEqual(self.states()['1'], 'done')
+        self.assertEqual((len(self.plans), len(self.runs), len(self.publishes)),
+                         (counts[0], counts[1], counts[2] + 1))
+        self.assertEqual(self.publishes[-1][:2], ('1', run))
 
 
 class Publishes(EndCase):

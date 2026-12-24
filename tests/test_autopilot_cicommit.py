@@ -427,6 +427,41 @@ class Github(Shared, CommitCase):
         self.assertEqual(self.tries(), [True, True, False])
 
 
+class NextRead(CommitCase):
+
+    def notes(self):
+        log = common.flow_dir(FLOW) / 'decisions.jsonl'
+        return [d['next_try'] for d in common.read_jsonl(log) if d.get('next_try')]
+
+    def test_a_failed_host_read_has_one_note_with_the_time_of_the_next_one(self):
+        autopilot_fence.limits(self, **LIMITS, host_retries=5, host_retry_delay='5m')
+        self.host(mac='runs')
+        self.ci.host.serve('error')
+        self.look()
+        first = self.now + 5 * MINUTE
+        self.assertEqual((self.entry['result'], self.entry['errors'], self.entry['next']),
+                         (None, 1, first))
+        for _ in range(3):  # no read is due; each pass reads the record again, as after a restart
+            self.look()
+        self.assertEqual(self.notes(), [['host', '1', SHA, first]])
+        self.look(2 * MINUTE)  # the next try fails too
+        self.assertEqual(self.notes()[1], ['host', '1', SHA, self.now + 5 * MINUTE])
+        self.ci.serve()
+        self.look(5 * MINUTE)
+        self.assertEqual((self.entry['errors'], self.entry['next'], len(self.notes())),
+                         (0, None, 2))
+
+
+    def test_an_offline_read_records_no_next_try(self):
+        autopilot_fence.limits(self, **LIMITS, host_retries=5, host_retry_delay='5m')
+        self.host(mac='runs')
+        self.ci.host.serve('error')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.look()
+        self.assertEqual((self.entry['offline'], self.entry['next'], self.notes()),
+                         (True, None, []))
+
+
 class Gitlab(Shared, CommitCase):
     TOOL = 'glab'
 

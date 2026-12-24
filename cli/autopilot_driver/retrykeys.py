@@ -1,8 +1,12 @@
-"""The key tables of the retry rule (`retry`): the steps, the fields, the defaults, the allowed
-ranges and the text of each key that the config template shows.
+"""The keys of `[limits]` in the autopilot config: the steps, the fields, the shipped values, the
+ranges and the text of each key.
 
-`retry` imports each name, so `retry.EFFECTIVE` and the other names stay valid.
+`retry` reads the config with these tables and gives each name again, so other modules use
+`retry.EFFECTIVE`, `retry.SHIPPED` and the others.
+
+This module imports nothing from the package.
 """
+
 STEPS = ('decision', 'fix', 'runner', 'ci', 'no_checks', 'host', 'publish', 'worktree', 'record',
          'plan', 'design', 'run', 'agent', 'agent_exit', 'conductor', 'network', 'login', 'usage',
          'answer')

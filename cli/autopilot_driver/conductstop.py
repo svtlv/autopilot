@@ -75,8 +75,9 @@ def retry(flow, sid, q):
     return conductanswer.summary_of(q) == conductprompt.RETRY or conductanswer.goes_on(flow, sid, q)
 
 
-def block(flow, sid, reason, by=None):
-    """Block story sid only. True when it is done, or when the story ended already; False while a
+def block(flow, sid, reason, by=None, cause=None):
+    """Block story sid only. cause: the id of the question that blocks it, for its problem record
+    (`block_cause` of the step). True when it is done, or when the story ended already; False while a
     session of the story could not be stopped (the caller goes on, and the next pass tries again)."""
     story = conductrec.story(conductrec.read(flow), sid)
     why = f'{reason}; {ENDINGS.get(by, NO_ANSWER)}, so only story {sid} is blocked'
@@ -85,7 +86,8 @@ def block(flow, sid, reason, by=None):
     if not all([conductheal.stop_old(flow, sid, s, why) for s in dict.fromkeys(sessions)]):
         return False
     try:
-        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}')
+        flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}',
+                       extra={'block_cause': cause})
     except flows.FlowError:  # the story ended before (failed or done): nothing to block
         return True
     conductprompt.note(flow, f'the conductor blocks story {sid} only, and the flow goes on', why)
@@ -104,7 +106,7 @@ def stop_story(conductor, sid, reason, q=None, reask=None, by=None):
     flow, by = conductor.flow, by or conductanswer.by_of(q)
     if by != 'user':
         if conductanswer.blockable(flow, sid):
-            block(flow, sid, reason, by)
+            block(flow, sid, reason, by, (q or {}).get('qid'))
             return None
         if q is not None and reask is not None:
             return reask()
