@@ -158,19 +158,21 @@ The macOS check of the merged Story 7 (commit `8106c6d`, GitHub run 51644828801)
 
 The probable cause is not proven. The fake agent is a link with the name `claude` to the interpreter. A framework Python on macOS starts `Python.app/Contents/MacOS/Python` in its place. Then `ps` can show `Python`, and `agentproc.find_agent` finds no agent.
 
+Result: the sources of Apple `ps` and of the CPython launcher agree with this cause. A simulated launcher on Linux gives the same failure with the old link and passes with the new one. macOS itself was not tested locally. `folder_of` was wrong for a path that `lsof` escapes, so it is corrected.
+
 **Files:**
 - Modify: `tests/test_autopilot_hang_proc.py`, `tests/test_autopilot_hang.py`
 - Modify, only if it is wrong for macOS: `cli/autopilot_driver/agentproc.py`
 
-- [ ] Make the fake agent keep the program name `claude` in `ps` on macOS. When `Resources/Python.app/Contents/MacOS/Python` exists below `sys.base_prefix`, link `claude` to it.
-- [ ] Do not skip these tests on macOS. Do not raise their time limits. Do not weaken `find_agent`.
-- [ ] Check the macOS paths of `agentproc.py`: the output of `ps -o comm=`, and `folder_of` with `lsof`.
-- [ ] Check also a temporary folder below `/var`, which is a link to `/private/var`.
-- [ ] If `agentproc.py` is wrong for macOS, correct it. Add a unit test with macOS output of `ps` and `lsof` to `tests/test_autopilot_hang.py`.
-- [ ] When a wait of the two tests fails, add to the failure text the process table rows below the runner. Add also the result of `agentproc.look`.
-- [ ] Write a test for the choice of the link target, with and without the `Python.app` file.
-- [ ] Say in the commit message that macOS was not tested locally.
-- [ ] Run the changed test files. They must pass before Task 5.
+- [x] Make the fake agent keep the program name `claude` in `ps` on macOS. When `Resources/Python.app/Contents/MacOS/Python` exists below `sys.base_prefix`, link `claude` to it.
+- [x] Do not skip these tests on macOS. Do not raise their time limits. Do not weaken `find_agent`.
+- [x] Check the macOS paths of `agentproc.py`: the output of `ps -o comm=`, and `folder_of` with `lsof`.
+- [x] Check also a temporary folder below `/var`, which is a link to `/private/var`.
+- [x] If `agentproc.py` is wrong for macOS, correct it. Add a unit test with macOS output of `ps` and `lsof` to `tests/test_autopilot_hang.py`.
+- [x] When a wait of the two tests fails, add to the failure text the process table rows below the runner. Add also the result of `agentproc.look`.
+- [x] Write a test for the choice of the link target, with and without the `Python.app` file.
+- [x] Say in the commit message that macOS was not tested locally.
+- [x] Run the changed test files. They must pass before Task 5.
 
 ### Task 5: End a SIMPLE flow as its publish choice says
 

@@ -307,6 +307,20 @@ class Match(Case):
         self.cwd[AGENT] = work
         self.assertEqual(self.look(folders=[work + '-2']), ENDED)  # both match one folder
 
+    @unittest.skipIf(os.name == 'nt', 'a link needs a right there')
+    def test_a_run_folder_behind_a_link(self):
+        (self.dir / 'private/var/repo').mkdir(parents=True)
+        (self.dir / 'var').symlink_to(self.dir / 'private/var')  # as on macOS
+        run = [str(self.dir / 'var/repo')]
+        self.cwd[AGENT] = real = os.path.realpath(run[0])  # `lsof` gives the real path
+        for command, write in ((CLAUDE, self.transcript), ('/opt/bin/claude -p', self.transcript),
+                               (CODEX, self.rollout)):
+            with self.subTest(command=command):
+                self.agent(command)
+                write(DONE if write == self.rollout else turn('end_turn'), cwd=real)
+                self.assertEqual(self.look(folders=run), ENDED)
+        self.assertEqual(agentproc.newest_change(run, CLOCK - HOUR, CLOCK), CLOCK - 20 * MIN)
+
     def test_a_codex_rollout_of_yesterday(self):
         self.agent(CODEX, age=DAY)
         self.rollout(DONE, began=DAY - 2)
@@ -365,6 +379,41 @@ class Table(unittest.TestCase):
                 self.assertAlmostEqual(agentproc.start_of(agent._replace(token=ticks)), CLOCK,
                                        delta=1)
             self.assertIsNone(agentproc.folder_of(102))
+
+    def test_the_table_of_macos(self):
+        # the first word of each command line, with its path; a link to the interpreter shows the
+        # app that a framework Python starts in its place
+        text = ('    1     0 Ss   102-03:04:05 /sbin/launchd\n'
+                '  100     1 S        01:02:03 /opt/homebrew/bin/ralphex\n'
+                '  101   100 S           60:00 /bin/sh\n'
+                '  102   101 S+          59:59 /Users/a b/.local/bin/claude\n'
+                '  103   102 Z+          00:05 <defunct>\n'
+                '  104   100 S           00:04 /Library/Frameworks/Python.framework/Versions/3.13'
+                '/Resources/Python.app/Contents/MacOS/Python\n'
+                '  105     1 Ss          00:03 -zsh\n')
+        with mock.patch.object(procinfo, 'ON_WINDOWS', False), \
+                mock.patch.object(procinfo, 'read_output', return_value=(0, text)):
+            table = agentproc.process_table(CLOCK)
+        self.assertEqual({pid: row.name for pid, row in table.items()},
+                         {1: 'launchd', 100: 'ralphex', 101: 'sh', 102: 'claude', 104: 'python',
+                          105: 'zsh'})
+        self.assertEqual([CLOCK - table[pid].started for pid in (1, 100, 101)],
+                         [102 * DAY + 3 * HOUR + 4 * MIN + 5, HOUR + 2 * MIN + 3, HOUR])
+        self.assertEqual(agentproc.find_agent(table, 100), table[102])
+
+    def test_the_folder_of_a_process_on_macos(self):
+        def folder(out):
+            with mock.patch.object(procinfo, 'ON_WINDOWS', False), \
+                    mock.patch.object(sys, 'platform', 'darwin'), \
+                    mock.patch.object(procinfo, 'read_output', return_value=(0, out)):
+                return agentproc.folder_of(AGENT)
+        for line, expected in (
+                ('n/private/var/folders/x1/T/a b', '/private/var/folders/x1/T/a b'),
+                ('n/Users/José/repo', '/Users/José/repo'),
+                (r'n/Users/Jos\xc3\xa9/repo', '/Users/José/repo'),  # in the C locale
+                (r'n/Users/a\\xc3', r'/Users/a\xc3'), ('', None)):  # a backslash; no such process
+            with self.subTest(line=line):
+                self.assertEqual(folder(f'p{AGENT}\nfcwd\n{line}\n'), expected)
 
     def test_the_forms_of_ps(self):
         self.assertEqual([agentproc.elapsed(text) for text in (
