@@ -298,10 +298,10 @@ class EpicWorktree(OpenCase):
 
     def test_a_link_a_folder_and_a_name_that_is_no_text_survive(self):
         """The conflict file has a byte in its name that is no UTF-8 text."""
-        odd = os.fsdecode(b'caf\xe9.txt')
         try:
+            odd = os.fsdecode(b'caf\xe9.txt')  # Windows refuses the byte here
             (self.wt / odd).write_text('x', encoding='utf-8')
-        except OSError:
+        except (OSError, UnicodeDecodeError):
             self.skipTest('the file system refuses the name')
         (self.wt / odd).unlink()
         self.work(self.wt, {odd: 'epic\n'}, 'epic work')
