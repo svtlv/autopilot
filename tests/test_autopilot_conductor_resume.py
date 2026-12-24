@@ -724,10 +724,23 @@ class EpicCommit(TimeLimit, gate_tests.GateCase):
                          (self.git.head(), False))
 
     def test_a_file_that_the_model_left_asks_the_user_while_a_story_is_left(self):
+        autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s')
         self.resolved()
         scratch = self.git.worktree / 'scratch.txt'
         scratch.write_text('notes\n', encoding='utf-8')
-        q = self.refused_with_a_story_left('not committed (scratch.txt)')
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['3'].update(state='queued')
+        self.assertIsNone(self.step())  # the first look: the driver waits for a clean worktree
+        self.is_open()
+        for _ in range(2):
+            self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        self.assertEqual((why, openmerge.base_first(self.flow)), ('epic-publish', True))
+        [problem] = [note for note in retry.problems(self.flow).values()
+                     if note['class'] == 'worktree']
+        self.assertEqual(problem['names'][0], 'scratch.txt')
+        self.assertEqual(self.epics, [])
+        self.assertFalse(flows.load_flow(self.flow)['epic'].get('pr'))  # no final request while a story is left
         scratch.unlink()
         self.goes_on(q)
 
