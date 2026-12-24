@@ -91,7 +91,6 @@ DESIGN_FORMAT = 'design-format.md'
 DESIGN_EVENTS = ('design-prompt', 'design-format')  # the events that also get the design format
 
 QUESTION_KEY = 'recovery'  # the policy key of a question of the model and of the driver question
-CHECK_WAIT_S = 3600      # the time after the end of a model that a check that is not final waits
 
 TEXT_LIMIT = 12000       # the characters of the event text that the job keeps (head and tail)
 TEXT_MARKER = '[... {n} characters of the event text left out ...]'

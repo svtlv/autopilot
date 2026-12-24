@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
+    cihost, ciwait, cli, common, conductrec, control, decide, decidebrief, decidebudget, decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
     questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
@@ -1053,25 +1053,25 @@ class EpicSubject(DecisionCase):
         rec = self.result('merge-conflict', self.SUBJECT)
         self.assertEqual((rec['state'], rec['outcome'], rec['check']), ('settled', 'fixed', 'ok'))
 
-    def checks(self, **found):
-        """The checks of the host for the final request: found is the answer of a lookup."""
-        return mock.patch.object(ciwait, 'look_up', lambda url, folder=None: found)
-
     def test_the_checks_of_the_epic_read_strict_and_for_the_head_of_the_branch(self):
         subject = {'story': self.EPIC, 'pr': autopilot_epicgit.PR}
         rec = {'flow': self.flow, 'subject': subject, 'folder': None, 'starts': [{'end': 1}]}
-        head = self.git.head()
-        with mock.patch.object(ciwait, 'POLL_S', 0):
-            with self.checks(result='passed', head=head):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='passed', head='0' * 40):  # the host lags behind the push
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'pending'))
-            with self.checks(result='none', head=head, merge='unknown'):  # a `none` proves nothing
-                self.assertNotEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='none', head=head, merge='clean'):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (True, None))
-            with self.checks(result='failed', head=head):
-                self.assertEqual(decidecheck.checks_pass(dict(rec), {}), (False, 'checks'))
+        head, rules = self.git.head(), cihost.Rules((True,), (), True)
+        for states, merge, shown, expect in (
+                (['passed'], 'unknown', head, (True, None)),
+                (['passed'], 'clean', '0' * 40, (False, 'pending')),  # the host lags behind the push
+                ([], 'unknown', head, (False, 'lookup')),  # no checks: they prove nothing
+                ([], 'clean', head, (True, None)),
+                (['failed'], 'clean', head, (False, 'checks'))):
+            with self.subTest(states=states, merge=merge, shown=shown):
+                conductrec.update(self.flow, commits={})
+                seen = cihost.Read('open', merge, shown, 'master',
+                                   tuple(cihost.Check('a', state) for state in states))
+                with mock.patch.object(cihost, 'read', return_value=seen), \
+                        mock.patch.object(cihost, 'rules', return_value=rules), \
+                        mock.patch.object(ciwait, 'POLL_S', 0), \
+                        mock.patch.object(ciwait, 'NO_CHECKS_S', 0):
+                    self.assertEqual(decidecheck.checks_pass(dict(rec), {}), expect)
         other = dict(rec, subject=dict(subject, pr='https://github.com/o/r/pull/1'))
         self.assertEqual(decidecheck.checks_pass(other, {}), (False, 'new-pr'))
 

@@ -257,6 +257,14 @@ def ci_limits(flow):
         ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'), ('ci', 'wait'))))
 
 
+def base_limit(flow):
+    """The new heads of the final request that come only from its base: the common key `retries`,
+    with the notes of `lookup`. It is no step, so it has no key of its own."""
+    values, bad = read(repo_of(flow))
+    note_bad(flow, bad)
+    return value_of(values, 'retries')[0]
+
+
 def story_start_limit(repo, flow=None):
     """(value, source) of `story_decision_starts`, with the notes of `lookup`."""
     values, bad = read(repo)

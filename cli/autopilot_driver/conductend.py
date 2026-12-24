@@ -74,13 +74,13 @@ import os
 from . import (
     changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprompt, conductpush,
     conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, retry, watchdogjob)
-from .conductasks import (  # the fixed texts
-    ASKS, CI_OTHER, NO_REQUEST, REFUSED, STOP_FLOW, TRY_AGAIN, WHYS, WITH_NO_PROOF, ask_text)
+from .conductasks import (  # the fixed texts and the problem of a missing proof
+    ASKS, CI_OTHER, PROOF, REFUSED, STOP_FLOW, TRY_AGAIN, WHYS, WITH_NO_PROOF, ask_text, proof_key,
+    solve_problems, write_problem)
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
-PROOF = 'ci'  # the class of the problem of a story with no proof for its merge
 
 note = conductprompt.note
 
@@ -310,13 +310,6 @@ def ci_stage(conductor, sid, step, story, info):
     return None
 
 
-def proof_key(entry, url):
-    """The key of `WITH_NO_PROOF` for the CI record of a commit whose checks permit no merge."""
-    if not url:
-        return NO_REQUEST
-    return entry['cause'] if entry['cause'] == ciwait.OTHER_HEAD else entry['result']
-
-
 def no_proof(flow, sid, key, entry=None, tries=()):
     """No check result permits the merge of the published commit of the story: write the problem with
     the action of the owner, then block this story only. It asks no question, and the request stays
@@ -333,12 +326,9 @@ def no_proof(flow, sid, key, entry=None, tries=()):
 def block(flow, sid, step, key, entry=None, tries=(), **extra):
     """The problem of the story for the reason key, then the step `blocked`. A kill between the two
     writes the problem no second time. extra: more fields of the step."""
-    what, action, names = WITH_NO_PROOF[key]
-    entry, sha = entry or {}, step.get('published_sha')
-    retry.problem(flow, PROOF, sid, sha, what, tries=tries or [entry['t']] if entry else tries,
-                  names=[row['name'] for row in entry.get(names) or ()],
-                  skipped=f'the merge of story {sid}',
-                  action=': '.join(filter(None, (action, step.get('pr')))))
+    what, action, _ = WITH_NO_PROOF[key]
+    write_problem(flow, sid, step.get('published_sha'), step.get('pr'), key, entry, tries,
+                  f'the merge of story {sid}')
     try:
         flows.set_step(flow, sid, 'blocked', extra=extra, drop=conductstop.DROPPED,
                        reason=f'{what}. The action: {action}. To do the story again: '
@@ -495,10 +485,8 @@ def last_look(conductor, info):
     flow, steps = conductor.flow, info.get('steps') or {}
     if not enabled() or decide.flow_quiet(flow) or flowdone.flow_finished(info):
         return False
-    for pid, found in retry.problems(flow).items():  # also of a merge that a kill stopped here
-        if (found['class'], found['state']) == (PROOF, retry.OPEN) \
-                and (steps.get(found['subject']) or {}).get('state') == 'done':
-            retry.solved(flow, pid, 'the story is merged')
+    solve_problems(flow, lambda sid: (steps.get(sid) or {}).get('state') == 'done',
+                   'the story is merged')  # also of a merge that a kill stopped here
     waits = [late_merge(conductor, sid, step) for sid, step in steps.items()
              if step.get('state') == 'blocked' and step.get('no_proof')
              and step['no_proof'] == step.get('published_sha') and not changeapply.owns(flow, sid)]

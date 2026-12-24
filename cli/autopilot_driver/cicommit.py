@@ -13,8 +13,12 @@ again only directly before a cancel.
 **The record.** The time `ci_wait` starts one time for a commit (`t`). A restart of the conductor, a
 new story record, a new request for the same commit and a forced read keep it. Only `reset` (`Try
 again` of the owner) starts it again. A result does not change until `reset` or a forced read. One
-exception: a result that permits no merge is read again when a story waits since a later time
+exception: a result that permits no merge is read again when its caller waits since a later time
 (`since`). A fix can change the checks with no new commit, as when a job runs again.
+
+The final request of an epic also needs the merge state of the host (`with_state`). A result that
+permits its merge is not final while this state is not `clean` or `conflict` (`reopen`). Each such
+read counts as a failed read, so a host that never says the state ends in `unknown`.
 
 **The runner tries.** A try is: a job gets a runner. The step `runner` of `retry` counts it. The
 subject is the story, the cause is the commit with a hash of the run and the job name, and the id is
@@ -43,7 +47,8 @@ Note: these are the two crash points. The next read of the host decides. When th
 effect, the intent goes away with no request. Else the same request goes out with the same try number.
 A refused request counts only when that read shows no effect.
 
-Layer: above `cihost`, `ciwait`, `conductrec`, `netwait` and `retry`; below `conductci`.
+Layer: above `cihost`, `ciwait`, `conductrec`, `netwait` and `retry`; below `conductci`,
+`decidecheck` and `epicready`.
 """
 import hashlib
 import os
@@ -63,22 +68,28 @@ JOB = {'try': 1,         # the number of its try
        'done': False}    # a runner took the job, and it passed or failed
 
 
-def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None):
+def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None,
+         with_state=False):
     """The CI record of the published commit sha of the story sid, after at most one read of its
     request at url.
 
     folder: the worktree of the story, for the tool. strict: the request had a conflict
     (`ciwait.judge`); the record keeps it. force: read now, also after a final result; it counts no
     try and sends no request. A forced read with no answer keeps the stored result. since: a stored
-    result that permits no merge counts only when it was read after this time. The field `offline`
-    of the record says that this read found no network. A URL that is no request is a failed read."""
+    result that permits no merge counts only when it was read after this time. with_state: a result
+    that permits the merge needs the merge state of the host too (`reopen`). The field `offline` of
+    the record says that this read found no network. A URL that is no request is a failed read."""
     entry = load(flow, sid, url, sha, strict)
-    if entry['result'] not in (None, *ciwait.MERGEABLE) and (entry['polled'] or 0) < (since or 0):
-        entry['result'] = None  # the next read that is due decides, and it saves the record
+    old = (entry['polled'] or 0) < (since or 0)
+    # the next read that is due decides, and it saves the record
+    if old and entry['result'] not in (None, *ciwait.MERGEABLE):
+        entry['result'] = None
+    if with_state:
+        entry = reopen(entry, old)
     if entry['result'] and not force:
         return entry  # no read of the config for a wait that ended
     limits, now = retry.ci_limits(flow), common.now()
-    if not force and not ciwait.poll_due({'t': entry['t'], 'checks': entry}, now, limits):
+    if not force and not ciwait.poll_due(entry, now, limits):
         return entry
     folder = folder if folder and os.path.isdir(folder) else None
     seen = cihost.read(url, folder)
@@ -91,10 +102,24 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
         spent = runners.follow(seen.checks, now - entry['t'] >= limits.wait, force)
     readable = cihost.URL_RE.fullmatch(url or '')  # with no URL, the network has no part in it
     found = ciwait.after_read(entry, seen, rules, sha, now, limits, retry.clean, spent,
-                              network=answered or not readable or netwait.online(url))
-    if force and entry['result'] and found['cause'] == ciwait.NO_ANSWER:
+                              network=answered or not readable or netwait.online(url),
+                              with_state=with_state)
+    if force and entry['result'] and found['cause'] in ciwait.FAILED_READ:
         found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
     return conductrec.update_commit(flow, sha, found)
+
+
+def reopen(entry, old):
+    """The record for a caller that needs the merge state of the host. old: the last read is older than
+    the wait of the caller, so its `conflict` does not count: a fix can end a conflict with no new
+    commit. A result that permits the merge with a state that is not known counts as a failed read."""
+    if old and entry['merge'] == 'conflict':
+        return {**entry, 'result': None, 'merge': 'unknown'}
+    if entry['result'] in ciwait.MERGEABLE and entry['result'] != 'merged' \
+            and entry['merge'] == 'unknown':
+        return {**entry, 'result': None, 'cause': ciwait.NO_MERGE_STATE,
+                'errors': entry['errors'] + 1}
+    return entry
 
 
 def load(flow, sid, url, sha, strict):

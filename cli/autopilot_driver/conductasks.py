@@ -1,15 +1,17 @@
 """The fixed texts of the driver questions of the end stages (Story 12): the reasons, the options
 and the question text. `WITH_NO_PROOF` has the texts of a story with no proof for its merge, which asks
-no question. All of them hold ids and fixed words only, never repository text.
+no question: `proof_key` gives its key, and `write_problem` and `solve_problems` write the problem of
+the commit, also for the final request. The texts hold ids and fixed words only, never repository text.
 
 `conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepic` for the epic step
 (`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. The epic
 questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
 flow (`NO_TIMER`).
 
-Layer: it imports `conductfix` and `epicstory`. Only `conductend` and `conductepic` import it.
+Layer: it imports `ciwait`, `conductfix`, `epicstory` and `retry`. Only `conductend` and
+`conductepic` import it.
 """
-from . import conductfix, epicstory
+from . import ciwait, conductfix, epicstory, retry
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -44,6 +46,7 @@ WITH_NO_PROOF = {
     REFUSED: ('design merge refused the story after its checks passed',
               'read the flow decision log, then queue the story again', None),
 }
+PROOF = 'ci'  # the class of the problem of a commit with no proof for its merge
 FINISH = 'Finish with no pull request'
 EPIC_PUBLISH, EPIC_NO_PR = 'epic-publish', 'epic-no-pr'
 EPIC_USER = 'epic-user'  # only the user can act on the final pull request (the gate, Story 14)
@@ -60,7 +63,7 @@ EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
     MERGE: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the conflict of the final '
             f'pull request is reached; {LOG}. {WAITS}'),
     EPIC_USER: ([STOP_FLOW, TRY_AGAIN], 'only you can act on the final pull request (a login, a '
-                f'missing right, a manual job or a closed request); {LOG}. {WAITS}'),
+                f'check that cannot run or a closed request); {LOG}. {WAITS}'),
 }
 
 
@@ -100,3 +103,29 @@ def epic_text(why, flow):
                 'Stop the flow, or try again?')
     return (f'The epic of flow {flow} has no pull request. Finish the flow with no pull request, '
             'or try again?')
+
+
+# the problem of a commit with no proof ------------------------------------------------------
+
+def proof_key(entry, url):
+    """The key of `WITH_NO_PROOF` for the CI record of a commit whose checks permit no merge."""
+    if not url:
+        return NO_REQUEST
+    return entry['cause'] if entry['cause'] == ciwait.OTHER_HEAD else entry['result']
+
+
+def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
+    """The problem of the commit sha that has no proof, also for the story `epic`. pr: its request;
+    skipped: the work that does not run. For the other parameters, see `conductend.no_proof`."""
+    what, action, names = WITH_NO_PROOF[key]
+    entry = entry or {}
+    retry.problem(flow, PROOF, sid, sha, what, tries=tries or [entry['t']] if entry else tries,
+                  names=[row['name'] for row in entry.get(names) or ()], skipped=skipped,
+                  action=': '.join(filter(None, (action, pr))))
+
+
+def solve_problems(flow, done, by):
+    """Each open problem of a missing proof is solved when done(its story) is true."""
+    for pid, found in retry.problems(flow).items():
+        if (found['class'], found['state']) == (PROOF, retry.OPEN) and done(found['subject']):
+            retry.solved(flow, pid, by)

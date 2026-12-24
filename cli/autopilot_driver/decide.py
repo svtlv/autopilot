@@ -8,8 +8,8 @@ the decision is `settled`:
                        └─ the session ended: the strict read of result.json, the check of the
                           outcome against the real state (`decidecheck`): a state that is not
                           final yet (the CI of a fix runs) is `checking` until an advance finds
-                          it final (one check each `ciwait.POLL_S`, at most `decidejob.CHECK_WAIT_S`
-                          after the end of the model); a failed check settles `gave-up` (no
+                          it final (one check each `ciwait.POLL_S`, until the end of `ci_wait`
+                          of the commit: `decidecheck.time_left`); a failed check settles `gave-up` (no
                           question when `decidecheck.NO_QUESTION` has the reason); a missing, wrong
                           or `gave-up` result gets a retry with the same job bytes (`waiting` for
                           `decision_retry_delay`, then a new start), else `gave-up` with one
@@ -450,7 +450,7 @@ def ended(rec, begun, sid, st):
         return after_end(rec, 'gave-up')
     ok, why = decidecheck.check(rec, result)  # the real state, never the model text
     rec['check'] = 'ok' if ok else why
-    if why in decidecheck.NOT_FINAL and common.now() - begun['end'] < decidejob.CHECK_WAIT_S:
+    if why in decidecheck.NOT_FINAL and decidecheck.time_left(rec) > 0:
         rec.update(state='checking', fix=None, checked=common.now())  # the CI of a fix runs
         save(rec)
         return None

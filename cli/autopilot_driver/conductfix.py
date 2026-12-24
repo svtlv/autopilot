@@ -40,12 +40,13 @@ Rules:
 - A quiet flow starts nothing, and no decision moves on in it.
 - `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
   a fix of the user). Then the cause is gone, and no model starts.
-- A model repairs a failed check only. When the checks of a fix wait for a manual job, or the user
-  closed the request (`decidecheck.NEEDS_USER`), no attempt starts: USER. The caller reads the checks
-  again and blocks the story, or asks for the epic.
-- Slow checks and a lost network ask no question (`decidecheck.NOT_FINAL`): its timer would stop the
-  flow after a good fix. LATER gives the checks back to the CI wait of the caller, in the same
-  cycle. A CI record that is newer than the start of the model shows that the caller read them again.
+- A model repairs a failed check only. When the checks of a fix have no proof (`ciwait.NO_PROOF`: a
+  job with no runner, the end of `ci_wait`, a host with no answer or a closed request), no attempt
+  starts: USER. The caller reads the checks again and blocks the story, or asks for the epic.
+- A check of a fix that has no result at the end of `ci_wait` asks no question
+  (`decidecheck.NOT_FINAL`: a lost network). LATER gives the checks back to the CI wait of the caller,
+  in the same cycle. A field `ci` that is newer than the start of the model shows that the caller read
+  them again.
 - The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
   a delayed retry of its model and before the limit question, and never while a model runs or a
   question waits. A stop answer comes first.
@@ -309,9 +310,18 @@ def idle(story):
     return not used(entry) or entry['exhausted']
 
 
+def is_open(story, event):
+    """True while the newest decision of the cycle goes on: its model, or the check of its fix."""
+    refs = entry_of(story, event)['refs']
+    try:
+        return bool(refs) and decide.read_record(*decide.parse_ref(refs[-1]))['state'] != 'settled'
+    except decide.DecisionError:  # a lost record
+        return False
+
+
 def read_after(story, view):
-    """True when the CI record of the story is newer than the model of the decision: its result
-    belongs to the fix."""
+    """True when the field `ci` of the story is newer than the model of the decision: the caller
+    read the checks of the fix."""
     return ((story['ci'] or {}).get('t') or 0) > decidecheck.started(view)
 
 
@@ -383,7 +393,7 @@ def gave_up(conductor, sid, event, view, attempt):
         return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
-    if fixed:
+    if fixed or problem in decidecheck.NEEDS_USER:
         keep_sha(view)
-        return FIXED
-    return USER if problem in decidecheck.NEEDS_USER else attempt()
+        return FIXED if fixed else USER
+    return attempt()

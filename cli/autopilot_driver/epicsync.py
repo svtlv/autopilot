@@ -25,6 +25,9 @@ Rules:
   untracked copies of the repository configs (`steps.untracked_configs`) are no change.
 - The remote epic branch can be ahead (a user pressed "Update branch" on the host): the worktree
   takes it as a fast-forward first, so the push is never refused for it.
+- Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
+  merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after the
+  common `retries`.
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again.
 
 Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `remotes`, `steps` and `worktree`.
@@ -80,11 +83,32 @@ def take_epic(wt, remote, branch):
     steps.git(wt, 'merge', '--ff-only', tip, timeout=300)
 
 
+def merge_text(base, branch):
+    """The subject of a merge commit of `sync`."""
+    return f'Merge {base} into {branch}'
+
+
+def base_merges(info, most, since=None):
+    """How many merges of the base (`sync`) are at the top of `epic/<slug>`, at most `most`. The count
+    goes down the first parents. It stops at the first other commit, or at the commit `since`."""
+    epic = info.get('epic') or {}
+    text = merge_text(info.get('base_branch') or epic.get('base'), epic.get('branch'))
+    code, out = steps.git(epic.get('worktree'), 'log', '--first-parent', f'--max-count={most}',
+                          '--format=%H%x09%P%x09%s', f"refs/heads/{epic.get('branch')}")
+    count = 0
+    for line in out.splitlines() if code == 0 else ():
+        sha, parents, subject = line.split('\t', 2)
+        if sha == since or len(parents.split()) != 2 or subject != text:
+            break
+        count += 1
+    return count
+
+
 def merge_base(wt, base, branch, tip):
     """Merge tip (the commit of the base) into the epic worktree with a merge commit: None, or the
     unmerged files of a conflict (the merge stays open for the decision)."""
-    code, out = steps.git(wt, 'merge', '--no-ff', '--no-edit', '-m', f'Merge {base} into {branch}',
-                          tip, timeout=300)
+    code, out = steps.git(wt, 'merge', '--no-ff', '--no-edit', '-m', merge_text(base, branch), tip,
+                          timeout=300)
     if code == 0:
         return None
     files = unmerged(wt)
@@ -113,7 +137,7 @@ def fetched(flow, wt, remote, base):
     raise flows.FlowError(problem)
 
 
-def locked(flow, info):
+def locked(flow, info, take_base):
     """`sync` while it holds the Git lock of the flow."""
     epic = steps.require_epic(info)
     wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
@@ -123,11 +147,11 @@ def locked(flow, info):
         return result(CONFLICT, wt, branch, files=unmerged(wt))
     refuse_dirty(wt)
     take_epic(wt, remote, branch)
-    tip, off = fetched(flow, wt, remote, base)
+    tip, off = fetched(flow, wt, remote, base) if take_base else (None, None)
     if off:
         return result(OFFLINE, wt, branch)
     merged = False
-    if not steps.is_ancestor(wt, tip, branch):
+    if tip and not steps.is_ancestor(wt, tip, branch):
         files = merge_base(wt, base, branch, tip)
         if files is not None:
             return result(CONFLICT, wt, branch, files=files)
@@ -143,9 +167,10 @@ def locked(flow, info):
     return result(MERGED if merged else CURRENT, wt, branch, merged=merged, pushed=pushed)
 
 
-def sync(flow, info):
+def sync(flow, info, take_base=True):
     """Bring the base of the flow into `epic/<slug>` and push the branch, under the Git lock of
-    the flow. info: the `flow.json` of the flow. The result (a dict):
+    the flow. info: the `flow.json` of the flow. take_base: False makes no merge and does not read
+    the base; a branch that a kill left ahead of its remote is still pushed. The result (a dict):
 
         result  `current` (the base was in the branch), `merged`, `conflict` or `offline`
         merged  this call made a merge commit
@@ -157,4 +182,4 @@ def sync(flow, info):
     the remote. The remote must be readable, or `offline` is the result.
     """
     with gitlock.git_lock(flow):
-        return locked(flow, info)
+        return locked(flow, info, take_base)

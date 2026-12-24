@@ -32,8 +32,7 @@ asks no answered prompt again:
                                       driver question allows one more start} (`conductfail`)
                         ci            the CI wait of the story (Story 12): {url, sha: the published
                                       commit, t: a failure that was read before this time does not
-                                      count}. The start of `ci_wait` and the result are in `commits`.
-                                      The story `epic` also has `checks`: the result
+                                      count}. The start of `ci_wait` and the result are in `commits`
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
                                       of the cycles before, exhausted: the limit is reached}
@@ -54,10 +53,12 @@ asks no answered prompt again:
                                       no second publish runs
                     the virtual story `epic` (Story 14, `epicstory`: the final pull request) has a story
                     record too, for its `fix` cycles of the events `ci-failed` and `merge-conflict`
-                    and its `ci` record. It is never in `flow.json`, and its stage is `ended`: it
+                    and its field `ci`. It is never in `flow.json`, and its stage is `ended`: it
                     has no stage of a story, so `claim_stage` and `watched` see no work in it
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
-                    question of the epic step, {qid, why}}
+                    question of the epic step, {qid, why}, synced: {head, t} of the last sync of the
+                    base, base_since: the head where the count of the base merges starts
+                    (`epicsync.base_merges`)}
     changes         story id: how far the conductor is with the change requests of the story
                     (Story 13, `change`; the changes are in `changes.jsonl`):
                         wanted        the change ids that the story has to get. A change for the

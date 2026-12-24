@@ -20,6 +20,6 @@ priority: P2
 
 ## Related work
 
-- Story 14 (change c4): the conductor merges a story only after the checks of the commit that it merges (`conductend.merge_stage`). A story with a conflict that a push repaired goes back to the stage `ci` first (`conductci.merge_ci`), and a `none` of such a story needs a clean merge state (`ciwait.merge_state`). The criteria above stay open for the manual command `design merge`, which makes no such check.
-- `ciwait.look_up` reads the checks of a pull or merge request (Story 9, `flow handoff --ci`). `design merge` can use it.
+- Story 14 (change c4): the conductor merges a story only after the checks of the commit that it merges (`conductend.merge_stage`). A story with a conflict that a push repaired goes back to the stage `ci` first (`conductci.merge_ci`), and a `none` of such a story needs a clean merge state (`cihost.merge_state`). The criteria above stay open for the manual command `design merge`, which makes no such check.
+- `cihost.read` reads the checks of a pull or merge request, and `cicommit.look` keeps the CI record of its commit. `design merge` can use them.
 - After a failed CI wait, `flow recover` gives no merge command. But the claim of the new worker removes that result. If this worker is then lost, `flow recover` gives the merge command again.

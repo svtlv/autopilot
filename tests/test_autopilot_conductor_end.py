@@ -26,9 +26,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cicommit, ciwait, common, conductasks, conductci, conductend, conductepic, conductfix,
-    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicsync, flowdone, flows,
-    publish, questions, remotes, retry, steps, wake)
+    cicommit, cihost, ciwait, common, conductasks, conductci, conductend, conductepic, conductfix,
+    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowdone,
+    flows, publish, questions, remotes, retry, steps, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -52,6 +52,9 @@ def request(sid, n=0):
 def commit_of(sid, n):
     """A fake commit: the host shows only a SHA as the head of a request."""
     return f'{int(sid):02x}{n:02x}'.ljust(40, 'a')
+
+
+EPIC_HEAD = commit_of(99, 0)  # the head of the epic branch
 
 
 class EndCase(fail_tests.FailCase):
@@ -211,10 +214,10 @@ class EndCase(fail_tests.FailCase):
         return {'merged': True, 'state': 'done', 'cleanup': self.clean(sid),
                 'ready': flows.ready_steps(flows.load_flow(flow))}
 
-    def fake_sync(self, flow, info):
+    def fake_sync(self, flow, info, take_base=True):
         """`epicsync.sync`: the epic branch has the base already (the Git tests of the gate use a
         real worktree)."""
-        return {'result': 'current', 'merged': False, 'pushed': False, 'files': [], 'head': 'tip'}
+        return {'result': 'current', 'merged': False, 'pushed': False, 'files': [], 'head': EPIC_HEAD}
 
     def fake_publish_epic(self, flow, body=None, title=None, close=True):
         """`AP design publish`: the request goes to flow.json, and a flow with no live session and
@@ -405,15 +408,15 @@ class Checks(EndCase):
         self.advance()
         checked = self.step_info()['published_sha']
         self.checks_pass()
-        real, later = ciwait.look_up, commit_of('1', 99)
+        real, later = cihost.read, commit_of('1', 99)
 
-        def look_up(*args, **kwargs):
+        def read(*args, **kwargs):
             found = real(*args, **kwargs)
             flows.record_step(self.flow, '1', published_sha=later)  # a publish meanwhile
             return found
 
         self.choose(qid, RETRY)
-        with mock.patch.object(ciwait, 'look_up', side_effect=look_up):
+        with mock.patch.object(cihost, 'read', side_effect=read):
             self.advance()
         self.assertEqual(self.decision(ref)['sha'], checked)
         self.assertEqual((self.stage(), self.story()['ci']['sha']), ('merge', checked))
@@ -926,11 +929,10 @@ class Repaired(EndCase):
         return old, new
 
     def merges_after_the_proof(self):
-        """The check of the fix gives no CI record of the commit: the story gets it, then merges."""
-        self.advance()
-        self.assertEqual((self.stage(), self.merges), ('ci', []))
-        self.advance()
-        self.assertEqual((self.stage(), self.ci_record()['strict']), ('merge', True))
+        """The check of the fix wrote the CI record of the commit. This is the proof, so the next pass
+        merges the story."""
+        self.assertEqual((self.stage(), self.ci_record()['strict'], self.merges),
+                         ('merge', True, []))
         self.advance()
         self.assertEqual((len(self.merges), self.states()['1']), (1, 'done'))
 
@@ -1076,7 +1078,19 @@ class Repaired(EndCase):
                          ('done', 'ended', lookups))  # no checks of the merge commit are read
 
 
-class Kills(EndCase):
+class EpicHead(EndCase):
+    """The epic branch has a head, and the host shows it for the final request. (The tests of the gate
+    with a real epic worktree are in test_autopilot_conductor_epic.)"""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(epicstory, 'head_of', return_value=EPIC_HEAD)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.host_has(EPIC_PR, headRefOid=EPIC_HEAD)
+
+
+class Kills(EpicHead):
     """A kill in each end stage: the next conductor does no publish, merge, decision or epic
     publish a second time. The kill is a `BaseException`, so no code of the driver catches it."""
 
@@ -1123,7 +1137,7 @@ class NewerRun(EndCase):
         self.assertEqual((self.stage(), self.story()['run_session'], self.stops), ('run', new, []))
 
 
-class Epic(EndCase):
+class Epic(EpicHead):
     """The epic pull request after the last merge, and the end of the flow."""
 
     def last_story(self):

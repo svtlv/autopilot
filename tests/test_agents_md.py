@@ -168,7 +168,7 @@ class Sections(unittest.TestCase):
                 self.assertIn(word, restart)
         self.assertNotIn('One exception', restart)
         merge = next(rule for rule in rules if 'a story merges only after the checks' in rule)
-        for word in ('`conductend.recheck`', '`ciwait.merge_state`', '`conductepic`',
+        for word in ('`conductend.recheck`', '`cihost.merge_state`', '`conductepic`',
                      '`epicready.read`', '`flowdone.close_epic`', '`close=False`',
                      '`steps.publish_epic`', 'a rebase, a force push, a write to the base branch',
                      '`epicstory.EPIC_ID`', 'has no timer'):

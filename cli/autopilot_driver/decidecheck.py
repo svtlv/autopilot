@@ -31,28 +31,32 @@ the model does not change them:
 Note: each fact comes from Git or `flow.json`. A fact that Git cannot show is not proven. A record
 of an older driver has no facts: `conflict_sha` of the story and the epic head of now replace them.
 
+The checks of a `ci-failed` fix come from the CI record of the published commit (`cicommit.look`), as
+in the CI wait of the story. So the time that a decision waits for them counts in `ci_wait`, and a
+restart does not start this time again (`time_left`).
+
 For the virtual story `epic` (`epicstory`: the final pull request of an epic), `ci-failed` reads the
-checks of the request of the epic and of the head of `epic/<slug>` (strict: a `none` needs a clean
-merge state, and a host that shows another head gives no result), and `merge-conflict` reads the
-epic worktree (`epicstory.fixed`: no open merge, the base in the branch, the branch pushed).
+checks of the request of the epic and of the head of `epic/<slug>` (strict: a `none` needs a merge
+state that is known), and `merge-conflict` reads the epic worktree (`epicstory.fixed`: no open merge,
+the base in the branch, the branch pushed).
 """
 import hashlib
 from pathlib import Path
 
 from . import (
-    ciwait, common, decidejob, design, epicstory, flowdone, flows, guard, plancheck, retry,
-    sessions, simplestory)
+    cicommit, ciwait, common, conductrec, decidejob, design, epicstory, flowdone, flows, guard,
+    plancheck, retry, sessions, simplestory)
 
 PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that a runner takes
-# the reason classes of a state that can still change: check again, up to CHECK_WAIT_S. After that
-# time no check failed yet, so `decide` asks no driver question: the caller goes on with its CI wait
+# the reason classes of a state that can still change: check again while `time_left`. After that time
+# no check failed yet, so `decide` asks no driver question: the caller goes on with its CI wait
 NOT_FINAL = ('pending', 'lookup')
 # the reason classes of a `fixed` that the real state refutes: `decide` asks no driver question,
 # because the caller starts the next attempt or asks its own question (`conductfix`)
 REFUTED = ('checks', 'no-merge', 'new-pr')
 # the results of the checks of a fix that only the user can change: no check failed, so no attempt
 # follows, and the caller asks its own question
-NEEDS_USER = ('manual', 'closed')
+NEEDS_USER = ciwait.NO_PROOF
 NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL
 
 
@@ -185,45 +189,49 @@ def published(rec):
     return step.get('published_sha') or None, step.get('pr') or None
 
 
+def model_end(rec):
+    """The end of the newest model of the decision; now while the record has none."""
+    return ((rec.get('starts') or [{}])[-1]).get('end') or common.now()
+
+
 def checks_pass(rec, _result):
-    """`fixed` of `ci-failed`: a lookup of the request now finds checks that let it merge.
+    """`fixed` of `ci-failed`: the CI record of the published commit permits the merge, after at most
+    one read of the host (`cicommit.look`).
 
-    The rules of the CI wait (`ciwait.advance`) apply: checks that run, or no checks within
-    `no_checks_wait` of the end of the model (the host has not started the checks of the
-    fix yet), are not final (`pending`). Checks that fail within `ciwait.POLL_S` of the end can
-    be the old checks of the head before the push: not final either. A failed lookup (the
-    network, a time limit) is not final (`lookup`). A result that is no pass and no failure is its
-    own reason class (NEEDS_USER).
+    A result that permits no merge counts only when it was read `ciwait.POLL_S` or more after the end
+    of the model: the host can still show the old checks. With no result, the state is not final:
+    `lookup` after a failed read, else `pending`. A result that is no pass and no failure is its own
+    reason class (NEEDS_USER).
 
-    The commit and the request come from one read before the lookup (`published`). The commit goes
-    into rec (`sha`, `checked_pr`): the caller merges only them, so a publish during the lookup
-    never counts as checked. A story with no request is in a publish (it drops the request first):
-    not final."""
+    The commit and the request come from one read before the look (`published`). They go into rec
+    (`sha`, `checked_pr`): the caller merges only them, so a publish during the look never counts as
+    checked. A story with no request is in a publish (it drops the request first): not final."""
     rec['sha'], pr = published(rec)
     rec['checked_pr'] = pr
-    if pr is None:
+    if pr is None or rec['sha'] is None:
         return False, 'pending'  # the publish has not recorded its request: no checks to read
     if pr != rec['subject']['pr']:
         return False, 'new-pr'  # a publish replaced the request: these checks are of another one
-    found = ciwait.look_up(rec['subject']['pr'], rec.get('folder'))
-    if found is None:
-        return False, 'lookup'
-    epic = epicstory.is_epic(rec['subject'].get('story'))
-    if epic and rec['sha'] and found.get('head') and found['head'] != rec['sha']:
-        return False, 'pending'  # the host shows an older head: these checks are not of the fix
-    now = common.now()
-    end = (rec.get('starts') or [{}])[-1].get('end') or now
-    # a story with a merge conflict reads its checks strict: the host runs no checks for a request
-    # that has a conflict, so a `none` needs a merge state that is not `unknown` (`ciwait.advance`)
-    result = ciwait.advance({'t': end}, found, now, retry.ci_limits(rec['flow']),
-                            strict=epic or flowdone.conflicted(step_of(rec)))
-    result = result.get('result')
+    sid, since = str(rec['subject'].get('story')), model_end(rec) + ciwait.POLL_S
+    # the host runs no checks for a request with a conflict, so such a request is read strict
+    entry = cicommit.look(rec['flow'], sid, pr, rec['sha'], rec.get('folder'), since=since,
+                          strict=epicstory.is_epic(sid) or flowdone.conflicted(step_of(rec)))
+    result = entry['result']
     if result in ciwait.MERGEABLE:
         return True, None
-    # `unknown`: this one lookup has no answer (host_retries 0), so it says nothing of the fix
-    if result in (None, 'unknown') or now - end < ciwait.POLL_S:
-        return False, 'pending'
+    if result is None or entry['polled'] < since:
+        failed_read = entry['offline'] or entry['cause'] in ciwait.FAILED_READ
+        return False, 'lookup' if failed_read else 'pending'
     return False, result if result in NEEDS_USER else 'checks'
+
+
+def time_left(rec):
+    """The seconds that a check with no final state can still wait: what is left of `ci_wait` for the
+    commit that the last check read. With no CI record of it, the time counts from the end of the
+    model."""
+    entry = conductrec.commit(conductrec.read(rec['flow']), rec.get('sha'))
+    began = entry['t'] if entry else model_end(rec)
+    return began + retry.ci_limits(rec['flow']).wait - common.now()
 
 
 def no_open_merge(folder):

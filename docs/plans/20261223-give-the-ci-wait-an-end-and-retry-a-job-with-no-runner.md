@@ -195,15 +195,15 @@ Other decisions:
 - Modify: `decidecheck.py`, `decide.py`, `decidejob.py`, `epicready.py`, `conductepic.py`, `conductci.py`, `cicommit.py`, `retry.py`
 - Modify: `tests/test_autopilot_epic_ready.py`, the epic and fix test files
 
-- [ ] `checks_pass` reads through `cicommit.look`. `closed`, `unavailable`, `unfinished`, `skip-refused` and `unknown` need the user and start no attempt. So host reads that are used up during a fix use no more fix attempts.
-- [ ] Replace `decidejob.CHECK_WAIT_S` with the time that is left of `ci_wait` for the commit. The time of an open decision counts in it.
-- [ ] `epicready.read` uses the same record. A missing proof asks `epic-user` and writes the problem. With no `gh` or `glab`, the request is not `ready`. Then remove `conductci.no_wait`, which has no caller left.
-- [ ] Keep the rule of `epicready.reopen` with the common record. A stored result that permits the merge is not final while the merge state is not `clean` or `conflict`. `look` reads again after `host_retry_delay` and keeps the start of `ci_wait`. Each such read counts as a failed read, so the result ends as `unknown`.
-- [ ] Count the new heads that come only from a base merge. Do not count the `merged` answers of `epicsync.sync`: a kill after the merge loses one. Count in Git the base merge commits of `epicsync` at the top of the first-parent chain of `epic/<slug>`. Stop at the first other commit, or at the head in the record field `epic.base_since`.
-- [ ] After the common `retries`, sync the base no more and judge the last head. A fix and `Try again` set `base_since`, so the count starts again.
-- [ ] Test: the end of `ci_wait` in a fix check and after a restart; a final request with a required check that never runs; the limit of base heads.
-- [ ] Test: host reads used up during a fix start no new attempt; a passed result with an unknown merge state is read again; a kill at `epic-sync.merged` still counts that base merge.
-- [ ] Run `python3 -m unittest tests.test_autopilot_epic_ready tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_fix tests.test_autopilot_epic_scenario`.
+- [x] `checks_pass` reads through `cicommit.look`. `closed`, `unavailable`, `unfinished`, `skip-refused` and `unknown` need the user and start no attempt. So host reads that are used up during a fix use no more fix attempts. (A result counts only when it was read `POLL_S` or more after the end of the model: the host can still show the old checks.)
+- [x] Replace `decidejob.CHECK_WAIT_S` with the time that is left of `ci_wait` for the commit. The time of an open decision counts in it.
+- [x] `epicready.read` uses the same record. A missing proof asks `epic-user` and writes the problem. With no `gh` or `glab`, the request is not `ready`. Then remove `conductci.no_wait`, which has no caller left. (`conductasks.write_problem` writes the problem for a story and for the final request. A final request that can merge writes `solved`.)
+- [x] Keep the rule of `epicready.reopen` with the common record. A stored result that permits the merge is not final while the merge state is not `clean` or `conflict`. `look` reads again after `host_retry_delay` and keeps the start of `ci_wait`. Each such read counts as a failed read, so the result ends as `unknown`.
+- [x] Count the new heads that come only from a base merge. Do not count the `merged` answers of `epicsync.sync`: a kill after the merge loses one. Count in Git the base merge commits of `epicsync` at the top of the first-parent chain of `epic/<slug>`. Stop at the first other commit, or at the head in the record field `epic.base_since`.
+- [x] After the common `retries`, sync the base no more and judge the last head. A fix and `Try again` set `base_since`, so the count starts again. (The branch is still pushed, so a kill after the last merge loses nothing. One note tells that the driver judges the last head.)
+- [x] Test: the end of `ci_wait` in a fix check and after a restart; a final request with a required check that never runs; the limit of base heads.
+- [x] Test: host reads used up during a fix start no new attempt; a passed result with an unknown merge state is read again; a kill at `epic-sync.merged` still counts that base merge.
+- [x] Run `python3 -m unittest tests.test_autopilot_epic_ready tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_fix tests.test_autopilot_epic_scenario`.
 
 ### Task 7: Show the checks that did not pass in the report
 

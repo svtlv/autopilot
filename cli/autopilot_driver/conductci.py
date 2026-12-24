@@ -32,32 +32,18 @@ Rules:
   state that is not `unknown`, because the host runs no checks for a request with a conflict.
 - Only `Try again` of the owner starts the wait of a commit again (`reset`).
 
-`no_wait` is for `epicready` only: the gate of the final request has its own record in the field `ci`
-of the story `epic`, {url, t, sha, checks}.
+The story `epic` has the same field `ci`: the final request, and the head of its branch.
 
 Layer: it imports `cicommit`, `ciwait`, `common`, `conductrec` and `flows`. Its callers are
 `conductend`, `conductepic` and `epicready`.
 """
 from . import cicommit, ciwait, common, conductrec, flows
 
-NO_REQUEST = 'the story has no pull request'
-NO_URL = 'the driver cannot read the URL of its pull request'
-
-
-def no_wait(url, folder=None):
-    """Why the driver cannot read the checks of url, or None: no request, no support for its host, or
-    no `gh` or `glab`. The text goes to the flow log."""
-    if not url:
-        return NO_REQUEST
-    if not ciwait.URL_RE.fullmatch(url):
-        return NO_URL
-    return ciwait.problem(url, folder)
-
 
 def new(url, sha=None):
     """A new field `ci` for the request at url. sha: the published commit that the checks belong to
     (the merge takes no other one)."""
-    return {'url': url, 't': common.now(), 'checks': None, 'sha': sha}
+    return {'url': url, 't': common.now(), 'sha': sha}
 
 
 def renew(flow, sid, url, sha, strict=False):

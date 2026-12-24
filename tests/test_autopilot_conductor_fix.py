@@ -5,8 +5,9 @@ The classes start no model and no supervisor (`EpicCycle` runs Git on a real epi
 bare remote, `autopilot_epicgit`). They call `conductfix.handle` in this process over the fixture of
 test_autopilot_conductor_fail: a complex flow after `design start`, and the fake decision launch
 with a fake `claude` on the program lookup (the test writes the end and the result.json of each
-decision model by hand). The lookup of the checks is a fake too. The limit question of the caller
-is a function that records its calls. `wake.deliver` refuses each call.
+decision model by hand). The read of the host is a fake too: the CI record of the commit is real
+(`cicommit`). The limit question of the caller is a function that records its calls. `wake.deliver`
+refuses each call.
 """
 import functools
 from pathlib import Path
@@ -20,8 +21,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductend, conductfix, conductor, conductprompt, conductstop,
-    decide, decidejob, epicstory, flows, journal, questions)
+    cihost, ciwait, common, conductasks, conductend, conductfix, conductor, conductprompt, conductrec,
+    conductstop, decide, epicstory, flows, journal, questions)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -42,12 +43,35 @@ class FixCase(fail_tests.FailCase):
         self.asks = []
         # the publish of the story is complete: a request, and the commit that it pushed
         flows.record_step(self.flow, '1', pr=PR, published_sha='sha-1')
-        self.checks = {'result': 'failed', 'failed': 1, 'total': 2}
-        for target, name, value in ((ciwait, 'look_up', lambda url, folder=None: self.checks),
-                                    (ciwait, 'POLL_S', 0)):  # failed checks are final at once
+        # what the host shows: the state of each check, the request, its head (None: the published
+        # commit) and if it accepts a skip. `checks` None: the host gives no answer
+        self.checks, self.request, self.head, self.skip = ('failed', 'passed'), 'open', None, True
+        for target, name, value in ((cihost, 'read', self.read), (cihost, 'rules', self.rules),
+                                    (ciwait, 'POLL_S', 0),  # failed checks are final at once
+                                    (ciwait, 'ERROR_POLL_S', 0)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    # the host -------------------------------------------------------------------------------------
+
+    def published(self):
+        return flows.load_flow(self.flow)['steps']['1']['published_sha']
+
+    def read(self, url, folder=None):
+        """`cihost.read`."""
+        if self.checks is None:
+            return None
+        checks = tuple(cihost.Check(f'check-{n}', state) for n, state in enumerate(self.checks))
+        return cihost.Read(self.request, 'clean', self.head or self.published(), 'master', checks)
+
+    def rules(self, url, seen, folder=None):
+        """`cihost.rules`: each check is required."""
+        return cihost.Rules((True,) * len(seen.checks), (), self.skip)
+
+    def at(self, hours):
+        """The clock of the driver, so many hours later."""
+        return mock.patch.object(common, 'now', return_value=time.time() + hours * 3600)
 
     # the call of the end stages -------------------------------------------------------------------
 
@@ -240,6 +264,106 @@ class Timer(FixCase):
         self.assertEqual(self.handle(MERGE)['conductor'], 'stopped')
 
 
+class FixChecks(FixCase):
+    """The checks of a fix come from the CI record of the published commit (`cicommit`)."""
+
+    def fixed(self, sha='sha-2'):
+        """The model of the first attempt published the commit sha and says `fixed`; its ref."""
+        ref = self.first()
+        flows.record_step(self.flow, '1', published_sha=sha)
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        return ref
+
+    def commit(self, sha='sha-2'):
+        return conductrec.commit(conductrec.read(self.flow), sha)
+
+    def assert_needs_the_user(self, ref, why):
+        """The decision ended with this problem: no new attempt, and no question."""
+        self.assertEqual((self.decision(ref)['problem'], self.decision(ref)['driver_question']),
+                         (why, None))
+        self.assertEqual((self.cycle()['refs'], self.asks), ([ref], []))
+
+    def test_reads_of_the_host_that_are_used_up_start_no_new_attempt(self):
+        autopilot_fence.limits(self, host_retries=2)
+        ref = self.fixed()
+        self.checks = None
+        for errors in (1, 2):
+            self.assertEqual(self.handle(), WAIT)
+            self.assertEqual((self.decision(ref)['state'], self.commit()['errors']),
+                             ('checking', errors))
+        self.assertEqual(self.handle(), USER)
+        self.assert_needs_the_user(ref, 'unknown')
+
+    def test_a_result_with_no_proof_starts_no_new_attempt(self):
+        cases = (('closed', {'request': 'closed'}), ('skip-refused', {'checks': ('skipped',),
+                                                                      'skip': False}),
+                 ('unavailable', {'checks': ('no-runner', 'passed')}))
+        ref = self.fixed()
+        for why, host in cases:
+            with self.subTest(why=why):
+                self.request, self.checks, self.skip = 'open', ('passed',), True
+                for name, value in host.items():
+                    setattr(self, name, value)
+                rec = self.decision(ref)
+                conductrec.update_commit(self.flow, 'sha-2', {'url': PR, 't': 5})  # `ci_wait` ended
+                rec.update(state='running', outcome=None, problem=None)
+                decide.save(rec)
+                self.assertEqual(self.handle(), USER)
+                self.assert_needs_the_user(ref, why)
+                self.assertEqual(conductfix.checked(self.flow, '1', self.story('1')),
+                                 ('sha-2', PR))
+
+    def test_the_wait_for_the_checks_ends_with_ci_wait_also_after_a_restart(self):
+        autopilot_fence.limits(self, ci_wait='3h')
+        ref = self.fixed()
+        self.checks = ('runs',)
+        self.assertEqual(self.handle(), WAIT)
+        began = self.commit()['t']
+        with self.at(2.9):
+            self.conductor = conductor.Conductor(self.flow, 'test')  # a new process
+            self.assertEqual(self.handle(), WAIT)
+        self.assertEqual((self.decision(ref)['state'], self.commit()['t']), ('checking', began))
+        with self.at(3.1):
+            self.assertEqual(self.handle(), USER)
+        self.assert_needs_the_user(ref, 'unfinished')
+        self.assertEqual(self.commit()['t'], began)
+
+    def test_a_lost_network_gives_the_checks_back_at_the_end_of_ci_wait(self):
+        ref = self.fixed()
+        self.checks = None
+        with mock.patch.dict('os.environ', {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.assertEqual(self.handle(), WAIT)
+            with self.at(4.1):
+                self.assertEqual(self.handle(), LATER)  # no failure, and no result of the host
+        self.assertEqual(self.commit()['errors'], 0)
+        self.assert_needs_the_user(ref, 'lookup')
+
+    def test_the_time_before_the_decision_counts_in_ci_wait(self):
+        ref = self.fixed()
+        self.checks = ('runs',)
+        conductrec.update_commit(self.flow, 'sha-2', {'url': PR, 't': common.now() - 5 * 3600})
+        self.assertEqual(self.handle(), USER)
+        self.assert_needs_the_user(ref, 'unfinished')
+
+    def test_old_failed_checks_of_the_same_commit_are_read_again(self):
+        ref = self.first()
+        conductrec.update_commit(self.flow, 'sha-1', {
+            'url': PR, 't': common.now() - 60, 'polled': common.now(), 'result': 'failed'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'started the job again'})
+        self.checks = ('passed',)
+        self.assertEqual(self.handle(), FIXED)
+
+    def test_failed_checks_right_after_the_model_are_not_final(self):
+        ref = self.fixed()
+        with mock.patch.object(ciwait, 'POLL_S', 60):
+            self.assertEqual(self.handle(), WAIT)  # a new commit: its first read comes later
+            self.assertEqual(self.decision(ref)['state'], 'checking')
+            self.assertIsNone(self.commit()['polled'])
+            with self.at(0.02):
+                self.assertEqual(self.handle(), WAIT)  # the checks failed: the next attempt
+        self.assertEqual((self.decision(ref)['problem'], len(self.cycle()['refs'])), ('checks', 2))
+
+
 class StoryBudget(FixCase):
     """The decision starts are a budget of each story: a story that spent them gets the limit
     question of the cycle, and another story still starts its attempt."""
@@ -274,7 +398,9 @@ class EpicCycle(FixCase):
     def setUp(self):
         super().setUp()
         self.git = autopilot_epicgit.build(self, pr=PR)
-        self.checks = {'result': 'failed', 'failed': 1, 'total': 2, 'head': self.git.head()}
+
+    def published(self):
+        return self.git.head()
 
     def handle(self, event=CI, sid=EPIC, gone=None):
         info = flows.load_flow(self.flow)
@@ -337,7 +463,7 @@ class EpicCycle(FixCase):
         self.assertEqual(rec['subject'], {'story': EPIC, 'pr': PR})
         self.assertIn('The checks of the final pull request', Path(rec['job']).read_text())
         head = self.git.work({'fix.txt': 'fixed\n'})  # the model fixes the cause and pushes
-        self.checks = {'result': 'passed', 'head': head}
+        self.checks = ('passed',)
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.assertEqual(self.handle(CI), FIXED)
         story = self.story(EPIC)
@@ -348,11 +474,15 @@ class EpicCycle(FixCase):
         ref = self.start(CI)
         old = self.git.head()
         self.git.work({'fix.txt': 'fixed\n'})
-        self.checks = {'result': 'passed', 'head': old}  # the host shows the head before the fix
+        self.checks, self.head = ('passed',), old  # the host shows the head before the fix
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
-        with mock.patch.object(decidejob, 'CHECK_WAIT_S', 0):
-            self.assertEqual(self.handle(CI), LATER)  # not final, and no failure: the gate reads
-        self.assertEqual(self.decision(ref)['problem'], 'pending')
+        self.assertEqual(self.handle(CI), WAIT)
+        self.assertEqual((self.decision(ref)['state'], self.decision(ref)['check']),
+                         ('checking', 'pending'))
+        with self.at(4.1):  # the end of `ci_wait`
+            self.assertEqual(self.handle(CI), USER)
+        self.assertEqual((self.decision(ref)['problem'], len(self.cycle(CI, EPIC)['refs'])),
+                         ('unknown', 1))
 
     def test_a_wrong_fix_counts_as_an_attempt_and_the_limit_question_has_no_timer(self):
         for number in (1, 2):  # the model says `fixed`, the checks still fail
