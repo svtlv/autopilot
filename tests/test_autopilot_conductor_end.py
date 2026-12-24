@@ -723,6 +723,21 @@ class NewerRun(EndCase):
         self.advance()
         self.assertEqual((self.stage(), self.story()['run_session'], self.stops), ('run', new, []))
 
+    def test_a_new_run_ends_the_cycle_of_a_taken_commit_and_keeps_the_progress(self):
+        self.to_ci()
+        self.checks_fail()
+        self.advance()
+        ref, progress = self.newest(CI), self.story()['progress']
+        self.assertEqual(progress['publish']['sha'], self.step_info()['published_sha'])
+        conductrec.update_story(self.flow, '1', stage='ran', ci=None,
+                                fix=conductfix.with_taken(self.story(), CI))
+        self.resume(self.story()['run_session'], 'run')
+        self.advance()
+        entry = self.cycle(CI)
+        self.assertEqual((self.stage(), entry['taken'], entry['base'], entry['refs']),
+                         ('run', None, 1, [ref]))
+        self.assertEqual(self.story()['progress'], progress)
+
 
 class Epic(EndCase):
     """The epic pull request after the last merge, and the end of the flow."""

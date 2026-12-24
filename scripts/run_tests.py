@@ -46,6 +46,8 @@ INTEGRATION = (
     # real Git repositories and a bare remote, real supervisors, decision sessions and commands
     'test_autopilot_conductor_end_git',
     'test_autopilot_conductor_kill',  # kills real conductors, then the watchdog pass restarts them
+    # a real Git repository, a bare remote and the worktrees of a story and of the epic for each test
+    'test_autopilot_conductor_resume',
     'test_autopilot_conductor_simple_kill',  # starts real conductors and kills them
     'test_autopilot_decision_kill',  # starts real supervisors and kills them
     'test_autopilot_designmove',  # a real Git repository for each test

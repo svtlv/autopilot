@@ -33,7 +33,12 @@ asks no answered prompt again:
                         ci            the CI wait of the pull request (Story 12): {url, t, checks}
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
-                                      of the cycles before, exhausted: the limit is reached}
+                                      of the cycles before, exhausted: the limit is reached,
+                                      taken: the decision whose commit goes through the stages}
+                        progress      the commits that the driver verified at each end stage
+                                      (`conductprogress`): {conflict: {story, epic: the two
+                                      commits}, publish: {sha, pr}, tests: {sha, pr, result: only
+                                      `passed`}, merge: {sha, epic}}. A new cycle keeps it
                     these fields are of a simple flow only:
                         title, goal   of the plan, for the pull request when its file is gone
                         places        the places that the implement question offers, in the order
@@ -119,6 +124,7 @@ STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish'
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
                   'run_session': None, 'superseded': [], 'ask': None, 'limit_rule': None,
                   'decision': None, 'failed': {}, 'ci': None, 'fix': {},
+                  'progress': {'conflict': None, 'publish': None, 'tests': None, 'merge': None},
                   # of a SIMPLE flow only
                   'title': None, 'goal': None, 'places': [], 'place': None, 'explain': None,
                   'question': None, 'revisions': 0, 'revise': None, 'published': None}
@@ -195,6 +201,11 @@ def update_story(flow, sid, **fields):
         saved.update(fields)
         rec['stories'][sid] = saved
     return story(rec, sid)
+
+
+def stage_progress(story, **entries):
+    """The field `progress` of a story record with new entries, for the write of its end stage."""
+    return {**STORY_DEFAULTS['progress'], **story['progress'], **entries}
 
 
 def change(rec, sid):

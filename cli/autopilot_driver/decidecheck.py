@@ -29,8 +29,8 @@ import hashlib
 from pathlib import Path
 
 from . import (
-    ciwait, common, decidejob, design, epicstory, flowdone, flows, guard, plancheck, retry,
-    sessions, simplestory)
+    ciwait, common, conductci, decidejob, design, epicstory, flowdone, flows, guard, plancheck,
+    retry, sessions, simplestory)
 
 PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that a runner takes
 # the reason classes of a state that can still change: check again, up to CHECK_WAIT_S. After that
@@ -38,11 +38,15 @@ PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that
 NOT_FINAL = ('pending', 'lookup')
 # the reason classes of a `fixed` that the real state refutes: `decide` asks no driver question,
 # because the caller starts the next attempt or asks its own question (`conductfix`)
-REFUTED = ('checks', 'no-merge', 'new-pr')
+FAILED = 'checks'  # the checks of the fix failed
+REFUTED = (FAILED, 'no-merge', 'new-pr')
 # the results of the checks of a fix that only the user can change: no check failed, so no attempt
 # follows, and the caller asks its own question
 NEEDS_USER = ('manual', 'closed')
-NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL
+# the class of a decision with no usable result whose fix commit is there (`conductprogress`): no new
+# model starts, and the caller goes on with that commit
+COMMITTED = 'committed'
+NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL + (COMMITTED,)
 
 
 def subject_path(rec):
@@ -174,9 +178,10 @@ def checks_pass(rec, _result):
     The commit and the request come from one read before the lookup (`published`). The commit goes
     into rec (`sha`, `checked_pr`): the caller merges only them, so a publish during the lookup
     never counts as checked. A story with no request is in a publish (it drops the request first):
-    not final."""
+    not final. Checks of another head than that commit are not final either. A `passed` for the
+    head that the host shows goes into rec too (`tests`): the caller keeps it."""
     rec['sha'], pr = published(rec)
-    rec['checked_pr'] = pr
+    rec['checked_pr'], rec['tests'] = pr, None
     if pr is None:
         return False, 'pending'  # the publish has not recorded its request: no checks to read
     if pr != rec['subject']['pr']:
@@ -184,8 +189,8 @@ def checks_pass(rec, _result):
     found = ciwait.look_up(rec['subject']['pr'], rec.get('folder'))
     if found is None:
         return False, 'lookup'
-    epic = epicstory.is_epic(rec['subject'].get('story'))
-    if epic and rec['sha'] and found.get('head') and found['head'] != rec['sha']:
+    epic, head = epicstory.is_epic(rec['subject'].get('story')), found.get('head')
+    if rec['sha'] and head and head != rec['sha']:
         return False, 'pending'  # the host shows an older head: these checks are not of the fix
     now = common.now()
     end = (rec.get('starts') or [{}])[-1].get('end') or now
@@ -195,11 +200,13 @@ def checks_pass(rec, _result):
                             strict=epic or flowdone.conflicted(step_of(rec)))
     result = result.get('result')
     if result in ciwait.MERGEABLE:
+        if result == 'passed' and head and head == rec['sha']:
+            rec['tests'] = conductci.tests_of(pr, head)
         return True, None
     # `unknown`: this one lookup has no answer (host_retries 0), so it says nothing of the fix
     if result in (None, 'unknown') or now - end < ciwait.POLL_S:
         return False, 'pending'
-    return False, result if result in NEEDS_USER else 'checks'
+    return False, result if result in NEEDS_USER else FAILED
 
 
 def merged(rec, _result):

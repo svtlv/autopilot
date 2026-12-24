@@ -28,6 +28,10 @@ Rules:
 - The record holds no name of a check and no output of the tool (`ciwait`).
 - The record holds the published commit (`sha`) at its start. `conductend` merges only that commit:
   a later publish goes back to a new wait (`recheck`).
+- Only the checks of that commit count. When the host shows another head, the lookup is `pending`,
+  and the record keeps that head (`other_head`): the host lags, or somebody pushed.
+- A `passed` is kept in the stage progress (`tests`) only when the host showed the same commit. A
+  later wait for the same commit and the same request takes it (`wait_for`); `reset` does not.
 - A story with an active merge conflict (`flowdone.conflicted`, also after a requeue) reads its
   checks `strict`: a `none` counts only with a merge state that is not `unknown`, because the host
   runs no checks for a request with a conflict.
@@ -57,6 +61,34 @@ def new(url, sha=None):
     """A new record `ci` for the request at url: the first lookup comes POLL_S from now. sha: the
     published commit that the checks belong to (the merge takes no other one)."""
     return {'url': url, 't': common.now(), 'checks': None, 'sha': sha}
+
+
+def passed(story, url, sha):
+    """True when the kept result of the story says that the checks of the commit sha passed in the
+    request at url."""
+    tests = story['progress'].get('tests') or {}
+    return bool(url and sha) and tests == tests_of(url, sha)
+
+
+def tests_of(url, sha):
+    """The entry `tests` of the stage progress: the checks of the commit sha passed."""
+    return {'sha': sha, 'pr': url, 'result': 'passed'}
+
+
+def wait_for(story, url, sha):
+    """A new record `ci` for the published commit sha. It has its result at once when the checks of
+    this commit passed before in the same request."""
+    record = new(url, sha)
+    if passed(story, url, sha):
+        record['checks'] = {'polled': common.now(), 'errors': 0, 'result': 'passed'}
+    return record
+
+
+def other_head(record):
+    """The head of the request that the last lookup found in place of the commit of the record, or
+    None."""
+    checks = (record or {}).get('checks') or {}
+    return checks.get('head') if not checks.get('result') else None
 
 
 def stale(record, sha):
@@ -113,7 +145,8 @@ def poll(flow, sid, story, folder=None, strict=False):
     folder: the worktree of the story, for the tool. A lookup that is due runs first, and its
     `checks` go to the record. strict: the story had a merge conflict. The host runs no checks
     for a request with a conflict, so a `none` counts only when the same lookup shows a merge
-    state that is not `unknown` (`ciwait.advance`)."""
+    state that is not `unknown` (`ciwait.advance`). Checks of another head than the commit of the
+    record are `pending` (`other_head`)."""
     record = story['ci']
     if (record.get('checks') or {}).get('result'):
         return record['checks']['result']  # no read of the config for a wait that ended
@@ -122,6 +155,14 @@ def poll(flow, sid, story, folder=None, strict=False):
         url = record['url']
         seen = ciwait.look_up(url, folder if folder and os.path.isdir(folder) else None)
         network = seen is not None or netwait.online(url)
+        head, sha, fields = (seen or {}).get('head'), record.get('sha'), {}
+        if head and sha and head != sha:
+            seen = {'result': 'pending'}
         checks = ciwait.advance(record, seen, common.now(), limits, network, strict)
-        record = conductrec.update_story(flow, sid, ci={**record, 'checks': checks})['ci']
+        if head and sha and head != sha:
+            checks['head'] = head
+        elif head and head == sha and checks['result'] == 'passed':
+            fields['progress'] = conductrec.stage_progress(story, tests=tests_of(url, sha))
+        record = conductrec.update_story(flow, sid, ci={**record, 'checks': checks},
+                                         **fields)['ci']
     return (record.get('checks') or {}).get('result')

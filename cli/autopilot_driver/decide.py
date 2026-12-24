@@ -13,7 +13,8 @@ the decision is `settled`:
                           question when `decidecheck.NO_QUESTION` has the reason); a missing, wrong
                           or `gave-up` result gets a retry with the same job bytes (`waiting` for
                           `decision_retry_delay`, then a new start), else `gave-up` with one
-                          question; a session that the user stopped: no retry
+                          question; a session that the user stopped: no retry; a fix whose commit is
+                          there (`conductprogress.fix_commit`): no retry, `gave-up` (`committed`)
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
@@ -61,8 +62,7 @@ Rules:
   (`decideroute.announce`; fixed text, the flow id, the event kind, the fail class).
 - A job of 2.2.1 that names a file of the old plugin, which is gone, gets a new `job.md` and a new
   start (`legacy_repair`): in `step`, so in each `advance`, and in `flow recover` (`repair_flow`).
-  The start that it replaces has the problem `legacy-job`. It is no failed model start, so
-  `counted_starts` leaves it out. The budget of the story counts it.
+  The replaced start (`legacy-job`) counts in the budget of the story, not in `counted_starts`.
 - Each start is routed (Story 9) in `new_start` (`decideroute.route_start`), and the command gets
   the flags of the route (`decidecommand.command_for`). The route is in the saved start record
   before any launch.
@@ -74,9 +74,9 @@ import re
 from pathlib import Path
 
 from . import (
-    ciwait, common, control, decidebudget, decidecheck, decidecommand, decidejob, decidelaunch,
-    decidelegacy, decideroute, decidestore, decidetries, epicstory, flows, guard, questions,
-    sessions, simplestory)
+    ciwait, common, conductprogress, control, decidebudget, decidecheck, decidecommand, decidejob,
+    decidelaunch, decidelegacy, decideroute, decidestore, decidetries, epicstory, flows, guard,
+    questions, sessions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
@@ -131,7 +131,7 @@ def new_record(flow, event, subject, timeout):
         rec = {'id': did, 'ref': ref_of(flow, did), 'flow': flow, 'event': event,
                'story': subject.get('story'), 'subject': subject, 'state': 'starting',
                'created': common.now(), 'timeout_s': timeout,
-               'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None,
+               'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None, 'head': None,
                'command': None, 'starts': [], 'outcome': None, 'summary': None, 'qid': None,
                'file_sha': None, 'check': None, 'problem': None, 'driver_question': None}
         save(rec)
@@ -179,7 +179,8 @@ def first_start(rec, text, info):
     common.make_dirs(out.parent)
     command, problem = decidecommand.command_for(workdir, job_path, out.parent)
     rec.update(job_sha=hashlib.sha256(raw).hexdigest(), folder=workdir, command=command)
-    rec['file_sha'] = decidecheck.file_sha(rec)  # plan-change: the plan before the model
+    rec.update(file_sha=decidecheck.file_sha(rec),  # plan-change: the plan before the model
+               head=conductprogress.head_now(flow, rec['event'], rec['story']))  # of its branch
     if problem:
         return failed_start(rec, problem)
     new_start(rec)
@@ -470,6 +471,8 @@ def after_end(rec, problem):
         return settle(rec, 'gave-up', problem)
     if problem in NO_RETRY:
         return give_up(rec, problem)
+    if conductprogress.fix_commit(rec['flow'], rec['story'], rec['event'], rec.get('head')):
+        return settle(rec, 'gave-up', decidecheck.COMMITTED)
     state = decidetries.next_start(rec, problem)
     if state == 'spent':
         return give_up(rec, problem)
@@ -519,8 +522,8 @@ def drop_questions(rec, why):
 def settle(rec, outcome, problem=None):
     """Record and log the outcome. `gave-up` cancels the model questions and adds the driver
     question (not in a quiet flow, nor for a `decidecheck.NO_QUESTION` problem). Each other
-    outcome solves the problem of an earlier decision of the event."""
-    if outcome != 'gave-up':
+    outcome, and `committed`, solves the problem of an earlier decision of the event."""
+    if outcome != 'gave-up' or problem == decidecheck.COMMITTED:
         decidetries.solve(rec)  # before the save: a settled decision moves no more
     rec.update(outcome=outcome, problem=problem, fix=None,
                state='asking' if outcome == 'gave-up' else 'settled')

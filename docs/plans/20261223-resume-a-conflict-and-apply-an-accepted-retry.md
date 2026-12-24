@@ -143,25 +143,25 @@ The rules for an open merge:
 - Modify: `cli/autopilot_driver/conductrec.py`, `cli/autopilot_driver/conductend.py`, `cli/autopilot_driver/conductci.py`, `cli/autopilot_driver/conductfix.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/decide.py`, `cli/autopilot_driver/decidecheck.py`, `plugin/skills/autopilot/references/driver.md`, `scripts/run_tests.py`
 - Modify: `tests/test_autopilot_decide.py`, `tests/test_autopilot_conductor_end.py`, `tests/test_autopilot_conductor_fix.py`
 
-- [ ] Add the field `progress` to `STORY_DEFAULTS`: `conflict` (story commit and epic commit), `publish`, `tests` (commit and result) and `merge`.
-- [ ] Write each entry at its end stage, with the commit that the driver verified. `renewed` does not remove `progress`.
-- [ ] In `conductprogress`, check four facts separately: the local merge, the test result, the head of the request and the epic branch.
-- [ ] Give the first stage that is not complete: a fix attempt, `ran`, `ci` or `merge`.
-- [ ] When a fix decision gave up, check these facts before the driver waits for its question.
-- [ ] Check these facts also in `decide.after_end`, before it starts a new model, with a delay or with no delay. Keep `conductprogress` below `decide` in the imports.
-- [ ] When the commit of the fix is there, `after_end` starts no model. It settles the decision `gave-up` with the class `committed`. Add the class to `decidecheck.NO_QUESTION`. `conductfix.gave_up` handles this class before it reads a question, and does the next step.
-- [ ] When the commit of the fix is there, cancel the question. Go to `ran` with the same fix cycle, and record the used decision in the entry (`taken`).
-- [ ] In `conductci.poll`, compare the head that the host shows with the recorded `sha`. With another head, the result is `pending`. `ci_stage` then checks `conductpush.behind`, so a hand push still goes to `ran`.
-- [ ] Save a result in `progress.tests` only when the two commits are equal. With no head from the host, use the result as today, but do not save it.
-- [ ] `publish_again` and `recheck` keep the fix cycle and its used attempts in a recovery (`taken` is set). They write only the new CI record. `conductfix.handle` then counts the `taken` decision as used and starts the next attempt.
-- [ ] In `merge_stage`, try the merge first for a `taken` decision. A new conflict starts the next attempt of the same cycle.
-- [ ] For the epic, push a committed merge that the model did not push.
-- [ ] Use a kept `passed` result only for the same commit and the same request. Each other commit gets a new CI wait.
-- [ ] Write tests: a timeout between the local commit and the publish, and a timeout between the publish and the merge.
-- [ ] Write tests: a new commit does not use the old test result, and a restart continues at the same stage.
-- [ ] Write tests: a completed fix gets no automatic model retry, and a result of another host head is not saved.
-- [ ] Write a test: a recovery through `publish_again` and `recheck` keeps the cycle and its used attempts.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_resume tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_end tests.test_autopilot_decide tests.test_autopilot_layout`. All tests must pass before task 4.
+- [x] Add the field `progress` to `STORY_DEFAULTS`: `conflict` (story commit and epic commit), `publish`, `tests` (commit and result) and `merge`.
+- [x] Write each entry at its end stage, with the commit that the driver verified. `renewed` does not remove `progress`.
+- [x] In `conductprogress`, check four facts separately: the local merge, the test result, the head of the request and the epic branch.
+- [x] Give the first stage that is not complete: a fix attempt, `ran`, `ci` or `merge`.
+- [x] When a fix decision gave up, check these facts before the driver waits for its question.
+- [x] Check these facts also in `decide.after_end`, before it starts a new model, with a delay or with no delay. Keep `conductprogress` below `decide` in the imports.
+- [x] When the commit of the fix is there, `after_end` starts no model. It settles the decision `gave-up` with the class `committed`. Add the class to `decidecheck.NO_QUESTION`. `conductfix.gave_up` handles this class before it reads a question, and does the next step.
+- [x] When the commit of the fix is there, cancel the question. Go to `ran` with the same fix cycle, and record the used decision in the entry (`taken`).
+- [x] In `conductci.poll`, compare the head that the host shows with the recorded `sha`. With another head, the result is `pending`. `ci_stage` then checks `conductpush.behind`, so a hand push still goes to `ran`.
+- [x] Save a result in `progress.tests` only when the two commits are equal. With no head from the host, use the result as today, but do not save it.
+- [x] `publish_again` and `recheck` keep the fix cycle and its used attempts in a recovery (`taken` is set). They write only the new CI record. `conductfix.handle` then counts the `taken` decision as used and starts the next attempt.
+- [x] In `merge_stage`, try the merge first for a `taken` decision. A new conflict starts the next attempt of the same cycle.
+- [x] For the epic, push a committed merge that the model did not push.
+- [x] Use a kept `passed` result only for the same commit and the same request. Each other commit gets a new CI wait.
+- [x] Write tests: a timeout between the local commit and the publish, and a timeout between the publish and the merge.
+- [x] Write tests: a new commit does not use the old test result, and a restart continues at the same stage.
+- [x] Write tests: a completed fix gets no automatic model retry, and a result of another host head is not saved.
+- [x] Write a test: a recovery through `publish_again` and `recheck` keeps the cycle and its used attempts.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_resume tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_end tests.test_autopilot_decide tests.test_autopilot_layout`. All tests must pass before task 4.
 
 ### Task 4: Continue a queued story whose run is done
 

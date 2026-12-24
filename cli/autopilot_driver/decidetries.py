@@ -13,7 +13,7 @@ again`) counts from the start.
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
 calls it under the lock of the decision.
-`conductfix` only reads `due`.
+`conductfix` only reads `due` and `problem_id`.
 """
 from . import common, decidebudget, decidejob, decidelegacy, flows, guard, retry
 
@@ -50,6 +50,11 @@ def try_id(begun, number):
 def key(rec):
     """(flow, step, subject, cause) of the entry of the decision."""
     return rec['flow'], STEP, subject_of(rec), rec['id']
+
+
+def problem_id(rec):
+    """The id of the problem that `record` writes for the decision."""
+    return ':'.join(key(rec)[1:])
 
 
 def count(rec):

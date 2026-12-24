@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductend, conductfix, conductor, conductprompt, conductstop,
-    decide, decidejob, epicstory, flows, journal, questions)
+    ciwait, common, conductasks, conductend, conductfix, conductor, conductprogress, conductprompt,
+    conductrec, conductstop, decide, decidejob, epicstory, flows, journal, questions)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
@@ -238,6 +238,44 @@ class Timer(FixCase):
         self.assertEqual(self.handle(MERGE), WAIT)
         self.choose(q['qid'], 'Stop the story')
         self.assertEqual(self.handle(MERGE)['conductor'], 'stopped')
+
+
+class Taken(FixCase):
+    """The commit of a decision that gave up is there (`conductprogress`, faked here)."""
+
+    def asked(self):
+        """The first attempt gave up, and its driver question waits: (ref, qid)."""
+        ref = self.first()
+        qid = self.model_gives_up(ref)
+        self.assertEqual(self.handle(), WAIT)
+        return ref, qid
+
+    def commit_is_there(self):
+        return mock.patch.object(conductprogress, 'open_stage', return_value=conductprogress.RAN)
+
+    def test_a_taken_attempt_is_used_and_the_cause_starts_the_next_one_up_to_the_limit(self):
+        for count in (1, 2):
+            ref = self.first()
+            self.assertEqual(conductfix.used(self.cycle()), count)
+            self.model_gives_up(ref)
+            with self.commit_is_there():
+                self.assertEqual(self.handle(), conductfix.TAKEN)
+            conductrec.update_story(self.flow, '1',
+                                    fix=conductfix.with_taken(self.story('1'), CI))
+            self.assertTrue(conductfix.idle(self.story('1')))
+        self.assertEqual((self.handle(), self.asks, len(self.cycle()['refs'])), (WAIT, [CI], 2))
+
+    def test_the_commit_wins_over_a_timer_but_not_over_the_stop_of_the_user(self):
+        ref, qid = self.asked()
+        timer_answer(self.flow, qid)
+        with self.commit_is_there():
+            self.assertEqual(self.handle(), conductfix.TAKEN)
+        self.assertNotEqual(self.states()['1'], 'blocked')
+        conductrec.update_story(self.flow, '1', fix=conductfix.with_taken(self.story('1'), CI))
+        ref, qid = self.asked()
+        self.choose(qid, STOP)
+        with self.commit_is_there():
+            self.assertEqual(self.handle()['conductor'], 'stopped')
 
 
 class StoryBudget(FixCase):

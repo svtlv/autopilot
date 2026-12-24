@@ -31,6 +31,9 @@ Rules:
   ended with `FIXED` is renewed (`conductend.renewed`), so the next event starts a new cycle.
 - Before an attempt of `merge-conflict`, the saved work of an earlier merge comes back into the epic
   worktree (`openmerge.epic_work`). While stories are left, `base_cycle` goes on with this cycle.
+- A fix model that ended with no result can have made its commit (`conductfix.TAKEN`). The driver
+  goes on with it in the same cycle: `land` pushes a merge that the model did not push, and the next
+  sync pushes a fix of the checks. A new conflict or failed checks start the next attempt.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced}). They have no timer,
@@ -49,17 +52,17 @@ Rules:
   through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
-`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
-`epicstory`, `epicsync`, `flowdone`, `flows`, `openmerge`, `retry`, `steps` and `common`. Only
-`conductstory` imports it.
+`conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
+`epicready`, `epicstage`, `epicstory`, `epicsync`, `flowdone`, `flows`, `openmerge`, `retry`, `steps`
+and `common`. Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
-    common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
-    conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
-    flows, openmerge, retry, steps)
+    common, conductanswer, conductci, conductend, conductfix, conductpr, conductprogress,
+    conductprompt, conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync,
+    flowdone, flows, openmerge, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, STOP_FLOW,
     TRY_AGAIN, epic_text)
@@ -69,6 +72,7 @@ OFFLINE = 'offline'  # no question: the network is off, and the next pass tries 
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
 NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
+NO_BASE = 'the conductor could not bring the base into the epic branch'  # of a refused sync
 # the text of each news line of the gate (`epicstage` has the ids and the labels)
 BASE_MERGED = epicstage.text(epicstage.BASE)
 CONFLICT_FIXED = epicstage.text(epicstage.CONFLICT)
@@ -177,17 +181,24 @@ def base_cycle(conductor, info):
 def cycle(conductor, event, info, files=None, ask=None):
     """One step of the fix cycle of the event for the final request (`conductfix.handle` on the
     story `epic`): None while it waits or after its end, else the result of the stop path. ask: the
-    question function, `ask_epic` by default."""
+    question function, `ask_epic` by default. files: the conflict that the sync found now."""
     flow, ask = conductor.flow, ask or functools.partial(ask_epic, conductor)
     story = conductrec.story(conductrec.read(flow), EPIC)
+    if event == MERGE and files is None and conductfix.is_taken(conductfix.entry_of(story, MERGE)):
+        return land(conductor, info, story, ask)
     facts = epicstory.facts(
         info, checks=(story['ci'] or {}).get('checks') if event == CI else None,
         conflicts=conflict_files(info, files) if event == MERGE else None)
     out = conductfix.handle(
         conductor, EPIC, story, event, epicstory.subject(event, info),
         functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask,
-        prepare=functools.partial(openmerge.epic_work, flow) if event == MERGE else None)
+        prepare=functools.partial(prepare, flow) if event == MERGE else None)
     if out == conductfix.WAIT:
+        return None
+    if out == conductfix.TAKEN:  # a new CI record: the sync pushes the commit, then its checks run
+        ci = conductci.new(epicstory.pr_of(info), epicstory.head_of(info)) if event == CI \
+            else story['ci']
+        conductrec.update_story(flow, EPIC, ci=ci, fix=conductfix.with_taken(story, event))
         return None
     if out == conductfix.FIXED:
         return fixed(flow, event, story, info)
@@ -198,6 +209,23 @@ def cycle(conductor, event, info, files=None, ask=None):
               ref=epicstage.USER)
         return ask(EPIC_USER)
     return out  # the result of the stop path
+
+
+def prepare(flow):
+    """Before a new attempt of `merge-conflict`: the saved work of an open merge comes back, and the
+    progress gets the two commits of the conflict."""
+    work = openmerge.epic_work(flow)
+    conductprogress.save_conflict(flow, EPIC)
+    return work
+
+
+def land(conductor, info, story, ask):
+    """The committed merge of a used attempt: the sync pushes it, and the cycle is over. A base that
+    moved and conflicts again starts the next attempt of the same cycle (`base`)."""
+    out = base(conductor, info, ask)
+    if out is not GO:
+        return out
+    return fixed(conductor.flow, MERGE, story, flows.load_flow(conductor.flow) or info)
 
 
 def fixed(flow, event, story, info):
@@ -235,11 +263,11 @@ def later(flow, event, story, info):
 
 # the base ------------------------------------------------------------------------------------
 
-def base(conductor, info):
+def base(conductor, info, ask=None):
     """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it, a
     conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
-    asks the question `epic-publish`."""
-    flow = conductor.flow
+    asks the question `epic-publish` (ask: see `cycle`)."""
+    flow, ask = conductor.flow, ask or functools.partial(ask_epic, conductor)
     if not epicready.sync_due(epic_record(flow).get('synced'), epicstory.head_of(info),
                               common.now()):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
@@ -249,12 +277,13 @@ def base(conductor, info):
         problem = conductprompt.problem_of(exc, '')
         if conductpush.offline(flow, 'merge of the base into the epic branch', problem):
             return None
-        note(flow, 'the conductor could not bring the base into the epic branch', problem)
-        return ask_epic(conductor, EPIC_PUBLISH)
+        if not conductprompt.logged(flow, kind='note', text=NO_BASE, reason=problem):
+            note(flow, NO_BASE, problem)  # once: `base_cycle` asks nothing and tries in each pass
+        return ask(EPIC_PUBLISH)
     if got['result'] == epicsync.OFFLINE:
         return None
     if got['result'] == epicsync.CONFLICT:
-        return cycle(conductor, MERGE, info, files=got['files'])
+        return cycle(conductor, MERGE, info, files=got['files'], ask=ask)
     if got['merged']:
         stage(flow, epicstage.BASE, f"{info['epic'].get('branch')}: {got['head']}",
               ref=got['head'])
