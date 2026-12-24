@@ -37,6 +37,8 @@ MOVES = {
 }
 SETTABLE = tuple(s for s in MOVES if s not in ('done', 'merging'))  # what `design step` sets
 HISTORY = 50  # state changes kept per step
+# blocked with no proof for the merge: the commit, and the mark of `conductci.last_read`
+NO_PROOF = ('no_proof', 'last_look')
 # the step fields that flow status shows
 STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
                     'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
@@ -340,7 +342,8 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
 
     A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In the
     same write, a step that becomes failed or blocked saves its conflict, and a queued one gets it
-    back. A new conflict in extra (`design merge`) replaces the old one and stays active.
+    back. A new conflict in extra (`design merge`) replaces the old one and stays active. The fields
+    of NO_PROOF go away with each call that does not set them in extra.
     """
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
@@ -379,6 +382,8 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
             save_conflict(step)
         elif state == 'queued':
             restore_conflict(step)
+        for name in NO_PROOF:
+            step.pop(name, None)
         for name, value in (('reason', reason), ('plan', plan), ('session', session), ('pr', pr),
                             *(extra or {}).items()):
             value = value(step) if callable(value) else value

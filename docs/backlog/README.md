@@ -55,7 +55,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 30. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
     Its 2 s question deadline passes before the `recommend` process starts, also when the test runs alone.
 31. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
-    The conductor can merge with no pull request, but `design start` refuses such a repository.
+    A story then has no request and no readable checks, so it also needs another proof for its merge.
 32. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
     A rebuild with no mirror writes no conductor record, so `flow recover` gives worker items again.
 33. [Let the conductor continue a flow that autopilot 2.1.0 started](20261212-autopilot-adopt-a-flow-from-2-1-0.md) (P3).
@@ -69,8 +69,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 37. [Keep the NoChat epic scenario alive after a restart of its fake runner](20261213-autopilot-epic-scenario-repeated-prompt.md) (P3).
     The fake asks its prompt again after a restart, and the test answers only once.
 38. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
+- [Read `git log` output with no signature lines](20261224-autopilot-git-log-readers-and-show-signature.md) (P3).
+  With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
 - [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
 - [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
+- [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
+  GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 
 ## Later (`worth: later`)
 
@@ -115,6 +119,18 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A retry that waits can start a model after the user answered the prompt.
 68. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds and a test helper permits 60 seconds. At a load above 60 both are too short.
+69. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
+    No tool can open a request or read its checks there, so `design start` refuses the repository.
+70. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
+    Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
+71. [Find why the upgrade test of a lost conductor fails sometimes on a busy machine](20261224-upgrade-test-fails-under-load.md) (P3).
+    The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
+72. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
+    One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
+73. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
+    The epic gate then never merges the base, so the final request can stay behind it.
+74. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
+    A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 
 ## Not worth doing now (`worth: no`)
 

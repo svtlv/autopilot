@@ -5,20 +5,24 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
     1. Decided without you      each decision of `without_user`, one line each
     2. Goal and what was done   the task, the Git summary, the epic, the stories, the sessions
     3. Pull request             the published request, or the one of the epic and of each story
-    4. Backlog items that wait  only when an item is in no branch
-    5. Limits                   the values of `[limits]`, one line for each source
+    4. Checks that did not pass only when a check was skipped, got no runner or did not end, or when it
+                                failed and its project permits that: one line each
+    5. Backlog items that wait  only when an item is in no branch
+    6. Limits                   the values of `[limits]`, one line for each source
 
-The text is for the user, so it names no step of a chat. Titles, questions and reasons come from
-the repository and from models: `plain` takes out each character that can control a terminal.
+The text is for the user, so it names no step of a chat. Titles, questions, reasons and names of
+checks come from the repository and from models: `plain` takes out each character that can control a
+terminal.
 
-Layer: this module imports `decidelaunch`, `epicexplain`, `epicstage`, `flows`, `report` and
-`timing`.
+Layer: this module imports `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`, `flows`,
+`report` and `timing`.
 """
 import re
 
 from . import epicstage
 from .decidelaunch import is_decide
 from .epicexplain import short
+from .epicstory import is_epic
 from .flows import QUIET_STATES
 from .report import COMMITS_SHOWN
 from .timing import NOT_ASKED
@@ -29,6 +33,10 @@ TARGET_LIMIT = 80  # characters of the target of a session: its plan file or its
 ARROW = ' → '
 MAKERS = {'agrouter': 'model router', 'ralphex': 'plan runner'}  # other makers keep their name
 LOST = ('failed', 'blocked')  # the states of a story that tell their reason
+# what each state of `report.CHECK_STATES` says to the user
+CHECKS = {'skipped': 'skipped', 'permitted': 'failed, and the project permits it',
+          'unavailable': 'did not run (no runner, or it was cancelled)',
+          'unfinished': 'did not end'}
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
 CHANGE = 'To change a decision, revise the plan and run it again, or revert the commit.'
@@ -212,6 +220,13 @@ def request_lines(data):
         f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
 
 
+def check_line(row):
+    """One check that did not pass: its request, its name, what happened and if it is required."""
+    where = 'Epic' if is_epic(row['story']) else f"Story {plain(row['story'])}"
+    return f"- {where}: " + joined(brief(row['name']) or 'no name', CHECKS[row['state']],
+                                   'required' if row['required'] else 'not required')
+
+
 def backlog_lines(pending):
     return ['These items are in no branch:',
             *(f"- {brief(item.get('title')) or plain(item.get('path'))}"
@@ -235,6 +250,8 @@ def render(data, info):
     parts = [('Decided without you', decision_lines(data)),
              ('Goal and what was done', work_lines(data, info)),
              ('Pull request', request_lines(data))]
+    if data.get('checks'):
+        parts.append(('Checks that did not pass', map(check_line, data['checks'])))
     if data.get('backlog_pending'):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
     if data.get('limits'):

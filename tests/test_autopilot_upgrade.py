@@ -72,6 +72,7 @@ NEW_KEYS = {
         '.grant': 'the question, its author and the starts of an accepted answer (`fixtries`)',
         '.head': 'the head of the story branch when the model started (`conductprogress`)'},
     FLOW + 'conductor.json': {
+        '.commits': 'the CI record of each commit (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',
         '.stories.simple.progress': 'the progress of each stage of a story',
         '.stories.simple.allowance': 'the fix attempts that a timer answer added'},

@@ -19,8 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, conductci, conductfix, conductprogress, conductrec, decide, decidecheck, decidejob,
-    epicstory, flows, openmerge, publish, retry)
+    conductci, conductfix, conductprogress, conductrec, decide, decidecheck, epicstory,
+    flows, openmerge, publish, retry)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -30,7 +30,6 @@ from test_autopilot_conductor_end import (  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
 CI, MERGE, EPIC = conductfix.CI, conductfix.MERGE, epicstory.EPIC_ID
-PASSED = conductci.tests_of
 git = autopilot_epicgit.git
 
 
@@ -299,7 +298,7 @@ class SameCycle(ResumeCase):
         self.advance()
         self.assertEqual((self.states()['1'], self.decisions(MERGE)), ('done', [ref]))
 
-    def test_failed_checks_of_the_commit_start_the_next_attempt_and_then_the_limit_question(self):
+    def test_failed_checks_of_the_commit_start_the_next_attempt_and_then_block_the_story(self):
         ref = self.failed_checks()
         for count, name in enumerate(('one.txt', 'two.txt'), 1):
             self.assertEqual(self.used(CI), count)
@@ -309,7 +308,9 @@ class SameCycle(ResumeCase):
                 self.advance()
         self.assertEqual((len(self.decisions(CI)), self.used(CI)), (2, 2))
         self.assertNotEqual(self.newest(CI), ref)
-        self.asked(CI)
+        self.advance()
+        self.assertEqual((self.states()['1'], self.story()['ask'], len(self.problems())),
+                         ('blocked', None, 1))
 
 
 class Requeue(ResumeCase):
@@ -557,11 +558,9 @@ class Facts(ResumeCase):
         self.on_remote['story/1'] = head  # the request has another head than the record says
         self.assertEqual(self.stage_of(CI, head), 'ran')
         self.on_remote.clear()
-        with mock.patch.object(ciwait, 'look_up',
-                               return_value={'result': 'passed', 'head': fix}):
-            conductrec.update_story(self.flow, '1',
-                                    ci=conductci.new(request('1'), fix))
-            self.advance()
+        self.checks(run_check('SUCCESS'), head=fix)
+        conductrec.update_story(self.flow, '1', ci=conductci.new(request('1'), fix))
+        self.advance()
         self.assertEqual(self.stage_of(CI, head), 'merge')
         self.commit('1', 'later.txt')  # another commit has no result
         self.model_publishes()
@@ -574,26 +573,22 @@ class Results(ResumeCase):
     """A test result belongs to one commit and one request."""
 
     def head_checks(self, head, *rows):
-        self.answer_file.write_text(autopilot_fakegh.answer(*rows, head=head))
+        self.checks(*rows)
+        self.host_has(request('1'), headRefOid=head)
 
-    def kept_result(self):
-        return self.story()['progress']['tests']
+    def result_of(self, sha):
+        """The result in the CI record of the commit sha."""
+        return conductrec.commit(self.record(), sha)['result']
 
-    def test_only_a_pass_of_the_recorded_commit_is_kept(self):
+    def test_only_a_pass_of_the_recorded_commit_counts(self):
         self.to_ci()
         sha = self.step_info()['published_sha']
         self.head_checks('f' * 40, run_check('SUCCESS'))  # the host shows another head
         self.advance()
-        self.assertEqual((self.stage(), self.story()['ci']['checks']['result'], self.kept_result()),
-                         ('ci', None, None))
-        self.checks_pass()  # the host shows no head: the result counts, and nothing is kept
-        self.advance()
-        self.assertEqual((self.stage(), self.kept_result()), ('merge', None))
-        conductrec.update_story(self.flow, '1', stage='ran', ci=None)
-        self.advance()
+        self.assertEqual((self.stage(), self.result_of(sha)), ('ci', None))
         self.head_checks(sha, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), sha)))
+        self.assertEqual((self.stage(), self.result_of(sha)), ('merge', 'passed'))
 
     def test_a_kept_pass_needs_no_lookup_and_a_new_commit_needs_its_own_checks(self):
         self.to_ci()
@@ -638,7 +633,7 @@ class Results(ResumeCase):
         self.model_publishes()
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.checks_run()
-        with mock.patch.object(decidejob, 'CHECK_WAIT_S', 0):
+        with mock.patch.object(decidecheck, 'time_left', return_value=0):
             self.advance()  # slow checks: the same cycle waits for them
         self.assertEqual((self.stage(), self.story()['ci']['sha'], self.used(CI)), ('ci', fix, 1))
         new = self.commit('1', 'new.txt')
@@ -647,7 +642,7 @@ class Results(ResumeCase):
         self.advance()
         self.assertEqual((self.stage(), self.story()['ci']['sha'], self.used(CI)), ('ci', new, 1))
         self.advance()
-        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), new)))
+        self.assertEqual((self.stage(), self.result_of(new)), ('merge', 'passed'))
 
     def test_the_check_of_a_fix_takes_no_result_of_another_head(self):
         ref = self.failed_checks()
@@ -656,10 +651,10 @@ class Results(ResumeCase):
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.head_checks('f' * 40, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.decision(ref)['state'], self.kept_result()), ('checking', None))
+        self.assertEqual((self.decision(ref)['state'], self.result_of(fix)), ('checking', None))
         self.head_checks(fix, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), fix)))
+        self.assertEqual((self.stage(), self.result_of(fix)), ('merge', 'passed'))
 
 
 class EpicCommit(TimeLimit, gate_tests.GateCase):

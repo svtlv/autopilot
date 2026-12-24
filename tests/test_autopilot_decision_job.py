@@ -122,6 +122,13 @@ class SkillTextTest(unittest.TestCase):
         self.assertNotIn('git merge --abort', text)
         self.assertNotIn('Flows, Workers and Conflicts', text)
 
+    def test_no_job_tells_the_model_to_merge_a_story(self):
+        for event in SKILL_EVENTS:
+            with self.subTest(event=event):
+                self.assertNotIn('design merge', job(event=event, subject=subject_of(event)))
+        commands = decidejob.EVENTS['merge-conflict'].commands
+        self.assertEqual(commands, ('flow status', 'publish', 'question add', 'question list'))
+
     def test_the_run_failed_job_names_no_plugin_file(self):
         text = job(event='run-failed', subject=subject_of('run-failed'))
         self.assertIn('## Event `run-failed`', text)

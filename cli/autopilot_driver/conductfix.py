@@ -4,10 +4,12 @@ The end stages of a story call `handle` in each pass while the checks of its pul
 or while a conflict stopped its merge:
 
     handle ──► is an attempt left in this cycle, or does an answer add one (`fixtries`)?
-                  │ no ──► ask: the limit question of the story (`Stop the flow`, `Try again`)
+                  │ no ──► ask: the caller asks the limit question (`Stop the flow`, `Try again`),
+                  │        or it blocks the story (`ci-failed` of a story: no question)
                   │                                    `Try again` ──► renew: a new cycle
                   ▼ yes, and `fix_retry_delay` is over
-         ┌──► one decision model ──┬─► fixed: FIXED, the driver checked the fix
+         ┌──► one decision model ──┬─► fixed: FIXED, the driver checked the fix. The caller waits
+         │                         │      for the checks of a conflict fix, then it merges
          │                         ├─► asked: the queue question waits for its answer ──┐
          │                         ├─► gave-up: `Try the decision again` ───────────────┤
          │                         ├─► gave-up, but its commit is there: TAKEN. The     │
@@ -54,14 +56,18 @@ Rules:
   and its attempts stay (`recovering`), and `handle` starts the next attempt only when the caller
   comes back with the same event. Failed checks of a fix, a stop of the user and a model that the
   user stopped (`AP stop`) are never TAKEN.
-- A model repairs a failed check only. When the checks of a fix wait for a manual job, or the user
-  closed the request (`decidecheck.NEEDS_USER`), no attempt starts: USER, and the caller asks.
-- Slow checks and a lost network ask no question (`decidecheck.NOT_FINAL`): its timer would stop the
-  flow after a good fix. LATER gives the checks back to the CI wait of the caller, in the same
-  cycle. A CI record that is newer than the start of the model shows that the caller read them again.
+- A model repairs a failed check only. When the checks of a fix have no proof (`ciwait.NO_PROOF`: a
+  job with no runner, the end of `ci_wait`, a host with no answer or a closed request), no attempt
+  starts: USER. The caller reads the checks again and blocks the story, or asks for the epic.
+- A check of a fix that has no result at the end of `ci_wait` asks no question
+  (`decidecheck.NOT_FINAL`: a lost network). LATER gives the checks back to the CI wait of the caller,
+  in the same cycle. A field `ci` that is newer than the start of the model shows that the caller read
+  them again.
 - The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
   a delayed retry of its model and before the limit question, and never while a model runs or a
   question waits. A stop answer comes first.
+- The model of a conflict only makes and publishes the resolution. It never merges the story: FIXED
+  says that the resolution is published (`decidecheck.resolved`), not that its checks pass.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
   decision. The model of a merged story ends first. A story that a newer run, a requeue or an end
   with no merge took away stops its model: it would commit in the worktree of the new work. Its
@@ -73,14 +79,14 @@ Rules:
 - The final pull request of an epic is the virtual story `epic` (`epicstory`): the same cycle, the
   same `attempts`, the same checks of the real state (`decidecheck`) and the same limit question.
   Its model works in the epic worktree and pushes `epic/<slug>`: no rebase, no force push, no write
-  to the base, and no `AP publish` or `AP design merge` (`epic_text`). The request of its `ci-failed`
-  decisions is the final one (`request_of`), and `checked` gives the head of the branch. Its limit
-  question has no timer (no other story can go on, `conductstop`).
+  to the base, and no `AP publish` (`epic_text`). The request of its `ci-failed` decisions is the
+  final one (`request_of`), and `checked` gives the head of the branch. Its limit question has no
+  timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductanswer`, `conductheal`, `conductprogress`, `conductprompt`, `conductrec`,
 `conductstop`, `decide`, `decidecheck`, `decidetries`, `epicstory`, `fixtries`, `flows`, `questions`
-and `retry`. Its callers are `conductend` and `conductepic`, which give their question function
-(`ask`).
+and `retry`. Its callers are `conductend` and `conductepic`, which say what comes at the limit
+(`ask`: their question, or the block of the story).
 """
 from . import (
     conductanswer, conductheal, conductprogress, conductprompt, conductrec, conductstop, decide,
@@ -155,6 +161,17 @@ def recovering(story):
     """True while the commit of an attempt goes through the stages: a new publish or a new CI wait
     keeps the cycles and their used attempts."""
     return any(is_taken(entry_of(story, event)) for event in story['fix'])
+
+
+def times(flow, sid, event):
+    """When each attempt of this cycle began, for the problem record of a story."""
+    entry, found = entry_of(conductrec.story(conductrec.read(flow), sid), event), []
+    for ref in entry['refs'][entry['base']:]:
+        try:
+            found.append(decide.read_record(*decide.parse_ref(ref))['created'])
+        except decide.DecisionError:  # a lost record: the attempt has no time
+            pass
+    return found
 
 
 def renew(flow, sid, event, q=None):
@@ -278,10 +295,9 @@ def epic_text(event, flow, facts, attempt, answer=None, work=None):
 
 def event_text(event, flow, sid, facts, attempt, answer=None, work=None):
     """The event text of the job of one attempt. facts: `session` (the published run), then `pr`
-    and `checks` ({failed, total}) for CI, or `branch`, `worktree` (of the integration branch) and
-    `conflicts` for MERGE. answer: [question, answer] of the user for this attempt. work: the open
-    merge and the saved work of the worktree (`openmerge.described`). The epic has its own text
-    (`epic_text`)."""
+    and `checks` ({failed, total}) for CI, or `branch` (the integration branch) and `conflicts` for
+    MERGE. answer: [question, answer] of the user for this attempt. work: the open merge and the
+    saved work of the worktree (`openmerge.described`). The epic has its own text (`epic_text`)."""
     if epicstory.is_epic(sid):
         return epic_text(event, flow, facts, attempt, answer, work)
     short = conductprompt.short
@@ -301,8 +317,8 @@ def event_text(event, flow, sid, facts, attempt, answer=None, work=None):
     lines += work_lines(work, facts['branch'] if event == MERGE else None)
     lines.append(f"Publish the new commit: AP publish {facts['session']} --step {sid}.")
     if event == MERGE:
-        lines.append(f"Then go to {facts['worktree']} and merge the story: AP design merge {sid} "
-                     f'--flow {flow}.')
+        lines.append('Do not merge the story: the driver waits for the checks of this commit and '
+                     'merges it.')
     if answer:
         question, chosen = (short(t) for t in answer)
         lines += [f'The last decision asked: {question}', f'The answer: {chosen}',
@@ -312,12 +328,13 @@ def event_text(event, flow, sid, facts, attempt, answer=None, work=None):
 
 def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=None):
     """One step of the fix cycle of the event of story sid. subject: the subject of its decisions;
-    text(attempt, answer, work): the event text of the next one; ask(event): the limit question of
-    the story; gone(): True when the user ended the cause, so no attempt is necessary; prepare(): it
-    gets the worktree ready before a new attempt starts, and its result is the work of the text.
-    FIXED (the driver checked the fix, or the cause is gone), WAIT, USER (the checks of the fix need
-    the user), LATER (they have no result yet), TAKEN (the attempt ended with no result, and its
-    commit is there: the caller goes on with it), or the result of the stop path."""
+    text(attempt, answer, work): the event text of the next one; ask(event): what the caller does at
+    the limit (a question, or the block of the story); gone(): True when the user ended the cause, so
+    no attempt is necessary; prepare(): it gets the worktree ready before a new attempt starts, and
+    its result is the work of the text. FIXED (the driver checked the fix, or the cause is gone),
+    WAIT, USER (the checks of the fix need the user), LATER (they have no result yet), TAKEN (the
+    attempt ended with no result, and its commit is there: the caller goes on with it), or the result
+    of the stop path."""
     flow = conductor.flow
     entry = entry_of(story, event)
     if decide.flow_quiet(flow):
@@ -367,12 +384,11 @@ def newest_record(story, event):
 
 def tested(story):
     """The entries of the stage progress that the check of a fixed `ci-failed` decision proves:
-    `publish`, and `tests` when the checks passed for the head that the host showed."""
+    `publish`. The result of the checks is in the CI record of the commit."""
     rec = newest_record(story, CI)
     if not rec.get('sha'):
         return {}
-    return {'publish': {'sha': rec['sha'], 'pr': rec.get('checked_pr')},
-            **({'tests': rec['tests']} if rec.get('tests') else {})}
+    return {'publish': {'sha': rec['sha'], 'pr': rec.get('checked_pr')}}
 
 
 def checked(flow, sid, story):
@@ -389,13 +405,13 @@ def checked(flow, sid, story):
 
 
 def keep_sha(view):
-    """Put the commit, the request and the proof that a check of the retry read (`sha`, `checked_pr`
-    and `tests` of the view) into the saved decision: `checked` reads them there, so a publish after
+    """Put the commit and the request that a check of the retry read (`sha` and `checked_pr` of the
+    view) into the saved decision: `checked` reads them there, so a publish after
     the check is no part of the checked fix."""
     flow, did = decide.parse_ref(view['ref'])
     with decide.record_lock(flow, did):
         rec = decide.read_record(flow, did)
-        rec.update({key: view.get(key) for key in ('sha', 'checked_pr', 'tests')})
+        rec.update({key: view.get(key) for key in ('sha', 'checked_pr')})
         decide.save(rec)
 
 
@@ -406,9 +422,18 @@ def idle(story):
     return not used(entry) or entry['exhausted'] or is_taken(entry)
 
 
+def is_open(story, event):
+    """True while the newest decision of the cycle goes on: its model, or the check of its fix."""
+    refs = entry_of(story, event)['refs']
+    try:
+        return bool(refs) and decide.read_record(*decide.parse_ref(refs[-1]))['state'] != 'settled'
+    except decide.DecisionError:  # a lost record
+        return False
+
+
 def read_after(story, view):
-    """True when the CI record of the story is newer than the model of the decision: its result
-    belongs to the fix."""
+    """True when the field `ci` of the story is newer than the model of the decision: the caller
+    read the checks of the fix."""
     return ((story['ci'] or {}).get('t') or 0) > decidecheck.started(view)
 
 
@@ -444,8 +469,9 @@ def begin(flow, sid, event, subject, text, ask, entry, state, prepare=None):
 
 def limit(flow, sid, event, entry, ask, reason):
     """The end of the cycle: its problem, then the record is `exhausted`, so a kill before the
-    question asks it in the next pass."""
-    fixtries.record(flow, sid, event, entry)
+    question (or the block) does it in the next pass."""
+    if event == MERGE or epicstory.is_epic(sid):  # else the block of the story writes its problem
+        fixtries.record(flow, sid, event, entry)
     save(flow, sid, event, **dict(entry, exhausted=True, grant=None))
     note(flow, f'no fix attempt is left for the event {event} of story {sid}', reason)
     return ask(event) or WAIT
@@ -516,9 +542,7 @@ def gave_up(conductor, sid, event, entry, view, attempt):
         return WAIT
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
-    if fixed:
+    if fixed or problem in decidecheck.NEEDS_USER:
         keep_sha(view)
-        return FIXED
-    if problem in decidecheck.NEEDS_USER:
-        return USER
+        return FIXED if fixed else USER
     return TAKEN if takes(flow, sid, event, entry, view) else attempt(grant=fixtries.grant_of(q))

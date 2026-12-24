@@ -10,7 +10,7 @@ complete up to some stage, and only the rest must follow. This module finds that
         ▼ no
     pushed: `flow.json` and the branch on the remote have it ── no ──► `ran`: publish it
         ▼
-    `conductci.passed`: the checks of this commit passed ── no ──► `ci`: wait for them
+    `conductci.merge_ci`: the CI record of this commit permits the merge ── no ──► `ci`: wait
         ▼
     `merge`
 
@@ -114,12 +114,12 @@ def open_stage(flow, sid, event, head=None):
     if tip is None:
         return FIX
     info = flows.load_flow(flow) or {}
-    step, story = step_of(info, sid), conductrec.story(conductrec.read(flow), sid)
+    step = step_of(info, sid)
     if merged_there(info, sid, tip):
         return MERGE
     if not pushed(info, step, tip):
         return RAN
-    return MERGE if conductci.passed(story, step.get('pr'), tip) else CI
+    return MERGE if conductci.merge_ci(flow, step) else CI
 
 
 # the two commits of a conflict -----------------------------------------------------------------------

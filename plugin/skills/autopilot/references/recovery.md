@@ -200,7 +200,7 @@ server (ENOTFOUND)`. Autopilot waits for the network and goes on by itself.
 
 ```
 network off ─┬─► the run ────────► the supervisor waits ─────► same step, no restart used
-             ├─► the CI wait ────► flow next waits ──────────► next lookup
+             ├─► the CI wait ────► the conductor waits ──────► next read
              ├─► the conductor ──► its next pass tries again ► the same step
              └─► the chat ───────► the watchdog waits 10 min ► one line ─► flow recover, flow next
 ```
@@ -210,7 +210,7 @@ it goes on.
 | What happens | Who continues it | What the user must do |
 |---|---|---|
 | A run cannot reach its API | The supervisor. It waits up to 24 hours and starts the same step again ("The Lost Network" in `driver.md`) | Nothing. After 24 hours, the run is `failed` with the category `network`: the chat runs `AP resume <session>` when the network is on |
-| The CI checks cannot be read | `flow next`. A lookup with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
+| The CI checks cannot be read | The conductor. A read with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
 | The conductor cannot reach the network | The conductor. A later pass tries the step again. The watchdog starts a dead conductor again ("The Conductor" in `driver.md`) | Nothing |
 | The chat ends or stops, and a session still runs | The supervisor wakes the chat when the run needs it ("Waking the Chat" in `control.md`) | Nothing. With a notification only: open the chat. For a flow that only a terminal watched, run `autopilot flow watch --flow <flow>` |
 | The chat ends or stops, and nothing of the flow runs | The watchdog. 10 minutes after the machine is awake, with the network on, it sends one line, then 3 more, 30 minutes apart ("The Idle Wake-up" in `driver.md`) | Nothing. With a notification only: open the chat, or run `autopilot flow watch --flow <flow>` for a flow of a terminal. On Windows in a terminal that cannot be typed into: write "continue" |
@@ -493,7 +493,8 @@ and the items that `flow recover` gives it:
 | `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it gives one `continue` item, `AP flow conduct --flow <flow>`. Run it in the background. The watchdog may start the conductor first, and a second start is harmless. |
 | `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. Read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
-| `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. Then the conductor runs `design merge` again ("The End Stages" in `driver.md`). |
+| `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. The conductor waits for the checks of the new commit. Then it runs `design merge` again ("The End Stages" in `driver.md`). |
+| A story is `blocked`, and its reason names its checks | No result of its checks permits the merge. The driver wrote a problem with the action of the user, and it asks no question. The user does this action. Before the epic step, the driver reads the checks one more time and merges the story when they permit it. To do the story again, run `design step <id> --state queued` ("The End Stages" in `driver.md`). |
 | A conflict the model cannot resolve safely | The model gives up, and the user gets one question. Never take one side of a conflict without a check. |
 | A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. A blocked story with a finished run goes on at its publish, checks or merge, with no new plan ("The requeue" in `driver.md`). |
 

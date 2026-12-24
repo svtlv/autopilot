@@ -62,11 +62,12 @@ class Case(unittest.TestCase):
 
 class SearchOrder(Case):
 
-    def test_the_limits_of_a_ci_wait_are_the_host_and_no_checks_keys(self):
+    def test_the_limits_of_a_ci_wait_are_the_host_no_checks_and_ci_keys(self):
         self.make_flow()
-        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(30, 60, 300))
-        self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m')
-        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(3, 120, 600))
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(30, 60, 300, 4 * H))
+        self.user_config('host_retries = 3', 'host_retry_delay = 2m', 'no_checks_wait = 10m',
+                         'ci_wait = 90m')
+        self.assertEqual(retry.ci_limits(FLOW), ciwait.Limits(3, 120, 600, 5400))
 
     def test_no_file_gives_the_shipped_value_else_the_default(self):
         self.assertEqual(self.value('plan', 'retries'), (2, 'default'))

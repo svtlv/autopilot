@@ -19,7 +19,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    account, chataccount, common, flows, report, retry, routerlog, termreport, timing)
+    account, chataccount, common, conductrec, epicstory, flows, report, retry, routerlog, termreport,
+    timing)
 
 
 class FlowReport(FlowRepo):
@@ -109,6 +110,39 @@ class FlowReport(FlowRepo):
         self.assertEqual([line.split(':', 1)[0] for line in section],
                          ['user file', 'default', 'shipped', 'repository file'])
         self.assertIn('run_retries 3 · ', section[3] + ' · ')
+
+    def test_the_report_has_a_row_for_each_check_that_did_not_pass(self):
+        flow = flows.start_flow('complex', 'add caching', str(self.repo))['flow']
+        self.assertEqual(report.report_data(flow)['checks'], [])  # no conductor ran
+        url = 'https://github.com/o/r/pull/{}'.format
+
+        def check(name, required=False):
+            return {'name': name, 'required': required}
+
+        def saved(sha, number, result, **lists):
+            conductrec.update_commit(flow, sha, {'url': url(number), 't': 1, 'result': result,
+                                                 **lists})
+        saved('a1', 1, 'passed', unfinished=[check('slow')], unavailable=[check('mac')],
+              permitted=[check('lint')], skipped=[check('build', True), check('docs')])
+        saved('b1', 2, None, skipped=[check('the wait goes on')])
+        saved('c1', 9, 'passed', skipped=[check('of another request')])
+        saved('old', 4, 'passed', skipped=[check('of an older commit')])
+        saved('d1', 4, 'failed', failed=2, skipped=[check('e2e')])
+        saved('head', 7, 'skipped', skipped=[check('all', True)])
+        with flows.edit_flow(flow) as info:
+            info['steps'] = {
+                sid: {'title': sid, 'state': 'done', 'depends_on': [], 'pr': pr,
+                      'published_sha': sha}
+                for sid, pr, sha in (('2', url(1), 'a1'), ('1', url(2), 'b1'), ('3', url(3), 'c1'),
+                                     ('4', url(4), 'd1'), ('5', None, None))}
+        conductrec.update_story(flow, epicstory.EPIC_ID, ci={'url': url(7), 't': 1, 'sha': 'head'})
+        rows = report.report_data(flow)['checks']
+        self.assertEqual([tuple(row.values()) for row in rows], [
+            ('2', url(1), 'build', 'skipped', True), ('2', url(1), 'docs', 'skipped', False),
+            ('2', url(1), 'lint', 'permitted', False), ('2', url(1), 'mac', 'unavailable', False),
+            ('2', url(1), 'slow', 'unfinished', False), ('4', url(4), 'e2e', 'skipped', False),
+            ('epic', url(7), 'all', 'skipped', True)])
+        self.assertEqual(list(rows[0]), ['story', 'pr', 'name', 'state', 'required'])
 
     def test_a_flow_with_no_sessions_is_a_flow_error_and_the_command_prints_it(self):
         flow = 'flow-20261201-100000-abcd'

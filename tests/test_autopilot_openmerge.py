@@ -128,7 +128,7 @@ class StoryWorktree(OpenCase):
         self.assertEqual(first.name.split('-', 1)[1], second.name.split('-', 1)[1])
 
         text = self.attempt(conductend.fix, '1', conductrec.story({}, '1'), conductend.CI,
-                            {'session': 's', 'pr': 'https://github.com/o/r/pull/1'})
+                            {'session': 's', 'pr': 'https://github.com/o/r/pull/1'}, None)
         self.assertEqual(self.snapshot(folders['1']), before['1'])
         self.assertIn('(1 files):\n- shared.txt', text)  # new.txt came with the merge
         self.assertIn(f'- {first}', text)
@@ -221,7 +221,7 @@ class EpicWorktree(OpenCase):
         step = self.info()['steps']['2']
         text = self.attempt(conductend.fix, '2', conductrec.story({}, '2'), MERGE, {
             'session': 's', 'branch': EPIC, 'worktree': str(self.wt),
-            'conflicts': step['conflicts']})
+            'conflicts': step['conflicts']}, None)
         self.assertIn(f'- {folder}', text)
 
     def test_a_failed_save_aborts_nothing_and_names_the_files(self):

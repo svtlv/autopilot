@@ -73,8 +73,9 @@ KEYS = {STORY_STARTS: STORY_STARTS, **{field: field for field in FIELDS},
         **{f'{step}_{field}': field for step in STEPS for field in FIELDS}}
 # the keys that some code reads now. A story that builds a step adds its keys here; `doctor` and
 # the config template say that each other key has no effect yet
-EFFECTIVE = ('retries', 'retry_delay', STORY_STARTS, 'decision_retries', 'decision_retry_delay',
-             'decision_wait', 'fix_retries', 'fix_retry_delay', 'no_checks_wait', 'host_retries',
+EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
+             'decision_retry_delay', 'decision_wait', 'fix_retries', 'fix_retry_delay',
+             'runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait', 'host_retries',
              'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
              'conductor_retries')
 # the keys that the config template shows, each with its reason. A step with no row here has no
@@ -89,8 +90,11 @@ ABOUT = {
     'decision_wait': 'longest time of one start of the decision model; applies at the next start',
     'fix_retries': 'new attempts to correct failed checks or a conflict',
     'fix_retry_delay': 'time before the next attempt; 0s: it starts at once',
+    'runner_retries': 'new starts of a CI job that got no runner or was cancelled',
+    'runner_retry_delay': 'time before a new start of such a CI job',
+    'runner_wait': 'longest time that a CI job waits for a runner in one try',
     'ci_retries': 'no second wait for the checks of one commit',
-    'ci_wait': 'longest time until all checks of one commit end',
+    'ci_wait': 'longest time until all checks of one commit end, with the runner tries in it',
     'no_checks_retries': 'no second wait for the first check',
     'no_checks_wait': 'longest time until the first check of a commit starts',
     'host_retries': 'CI reads from the host that can fail in a row',
@@ -232,12 +236,17 @@ def bad_line(key, label, reason):
     return f'limits: {key} in the {label}: {reason}'
 
 
+def noted(repo, flow):
+    """The values of `read`. With a flow, each bad or unknown key gets its note."""
+    values, bad = read(repo)
+    note_bad(flow, bad)
+    return values
+
+
 def lookup(step, field, repo, flow=None):
     """(value, source) of one step and one field (FIELDS). With a flow, each bad or unknown key
     gets its note."""
-    values, bad = read(repo)
-    note_bad(flow, bad)
-    return pick(values, step, field)
+    return pick(noted(repo, flow), step, field)
 
 
 def limit(step, field, flow):
@@ -247,17 +256,20 @@ def limit(step, field, flow):
 
 def ci_limits(flow):
     """The `ciwait.Limits` of a CI wait of the flow, with the notes of `lookup`."""
-    values, bad = read(repo_of(flow))
-    note_bad(flow, bad)
+    values = noted(repo_of(flow), flow)
     return ciwait.Limits(*(pick(values, step, field)[0] for step, field in (
-        ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'))))
+        ('host', 'retries'), ('host', 'retry_delay'), ('no_checks', 'wait'), ('ci', 'wait'))))
+
+
+def base_limit(flow):
+    """The new heads of the final request that come only from its base: the common key `retries`,
+    with the notes of `lookup`. It is no step, so it has no key of its own."""
+    return value_of(noted(repo_of(flow), flow), 'retries')[0]
 
 
 def story_start_limit(repo, flow=None):
     """(value, source) of `story_decision_starts`, with the notes of `lookup`."""
-    values, bad = read(repo)
-    note_bad(flow, bad)
-    return value_of(values, STORY_STARTS)
+    return value_of(noted(repo, flow), STORY_STARTS)
 
 
 def flow_info(flow):
@@ -400,8 +412,7 @@ def _edit(flow):
 
 def _limits(flow, step):
     """(retries, retry_delay, wait) of the step now."""
-    values, bad = read(repo_of(flow))
-    note_bad(flow, bad)
+    values = noted(repo_of(flow), flow)
     return tuple(pick(values, step, field)[0] for field in FIELDS)
 
 

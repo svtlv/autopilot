@@ -4,7 +4,7 @@
 temporary folder (`case.tmp`) the pieces of an epic that started: a bare remote with the base
 branch, the integration branch `epic/digest` in its own worktree (pushed), and the `epic` record
 of the flow (branch, worktree, remote, the final pull request). No host and no model: the tests
-fake the host checks (`ciwait.look_up`) and the work of the decision model by hand.
+fake the host checks (`cihost.read`) and the work of the decision model by hand.
 
     epic = autopilot_epicgit.build(self)
     epic.move_base({'base.txt': 'x\\n'})             # a commit on the base, pushed
