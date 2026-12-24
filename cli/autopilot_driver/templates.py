@@ -13,7 +13,7 @@ from . import common, configfile, resources, toolcheck
 from .common import CLI_NAMES, command_kwargs, die, emit, ROUTER, state_root
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
                   ini_set, is_private, key_as_read, lock_repo, ralphex_items, read_config, redact)
-from .timing import fmt_duration, POLICY
+from .timing import fmt_duration, MAX_ACTIVE, POLICY
 
 
 def comment_out_values(text):
@@ -191,8 +191,8 @@ def autopilot_template():
     lines = ['# autopilot repository config: committed, shared by everyone who runs autopilot here.',
              '# Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)',
              '# < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.',
-             '# Autopilot reads two sections: [timeouts] and [decision]. Names, updates and wake',
-             '# are fixed.',
+             '# Autopilot reads three sections: [timeouts], [decision] and [epic]. Names, updates',
+             '# and wake are fixed.',
              '', '[timeouts]',
              '# Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the',
              '# recommended answer is taken and logged. <key>.remind sets a reminder before it.']
@@ -208,6 +208,10 @@ def autopilot_template():
               '# router ignores this section: the router chooses.',
               '# claude_model = opus:medium',
               '# codex_model = gpt-6.2-sol:medium']
+    lines += ['', '[epic]',
+              '# The number of stories of one epic that plan, run or merge at the same time: a',
+              '# whole number of 1 or more. More stories use the limit of the account faster.',
+              f'# max_active_stories = {MAX_ACTIVE}']
     return '\n'.join(lines) + '\n'
 
 
@@ -265,9 +269,8 @@ def parse_template(text):
             for title, found in sections.items()}
 
 
-# sections autopilot no longer reads: the chat decides these per run
-# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts] and [decision]
-# are read
+# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts], [decision]
+# and [epic] are read
 OBSOLETE_SECTIONS = ('review', 'publish', 'updates', 'wake', 'compact', 'worktree')
 
 

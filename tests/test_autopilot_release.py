@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
-from autopilot_driver import cli, templates  # noqa: E402
+from autopilot_driver import cli, templates, timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin'
@@ -405,10 +405,12 @@ class BacklogAndConfig(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r'^(\d+)\. \[', readme, re.MULTILINE)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
 
-    def test_the_autopilot_template_has_the_timeouts_and_decision_sections(self):
+    def test_the_autopilot_template_has_the_three_sections_that_autopilot_reads(self):
         text = templates.autopilot_template()
         parsed = templates.parse_template(text)
-        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision'])
+        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'epic'])
+        self.assertEqual(parsed['epic']['keys']['max_active_stories']['value'],
+                         str(timing.MAX_ACTIVE))
 
 
 if __name__ == '__main__':

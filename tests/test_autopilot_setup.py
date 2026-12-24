@@ -152,6 +152,31 @@ class DoctorKey(DoctorCase):
                                 for line in out['issues']), out['issues'])
         self.assertEqual(out['response_times'], {'question': 300})
 
+    def test_config_summary_shows_the_limit_of_active_stories_and_names_a_bad_one(self):
+        self.routed()
+        code, out = self.ap('config-summary')
+        self.assertEqual((code, out['max_active_stories']), (0, 3), out)
+        self.repo_config('.autopilot/config', '[epic]\nmax_active_stories = 5\n')
+        code, out = self.ap('config-summary')
+        self.assertEqual((code, out['max_active_stories']), (0, 5), out)
+        self.assertFalse([line for line in out['issues'] if 'max_active_stories' in line])
+        self.repo_config('.autopilot/config', '[epic]\nmax_active_stories = 0\n')
+        code, out = self.ap('config-summary')
+        self.assertEqual((code, out['max_active_stories']), (0, 3), out)
+        self.assertTrue(any('[epic] max_active_stories' in line and 'cannot be read' in line
+                            for line in out['issues']), out['issues'])
+
+    def test_config_summary_names_an_autopilot_config_that_it_cannot_read(self):
+        self.routed()
+        self.repo_config('.autopilot/config', '')
+        own = self.repo / '.autopilot/config'
+        own.write_bytes(b'[timeouts]\nquestion = 5m\n[epic]\nmax_active_stories = 5\n# \xff\n')
+        code, out = self.ap('config-summary')
+        self.assertEqual(code, 0, out)
+        self.assertEqual((out['max_active_stories'], out['response_times']), (3, {}))
+        self.assertTrue(any(line.startswith('the autopilot config ') and own.name in line
+                            and '.autopilot' in line for line in out['issues']), out['issues'])
+
 
 @unittest.skipUnless(POSIX, 'Windows has no POSIX modes')
 class ReadableSecrets(DoctorCase):

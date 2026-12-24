@@ -1,7 +1,8 @@
 # autopilot repository config: committed, shared by everyone who runs autopilot here.
 # Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)
 # < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.
-# Only the response times are configurable: names, updates and wake are fixed.
+# Autopilot reads three sections: [timeouts], [decision] and [epic]. Names, updates
+# and wake are fixed.
 
 [timeouts]
 # Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the
@@ -41,3 +42,16 @@
 # review_pick = 10m
 # review_apply: which of the runner's plan review findings to apply
 # review_apply = 15m
+
+[decision]
+# The model of a decision model (a failed run, a question of the plan runner, a change
+# request) in a repository with no router. Value: model[:effort]. One key for each
+# host: the key of the host that launches the decision is used. A repository with a
+# router ignores this section: the router chooses.
+# claude_model = opus:medium
+# codex_model = gpt-6.2-sol:medium
+
+[epic]
+# The number of stories of one epic that plan, run or merge at the same time: a
+# whole number of 1 or more. More stories use the limit of the account faster.
+# max_active_stories = 3

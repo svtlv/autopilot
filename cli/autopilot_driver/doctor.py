@@ -6,14 +6,14 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import (capabilities, classifier, common, configchanges, gate, jobs, notify, resumematch,
-               sleepguard, tools, wake, watchdog)
+from . import (capabilities, classifier, common, configchanges, configvalid, gate, jobs, notify,
+               resumematch, sleepguard, tools, wake, watchdog)
 from .patterns import ROUTER_SOURCES_MIN
 from .common import detect_host, die, emit, ROUTER, state_root, WRAPPER_VERSION
 from .findcli import find_cli
-from .ini import (cli_config_paths, ini_active, is_false, merged, redact, router_config_paths,
-                  runner_settings, PHASE_MODEL_KEYS)
-from .timing import autopilot_config_paths, load_policy, POLICY
+from .ini import (cli_config_paths, ini_active, is_false, merged, read_config, redact,
+                  router_config_paths, runner_settings, PHASE_MODEL_KEYS)
+from .timing import autopilot_config_paths, load_policy, max_active, EPIC_SECTION, POLICY
 from .templates import OBSOLETE_SECTIONS
 from .docsconfig import claude_docs, doc_drift, parse_wrapper
 from .updates import (install_via, latest_versions, pending_updates, runner_version, skip_updates,
@@ -151,6 +151,35 @@ def phase_sources(global_paths, local_paths):
             if key in glob or key in local}
 
 
+def autopilot_text(path):
+    """The text of an autopilot config file, '' with no file and None for a file that cannot be
+    read (not UTF-8, a pipe, too large)."""
+    try:
+        return read_config(path) if path.exists() else ''
+    except (OSError, ValueError):
+        return None
+
+
+def autopilot_limits(repo):
+    """(response times that differ from the built-in ones, issues) of the autopilot config.
+
+    With a file that cannot be read, the built-in response times stand and the issue names it.
+    """
+    paths = autopilot_config_paths(repo)
+    broken = [path for path in paths if autopilot_text(path) is None]
+    unreadable = []
+    policy = {} if broken else load_policy(unreadable)
+    times = {k: v['timeout'] for k, v in policy.items() if v['timeout'] != POLICY[k][0]}
+    issues = [f'the autopilot config {path} cannot be read, so the built-in values apply: '
+              'correct the file' for path in broken]
+    issues += [f'the response time [timeouts] {key} cannot be read, so the built-in time applies: '
+               'correct the line' for key in unreadable]
+    issues += [f'the limit [{EPIC_SECTION}] {bad["key"]} in {bad["file"]} cannot be read, so the '
+               'built-in limit applies: correct the line'
+               for bad in configvalid.autopilot_values(paths) if bad['section'] == EPIC_SECTION]
+    return times, issues
+
+
 def cmd_config_summary(args):
     """Current repository setup, property by property, with where each value comes from."""
     repo = common.git_root()
@@ -169,15 +198,12 @@ def cmd_config_summary(args):
     rall = merged(rpaths)
     classified = classifier.state(repo)
     provider = classified['provider']
-    unreadable = []
-    policy, defaults = load_policy(unreadable), {k: v[0] for k, v in POLICY.items()}
+    response_times, limit_issues = autopilot_limits(repo)
     drift = doc_drift(repo, eff.get('claude_args', ''), eff.get('codex_command')) \
         if ROUTER in eff.get('claude_command', '') else None
     issues = (missing_repo_configs(repo, eff) if cpaths[1].exists() else []) \
         + spec_problems(executor, eff, router_catalog(repo)[0]) \
-        + ([f'doc drift: {drift}'] if drift else []) \
-        + [f'the response time [timeouts] {key} cannot be read, so the built-in time applies: '
-           'correct the line' for key in unreadable]
+        + ([f'doc drift: {drift}'] if drift else []) + limit_issues
     summary = {
         'configured': cpaths[1].exists(),
         'executor': dict(prop('executor', 'claude'), value=executor),
@@ -205,8 +231,8 @@ def cmd_config_summary(args):
         },
         'classifier': classified,
         'notifications': notify.state(repo)['on'],
-        'response_times': {k: v['timeout'] for k, v in policy.items()
-                           if v['timeout'] != defaults[k]},
+        'response_times': response_times,
+        'max_active_stories': max_active(repo),
         'issues': issues,
         'files': {f: tracked_state(repo, f) for f in
                   ('.ralphex/config', '.agrouter/config', '.autopilot/config',
@@ -248,11 +274,11 @@ def missing_repo_configs(repo, cfg):
                           'runner would stop on a Codex limit instead of waiting; set it in '
                           '.agrouter/config')
     own = Path(repo) / '.autopilot/config'
-    old = sorted({f'[{sec}] {k}' for sec, k, _ in ini_active(own.read_text(encoding='utf-8'))
-                  if sec in OBSOLETE_SECTIONS}) if own.exists() else []
+    old = sorted({f'[{sec}] {k}' for sec, k, _ in ini_active(autopilot_text(own) or '')
+                  if sec in OBSOLETE_SECTIONS})
     if old:
         issues.append(f"the autopilot config (.autopilot/config) sets {', '.join(old)}, which "
-                      'autopilot no longer reads (it reads only [timeouts] and [decision]; '
+                      'autopilot no longer reads (it reads only [timeouts], [decision] and [epic]; '
                       'names, updates and wake are fixed; there is no compaction step): remove them')
     return issues
 

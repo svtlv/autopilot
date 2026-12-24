@@ -108,12 +108,12 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 - Modify: `tests/test_autopilot_setupcheck.py`
 - Modify: `tests/test_autopilot_setup.py`
 
-- [ ] in `autopilot_template` add `[epic]` after `[decision]`, with a short comment and `# max_active_stories = 3` (the number from `timing.MAX_ACTIVE`); correct the header text that names two sections, and the comment above `OBSOLETE_SECTIONS`
-- [ ] in `doctor.py` name the three sections in the obsolete-section issue; add `max_active_stories` (the number in use) to `config-summary`, and an issue line for a value that cannot be read
-- [ ] in `doctor.py` handle an autopilot config file that cannot be read (for example invalid UTF-8) on the whole `config-summary` path: `cmd_config_summary` calls `load_policy()` before it reads the new limit, and that call raises on such a file. Check each file of `autopilot_config_paths(repo)` with `ini.read_config()` first; when one fails, keep the built-in response times, show the limit 3, and add an issue line that names the file. In `missing_repo_configs` read `.autopilot/config` in the same safe way
-- [ ] in `.autopilot/config` correct the old header comment and add the `[decision]` and `[epic]` sections of the template as comments only; set no active value
-- [ ] update the tests that name the two sections (`test_autopilot_release.py`, `test_autopilot_setupcheck.py`); add tests: the template default equals `timing.MAX_ACTIVE`, an old config with no `[epic]` section needs no change, and `config-summary` shows the value and names a bad one, and with a `.autopilot/config` that is not UTF-8 `config-summary` does not fail, shows 3 and names the file in an issue
-- [ ] run `python3 -m unittest tests.test_autopilot_release tests.test_autopilot_changes tests.test_autopilot_setupcheck tests.test_autopilot_setup tests.test_autopilot_setup_cmd tests.test_autopilot_gate` - must pass before task 4
+- [x] in `autopilot_template` add `[epic]` after `[decision]`, with a short comment and `# max_active_stories = 3` (the number from `timing.MAX_ACTIVE`); correct the header text that names two sections, and the comment above `OBSOLETE_SECTIONS`
+- [x] in `doctor.py` name the three sections in the obsolete-section issue; add `max_active_stories` (the number in use) to `config-summary`, and an issue line for a value that cannot be read
+- [x] in `doctor.py` handle an autopilot config file that cannot be read (for example invalid UTF-8) on the whole `config-summary` path: `cmd_config_summary` calls `load_policy()` before it reads the new limit, and that call raises on such a file. Check each file of `autopilot_config_paths(repo)` with `ini.read_config()` first; when one fails, keep the built-in response times, show the limit 3, and add an issue line that names the file. In `missing_repo_configs` read `.autopilot/config` in the same safe way
+- [x] in `.autopilot/config` correct the old header comment and add the `[decision]` and `[epic]` sections of the template as comments only; set no active value
+- [x] update the tests that name the two sections (`test_autopilot_release.py`, `test_autopilot_setupcheck.py`); add tests: the template default equals `timing.MAX_ACTIVE`, an old config with no `[epic]` section needs no change, and `config-summary` shows the value and names a bad one, and with a `.autopilot/config` that is not UTF-8 `config-summary` does not fail, shows 3 and names the file in an issue
+- [x] run `python3 -m unittest tests.test_autopilot_release tests.test_autopilot_changes tests.test_autopilot_setupcheck tests.test_autopilot_setup tests.test_autopilot_setup_cmd tests.test_autopilot_gate` - must pass before task 4
 
 ### Task 4: Update the plugin documents and the plugin version
 

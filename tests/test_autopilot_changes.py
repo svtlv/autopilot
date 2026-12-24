@@ -219,6 +219,24 @@ class DecisionSection(ChangesCase):
         self.assertIn('[decision]', templates.autopilot_template())
 
 
+class EpicSection(ChangesCase):
+    def test_an_old_autopilot_config_with_no_epic_section_needs_no_change(self):
+        """`[epic]` is a new optional section: it is no removed and no invalid key."""
+        current = templates.autopilot_template()
+        old = current[:current.index('\n[epic]')] + '\n'
+        self.assertNotIn('\n[epic]\n', old)
+        self.template['autopilot'] = old
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        own.write_text('[timeouts]\ndecide = 30m\n', encoding='utf-8')
+        self.changes()  # the record holds the old template
+        self.autopilot_version('2.1.0')
+        self.template['autopilot'] = current
+        found = [c for c in self.changes() if c['tool'] == 'autopilot']
+        self.assertEqual([c for c in found if c['kind'] in configchanges.REQUIRED], [])
+        self.assertNotIn('epic', templates.OBSOLETE_SECTIONS)
+
+
 class Detection(ChangesCase):
     def test_a_failed_template_read_changes_nothing(self):
         self.changes()
