@@ -72,6 +72,7 @@ NEW_KEYS = {
     FLOW + 'conductor.json': {'.commits': 'the CI record of each commit (driver.md)'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
+        '.requests': 'the identity of each request, by branch (driver.md)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {

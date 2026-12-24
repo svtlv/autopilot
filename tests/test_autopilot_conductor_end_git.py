@@ -44,7 +44,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductasks, conductci, conductend, conductor, conductrec, decide,
-    epicmerge, flows, flowtext, jobs, publish, questions, retry, sessions, steps, wake)
+    epicmerge, flows, flowtext, jobs, prhost, publish, questions, retry, sessions, steps,
+    wake)
 from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -574,13 +575,13 @@ class KilledWithRealGit(EndGitCase):
     def test_a_kill_in_each_end_stage_publishes_and_merges_once(self):
         self.kills = []
         for target, name in (
-                (publish, 'create_pr'),       # the request of story 1 is open
+                (prhost, 'create_pr'),        # the request of story 1 is open
                 (publish, 'publish_run'),     # the publish is complete
                 (conductci, 'poll'),          # the checks have a result
                 (epicmerge, 'merge_commit'),  # the merge commit is in the integration branch
                 (epicmerge, 'push_branch'),   # the merge is on the remote
                 (epicmerge, 'merge_step'),    # the story is done
-                (steps, 'open_pr')):          # the request of the epic is open
+                (prhost, 'open_pr')):         # the request of the epic is open
             self.kill_after(target, name)
         self.begin({'1': CATALOG, '2': SETUPS})
         out = self.passes()

@@ -7,7 +7,7 @@ import re
 import shutil
 from pathlib import Path
 
-from . import common, journal
+from . import common, journal, prhost
 from .common import now
 from .backlog import README, land_items
 from .designmove import complete, take_back
@@ -17,7 +17,6 @@ from .flows import (
 from .gitlock import git_lock, require_launch
 from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
-from .publish import BaseMismatch, PrLookupError, TOOLS, mark_ready, open_pr
 from .remotes import git_remote, remote_host, remote_sha, repo_url, safe_url, url_hostname
 from .worktree import branch_owner, owner_key, porcelain_paths, without_runner, worktree_of
 
@@ -113,7 +112,7 @@ def publish_access(repo, recorded=None):
         raise FlowError('the repository has no git remote: every story goes through a pull '
                         'request; add one (git remote add origin <url>) and start again')
     host = remote_host(url, repo)
-    tool = TOOLS.get(host)
+    tool = prhost.TOOLS.get(host)
     if not tool:
         raise FlowError(f'no pull request support for {safe_url(url)}: autopilot opens '
                         'pull requests with gh (GitHub) or glab (GitLab)')
@@ -437,12 +436,13 @@ def publish_epic(flow, body=None, title=None, close=True):
         common.crash_point('design-publish.pushed')  # a rerun finds the push and the request
         _, url = git_remote(wt, remote)  # the request goes where the branch was pushed
         try:
-            pr, skipped = open_pr(wt, url, branch, base, title or epic.get('title') or branch,
-                                  body or epic_body(info), bool(waiting), strict=True)
-        except (BaseMismatch, PrLookupError) as exc:
+            pr, skipped = prhost.open_pr(
+                wt, url, branch, base, title or epic.get('title') or branch,
+                body or epic_body(info), bool(waiting), strict=True)
+        except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
             raise FlowError(str(exc))
         if pr and not waiting and pr.get('draft'):  # reused: opened while a story was not done
-            skipped = mark_ready(wt, remote_host(url, wt), pr['url'])
+            skipped = prhost.mark_ready(wt, remote_host(url, wt), pr['url'])
             pr['draft'] = bool(skipped)
         common.crash_point('design-publish.opened')
     done = False

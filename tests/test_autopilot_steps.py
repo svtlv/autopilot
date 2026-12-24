@@ -17,7 +17,7 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, designstart, epicmerge, flows, netwait, publish, remotes, steps)
+    cleanup, common, designstart, epicmerge, flows, netwait, prhost, remotes, steps)
 
 # a complete design with two parallel stories and one that needs both
 SMALL = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
@@ -54,8 +54,10 @@ Read the sources from the database.
 '''
 # gh: auth status, pr list and pr view (an open PR into FAKE_PR_BASE), pr create (a new URL
 # each time) and pr ready. With FAKE_PR_STATE (a JSON file) the requests persist: pr create
-# stores one, pr list and pr view read them and pr ready changes one. FAKE_GH_LOOKUP_FAILS
-# makes pr list and pr view fail.
+# stores one, pr list and pr view read them and pr ready changes one. A request has a `state`
+# (open, closed or merged), a `created` time, an `oid` (its head commit) and `fork`.
+# FAKE_GH_LOOKUP_FAILS makes pr list and pr view fail. The first FAKE_PR_CREATE_ERRORS creates
+# fail with the output FAKE_PR_CREATE_ERROR.
 FAKE_PRS = '''\
 import json, os, sys, time
 from pathlib import Path
@@ -74,11 +76,19 @@ def opt(name):
     return args[args.index(name) + 1] if name in args else None
 
 
-def open_of(head):
-    return [p for p in prs if p['head'] == head and p['state'] == 'open']
+def of(head, every=False):
+    return [p for p in prs if p['head'] == head and (every or p['state'] == 'open')]
+
+
+def number(p):
+    return p['url'].rsplit('/', 1)[-1]
 
 
 def created(calls, url_of, head, base):
+    n = sum(1 for line in calls.read_text().splitlines() if '"create"' in line)
+    if n <= int(os.environ.get('FAKE_PR_CREATE_ERRORS') or 0):
+        print(os.environ['FAKE_PR_CREATE_ERROR'], file=sys.stderr)
+        sys.exit(1)
     if os.environ.get('FAKE_GH_CREATE_FAILS'):
         print('create refused')
         sys.exit(1)
@@ -87,10 +97,9 @@ def created(calls, url_of, head, base):
             f.write(f'{os.getpid()}\\n')
         time.sleep(float(os.environ['FAKE_PR_CREATE_DELAY']))
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
-    n = sum(1 for line in calls.read_text().splitlines() if '"create"' in line)
     url = url_of(10 + n)
     prs.append({'url': url, 'head': head, 'base': base, 'draft': '--draft' in args,
-                'state': 'open'})
+                'state': 'open', 'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
     save()
     print(url)
     sys.exit(0)
@@ -107,18 +116,23 @@ with open(calls, 'a') as f:
     f.write(json.dumps(args) + '\\n')
 if args[:2] == ['auth', 'status']:
     sys.exit(1 if os.environ.get('FAKE_GH_LOGGED_OUT') else 0)
+def shown(p):
+    return {'url': p['url'], 'state': p['state'].upper(), 'baseRefName': p['base'],
+            'isDraft': p['draft'], 'headRefOid': p.get('oid'),
+            'isCrossRepository': bool(p.get('fork')), 'createdAt': p.get('created')}
+
+
 if args[:2] == ['pr', 'view'] and args[2].startswith('http'):  # the state of one request
     lookup_fails()
     for p in prs:
         if p['url'] == args[2]:
-            print(json.dumps({'state': p['state'].upper(), 'headRefOid': p.get('oid')}))
+            print(json.dumps(shown(p)))
             sys.exit(0)
     sys.exit(1)
 if args[:2] in (['pr', 'list'], ['pr', 'view']):
     lookup_fails()
     head = opt('--head') if args[1] == 'list' else args[2]
-    found = [{'url': p['url'], 'state': 'OPEN', 'baseRefName': p['base'], 'isDraft': p['draft'],
-              'isCrossRepository': False} for p in open_of(head)]
+    found = [shown(p) for p in of(head, opt('--state') == 'all')]
     if os.environ.get('FAKE_PR_BASE'):
         found = [{'url': os.environ.get('FAKE_PR_URL', 'https://github.com/o/r/pull/7'),
                   'state': 'OPEN', 'baseRefName': os.environ['FAKE_PR_BASE'],
@@ -150,11 +164,23 @@ with open(calls, 'a') as f:
     f.write(json.dumps(args) + '\\n')
 if args[:2] == ['auth', 'status']:
     sys.exit(1 if os.environ.get('FAKE_GH_LOGGED_OUT') else 0)
+def shown(p):
+    return {'web_url': p['url'], 'state': {'open': 'opened'}.get(p['state'], p['state']),
+            'target_branch': p['base'], 'draft': p['draft'], 'sha': p.get('oid'),
+            'created_at': p.get('created'), 'source_project_id': 2 if p.get('fork') else 1,
+            'target_project_id': 1}
+
+
+if args[:2] == ['mr', 'view']:
+    lookup_fails()
+    for p in prs:
+        if number(p) == args[2]:
+            print(json.dumps(shown(p)))
+            sys.exit(0)
+    sys.exit(1)
 if args[:2] == ['mr', 'list']:
     lookup_fails()
-    print(json.dumps([{'web_url': p['url'], 'state': 'opened', 'target_branch': p['base'],
-                       'draft': p['draft'], 'source_project_id': 1, 'target_project_id': 1}
-                      for p in open_of(opt('--source-branch'))]))
+    print(json.dumps([shown(p) for p in of(opt('--source-branch'), '--all' in args)]))
     sys.exit(0)
 if args[:2] == ['mr', 'create']:
     created(calls, lambda n: f'https://gitlab.com/o/r/-/merge_requests/{n}',
@@ -349,12 +375,138 @@ class GitLabRequests(unittest.TestCase):
                                    ('github', None, 'timed out')):
             with self.subTest(host=host, code=code, output=output), \
                     unittest.mock.patch.object(common, 'run_quiet', return_value=(code, output)):
-                with self.assertRaisesRegex(publish.PrLookupError, 'cannot look up'):
-                    publish.open_pr_of('.', host, EPIC, 'https://gitlab.com/o/r.git')
-        out, argv = self.glab('[]', lambda: publish.open_pr_of('.', 'github', EPIC,
+                with self.assertRaisesRegex(prhost.PrLookupError, 'cannot look up'):
+                    prhost.open_pr_of('.', host, EPIC, 'https://gitlab.com/o/r.git')
+        out, argv = self.glab('[]', lambda: prhost.open_pr_of('.', 'github', EPIC,
                                                                'https://github.com/o/r.git'))
         self.assertIsNone(out)
         self.assertEqual(argv[:6], ['gh', 'pr', 'list', '--head', EPIC, '--state'])
+
+
+class HostRequests(EpicRepo):
+    """The record of a request in flow.json and the request that a publish has to respect."""
+
+    BRANCH = 'feature/cache'
+    URLS = {'github': ('git@github.com:o/r.git', 'https://github.com/o/r/pull/{}'),
+            'gitlab': ('https://gitlab.com/o/r.git',
+                       'https://gitlab.com/o/r/-/merge_requests/{}')}
+
+    def setUp(self):
+        super().setUp()
+        base = Path(self.tmp.name)
+        self.prs = base / 'prs.json'
+        extra = {'FAKE_PR_STATE': str(self.prs), 'FAKE_GLAB_CALLS': str(base / 'glab.jsonl'),
+                 **request_tool(base / 'bin', 'glab', GLAB)}
+        self.env.update(extra)
+        patcher = unittest.mock.patch.dict(os.environ, extra)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
+        self.start_time = self.flow_json(self.flow)['created']
+
+    def request(self, n, state='open', age=-10, host='github', **more):
+        """One request on the fake host; age: seconds of its start before the flow (negative:
+        after it)."""
+        stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(self.start_time - age))
+        return {'url': self.URLS[host][1].format(n), 'head': self.BRANCH, 'base': self.branch,
+                'draft': False, 'state': state, 'created': stamp, 'oid': f'oid{n}', **more}
+
+    def find(self, *requests, recorded=None, host='github'):
+        self.prs.write_text(json.dumps(list(requests)), encoding='utf-8')
+        with flows.edit_flow(self.flow) as info:
+            info.pop('requests', None)
+        if recorded:
+            prhost.remember(self.flow, self.BRANCH, self.branch, self.URLS[host][1].format(recorded))
+        return prhost.find(self.flow, str(self.repo), host, self.BRANCH, self.URLS[host][0])
+
+    def test_remember_keeps_the_identity_of_a_request(self):
+        url = 'https://github.com/o/r/pull/12'
+        prhost.remember(self.flow, self.BRANCH, 'main', url)
+        prhost.remember(None, self.BRANCH, 'main', url)  # a run with no flow
+        prhost.remember('flow-20261201-000000-0000', self.BRANCH, 'main', url)  # no flow.json
+        self.assertEqual(self.flow_json(self.flow)['requests'], {self.BRANCH: {
+            'url': url, 'number': 12, 'branch': self.BRANCH, 'base': 'main'}})
+
+    def test_find_reads_the_recorded_request_first_and_an_open_one_wins(self):
+        for host in self.URLS:
+            for state in ('open', 'merged', 'closed'):
+                with self.subTest(host=host, state=state):
+                    found = self.find(self.request(1, state, age=3600, host=host),
+                                      recorded=1, host=host)
+                    self.assertEqual(found, {
+                        'url': self.URLS[host][1].format(1), 'base': self.branch,
+                        'draft': False, 'state': state, 'head': 'oid1'})
+            with self.subTest(host=host, case='a new open request after a recorded closed one'):
+                found = self.find(self.request(1, 'closed', host=host),
+                                  self.request(2, host=host), recorded=1, host=host)
+                self.assertEqual((found['url'], found['state']),
+                                 (self.URLS[host][1].format(2), 'open'))
+
+    def test_find_with_no_record_takes_an_open_one_else_the_newest_of_this_flow(self):
+        for host in self.URLS:
+            old = self.request(1, 'closed', age=3600, host=host)
+            merged = self.request(2, 'merged', age=-10, host=host)
+            closed = self.request(3, 'closed', age=-20, host=host)
+            for name, requests, wanted in (
+                    ('none', (), None),
+                    ('closed before the flow', (old,), None),
+                    ('the newest of the flow', (old, merged, closed), 3),
+                    ('an open one first', (closed, self.request(4, age=3600, host=host)), 4),
+                    ('a fork', (self.request(5, host=host, fork=True),), None)):
+                with self.subTest(host=host, case=name):
+                    found = self.find(*requests, host=host)
+                    self.assertEqual(found and found['url'],
+                                     wanted and self.URLS[host][1].format(wanted))
+
+    def test_a_failed_read_keeps_the_error_and_is_temporary(self):
+        with unittest.mock.patch.dict(os.environ, {'FAKE_GH_LOOKUP_FAILS': '1'}):
+            for host, recorded in (('github', None), ('github', 1), ('gitlab', None),
+                                   ('gitlab', 1)):
+                with self.subTest(host=host, recorded=recorded):
+                    with self.assertRaises(prhost.PrLookupError) as caught:
+                        self.find(recorded=recorded, host=host)
+                    text = str(caught.exception)
+                    self.assertTrue(text.startswith(f'{prhost.LOOKUP_FAILED}: HTTP 502'), text)
+                    self.assertIn(self.BRANCH, text)
+                    self.assertTrue(prhost.temporary(text))
+        with unittest.mock.patch.object(common, 'run_quiet', return_value=(1, 'not logged in')):
+            with self.assertRaises(prhost.PrLookupError) as caught:
+                prhost.find(None, '.', 'github', self.BRANCH, None)
+            self.assertTrue(prhost.temporary(str(caught.exception)))  # each failed read is
+
+    def test_a_failed_create_keeps_the_line_with_the_server_error(self):
+        error = 'pull request create failed\nHTTP 502: Bad Gateway (api)\nsee the log'
+        with unittest.mock.patch.dict(os.environ, {'FAKE_PR_CREATE_ERRORS': '1',
+                                                   'FAKE_PR_CREATE_ERROR': error}):
+            args = (str(self.repo), 'github', self.URLS['github'][0], self.BRANCH, self.branch,
+                    'title', 'body', False)
+            self.assertEqual(prhost.create_pr(*args), (
+                None, 'pull request not created: HTTP 502: Bad Gateway (api)'))
+            pr, skipped = prhost.create_pr(*args)
+            self.assertEqual((pr['created'], skipped), (True, None))
+
+
+class ServerErrors(unittest.TestCase):
+
+    def test_which_errors_can_end_with_time(self):
+        for text in ('HTTP 500', 'HTTP 502: Bad Gateway (https://api.github.com/graphql)',
+                     'HTTP/2 503', 'GraphQL: Something went wrong while executing your query.',
+                     'POST https://gitlab.com/api/v4/projects: 502 Bad Gateway',
+                     '503 Service Unavailable', '504 Gateway Timeout',
+                     '500 Internal Server Error',
+                     "fatal: unable to access 'x': The requested URL returned error: 503"):
+            with self.subTest(text=text):
+                self.assertTrue(prhost.temporary(text))
+        for text in ('HTTP 401: Bad credentials', 'HTTP 404', 'returned error: 403',
+                     'GraphQL: A pull request already exists for o:b.', 'not logged in',
+                     '! [rejected] b -> b (non-fast-forward)', 'pull/502', '', None):
+            with self.subTest(text=text):
+                self.assertFalse(prhost.temporary(text))
+
+    def test_the_error_line(self):
+        self.assertEqual(prhost.error_line('a\nreturned error: 502\nb\n'), 'returned error: 502')
+        self.assertEqual(prhost.error_line('a\nb\n\n'), 'b')
+        self.assertEqual(prhost.error_line(''), '?')
 
 
 class RewrittenRemotes(EpicRepo):
@@ -423,7 +575,7 @@ class RepositoryUrls(unittest.TestCase):
                 ('git@host.example:o/r.git', 'git@host.example:o/r.git')):
             with self.subTest(url=url):
                 self.assertEqual(remotes.safe_url(url), safe)
-        _, skipped = publish.open_pr('.', 'https://u:secret@host.example/o/r.git', 'b', 'main',
+        _, skipped = prhost.open_pr('.', 'https://u:secret@host.example/o/r.git', 'b', 'main',
                                      't', 'b', False)
         self.assertNotIn('secret', skipped)
 
