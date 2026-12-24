@@ -31,10 +31,10 @@ Other decisions:
 
 - The source of a recovery is `decisions/<id>/job.md`. The mirror keeps it. It holds the event, the ids and the event text.
 - A missing `job.md` does not show that the source review is gone. For a prompt event, the caller gives the source from its session and its open prompt.
-- A new section `## The State at the Start` of `job.md` holds the published commit (`ci-failed`, `merge-conflict`) or the plan hash (`plan-change`). The recovery compares it with the real state.
+- A new section `## The State at the Start` of `job.md` holds the published commit (`ci-failed`, `merge-conflict`) or the plan hash (`plan-change`). For `ci-failed` of the epic, it holds the pushed head of `epic/<slug>`. The recovery compares it with the real state.
 - A recovered decision gets a new id. The pointer file `decisions/<id>/replaced.json` links the old id to it. `decide.advance(ref)` follows the pointer before it reads the old record.
 - The new record has the field `recovery` (the old ref), from its first save. Only this field identifies a replacement. `newest_decision` skips such a record.
-- A record with `recovery` that settles `gave-up` is `unrecovered`, also for a reason of `decidecheck.REFUTED`. `decide` asks no driver question for it. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
+- A record with `recovery` that settles `gave-up` is `unrecovered`, also for a reason of `decidecheck.REFUTED`. `decide` asks no driver question for it. When nobody needs its result (`abandoned`), it ends as `closed`. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
 - `decisions/<id>/starts.json` keeps the counted starts of a decision and its story. So the story budget also counts a record that cannot be read. The story of a prompt comes from its session at the start, because that session can be gone later.
 - A plan or design session with no records, also in the mirror, is a session that ended with no result. It gets the driver question of today, which blocks a story of `steps` when nobody answers (Task 6).
 - The read retry uses `retry` step `record`, cause = decision id. The keys are `record_retries` (default 2) and `record_retry_delay` (default 5m).
@@ -44,7 +44,7 @@ Other decisions:
 - The pointer keeps `abandoned: true` when a caller needs no result. A later pass with no `abandon` then also ends as `closed`.
 - An `unrecovered` view names an old model that can still run in `session`. A caller starts no new model while it lives (Task 5).
 - A finding with no text makes the whole list not available. When the prompt is closed or its session is gone, the event text says if the prompt was the findings question (`decidejob.read_findings`).
-- A decision with no story, the SIMPLE story and the epic story are never blocked. They get the driver question of today, with no timer. Story 8 gives it an end.
+- A decision with no story, the SIMPLE story and the epic story are never blocked. They get one driver question with the options of today and no timer. Story 8 gives it an end. The SIMPLE story has two exceptions: a change request is refused, and a review prompt with no decision start left takes its fixed answer.
 
 ## Design
 
@@ -90,9 +90,11 @@ recover(old)
    ▼
 pointer `pending` (from now, no old session can resume)
    ▼
-end the old model sessions; cancel their questions and the old driver question
+end the old model sessions
    │   not possible: count a try ─▶ `unreadable`; spent ─▶ problem, `unrecovered`
    ├─ old record readable again? ──────────▶ pointer `old`, use it
+   ▼
+cancel their questions and the old driver question (not possible: as above)
    ├─ the caller abandons ─────────────────▶ problem, `closed`
    ├─ the real state shows the work done ──▶ problem, `closed`
    │   lookup failed: count a try ─▶ `unreadable`; spent ─▶ problem, `unrecovered`
@@ -289,5 +291,5 @@ Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It han
 
 ### Task 9: Update documentation
 
-- [ ] Check that `driver.md`, `AGENTS.md` and `plugin/README.md` name `decidelost`, `decideask`, the new keys and the findings section.
-- [ ] Check that "Decisions of this plan" still agrees with the code.
+- [x] Check that `driver.md`, `AGENTS.md` and `plugin/README.md` name `decidelost`, `decideask`, the new keys and the findings section.
+- [x] Check that "Decisions of this plan" still agrees with the code. (Three entries were not complete. They now agree, and so does the diagram of the recovery.)

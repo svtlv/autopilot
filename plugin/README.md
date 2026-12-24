@@ -73,9 +73,10 @@ of the plugin stays 1.1.0.
 | 3. Start one new decision | With no copy, it reads the real state. When the work is still open, one new decision model starts. This happens one time for each record. |
 | 4. End | With no result, it blocks that one story and names the command that queues the story again. When no other story can go on, you get a question with no timer. |
 
-The decision model of a plan review also gets more now: each finding with its
-full text. When the findings are not available, or have more than 100,000
-characters, no model starts for them.
+The decision model of a plan review also gets more now. Its job file has the
+section "Review Findings" with each finding and its full text. When the findings
+are not available, or have more than 100,000 characters, no model starts for
+them.
 
 The rules are in [driver.md](skills/autopilot/references/driver.md), "A Lost
 Decision Record".
