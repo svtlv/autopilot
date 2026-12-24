@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+WORKER_HEADING = '## What Is New in 2.4.0'  # the release that removed the chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
 NEW_HEADING = '## What Is New in 2.2.0'  # the last release with its own epic
@@ -136,15 +137,16 @@ OLD_PHRASES = ('WORKER NEEDED', 'AP route-agent', 'design worker', 'story worker
 
 
 def readme_parts():
-    """The README as four lists of lines: the manifest version part, the 2.2.0 part, the 2.1.0 part and the rest.
+    """The README as five lists of lines: the manifest version part, the 2.4.0, 2.2.0 and 2.1.0 parts and the rest.
 
     A part runs from its `## ` heading to the next `## ` heading, so the `###` notes stay in it.
     """
-    parts = {'current': [], 'new': [], 'old': [], 'rest': []}
+    parts = {'current': [], 'workerless': [], 'new': [], 'old': [], 'rest': []}
     where = 'rest'
     for line in (PLUGIN / 'README.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
             where = ('current' if line == CURRENT_HEADING else
+                     'workerless' if line == WORKER_HEADING else
                      'new' if line == NEW_HEADING else
                      'old' if line == '## What Is New in 2.1.0' else 'rest')
         parts[where].append(line)
@@ -167,8 +169,18 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(RELEASE_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(WORKER_HEADING))
         part = whats_new(CURRENT_HEADING)
+        for word in ('max_active_stories', '[epic]', 'AP config-summary', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_4_0_stays_below_the_current_part(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(WORKER_HEADING + '\n'), 1)
+        self.assertLess(text.index(WORKER_HEADING), text.index(RELEASE_HEADING))
+        part = whats_new(WORKER_HEADING)
         for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
@@ -196,7 +208,8 @@ class WhatIsNew(unittest.TestCase):
 
     def test_every_named_command_exists_in_the_driver(self):
         parser = cli.build_parser()
-        parts = whats_new(RELEASE_HEADING) + whats_new(PATCH_HEADING) + whats_new()
+        parts = (whats_new(CURRENT_HEADING) + whats_new(RELEASE_HEADING) + whats_new(PATCH_HEADING)
+                 + whats_new())
         for span in re.findall(r'`AP ([^`]+)`', parts):
             with self.subTest(command=span):
                 self.assertTrue(command_known(parser, span.split()), span)
