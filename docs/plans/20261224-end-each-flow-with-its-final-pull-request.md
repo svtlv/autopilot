@@ -152,7 +152,27 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [x] Write tests: after the mark, no second question comes. A design text prompt with no decision start ends the flow.
 - [x] Run the changed test files. They must pass before Task 4.
 
-### Task 4: End a SIMPLE flow as its publish choice says
+### Task 4: Correct the macOS check of the hung agent tests (change c7)
+
+The macOS check of the merged Story 7 (commit `8106c6d`, GitHub run 51644828801) fails. Ubuntu and Windows pass. `HungAgent.test_an_agent_that_does_not_exit_after_its_session` and `HungAgent.test_an_agent_with_a_command_that_hangs` fail 3 times of 3 with `the session ends: not reached in 60s`.
+
+The probable cause is not proven. The fake agent is a link with the name `claude` to the interpreter. A framework Python on macOS starts `Python.app/Contents/MacOS/Python` in its place. Then `ps` can show `Python`, and `agentproc.find_agent` finds no agent.
+
+**Files:**
+- Modify: `tests/test_autopilot_hang_proc.py`, `tests/test_autopilot_hang.py`
+- Modify, only if it is wrong for macOS: `cli/autopilot_driver/agentproc.py`
+
+- [ ] Make the fake agent keep the program name `claude` in `ps` on macOS. When `Resources/Python.app/Contents/MacOS/Python` exists below `sys.base_prefix`, link `claude` to it.
+- [ ] Do not skip these tests on macOS. Do not raise their time limits. Do not weaken `find_agent`.
+- [ ] Check the macOS paths of `agentproc.py`: the output of `ps -o comm=`, and `folder_of` with `lsof`.
+- [ ] Check also a temporary folder below `/var`, which is a link to `/private/var`.
+- [ ] If `agentproc.py` is wrong for macOS, correct it. Add a unit test with macOS output of `ps` and `lsof` to `tests/test_autopilot_hang.py`.
+- [ ] When a wait of the two tests fails, add to the failure text the process table rows below the runner. Add also the result of `agentproc.look`.
+- [ ] Write a test for the choice of the link target, with and without the `Python.app` file.
+- [ ] Say in the commit message that macOS was not tested locally.
+- [ ] Run the changed test files. They must pass before Task 5.
+
+### Task 5: End a SIMPLE flow as its publish choice says
 
 **Files:**
 - Modify: `conductsimple.py`, `conductstory.py`, `simpledecide.py`, `conductgiveup.py`, `conductfail.py`, `simplestory.py`, `driver.md`
@@ -171,9 +191,9 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [ ] When "What must change?" gets no reply, write the problem, and show the implement question again.
 - [ ] End the flow `done` with the result, and set the record `done`.
 - [ ] Write tests: a failed run for each `publish_choice`, a stopped run, a text prompt, and each question with no reply. A kill before the publish publishes one time.
-- [ ] Run the changed test files. They must pass before Task 5.
+- [ ] Run the changed test files. They must pass before Task 6.
 
-### Task 5: Write the draft state and the marked part of the final request
+### Task 6: Write the draft state and the marked part of the final request
 
 **Files:**
 - Create: `cli/autopilot_driver/finalpr.py`, `tests/test_autopilot_finalpr.py`
@@ -189,9 +209,9 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [ ] Call `finalpr.apply` from each SIMPLE end that has a request, also with no open problem. A later end then removes the marked part.
 - [ ] Write a test: a SIMPLE draft has the marked part and the list of problems. A later end with no problem removes the part.
 - [ ] Write tests with a fake GitHub and a fake GitLab for each rule above. A test checks that no secret goes into the text.
-- [ ] Run the changed test files. They must pass before Task 6.
+- [ ] Run the changed test files. They must pass before Task 7.
 
-### Task 6: Open the final request at each end with a merged story
+### Task 7: Open the final request at each end with a merged story
 
 **Files:**
 - Create: `cli/autopilot_driver/flowend.py`, `cli/autopilot_driver/conductepicask.py`, `tests/test_autopilot_flow_end.py`
@@ -214,9 +234,9 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [ ] Never merge the final request.
 - [ ] Write tests: one blocked story gives a draft that lists it. Failed final checks give a draft. A missing approval keeps a normal request. A requeue that solves the last problem makes the draft ready.
 - [ ] Write tests: the driver does not touch a draft that a person marked ready. `flow stop` and a stop answer open no request. A conflict and a dirty worktree open the request from the pushed commits.
-- [ ] Run the changed test files. They must pass before Task 7.
+- [ ] Run the changed test files. They must pass before Task 8.
 
-### Task 7: Let the watchdog end a flow whose conductor it gave up
+### Task 8: Let the watchdog end a flow whose conductor it gave up
 
 **Files:**
 - Create: `cli/autopilot_driver/endpass.py`, `flowlist.py`, `tests/test_autopilot_end_pass.py`
@@ -233,9 +253,9 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [ ] Start the same end pass from `flow next`, `flow status` and `flow recover` when they find such a flow.
 - [ ] Keep `AP flow conduct` of the owner as the way to continue the flow before its end.
 - [ ] Write tests: the watchdog ends a flow, an end pass that fails each time, a kill in the end pass, a computer with no watchdog, and a stopped flow.
-- [ ] Run the changed test files. They must pass before Task 8.
+- [ ] Run the changed test files. They must pass before Task 9.
 
-### Task 8: Verify acceptance criteria
+### Task 9: Verify acceptance criteria
 
 - [ ] Check each item of "Done when" of Story 8 against a named test. Add each missing test.
 - [ ] Run `python3 scripts/run_tests.py`. It must pass.
@@ -243,7 +263,7 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - [ ] Run `python3 scripts/validate_plugins.py`.
 - [ ] Check that no module of the driver is longer than 600 lines.
 
-### Task 9: Update documentation
+### Task 10: Update documentation
 
 **Files:**
 - Modify: `AGENTS.md`, `tests/test_agents_md.py`, `plugin/skills/autopilot/references/driver.md`, `response-times.md`, `orchestrator.md`, `limits.md`, `recovery.md`
