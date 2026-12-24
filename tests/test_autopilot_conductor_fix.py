@@ -339,6 +339,20 @@ class Taken(FixCase):
             self.assertEqual(self.handle(), conductfix.TAKEN)
         self.assertEqual(self.cycle()['refs'], [ref])
 
+    def test_only_an_answer_of_the_user_takes_a_commit_that_no_model_made(self):
+        ref, qid = self.asked()
+        self.assertIsNone(self.decision(ref)['end_head'])  # no start moved the branch
+        with self.commit_is_there() as found:
+            timer_answer(self.flow, qid)
+            self.handle()
+        self.assertIsNone(found.call_args.args[-1])
+        conductrec.update_story(self.flow, '1', fix=conductfix.with_taken(self.story('1'), CI))
+        ref, qid = self.asked()
+        self.choose(qid, RETRY)
+        with self.commit_is_there() as found:
+            self.handle()
+        self.assertIs(found.call_args.args[-1], conductprogress.ANY)
+
     def test_try_again_with_checks_that_need_the_user_starts_no_model(self):
         ref, qid = self.asked()
         self.choose(qid, RETRY)

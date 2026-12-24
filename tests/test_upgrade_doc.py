@@ -101,7 +101,8 @@ class Facts(unittest.TestCase):
                 self.assertIn(f'`{output}`', self.text)
 
     def plan_why(self, state):
-        data = mock.Mock(info={'kind': 'simple', 'state': state, 'stage': 'run'})
+        data = mock.Mock(info={'kind': 'simple', 'state': state, 'stage': 'run'},
+                         due=False)
         with mock.patch.object(recover, 'Flow', return_value=data):
             return recover.plan('flow-1')['why']
 

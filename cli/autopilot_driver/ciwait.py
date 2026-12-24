@@ -189,12 +189,16 @@ def none_due(age, limits):
     return age >= (limits.no_checks if NO_CHECKS_S is None else NO_CHECKS_S)
 
 
-def poll_due(entry, now, limits):
-    """True when the CI record of a commit needs a read: one each POLL_S until it has a result, the
+def next_poll(entry, limits):
+    """The time of the next read of the CI record of a commit: POLL_S after the last one, and the
     first one POLL_S after its start, because the checks of a new push start late. While the record
     holds errors, the time between two reads is `limits.delay`."""
     last = entry.get('polled') or entry.get('t') or 0
-    wait = POLL_S
-    if entry.get('errors'):
-        wait = limits.delay if ERROR_POLL_S is None else ERROR_POLL_S
-    return not entry.get('result') and now - last >= wait
+    if not entry.get('errors'):
+        return last + POLL_S
+    return last + (limits.delay if ERROR_POLL_S is None else ERROR_POLL_S)
+
+
+def poll_due(entry, now, limits):
+    """True when the CI record of a commit needs a read: it has no result, and `next_poll` came."""
+    return not entry.get('result') and now >= next_poll(entry, limits)

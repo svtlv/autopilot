@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from . import common, guard, journal, sessions
+from . import common, flowreopen, guard, journal, sessions
 from .backlog import mark_written, write_pending
 from .common import die, emit, read_json, session_active, state_root
 from .flows import FlowError, edit_flow, load_flow, set_step, step_id
@@ -328,6 +328,10 @@ def run_in_new_worktree(args, cli_args):
                 if not plan.exists():
                     die(f'plan file not found: {plan}')
                 sessions.require_setup(args.flow, cli_args)  # only here: a new operation
+                # before the plan moves: an ended flow that cannot open starts no runner
+                why = args.flow and flowreopen.ended(args.flow) and flowreopen.blocker(args.flow)
+                if why:
+                    die(why)
                 plan_checks(args, repo, plan)
                 place_check(args, repo, plan, 'worktree')
             sessions.require_tools(cli_args)  # before the first change, also of a continued journal

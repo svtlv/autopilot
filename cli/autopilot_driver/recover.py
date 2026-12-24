@@ -36,6 +36,10 @@ name the stage: `final checks of the epic: <the last news line>`. The item is th
 worker runs the gate.
 
 A session that the user stopped is `blocked`: only the user brings it back.
+
+A flow that is due (`flowreopen.due`: a reopening that a kill stopped, or a queued story of an ended
+flow), also a `done` one, gets one `continue` item for the flow itself: `AP flow conduct --flow
+<flow>`. No story and no other part gets an item then; the items of the chat stay.
 """
 import collections
 import re
@@ -43,8 +47,8 @@ import shlex
 from pathlib import Path
 
 from . import (
-    common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, guard, journal,
-    recoverchat, simplestory, switchreport)
+    common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, flowreopen, guard,
+    journal, recoverchat, simplestory, switchreport)
 from .common import one_line, read_json
 from .flowcmd import answered_kind
 from .flows import (
@@ -100,6 +104,7 @@ class Flow:
     def __init__(self, flow):
         self.flow, self.info = flow, require_flow(flow)
         self.steps = self.info.get('steps') or {}
+        self.due = flowreopen.due(flow, self.info)  # the conductor opens it again first
         self.conducted = conducted(flow, self.info)  # why no item starts a part, or None
         self.lost = lost_conductor(flow, self.info)  # the record of a conductor to start again
         self.no_conductor = None if self.conducted or not simplestory.has_work(
@@ -167,6 +172,14 @@ class Part:
     def recover(self):
         """The item of this part. None: its work goes on. A text: it has no work now, and why
         (empty: nothing to say)."""
+        if self.data.due:  # before the parts: the reopening comes first
+            if self.sid is not None:
+                return ''
+            return self.item(
+                'continue', self.info.get('stage'),
+                'a story is queued again, or a kill stopped the reopening of the flow: run the '
+                'command in the background to open the flow and start its conductor',
+                f'AP flow conduct --flow {self.flow}')
         if self.data.conducted:
             if self.sid is not None:
                 return ''
@@ -390,7 +403,7 @@ def plan(flow):
     info, state = data.info, data.info.get('state') or 'active'
     out = {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'), 'state': state,
            'items': [], 'why': None}
-    if state in ('stopped', DONE):
+    if state in ('stopped', DONE) and not data.due:
         return dict(out, why=f'it is {state}')
     parts = [Part(data)] + [Part(data, sid) for sid in data.steps]
     found = [(part, part.recover()) for part in parts]

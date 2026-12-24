@@ -1,6 +1,8 @@
 """The flow commands: flow start, kind, status, stop and cleanup; design check
 and step.
 
+`design step --state queued` of a flow with a conductor goes through `flowreopen` (`requeue`): it
+opens an ended flow again and starts a conductor.
 `flow status` adds the `epic_stage` of the epic gate (`epicstage.view`) to the status of the flow.
 `flow kind` records the triage result of a pending flow once. A flow that gets its kind
 (`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4 and 15), started
@@ -16,8 +18,8 @@ import time
 from . import common
 from .common import log_decision, now, one_line
 from . import (
-    changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, gate, journal,
-    questions, side, simplestory, waiting, watchdogjob)
+    changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, flowreopen,
+    gate, journal, questions, side, simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
@@ -330,5 +332,41 @@ def cmd_design_check(args):
 
 
 def cmd_design_step(args):
-    run_flow_command(set_step, args.flow, args.step, args.state, reason=args.reason,
-                     plan=args.plan, session=args.session, pr=args.pr)
+    fields = {'reason': args.reason, 'plan': args.plan, 'session': args.session, 'pr': args.pr}
+    if args.state == 'queued' and conductrec.read(args.flow) is not None:
+        run_flow_command(requeue, args.flow, args.step, **fields)
+    else:
+        run_flow_command(set_step, args.flow, args.step, args.state, **fields)
+
+
+def requeue(flow, sid, **fields):
+    """`design step --state queued` of a flow with a conductor: open the flow again for the story
+    and start a conductor when no process goes on with it. A refusal writes nothing and keeps the
+    open question of the epic step. The result of `set_step` with `conductor`: `started`,
+    `running`, or `not started` (with `error`: the watchdog starts it)."""
+    why = flowreopen.blocker(flow, sid)
+    if why:
+        raise FlowError(why)
+    info, rec = load_flow(flow), conductrec.read(flow)  # before the writes of the reopening
+    if not flowreopen.completed(info, rec, step_id(sid)):
+        cancel_epic_question(flow, rec, 'a story is queued again')
+    change = flowreopen.reopen(flow, sid, **fields)
+    # not `conductrec.alive`: an old conductor can live after its last check
+    if rec['state'] != 'done' and flowreopen.MARK not in info and conductrec.locked(flow):
+        return dict(change, conductor='running')
+    started = start_conductor(flow, info.get('kind'), conductlaunch.REQUEUE)
+    if started is None:  # a flow with no kind has no conductor to start
+        return dict(change, conductor='not started')
+    if started.get('error'):
+        return dict(change, conductor='not started', error=started['error'])
+    return dict(change, conductor='started')
+
+
+def cancel_epic_question(flow, rec, why):
+    """Cancel the open question of the epic step before the flow opens again: its answer would act
+    on the work that ended. rec: the conductor record from before the reopening."""
+    asked = ((rec or {}).get('epic') or {}).get('ask')
+    if asked:
+        questions.cancel(flow, why, qid=asked.get('qid'))
+
+

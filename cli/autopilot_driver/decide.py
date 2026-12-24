@@ -18,7 +18,8 @@ the decision is `settled`:
 
 The folder `<flow_dir>/decisions/<id>/` holds `job.md` (the driver writes it once), `out/result.json`
 (the model) and `decision.json` (the driver: id, flow, event, story, subject, state, starts,
-job_sha, file_sha, for a conflict `story_sha` and `epic_head`, outcome, summary, qid, check,
+job_sha, file_sha, `head` and `end_head` (the branch before the model, and the tip that a model
+made), for a conflict `story_sha` and `epic_head`, outcome, summary, qid, check,
 driver_question, and `stale_questions` from before the cancel of the model questions of an ended
 start until the queue takes it). Each pass cancels them again, and no new model starts and no driver
 question comes before that. The id is `d<N>`, counted under the lock of the decisions folder
@@ -137,6 +138,7 @@ def new_record(flow, event, subject, timeout, recovery=None, grant=None):
                'story': subject.get('story'), 'subject': subject, 'state': 'starting',
                'created': common.now(), 'timeout_s': timeout, 'grant': grant,
                'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None, 'head': None,
+               'end_head': None,
                'command': None, 'starts': [], 'outcome': None, 'summary': None, 'qid': None,
                'file_sha': None, 'check': None, 'problem': None, 'driver_question': None,
                **({'recovery': recovery} if recovery else {})}
@@ -232,6 +234,7 @@ def new_start(rec):
         return failed_start(rec, problem)
     sid = sessions.new_session_id(decidelaunch.KIND)
     begun = {'session': sid, 'time': common.now(), 'end': None, 'problem': None,
+             'head': conductprogress.head_now(rec['flow'], rec['event'], rec['story']),
              'timeout_s': rec.get('timeout_s') or decidetries.wait(rec['flow']),
              **decideroute.start_fields(route)}
     rec['starts'].append(begun)
@@ -376,7 +379,7 @@ def follow(rec):
         return after_end(rec, 'launch') if launch(rec) else None
     if sid != (begun.get('newest') or begun['session']):
         decidetries.reopen(rec)
-        begun['newest'] = sid
+        begun.update(newest=sid, end=None)  # the end of this session records `end_head` again
         save(rec)  # now: after a kill, a second reopen would lose the time of a newer failure
     st = decidecheck.session_files(sid)[1]
     if st.get('status') in sessions.ENDED:
@@ -458,12 +461,24 @@ def repair_flow(flow):
                     legacy_repair(read_record(flow, did))
 
 
+def end_head(rec, begun):
+    """`end_head` of the decision at the first end of the start begun: the tip of the branch when the
+    start moved it, else the value before (`head` of the decision when there is none). So a commit
+    that the owner makes later is not the commit of a model."""
+    tip = conductprogress.head_now(rec['flow'], rec['event'], rec['story'])
+    if tip not in (None, begun.get('head') or rec.get('head')):
+        return tip
+    return rec.get('end_head') or rec.get('head')
+
+
 def ended(rec, begun, sid, st):
     """The session of the newest start ended (st: its state.json): read and check its result, or
     retry."""
     if rec.get('state') == 'checking' and common.now() - (rec.get('checked') or 0) < ciwait.POLL_S:
         return None  # a check can be a lookup of the host: no more of them than in the CI wait
     status = st['status']
+    if begun.get('end') is None:
+        rec['end_head'] = end_head(rec, begun)
     # no supervisor yet: the resume that reserved sid can still start one
     begun.update(end=begun.get('end') or common.now(), status=status, newest=sid,
                  unlaunched=not st.get('pid'))
@@ -502,7 +517,8 @@ def after_end(rec, problem):
         return settle(rec, 'gave-up', problem)
     if problem in NO_RETRY:
         return give_up(rec, problem)
-    if conductprogress.fix_commit(rec['flow'], rec['story'], rec['event'], rec.get('head')):
+    if conductprogress.fix_commit(rec['flow'], rec['story'], rec['event'], rec.get('head'),
+                                  rec.get('end_head')):
         return settle(rec, 'gave-up', decidecheck.COMMITTED)
     state = decidetries.next_start(rec, problem)
     if state == 'spent':

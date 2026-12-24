@@ -4,7 +4,7 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
+    changecli, common, conductentry, decidecli, designsession, flowdone, guide, resources, runcmd,
     setupcli, setupcmd, sidecli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
@@ -324,7 +324,8 @@ def build_parser(description=None):
     s.add_argument('--flow', help='the flow of the check (no effect)')
     s.set_defaults(fn=cmd_design_check)
     designsession.add_parsers(design)
-    s = design.add_parser('step', help='set the state of one design step (story) of a flow')
+    s = design.add_parser('step', help='set the state of one design step (story) of a flow; '
+                                      'queued can open the flow and start its conductor')
     s.add_argument('step', help='the step id, for example 3 or 6a')
     s.add_argument('--flow', required=True)
     s.add_argument('--state', required=True, choices=STEP_STATES,
@@ -422,7 +423,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_list)
     waitcli.add_parsers(flow)
     flowdone.add_parsers(sub, flow)
-    conductor.add_parsers(flow)
+    conductentry.add_parsers(flow)
     s = sub.add_parser('question')
     question = s.add_subparsers(dest='question_cmd', required=True)
     s = question.add_parser('add', help='add a critical question of a worker to the flow\'s queue')

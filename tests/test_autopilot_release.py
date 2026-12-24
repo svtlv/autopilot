@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+RESTART_HEADING = '## What Is New in 2.11.0'  # the conductor restart
 PUBLISH_HEADING = '## What Is New in 2.10.0'  # the publish retry and the dirty epic worktree
 LOST_HEADING = '## What Is New in 2.9.0'  # the lost decision record
 FIX_HEADING = '## What Is New in 2.8.0'  # the conflict resume and the accepted retry
@@ -185,10 +186,21 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(PUBLISH_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(RESTART_HEADING))
         part = whats_new(CURRENT_HEADING)
         for word in ('`[limits]`', '`usage_wait`', '`login_wait`', '`network_wait`',
                      '`agent_exit_wait`', '`agent_wait`', 'first loss', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_11_0_names_the_conductor_restart(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(RESTART_HEADING + '\n'), 1)
+        self.assertLess(text.index(RESTART_HEADING), text.index(PUBLISH_HEADING))
+        part = whats_new(RESTART_HEADING)
+        for word in ('queue a story again', 'starts a conductor', '`AP flow conduct --flow <flow>`',
+                     'next try', 'exact blocker', '`story_decision_starts`', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)

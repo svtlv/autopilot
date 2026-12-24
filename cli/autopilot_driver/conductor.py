@@ -1,4 +1,4 @@
-"""The conductor of a flow (Story 4): `AP flow conduct --flow <flow>`.
+"""The conductor of a flow (Story 4): the stages of `AP flow conduct --flow <flow>`.
 
 A detached driver process runs the stages of a flow with no worker and no chat. `flowcmd` starts
 it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple`
@@ -25,9 +25,7 @@ Note: each box is one step of the record `conductor.json` (conductrec). A conduc
 again reads the record first and continues at the same step.
 
 Rules:
-- One conductor for each flow: the process holds the lock `conductor.lock` while it runs. A
-  second conductor exits at once with one JSON line (`busy`). A pending or quiet flow, or a record
-  that is `done` or `stopped`: it exits with no work (`idle`).
+- `conductentry` owns the process: its lock `conductor.lock`, and the answers `busy` and `idle`.
 - It holds the claim of the label `driver` (stage `design`, then `design-review`; in the step
   `stories` `plan` or `run`) and its lease, and the `worker.json` watch lease of the design
   session or of each story session (`conductlease`), so `flow next` shows no lost worker.
@@ -50,28 +48,25 @@ Rules:
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
   a question of the design stage: those questions have no timer (`conductstop`, Story 14).
 
-Layer: it imports `changeapply`, `common`, `conductanswer`, `conductheal`, `conductlaunch`,
-`conductlease`, `conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`,
-`design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
-`qnudge`, `questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
-and the watchdog start it through `conductlaunch`.
+Layer: it imports `changeapply`, `common`, `conductanswer`, `conductheal`, `conductlease`,
+`conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
+`designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `qnudge`,
+`questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
 import os
-from pathlib import Path
 import sys
 import time
 
 from . import (
-    changeapply, common, conductanswer, conductheal, conductlaunch, conductlease, conductprompt,
-    conductrec, conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
-    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, retry, simplestory,
+    changeapply, common, conductanswer, conductheal, conductlease, conductprompt, conductrec,
+    conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
+    epicexplain, flowcmd, flowdone, flows, guard, qnudge, questions, retry, simplestory,
     watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
-LOCK = conductrec.PROCESS_LOCK  # held while the process runs
 POLL_S = float(os.environ.get('AUTOPILOT_CONDUCT_POLL_S', 2))
 # how long a quiet flow waits for the model of a change request that does not stop yet: longer than
 # `sessions.REGISTER_WAIT_S`, the time in which a supervisor may still register
@@ -538,62 +533,3 @@ class Conductor:
             time.sleep(POLL_S)
         if owed:
             flowcmd.settle_stop(self.flow)
-
-
-def idle_reason(flow, info):
-    """Why the flow needs no conductor now, or None."""
-    why = simplestory.idle_reason(info)
-    if why:
-        return why
-    rec = conductrec.read(flow)
-    if rec and rec['state'] in conductrec.FINAL:
-        return f"the conductor record is {rec['state']}"
-    return None
-
-
-def conduct(flow, by='user'):
-    """Run the conductor of the flow until it is done, stopped or quiet; its result."""
-    info = flows.load_flow(flow)
-    repo = (info or {}).get('repo')
-    if repo and Path(repo).is_dir():
-        os.chdir(repo)  # the repository config and the design session start here
-    why = idle_reason(flow, info)
-    if why:
-        return {'flow': flow, 'conductor': 'idle', 'reason': why}
-    with contextlib.ExitStack() as stack:
-        try:  # stale 0: the lock of a conductor that exited is taken over at once
-            stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK, wait=0, stale=0))
-        except common.LockTimeout:
-            return {'flow': flow, 'conductor': 'busy',
-                    'reason': 'another conductor runs this flow'}
-        return Conductor(flow, by).run()
-
-
-def cmd_flow_conduct(args):
-    if args.env_file:  # a service manager start: the clean environment, then a fresh process
-        env = jobs.load_launch_env(args.env_file, args.launch_method, args.launch_label)
-        if not common.WINDOWS:
-            os.execve(sys.executable, [
-                sys.executable, str(common.SCRIPT), 'flow', 'conduct', '--flow', args.flow,
-                '--by', args.by, '--launch-method', args.launch_method,
-                '--launch-label', args.launch_label], env)
-        os.environ.update(env)
-    try:
-        result = conduct(args.flow, args.by)
-    finally:
-        jobs.release_job(args.launch_method, args.launch_label)
-    common.emit(result)
-
-
-def add_parsers(flow):
-    """The sub-parser of `flow conduct`; flow: the `flow` sub-parsers."""
-    s = flow.add_parser('conduct', help='the conductor of a flow, with no worker and no '
-                                        'chat: a complex flow runs the design, the stories with '
-                                        'their publish, CI wait and merge, and the epic pull '
-                                        'request; a simple flow runs its one story')
-    s.add_argument('--flow', required=True)
-    s.add_argument('--by', default='user', choices=conductlaunch.BY, help='who started it')
-    s.add_argument('--env-file', help='the clean environment of a service-manager start')
-    s.add_argument('--launch-method', default='popen', help='how the launcher started this process')
-    s.add_argument('--launch-label', default='', help='the job label in the service manager')
-    s.set_defaults(fn=cmd_flow_conduct)

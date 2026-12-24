@@ -630,6 +630,9 @@ class EndKill(StoryCase):
         self.assertEqual((self.story('1')['stage'], merges.exists()), ('ci', False))
         common.atomic_write(self.answer_file, host_answer(merge='clean', head=self.SHA))
         self.wait_for(lambda: self.story('1')['stage'] == 'ended', 'end of A')
+        # the conductor now makes the worktree of B: a kill in that step can leave a process of
+        # git in it, and then Windows cannot remove the temporary folder
+        self.wait_for(lambda: self.stories_at('plan', '2'), 'plan session of B')
         self.assertEqual(merges.read_text().splitlines(), [f'1 {self.SHA}'])  # the checked commit
         self.assertEqual(self.checked()['result'], 'none')
         self.assertEqual(self.flow_questions(), [])
@@ -939,7 +942,7 @@ class Processes(FlowRepo):
         self.flow = flows.start_flow('complex', 'add a design step', str(self.repo))['flow']
 
     def test_a_second_real_conductor_exits_at_once(self):
-        with common.file_lock(common.flow_dir(self.flow) / conductor.LOCK):
+        with common.file_lock(common.flow_dir(self.flow) / conductrec.PROCESS_LOCK):
             out = self.ap('flow', 'conduct', '--flow', self.flow)
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'busy',
                                'reason': 'another conductor runs this flow'})
@@ -955,7 +958,7 @@ class Processes(FlowRepo):
             return job
         self.addCleanup(lambda: [p.wait(timeout=WAIT_S) for p in procs if p is not None])
         # the test holds the lock: the detached conductor finds it and exits at once
-        with common.file_lock(common.flow_dir(flow) / conductor.LOCK), \
+        with common.file_lock(common.flow_dir(flow) / conductrec.PROCESS_LOCK), \
                 mock.patch.object(gate, 'epic_refusal', return_value=None), \
                 mock.patch.object(jobs, 'launch_job', launch_job):
             self.addCleanup(os.chdir, os.getcwd())

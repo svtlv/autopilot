@@ -150,7 +150,7 @@ def news_lines(out, block=False):
     ap, flow, lines = 'AP', out['flow'], []
     done, change = out.get('state') == DONE, out.get('flow_state')
     if change and not done:  # a done flow has its own last line
-        lines.append('FLOW opened again: a new runner started in it' if change['from'] == DONE
+        lines.append('FLOW opened again: it has new work' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
     shown = progress_lines(out)[0]
     lines += updateblock.block_lines(shown) if block else shown

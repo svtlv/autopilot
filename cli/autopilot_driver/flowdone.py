@@ -2,19 +2,21 @@
 
     active ──► done     design publish (every story is done and the pull request exists), the
                         publish of the done run of a simple flow, or `flow done`
-    done   ──► active   a new runner launch or a new question (`reopen`)
+    done   ──► active   a new question (`reopen`), or a runner launch, a requeue or `AP flow
+                        conduct` (`flowreopen`)
 
 A `done` flow needs no chat: `flow next` ends with `FLOW done`, the hooks ask for no watcher, and
 nothing restarts a session or wakes the chat. No flow becomes done while one of its sessions is
-live. A runner launch opens the flow under the same lock, so the one that comes last wins.
+live. A runner launch opens the flow under the same lock, so the one that comes last wins: a run
+whose launch began while a simple flow was open gets its conductor back.
 
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
 opened the flow again, turns that older rule off: the record is of the work before. A merge
 conflict that a conductor still handles (`conflict_open`) is work left too.
 
-The end and the record of the conductor (`end_record`) share the flow lock with `reopen`: a run whose
-launch began while a simple flow was open keeps its conductor, whichever comes last.
+The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
+`flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
 Layer: it imports only `common`, `conductrec` and `flows`.
 """
@@ -149,29 +151,19 @@ def end_record(flow):
         if (load_flow(flow) or {}).get('state') != DONE:
             return False
         conductrec.update(flow, state='done', step='done')
+        conductrec.solve_restarts(flow)
         return True
 
 
-def reopen(flow, why='a new runner starts in it', run=None):
-    """New work: open a done or finished flow again. The caller holds the flow lock. run: the
-    session.json of the run that starts. When its launch began before the end of a simple flow, the
-    end did not see it, so the conductor gets its work back (the watchdog starts it). A run that the
-    user starts after the end has no conductor. The record comes before the flow: after a kill between
-    the two writes the flow is still done, so nothing starts, and the next launch does both again."""
+def reopen(flow):
+    """A new question: open a done or finished flow again. The caller holds the flow lock. New work
+    of another kind (a runner launch, a requeue) goes through `flowreopen`, which also gives the
+    conductor its work back."""
     info = load_flow(flow)
-    if not info:
-        return
-    t = now()
-    # also in a flow that a question opened first: the run began before the end all the same
-    if run and info.get('kind') == 'simple' and run.get('kind') == 'run' \
-            and info.get('state') not in STOP_STATES \
-            and (run.get('created') or t) <= (info.get('done_at') or 0) \
-            and (conductrec.read(flow) or {}).get('state') == 'done':
-        conductrec.update(flow, state='running', step=None)
-        note(flow, 'the conductor goes on', 'a run started while the flow ended')
-    if flow_finished(info):
+    if info and flow_finished(info):
+        t = now()
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
-        note(flow, 'the flow is open again', why)
+        note(flow, 'the flow is open again', 'a new question comes in it')
 
 
 def note(flow, text, reason, by='autopilot'):

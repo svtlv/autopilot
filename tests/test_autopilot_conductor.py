@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductlaunch, conductor, conductprompt, conductrec, decide, designsession,
-    designstart, flowcmd, flows, gate, questions, wake)
+    common, conductentry, conductlaunch, conductor, conductprompt, conductrec, decide,
+    designsession, designstart, flowcmd, flows, gate, questions, wake)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import SID  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -446,12 +446,12 @@ class ManagerStart(unittest.TestCase):
                                      launch_method='systemd', launch_label='ap-conductor')
 
     def test_a_fresh_process_keeps_who_started_it(self):
-        with mock.patch.object(conductor.jobs, 'load_launch_env', return_value={'A': '1'}), \
+        with mock.patch.object(conductentry.jobs, 'load_launch_env', return_value={'A': '1'}), \
                 mock.patch.object(common, 'WINDOWS', False), \
-                mock.patch.object(conductor.os, 'execve',
+                mock.patch.object(conductentry.os, 'execve',
                                   side_effect=SystemExit('exec')) as execve:
             with self.assertRaises(SystemExit):
-                conductor.cmd_flow_conduct(self.args())
+                conductentry.cmd_flow_conduct(self.args())
         exe, argv, env = execve.call_args[0]
         self.assertEqual(argv[2:], ['flow', 'conduct', '--flow', self.FLOW, '--by', 'watchdog',
                                     '--launch-method', 'systemd',
