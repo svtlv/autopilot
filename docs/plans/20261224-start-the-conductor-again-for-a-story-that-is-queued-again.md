@@ -148,18 +148,18 @@ design step N --state queued
 - Modify: `cli/autopilot_driver/flowreopen.py`, `cli/autopilot_driver/conductentry.py`, `cli/autopilot_driver/conductwatch.py`, `cli/autopilot_driver/recover.py`, `cli/autopilot_driver/sessions.py`, `cli/autopilot_driver/flowdone.py`
 - Modify: `tests/test_autopilot_reopen.py`, `tests/test_autopilot_recover.py`, `tests/test_autopilot_flowdone.py`
 
-- [ ] Add `flowreopen.due(flow, info)`: the flow is not stopped, and the `reopening` mark is there, or a story is `queued` and the record is `done` or the flow is `done`.
-- [ ] `conductentry.conduct`: when `due`, call `blocker` before `idle_reason`. A refusal gives `idle` with the reason and keeps the open question. A refusal for a merged request also removes the mark, with one note. Else cancel the open question of the epic step and reopen.
-- [ ] `conductwatch.work_left`: a flow with the mark has work, also with a `done` flow or a `done` record. A stopped flow and a `refused` record have none.
-- [ ] `recover`: when `due`, give one `continue` item with `AP flow conduct --flow <flow>`, and no story or worker item. This includes a `done` flow that a kill left.
-- [ ] `sessions.launch_supervisor`: in an ended flow (`flow_finished`, or a `done` record), call `blocker` before `launch_lock`. Under the lock, pass the held `flow.lock` to `flowreopen.reopen`.
-- [ ] A refusal there starts no runner and does not call `flowdone.reopen`. Remove the session folder and end with the reason, as the `launch_problem` path does. Keep `sessions.py` at 600 lines or less.
-- [ ] A SIMPLE run then gets its conductor back. Replace the `done_at` rule of `flowdone.reopen`. `questions.add` keeps `flowdone.reopen`.
-- [ ] `reopen` for a SIMPLE run: in the record write, set the stage `run` and `run_session` to the new session for the SIMPLE story, and clear `published` and `ask`. Do this also when the record has no SIMPLE story: the default stage `worktree` never goes on.
-- [ ] Tests: `flow conduct` after a killed reopening; the one `continue` item; a SIMPLE run after the end; a flow with a record and no SIMPLE story; a COMPLEX resume that queues nothing; a stopped flow.
-- [ ] Test: a kill after the record write and before the last write, for an `active` flow with a `done` record and for a `done` flow. `flow recover` gives the `continue` item, and a watchdog pass starts the conductor that finishes the reopening.
-- [ ] Test: a run and a resume in a finished flow with a merged request start no runner, and the flow stays `done`.
-- [ ] Run the tests of `reopen`, `recover`, `flowdone`, `watchdog`, `conductor_simple` and `layout` - must pass before task 5.
+- [x] Add `flowreopen.due(flow, info)`: the flow is not stopped, and the `reopening` mark is there, or a story is `queued` and the record is `done` or the flow is `done`.
+- [x] `conductentry.conduct`: when `due`, call `blocker` before `idle_reason`. A refusal gives `idle` with the reason and keeps the open question. A refusal for a merged request also removes the mark, with one note. Else cancel the open question of the epic step and reopen.
+- [x] `conductwatch.work_left`: a flow with the mark has work, also with a `done` flow or a `done` record. A stopped flow and a `refused` record have none.
+- [x] `recover`: when `due`, give one `continue` item with `AP flow conduct --flow <flow>`, and no story or worker item. This includes a `done` flow that a kill left.
+- [x] `sessions.launch_supervisor`: in an ended flow (`flow_finished`, or a `done` record), call `blocker` before `launch_lock`. Under the lock, pass the held `flow.lock` to `flowreopen.reopen`.
+- [x] A refusal there starts no runner and does not call `flowdone.reopen`. Remove the session folder and end with the reason, as the `launch_problem` path does. Keep `sessions.py` at 600 lines or less.
+- [x] A SIMPLE run then gets its conductor back. Replace the `done_at` rule of `flowdone.reopen`. `questions.add` keeps `flowdone.reopen`.
+- [x] `reopen` for a SIMPLE run: in the record write, set the stage `run` and `run_session` to the new session for the SIMPLE story, and clear `published` and `ask`. Do this also when the record has no SIMPLE story: the default stage `worktree` never goes on.
+- [x] Tests: `flow conduct` after a killed reopening; the one `continue` item; a SIMPLE run after the end; a flow with a record and no SIMPLE story; a COMPLEX resume that queues nothing; a stopped flow.
+- [x] Test: a kill after the record write and before the last write, for an `active` flow with a `done` record and for a `done` flow. `flow recover` gives the `continue` item, and a watchdog pass starts the conductor that finishes the reopening.
+- [x] Test: a run and a resume in a finished flow with a merged request start no runner, and the flow stays `done`.
+- [x] Run the tests of `reopen`, `recover`, `flowdone`, `watchdog`, `conductor_simple` and `layout` - must pass before task 5.
 
 ### Task 5: Record each next try and each exact blocker
 

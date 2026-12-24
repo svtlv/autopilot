@@ -301,16 +301,44 @@ class LostConductor(Recover):
         self.assertIn('its conductor stopped', self.none(flow))
 
     def test_a_done_or_stopped_record_gives_no_item(self):
-        for state in ('done', 'stopped'):
+        for state, done in (('done', ('1', '2', '3')), ('stopped', ())):
             with self.subTest(state=state):
-                flow = self.epic()
+                flow = self.epic(*done)
                 self.record(flow, state)
-                self.assertIn('no conductor runs it', self.none(flow))
+                self.none(flow)
+
+    def reopening(self, flow):
+        """The one item of a flow that a conductor must open again first."""
+        item = self.one(flow)
+        self.check(item, action='continue', step=None, command=f'AP flow conduct --flow {flow}')
+        self.assertIn('open the flow and start its conductor', item['why'])
+        self.start.assert_not_called()
+
+    def test_a_queued_story_of_a_done_record_gives_one_item(self):
+        flow = self.epic()
+        self.record(flow, 'done')
+        self.story(flow, '1', 'running')
+        self.add_session(flow, step='1')  # its lost run gets no item: the flow opens first
+        self.reopening(flow)
+
+    def test_a_reopening_that_a_kill_stopped_gives_one_item_also_in_a_done_flow(self):
+        for state, record in (('done', 'done'), ('done', 'running'), ('active', 'done')):
+            with self.subTest(state=state, record=record):
+                flow = self.epic()
+                self.record(flow, record)
+                self.edit_flow_json(flow, state=state, reopening=['1'])
+                self.reopening(flow)
+
+    def test_a_stopped_flow_with_the_mark_gives_no_item(self):
+        flow = self.epic()
+        self.record(flow, 'done')
+        self.edit_flow_json(flow, state='stopped', reopening=['1'])
+        self.assertEqual(self.none(flow), 'it is stopped')
 
     def test_a_quiet_flow_keeps_its_output(self):
         for state in ('stopped', 'done'):
             with self.subTest(state=state):
-                flow = self.epic()
+                flow = self.epic('1', '2', '3')
                 self.record(flow)
                 self.edit_flow_json(flow, state=state)
                 self.assertEqual(self.none(flow), f'it is {state}')

@@ -348,9 +348,8 @@ def requeue(flow, sid, **fields):
     if why:
         raise FlowError(why)
     info, rec = load_flow(flow), conductrec.read(flow)  # before the writes of the reopening
-    asked = (rec.get('epic') or {}).get('ask')
-    if asked and not flowreopen.completed(info, rec, step_id(sid)):
-        questions.cancel(flow, 'a story is queued again', qid=asked.get('qid'))
+    if not flowreopen.completed(info, rec, step_id(sid)):
+        cancel_epic_question(flow, rec, 'a story is queued again')
     change = flowreopen.reopen(flow, sid, **fields)
     # not `conductrec.alive`: an old conductor can live after its last check
     if rec['state'] != 'done' and flowreopen.MARK not in info and process_runs(flow):
@@ -361,6 +360,14 @@ def requeue(flow, sid, **fields):
     if started.get('error'):
         return dict(change, conductor='not started', error=started['error'])
     return dict(change, conductor='started')
+
+
+def cancel_epic_question(flow, rec, why):
+    """Cancel the open question of the epic step before the flow opens again: its answer would act
+    on the work that ended. rec: the conductor record from before the reopening."""
+    asked = ((rec or {}).get('epic') or {}).get('ask')
+    if asked:
+        questions.cancel(flow, why, qid=asked.get('qid'))
 
 
 def process_runs(flow):

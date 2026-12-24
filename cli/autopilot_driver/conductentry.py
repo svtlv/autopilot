@@ -1,5 +1,8 @@
 """The process of the conductor of a flow: `AP flow conduct --flow <flow>`.
 
+    due? ── yes: open the flow again (`flowreopen`) ── refused: exit (`idle`)
+      │
+      ▼
     idle? ── yes: exit (`idle`)
       │ no
       ▼
@@ -15,20 +18,24 @@ Note: a requeue can come while the old conductor ends. It does not get lost: the
 again, or the process of the requeue runs after it.
 
 Rules:
+- A flow that is due (`flowreopen.due`) opens again first: a reopening that a kill stopped, or a
+  queued story of an ended flow. A refusal keeps the open question of the epic step. A refusal for
+  a merged final request also removes the mark, so the watchdog starts no conductor again.
 - One conductor for each flow: the process holds the lock `conductor.lock` while it runs.
 - A pending or quiet flow, or a record that is `done` or `stopped`: it exits with no work.
 - Only a start by a requeue waits for the lock (the default wait of `common.file_lock`). Each
   other start exits at once when a live conductor holds it.
 
-Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `flows`, `jobs` and
-`simplestory`. Only `cli` imports it; `flowcmd` and the watchdog start it through `conductlaunch`.
+Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `flowcmd`, `flowreopen`,
+`flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd` and the watchdog start it through `conductlaunch`.
 """
 import contextlib
 import os
 from pathlib import Path
 import sys
 
-from . import common, conductlaunch, conductor, conductrec, flows, jobs, simplestory
+from . import (
+    common, conductlaunch, conductor, conductrec, flowcmd, flowreopen, flows, jobs, simplestory)
 
 LOCK = conductrec.PROCESS_LOCK  # held while the process runs
 
@@ -44,13 +51,31 @@ def idle_reason(flow, info):
     return None
 
 
+def open_again(flow):
+    """Open the flow that is due: None, or why it stays closed."""
+    why = flowreopen.blocker(flow)
+    if why is None:
+        flowcmd.cancel_epic_question(flow, conductrec.read(flow), 'the flow opens again')
+        try:
+            flowreopen.reopen(flow)
+        except flows.FlowError as exc:  # a stop came between
+            why = str(exc)
+    elif why.endswith(flowreopen.MERGED):  # no later try can open it
+        flowreopen.drop_mark(flow, why)
+    return why
+
+
 def conduct(flow, by='user'):
     """Run the conductor of the flow until it is done, stopped or quiet; its result."""
     info = flows.load_flow(flow)
     repo = (info or {}).get('repo')
     if repo and Path(repo).is_dir():
         os.chdir(repo)  # the repository config and the design session start here
-    why = idle_reason(flow, info)
+    why = None
+    if flowreopen.due(flow, info):
+        why = open_again(flow)
+        info = flows.load_flow(flow)
+    why = why or idle_reason(flow, info)
     if why:
         return {'flow': flow, 'conductor': 'idle', 'reason': why}
     wait = None if by == conductlaunch.REQUEUE else 0  # None: the old process releases the lock

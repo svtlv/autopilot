@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from . import (
-    account, common, decidelaunch, gate, guard, hostenv, jobs, launchlog, resumematch,
+    account, common, decidelaunch, flowreopen, gate, guard, hostenv, jobs, launchlog, resumematch,
     retry, watchdogjob)
 from .common import (
     die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
@@ -26,7 +26,6 @@ from .ini import redact
 from .worktree import dirty_snapshot
 from .wake import host_session_id, own_tab
 from .layout import ensure_safety_rules, lacks_safety_rules, repo_relative
-from .flowdone import reopen
 from .flows import FlowError, launch_problem, load_flow, session_owner
 from .gitlock import story_launch
 
@@ -243,6 +242,23 @@ def note_launch_attempts(sdir, job):
                      reason='; '.join(f'{method}: {reason}' for method, reason in job.attempts))
 
 
+def drop_session(sdir, problem):
+    """End the command for a launch that must not start: nothing started, no session to report."""
+    moved = (read_json(sdir / 'session.json', {}).get('worktree') or {})
+    common.on_removed(sdir)
+    shutil.rmtree(sdir, ignore_errors=True)
+    die(problem + (f"; the files of this run are in {moved['path']}" if moved.get('moved') else ''))
+
+
+def open_ended(sdir, flow, held):
+    """The launch of sdir opens an ended flow again, under the flow lock held."""
+    run = sdir.name if (read_json(sdir / 'session.json', {}) or {}).get('kind') == 'run' else None
+    try:
+        flowreopen.reopen(flow, held=held, run=run)
+    except FlowError as exc:  # a stop came between
+        drop_session(sdir, str(exc))
+
+
 def launch_supervisor(sdir, repo, flow):
     """Start the supervisor of sdir and wait until it has recorded its pid in state.json.
 
@@ -251,19 +267,19 @@ def launch_supervisor(sdir, repo, flow):
     manager gets one more start with the plain `popen` method, under the same flow lock. A
     flow session, and every manager job (it has no pid until it registers), is checked again
     and registered under the flow lock; one that does not register in time is stopped, because
-    flow stop could not see it. Returns the job handle.
+    flow stop could not see it. Returns the job handle. A launch in an ended flow opens it again
+    (`flowreopen`); a flow that cannot open starts no runner.
     """
     guarded = load_flow(flow) is not None
-    with launch_lock(flow):
-        problem = launch_problem(flow)
+    # before the lock: no read of the final request comes under a lock
+    refusal = flowreopen.blocker(flow) if flowreopen.ended(flow) else None
+    with launch_lock(flow) as held:
+        problem = launch_problem(flow) or refusal
         if problem:
-            moved = (read_json(sdir / 'session.json', {}).get('worktree') or {})
-            common.on_removed(sdir)
-            shutil.rmtree(sdir, ignore_errors=True)  # nothing started: no session to report
-            die(problem + (f"; the files of this run are in {moved['path']}"
-                           if moved.get('moved') else ''))
+            drop_session(sdir, problem)
         # first: after a kill, the flow of an orphan supervisor is open
-        reopen(flow, run=read_json(sdir / 'session.json', {}))
+        if flowreopen.ended(flow):  # read again: the flow can end while this waits for the lock
+            open_ended(sdir, flow, held)
         job = start_job(sdir, repo)
         common.crash_point('proc.supervisor.started')  # the supervisor runs on: an orphan
         for retry in (True, False):

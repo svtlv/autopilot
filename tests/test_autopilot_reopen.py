@@ -1,8 +1,11 @@
-"""flowreopen: the one function that opens an ended flow again.
+"""flowreopen: the one function that opens an ended flow again, and its callers (a requeue,
+`flow conduct`, `flow recover`, the watchdog and a runner launch).
 
 Each test has its own state folder. The host is a fake read of `cihost`: no test starts a process, a
 CI job or a request.
 """
+import contextlib
+import io
 import os
 from pathlib import Path
 import sys
@@ -17,8 +20,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, epicstory,
-    flowcmd, flowdone, flowreopen, flows, questions, retry)
+    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, conductwatch,
+    epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover, retry, sessions,
+    watchdogjob)
 
 FLOW = 'flow-reopen'
 PR = 'https://github.com/o/r/pull/9'
@@ -334,6 +338,25 @@ class CommandCase(Case):
         return next(q['state'] for q in flows.flow_questions(FLOW) if q['qid'] == qid)
 
 
+    def passes(self, *ends):
+        """Patch the run of the conductor: each call does the next of ends and returns it."""
+        ran, todo = [], list(ends)
+
+        def run(conductor_):
+            ran.append(conductor_.by)
+            return todo.pop(0)()
+        patcher = mock.patch.object(conductor.Conductor, 'run', run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        return ran
+
+    def done(self):
+        conductrec.update(FLOW, state='done', step='done')
+        return {'flow': FLOW, 'conductor': 'done'}
+
+
 class Command(CommandCase):
     def test_a_requeue_after_the_end_opens_the_flow_and_starts_a_conductor(self):
         self.epic()
@@ -428,24 +451,6 @@ class Command(CommandCase):
 class EndOfTheConductor(CommandCase):
     """A requeue at the end of a conductor is not lost."""
 
-    def passes(self, *ends):
-        """Patch the run of the conductor: each call does the next of ends and returns it."""
-        ran, todo = [], list(ends)
-
-        def run(conductor_):
-            ran.append(conductor_.by)
-            return todo.pop(0)()
-        patcher = mock.patch.object(conductor.Conductor, 'run', run)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        cwd = os.getcwd()
-        self.addCleanup(os.chdir, cwd)
-        return ran
-
-    def done(self):
-        conductrec.update(FLOW, state='done', step='done')
-        return {'flow': FLOW, 'conductor': 'done'}
-
     def test_a_requeue_between_the_last_pass_and_the_write_of_done(self):
         self.epic(state='active', record='running')
         self.requeue()
@@ -490,6 +495,227 @@ class EndOfTheConductor(CommandCase):
 
     def test_a_requeue_is_a_start_reason_of_the_command(self):
         self.assertIn(conductlaunch.REQUEUE, conductlaunch.BY)
+
+
+class Due(Case):
+    """When a conductor, or a runner launch, must open the flow first."""
+
+    def due(self):
+        return flowreopen.due(FLOW, self.info())
+
+    def test_the_mark_or_a_queued_story_of_an_ended_flow(self):
+        self.epic()
+        self.assertFalse(self.due())  # done, and no story is queued
+        with flows.edit_flow(FLOW) as info:
+            info['steps']['4']['state'] = 'queued'
+        self.assertTrue(self.due())
+        conductrec.update(FLOW, state='running')
+        self.assertTrue(self.due())  # the flow is done
+        with flows.edit_flow(FLOW) as info:
+            info['state'] = 'active'
+        self.assertFalse(self.due())  # a conductor has its work
+        with flows.edit_flow(FLOW) as info:
+            info[flowreopen.MARK] = []
+        self.assertTrue(self.due())
+
+    def test_never_for_a_stopped_flow_or_record_or_a_flow_with_no_record(self):
+        for state, record in (('stopped', 'done'), ('stopping', 'done'), ('done', 'stopped'),
+                              ('done', None)):
+            with self.subTest(state=state, record=record):
+                (self.folder / 'conductor.json').unlink(missing_ok=True)
+                self.epic(state=state, record=record)
+                with flows.edit_flow(FLOW) as info:
+                    info[flowreopen.MARK] = ['1']
+                self.assertFalse(self.due())
+
+    def test_an_ended_flow_is_finished_or_has_a_done_record(self):
+        self.assertFalse(flowreopen.ended('flow-unknown'))
+        self.epic()
+        self.assertTrue(flowreopen.ended(FLOW))
+        self.epic(state='active')
+        conductrec.update(FLOW, state='running')
+        self.assertTrue(flowreopen.ended(FLOW))  # an older flow with its pull request
+        with flows.edit_flow(FLOW) as info:
+            info['reopened'] = self.now
+        self.assertFalse(flowreopen.ended(FLOW))
+        conductrec.update(FLOW, state='done')
+        self.assertTrue(flowreopen.ended(FLOW))  # the record is done
+
+
+class Conduct(CommandCase):
+    """`flow conduct` of a flow that is due."""
+
+    def kill(self, sid='1'):
+        self.epic()
+        self.kill_at('reopen.story', sid)
+
+    def running(self):
+        return {'flow': FLOW, 'conductor': 'done'}
+
+    def notes(self, text):
+        return (self.folder / 'decisions.jsonl').read_text(encoding='utf-8').count(text)
+
+    def test_it_finishes_a_killed_reopening_and_runs(self):
+        self.kill()
+        qid = self.ask_epic()
+        ran = self.passes(self.done)
+        self.assertEqual(conductentry.conduct(FLOW)['conductor'], 'done')
+        self.assertEqual(ran, ['user'])
+        self.assertNotIn(flowreopen.MARK, self.info())
+        self.assertEqual(self.rec()['stories']['1']['allowance'], {})
+        self.assertEqual(self.state_of(qid), 'cancelled')
+
+    def test_a_refusal_gives_idle_and_keeps_the_question_and_the_mark(self):
+        self.kill()
+        qid = self.ask_epic()
+        self.seen = None  # the host does not answer now
+        ran = self.passes()
+        out = conductentry.conduct(FLOW)
+        self.assertEqual((out['conductor'], ran), ('idle', []))
+        self.assertIn('cannot read', out['reason'])
+        self.assertEqual((self.state_of(qid), self.info()[flowreopen.MARK]), ('open', ['1']))
+
+    def test_a_merged_request_removes_the_mark_with_one_note(self):
+        self.kill()
+        self.seen = cihost.Read('merged')
+        self.passes()
+        for _ in range(2):
+            out = conductentry.conduct(FLOW)
+            self.assertEqual(out['conductor'], 'idle')
+            self.assertIn('is merged', out['reason'])
+        self.assertNotIn(flowreopen.MARK, self.info())
+        self.assertEqual(self.info()['state'], 'done')
+        self.assertEqual(self.notes('the flow does not open again'), 1)
+        self.assertEqual(conductwatch.work_left(FLOW)[1], None)
+
+    def test_a_stopped_flow_does_not_open(self):
+        self.epic(state='stopped', record='stopped')
+        with flows.edit_flow(FLOW) as info:
+            info[flowreopen.MARK] = ['1']
+        before = self.files()
+        ran = self.passes()
+        self.assertEqual(conductentry.conduct(FLOW)['reason'], 'the flow is stopped')
+        self.assertEqual((ran, self.files()), ([], before))
+        self.assertIsNone(conductwatch.work_left(FLOW)[1])
+
+
+class Watchdog(CommandCase):
+    """A kill after the record write and before the last write: `flow recover` and the watchdog
+    find the reopening."""
+
+    def test_it_finishes_the_reopening_of_a_done_and_of_an_active_flow(self):
+        for state in ('done', 'active'):
+            with self.subTest(state=state):
+                self.starts.clear()
+                self.epic(state=state)
+                self.kill_at('reopen.record', '1')
+                self.assertEqual((self.info()['state'], self.info()[flowreopen.MARK]),
+                                 (state, ['1']))
+                items = recover.plan(FLOW)['items']
+                self.assertEqual([(i['action'], i['step'], i['command']) for i in items],
+                                 [('continue', None, f'AP flow conduct --flow {FLOW}')])
+                out = conductwatch.watch_pass()[conductwatch.key(FLOW)]
+                self.assertEqual((out[0], self.starts),
+                                 (conductwatch.RESTARTED, ['watchdog']))
+                self.passes(self.done)
+                conductentry.conduct(FLOW, 'watchdog')
+                self.assertNotIn(flowreopen.MARK, self.info())
+                self.assertEqual(self.info()['state'], 'active')
+
+    def test_a_done_record_with_the_mark_has_work_and_a_refused_one_has_none(self):
+        self.epic()
+        self.kill_at('reopen.story', '1')  # the record still is `done` and `refused`
+        self.assertIsNone(conductwatch.work_left(FLOW)[1])
+        conductrec.update(FLOW, refused=None)
+        self.assertEqual(conductwatch.work_left(FLOW)[1]['state'], 'done')
+        self.assertTrue(conductwatch.has_work())
+
+
+class Launch(Case):
+    """A new run or a resume: `launch_supervisor` opens an ended flow first. No process starts."""
+
+    def setUp(self):
+        super().setUp()
+        job = mock.Mock(method='popen', attempts=[], pid=1)
+        for name, new in (('start_job', lambda *a, **kw: job),
+                          ('wait_for_registration', lambda *a: (False, {'status': 'running'}))):
+            patcher = mock.patch.object(sessions, name, new)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(watchdogjob, 'session_start')
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.sdir = common.state_root() / 'sessions' / '20261224-100000-run-aaaa'
+
+    def launch(self, kind='run'):
+        common.write_json(self.sdir / 'session.json', {'kind': kind, 'flow': FLOW})
+        sessions.launch_supervisor(self.sdir, self.repo, FLOW)
+
+    def refused(self, text):
+        before = self.files()
+        for kind in ('run', 'plan'):
+            out = io.StringIO()
+            with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
+                    mock.patch.object(sessions, 'start_job') as start, \
+                    self.assertRaises(SystemExit):
+                self.launch(kind)
+            start.assert_not_called()
+            self.assertIn(text, out.getvalue())
+            self.assertFalse(self.sdir.exists())
+        self.assertEqual(self.files(), before)
+
+    def simple(self, **record):
+        self.write_flow(kind='simple', state='done', steps={}, publish={'pr': PR})
+        conductrec.update(FLOW, state='done', step='done', **record)
+
+    def check_run(self):
+        rec = self.rec()
+        self.assertEqual((self.info()['state'], rec['state']), ('active', 'running'))
+        story = rec['stories']['simple']
+        self.assertEqual((story['stage'], story['run_session'], story['published'], story['ask']),
+                         ('run', self.sdir.name, None, None))
+
+    def test_a_simple_run_after_the_end_gets_its_conductor_back(self):
+        self.simple(stories={'simple': {'stage': 'publish', 'run_session': 'old',
+                                        'plan_file': 'docs/plans/p.md',
+                                        'published': {'pr': PR}, 'ask': {'qid': 'q1'}}})
+        self.launch()
+        self.check_run()
+        self.assertEqual(self.rec()['stories']['simple']['plan_file'], 'docs/plans/p.md')
+        self.assertEqual(conductwatch.work_left(FLOW)[1]['state'], 'running')
+
+    def test_a_record_with_no_simple_story_gets_one_in_the_stage_run(self):
+        self.simple()
+        self.launch()
+        self.check_run()
+
+    def test_a_complex_run_queues_nothing_and_keeps_the_done_record(self):
+        self.epic()
+        states, stories = self.states(), self.rec()['stories']['1']
+        self.launch()
+        self.assertEqual((self.info()['state'], self.rec()['state']), ('active', 'done'))
+        self.assertEqual((self.states(), self.rec()['stories']['1']), (states, stories))
+        self.assertNotIn(flowreopen.MARK, self.info())
+
+    def test_a_merged_request_starts_no_runner_and_the_flow_stays_done(self):
+        self.epic()
+        self.seen = cihost.Read('merged')
+        self.refused('is merged')
+        self.assertEqual(self.info()['state'], 'done')
+
+    def test_a_stopped_flow_and_a_stopped_record_start_no_runner(self):
+        self.epic(state='stopped')
+        self.refused('is stopped')
+        self.epic(record='stopped')
+        self.refused('is stopped')
+
+    def test_a_flow_that_is_not_ended_reads_no_request(self):
+        self.epic(state='active', record='running')
+        with flows.edit_flow(FLOW) as info:
+            info['steps']['4']['state'] = 'queued'  # work is left
+        self.seen = None
+        self.launch()
+        self.assertNotIn('reopened', self.info())
 
 
 if __name__ == '__main__':
