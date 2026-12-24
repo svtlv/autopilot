@@ -481,6 +481,38 @@ class ClosedPrompt(Lost, prompt_tests.PromptCase):
         self.assertEqual((rec['state'], rec['abandoned'], len(self.launch.calls)),
                          ('settled', True, 1))
 
+    def lose_session(self, *names):
+        for name in names:
+            (self.sdir / name).unlink()
+
+    def test_a_session_state_that_is_lost_is_no_closed_prompt(self):
+        """The decision keeps its retry: `abandoned` would stay after the state is back."""
+        self.limits(decision_retries=1)
+        self.ask()
+        ref = self.handle()['ref']
+        raw = (self.sdir / 'state.json').read_bytes()
+        self.lose_session('state.json')  # the state mirror is off: nobody knows the prompt now
+        self.assertEqual(self.catch_up(), [])
+        self.assertIsNone(self.decision(ref).get('abandoned'))
+        (self.sdir / 'state.json').write_bytes(raw)
+        self.mirror_on()
+        self.sup.save()  # written again: now the mirror takes the session
+        for names in (('state.json',), ('session.json', 'state.json')):
+            with self.subTest(lost=names):
+                self.lose_session(*names)
+                self.assertEqual(self.catch_up(), [])
+                self.assertEqual(self.waiting()['id'], 1)  # the mirror gave it back
+                self.assertIsNone(self.decision(ref).get('abandoned'))
+        self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer'})
+        self.assertEqual((self.handle()['state'], len(self.launch.calls)), ('running', 2))
+
+    def test_a_session_that_is_gone_for_good_abandons_its_decision(self):
+        self.ask()
+        ref = self.handle()['ref']
+        self.lose_session('session.json', 'state.json')
+        self.catch_up()
+        self.assertTrue(self.decision(ref)['abandoned'])
+
     @unittest.skipIf(os.name == 'nt' or not os.geteuid(), 'chmod does not take the access away')
     def test_a_folder_with_no_access_does_not_end_the_conductor(self):
         self.limits(record_retries=0)
@@ -1303,6 +1335,7 @@ class WholeDesign(Lost, conductor_tests.ConductCase):
         ref = f'{self.flow}.d1'
         self.lose(ref)
         self.assertIn(Path(self.tmp.name), self.sdir.parents)  # the folder of this test
+        self.sup.log.close()  # Windows removes no open file
         shutil.rmtree(self.sdir)
         for _ in range(3):
             self.assertIsNone(self.step())

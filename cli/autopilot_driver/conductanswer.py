@@ -28,7 +28,7 @@ path of one story.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
 `prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
-needs them or `conductprompt` has no room (600 lines).
+needs them or `conductprompt` has no room (600 lines). So does `still_open`, the check of `catch_up`.
 
 Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows` and
 `watch`.
@@ -73,6 +73,25 @@ def prompt_state(sdir, waiting):
     if st.get('status') != 'waiting' or now_waiting.get('id') != waiting.get('id'):
         return 'closed', now_waiting
     return ('pending' if answer_pending(sdir, st) else 'open'), now_waiting
+
+
+def still_open(flow, key):
+    """True when the prompt of a handled key still waits in its session (the session id and the
+    prompt id of the key), or when nobody knows it now. A state that is lost shows no closed prompt:
+    the state mirror gives it back first. A session with no record at all is gone for good
+    (`conductheal.gone`), and its prompt with it."""
+    sid, _, rest = key.partition(':')
+    folder = session_folder(sid)
+    path = folder / 'state.json'
+    st = common.read_json(path, {}) or {}
+    if not st:
+        common.on_sessions(flow)  # the whole folder was lost
+        common.on_lost(path)  # or only this file
+        st = common.read_json(path, {}) or {}
+        if not st:
+            return path.exists() or (folder / 'session.json').exists()
+    return st.get('status') == 'waiting' \
+        and str((st.get('waiting') or {}).get('id')) == rest.partition(':')[0]
 
 
 def answer_of(sid, prompt_id):

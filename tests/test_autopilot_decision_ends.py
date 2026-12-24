@@ -325,6 +325,22 @@ class SimplePrompt(Ends, simple_tests.SimpleCase):
         self.assertEqual(self.decision(f'{self.flow}.d3')['state'], 'running')
         self.is_active()
 
+    def test_a_plan_session_that_the_mirror_gives_back_keeps_the_retry_of_its_decision(self):
+        """The folder is lost while the model runs. One start that gives up never stops the flow."""
+        self.step()
+        self.ask()
+        self.assertIsNone(self.step())
+        self.mirror_on()
+        self.sup.save()  # written again: now the mirror takes the session
+        for name in ('session.json', 'state.json'):
+            (self.sdir / name).unlink()
+        self.assertIsNone(self.step())
+        ref = f'{self.flow}.d1'
+        self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer'})
+        for _ in range(2):
+            self.assertIsNone(self.step())
+        self.assertEqual((self.decision(ref)['state'], len(self.launch.calls)), ('running', 2))
+        self.is_active()
 
     def test_a_findings_question_with_no_start_left_takes_its_answer_with_no_question(self):
         self.step()
