@@ -1144,12 +1144,12 @@ no restart is used. The wait ends when the work makes progress.
 | Shape | The error starts a line in the last 15 lines, and only lines of the runner follow. A quoted phrase does not count. An error that the CLI got over does not count: its text follows there. |
 | No network error | A certificate error and a proxy login error. They keep the other rules. |
 | Category | `network`, after `login`. The error text of the session is fixed text, with no line of the runner. It spends no restart and does not count for "same error three times". |
-| Pauses | 30 s, then twice as long each time, 5 min at most. After a sleep of the machine, 30 s again. |
+| Pauses | 30 s, then twice as long each time, 5 min at most. After a sleep of the machine, 30 s again. No pause goes past the end of the wait. |
 | Check | One TCP connection with no data: to the system proxy, else to the base URL of the tool (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`), else to its API host. |
 | A wrong check | The runner also gets a try each 30 minutes. |
 | Record | `network` in `state.json`, with the start time of the wait. The next supervisor of a lost one keeps it. |
 | Progress | A finished task, a commit, a ticked box, a second section in one attempt that is past the point of the loss, or the end of the run. A usage limit, a refused login and a prompt show that the API answers. Each one ends the record. |
-| Limit | `network_wait` (24h) after the first loss, with no progress, the run is `failed` with the category `network`. The sleep of the machine in a pause does not count. In a flow, the problem record names `AP resume <session>`. |
+| Limit | `network_wait` (24h) after the first loss, with no progress, the run is `failed` with the category `network`. The sleep of the machine in a pause does not count. At the end, one last check comes: with the network back, the runner starts. In a flow, the problem record names `AP resume <session>`. |
 | Stop or account switch | The wait ends and this supervisor starts no runner. |
 
 **Note:** each row is one rule of the wait. A runner that starts and fails on
@@ -1187,6 +1187,8 @@ next section, or it exits and starts again. Finished tasks and commits stay.
 | `ended` | The last entry ends the session: `end_turn` of Claude, with only hook results, `system` entries and notes after it, or `task_complete` of Codex. No command of the agent runs. All is quiet for `agent_exit_wait`. |
 | `silent` | No sign of work for `agent_wait`, also during a long command. A command that needs more time than this needs a larger `agent_wait`. |
 | Doubt | The answer is `works`: the process table cannot be read, no agent or two, no transcript or two, or an unknown last entry. |
+| Before each signal | The supervisor keeps the start token of each process from its look. A process with another token then gets no signal, because another process has its pid. Before an end, the look reads the process table again: a process that is no longer below the runner or the agent gets no signal. |
+| Second check | The answer is `works` when the agent process is now a younger one with the same pid, or the transcript, also of a subagent, has a new write. For `ended`, a new command also gives `works`. New output of the runner during the look stops the end too. |
 | No check | While a prompt is open or the runner waits on a usage limit. The waits for a login and for the network are between two attempts. |
 | Sleep of the machine | It does not count: more than 120 s between two checks is a sleep. |
 | How it ends a process | SIGTERM, then SIGKILL after 5 s. On Windows, `taskkill /F` for each process. |
@@ -1363,7 +1365,7 @@ takes the state of the lost one over.
 |---|---|
 | `restarts`, `attempt` | The counters go on. |
 | `stop_after`, `skip_external` | A queued stop and a review skip stay. |
-| `limit` | With `handled_by: autopilot`, the supervisor waits until the old `next_retry_at`, then starts the runner; a time in the past starts it at once. With `handled_by: ralphex`, only the record stays. A limit of another account is not restored (the two `session.json` differ for its `tool`, or for each part when it names none). |
+| `limit` | With `handled_by: autopilot`, the supervisor waits until the old `next_retry_at`, then starts the runner; a time in the past starts it at once. That time is never later than 60 s after the end of `usage_wait`. With a known reset after this end, no runner starts and the session is `failed`. With `handled_by: ralphex`, only the record stays. A limit of another account is not restored (the two `session.json` differ for its `tool`, or for each part when it names none). |
 | `review_rounds`, `review_revised`, `review_reviewer` | The plan review continues in its round. |
 | `epic_file` | The epic path of a design session stays (from `design epic written: <path>` or the result line). |
 | `repo_draft` | The supervisor keeps the path and checksum of the review copy. It can remove the unchanged copy after the resumed runner saves the approved document. |
@@ -1865,7 +1867,7 @@ also lists all entries of the user.
 
 | Rule | Effect, with no model |
 |---|---|
-| `rule: skip-review [on\|off]` | The limit rule below: a run that failed on a long usage limit in the external review starts again with `--external-review-tool=none`. A run fails on such a limit only when its wait has no use or is over: the reset comes after the end of `usage_wait`, or no reset came until that end. For each other reset the run waits, and the review runs after it |
+| `rule: skip-review [on\|off]` | The limit rule below: a run that failed on a long usage limit in the external review starts again with `--external-review-tool=none`. A run fails on such a limit only when its wait has no use or is over: the reset comes after the end of `usage_wait`, or no reset came until that end. For each other reset the run waits, and the review runs after it. A run with no restart left for a reset inside the wait fails too (`limit.no_try`), but the rule does not apply to it |
 | `rule: skip-plan-review [on\|off]` | The reviewer pick of a story plan gets `Skip review`; the findings question gets `None` |
 | `rule: reviewer claude\|codex` | The reviewer pick gets `Same agent` when the CLI is the executor of the plan session, and `External reviewer` when it is the external review tool. A pick whose default is `Skip review` keeps it |
 
@@ -1880,7 +1882,7 @@ no newer run replaced. A `stopped` run is in the last row.
 
 | Case | The conductor |
 |---|---|
-| A long usage limit in the external review (`limit.handled_by = agent`, phase `external review`) and `rule: skip-review` | The limit rule: the run of the same plan starts again with `--external-review-tool=none`, once (`limit_rule` names the new run). The flow log gets one decision `by autopilot` with the rule as the reason. An ended session keeps no `skip_external`, so a resume would run the review again |
+| A long usage limit in the external review (`limit.handled_by = agent`, phase `external review`, no `limit.no_try`) and `rule: skip-review` | The limit rule: the run of the same plan starts again with `--external-review-tool=none`, once (`limit_rule` names the new run). The flow log gets one decision `by autopilot` with the rule as the reason. An ended session keeps no `skip_external`, so a resume would run the review again |
 | Each other failed run, also a long limit of another kind or with no rule | A decision of the event `run-failed` (subject: the story and the session). `fixed`: the model ran `AP resume`, and the conductor follows the newer run. `asked`: the queue question waits. `gave-up`: its driver question |
 | The answer of a `run-failed` question | One follow-up `run-failed` decision for the same session. Its event text holds the question and the answer, and the model applies it. The story record marks `answered` and keeps `answer`, so a restart starts no second follow-up. A stop answer (`Stop the story`, `Stop the flow`) runs the stop path of a story (below) and starts no decision |
 | No start left: the retry of `gave-up` or the follow-up is used | One driver question of the story (`Stop the flow`, `Try again`). `Try again` sets `grant`: one more start. A run that fails again is a new failed session with its own decision |

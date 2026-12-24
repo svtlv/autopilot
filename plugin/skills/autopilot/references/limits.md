@@ -28,7 +28,9 @@ supervisor waits with no chat and no model, and it asks no question.
 
 The wait has one end: `usage_wait` of `[limits]` (24 h by default) after the
 first loss. The end is the same for a runner that waits in place: the supervisor
-then stops it.
+then stops it. A new supervisor of a lost one keeps the retry time, but never
+later than 60 s after this end. With a known reset after this end, it starts no
+runner: the session fails at once.
 
 A lost network is no usage limit: see "Sleep and Network Loss" in `recovery.md`.
 

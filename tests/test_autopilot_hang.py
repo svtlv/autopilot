@@ -25,6 +25,10 @@ from autopilot_driver.agentproc import ENDED, SILENT, WORKS  # noqa: E402
 from autopilot_driver.supervisor import hang  # noqa: E402
 import test_autopilot_netwait as netcase  # noqa: E402  (a module import: no test runs twice)
 
+# the driver keeps the token of this process after its first read: read it before a test fakes
+# `process_token`, or each later lock of this process looks like one of an ended process
+procinfo.own_token()
+
 CLOCK = 2_000_000_000.0
 MIN, HOUR, DAY = 60, 3600, 24 * 3600
 EXIT_WAIT, WAIT = 10 * MIN, 4 * HOUR
@@ -68,15 +72,20 @@ class Case(unittest.TestCase):
         self.other.mkdir()
         self.claude, self.codex = self.dir / 'claude', self.dir / 'codex'
         self.rows, self.commands, self.cwd, self.calls = {}, {}, {AGENT: str(self.repo)}, []
+        self.tokens = {}  # of a pid that another process has by now
         for patch in (mock.patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': str(self.claude),
                                                    'CODEX_HOME': str(self.codex)}),
                       mock.patch.object(procinfo, 'ON_WINDOWS', False),
                       mock.patch.object(procinfo, 'read_output', self.answer),
+                      mock.patch.object(procinfo, 'process_token', self.token),
                       mock.patch.object(agentproc, 'folder_of', self.cwd.get)):
             patch.start()
             self.addCleanup(patch.stop)
         self.process(RUNNER, 1, '/usr/bin/ralphex', 3 * DAY)
         self.process(WRAPPER, RUNNER, 'agrouter', HOUR)
+
+    def token(self, pid):
+        return self.tokens.get(pid, f'start of {pid}')
 
     def answer(self, argv, env=None):
         """The fake `ps`: the table of all processes, or the command line of one."""
@@ -352,6 +361,9 @@ class Table(unittest.TestCase):
             agent = agentproc.find_agent(table, 100)
             self.assertEqual((sorted(table), agent.pid, agent.name), ([4, 100, 102], 102, 'claude'))
             self.assertAlmostEqual(agentproc.start_of(agent), CLOCK, delta=1)
+            with mock.patch.object(procinfo, 'win_start_time', return_value=None):  # it ended
+                self.assertAlmostEqual(agentproc.start_of(agent._replace(token=ticks)), CLOCK,
+                                       delta=1)
             self.assertIsNone(agentproc.folder_of(102))
 
     def test_the_forms_of_ps(self):
@@ -401,14 +413,16 @@ class Guards(unittest.TestCase):
                               expected)
 
     @unittest.skipIf(common.WINDOWS, 'Windows has one forced end')
-    def test_a_pid_that_another_process_took_gets_no_second_signal(self):
-        sent = []
-        with mock.patch.object(hang, 'send', lambda pid, sig: sent.append((pid, sig))), \
-                mock.patch.object(hang, 'GRACE_S', 0), \
-                mock.patch.object(procinfo, 'process_token', return_value='old start'), \
-                mock.patch.object(common, 'owner_gone', return_value=True):
-            hang.end_processes([AGENT])
-        self.assertEqual(sent, [(AGENT, signal.SIGTERM)])
+    def test_a_pid_that_another_process_took_gets_no_signal(self):
+        for tokens, expected in ((['new start'] * 2, []),
+                                 (['old start', 'new start'], [(AGENT, signal.SIGTERM)])):
+            sent = []
+            with self.subTest(tokens=tokens), \
+                    mock.patch.object(hang, 'send', lambda pid, sig: sent.append((pid, sig))), \
+                    mock.patch.object(hang, 'GRACE_S', 0), \
+                    mock.patch.object(procinfo, 'process_token', side_effect=tokens):
+                hang.end_processes({AGENT: 'old start'})
+            self.assertEqual(sent, expected)
 
 
 class Checks(Case):
@@ -419,8 +433,8 @@ class Checks(Case):
         self.clock, self.ended = CLOCK, []
         for patch in (mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.dir / 'state')}),
                       mock.patch.object(hang, 'now', lambda: self.clock),
-                      mock.patch.object(hang, 'end_processes', self.ended.append),
-                      mock.patch.object(procinfo, 'process_token', lambda pid: f'start of {pid}')):
+                      mock.patch.object(hang, 'end_processes',
+                                        lambda tokens: self.ended.append(list(tokens)))):
             patch.start()
             self.addCleanup(patch.stop)
         sdir = self.dir / 'state/sessions/s1'
@@ -471,6 +485,117 @@ class Checks(Case):
         event = self.sup.state['events'][-1]
         self.assertIn('gave no sign of work. Autopilot ended it and its commands (restart 1 of 2)',
                       events.event_line(event))
+
+    def test_a_pid_that_another_process_took_after_the_look_gets_no_signal(self):
+        self.agent(age=6 * HOUR)
+        self.transcript(turn('tool_use'), age=5 * HOUR, began=6 * HOUR - 2)
+        self.sup.quiet_from = CLOCK - 6 * HOUR
+        self.sup.last_output = CLOCK - WAIT - MIN
+        look = agentproc.look
+        self.process(CHILD, AGENT, 'bash', 5 * HOUR)
+        for taken, ended in ((AGENT, []), (CHILD, [[AGENT, CHILD]])):
+            with self.subTest(taken=taken):
+                def and_then_reused(*args):
+                    found = look(*args)
+                    self.tokens[taken] = 'a new process'
+                    return found
+                self.tokens.clear()
+                self.sup.next_look, self.ended[:] = 0, []
+                with mock.patch.object(agentproc, 'look', and_then_reused):
+                    self.check()
+                self.assertEqual(self.ended, ended)
+
+    def test_a_pid_that_another_process_took_before_its_token_gets_no_signal(self):
+        self.agent(age=6 * HOUR)
+        self.transcript(turn('tool_use'), age=5 * HOUR, began=6 * HOUR - 2)
+        self.sup.quiet_from = CLOCK - 6 * HOUR
+        self.sup.last_output = CLOCK - WAIT - MIN
+        for taken, ended in ((AGENT, []), (CHILD, [[AGENT]])):
+            with self.subTest(taken=taken):
+                self.agent(age=6 * HOUR)
+                self.process(CHILD, AGENT, 'bash', 5 * HOUR)
+
+                def reused(pid):  # after the table, the pid is the one of a process elsewhere
+                    if pid == taken:
+                        self.process(pid, 1, 'bash', 1)
+                    return self.token(pid)
+                self.sup.next_look, self.ended[:] = 0, []
+                with mock.patch.object(procinfo, 'process_token', reused):
+                    self.check()
+                self.assertEqual(self.ended, ended)
+
+    def test_an_agent_that_works_again_during_the_look_gets_no_signal(self):
+        def command():
+            self.process(CHILD, AGENT, 'bash', 1)
+
+        def write():
+            self.transcript(turn('end_turn'), *AFTER, age=0)
+
+        def replacement():  # the same pid, also below the runner
+            self.agent(age=1)
+
+        for change in (command, write, replacement):
+            with self.subTest(change=change.__name__):
+                self.rows.pop(CHILD, None)
+                self.agent()
+                self.transcript(turn('end_turn'), *AFTER)
+                tables = []
+
+                def answer(argv, env=None):  # the change comes before the second table
+                    if '-A' in argv:
+                        tables.append(argv)
+                        if len(tables) == 2:
+                            change()
+                    return self.answer(argv, env)
+
+                def token(pid):  # a replacement can also come before the token
+                    if change is replacement:
+                        change()
+                    return self.token(pid)
+
+                self.sup.next_look, self.ended[:] = 0, []
+                with mock.patch.object(procinfo, 'read_output', answer), \
+                        mock.patch.object(procinfo, 'process_token', token):
+                    self.check()
+                self.assertEqual((len(tables), self.ended), (2, []))
+
+    def test_new_output_during_the_look_gives_no_signal(self):
+        look = agentproc.look
+
+        def and_then_output(*args):
+            found = look(*args)
+            self.sup.last_output = self.clock  # the output reader is another thread
+            return found
+
+        with mock.patch.object(agentproc, 'look', and_then_output):
+            self.assertEqual(self.check(), 0)
+        self.assertEqual(self.sup.state['restarts'], [])
+
+    def test_a_codex_subagent_that_writes_during_the_look_gets_no_signal(self):
+        self.agent(f'codex resume {ID_A}')
+        self.rollout(DONE, began=HOUR)
+        tables = []
+
+        def answer(argv, env=None):  # the new rollout comes with the second table
+            if '-A' in argv:
+                tables.append(argv)
+                if len(tables) == 2:
+                    self.rollout(sid=ID_B, main=ID_A, age=0, began=MIN)
+            return self.answer(argv, env)
+
+        with mock.patch.object(procinfo, 'read_output', answer):
+            self.assertEqual(self.check(), 0)
+        self.assertEqual(len(tables), 2)
+
+    def test_an_agent_that_ends_during_the_look_on_windows_gives_works(self):
+        ticks = str(int((CLOCK - HOUR + agentproc.WINDOWS_EPOCH_S) * 1e7))
+        table = {pid: agentproc.Process(pid, parent, name, None) for pid, parent, name in (
+            (RUNNER, 1, 'ralphex'), (AGENT, RUNNER, 'claude'))}
+        with mock.patch.object(procinfo, 'ON_WINDOWS', True), \
+                mock.patch.object(agentproc, 'process_table', return_value=table), \
+                mock.patch.object(procinfo, 'win_start_time', side_effect=[ticks, ticks, None]), \
+                mock.patch.object(procinfo, 'process_token', return_value=None):
+            self.assertEqual(self.look(), WORKS)
 
     def test_a_process_that_lives_on_uses_one_try(self):
         self.assertEqual([self.check(), self.check(MIN)], [1, 2])
@@ -533,7 +658,7 @@ class RunnerExit(netcase.WaitCase):
     def setUp(self):
         super().setUp()
         for patch in (mock.patch.object(hang, 'now', lambda: self.clock),
-                      mock.patch.object(hang, 'end_processes', lambda pids: None),
+                      mock.patch.object(hang, 'end_processes', lambda tokens: None),
                       mock.patch.object(procinfo, 'process_token', lambda pid: f'start of {pid}')):
             patch.start()
             self.addCleanup(patch.stop)
@@ -546,7 +671,8 @@ class RunnerExit(netcase.WaitCase):
         """An attempt whose agent hangs; then the runner prints the lines `later` and exits."""
         def action(sup):
             sup.buf = '--- task iteration 1 ---\n'
-            sup.end_agent(agentproc.Process(AGENT, RUNNER, 'claude', self.clock), (),
+            agent = agentproc.Process(AGENT, RUNNER, 'claude', self.clock, f'start of {AGENT}')
+            sup.end_agent(agent, (),
                           'did not exit after its session', 'agent_exit_wait', EXIT_WAIT)
             sup.buf += ''.join(f'{line}\n' for line in later) + netcase.KILLED
         return '', code, action

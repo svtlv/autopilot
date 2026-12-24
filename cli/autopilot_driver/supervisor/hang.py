@@ -30,19 +30,25 @@ GRACE_S = 5  # from SIGTERM to SIGKILL
 CATEGORY = 'hang'  # of the try that an end uses
 
 
-def end_processes(pids):
-    """End these processes, each one alone: SIGTERM, then SIGKILL for one that lives on."""
+def end_processes(tokens):
+    """End the processes of {pid: start token}, each one alone: SIGTERM, then SIGKILL for one that
+    lives on. A process with another token gets no signal: its pid belongs to another one now."""
+    def same(pid):
+        return procinfo.process_token(pid) == tokens[pid]
+
     if common.WINDOWS:
-        common.run_quiet(['taskkill', '/F', *(part for pid in pids for part in ('/PID', str(pid)))])
+        pids = [part for pid in tokens if same(pid) for part in ('/PID', str(pid))]
+        if pids:
+            common.run_quiet(['taskkill', '/F', *pids])
         return
-    tokens = {pid: procinfo.process_token(pid) for pid in pids}
-    for pid in pids:
-        send(pid, signal.SIGTERM)
+    for pid in tokens:
+        if same(pid):
+            send(pid, signal.SIGTERM)
     end = time.monotonic() + GRACE_S
-    while time.monotonic() < end and any(common.pid_alive(pid) for pid in pids):
+    while time.monotonic() < end and any(common.pid_alive(pid) for pid in tokens):
         time.sleep(0.1)
-    for pid, token in tokens.items():
-        if token and not common.owner_gone(pid, token):  # the pid can belong to another one now
+    for pid in tokens:
+        if same(pid):
             send(pid, signal.SIGKILL)
 
 
@@ -91,7 +97,9 @@ class HangMixin:
         since = (step['at'] if step else self.quiet_from) - agentproc.SLACK_S
         if agentproc.quiet(folders, output, since, self.slept, min(exit_wait, silent_wait), clock):
             found = agentproc.look(self.proc.pid, folders, output, self.slept, exit_wait,
-                                   silent_wait, clock)
+                                   silent_wait, now())  # after the search: `ps` counts from now
+            if self.last_output > output:
+                return  # the runner printed during the look: the output reader is another thread
             if found.case == agentproc.ENDED:
                 self.end_agent(found.agent, (), 'did not exit after its session',
                                'agent_exit_wait', exit_wait)
@@ -101,15 +109,15 @@ class HangMixin:
 
     def end_agent(self, agent, below, what, key, waited):
         """End the agent process and the ones `below` it, count one try and say it once."""
-        token = procinfo.process_token(agent.pid)
-        if token is None:
+        # the look took time: a process that ended since then can have left its pid to another one
+        if procinfo.process_token(agent.pid) != agent.token:
             return  # it ended just now
-        again = self.hang and self.hang['agent'] == (agent.pid, token)
+        again = self.hang and self.hang['agent'] == (agent.pid, agent.token)
         if not again:
             # before the signal: a section that comes after it shows that the runner goes on
-            self.hang = {'agent': (agent.pid, token), 'sections': self.sections(),
+            self.hang = {'agent': (agent.pid, agent.token), 'sections': self.sections(),
                          'error': f'the {agent.name} process {what}'}
-        end_processes([agent.pid, *(process.pid for process in below)])
+        end_processes({p.pid: p.token for p in (agent, *below) if p.token})
         if again:
             return
         self.state['restarts'].append({'t': time.strftime('%H:%M:%S'), 'at': now(),

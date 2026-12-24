@@ -45,8 +45,9 @@ HOOK_RESULTS = ('hook_success', 'hook_cancelled', 'hook_non_blocking_error',
                 'hook_error_during_execution')
 WINDOWS_EPOCH_S = 11644473600  # from 1601, where the Windows file time begins, to 1970
 
-# started: epoch seconds, None when it is not known (on Windows `start_of` reads it)
-Process = namedtuple('Process', 'pid parent name started')
+# started: epoch seconds, None when it is not known (on Windows `start_of` reads it); token: the
+# start token of the pid, which `look` reads
+Process = namedtuple('Process', 'pid parent name started token', defaults=(None,))
 # changed: the newest write of the session, also of its subagents
 Transcript = namedtuple('Transcript', 'path changed')
 # agent: the Process that `case` is about, None when it is not sure; below: each process below an
@@ -100,7 +101,7 @@ def start_of(process):
     """The start of a process in epoch seconds, or None."""
     if process.started is not None or not procinfo.ON_WINDOWS:
         return process.started
-    ticks = procinfo.win_start_time(process.pid)
+    ticks = process.token or procinfo.win_start_time(process.pid)
     return None if ticks is None else int(ticks) / 1e7 - WINDOWS_EPOCH_S
 
 
@@ -379,6 +380,12 @@ def session_ended(agent, path, start):
 
 # the answer --------------------------------------------------------------------------------------
 
+def younger(process, start):
+    """True when `process` began after the one that began at `start`, so it only has the same
+    pid. A start that is not known counts as younger."""
+    began = start_of(process)
+    return began is None or began > start + SLACK_S
+
 def judge(clock, output, changed, slept, ended, command, exit_wait, silent_wait):
     """ENDED, WORKS or SILENT.
 
@@ -409,12 +416,30 @@ def look(runner, folders, output, slept, exit_wait, silent_wait, clock):
     agent = find_agent(table, runner) if table else None
     if agent is None or runner not in table or not began_after(agent, table[runner]):
         return UNSURE
+    # each token now, before the slow search: a signal goes only to a process that still has it
+    family = [p._replace(token=procinfo.process_token(p.pid))
+              for p in (agent, *descendants(table, agent))]
+    agent = family[0]
+    if agent.token is None:
+        return UNSURE  # it ended since the table was read
     start = start_of(agent)
-    transcript = transcript_of(agent, procinfo.process_command(agent.pid), folder_of(agent.pid),
-                               folders, start, clock)
+    about = agent, procinfo.process_command(agent.pid), folder_of(agent.pid), folders, start, clock
+    transcript = transcript_of(*about)
     if transcript is None:
         return UNSURE
     case = judge(clock, output, transcript.changed, slept(max(output, transcript.changed)),
                  session_ended(agent, transcript.path, start), runs_command(table, agent, start),
                  exit_wait, silent_wait)
-    return Look(case, agent, () if case == WORKS else descendants(table, agent))
+    if case == WORKS:
+        return Look(case, agent, ())
+    # a process can end between the table and its token, and another one can get its pid: the token
+    # is then the one of that other process. So a signal needs a table from after the tokens too.
+    # The search took time: the agent can also have started to work again
+    again = process_table(clock)
+    found = find_agent(again, runner) if again else None
+    if found is None or found.pid != agent.pid or younger(found, start) \
+            or case == ENDED and runs_command(again, found, start) \
+            or transcript_of(*about) != transcript:  # a new write, also of a subagent
+        return UNSURE
+    still = {p.pid for p in descendants(again, found)}
+    return Look(case, agent, tuple(p for p in family[1:] if p.pid in still))

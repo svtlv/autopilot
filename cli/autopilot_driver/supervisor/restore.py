@@ -89,6 +89,11 @@ class RestoreMixin:
         before `lost` kept the times only in the records of its waits."""
         lost = {key: prior[key]['since'] for key in ('login', 'network') if prior.get(key)}
         lost.update(prior.get('lost') or {})
+        limit = prior.get('limit') or {}
+        # its limit episode can stay open while the work goes on: only one that it waited on counts
+        if 'lost' not in prior and 'lost_at' not in prior \
+                and (limit.get('next_retry_at') or 0) > (prior.get('updated') or 0):
+            lost['usage'] = limit['since']
         for kind, key in (('usage', 'limit'), ('login', 'login')):
             # with no record of the wait, the loss can be of each tool
             if kind in lost and self.other_account(session, prior.get(key) or {'tool': None}):

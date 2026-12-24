@@ -141,7 +141,7 @@ class EndProcesses(unittest.TestCase):
             process.stdout.readline()
             found.append(process)
         with mock.patch.object(hang, 'GRACE_S', 0.5):
-            hang.end_processes([process.pid for process in found])
+            hang.end_processes({p.pid: common.process_token(p.pid) for p in found})
         self.assertEqual([process.wait(20) for process in found],
                          [1, 1] if common.WINDOWS else [-signal.SIGKILL, -signal.SIGTERM])
 

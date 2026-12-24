@@ -67,6 +67,7 @@ class NetworkMixin:
         while True:
             delay = min(FIRST_PAUSE_S * 2 ** record['pauses'], LONGEST_PAUSE_S)
             began = now()
+            delay = max(0, min(delay, self.wait_end('network') + record['slept'] - began))
             self.state['next_attempt_at'] = began + delay
             self.save()
             if not self.sleep_interruptible(delay):

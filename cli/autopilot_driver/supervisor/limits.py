@@ -140,20 +140,46 @@ class LimitMixin:
         if entry is not None and model_label(model) not in entry['models']:
             entry['models'].append(model_label(model))
 
-    def restored_wait(self):
-        """Seconds left of the limit wait that a lost supervisor had begun; 0 for none.
+    def restored_limit(self):
+        """The episode of a limit wait that a lost supervisor had begun, else None.
 
         Only a wait of autopilot counts: the runner keeps its own wait on a limit it handles."""
         limit = self.state.get('limit') or {}
-        if not self.restored or limit.get('handled_by') != 'autopilot':
+        return limit if self.restored and limit.get('handled_by') == 'autopilot' else None
+
+    def late_reset(self):
+        """The known reset of a restored wait when it is after the end of `usage_wait`, else None:
+        an older CLI or a longer `usage_wait` began such a wait."""
+        limit = self.restored_limit()
+        reset = self.reset_ahead(limit) if limit else None
+        return reset if reset is not None and reset > self.wait_end('usage') else None
+
+    def restored_wait(self):
+        """Seconds left of a restored limit wait; 0 for none, also for a `late_reset`."""
+        limit = self.restored_limit()
+        if limit is None or self.late_reset() is not None:
             return 0
-        return max(0, (limit.get('next_retry_at') or 0) - now())
+        retry_at = limit.get('next_retry_at') or 0
+        if retry_at > now():
+            # an older CLI or a longer `usage_wait` can set a retry time past the end of the wait
+            end = self.wait_end('usage') + reset_margin()
+            retry_at = limit['next_retry_at'] = min(retry_at, end)
+        return max(0, retry_at - now())
 
     def wait_restored_limit(self):
         """Before the first start: wait the rest of a restored limit wait, to the same retry time.
+        That time is never later than the margin after the end of `usage_wait`.
 
-        A retry time in the past starts the runner at once. False when a stop arrived."""
+        A retry time in the past starts the runner at once. False when a stop arrived, and for a
+        `late_reset`: then the run failed."""
+        reset = self.late_reset()
+        if reset is not None:
+            limit = self.state['limit']
+            err = limit.get('message') or limit.get('pattern') \
+                or self.state.get('last_error') or 'usage limit'
+            return self.give_up_limit(limit, err, reset)
         rest = self.restored_wait()
+        self.disk_looked = None  # that look was for the restore: the next refusal has its own
         if not rest:
             return True
         self.state['status'] = 'restarting'
@@ -222,7 +248,8 @@ class LimitMixin:
 
         reset: its known reset time; most: the restarts of the session, when all are used.
         """
-        limit['handled_by'] = 'agent'
+        # no_try: the reset is inside the wait, so `rule: skip-review` does not apply
+        limit.update(handled_by='agent', no_try=most is not None)
         action = f'AP resume {self.sdir.name}'
         if reset is None:
             return self.end_wait('usage', err, self.no_return('usage', 'reset of the usage limit'),

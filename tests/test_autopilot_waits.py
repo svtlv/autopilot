@@ -97,6 +97,20 @@ class Network(netcase.WaitCase):
             'id': f'network:3:{A}', 'state': 'open', 'what': 'no network for 2h',
             'tries': [CLOCK], 'action': f'AP resume {A}'})
 
+    def test_no_pause_goes_past_the_end_of_the_wait(self):
+        autopilot_fence.limits(self, network_wait='1m')
+        sup = self.cut_off()
+        sup.run()
+        self.assertEqual((sup.state['status'], self.sleeps, self.clock - CLOCK),
+                         ('failed', [30, 30], MIN))
+
+    def test_the_last_check_at_the_end_of_the_wait_can_start_the_runner(self):
+        autopilot_fence.limits(self, network_wait='1m')
+        sup = self.session(CUT_OFF)
+        self.online = [False, True]
+        sup.run()
+        self.assertEqual((sup.state['status'], self.clock - CLOCK), ('done', MIN))
+
     def test_a_kill_after_the_record_gives_no_second_one(self):
         make_flow()
         sup = self.cut_off(flow=FLOW, step='3')
@@ -304,6 +318,17 @@ class Restored(netcase.WaitCase):
             'tool': 'claude', 'since': CLOCK - 7, 'first': None, 'qid': None}))
         self.assertEqual(sup.state['lost'], {'network': CLOCK - 5, 'login': CLOCK - 7})
 
+    def test_the_usage_wait_of_an_older_cli_keeps_its_start(self):
+        waits = {'since': CLOCK - HOUR, 'tool': 'claude', 'next_retry_at': CLOCK + MIN}
+        for sid, state, expected in (
+                (A, {'limit': waits, 'updated': CLOCK - MIN}, {'usage': CLOCK - HOUR}),
+                # its retry worked since then, or a CLI with `lost` saw the work go on
+                (B, {'limit': waits, 'updated': CLOCK + HOUR}, None),
+                ('20261209-100000-run-000c', {'limit': waits, 'lost_at': {'usage': 0}}, None)):
+            with self.subTest(state=state):
+                sup = self.session(sid=sid, state=self.lost(**state))
+                self.assertEqual(sup.state.get('lost'), expected)
+
     def test_a_session_that_ended_gives_no_time(self):
         sup = self.session(state=self.lost(status='failed', lost={'network': CLOCK - 5}))
         self.assertNotIn('lost', sup.state)
@@ -437,6 +462,7 @@ class Usage(UsageCase):
         sup.run()
         self.assertEqual(self.categories(sup), ['limit', 'limit-reset', 'limit'])
         self.assert_failed(sup, 'the restart limit is reached (1)')
+        self.assertTrue(sup.state['limit']['no_try'])  # `rule: skip-review` leaves this one
 
     def test_a_try_at_a_reset_counts_for_the_other_failures_too(self):
         def works(sup):
@@ -494,6 +520,60 @@ class Usage(UsageCase):
         self.assertEqual(new, CLOCK + 3 * HOUR + 30 * MIN)
         self.assertEqual(self.clock, new + 2 * HOUR)
         self.assertEqual(self.assert_failed(sup, 'for 2h')['tries'], [new])
+
+
+class RestoredWait(UsageCase):
+    """A new supervisor with the retry time of a lost one."""
+
+    def test_the_retry_time_is_not_past_the_end_of_the_wait(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        since = CLOCK - 45 * MIN
+        sup = self.usage(state={
+            'status': 'restarting', 'pid': self.gone.pid, 'seq': 4, 'last_seq': 4, 'events': [],
+            'attempt': 1, 'restarts': [], 'lost': {'usage': since},
+            'limit': {'since': since, 'retries': 1, 'tool': 'claude', 'account': self.account,
+                      'handled_by': 'autopilot', 'next_retry_at': CLOCK + 15 * MIN}})
+        sup.run()
+        self.assertEqual((sup.state['status'], self.times()), ('done', [6 * MIN]))
+
+    def test_a_reset_that_the_disk_gives_at_restore_counts_at_the_next_refusal(self):
+        sup = self.usage(self.limited(), state={
+            'status': 'restarting', 'pid': self.gone.pid, 'seq': 4, 'last_seq': 4, 'events': [],
+            'attempt': 1, 'restarts': [], 'lost': {'usage': CLOCK - 10 * MIN},
+            'limit': {'since': CLOCK - 10 * MIN, 'retries': 1, 'tool': 'claude',
+                      'account': self.account, 'handled_by': 'autopilot',
+                      'next_retry_at': CLOCK + 5 * MIN}})
+        self.on_disk(30 * MIN)
+        sup.run()
+        # the check of the lost supervisor keeps its time; its refusal waits for the reset
+        self.assertEqual((sup.state['status'], self.times()), ('done', [5 * MIN, 31 * MIN]))
+        self.assertEqual(self.categories(sup), ['limit-reset'])
+
+    def test_the_look_at_restore_leaves_the_disk_look_of_the_next_refusal(self):
+        refused = self.limited(first=lambda sup: self.on_disk(72 * HOUR))
+        sup = self.usage(refused, state={
+            'status': 'restarting', 'pid': self.gone.pid, 'seq': 4, 'last_seq': 4, 'events': [],
+            'attempt': 1, 'restarts': [], 'lost': {'usage': CLOCK - 10 * MIN},
+            'limit': {'since': CLOCK - 10 * MIN, 'retries': 1, 'tool': 'claude',
+                      'account': self.account, 'handled_by': 'autopilot',
+                      'next_retry_at': CLOCK + 5 * MIN}})
+        self.on_disk(2 * MIN)
+        sup.run()
+        self.assertEqual(self.times(), [5 * MIN])
+        self.assert_failed(sup, 'after the end of the wait (24h)')
+
+    def test_a_known_reset_after_the_end_of_the_wait_fails_with_no_start(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        since = CLOCK - 45 * MIN
+        sup = self.usage(state={
+            'status': 'restarting', 'pid': self.gone.pid, 'seq': 4, 'last_seq': 4, 'events': [],
+            'attempt': 1, 'restarts': [], 'lost': {'usage': since},
+            'limit': {'since': since, 'retries': 1, 'tool': 'claude', 'account': self.account,
+                      'handled_by': 'autopilot', 'next_retry_at': CLOCK + 2 * HOUR,
+                      'resets_at': CLOCK + 2 * HOUR}})
+        sup.run()
+        self.assertEqual(self.times(), [])
+        self.assert_failed(sup, 'after the end of the wait (50m)')
 
 
 class RestoredInPlace(UsageCase):
