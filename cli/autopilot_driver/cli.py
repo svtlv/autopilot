@@ -4,7 +4,7 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
+    changecli, common, conductentry, decidecli, designsession, flowdone, guide, resources, runcmd,
     setupcli, setupcmd, sidecli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
@@ -422,7 +422,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_list)
     waitcli.add_parsers(flow)
     flowdone.add_parsers(sub, flow)
-    conductor.add_parsers(flow)
+    conductentry.add_parsers(flow)
     s = sub.add_parser('question')
     question = s.add_subparsers(dest='question_cmd', required=True)
     s = question.add_parser('add', help='add a critical question of a worker to the flow\'s queue')

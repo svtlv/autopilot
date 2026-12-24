@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -15,7 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cihost, common, conductrec, epicstory, flowdone, flowreopen, flows, retry)
+    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, epicstory,
+    flowcmd, flowdone, flowreopen, flows, questions, retry)
 
 FLOW = 'flow-reopen'
 PR = 'https://github.com/o/r/pull/9'
@@ -294,6 +297,199 @@ class Kills(Case):
         change = flowreopen.reopen(FLOW, '1')
         self.assertEqual((change['state'], change['from']), ('queued', 'queued'))
         self.assertEqual(self.files(), before)
+
+
+class CommandCase(Case):
+    """`design step --state queued` of a flow with a conductor; the start of a conductor is a
+    fake that records who asked for it."""
+
+    def setUp(self):
+        super().setUp()
+        self.starts = []
+        patcher = mock.patch.object(conductlaunch, 'start', self.fake_start)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_start(self, flow, by):
+        self.starts.append(by)
+        return {'flow': flow, 'by': by, 'method': 'popen', 'pid': 1, 'log': 'log'}
+
+    def requeue(self, sid='1', **fields):
+        return flowcmd.requeue(FLOW, sid, **fields)
+
+    def lock(self):
+        """The process lock of a conductor, held as a live process holds it."""
+        return common.file_lock(self.folder / conductrec.PROCESS_LOCK)
+
+    def ask_epic(self):
+        """An open question of the epic step, in the record of a flow that is not done."""
+        q = questions.add(FLOW, 'driver', 'Try the final checks again?', 'they failed',
+                          'recovery', options=['Stop the flow', 'Try again'], kind='choice',
+                          recommend=2)
+        with conductrec.edit(FLOW) as rec:
+            rec['epic'] = {'pr': PR, 'ask': {'qid': q['qid'], 'why': 'ci-failed'}}
+        return q['qid']
+
+    def state_of(self, qid):
+        return next(q['state'] for q in flows.flow_questions(FLOW) if q['qid'] == qid)
+
+
+class Command(CommandCase):
+    def test_a_requeue_after_the_end_opens_the_flow_and_starts_a_conductor(self):
+        self.epic()
+        others = [self.info()['steps'][sid] for sid in ('4', '5')]
+        out = self.requeue()
+        self.assertEqual((out['state'], out['conductor'], self.starts),
+                         ('queued', 'started', [conductlaunch.REQUEUE]))
+        self.assertEqual([self.info()['steps'][sid] for sid in ('4', '5')], others)
+        self.assertEqual((self.info()['state'], self.rec()['state']), ('active', 'running'))
+
+    def test_a_record_that_was_done_starts_one_also_while_the_old_process_ends(self):
+        self.epic()
+        with self.lock():
+            self.assertEqual(self.requeue()['conductor'], 'started')
+        self.assertEqual(self.starts, [conductlaunch.REQUEUE])
+
+    def test_a_live_conductor_goes_on_and_no_second_one_starts(self):
+        self.epic(state='active', record='running')
+        with self.lock():
+            self.assertEqual(self.requeue()['conductor'], 'running')
+        self.assertEqual(self.starts, [])
+
+    def test_a_lost_conductor_starts_again(self):
+        self.epic(state='active', record='running')
+        self.assertEqual(self.requeue()['conductor'], 'started')
+
+    def test_a_requeue_cancels_the_question_of_the_epic_step(self):
+        self.epic(state='active', record='running')
+        qid = self.ask_epic()
+        self.requeue()
+        self.assertEqual(self.state_of(qid), 'cancelled')
+        self.assertIsNone(self.rec()['epic']['ask'])
+
+    def test_a_refused_requeue_writes_nothing_and_keeps_the_question(self):
+        self.epic(state='active', record='running')
+        qid = self.ask_epic()
+        for sid, seen, text in (('2', cihost.Read('open'), 'queue that one first'),
+                                ('1', cihost.Read('merged'), 'is merged')):
+            with self.subTest(text):
+                self.seen = seen
+                before = self.files()
+                with self.assertRaisesRegex(flows.FlowError, text):
+                    self.requeue(sid)
+                self.assertEqual(self.files(), before)
+                self.assertEqual(self.state_of(qid), 'open')
+        self.assertEqual(self.starts, [])
+
+    def test_a_stopped_flow_starts_no_conductor(self):
+        self.epic(state='stopped', record='stopped')
+        with self.assertRaisesRegex(flows.FlowError, 'does not open again'):
+            self.requeue()
+        self.assertEqual(self.starts, [])
+
+    def test_a_repeated_requeue_resets_no_count_and_keeps_the_question(self):
+        self.epic()
+        self.requeue()
+        retry.start(FLOW, 'fix', '1', 'ci-failed:2', 'd3')  # work of the new attempt
+        qid = self.ask_epic()
+        counts = self.rec()['stories'], self.subjects()
+        with self.lock():
+            self.assertEqual(self.requeue()['conductor'], 'running')
+        self.assertEqual((self.rec()['stories'], self.subjects()), counts)
+        self.assertEqual(self.state_of(qid), 'open')
+
+    def test_the_fields_of_the_step_are_recorded(self):
+        self.epic()
+        self.requeue(reason='the owner fixed the token')
+        self.assertEqual(self.info()['steps']['1']['reason'], 'the owner fixed the token')
+        with self.lock():
+            self.requeue(plan='docs/plans/new.md')  # a completed request records them too
+        self.assertEqual(self.info()['steps']['1']['plan'], 'docs/plans/new.md')
+
+    def test_a_failed_start_is_reported(self):
+        self.epic()
+        with mock.patch.object(conductlaunch, 'start', side_effect=OSError('no job manager')):
+            out = self.requeue()
+        self.assertEqual(out['conductor'], 'not started')
+        self.assertIn('no job manager', out['error'])
+
+    def test_only_a_requeue_of_a_flow_with_a_record_goes_this_way(self):
+        args = mock.Mock(flow=FLOW, step='1', state='queued', reason=None, plan=None,
+                         session=None, pr=None)
+        self.epic(record=None)
+        with mock.patch.object(flows, 'emit'), \
+                mock.patch.object(flowcmd, 'requeue') as requeue:
+            flowcmd.cmd_design_step(args)
+            requeue.assert_not_called()
+        self.assertEqual((self.info()['state'], self.states()['1']), ('done', 'queued'))
+        self.assertEqual(self.starts, [])
+
+
+class EndOfTheConductor(CommandCase):
+    """A requeue at the end of a conductor is not lost."""
+
+    def passes(self, *ends):
+        """Patch the run of the conductor: each call does the next of ends and returns it."""
+        ran, todo = [], list(ends)
+
+        def run(conductor_):
+            ran.append(conductor_.by)
+            return todo.pop(0)()
+        patcher = mock.patch.object(conductor.Conductor, 'run', run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        return ran
+
+    def done(self):
+        conductrec.update(FLOW, state='done', step='done')
+        return {'flow': FLOW, 'conductor': 'done'}
+
+    def test_a_requeue_between_the_last_pass_and_the_write_of_done(self):
+        self.epic(state='active', record='running')
+        self.requeue()
+        fake = mock.Mock(flow=FLOW)
+        with mock.patch.object(conductover, 'changes_open', return_value=False):
+            self.assertIsNone(conductover.finish(fake, self.info()))
+        self.assertEqual(self.rec()['state'], 'running')
+        fake.leases.end_all.assert_not_called()
+
+    def test_the_process_runs_again_when_a_requeue_came_at_its_end(self):
+        self.epic(state='active', record='running')
+
+        def requeued_at_the_end():
+            out = self.done()
+            self.requeue()
+            return out
+        ran = self.passes(requeued_at_the_end, self.done)
+        self.assertEqual(conductentry.conduct(FLOW)['conductor'], 'done')
+        self.assertEqual((ran, self.rec()['state']), (['user', 'user'], 'done'))
+
+    def test_a_normal_end_runs_one_time(self):
+        self.epic(state='active', record='running')
+        ran = self.passes(self.done)
+        conductentry.conduct(FLOW)
+        self.assertEqual(ran, ['user'])
+
+    def test_only_a_requeue_waits_for_the_lock_of_the_old_conductor(self):
+        # the old conductor is after its last check: it holds the lock and runs no more
+        self.epic(state='active', record='running')
+        ran, out = self.passes(self.done), []
+        with self.lock():
+            for by in ('user', 'watchdog'):
+                self.assertEqual(conductentry.conduct(FLOW, by)['conductor'], 'busy')
+            thread = threading.Thread(target=lambda: out.append(
+                conductentry.conduct(FLOW, conductlaunch.REQUEUE)))
+            with mock.patch.object(common, 'LOCK_WAIT_S', 30):
+                thread.start()
+                time.sleep(0.3)
+                self.assertEqual((ran, thread.is_alive()), ([], True))
+        thread.join(30)
+        self.assertEqual((ran, out), ([conductlaunch.REQUEUE], [self.done()]))
+
+    def test_a_requeue_is_a_start_reason_of_the_command(self):
+        self.assertIn(conductlaunch.REQUEUE, conductlaunch.BY)
 
 
 if __name__ == '__main__':

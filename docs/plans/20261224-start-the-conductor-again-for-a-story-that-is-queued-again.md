@@ -126,21 +126,21 @@ design step N --state queued
 - Modify: `tests/test_autopilot_reopen.py`, `tests/test_autopilot_conductor.py`, `tests/test_autopilot_launcher.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `plugin/README.md`
 
-- [ ] `cmd_design_step` with `--state queued` and a conductor record: call `flowreopen.blocker` first. On a refusal, end with the error: write nothing and keep the open question of the epic step.
-- [ ] When `blocker` gives None, cancel the open question of the epic step, call `flowreopen.reopen`, then start the conductor. The output says `conductor: started` or `running`. A completed request cancels no question.
-- [ ] Do not use `conductrec.alive` to decide the start: an old conductor can live after its last check. Call `conductlaunch.start(flow, 'requeue')` when the record was `done`, the mark was there, or no process holds the process lock.
-- [ ] `conductlaunch.BY`: add `requeue`. Only with this value, `conductentry.conduct` waits for the process lock (the default wait of `common.file_lock`). So the replacement runs when the old process releases the lock. Each other value keeps `wait=0`.
-- [ ] A flow with no conductor record keeps the behavior of today.
-- [ ] `conductover.finish`: under `flow.lock`, read `flow.json` again. When a story is `queued`, write no `done` and make one more pass.
-- [ ] Move `idle_reason`, `conduct`, `cmd_flow_conduct` and `add_parsers` from `conductor.py` to `conductentry.py`.
-- [ ] Update `ManagerStart` in `tests/test_autopilot_conductor.py`: it patches `conductentry.jobs` and calls `conductentry.cmd_flow_conduct`. In `tests/test_autopilot_launcher.py`, change the module of the `cmd_flow_conduct` use to `conductentry`.
-- [ ] `conductentry.conduct`: after the process lock is free, run again when the flow is active and the record is not final. So a requeue at the end of a conductor is not lost.
-- [ ] Add `conductentry` to the Code Layout diagram (its own line between `cli` and `conductor`) and table of `driver.md`, and to the table of `plugin/README.md`.
-- [ ] Test: a timer blocks the last story, the conductor ends, the requeue starts a conductor, and the story goes on with its old run. No new plan and no new run start.
-- [ ] Test: a requeue between the last pass and the write of `done`; a requeue while the old process holds the lock; a stopped flow starts no conductor; the other stories do not change.
-- [ ] Test, with the watchdog off: a requeue after the last check of the old conductor and before its process ends. A replacement runs after the old process releases the lock.
-- [ ] Test: a refused requeue (dependency, then merged request) keeps the open question. A repeated requeue resets no count.
-- [ ] Run the tests of `reopen`, `conductor`, `conductor_end`, `launcher` and `layout` - must pass before task 4.
+- [x] `cmd_design_step` with `--state queued` and a conductor record: call `flowreopen.blocker` first. On a refusal, end with the error: write nothing and keep the open question of the epic step.
+- [x] When `blocker` gives None, cancel the open question of the epic step, call `flowreopen.reopen`, then start the conductor. The output says `conductor: started` or `running`. A completed request cancels no question.
+- [x] Do not use `conductrec.alive` to decide the start: an old conductor can live after its last check. Call `conductlaunch.start(flow, 'requeue')` when the record was `done`, the mark was there, or no process holds the process lock.
+- [x] `conductlaunch.BY`: add `requeue`. Only with this value, `conductentry.conduct` waits for the process lock (the default wait of `common.file_lock`). So the replacement runs when the old process releases the lock. Each other value keeps `wait=0`.
+- [x] A flow with no conductor record keeps the behavior of today.
+- [x] `conductover.finish`: under `flow.lock`, read `flow.json` again. When a story is `queued`, write no `done` and make one more pass.
+- [x] Move `idle_reason`, `conduct`, `cmd_flow_conduct` and `add_parsers` from `conductor.py` to `conductentry.py`.
+- [x] Update `ManagerStart` in `tests/test_autopilot_conductor.py`: it patches `conductentry.jobs` and calls `conductentry.cmd_flow_conduct`. In `tests/test_autopilot_launcher.py`, change the module of the `cmd_flow_conduct` use to `conductentry`.
+- [x] `conductentry.conduct`: after the process lock is free, run again when the flow is active and the record is not final. So a requeue at the end of a conductor is not lost.
+- [x] Add `conductentry` to the Code Layout diagram (its own line between `cli` and `conductor`) and table of `driver.md`, and to the table of `plugin/README.md`.
+- [x] Test: a timer blocks the last story, the conductor ends, the requeue starts a conductor, and the story goes on with its old run. No new plan and no new run start.
+- [x] Test: a requeue between the last pass and the write of `done`; a requeue while the old process holds the lock; a stopped flow starts no conductor; the other stories do not change.
+- [x] Test, with the watchdog off: a requeue after the last check of the old conductor and before its process ends. A replacement runs after the old process releases the lock.
+- [x] Test: a refused requeue (dependency, then merged request) keeps the open question. A repeated requeue resets no count.
+- [x] Run the tests of `reopen`, `conductor`, `conductor_end`, `launcher` and `layout` - must pass before task 4.
 
 ### Task 4: `flow conduct`, `flow recover`, resume and new run use the function
 

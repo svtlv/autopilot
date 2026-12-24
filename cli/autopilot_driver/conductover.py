@@ -9,7 +9,7 @@ callers.
     all_ended ──► changes_open: a change request has work ──► the next pass comes here again
           │ no work is left
           ▼
-    finish ──► the record `done`, the leases end
+    finish ──► the record `done`, the leases end (a story that is `queued` again: one more pass)
 
 Note: `flow.json` says if a story ended. The record of the conductor follows it.
 
@@ -103,13 +103,18 @@ def changes_open(conductor, info):
 def finish(conductor, info):
     """The end rule: every story ended, so the record is `done` and the process ends. Each late
     story becomes `ended` first, then the note comes: a kill never writes the note twice. None
-    while a change request still has work: the next pass comes here again."""
+    while a change request still has work, or a requeue came after the pass: the next pass comes
+    here again."""
     flow = conductor.flow
     if changes_open(conductor, info):
         return None
     if not conductprompt.logged(flow, kind='note', text=STORIES_RAN):
         note(flow, STORIES_RAN, 'every story is done, failed or blocked in flow.json')
-    conductrec.update(flow, state='done', step='done')
+    with common.file_lock(common.flow_dir(flow) / 'flow.lock'):  # the lock of a requeue
+        steps = ((flows.load_flow(flow) or {}).get('steps') or {}).values()
+        if any((step.get('state') or 'queued') == 'queued' for step in steps):
+            return None
+        conductrec.update(flow, state='done', step='done')
     conductor.leases.end_all()
     conductor.leases.release()
     return conductor.result('done')

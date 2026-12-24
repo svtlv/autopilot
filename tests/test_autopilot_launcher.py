@@ -37,8 +37,8 @@ WINDOWS_ONLY = unittest.skipUnless(common.WINDOWS, 'the .cmd launcher runs on Wi
 # Each use starts a process with the Python of this process, or only holds the path.
 SCRIPT_USES = {
     ('common', '<module>'): 'feeds LAUNCHER; it starts no process',
+    ('conductentry', 'cmd_flow_conduct'): 'the conductor starts its own child conductor',
     ('conductlaunch', 'argv'): 'the command of the detached conductor',
-    ('conductor', 'cmd_flow_conduct'): 'the conductor starts its own child conductor',
     ('decidejob', 'command_line'): 'the command line that a decision job names',
     ('docsconfig', 'regenerate_wrapper'): 'the wrapper rewrite runs `set-docs` again',
     ('jobs', 'reexec_supervisor'): 'the detached supervisor of a session',

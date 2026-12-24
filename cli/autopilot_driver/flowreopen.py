@@ -56,11 +56,11 @@ def completed(info, rec, sid=None):
     return sid is None or (step.get('state') or 'queued') == 'queued'
 
 
-def reopen(flow, sid=None, held=None):
+def reopen(flow, sid=None, held=None, **fields):
     """Open the flow again for the story sid (None: no story, as for a resume or a new run). The
     caller calls `blocker` first. held: the path of `flow.lock` that the caller holds
-    (`sessions.launch_lock`). The result has the form of `set_step`. FlowError: a refusal under
-    the locks."""
+    (`sessions.launch_lock`). fields: `reason`, `plan`, `session` and `pr` of `set_step`. The
+    result has the form of `set_step`. FlowError: a refusal under the locks."""
     flows.require_flow(flow)  # no lock file in the folder of an unknown flow
     sid, folder = flows.step_id(sid), common.flow_dir(flow)
     lock = contextlib.nullcontext() if held else common.file_lock(folder / 'flow.lock')
@@ -70,13 +70,17 @@ def reopen(flow, sid=None, held=None):
         if why:
             raise flows.FlowError(why)
         if completed(info, rec, sid):
+            if sid and any(value is not None for value in fields.values()):  # record them
+                flows.set_step(flow, sid, 'queued', held=info, **fields)
+                _write(info)
             return {'flow': flow, 'step': sid, 'state': 'queued', 'from': 'queued', 'blocked': [],
                     'unblocked': [], 'ready': flows.ready_steps(info)}
         marked = list(info.get(MARK) or [])
         if sid and sid not in marked:
             marked.append(sid)
         info[MARK] = marked
-        change = flows.set_step(flow, sid, 'queued', held=info) if sid else {'flow': flow}
+        change = flows.set_step(flow, sid, 'queued', held=info, **fields) if sid \
+            else {'flow': flow}
         _write(info)
         common.crash_point('reopen.story')
         retry.drop_subjects(flow, {*marked, epicstory.EPIC_ID})
