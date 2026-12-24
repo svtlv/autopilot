@@ -1,5 +1,6 @@
 """The common retry rule of a publish (`retry`, step `publish`), for a story, the SIMPLE story and
-the epic. One entry for each subject and cause.
+the epic. One entry for each subject and cause. The push of the base merge of the epic gate has its
+own cause (`sync_cause`).
 
     attempt ──► waiting: no call ──► WAIT
        │
@@ -19,7 +20,8 @@ Rules:
 - Each try reads the recorded request first (`prhost.existing_pr`).
 - A new publish after a success has all its tries. After the last one, only `Try again` gives new
   tries (`retry.renew`, `renew_on_retry`), and the caller calls it before the question clears.
-- A success solves each open publish problem of the subject.
+- A success solves each open publish problem of the subject. A success of the base merge
+  (`own_only`) solves only its own one.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
 `conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
@@ -50,12 +52,13 @@ def name_of(subject):
     return names.get(subject, f'story {subject}')
 
 
-def attempt(flow, subject, cause, call, offline, skipped, own_closed=False):
+def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_only=False):
     """One try of a publish.
 
     call() runs the publish and gives (its result, None), or (its result or None, the problem).
     offline(problem): True for a lost network. skipped: the work that does not run when no try is
-    left. own_closed: the caller writes its own problem for a closed request.
+    left. own_closed: the caller writes its own problem for a closed request. own_only: a success
+    solves the problem of this cause only.
     """
     key = (flow, STEP, subject, cause)
     view = retry.check(*key)
@@ -72,7 +75,10 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False):
     out, problem = call()
     if problem is None:
         retry.succeed(*key)
-        solve(flow, subject)
+        if own_only:
+            retry.solved(flow, f'{STEP}:{subject}:{cause}', 'a later sync ended')
+        else:
+            solve(flow, subject)
         return Try(DONE, out)
     if decide.flow_quiet(flow) or offline(problem):
         retry.forget(*key, try_id)
@@ -126,6 +132,12 @@ def epic_cause(info):
     """The cause of the final publish: the merge commit of the last merged story."""
     merged = [s for s in (info.get('steps') or {}).values() if s.get('merged_sha')]
     return max(merged, key=lambda s: s.get('merged_at') or 0)['merged_sha'] if merged else 'none'
+
+
+def sync_cause(info):
+    """The cause of the base merge of the epic gate (`epicsync`): its own entry and problem, so a
+    success of the merge says nothing about the publish of the request."""
+    return f'sync-{epic_cause(info)}'
 
 
 # the publish of a story ------------------------------------------------------------------------

@@ -45,8 +45,10 @@ Rules:
   such merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and
   the driver judges the last head. A fix and `Try again` start this count again: they write the head
   into `base_since`.
-- The final publish follows the retry rule (`publishretry`): a temporary error gets new tries, and
-  only the last one asks. `Try again` of each question of the epic step gives new tries.
+- The final publish and the base merge follow the retry rule (`publishretry`), each with its own
+  count: a temporary error gets new tries, and only the last one asks. So the commits of a publish
+  whose push failed are not pushed outside the rule. `Try again` of each question of the epic step
+  gives new tries.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced, base_since}). They
   have no timer, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply
   that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
@@ -251,9 +253,10 @@ def later(flow, event, story, info):
 
 def base(conductor, info):
     """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it.
-    Files that are not committed hold this step and the publish (`epicdirty`). A conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
-    asks the question `epic-publish`. After the limit of its merges the base stays out: the branch is
-    only pushed."""
+    Files that are not committed hold this step and the publish (`epicdirty`). A conflict goes to
+    the fix cycle `merge-conflict`, and a lost network waits (None). A temporary server error gets
+    new tries (`publishretry`). The last one, or another refusal, asks the question `epic-publish`.
+    After the limit of its merges the base stays out: the branch is only pushed."""
     flow = conductor.flow
     held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
     if held:
@@ -263,16 +266,26 @@ def base(conductor, info):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
     limit = retry.base_limit(flow)
     takes = epicsync.base_merges(info, limit, saved.get('base_since')) < limit
-    try:
-        got = epicsync.sync(flow, info, take_base=takes)
-    except conductpush.REFUSALS as exc:
-        problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'merge of the base into the epic branch', problem):
-            return None
-        note(flow, 'the conductor could not bring the base into the epic branch', problem)
-        return ask_epic(conductor, EPIC_PUBLISH)
-    if got['result'] == epicsync.OFFLINE:
+
+    def call():
+        try:
+            out = epicsync.sync(flow, info, take_base=takes)
+        except conductpush.REFUSALS as exc:
+            return {}, conductprompt.problem_of(exc, '')
+        return out, epicsync.OFFLINE if out['result'] == epicsync.OFFLINE else None
+
+    def offline(problem):
+        return problem == epicsync.OFFLINE or conductpush.offline(flow, epicsync.WHAT, problem)
+
+    tried = publishretry.attempt(
+        flow, EPIC, publishretry.sync_cause(info), call, offline,
+        'the final pull request and the end of the flow', own_only=True)
+    if tried.kind == publishretry.WAIT:
         return None
+    if tried.kind == publishretry.SPENT:
+        note(flow, 'the conductor could not bring the base into the epic branch', tried.problem)
+        return ask_epic(conductor, EPIC_PUBLISH)
+    got = tried.out
     if got['result'] == epicsync.CONFLICT:
         return cycle(conductor, MERGE, info, files=got['files'])
     if got['merged']:
@@ -471,7 +484,8 @@ def wait_epic(conductor, asked):
             functools.partial(reask_epic, flow, qid))
     info = flows.load_flow(flow)
     why, head = asked.get('why'), epicstory.head_of(info)
-    retry.renew(flow, publishretry.STEP, EPIC, publishretry.epic_cause(info))  # before the clear
+    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info)):
+        retry.renew(flow, publishretry.STEP, EPIC, cause)  # before the clear
     epicdirty.renew(flow, info)
     if why in (CI, MERGE, EPIC_USER):
         for event in (why,) if why != EPIC_USER else (MERGE, CI):

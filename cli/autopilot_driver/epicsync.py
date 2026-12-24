@@ -30,9 +30,10 @@ Rules:
   common `retries`.
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again.
 
-Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `remotes`, `steps` and `worktree`.
+Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `prhost`, `remotes`, `steps` and
+`worktree`.
 """
-from . import common, conductpush, flows, gitlock, remotes, steps
+from . import common, conductpush, flows, gitlock, prhost, remotes, steps
 from .worktree import porcelain_paths, without_runner
 
 CURRENT, MERGED, CONFLICT, OFFLINE = 'current', 'merged', 'conflict', 'offline'  # the results
@@ -131,8 +132,10 @@ def merge_base(wt, base, branch, tip):
 def fetched(flow, wt, remote, base):
     """The commit of the base on the remote, taken into the repository: (commit, None); (None,
     the answer of an offline `sync`) with no network. FlowError when the remote has no base."""
-    tip = remotes.remote_sha(wt, remote, base)
-    problem = f'cannot read the branches of {remote}: check the network and the login'
+    tip, why = remotes.remote_read(wt, remote, base)
+    # the server error line comes near the start: the conductor keeps the start only
+    problem = (f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: '
+               'check the network and the login')
     if tip is not None:
         if not tip:
             raise flows.FlowError(f'the base branch {base} is not on {remote}: the epic takes '
@@ -140,7 +143,7 @@ def fetched(flow, wt, remote, base):
         code, out = remotes.fetch_pushed(wt, remote, base)
         if code == 0:
             return tip, None
-        problem = f'git fetch of {base} failed: {steps.tail(out)}'
+        problem = f'git fetch of {base} failed: {prhost.error_line(out, 160)}'
     if conductpush.offline(flow, WHAT, problem):
         return None, True
     raise flows.FlowError(problem)

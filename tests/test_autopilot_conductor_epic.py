@@ -266,6 +266,74 @@ class Base(GateCase):
         self.assertEqual(self.decisions(MERGE), [ref])
 
 
+class SyncRetry(GateCase):
+    """A temporary server error of the push or of the fetch of the base merge gets new tries."""
+
+    SERVER = 'HTTP 502: Bad Gateway'
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, publish_retry_delay='0s')
+        self.hook = self.git.remote / 'hooks' / 'pre-receive'
+        self.head_checks(run_check(status='IN_PROGRESS'))
+
+    def refuse_pushes(self):
+        self.hook.write_bytes(b'#!/bin/sh\necho "Internal Server Error" >&2\nexit 1\n')
+        self.hook.chmod(0o755)
+
+    def server_error(self):
+        raise flows.FlowError(self.SERVER)
+
+    def problems(self, state=retry.OPEN):
+        return sorted(note['cause'].split('-')[0] for note in retry.problems(self.flow).values()
+                      if (note['class'], note['state']) == (publishretry.STEP, state))
+
+    def test_the_commit_of_a_publish_whose_push_failed_is_pushed_under_the_rule(self):
+        def push_failed():  # `design publish` commits the move of the design, then its push fails
+            self.git.work({'moved.md': 'design\n'}, push=False)
+            self.refuse_pushes()
+            self.server_error()
+
+        self.epic_results = [push_failed]
+        self.go(2)
+        self.is_open()  # no question
+        self.assertNotEqual(self.git.remote_head(), self.git.head())
+        self.hook.unlink()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.git.remote_head(), self.git.head())
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.problems(), [])
+
+    def test_an_error_that_stays_asks_after_the_last_try_and_try_again_gives_new_tries(self):
+        self.git.move_base({'base.txt': 'x\n'})
+        self.refuse_pushes()
+        self.go(2)
+        self.is_open()
+        self.assertIsNone(self.step())  # the last try
+        why, q = self.epic_ask()
+        self.assertEqual((why, len(self.epics), self.problems()), ('epic-publish', 0, ['sync']))
+        retry.problem(self.flow, publishretry.STEP, EPIC, 'request', 'it did not end')
+        self.hook.unlink()
+        self.epic_results = [self.server_error]
+        self.answer(q, TRY_AGAIN)
+        self.go(2)  # the answer, then the push of the base merge
+        self.assertEqual((self.git.remote_head(), len(self.epics)), (self.git.head(), 1))
+        self.assertEqual(self.problems(), ['request'])  # the push says nothing about the request
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.merge_commits(), 1)
+
+    def test_a_server_error_of_the_read_of_the_base_waits_for_a_new_try(self):
+        with mock.patch.object(remotes, 'remote_read',
+                               return_value=(None, f'remote: {self.SERVER}\nfatal: it ended')):
+            self.go(1)
+        self.is_open()
+        self.assertEqual((self.epics, self.problems()), ([], []))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+
+
 class Dirty(GateCase):
     """Files that are not committed in the epic worktree hold the base merge and the publish."""
 
