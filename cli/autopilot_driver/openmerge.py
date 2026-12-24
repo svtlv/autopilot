@@ -19,6 +19,7 @@ for the integration worktree. Two story worktrees with one merge head have two s
 | Worktree | Open merge | Rule |
 |---|---|---|
 | Story | A commit of the epic branch (`base`) | keep |
+| Story | `base` that changes no file | abort: a fix attempt has no conflict to take |
 | Story | `other` | save, abort |
 | Story, before a new plan | each kind | save, abort |
 | Integration | A story merge (`story`) | save, abort: its journal runs the merge again |
@@ -42,7 +43,8 @@ Rules:
   that it opened a moment ago itself (`put_saved`): that one holds no work.
 - Only the newest save comes back. It gets the mark `restored`, and it does not come back again.
   A text for the fix model names each save that did not come back, until its commit is merged.
-- `fresh`: the driver itself opened the merge a moment ago and it holds no work. No text names it.
+- `fresh`: the merge holds no work: the driver itself opened it a moment ago, or it changes no file.
+  No text names it.
 - The caller holds the lock of the worktree: `git_lock` for the integration worktree, `publish_lock`
   for a story.
 
@@ -174,7 +176,13 @@ def settle_worktree(flow, sid, wt, keep=True):
             save_and_abort(flow, info, sid, wt)
             return {}
         unsolved, solved = conflicts(wt)
-        return {'conflicts': shown(sorted({*unsolved, *solved})) or changed_paths(wt),
+        files = sorted({*unsolved, *solved}) or names(git(wt, 'diff', '--name-only', '-z', 'HEAD'))
+        if not files:  # a conflict with no file is no conflict (`flowdone.conflicted`)
+            save_and_abort(flow, info, sid, wt, fresh=True)
+            note(flow, f'the driver aborted the open merge of {head[:12]} in {wt}',
+                 'it changed no file, so it held no work')
+            return {}
+        return {'conflicts': shown(files),
                 'conflict_sha': steps.require_step(info, sid).get('published_sha') or head_of(wt)}
 
 

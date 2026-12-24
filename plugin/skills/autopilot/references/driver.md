@@ -2136,6 +2136,7 @@ these rules:
 | Worktree | Open merge | The driver |
 |---|---|---|
 | Story | A commit of the epic branch | Keeps it: the next attempt goes on with it |
+| Story | A commit of the epic branch, and the merge changes no file | Aborts it, and the publish goes on: it holds no work and no conflict |
 | Story | Another commit | Saves it, then aborts it |
 | Story, before a new plan | Each commit | Saves it, then aborts it: new work never starts on an open merge |
 | Integration | A story merge that a kill stopped | Saves it, aborts it, and merges the story again |

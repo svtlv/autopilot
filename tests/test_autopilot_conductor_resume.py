@@ -429,6 +429,49 @@ class Requeue(ResumeCase):
                          ('ran', 'running', None, [('other', ['README.md', 'work.txt'])]))
         self.assertEqual((len(self.publishes), self.starts()), (1, [1, 1]))
 
+    def merges_nothing(self):
+        """An open merge of a new commit of the epic branch that changes no file of the story."""
+        self.tree.work({'epic.txt': 'epic\n'}, push=False)
+        git(self.worktree('1'), 'merge', '-q', '--no-ff', '--no-commit', '-s', 'ours',
+            autopilot_epicgit.BRANCH)
+        self.assertTrue(self.open_merge())
+
+    def test_an_open_merge_with_no_change_does_not_skip_the_checks(self):
+        """It has no conflict file, so no fix attempt can take it: the publish goes on."""
+        self.times_out(self.failed_checks(), 'stopped')
+        self.merges_nothing()
+        self.queue_again()
+        for stage in ('ran', 'ci', 'ci'):
+            self.advance()
+            self.assertEqual((self.stage(), self.merged()), (stage, []))
+        self.assertEqual((self.open_merge(), self.saved()), (None, []))
+
+    def test_an_open_merge_with_no_change_before_a_publish_makes_no_loop(self):
+        ref = self.failed_checks()
+        fix = self.commit('1', 'fix.txt')
+        self.times_out(ref, 'stopped')
+        self.queue_again()
+        self.advance()
+        self.merges_nothing()  # after the start of the story, before its publish
+        self.advance()
+        self.assertEqual((self.stage(), self.step_info()['published_sha'], self.open_merge()),
+                         ('ci', fix, None))
+
+    def test_a_git_failure_is_not_a_merge_with_no_change(self):
+        self.ran()
+        self.merges_nothing()
+        real = openmerge.git
+
+        def broken(wt, *argv, **kw):
+            if argv[0] == 'diff':
+                raise flows.FlowError('git diff failed')
+            return real(wt, *argv, **kw)
+
+        with mock.patch.object(openmerge, 'git', broken):
+            self.advance()
+        self.asked('publish')
+        self.assertEqual((bool(self.open_merge()), self.publishes), (True, []))
+
     def test_a_run_that_the_user_starts_during_the_question_keeps_its_merge(self):
         run = self.to_ci()
         self.merges_other()
