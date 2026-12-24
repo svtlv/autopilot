@@ -230,15 +230,15 @@ The rules for an open merge:
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] Check that a test exists for each case:
+- [x] Check that a test exists for each case:
   - a timeout between the local commit and the publish;
   - an open merge with staged changes in each of the two worktrees;
   - a conflict that a timer blocked, and that merges after a later tested publish;
-  - a saved conflict that does not hold the end of the epic;
+  - a saved conflict that does not hold the end of the epic; (added: a test that the conductor ends with a saved conflict)
   - an accepted retry after the last attempt;
   - one extra attempt only for timer answers, also after a new cycle and a restart.
-- [ ] Run `python3 scripts/run_tests.py` (the unit run). Run no `--all` set locally.
-- [ ] Run each changed integration test file with `python3 -m unittest`.
+- [x] Run `python3 scripts/run_tests.py` (the unit run). Run no `--all` set locally. Result: 1660 tests in 99 files. 3 tests failed on a time limit, at a load average of 60 to 100 from other projects. One passed alone later. The other two passed in a copy with longer limits, and one of them also fails on the base commit.
+- [x] Run each changed integration test file with `python3 -m unittest`. Result: `test_autopilot_conductor_resume`, `test_autopilot_openmerge` and `test_autopilot_epic_sync` passed, and also `test_autopilot_conductor_end_git`. In `test_autopilot_steps`, one command took longer than the 60 second limit of the test helper under the same load. All 9 tests passed with a longer limit.
 
 ### Task 7: Update documentation, backlog and version
 

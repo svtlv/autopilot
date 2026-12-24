@@ -118,6 +118,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
 69. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
     A retry that waits can start a model after the user answered the prompt.
+70. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
+    A side line test permits 5 seconds and a test helper permits 60 seconds. At a load above 60 both are too short.
 
 ## Not worth doing now (`worth: no`)
 

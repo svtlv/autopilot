@@ -250,8 +250,9 @@ class EndTimer(end_tests.EndCase):
     def open_or_answered(self, q):
         return conductprompt.find_question(self.flow, q['qid'])
 
-    def test_the_epic_ends_with_the_other_stories_when_one_story_is_blocked(self):
-        q = self.limit_question(CI)
+    def epic_ends_without(self, event):
+        """The timer blocks story 1 after the other stories are merged: the conductor ends."""
+        q = self.limit_question(event)
         self.others_merged()
         timer_answer(self.flow, q['qid'])
         for _ in range(4):
@@ -262,6 +263,13 @@ class EndTimer(end_tests.EndCase):
         self.assertEqual(self.notes(conductepic.NO_EPIC_PR)[0]['reason'],
                          'these stories are not done: 1')
         self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
+
+    def test_the_epic_ends_with_the_other_stories_when_one_story_is_blocked(self):
+        self.epic_ends_without(CI)
+
+    def test_the_epic_ends_when_the_blocked_story_has_a_saved_conflict(self):
+        self.epic_ends_without(MERGE)
+        self.assertEqual(self.step_info()['saved_conflict']['conflicts'], end_tests.FILES)
 
 
 class TypedStop(unittest.TestCase):
