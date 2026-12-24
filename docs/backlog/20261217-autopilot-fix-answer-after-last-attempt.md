@@ -14,9 +14,9 @@ Seen on 2026-12-17 in flow flow-20261217-134036-5593 (CLI 1.0.0). The checks of 
 ## Acceptance criteria
 
 - [ ] An answer to a question of a fix decision (asked) gets one more decision that applies it, also when that decision was the last attempt of the cycle.
-- [ ] A check that no runner took (GitHub: the job was not acquired by a runner) is run again once and uses no fix attempt.
+- [x] A check that no runner took (GitHub: the job was not acquired by a runner) is run again and uses no fix attempt. (`cicommit`, step `runner` of the retry rule: 2 new starts by default.)
 - [ ] Tests cover both cases.
 
 ## Related work
 
-- None recorded.
+- The plan `20261223-give-the-ci-wait-an-end-and-retry-a-job-with-no-runner.md` did the second criterion. A story with no `ci-failed` attempt left is now `blocked` with a problem, and it gets no limit question.

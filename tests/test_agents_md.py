@@ -167,9 +167,18 @@ class Sections(unittest.TestCase):
             with self.subTest(restart=word):
                 self.assertIn(word, restart)
         self.assertNotIn('One exception', restart)
-        merge = next(rule for rule in rules if 'a story merges only after the checks' in rule)
-        for word in ('`conductend.recheck`', '`ciwait.merge_state`', '`conductepic`',
-                     '`epicready.read`', '`flowdone.close_epic`', '`close=False`',
+        proof = next(rule for rule in rules if 'a story merges only with a proof' in rule)
+        for word in ('the exact commit', '`conductend.proof_of`', '`conductci.merge_ci`',
+                     '`conductend.recheck`', '`cihost.merge_state`', 'the remote has no host',
+                     'a missing `gh` or `glab`', 'never "no checks"'):
+            with self.subTest(proof=word):
+                self.assertIn(word, proof)
+        blocked = next(rule for rule in rules if 'a story with no proof' in rule)
+        for word in ('asks no question', '`no_proof`', '`conductend.last_look`'):
+            with self.subTest(blocked=word):
+                self.assertIn(word, blocked)
+        merge = next(rule for rule in rules if 'makes an epic `done` only through its gate' in rule)
+        for word in ('`conductepic`', '`epicready.read`', '`flowdone.close_epic`', '`close=False`',
                      '`steps.publish_epic`', 'a rebase, a force push, a write to the base branch',
                      '`epicstory.EPIC_ID`', 'has no timer'):
             with self.subTest(merge=word):
@@ -509,7 +518,7 @@ class OwnerReleaseSteps(unittest.TestCase):
         self.assertTrue((ROOT / 'docs/releases' / f'v{version}.md').is_file())
         self.assertIn('plugin 2.3.0', self.steps['first'])
         manifest = json.loads((ROOT / 'plugin/.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(manifest['version'], '2.5.0')
+        self.assertEqual(manifest['version'], '2.7.0')
 
     def test_a_later_cli_release_names_the_version_the_notes_and_the_tag(self):
         text = self.steps['cli']

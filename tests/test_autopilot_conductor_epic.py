@@ -10,6 +10,7 @@ fix does in Git and writes the result of its decision. `wake.deliver` must never
 """
 import inspect
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -19,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductci, conductend, conductepic, conductfix, conductrec, epicstage,
-    epicstory, epicsync, flows, questions, remotes, steps)
+    ciwait, common, conductasks, conductend, conductepic, conductfix, conductrec, decidecheck,
+    epicstage, epicstory, epicsync, flows, questions, remotes, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -70,6 +71,10 @@ class GateCase(end_tests.EndCase):
 
     def epic_ci(self):
         return conductrec.story(self.record(), EPIC)['ci']
+
+    def head_record(self):
+        """The CI record of the head of `epic/<slug>`."""
+        return conductrec.commit(self.record(), self.git.head())
 
     def is_done(self, out):
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
@@ -141,10 +146,14 @@ class Ready(GateCase):
         self.head_checks(merge='clean')  # no checks, a clean state
         self.is_done(self.step())
 
-    def test_a_repository_with_no_way_to_read_checks_is_ready_after_the_sync(self):
-        with mock.patch.object(conductci, 'no_wait', return_value='install gh and log in'):
-            self.is_done(self.step())  # the sync, the publish and the end in one pass
-        self.assertIn('install gh and log in', self.notes(conductepic.READY)[0]['reason'])
+    def test_a_missing_tool_is_never_ready(self):
+        autopilot_fence.limits(self, host_retries=1)
+        self.tool = False
+        self.go(4)
+        self.assertEqual(self.epic_ask()[0], 'epic-user')
+        self.assertEqual((self.head_record()['result'], self.notes(conductepic.READY)),
+                         ('unknown', []))
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
 
     def test_a_lost_network_keeps_the_flow_open_with_no_question(self):
         self.answer_file.write_text('error')  # the host cannot be read
@@ -263,6 +272,93 @@ class Base(GateCase):
         self.assertNotIn('notes.txt', q['question'])  # ids and fixed words only
 
 
+class BaseLimit(GateCase):
+    """The new heads that come only from the base: the common `retries` limits them."""
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, retries=2)
+        self.moves = 0
+        self.head_checks(run_check(status='IN_PROGRESS'))
+
+    def move(self):
+        """The base moves, and the gate makes one pass. The merges of the base so far."""
+        self.moves += 1
+        self.git.move_base({f'base{self.moves}.txt': 'x\n'})
+        self.assertIsNone(self.step())
+        return self.merge_commits()
+
+    def test_the_driver_judges_the_last_head_after_the_limit(self):
+        self.assertEqual([self.move() for _ in range(4)], [1, 2, 2, 2])
+        last = self.git.head()
+        self.assertEqual((self.epic_ci()['sha'], self.git.remote_head()), (last, last))
+        [note] = self.notes(conductepic.LAST_HEAD)  # one note for the head
+        self.assertEqual(note['reason'], last)
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.merge_commits(), 2)
+
+    def test_a_kill_after_the_merge_still_counts_it_and_the_restart_pushes_it(self):
+        def crash(point):
+            if point == 'epic-sync.merged':
+                raise end_tests.Killed(point)
+        for merges in (1, 2):
+            self.git.move_base({f'killed{merges}.txt': 'x\n'})
+            with mock.patch.object(common, 'crash_point', crash), \
+                    self.assertRaises(end_tests.Killed):
+                self.step()
+            self.restart()
+            self.assertEqual(self.merge_commits(), merges)
+            self.assertNotEqual(self.git.remote_head(), self.git.head())
+        self.assertEqual(self.move(), 2)  # no third merge
+        self.assertEqual(self.git.remote_head(), self.git.head())  # and the second one is pushed
+
+    def test_a_fix_starts_the_count_again(self):
+        self.assertEqual([self.move() for _ in range(3)], [1, 2, 2])
+        self.head_checks(run_check('FAILURE'))
+        self.go(2)
+        ref = self.ref(CI)
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'started the job again'})
+        self.head_checks(run_check('SUCCESS'))
+        fixed = self.git.head()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.record()['epic']['base_since'], fixed)  # it made no commit
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertEqual([self.move() for _ in range(3)], [3, 4, 4])
+
+    def test_try_again_of_the_owner_starts_the_count_and_the_wait_again(self):
+        self.assertEqual([self.move() for _ in range(3)], [1, 2, 2])
+        self.head_checks(state='CLOSED')
+        self.go(2)
+        began = self.head_record()['t']
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.assertIsNone(self.step())
+        self.assertGreater(self.head_record()['t'], began)
+        self.assertIsNone(self.head_record()['result'])
+        self.assertEqual(self.move(), 3)
+
+    def test_a_merge_with_a_signature_counts_when_git_shows_signatures(self):
+        self.assertEqual(self.move(), 1)
+        folder = self.git.worktree
+        body = subprocess.run(['git', 'cat-file', 'commit', 'HEAD'], cwd=folder, check=True,
+                              capture_output=True).stdout
+        # a false SSH signature: Git writes a line for it into `git log`, and starts no program
+        signature = (b'\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n'
+                     b' -----END SSH SIGNATURE-----\n\n')
+        signed = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'], cwd=folder,
+                                input=body.replace(b'\n\n', signature, 1), check=True,
+                                capture_output=True).stdout.decode().strip()
+        autopilot_epicgit.git(folder, 'update-ref', 'HEAD', signed)
+        autopilot_epicgit.git(folder, 'config', 'log.showSignature', 'true')
+        self.assertEqual(epicsync.base_merges(flows.load_flow(self.flow), 2), 1)
+
+    def test_a_commit_that_is_no_merge_of_the_base_ends_the_count(self):
+        self.assertEqual([self.move() for _ in range(3)], [1, 2, 2])
+        self.git.work({'user.txt': 'x\n'}, 'a push of the user')
+        self.assertEqual([self.move() for _ in range(3)], [3, 4, 4])
+
+
 class Checks(GateCase):
     """Failed checks of the final request."""
 
@@ -322,6 +418,101 @@ class Checks(GateCase):
         self.go(1)
         self.choose(qid, end_tests.STOP)
         self.assertEqual(self.step()['conductor'], 'stopped')
+
+    def proofs(self, state='open'):
+        """The problems of the final request with no proof: (what, the names of the checks)."""
+        return [(note['what'], note['names']) for note in self.problems(state)
+                if note['subject'] == EPIC]
+
+    def test_a_required_check_that_never_runs_is_a_problem_and_a_question(self):
+        self.head_checks(run_check('SUCCESS'), run_check(status='QUEUED', name='mac'))
+        self.go(3)
+        self.is_open()  # inside `ci_wait`
+        self.no_ci_wait()
+        self.go(2)
+        self.assertEqual((self.epic_ask()[0], self.decisions(CI)), ('epic-user', []))
+        what = conductasks.WITH_NO_PROOF['unfinished'][0]
+        self.assertEqual(self.proofs(), [(what, ['mac'])])
+        [line] = [d for d in epicstage.entries(self.flow) if d.get('epic_ref') == epicstage.USER]
+        self.assertEqual(line['reason'], f'{EPIC_PR}: unfinished')
+        self.restart()
+        self.go(2)
+        self.assertEqual((len(self.proofs()), len(self.open_questions())), (1, 1))
+        self.head_checks(run_check('SUCCESS'), run_check('SUCCESS', name='mac'))
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.is_done(self.settle())
+        self.assertEqual((self.proofs(), self.proofs('solved')), ([], [(what, ['mac'])]))
+
+    def test_host_reads_that_are_used_up_in_a_fix_ask_the_user_and_start_no_attempt(self):
+        autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=1, host_retries=1)
+        ref = self.failed()
+        self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.answer_file.write_text('error')
+        self.go(3)
+        self.assertEqual((self.decision(ref)['problem'], self.decisions(CI)), ('unknown', [ref]))
+        self.assertEqual(self.epic_ask()[0], 'epic-user')
+        self.assertEqual(self.proofs(), [(conductasks.WITH_NO_PROOF['unknown'][0], [])])
+        self.head_checks(run_check('SUCCESS'))
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.is_done(self.settle())
+
+    def test_a_lost_network_after_a_fix_waits_and_starts_no_attempt(self):
+        ref = self.failed()
+        head = self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.answer_file.write_text('error')
+        with self.network_off(), mock.patch.object(decidecheck, 'time_left', return_value=0):
+            self.go(3)  # `ci_wait` is over, but no read had an answer
+        self.assertEqual((self.decision(ref)['problem'], self.epic_ci()['sha']), ('lookup', head))
+        self.is_open()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.decisions(CI), [ref])
+
+    def test_the_wait_of_the_head_goes_on_in_the_fix_and_after_a_restart(self):
+        ref = self.failed()
+        self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(2)
+        self.assertEqual(self.decision(ref)['state'], 'checking')
+        began = self.head_record()['t']
+        self.restart()
+        self.head_checks(run_check('SUCCESS'), merge='unknown')
+        self.assertIsNone(self.step())  # the fix is good, and the request has no merge state yet
+        self.assertEqual((self.decision(ref)['outcome'], self.head_record()['result']),
+                         ('fixed', 'passed'))
+        self.go(2)
+        self.is_open()
+        self.assertEqual(self.head_record()['t'], began)
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.step())
+
+    def test_a_job_that_runs_again_with_no_new_commit_is_a_fix(self):
+        ref = self.failed()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'started the job again'})
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(2)
+        self.assertEqual((self.decision(ref)['state'], self.head_record()['result']),
+                         ('checking', None))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.decision(ref)['outcome'], 'fixed')
+        self.assertEqual(len(self.notes(conductepic.CHECKS_FIXED)), 1)
+
+    def test_an_old_record_of_the_gate_keeps_its_start_and_its_open_fix(self):
+        ref, head = self.failed(), self.git.head()
+        rec = conductrec.read(self.flow)
+        ci = {**self.epic_ci(), 't': 5, 'checks': {'result': 'failed', 'failed': 1, 'total': 2}}
+        conductrec.update(self.flow, commits={}, stories={
+            **rec['stories'], EPIC: {**rec['stories'][EPIC], 'ci': ci}})
+        self.go(2)
+        self.assertEqual(self.decisions(CI), [ref])  # the fix goes on, and no second one starts
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'started the job again'})
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(conductrec.commit(self.record(), head)['t'], 5)
 
     def test_checks_that_only_the_user_can_change_give_one_question(self):
         self.head_checks(state='CLOSED')

@@ -145,11 +145,11 @@ def conduct(conductor, rec, info):
     out = advance(conductor, rec, info)
     if out is not None:
         return out
-    fresh = conductrec.read(flow) or {}
     now = flows.load_flow(flow) or info  # a merge can come after the read of the pass
-    if conductend.all_ended(now, fresh):
+    if conductend.all_ended(now, conductrec.read(flow)) and not conductend.last_look(conductor, now):
         held = conductepic.epic(conductor, now)
         return conductend.finish(conductor, now) if held is True else held
+    fresh = conductrec.read(flow) or {}  # after the last look: it can merge a story
     return end_pass(conductor, rec, fresh, claim_stage(fresh.get('stories') or {}))
 
 

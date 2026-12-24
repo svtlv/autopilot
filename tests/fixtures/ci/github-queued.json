@@ -1,0 +1,21 @@
+{
+ "about": "Recorded 2026-12-23: one job of the public run 51439506517 of pytorch/pytorch while it waited for a runner. This job has the runner_id 0; the host also gives null for a queued job.",
+ "url": "",
+ "answers": {
+  "job": {
+   "id": 158953152863,
+   "run_id": 51439506517,
+   "run_url": "https://api.github.com/repos/pytorch/pytorch/actions/runs/51439506517",
+   "run_attempt": 1,
+   "head_sha": "7fcde106f19b9f5e8a4afbe25b78ab294fbfc039",
+   "name": "linux-noble-xpu-n-py3.11 / build",
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-23T21:14:09Z",
+   "started_at": "2026-12-23T21:14:09Z",
+   "completed_at": null,
+   "runner_id": 0,
+   "steps": []
+  }
+ }
+}

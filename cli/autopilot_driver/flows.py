@@ -37,6 +37,9 @@ MOVES = {
 }
 SETTABLE = tuple(s for s in MOVES if s not in ('done', 'merging'))  # what `design step` sets
 HISTORY = 50  # state changes kept per step
+# a story that the conductor blocked with no proof for its merge: the published commit, and the mark
+# that the last look at its checks is done (`conductci.last_read`). A new state removes both
+NO_PROOF = ('no_proof', 'last_look')
 # the step fields that flow status shows
 STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
                     'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
@@ -314,7 +317,7 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
     slot (at most MAX_ACTIVE active steps). extra holds more step fields to record. A value
     that is callable gets the step and returns the value, so it reads the step inside the lock.
     drop: step fields to remove in the same write (the conductor blocks a story with no leftover
-    `conflicts`).
+    `conflicts`). The fields of NO_PROOF go away with each call that does not set them in extra.
     """
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
@@ -347,6 +350,8 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                 raise FlowError(f"{len(active)} steps are active ({', '.join(active)}): at most "
                                 f'{MAX_ACTIVE} steps plan, run or merge at the same time')
         step['state'] = state
+        for name in NO_PROOF:
+            step.pop(name, None)
         for name, value in (('reason', reason), ('plan', plan), ('session', session), ('pr', pr),
                             *(extra or {}).items()):
             value = value(step) if callable(value) else value

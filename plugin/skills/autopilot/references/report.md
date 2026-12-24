@@ -89,6 +89,13 @@ choose is the text `host default`, not null);
 `source`: `default`, `shipped`, `user file` or `repository file`; "The Retry
 Limits" in `driver.md`). The terminal report shows them in its limits section
 ("Limits", one line for each source). The layout below adds no section for them;
+`checks`, one row for each CI check that did not pass, for each story and for
+the final pull request (`story` `epic`): `story`, `pr`, `name`, `state`
+(`skipped`, `permitted`: it failed and its project permits that, `unavailable`:
+no runner took it or it was cancelled, or `unfinished`) and `required`. Never
+call such a check passed. The terminal report shows them in the section
+"Checks that did not pass", only when there is such a check. The layout below
+has a table for them in part 2. A CLI that is older than this field gives no `checks`;
 and, on the run's branch, the commits and a diffstat against the default
 branch. Also read the final plan file (it may have moved to `<plans_dir>/completed/`).
 
@@ -225,6 +232,13 @@ For a COMPLEX flow, first give the stories as a table from `steps`:
 | Story | State | Plan | Pull request | Depends on |
 Name each story with its ID and title (`Story 3: UserService`). Then give
 the task table of each story under a line `**Story 3: UserService**`.
+
+When `checks` is not empty, add one table after the task tables:
+| Story | Check | State | Required |
+Story is the `story` ("Epic" for `epic`). State is the `state`; never call it
+passed. A required check that is `unavailable` or `unfinished` is in
+"Open items" too when its story is `blocked` or its request cannot merge. Do the
+same for a skipped check that the host refused.
 
 ## Decision models
 One row for each entry of `decision_starts`, oldest first:

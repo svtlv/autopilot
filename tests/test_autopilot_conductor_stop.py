@@ -134,24 +134,19 @@ class PromptTimer(fail_tests.FailCase):
 class EndTimer(end_tests.EndCase):
     """The limit question of a fix cycle: the timer ends the story, with no `conflicts` left."""
 
-    def limit_question(self, event):
-        """Story 1 spends each attempt of the cycle of the event; its limit question."""
-        if event == CI:
-            self.to_ci()
-            self.checks_fail()
-        else:
-            self.to_merge()
-            self.conflicts['1'] = end_tests.FILES
+    def limit_question(self):
+        """Story 1 spends each attempt of the `merge-conflict` cycle; its limit question."""
+        self.to_merge()
+        self.conflicts['1'] = end_tests.FILES
         self.assertIsNone(self.advance())
         for _ in range(conductfix.attempts(self.flow)):
-            qid = self.model_gives_up(self.newest(event))
+            qid = self.model_gives_up(self.newest(MERGE))
             self.advance()
             self.choose(qid, RETRY)
             self.advance()
-        return self.asked(event)
+        return self.asked(MERGE)
 
-    def timer_blocks(self, event):
-        q = self.limit_question(event)
+    def timer_blocks(self, q):
         timer_answer(self.flow, q['qid'])
         self.assertIsNone(self.advance())  # the flow goes on
         step = self.step_info()
@@ -173,18 +168,20 @@ class EndTimer(end_tests.EndCase):
         self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
 
     def test_the_timer_on_the_merge_conflict_question_blocks_the_story_with_no_conflicts(self):
-        self.assertEqual(self.timer_blocks(MERGE)['state'], 'blocked')
+        self.timer_blocks(self.limit_question())
         self.assert_ended()
         flows.set_step(self.flow, '1', 'queued')  # a requeue starts the story again
         self.advance()
         self.assertNotEqual(self.stage(), 'ended')
 
-    def test_the_timer_on_the_failed_checks_question_blocks_the_story(self):
-        self.timer_blocks(CI)
+    def test_the_timer_on_an_old_question_about_failed_checks_blocks_the_story(self):
+        self.to_ci()
+        conductend.ask(self.conductor, '1', CI)  # an older driver asked it
+        self.timer_blocks(self.asked(CI))
         self.assert_ended()
 
     def test_a_kill_between_the_block_and_the_record_does_the_record_write_next(self):
-        self.timer_blocks(MERGE)
+        self.timer_blocks(self.limit_question())
         real = conductrec.update_story
         killed = []
 
@@ -201,7 +198,7 @@ class EndTimer(end_tests.EndCase):
         self.assert_ended()
 
     def test_the_answer_by_the_user_stops_the_flow(self):
-        q = self.limit_question(MERGE)
+        q = self.limit_question()
         self.answer(q, STOP_FLOW)
         self.assertEqual(self.advance()['conductor'], 'stopped')
         self.assertEqual(self.states()['1'], 'blocked')  # the stop path leaves the story as it is
@@ -211,7 +208,7 @@ class EndTimer(end_tests.EndCase):
         return conductprompt.find_question(self.flow, q['qid'])
 
     def test_the_epic_ends_with_the_other_stories_when_one_story_is_blocked(self):
-        q = self.limit_question(CI)
+        q = self.limit_question()
         self.others_merged()
         timer_answer(self.flow, q['qid'])
         for _ in range(4):

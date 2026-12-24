@@ -1,0 +1,449 @@
+"""cicommit: the CI record of one commit, and the runner tries of its jobs.
+
+Each test calls `look` as the passes of the conductor do, with its own clock and its own state folder.
+`FakeCI` is the host: it keeps the state of the jobs, and it does what the driver asked for. The tests of
+`Shared` run with a fake GitHub and with a fake GitLab. No real host, no process.
+"""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
+from autopilot_driver import cihost, cicommit, ciwait, common, conductrec, retry  # noqa: E402
+from autopilot_fakegh import FakeCI, http_error  # noqa: E402
+
+FLOW, SHA, OLD = 'flow-ci', 'a' * 40, 'b' * 40
+NOW = 1_000_000.0
+MINUTE, HOUR = 60, 3600
+# short limits, so a test needs few passes: a try waits 5 passes, and the next one comes 2 later
+LIMITS = {'runner_wait': '5m', 'runner_retry_delay': '2m', 'ci_wait': '1h'}
+
+
+class Killed(BaseException):
+    """The conductor was killed at a crash point."""
+
+
+class CommitCase(unittest.TestCase):
+    TOOL = 'gh'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.now = NOW
+        for patcher in (
+                mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(Path(tmp.name) / 'state')}),
+                mock.patch.object(common, 'now', lambda: self.now),
+                mock.patch.object(ciwait, 'POLL_S', MINUTE),
+                mock.patch.object(ciwait, 'ERROR_POLL_S', None),
+                mock.patch.object(ciwait, 'NO_CHECKS_S', None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        autopilot_fence.limits(self, **LIMITS)
+        common.write_json(common.flow_dir(FLOW, create=True) / 'flow.json',
+                          {'flow': FLOW, 'repo': tmp.name})
+
+    def host(self, **jobs):
+        """The request has these jobs, and the wait of its commit starts now."""
+        self.ci = FakeCI(self, self.TOOL, SHA, **jobs)
+        self.look(0)
+
+    def look(self, after=MINUTE, **kwargs):
+        """One pass `after` seconds later. The requests that the host got: [(operation, job)]."""
+        self.now += after
+        self.entry = cicommit.look(FLOW, '1', self.ci.url, SHA, **kwargs)
+        return self.ci.settle()
+
+    def passes(self, minutes):
+        """The requests of the passes of the next `minutes`, one each minute, until a result."""
+        sent = []
+        for _ in range(minutes):
+            sent += [op for op, _name in self.look()]
+            if self.entry['result']:
+                break
+        return sent
+
+    def kill_at(self, point, after=MINUTE):
+        """One pass that ends at the crash point. The requests that the host got."""
+        def crash(name):
+            if name == point:
+                raise Killed
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            self.look(after)
+        return self.ci.settle()
+
+    def tries(self, name='mac'):
+        """The tries of the job in retry.json: [True for each one that failed]."""
+        key = cicommit.key_of(cihost.Check(name, '', run='5'))
+        entries = (common.read_json(common.flow_dir(FLOW) / retry.TRIES_FILE) or {})['entries']
+        return [item['failed'] is not None for item in entries[f'runner|1|{SHA}:{key}']['tries']]
+
+    def saved_job(self):
+        """The one job in the saved record of the commit."""
+        job, = conductrec.commit(conductrec.read(FLOW), SHA)['jobs'].values()
+        return job
+
+    def problems(self):
+        return [(note['state'], note['names']) for note in retry.problems(FLOW).values()]
+
+    def names(self, key):
+        return [row['name'] for row in self.entry[key]]
+
+
+class Shared:
+    """The cases that are the same for the two hosts."""
+
+    def test_a_job_that_stays_in_the_queue_is_unavailable_after_its_tries(self):
+        self.host(linux='passed', mac='queued')
+        self.assertEqual(self.passes(5), [])  # `runner_wait` counts from the first read
+        self.assertEqual(self.passes(1), ['cancel'])
+        self.assertEqual(self.passes(2), [])  # `runner_retry_delay`, from the read of the failure
+        self.assertEqual(self.passes(1), ['retry'])
+        self.assertEqual(self.passes(9), ['cancel', 'retry'])
+        self.assertEqual(self.passes(6), [])  # the last try stays in the queue of the host
+        self.assertEqual((self.entry['result'], self.names('unavailable')), ('unavailable', ['mac']))
+        self.assertEqual((self.ci.jobs['mac']['state'], self.tries()), ('queued', [True] * 3))
+        self.assertEqual(self.problems(), [('open', ['mac'])])
+        self.assertLess(self.now - NOW, HOUR)  # the end of the wait is not the reason
+
+    def test_a_job_that_runs_for_a_long_time_gets_no_request(self):
+        self.host(mac='runs')
+        self.assertEqual(self.passes(15), [])
+        self.ci.put('mac', 'passed')
+        self.assertEqual((self.passes(1), self.entry['result'], self.entry['jobs']),
+                         ([], 'passed', {}))
+
+    def test_a_retry_that_gets_a_runner(self):
+        self.host(linux='passed', mac='queued')
+        self.assertEqual(self.passes(9), ['cancel', 'retry'])
+        self.ci.put('mac', 'runs')
+        self.assertEqual(self.passes(10), [])
+        self.assertIsNone(self.entry['result'])
+        self.ci.put('mac', 'passed')
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.tries(), self.problems()),
+                         ('passed', [True, False], []))
+
+    def test_a_job_that_the_host_cancels_each_time(self):
+        for state in ('lost', 'cancelled'):  # with no runner, and while it ran
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(linux='passed', mac=state)
+                for _ in range(2):
+                    self.assertEqual(self.passes(3), ['retry'])
+                    self.ci.put('mac', state)
+                self.assertEqual(self.passes(1), [])
+                self.assertEqual((self.entry['result'], self.tries()), ('unavailable', [True] * 3))
+
+    def test_the_limits_of_the_config(self):
+        autopilot_fence.limits(self, runner_retries=1, runner_retry_delay='0s', runner_wait='2m')
+        self.host(mac='queued')
+        self.assertEqual(self.passes(3), ['cancel'])
+        self.assertEqual(self.passes(1), ['retry'])
+        self.assertEqual((self.passes(9), self.entry['result']), ([], 'unavailable'))
+
+    def test_the_end_of_the_wait_after_a_restart(self):
+        self.host(linux='runs', mac='waits')
+        self.passes(40)
+        conductrec.update_story(FLOW, '1', stage='ran', ci=None)  # a new story record
+        conductrec.update(FLOW, pid=None, restarts=1)
+        self.assertEqual(self.passes(19), [])
+        self.assertIsNone(self.entry['result'])
+        self.passes(1)
+        self.assertEqual((self.now - NOW, self.entry['t']), (HOUR, NOW))
+        self.assertEqual((self.entry['result'], self.names('unfinished')),
+                         ('unfinished', ['linux', 'mac']))
+
+    def test_no_request_goes_out_after_the_end_of_the_wait(self):
+        for state, result in (('lost', 'unavailable'), ('queued', 'unfinished')):
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(linux='passed', mac='waits')
+                self.look(HOUR - 12 * MINUTE)
+                self.ci.put('mac', state)
+                self.look()
+                self.assertEqual(self.look(11 * MINUTE), [])  # a request is due since minutes
+                self.assertEqual((self.entry['result'], self.tries()),
+                                 (result, [state == 'lost']))
+
+    def test_no_request_goes_out_beside_a_failed_check(self):
+        for state in ('queued', 'lost'):
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(linux='failed', win='runs', mac=state)  # the check that runs keeps the wait
+                self.assertEqual((self.passes(8), self.entry['result']), ([], None))
+                self.ci.put('win', 'passed')
+                self.assertEqual((self.passes(1), self.entry['result']), ([], 'failed'))
+
+    def test_a_temporary_error_sends_the_same_try_again(self):
+        self.host(mac='lost')
+        self.ci.error = http_error(502)
+        self.ci.serve()
+        self.assertEqual(self.passes(5), ['retry'] * 3)
+        self.assertEqual(self.tries(), [True, False])
+        self.ci.error = None
+        self.ci.serve()
+        self.assertEqual((self.passes(1), self.passes(4)), (['retry'], []))
+        self.assertEqual(self.tries(), [True, False])
+
+    def test_a_refusal_counts_only_when_the_next_read_shows_no_effect(self):
+        for works, result in ((False, 'unavailable'), (True, None)):
+            with self.subTest(works=works):
+                self.setUp()
+                self.host(mac='lost')
+                self.ci.error, self.ci.works = http_error(403), works
+                self.ci.serve()
+                self.assertEqual(self.passes(3), ['retry'])
+                self.assertIsNone(self.entry['result'])
+                self.assertEqual((self.passes(1), self.entry['result']), ([], result))
+                self.assertEqual(self.problems(), [] if works else [('open', ['mac'])])
+
+    def test_a_refused_cancel_ends_the_tries(self):
+        self.host(mac='queued')
+        self.ci.error = http_error(403)
+        self.ci.serve()
+        self.assertEqual((self.passes(9), self.entry['result']), (['cancel'], 'unavailable'))
+
+    def test_a_job_that_gets_its_runner_before_the_cancel_is_not_cancelled(self):
+        self.host(mac='queued')
+        self.passes(5)
+        read = cihost.read
+
+        def first_read(*args):
+            seen = read(*args)
+            self.ci.put('mac', 'runs')  # a runner takes the job after this read
+            return seen
+        with mock.patch.object(cihost, 'read', first_read):
+            self.assertEqual(self.look(), [])
+        self.assertEqual(self.passes(8), [])
+
+    def test_a_read_before_the_cancel_with_no_proof_sends_nothing(self):
+        for second in (None, cihost.Read('open', 'clean', OLD, 'master')):
+            with self.subTest(second=second):
+                self.setUp()
+                self.host(mac='queued')
+                self.passes(5)
+                first = cihost.read(self.ci.url)
+                with mock.patch.object(cihost, 'read', side_effect=[first, second]) as read:
+                    self.assertEqual(self.look(), [])
+                self.assertEqual((read.call_count, self.saved_job()['intent']), (2, None))
+                self.assertEqual(self.passes(1), ['cancel'])
+
+    def test_a_kill_at_a_request_gives_one_effect_and_one_try(self):
+        for op, number, tries in (('cancel', 1, [True]), ('retry', 2, [True, False])):
+            for point in ('cicommit.intent', 'cicommit.requested'):
+                with self.subTest(op=op, point=point):
+                    self.setUp()
+                    self.host(linux='passed', mac='queued' if op == 'cancel' else 'lost')
+                    self.passes(5 if op == 'cancel' else 2)
+                    sent = [name for name, _job in self.kill_at(point)]
+                    self.assertEqual(sent, [] if point == 'cicommit.intent' else [op])
+                    job = self.saved_job()
+                    self.assertEqual((job['try'], job['intent']['op'], job['intent']['try']),
+                                     (number, op, number))
+                    sent += [name for name, _job in self.look()]
+                    self.assertEqual((sent, self.look()), ([op], []))
+                    self.assertEqual((self.tries(), self.saved_job()['intent']), (tries, None))
+
+    def test_a_final_result_stays_with_no_read(self):
+        self.host(mac='passed')
+        self.passes(1)
+        self.ci.put('mac', 'failed')
+        self.ci.host.calls()
+        self.look(HOUR)
+        self.assertEqual((self.entry['result'], self.ci.host.calls()), ('passed', []))
+
+    def test_a_forced_read_replaces_the_result_and_keeps_the_start_and_the_tries(self):
+        self.host(linux='passed', mac='queued')
+        self.passes(30)
+        self.assertEqual(self.entry['result'], 'unavailable')
+        self.ci.put('mac', 'passed')
+        self.assertEqual(self.look(1), [])
+        self.assertEqual(self.entry['result'], 'unavailable')
+        self.assertEqual(self.look(1, force=True), [])
+        self.assertEqual((self.entry['result'], self.entry['t'], self.tries()),
+                         ('passed', NOW, [True] * 3))
+        self.assertEqual(self.problems(), [('solved', ['mac'])])
+        self.assertEqual(conductrec.commit(conductrec.read(FLOW), SHA), self.entry)
+
+    def test_a_forced_read_counts_no_try_and_sends_no_request(self):
+        self.host(mac='lost')
+        self.passes(2)
+        self.assertEqual(self.look(10 * MINUTE, force=True), [])  # a retry is due
+        self.assertEqual((self.entry['result'], self.tries()), (None, [True]))
+        self.assertEqual(self.passes(1), ['retry'])
+
+    def test_a_forced_read_with_no_answer_keeps_the_result(self):
+        self.host(mac='passed')
+        self.passes(1)
+        self.ci.host.serve('error')
+        self.look(force=True)
+        self.assertEqual((self.entry['result'], self.entry['errors']), ('passed', 1))
+        self.assertFalse(self.entry['offline'])
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.look(force=True)  # an offline read counts nothing
+        self.assertEqual((self.entry['result'], self.entry['errors'], self.entry['offline']),
+                         ('passed', 1, True))
+
+    def test_a_forced_read_of_another_head_keeps_a_result_that_permits_no_merge(self):
+        for state, result in (('failed', 'failed'), ('passed', None)):
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(mac=state)
+                self.passes(1)
+                self.ci.sha = OLD  # the user pushed a commit
+                self.ci.serve()
+                self.look(force=True)
+                self.assertEqual(self.entry['result'], result)
+                self.assertLess(self.now - NOW, HOUR)
+
+    def test_a_result_that_is_older_than_the_wait_of_the_story_is_read_again(self):
+        self.host(mac='failed')
+        self.passes(1)
+        self.ci.put('mac', 'passed')  # a person started the job again: no new commit
+        self.look(HOUR, since=NOW)
+        self.assertEqual(self.entry['result'], 'failed')  # it was read after `since`
+        self.look(HOUR, since=self.now)
+        self.assertEqual((self.entry['result'], self.entry['t']), ('passed', NOW))
+        self.ci.put('mac', 'failed')
+        self.look(HOUR, since=self.now)
+        self.assertEqual(self.entry['result'], 'passed')  # a result that permits the merge stays
+
+    def test_a_story_with_no_request_ends_in_unknown_also_with_no_network(self):
+        self.host(mac='passed')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            autopilot_fence.limits(self, host_retries=1)
+            for errors, result in ((0, None), (1, None), (2, 'unknown')):
+                entry = cicommit.look(FLOW, '1', None, SHA)
+                self.now += HOUR
+                self.assertEqual((entry['result'], entry['errors'], entry['offline']),
+                                 (result, errors, False))
+
+    def test_a_skipped_check_permits_the_merge_when_the_host_accepts_it_or_it_is_optional(self):
+        for jobs, refuses, result, skipped in (
+                ({'build': 'skipped'}, False, 'skipped', [('build', True)]),
+                ({'build': 'skipped'}, True, 'skip-refused', [('build', True)]),
+                ({'build': 'passed', 'docs': 'skipped'}, True, 'passed', [('docs', False)])):
+            with self.subTest(jobs=jobs, refuses=refuses):
+                self.setUp()
+                self.host(**jobs)
+                self.ci.optional, self.ci.refuses = {'docs'}, refuses
+                self.ci.serve()
+                self.passes(1)
+                self.assertEqual((self.entry['result'], [(row['name'], row['required'])
+                                                         for row in self.entry['skipped']]),
+                                 (result, skipped))
+
+    def test_the_checks_of_another_head_are_no_proof(self):
+        self.host(mac='passed')
+        self.ci.sha = OLD
+        self.ci.serve()
+        self.assertEqual(self.passes(59), [])
+        self.assertEqual((self.entry['result'], self.entry['cause']), (None, 'other-head'))
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.entry['cause']), ('unknown', 'other-head'))
+
+    def test_a_missing_host_tool_is_no_proof(self):
+        autopilot_fence.limits(self, host_retries=1)
+        self.host(mac='passed')
+        with mock.patch.object(common, 'run_quiet', return_value=(None, 'no such file')):
+            for result in (None, 'unknown'):
+                self.look(HOUR / 4)
+                self.assertEqual(self.entry['result'], result)
+
+    def test_try_again_starts_the_wait_and_the_tries_again(self):
+        self.host(linux='passed', mac='queued')
+        self.passes(30)
+        self.ci.put('mac', 'lost')
+        self.entry = cicommit.reset(FLOW, '1', self.ci.url, SHA)
+        self.assertEqual((self.entry['result'], self.entry['t']), (None, self.now))
+        self.assertEqual(self.passes(3), ['retry'])
+        self.assertEqual(self.tries(), [True, False])
+        self.ci.put('mac', 'passed')
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.problems()), ('passed', [('solved', ['mac'])]))
+
+    def test_an_old_record_gives_its_start_and_not_its_result(self):
+        self.ci, begun = FakeCI(self, self.TOOL, SHA, mac='failed'), NOW - HOUR / 2
+        old = {'url': self.ci.url, 't': begun, 'checks': {'result': 'passed', 'errors': 9}}
+        for change, start in (({'sha': SHA}, begun), ({}, begun),  # {}: a record with no sha
+                              ({'sha': OLD}, None), ({'sha': SHA, 'url': 'x'}, None)):
+            with self.subTest(change=change):
+                conductrec.update(FLOW, commits={})
+                conductrec.update_story(FLOW, '1', ci={**old, **change})
+                self.look(0)
+                self.assertEqual(self.entry['t'], start or self.now)
+                # an old start: the read is due at once, and it gives the result of now
+                self.assertEqual((self.entry['result'], self.entry['errors']),
+                                 ('failed' if start else None, 0))
+
+    def test_a_new_request_for_the_same_commit_keeps_the_start_and_the_tries(self):
+        self.host(mac='lost')
+        self.passes(3)
+        self.ci.url = self.ci.url[:-1] + '2'
+        self.look()
+        self.assertEqual((self.entry['url'], self.entry['t'], self.tries()),
+                         (self.ci.url, NOW, [True, False]))
+
+    def test_the_record_keeps_that_the_request_had_a_conflict(self):
+        self.host(mac='runs')
+        self.look(strict=True)
+        self.look()
+        self.assertTrue(self.entry['strict'])
+
+
+class Github(Shared, CommitCase):
+
+    def test_a_run_is_cancelled_only_when_each_open_job_waits_for_a_runner(self):
+        self.host(linux='runs', mac='queued')
+        self.assertEqual(self.passes(8), [])
+        self.ci.put('linux', 'passed')
+        self.assertEqual(self.look(), [('cancel', None)])
+
+    def test_a_copied_job_is_not_a_new_failure(self):
+        self.host(linux='lost', mac='lost')
+        self.assertEqual([self.look() for _ in range(3)][-1], [('retry', 'linux')])
+        self.assertEqual(self.passes(4), [])  # one job of a run: `mac` waits for the end of the run
+        self.assertEqual(self.tries('mac'), [True])
+        self.ci.put('linux', 'passed')
+        self.assertEqual(self.look(), [('retry', 'mac')])
+        self.ci.put('mac', 'passed')
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.tries('mac')), ('passed', [True, False]))
+
+    def test_a_rerun_of_another_job_does_not_end_the_tries(self):
+        self.host(linux='passed', mac='lost')
+        self.passes(2)
+        self.assertEqual(self.kill_at('cicommit.intent'), [])
+        self.ci.rerun('linux')  # by a person: `mac` is a copy in the new attempt
+        self.ci.put('linux', 'passed')
+        self.assertEqual(self.passes(5), [])  # the host started nothing for this try
+        self.assertEqual(self.passes(4), ['retry'])
+        self.assertEqual(self.tries(), [True, True, False])
+
+
+class Gitlab(Shared, CommitCase):
+    TOOL = 'glab'
+
+    def test_a_job_is_cancelled_alone_beside_a_job_that_runs(self):
+        self.host(linux='runs', mac='queued')
+        self.assertEqual(self.passes(9), ['cancel', 'retry'])
+        self.assertEqual(self.ci.jobs['linux']['state'], 'runs')
+
+    def test_a_permitted_failure_does_not_stop_a_retry(self):
+        self.host(lint='failed', mac='lost')
+        self.ci.permitted = {'lint'}
+        self.ci.serve()
+        self.assertEqual(self.passes(3), ['retry'])
+        self.ci.put('mac', 'passed')
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.names('permitted')), ('passed', ['lint']))
+
+
+if __name__ == '__main__':
+    unittest.main()

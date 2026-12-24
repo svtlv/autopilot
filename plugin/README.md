@@ -58,6 +58,45 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.7.0
+
+Version 2.7.0 documents the new CI wait of an epic. The driver merges a story
+only with a proof that the checks of its exact commit permit the merge. Each
+wait has an end. The change is in the CLI, so it needs a CLI that has it. The
+minimum CLI version of the plugin stays 1.1.0.
+
+```
+publish ─► the driver reads each check ─┬─ the checks permit the merge ─► merge
+                                        ├─ a check failed ──────────────► a fix, then the checks again
+                                        └─ no proof ────────────────────► this story is `blocked`, the others go on
+```
+**Note:** the driver reads the checks of a story, of a fix and of the final pull
+request in the same way.
+
+| Case | Before | Now |
+|---|---|---|
+| A check that never ends | The story waited with no end | The wait ends after `ci_wait` (4 hours) |
+| A CI job that gets no runner, or is cancelled | The story waited, or a fix attempt started | The driver starts the job again, 2 times by default (`runner_retries`). It uses no fix attempt |
+| `gh` or `glab` is missing, or nobody can read the checks | The story merged with no CI wait, or you got a question | Nothing merges. The story is `blocked`, and a problem names your action |
+| A skipped check | It counted as passed | A required one needs the acceptance of the host. The report shows each skipped check |
+| A failed check with no fix attempt left | You got a question | The story is `blocked` with a problem and no question |
+| The fix of a merge conflict | The decision model merged the story | The driver waits for the checks of the new commit, then it merges |
+
+To start a job with no runner again, the driver first cancels it. It does this
+when the job waits for a runner for 30 minutes (`runner_wait`). GitHub cancels a
+whole run only, so the driver cancels a run only when each open job of it waits
+that long. It never cancels a job that runs. The login of `gh` or `glab` must
+have the right to cancel and to start CI jobs (a fine-grained GitHub token:
+Actions, read and write). With no such right, the check gets no new start. To
+switch the new starts off, set `runner_retries = 0`.
+
+Before the final pull request, the driver reads the checks of each blocked story
+one more time. When they permit the merge now, it merges the story.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "The CI
+Wait" and "The End Stages". The limits are in the `[limits]` section of the
+autopilot config.
+
 ## What Is New in 2.5.0
 
 Version 2.5.0 documents one retry rule. Its limits are in the `[limits]`
@@ -230,8 +269,9 @@ or a lost chat loses no work.
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
 | A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes: the request is ready to merge when you get the report. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
-| A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch and resolves the conflict. The conductor publishes and merges again. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
-| The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged after its pull request checks pass. It is also merged with no CI wait (the flow log says why) when it has no pull request, when the driver cannot read the URL of the pull request, when its host is not GitHub or GitLab, or when `gh` or `glab` is missing. A valid pull request whose host shows no check after `no_checks_wait` (5 minutes by default) is merged too. |
+| A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch, resolves the conflict and publishes the new commit. The conductor waits for the checks of this commit and then merges the story. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. |
+| The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged only when the checks of its commit permit it. A pull request whose host requires no check and shows none after `no_checks_wait` (5 minutes by default) is merged too. A missing `gh` or `glab`, or a pull request that the driver cannot read, merges nothing. The wait ends after `ci_wait` (4 hours). |
+| The checks give no result that permits the merge | A required check got no runner, did not end or was skipped, or the driver could not read the checks. The driver blocks this story only and asks no question. The problem in the flow log names your action. The other stories go on. Before the final pull request, the driver reads the checks one more time and merges the story when they permit it. |
 | The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
 | The chat is lost | A new chat finds the flow with `AP flow list --active` and continues with `AP flow next`. The open question comes back with its old deadline. |
@@ -306,7 +346,7 @@ again.
 
 | Situation | Behavior |
 |---|---|
-| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. The conductor then merges the base into `epic/<slug>` and pushes it, and it corrects a conflict and failed checks. The flow is `done` only when the request can merge: no conflict, and its checks passed (or the repository has no checks). A manual `design publish` ends the flow at once. |
+| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. The conductor then merges the base into `epic/<slug>` and pushes it, and it corrects a conflict and failed checks. The flow is `done` only when the request can merge: no conflict, and its checks permit the merge. A manual `design publish` ends the flow at once. |
 | The run of a SIMPLE flow is done and published | The flow is `done`, also with "push only" and "keep it local". |
 | A run failed or was stopped, a push failed, or a story is not merged | The flow is not `done`, and the epic stays in `docs/designs/`. |
 | The flow is `done` | The chat writes the final report and stops its watcher. The hooks ask for no watcher. Nothing restarts a run or wakes the chat. The report of an epic comes only when its request is ready to merge. A conflict or a failed check is work to do, not an open item: if one appears before the report, the chat corrects it first. |
@@ -588,7 +628,7 @@ and goes on by itself, with no model call and no setting.
 
 ```
 network off ─┬─► the run ─────► the supervisor waits ─► same step, no restart used
-             ├─► the CI wait ─► flow next waits ──────► next lookup
+             ├─► the CI wait ─► the conductor waits ──► next read
              └─► the chat ────► the watchdog waits ───► wake line ─► the chat goes on
 ```
 **Note:** each line is one part that the loss can stop, and who waits for it.
@@ -596,7 +636,7 @@ network off ─┬─► the run ─────► the supervisor waits ─► 
 | Situation | Behavior |
 |---|---|
 | A run cannot reach Claude or Codex | It waits and tries again: after 30 seconds, then with pauses of up to 5 minutes. You get one line at the start and one when the work goes on. After 24 hours with no progress the run is `failed`: `AP resume <session>` continues it. |
-| The CI checks of a pull request cannot be read | The lookup goes on when the network is back. |
+| The CI checks of a pull request cannot be read | The conductor reads them again when the network is back. A lost network alone blocks no story. |
 | The conductor cannot reach the network | A later pass tries the step again. The watchdog starts a dead conductor again. |
 | The chat ends, and nothing of the flow runs (the idle wake-up) | After 10 minutes the watchdog sends a wake line, then 3 more, 30 minutes apart. The time while the machine sleeps does not count, and the network must be on. The cause does not matter: a lost network, an API error or a closed window. |
 | The flow gets no idle wake-up | It is stopped, `done` or reported, it had no activity for 24 hours, or it waits for you or for a usage limit. |
@@ -779,7 +819,7 @@ The CLI runs from a copy of `cli/` alone.
 | `hostenv`, `jobs`, `sleepguard`, `probe`, `proberesume`, `probeaccount` | the supervisor outside the chat: the clean environment, the user job and its fallback, the sleep assertion, and the checks `probe host-lifetime`, `probe codex-resume` and `probe account-resume` |
 | `guard`, `watchdog`, `watchdogjob`, `conductwatch` | the watchdog: the guard record and the progress of a session, the checks and restarts, the user job on each system, the restart of a lost conductor |
 | `wakeplan`, `wakecmd`, `waitcli`, `idlewake` | the wake-up at a limit reset: the wake record of a flow, `flow wake` and its parser; the wake-up of an idle flow |
-| `grouped`, `ciwait`, `loginwait`, `netwait` | less model use and the waits: held updates, the CI checks, the login status and its question, the network error of a CLI and the network check |
+| `grouped`, `cihost`, `ciwait`, `cicommit`, `loginwait`, `netwait` | less model use and the waits: held updates, the checks of a request on GitHub and GitLab, the CI wait, the CI record of a commit with the runner tries of its jobs, the login status and its question, the network error of a CLI and the network check |
 | `decide`, `decidebudget`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidetries`, `decidestore`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the count of the starts for each story (`decidebudget`), the tries and the problem record of one decision (`decidetries`), its stored record (`decidestore`), the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qnudge`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the notification and the nudge process, `extend` of a held prompt, the sessions that wait for you |
 | `supervisor/` | the detached supervisor: `core`, `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `decision` (the one attempt of a decision model) |
@@ -972,10 +1012,11 @@ as it was.
 | `ralphex.windows` or `ralphex` (v1.7.0-windows.6 or newer recommended; an epic needs v1.7.0-windows.7 or newer) | planning and execution; v1.7.0-windows.4 adds the plan review, v1.7.0-windows.5 the review session resume, v1.7.0-windows.6 the session resume after a restart, v1.7.0-windows.7 the design step that an epic needs (an older runner refuses an epic) |
 | `agrouter` (v1.0.0+ recommended) + classifier key | model choice 1, the recommended one: agrouter chooses the model for each step. Choice 2 (fixed models) needs neither; v1.0.0 names who set each model and effort |
 | `claude` and/or `codex` CLI, logged in | the models doing the work |
+| `gh` (GitHub) or `glab` (GitLab), logged in | the pull requests and their checks; an epic needs it. The right to cancel and to start CI jobs lets the driver start a job with no runner again |
 
 ## Install
 
-**Status:** the plugin (2.5.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.7.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

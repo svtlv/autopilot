@@ -30,7 +30,9 @@ asks no answered prompt again:
                                       answer: [question, answer] of that follow-up, retried: the
                                       `Try the decision again` starts, grant: `Try again` of the
                                       driver question allows one more start} (`conductfail`)
-                        ci            the CI wait of the pull request (Story 12): {url, t, checks}
+                        ci            the CI wait of the story (Story 12): {url, sha: the published
+                                      commit, t: a failure that was read before this time does not
+                                      count}. The start of `ci_wait` and the result are in `commits`
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
                                       of the cycles before, exhausted: the limit is reached}
@@ -51,10 +53,12 @@ asks no answered prompt again:
                                       no second publish runs
                     the virtual story `epic` (Story 14, `epicstory`: the final pull request) has a story
                     record too, for its `fix` cycles of the events `ci-failed` and `merge-conflict`
-                    and its `ci` record. It is never in `flow.json`, and its stage is `ended`: it
+                    and its field `ci`. It is never in `flow.json`, and its stage is `ended`: it
                     has no stage of a story, so `claim_stage` and `watched` see no work in it
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
-                    question of the epic step, {qid, why}}
+                    question of the epic step, {qid, why}, synced: {head, t} of the last sync of the
+                    base, base_since: the head where the count of the base merges starts
+                    (`epicsync.base_merges`)}
     changes         story id: how far the conductor is with the change requests of the story
                     (Story 13, `change`; the changes are in `changes.jsonl`):
                         wanted        the change ids that the story has to get. A change for the
@@ -69,6 +73,16 @@ asks no answered prompt again:
                                       batch of its change ended
                         answered      change id: [question, answer] of the user that its newest
                                       decision applies (`changerun`)
+    commits         commit: its CI record (`cicommit`). It is not in the story record, so a new
+                    story record never starts the wait of a commit again:
+                        url           the request whose checks were read
+                        t             the start of `ci_wait`
+                        strict        the request had a conflict (`ciwait.judge`)
+                        polled, offline   the last read, and if it found no network
+                        errors        the failed reads in a row
+                        result, cause, skipped, unavailable, unfinished, permitted, failed,
+                        total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
+                        jobs          the runner tries of each job (`cicommit.JOB`)
     stop_reason     why the stop path ran (state `stopped`)
     restarts        the watchdog starts with no progress in the record (`count_restart`)
     restart_mark    the step fields at the last watchdog start (`progress_mark`)
@@ -107,12 +121,12 @@ FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
             'explain': None, 'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
-            'changes': {},
+            'changes': {}, 'commits': {},
             'stop_reason': None, 'restarts': 0, 'restart_mark': None, 'refused': None,
             'updated': None}
 # the step fields: a start of the conductor that changes none of them made no progress
 PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled', 'check',
-            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes')
+            'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits')
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
@@ -125,6 +139,10 @@ STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
 CHANGE_PHASES = ('stopping', 'revising', 'committed', 'resuming')
 CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'done': [],
                    'refs': {}, 'last': None, 'answered': {}}
+COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'offline': False,
+                   'errors': 0, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
+                   'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
+                   'jobs': {}}
 
 
 def path(flow):
@@ -215,6 +233,22 @@ def update_change(flow, sid, **fields):
         saved.update(fields)
         rec['changes'][sid] = saved
     return change(rec, sid)
+
+
+def commit(rec, sha):
+    """The CI record of the commit sha in the record rec, with each field, or None when it has
+    none."""
+    data = ((rec or {}).get('commits') or {}).get(sha)
+    return _filled(data, COMMIT_DEFAULTS) if isinstance(data, dict) else None
+
+
+def update_commit(flow, sha, entry):
+    """Write the CI record of the commit sha; returns it with each field."""
+    with edit(flow) as rec:
+        if not isinstance(rec.get('commits'), dict):
+            rec['commits'] = {}
+        rec['commits'][sha] = entry
+    return commit(rec, sha)
 
 
 def alive(rec):
