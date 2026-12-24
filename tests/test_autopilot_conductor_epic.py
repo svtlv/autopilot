@@ -10,6 +10,7 @@ fix does in Git and writes the result of its decision. `wake.deliver` must never
 """
 import inspect
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -336,6 +337,21 @@ class BaseLimit(GateCase):
         self.assertGreater(self.head_record()['t'], began)
         self.assertIsNone(self.head_record()['result'])
         self.assertEqual(self.move(), 3)
+
+    def test_a_merge_with_a_signature_counts_when_git_shows_signatures(self):
+        self.assertEqual(self.move(), 1)
+        folder = self.git.worktree
+        body = subprocess.run(['git', 'cat-file', 'commit', 'HEAD'], cwd=folder, check=True,
+                              capture_output=True).stdout
+        # a false SSH signature: Git writes a line for it into `git log`, and starts no program
+        signature = (b'\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n'
+                     b' -----END SSH SIGNATURE-----\n\n')
+        signed = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'], cwd=folder,
+                                input=body.replace(b'\n\n', signature, 1), check=True,
+                                capture_output=True).stdout.decode().strip()
+        autopilot_epicgit.git(folder, 'update-ref', 'HEAD', signed)
+        autopilot_epicgit.git(folder, 'config', 'log.showSignature', 'true')
+        self.assertEqual(epicsync.base_merges(flows.load_flow(self.flow), 2), 1)
 
     def test_a_commit_that_is_no_merge_of_the_base_ends_the_count(self):
         self.assertEqual([self.move() for _ in range(3)], [1, 2, 2])

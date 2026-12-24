@@ -93,8 +93,11 @@ def base_merges(info, most, since=None):
     goes down the first parents. It stops at the first other commit, or at the commit `since`."""
     epic = info.get('epic') or {}
     text = merge_text(info.get('base_branch') or epic.get('base'), epic.get('branch'))
-    code, out = steps.git(epic.get('worktree'), 'log', '--first-parent', f'--max-count={most}',
-                          '--format=%H%x09%P%x09%s', f"refs/heads/{epic.get('branch')}")
+    # `log.showSignature` of the user adds lines that are no commit, as a warning on stderr does
+    code, out = common.run_quiet(
+        ['git', 'log', '--no-show-signature', '--first-parent', f'--max-count={most}',
+         '--format=%H%x09%P%x09%s', f"refs/heads/{epic.get('branch')}"],
+        cwd=str(epic.get('worktree')), timeout=60, stderr=False)
     count = 0
     for line in out.splitlines() if code == 0 else ():
         sha, parents, subject = line.split('\t', 2)
