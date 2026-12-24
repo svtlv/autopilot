@@ -51,7 +51,7 @@ EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
              'host_retries', 'host_retry_delay', 'record_retries', 'record_retry_delay',
              'plan_retries', 'design_retries', 'run_retries', 'agent_wait', 'agent_exit_wait',
              'conductor_retries', 'network_wait', 'login_wait', 'usage_wait', 'publish_retries',
-             'publish_retry_delay', 'worktree_retries', 'worktree_retry_delay')
+             'publish_retry_delay', 'worktree_retries', 'worktree_retry_delay', 'answer_wait')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {
@@ -92,5 +92,5 @@ ABOUT = {
     'usage_retries': 'no second wait for a usage limit',
     'usage_wait': 'longest wait for a usage limit',
     'answer_retries': 'no second wait for an answer',
-    'answer_wait': 'longest wait for an answer to a question with no timer',
+    'answer_wait': 'longest wait for an answer to a question of a flow, from the time of the question',
 }

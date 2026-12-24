@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import flows, questions, simpleexplain  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, decidebudget, flows, questions, simpledecide, simpleexplain)
 import test_autopilot_conductor_simple as simple  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
 from test_autopilot_conductor_simple import PLAN_TEXT  # noqa: E402
@@ -84,6 +85,21 @@ class Revision(DecideCase):
     def setUp(self):
         super().setUp()
         self.q = self.question()
+
+    def test_with_no_reply_to_what_must_change_the_implement_question_comes_again(self):
+        self.choose(simpleexplain.REVISE)
+        self.steps(2)
+        [q] = self.asked(simpledecide.CHANGE_QUESTION.format(1))
+        self.assertEqual((q['decision'], q['timeout'], q['recommend']), ('recovery', 900, None))
+        self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
+        self.steps(1)  # no chat watches: the conductor starts its time
+        t = common.now() + 901
+        with mock.patch.object(questions, 'now', lambda: t), \
+                mock.patch.object(common, 'now', lambda: t):
+            self.steps(2)
+        [q] = self.asked(q['question'])
+        self.assertEqual((q['state'], q['shown_by']), ('cancelled', 'driver'))
+        self.assertEqual([x['state'] for x in self.asked()], ['answered', 'open'])
 
 
 class Restarts(DecideCase):

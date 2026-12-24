@@ -1046,6 +1046,7 @@ class EpicSubject(DecisionCase):
         self.assertEqual((q['kind'], q['recommend']), ('question', None))
         self.assertIn('(event merge-conflict, the epic)', q['question'])
         self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
+        self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
         self.assertFalse(decidebudget.timed(rec))
 
     def test_the_brief_of_the_epic_has_the_flow_task_and_no_story_section(self):

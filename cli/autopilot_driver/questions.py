@@ -494,7 +494,7 @@ def extend(qid, by='30m', never=False):
         if seconds is None:
             q.update(never=True, deadline=None, remind_at=None, reminded=False)
         else:
-            q.update(never=False, extended_s=seconds)
+            q.update(never=False, extended_s=seconds, extended_at=now())  # see askdeadline
             if q.get('shown'):
                 start_timer(q, seconds, remind=False)
         save(q)

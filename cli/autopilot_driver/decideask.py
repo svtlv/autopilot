@@ -14,7 +14,10 @@ a model question, the state stays `asking`, and the next `decide.advance` tries 
 
 `drop_lost` ends the questions of a decision whose record is lost (`decidelost`): it needs the ref only.
 `add_lost` adds the driver question of a decision whose recovery gave no result, for a caller with no
-story to block (`decidelost.ask`). It never has a timer.
+story to block (`decidelost.ask`). It never has a recommended option.
+
+A question with no recommended option says in its reason what no reply does (`decidebudget.no_option`),
+and `askdeadline` ends it.
 
 Layer: it imports `decidebudget`, `decidecheck`, `decidejob`, `decidelaunch`, `decidestore`,
 `decidetries`, `epicstory`, `flows`, `questions` and `simplestory`. `decide` and `decidelost` import it.
@@ -165,7 +168,9 @@ def add_lost(rec, session=None):
 
 
 def put(rec, text, reason, timed=False):
-    """Add one driver question of the decision to the queue; its qid, or None for an error."""
+    """Add one driver question of the decision to the queue; its qid, or None for an error. timed: its
+    stop answer blocks one story, so it is the recommendation."""
+    reason = reason if timed else decidebudget.no_option(reason)
     try:
         return questions.add(rec['flow'], DRIVER, text, reason, QUESTION_KEY, options=OPTIONS,
                              kind='choice' if timed else 'question',

@@ -399,12 +399,12 @@ class ScenarioCase(EndToEnd):
                     self.assertIn('took the recommended option', q['answer']['reason'])
 
     def free_text(self, waits=None):
-        """The question of the run prompt with no safe answer, as soon as it is in the queue. It
-        has no recommendation, so it still waits after more than the time of each other one. Then
+        """The question of the run prompt with no safe answer, as soon as it is in the queue. Its
+        time is `recovery` (15 min), so it still waits after the time of each other one. Then
         waits() checks what waits with it, and the user answers it."""
         q = self.wait_for(lambda: [x for x in flows.flow_questions(self.flow)
-                                   if x['decision'] == 'runtime'], 'the run question')[0]
-        self.assertIsNone(q['recommend'])
+                                   if x['kind'] == 'text'], 'the run question')[0]
+        self.assertEqual((q['decision'], q['recommend']), ('recovery', None))
         time.sleep(3 * TIMER_S)
         self.assertEqual(self.asked(q['question'])[0]['state'], 'open')
         self.assertNotIn(self.record().get('state'), conductrec.FINAL)

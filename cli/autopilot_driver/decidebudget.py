@@ -21,6 +21,8 @@ decisions of no story (the design stage and the flow) form one more group with t
     has_start(rec, info)        a start of its grant, or `starts_left` for the story of one record
     timed(rec, info)            True when the story of the record is a story of `steps`: the driver
                                 question of its decision has a timer, which blocks that story only
+    no_option(reason)           the reason of a question with no recommended option: it says what the
+                                driver does when no reply comes (`NO_REPLY`)
 
 A plan prompt or a review choice has no `story` in its subject, so its record counts for the story
 of its session. An old record with no `story` key counts the same way, with no migration. A start
@@ -34,6 +36,8 @@ from . import decidecheck, decidelaunch, decidestore, flows, retry, simplestory
 
 FOLDER_RE = re.compile(r'd[0-9]+')  # the folder of one decision in `<flow dir>/decisions/`
 BLOCKS_ONLY = 'No reply blocks this story only.'  # the last sentence of the reason of a timed question
+# the last sentence of the reason of a question with no recommended option (`askdeadline` ends it)
+NO_REPLY = 'With no reply, the driver records a problem and goes on.'
 
 
 def session_story(flow, sid, info):
@@ -154,6 +158,12 @@ def session_has_start(flow, sid):
     """`starts_left` for the story of the session sid: the conductor asks it before it starts a
     decision for a prompt of that session."""
     return starts_left(flow, session_story(flow, sid, flows.load_flow(flow) or {}))
+
+
+def no_option(reason):
+    """reason with the sentence `NO_REPLY` at its end, once: a question that is asked again takes the
+    reason of the old one."""
+    return reason if reason.endswith(NO_REPLY) else f"{reason.rstrip('.')}. {NO_REPLY}"
 
 
 def timed(rec, info=None):

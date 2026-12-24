@@ -114,17 +114,17 @@ end of the flow ─▶ a merged story? ─ no ──▶ no request ────�
 - Create: `cli/autopilot_driver/askdeadline.py`, `promptkind.py`, `tests/test_autopilot_answer_wait.py`
 - Modify: `conductor.py`, `conductprompt.py`, `decideask.py`, `simpledecide.py`, `retrykeys.py`, `driver.md`
 
-- [ ] First, move code out of `conductprompt.py`, which has 592 lines. Move the prompt kinds and their helpers into `promptkind.py`.
-- [ ] Add `askdeadline.expire(flow)`. Apply it to each open question of the flow, at each queue position. Skip the login question of the supervisor.
-- [ ] Apply the last deadline `answer_wait` from the time of `created`. It needs no watcher and no shown question.
-- [ ] Skip a question whose response time is `never`, except for the key `recovery`. Skip a question that the owner holds with `extend --never`.
-- [ ] A question with a recommendation takes it, by `auto`. A question with no recommendation is cancelled.
-- [ ] A shown question with the key `recovery` and no recommendation also ends after the response time `recovery`.
-- [ ] Use the key `recovery` for a runner prompt with no safe answer. Add to the reason of each question with no option: with no reply, the driver records a problem and goes on.
-- [ ] Change the key of "What must change?" in `simpledecide.ask_change` from `decide` to `recovery`. It then has the response time `recovery` and `answer_wait`.
-- [ ] Call `expire` from each pass of the conductor. Add `answer_wait` to `EFFECTIVE`.
-- [ ] Write tests: each kind of question ends with `recovery = never` and with no watcher. A `draft = never` question waits. A restart keeps the start time.
-- [ ] Run the changed test files. They must pass before Task 3.
+- [x] First, move code out of `conductprompt.py`, which has 592 lines. Move the prompt kinds and their helpers into `promptkind.py`.
+- [x] Add `askdeadline.expire(flow)`. Apply it to each open question of the flow, at each queue position. Skip the login question of the supervisor.
+- [x] Apply the last deadline `answer_wait` from the time of `created`. It needs no watcher and no shown question.
+- [x] Skip a question whose response time is `never`, except for the key `recovery`. Skip a question that the owner holds with `extend --never`.
+- [x] A question with a recommendation takes it, by `auto`. A question with no recommendation is cancelled.
+- [x] A shown question with the key `recovery` and no recommendation also ends after the response time `recovery`.
+- [x] Use the key `recovery` for a runner prompt with no safe answer. Add to the reason of each question with no option: with no reply, the driver records a problem and goes on.
+- [x] Change the key of "What must change?" in `simpledecide.ask_change` from `decide` to `recovery`. It then has the response time `recovery` and `answer_wait`.
+- [x] Call `expire` from each pass of the conductor. Add `answer_wait` to `EFFECTIVE`.
+- [x] Write tests: each kind of question ends with `recovery = never` and with no watcher. A `draft = never` question waits. A restart keeps the start time.
+- [x] Run the changed test files. They must pass before Task 3.
 
 ### Task 3: Add recommended options and end a part with no reply
 

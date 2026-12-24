@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     changeresume, common, conductanswer, conductend, conductepic, conductfix, conductprompt, control,
-    decide, decidecheck, decidecli, decidelost, decidestore, decidetries, flows, guard, publish,
-    questions, sessions, simpleexplain)
+    decide, decidebudget, decidecheck, decidecli, decidelost, decidestore, decidetries, flows, guard,
+    publish, questions, sessions, simpleexplain)
 import test_autopilot_change_run as change_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor as conductor_tests  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -73,11 +73,12 @@ class Ends(Lost):
         self.reply(conductprompt.find_question(self.flow, qid), answer)
 
     def lost_question(self, ref):
-        """The one driver question of the lost decision ref: it is open and has no timer."""
+        """The one driver question of the lost decision ref: it is open and has no recommendation."""
         [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
         self.assertIn(f'The record of decision {ref} (', q['question'])
         self.assertEqual((q['from'], q['kind'], q['recommend'], q['options']),
                          ('driver', 'question', None, decide.OPTIONS))
+        self.assertTrue(q['reason'].endswith(f'. {decidebudget.NO_REPLY}'))
         self.assertEqual(self.pointer(ref)['question'], q['qid'])
         return q
 

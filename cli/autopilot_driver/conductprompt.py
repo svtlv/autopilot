@@ -21,7 +21,8 @@ The rules of the user answer a plan review prompt with no model. A document revi
 queue when no review file is available or the decision gives up.
 
 A prompt of a story run session goes to `ask_run`: one queue question (policy key `runtime`)
-with the safe answer as its recommendation, no model.
+with the safe answer as its recommendation, no model. A prompt with no safe answer (free text) has no
+recommendation. Its key is `recovery`, so the question has an end too (`askdeadline`).
 
 A decision model answers a trivial prompt (`answered`: the conductor logs it with `trivial:
 true`, and `flow next` shows a `⏩` line), adds the queue question of a critical one (`asked`:
@@ -65,43 +66,25 @@ module: `note`, `error_of`, `problem_of` and `driver_question` (the driver quest
 conductor, asked once: an open one with the same text is reused).
 
 The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer`, `chosen`,
-`answer_of` and `log_trivial` live in `conductanswer`; the other modules call them here.
+`answer_of` and `log_trivial` live in `conductanswer`, and the kinds with `kind_of`, `handled_key`,
+`subject_of`, `event_of`, `event_text`, `open_changes` and `review_tools` live in `promptkind`; the
+other modules call them here.
 
-Layer: it imports `answers`, `capabilities`, `changes`, `common`, `conductanswer`, `conductrec`,
-`conductrules`, `decide`, `decidebudget`, `decidejob`, `decidelost`, `flows`, `gate`, `patterns`,
-`questions`, `simplestory`, `supervisor/` and `watch`.
+Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `promptkind`, `questions`, `supervisor/` and `watch`.
 """
 import contextlib
-import hashlib
 import json
-from typing import NamedTuple, Optional
 
 from . import (
-    answers, capabilities, changes, common, conductanswer, conductrec, conductrules, decide,
-    decidebudget, decidejob, decidelost, flows, gate, questions, simplestory)
-from .patterns import PLAN_CONTINUE_Q, START_STORY_Q
+    answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
+    decidelost, flows, questions)
+from .promptkind import (  # noqa: F401  (the other modules read each name here)
+    DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
+    subject_of)
 from .supervisor.prompts import fallback_answer
 from .watch import answer_lock
 
-
-class Kind(NamedTuple):
-    """What the prompt handler needs to know of the kind of a session."""
-    name: str                    # the noun of the session in a log line: `design` or `plan`
-    event: str                   # the decision event of a question prompt
-    review_event: Optional[str]  # None: a review prompt takes the Story 3 default; else the
-    #                              rules of the user, then a decision of this event
-    draft_question: str          # the queue question of the draft
-    draft_key: str               # the policy key of the draft question
-    draft_reason: str            # its reason
-    stop_reason: str             # the reason of the action `stop`
-
-
-DESIGN = Kind('design', 'design-prompt', None, *decidejob.DRAFT_REVIEWS['design-prompt'],
-              'the design session drafted the epic; the design check runs on the written file',
-              'design decision stopped')
-PLAN = Kind('plan', 'plan-prompt', 'review-choice', *decidejob.DRAFT_REVIEWS['plan-prompt'],
-            'the plan session of the story drafted its plan; the plan check runs on the '
-            'written file', 'plan decision stopped')
 SENDER = decide.DRIVER          # the sender of the draft question: the conductor is the driver
 STOP, RETRY = decide.OPTIONS    # the answers of the driver question of a decision that gave up
 STOPS = ('stop the story', 'stop the flow')  # the answers to a model question that stop the flow
@@ -112,10 +95,10 @@ UNHOLD_LOCK_S = 30              # `unhold` runs once, as the conductor exits: it
 UNHOLD_S = 300                  # the safety deadline of a held prompt of a stopping flow
 ERROR_CHARS = 300               # the characters of the error of a failed start in a note
 DRIVER_KEY = 'recovery'         # the decision key of a driver question of the conductor
-CHANGES_NOTE = ('The driver gives these changes to the work after this prompt. Take an answer that '
-                'fits them.')
 RUN_REASON = ('the run of the story waits on a prompt of the runner; the conductor takes no '
               'decision on a run, and the recommendation is the safe answer')
+TEXT_REASON = ('the run of the story waits on a prompt of the runner; the conductor takes no '
+               'decision on a run, and the prompt has no safe answer')
 # the helpers of conductanswer, which the other modules call here
 LOCK_WAIT_S, NO_START = conductanswer.LOCK_WAIT_S, conductanswer.NO_START
 session_folder, short, remember = (
@@ -123,36 +106,6 @@ session_folder, short, remember = (
 logged, prompt_state = conductanswer.logged, conductanswer.prompt_state
 take_answer, answer_of = conductanswer.take_answer, conductanswer.answer_of
 log_trivial, chosen = conductanswer.log_trivial, conductanswer.summary_of
-
-
-def handled_key(sid, waiting):
-    """The key of a prompt in `handled`: `<session id>:<prompt id>:<sha1 of the JSON of
-    answers.prompt_key>`.
-
-    `prompt_key` is a dict (no JSON map key), and two prompts with the same kind, text and options
-    share it. The prompt id is the seq of its own event, so it is unique only in its session: a
-    resumed design session has a new folder whose seq starts again, so the key names the session
-    (sid: the session that shows the prompt, `guard.newest` of the design session)."""
-    key = json.dumps(answers.prompt_key(waiting), sort_keys=True, ensure_ascii=False)
-    return f"{sid}:{waiting.get('id')}:{hashlib.sha1(key.encode('utf-8')).hexdigest()}"
-
-
-def kind_of(waiting, kind=DESIGN):
-    """What the prompt needs: `login`, `supervisor`, `default`, `review`, `draft` or `decision`.
-    A review prompt of the design kind with no default answer (none is known) goes to a decision
-    model; each review prompt of the plan kind is a `review` (the rules, else a decision)."""
-    if waiting.get('login'):
-        return 'login'
-    question = waiting.get('question') or ''
-    if START_STORY_Q in question or PLAN_CONTINUE_Q in question:
-        return 'supervisor'
-    if waiting.get('review') and kind.review_event:
-        return 'review'
-    if waiting.get('review') and fallback_answer(waiting):
-        return 'default'
-    if waiting.get('kind') == 'draft':
-        return 'draft'
-    return 'decision'
 
 
 def note(flow, text, reason=None, **extra):
@@ -181,8 +134,9 @@ def problem_of(exc, output):
 
 def driver_question(flow, text, options, reason, about='', recommend=1):
     """The qid of the open driver question of the conductor with this text, else of a new one
-    (with a note; about ends its text). recommend: None for a question with no timer, which also
-    takes free text. None in a quiet flow: questions.add reopens a done flow."""
+    (with a note; about ends its text). recommend: None for a question with no recommended option,
+    which also takes free text; its reason says what no reply does. None in a quiet flow:
+    questions.add reopens a done flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -190,6 +144,7 @@ def driver_question(flow, text, options, reason, about='', recommend=1):
         return found[0]['qid']
     if decide.flow_quiet(flow):
         return None
+    reason = reason if recommend else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
                         kind='choice' if recommend else 'question', recommend=recommend)['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
@@ -270,16 +225,6 @@ def handle(flow, sid, waiting, rec, kind=DESIGN):
     return ask_draft(flow, sid, waiting, rec, key, kind)
 
 
-def review_tools(sid):
-    """(executor, external review tool) of the plan session sid: the CLIs behind `Same agent`
-    and `External reviewer` of its review pick."""
-    meta = common.read_json(session_folder(sid) / 'session.json', {}) or {}
-    cli_args = list(meta.get('argv') or [])[1:]
-    tool = gate.flag_value(cli_args, '--external-review-tool') \
-        or capabilities.review_tool(gate.effective_config(meta.get('repo'), cli_args))
-    return meta.get('executor') or 'claude', tool
-
-
 def review(flow, sid, waiting, rec, key, ref, kind):
     """A review pick or a findings question of a plan session: a rule of the user answers it
     with no model (logged `by autopilot` with the rule as the reason), else a decision of the
@@ -294,17 +239,6 @@ left for the story, no decision starts: `no_start` answers, else `decision` asks
             if out:
                 return out
     return decision(flow, sid, waiting, rec, key, ref, kind)
-
-
-def open_changes(flow, sid, kind=DESIGN):
-    """The open change requests that the session sid can get, oldest first: of its story (of the
-    virtual one for a session with no step in a simple flow), or for the design session the ones of
-    the flow."""
-    if kind is DESIGN:
-        return [view for view in changes.pending(flow) if view['target'] == 'flow']
-    meta = common.read_json(session_folder(sid) / 'session.json', {}) or {}
-    story = simplestory.story_of(flows.load_flow(flow), meta)
-    return changes.pending(flow, story) if story is not None else []
 
 
 def draft_changes(flow, sid, waiting, rec, kind=DESIGN):
@@ -335,13 +269,14 @@ def ask_draft(flow, sid, waiting, rec, key, kind=DESIGN):
     return {'did': 'draft', 'key': key, 'qid': q['qid']}
 
 
-def ask_run(flow, sid, waiting, rec, reason=RUN_REASON):
+def ask_run(flow, sid, waiting, rec, reason=None):
     """Add the queue question of the open prompt of a run session (policy key `runtime`): the
     epic gives a run prompt no decision event, and the conductor takes no decision on it. The
     recommendation is the safe answer of the supervisor (`fallback_answer`: the default of a review
-    prompt, the first option, `no`, `accept`); a text prompt has none. A login prompt waits for the
-    user. `handled` keeps the qid, and `questions.add` gives one question for each session prompt,
-    also after a kill. reason: why this question has no model (a prompt with no start left)."""
+    prompt, the first option, `no`, `accept`). A text prompt has none: its policy key is
+    `recovery`, and its reason says what no reply does. A login prompt waits for the user.
+    `handled` keeps the qid, and `questions.add` gives one question for each session prompt, also
+    after a kill. reason: why this question has no model (a prompt with no start left)."""
     if decide.flow_quiet(flow):  # right before: questions.add reopens a done flow
         return {'did': 'quiet'}
     key = handled_key(sid, waiting)
@@ -354,23 +289,16 @@ def ask_run(flow, sid, waiting, rec, reason=RUN_REASON):
     recommend = None if not safe else (
         common.YESNO.index('no') + 1 if waiting.get('kind') == 'yesno'
         else options.index(safe[1]) + 1 if safe[1] in options else 1)
+    reason = (reason or RUN_REASON) if safe else decidebudget.no_option(reason or TEXT_REASON)
     try:
         q = questions.add(flow, SENDER, short(answers.describe_prompt(waiting))
-                          or f'The run session {sid} waits on a prompt', reason, 'runtime',
-                          recommend=recommend, session=sid, prompt=waiting.get('id'))
+                          or f'The run session {sid} waits on a prompt', reason,
+                          'runtime' if safe else DRIVER_KEY, recommend=recommend, session=sid,
+                          prompt=waiting.get('id'))
     except questions.QuestionError:  # the prompt closed before the add
         return {'did': 'closed', 'key': key}
     remember(flow, rec, key, q['qid'])
     return {'did': 'asked', 'key': key, 'qid': q['qid']}
-
-
-def subject_of(sid, waiting):
-    subject = {'session': str(sid), 'prompt': str(waiting.get('id'))}
-    if waiting.get('kind') == 'draft' and waiting.get('edited_file'):
-        state = common.read_json(session_folder(sid) / 'state.json', {}) or {}
-        if (state.get('repo_draft') or {}).get('path') == waiting['edited_file']:
-            subject['review'] = 'draft'
-    return subject
 
 
 def number(did):
@@ -394,38 +322,9 @@ def newest_decision(flow, event, subject, after=None):
     return best[1] if best else None
 
 
-def event_of(waiting, kind=DESIGN):
-    """The decision event of the prompt: `review-choice` for a review prompt of a plan session,
-    else the event of the kind."""
-    return kind.review_event if kind.review_event and waiting.get('review') else kind.event
-
-
 def find_decision(flow, sid, waiting, after=None, kind=DESIGN):
     """The ref of the newest decision of this prompt (its event) with an id above after."""
     return newest_decision(flow, event_of(waiting, kind), subject_of(sid, waiting), after)
-
-
-def event_text(sid, waiting, kind=DESIGN, left=()):
-    """The event text of the job: the ids, the question, its options, the default of a review
-    prompt and the open changes of the user (left) in one bounded line."""
-    lines = [f"The {kind.name} session {sid} waits on its prompt {waiting.get('id')} "
-             f"({waiting.get('kind')}).",
-             f'Question: {answers.describe_prompt(waiting)}']
-    options = waiting.get('options') or waiting.get('actions') or []
-    lines += [f'{n}) {option}' for n, option in enumerate(options, start=1)]
-    default = (waiting.get('review') or {}).get('default')
-    if default:
-        lines.append(f"The default answer: {default.get('answer')} ({default.get('reason')})")
-    if waiting.get('kind') == 'draft':
-        meta = common.read_json(session_folder(sid) / 'session.json', {}) or {}
-        lines.append(f"Task: {meta.get('target') or ''}")
-        for label, key in (('Review file', 'edited_file'), ('Runner copy', 'draft_file'),
-                           ('Format problems', 'problems_file')):
-            if waiting.get(key):
-                lines.append(f'{label}: {json.dumps(waiting[key], ensure_ascii=False)}')
-    if left:
-        lines += [changes.block(left), CHANGES_NOTE]
-    return '\n'.join(lines)
 
 
 def source_of(flow, sid, waiting, kind=DESIGN):

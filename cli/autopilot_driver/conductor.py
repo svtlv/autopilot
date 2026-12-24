@@ -42,13 +42,14 @@ Rules:
   file gets one driver question with fixed text and ids only.
 - A flow that no chat watches still ends (Story 14): each pass of an active flow runs
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
-  timer of the head question, and the sweep takes its recommendation at the deadline. A question
-  with no recommendation waits for the user.
+  timer of the head question, and the sweep takes its recommendation at the deadline.
+- Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
+  timer: each pass runs `askdeadline.expire` first.
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
-  a question of the design stage: those questions have no timer (`conductstop`, Story 14).
+  a question of the design stage: those questions have no recommendation (`conductstop`, Story 14).
 
-Layer: it imports `changeapply`, `common`, `conductanswer`, `conductheal`, `conductlease`,
+Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductheal`, `conductlease`,
 `conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
 `designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `qnudge`,
 `questions`, `retry`, `simplestory`, `watch` and `watchdogjob`. Only `conductentry` imports it.
@@ -60,10 +61,10 @@ import sys
 import time
 
 from . import (
-    changeapply, common, conductanswer, conductheal, conductlease, conductprompt, conductrec,
-    conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
-    epicexplain, flowcmd, flowdone, flows, guard, qnudge, questions, retry, simplestory,
-    watchdogjob)
+    askdeadline, changeapply, common, conductanswer, conductheal, conductlease, conductprompt,
+    conductrec, conductsimple, conductstop, conductstory, decide, design, designsession,
+    designstart, epicexplain, flowcmd, flowdone, flows, guard, qnudge, questions, retry,
+    simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -206,6 +207,7 @@ class Conductor:
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
+        askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
         if simplestory.is_simple(info):
             return conductsimple.conduct(self, rec, info)
@@ -450,7 +452,7 @@ class Conductor:
 
     def ask(self, rec, why, sid=None):
         """Ask the driver question `why` once (an open one with the same text is reused)."""
-        # no other story can go on: the question has no timer, so only the user stops the flow
+        # no other story can go on: no option is recommended, so only the user stops the flow
         qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why],
                                             recommend=None)
         if qid is None:

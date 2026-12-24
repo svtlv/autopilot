@@ -39,22 +39,24 @@ Rules:
   (`withdraw`), and the next one has a new number. An answer that came before that counts: the
   change then waits for the next question or the run. After the batch, `conductsimple` checks the
   plan.
-- With no usable place there is nothing to recommend: the driver question `NO_PLACE` has no timer,
-  and each answer that does not stop the flow looks for a place again. No question of the SIMPLE
+- With no usable place there is nothing to recommend: the driver question `NO_PLACE` comes, and
+  each answer that does not stop the flow looks for a place again. No question of the SIMPLE
   story has a timer that stops the flow: a stop answer of a decision question without the user
   (a timer of an old question, a cancel) is a retry, and a model question that a timer answered
   with a stop word ends the revision with no change (Story 14).
 - A driver question has fixed text with ids only, and no line goes to the owner chat from here.
 
 Layer: it imports `changeresume`, `changerun`, `changes`, `common`, `conductanswer`,
-`conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `epicexplain`, `flows`,
-`place`, `questions`, `simpleexplain`, `simplestory`, `timing` and `worktree`. Only `conductsimple` imports it.
+`conductprompt`, `conductrec`, `conductstop`, `conductstory`, `decide`, `decidebudget`, `epicexplain`,
+`flows`, `place`, `questions`, `simpleexplain`, `simplestory`, `timing` and `worktree`. Only
+`conductsimple` imports it.
 """
 from pathlib import Path
 
 from . import (
     changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
-    conductstop, conductstory, decide, epicexplain, flows, questions, simpleexplain, timing)
+    conductstop, conductstory, decide, decidebudget, epicexplain, flows, questions, simpleexplain,
+    timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
@@ -70,8 +72,9 @@ ASKS = {  # why: (options, reason), as `conductstory.ASKS`
               'starts again'),
 }
 CHANGE_QUESTION = 'Revision {} of the plan: what must change?'
-CHANGE_REASON = ('you chose `Revise the plan`. A decision model puts your answer into the plan, '
-                 'then you get a new explanation and the implement question again')
+CHANGE_REASON = decidebudget.no_option(
+    'you chose `Revise the plan`. A decision model puts your answer into the plan, then you get a new '
+    'explanation and the implement question again')
 # the words of the user that stop the flow, in an answer with free text
 STOPS = (*conductprompt.STOPS, simpleexplain.STOP.lower(), 'stop')
 STOP_REASON = 'the user chose `Stop here`: no run started'
@@ -117,7 +120,7 @@ def kept(option, info):
 
 
 def no_place(conductor, found):
-    """No place can hold the run: the driver question with no recommendation, so with no timer."""
+    """No place can hold the run: the driver question with no recommendation."""
     note(conductor.flow, 'no place can hold the run of the flow', found['why'])
     return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS, recommend=None)
 
@@ -359,7 +362,7 @@ def ask_change(conductor, story, check):
                 return quiet(conductor)
             details = simpleexplain.explain_path(flow, n)  # the explanation that the user saw
             qid = questions.add(flow, epicexplain.SENDER, text, CHANGE_REASON,
-                                'decide', kind='question',
+                                conductprompt.DRIVER_KEY, kind='question',
                                 details_file=str(details) if details.is_file() else None)['qid']
         save(flow, revision, ask=qid)
         note(flow, f'asked the question {qid}: what must change in the plan', 'the answer `Revise '
