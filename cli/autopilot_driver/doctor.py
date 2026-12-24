@@ -11,7 +11,7 @@ from . import (capabilities, classifier, common, configchanges, configvalid, gat
 from .patterns import ROUTER_SOURCES_MIN
 from .common import detect_host, die, emit, ROUTER, state_root, WRAPPER_VERSION
 from .findcli import find_cli
-from .ini import (cli_config_paths, ini_active, is_false, merged, read_config, redact,
+from .ini import (cli_config_paths, ini_active, is_false, merged, read_lines, redact,
                   router_config_paths, runner_settings, PHASE_MODEL_KEYS)
 from .timing import autopilot_config_paths, load_policy, max_active, EPIC_SECTION, POLICY
 from .templates import OBSOLETE_SECTIONS
@@ -155,7 +155,7 @@ def autopilot_text(path):
     """The text of an autopilot config file, '' with no file and None for a file that cannot be
     read (not UTF-8, a pipe, too large)."""
     try:
-        return read_config(path) if path.exists() else ''
+        return read_lines(path) if path.exists() else ''
     except (OSError, ValueError):
         return None
 

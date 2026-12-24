@@ -1822,6 +1822,11 @@ explanation all use it.
 | A config file that cannot be read | The driver uses 3 |
 | A change while a flow runs | The next pass of the conductor uses the new number. A lower number stops no active story: it only starts no new one |
 
+The limit controls only the start of a story. A story that a merge conflict
+blocked holds no slot, so another story can start. The correction of that
+conflict and the merge after it do not wait for a free slot. For that time, more
+stories than the limit can be at work.
+
 The limit is for each flow. It is not a limit for an account across projects.
 More stories at the same time use the limit of the account faster.
 
@@ -3390,9 +3395,9 @@ entry file
         uncommitted · decidejob · decidelaunch
         timing · place · docsconfig · layout · routerlog · classifier · notify · resumematch
         plancheck · toolcheck · ciwait
-        ini · configfile · journal · limits · mirror · remotes · updates · wake · worktree · findcli
+        ini · journal · limits · mirror · remotes · updates · wake · worktree · findcli
         sleepguard · templaterecord · watchdogjob · conductlaunch
-        jobs · launchlog
+        jobs · launchlog · configfile
         account · epicstage
         common
         procinfo · guide · setupmodels
@@ -3428,7 +3433,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `timing.py` | durations, the response-time policy, the limit of active stories (`parse_active`, `max_active`), `policy`, `timer`, `ask-timer` |
 | `limits.py` | usage-limit reset times, the limit view of a session |
 | `resumematch.py` | the ralphex session resume: the runner versions that have it (`session_resume`), the warnings about settings that break it (`setting_warnings`), the notes about model pins (`model_notes`) and the decision lines of a start that cannot resume (`start_decisions`, `executor_change`, `note_rules`); imports only `common`, `ini` and `patterns` |
-| `ini.py` | INI files and config paths, the line readers of agrouter (`ini_items`) and ralphex (`ralphex_items`), the runner settings as ralphex reads them (`runner_settings`), all lines of one setting (`setting_spans`), the reader of a tool (`reader`), the test for a file inside a repository (`in_repository`), `config-set`, `config-show`, `config-unset` |
+| `ini.py` | INI files and config paths, the line readers of agrouter (`ini_items`) and ralphex (`ralphex_items`), the runner settings as ralphex reads them (`runner_settings`), all lines of one setting (`setting_spans`), the reader of a tool (`reader`), the test for a file inside a repository (`in_repository`), `config-set`, `config-show`, `config-unset` (they replace an autopilot config atomically, and write each other file in place, which keeps its ACL) |
 | `templates.py` | config templates and states, the readers of the tool templates (they raise `TemplateError`), the parser of a template (`parse_template`: keys, built-in values, comment text), `config-init`, `install-wrapper` |
 | `configfile.py` | the atomic write of a config file of the user (`write_atomic`): it keeps a link, the mode and the ACLs; with `private`, a new or empty file gets mode 0600 and a missing folder mode 0700 |
 | `userconfig.py` | lines in a config of the user: the new text (`planned`: from the template, activated in place or inserted) and its write (`apply`), the line to edit (`line_of`) and the editor command |

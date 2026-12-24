@@ -112,6 +112,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Homebrew removes the folder of the old version, and the job holds the full path of the driver.
 66. [Stop the hook test from failing on a busy machine](20261217-hook-test-fails-under-load.md) (P3).
     The finder gives `--version` 4 seconds; under a high load (about 31) the hook prints nothing and the test fails with a JSON error.
+67. [Keep the ACL of a config file on macOS and Windows when the driver replaces it](20261224-config-writes-drop-acls-on-macos-and-windows.md) (P3).
+    A replaced file gets the ACL of its folder, so a file with a secret can get more readers.
 
 ## Not worth doing now (`worth: no`)
 

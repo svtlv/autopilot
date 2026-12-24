@@ -12,6 +12,7 @@
 configs: `ini.in_repository` names a file to refuse.
 items reads the active lines as the tool does (`ini.reader`).
 """
+import re
 import shlex
 import shutil
 import sys
@@ -31,6 +32,13 @@ def read_text(path):
         return Path(path).read_bytes().decode('utf-8')
     except FileNotFoundError:
         return ''
+
+
+def read_as(path, tool):
+    """read_text for an edit of a tool config. The driver ends a line of an autopilot config also
+    at a lone carriage return (ini.read_lines), so here it becomes a newline."""
+    text = read_text(path)
+    return re.sub(r'\r(?!\n)', '\n', text) if tool == 'autopilot' else text
 
 
 def needs_template(path):
@@ -140,7 +148,7 @@ def planned(path, wanted, tool, template, replace=()):
     template() gives the full template of tool. It runs only for a missing or empty file, and
     that template is then the start.
     """
-    old = read_text(path)
+    old = read_as(path, tool)
     items = reader(tool)
     if old.strip():
         base = old

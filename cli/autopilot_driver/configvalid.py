@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import common
 from .ini import (config_lines, ini_active, is_secret_key, key_as_read, names_secret,
-                  quoted_rest, read_config, reader, section_name, SECRET_ARG, split_key)
+                  quoted_rest, read_config, read_lines, reader, section_name, SECRET_ARG, split_key)
 from .timing import ACTIVE_KEY, EPIC_SECTION, parse_active, parse_duration, POLICY
 
 TIMEOUT_S = 30
@@ -45,7 +45,7 @@ def settings(tool, path):
     """{(section, key)} of the active lines of one user file, as the tool reads it; '' is the top
     section. Empty with no file or with one that cannot be read."""
     try:
-        text = read_config(path)
+        text = (read_lines if tool == 'autopilot' else read_config)(path)
     except (OSError, ValueError):
         return set()
     return {(section or '', key) for _, _, section, key, _ in reader(tool)(text)
@@ -262,7 +262,7 @@ def autopilot_values(paths):
     effective = {}
     for path in paths:
         try:
-            text = read_config(path)
+            text = read_lines(path)
         except (OSError, ValueError):
             continue
         for section, key, value in ini_active(text):

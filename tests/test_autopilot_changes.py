@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, configchanges, configvalid, configwrite, gate, ini, resources, templaterecord,
-    templates, timing)
+    cli, common, configchanges, configfile, configvalid, configwrite, gate, ini, resources,
+    templaterecord, templates, timing)
 
 FIXTURES = ROOT / 'tests/fixtures'
 EXE = '.cmd' if os.name == 'nt' else ''
@@ -622,6 +622,60 @@ class ActiveStories(WriteCase):
         call.start()
         call.join(30)
         self.assertEqual(got, [3])
+
+    def test_a_lone_carriage_return_ends_a_line(self):
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        own.write_bytes(b'[timeouts]\rdecide = never\r[epic]\rmax_active_stories = 1\r')
+        self.assertIsNone(timing.load_policy()['decide']['timeout'])
+        self.assertEqual(self.limit(), 1)
+        own.write_bytes(b'[epic]\rmax_active_stories = 0\r')
+        self.assertEqual(configvalid.autopilot_values([own]),
+                         [{'section': 'epic', 'key': 'max_active_stories', 'file': str(own)}])
+
+    def test_config_set_and_unset_never_leave_a_partial_file(self):
+        """The conductor reads with no lock: an empty file gives it the default limit."""
+        self.write(self.mine, active(1))
+        real, before, after = configfile.replace_file, [], []
+
+        def replace(tmp, path):
+            before.append(Path(path).read_text(encoding='utf-8'))
+            real(tmp, path)
+            after.append(Path(path).read_text(encoding='utf-8'))
+
+        for argv in (['config-set', str(self.mine), 'max_active_stories', '--section', 'epic',
+                      '--value', '2'],
+                     ['config-unset', str(self.mine), 'max_active_stories', '--section', 'epic']):
+            with mock.patch.object(configfile, 'replace_file', replace), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                cli.main(argv)
+        unset = '[epic]\n# max_active_stories = 2\n'
+        self.assertEqual((before, after), ([active(1), active(2)], [active(2), unset]))
+
+    def test_config_set_and_unset_write_another_file_in_place(self):
+        """A replacement drops an ACL on macOS and Windows, and such a file can hold a secret."""
+        for name in ('ralphex/config', 'agrouter/config'):
+            path = self.write(self.tmp / name, 'claude_args = a\n')
+            number = os.stat(path).st_ino
+            with self.subTest(name), mock.patch.object(configfile, 'replace_file') as replace, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                cli.main(['config-set', str(path), 'claude_args', '--value', 'b'])
+                cli.main(['config-unset', str(path), 'claude_args'])
+                replace.assert_not_called()
+                self.assertEqual((os.stat(path).st_ino, path.read_text(encoding='utf-8')),
+                                 (number, '# claude_args = b\n'))
+
+    def test_config_changes_reads_a_lone_carriage_return_as_a_line_end(self):
+        self.mine.write_bytes(b'[epic]\rmax_active_stories = 0\r')
+        ident = self.change('max_active_stories')
+        out = self.put(ident, 'user', '--value', '4', '--write')
+        self.assertEqual((out['open'], out['diff'], self.mine.read_bytes()),
+                         (False, ['- max_active_stories = 0', '+ max_active_stories = 4'],
+                          b'[epic]\nmax_active_stories = 4\n'))
+        self.mine.write_bytes(b'[epic]\rmax_active_stories = 0\r')
+        out = self.put(self.change('max_active_stories'), 'user', '--comment', '--write')
+        self.assertEqual((out['open'], self.mine.read_bytes()),
+                         (False, b'[epic]\n# max_active_stories = 0\n'))
 
     def test_config_changes_sets_only_a_good_value(self):
         self.write(self.mine, active(0))

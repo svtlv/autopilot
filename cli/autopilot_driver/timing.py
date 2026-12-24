@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import common
 from .common import die, emit, now, read_json, state_root, write_json
-from .ini import merged
+from .ini import global_autopilot_config, merged, read_lines
 
 
 def go_duration(text):
@@ -70,11 +70,6 @@ def parse_duration(text):
     return value
 
 
-def global_autopilot_config():
-    """The autopilot config of the user."""
-    return Path(os.environ.get('AUTOPILOT_CONFIG') or Path.home() / '.config/autopilot/config')
-
-
 def autopilot_config_paths(repo=None):
     """Global then repository autopilot config; the repository file wins."""
     paths = [global_autopilot_config()]
@@ -88,10 +83,10 @@ def autopilot_config(section, repo=None):
     """Merged [section] of ~/.config/autopilot/config (AUTOPILOT_CONFIG) and <repo>/.autopilot/config
     (repo: the repository, else the one of the current folder).
 
-    OSError or ValueError when a file cannot be read. ini.merged reads with read_config, which
-    refuses a pipe and a large file, so this call cannot block a caller that holds a lock.
+    OSError or ValueError when a file cannot be read. ini.read_lines refuses a pipe and a large
+    file, so this call cannot block a caller that holds a lock.
     """
-    return merged(autopilot_config_paths(repo)).get(section, {})
+    return merged(autopilot_config_paths(repo), read_lines).get(section, {})
 
 
 def parse_active(text):
