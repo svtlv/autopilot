@@ -263,6 +263,7 @@ CONTRACT = {
                                      'steps[].id', 'steps[].title', 'steps[].depends_on',
                                      'steps[].done_when']}),
     ('design', 'create'): parse(f'{LIVE}: starts the design step of the runner'),
+    ('design', 'merge'): parse(f'{LIVE}: merges a story branch and pushes the epic branch'),
     ('design', 'publish'): parse(f'{LIVE}: pushes a branch and opens the pull request of an epic'),
     ('design', 'review'): parse(f'{LIVE}: starts the design review of the runner'),
     ('design', 'step'): parse('sets the state of a story of a flow: the conductor owns it',

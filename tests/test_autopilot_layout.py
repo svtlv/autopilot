@@ -23,8 +23,9 @@ PACKAGE = SCRIPTS / 'autopilot_driver'
 FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
-    cihost, ciwait, conductasks, hostenv, probe, resources, retry, supervisor)
+    agentproc, cihost, ciwait, conductasks, hostenv, probe, resources, retry, supervisor)
 from autopilot_driver.cli import build_parser  # noqa: E402
+from autopilot_driver.supervisor import hang, waits  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
 DRIVER_DOC = SKILLS / 'autopilot/references/driver.md'
@@ -392,8 +393,8 @@ class DocsMatchTheDriver(unittest.TestCase):
 
 
 TEST_ONLY_HOOKS = re.compile(
-    r'\b(AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|'
-    r'AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
+    r'\b(AUTOPILOT_AGENT_EXIT_WAIT_S|AUTOPILOT_AGENT_WAIT_S|AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|'
+    r'AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
 
 
 class TestOnlyHooksStayHidden(unittest.TestCase):
@@ -439,8 +440,9 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
     def test_driver_md_documents_each_hook_as_test_only(self):
         text = DRIVER_DOC.read_text(encoding='utf-8')
         hooks = text.split('### Test-Only Hooks', 1)[1].split('\n#', 1)[0]
-        for name in ('AUTOPILOT_CRASH_AT', 'AUTOPILOT_END_STAGES', 'AUTOPILOT_LOCK_STALE',
-                     'AUTOPILOT_MIRROR_FENCE', 'AUTOPILOT_NET_CHECK', 'AUTOPILOT_WATCHDOG'):
+        for name in ('AUTOPILOT_AGENT_EXIT_WAIT_S', 'AUTOPILOT_AGENT_WAIT_S', 'AUTOPILOT_CRASH_AT',
+                     'AUTOPILOT_END_STAGES', 'AUTOPILOT_LOCK_STALE', 'AUTOPILOT_MIRROR_FENCE',
+                     'AUTOPILOT_NET_CHECK', 'AUTOPILOT_WATCHDOG'):
             self.assertIn(f'`{name}=', hooks)
 
 
@@ -933,12 +935,54 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(f'`{name}`', start)
 
-    def test_driver_md_has_the_restart_rule_of_a_lost_network(self):
-        self.assertIn('| network | a network error of the Claude or Codex CLI |',
-                      self.section('driver.md', '## Restart Policy'))
-        default = retry.show('network_wait', retry.SHIPPED['network']['wait'])
-        self.assertIn(f'`no network for {default}` (`category: network`)',
-                      self.section('driver.md', '## The `wait` Report'))
+    def test_driver_md_has_the_restart_rule_and_the_end_of_each_long_wait(self):
+        policy = self.section('driver.md', '## Restart Policy')
+        self.assertIn('| network | a network error of the Claude or Codex CLI |', policy)
+        shown = {kind: retry.show(f'{kind}_wait', retry.SHIPPED[kind]['wait'])
+                 for kind in waits.KINDS}
+        for kind in ('network', 'usage'):
+            self.assertIn(f'`{kind}_wait` ({shown[kind]})', policy)
+        for heading, kind in (('## The Expired Login', 'login'), ('## The Lost Network', 'network')):
+            self.assertIn(f'| Limit | `{kind}_wait` ({shown[kind]}) after the first loss',
+                          self.section('driver.md', heading))
+        report = ' '.join(self.section('driver.md', '## The `wait` Report').split())
+        for text in (f"`no network for {shown['network']}` (`category: network`)",
+                     f"`no claude login for {shown['login']}` (`category: login`",
+                     f"`no reset of the usage limit for {shown['usage']}`"):
+            with self.subTest(text=text):
+                self.assertIn(text, report)
+        for name in waits.PROBLEMS:  # the classes of the problem records
+            with self.subTest(problem=name):
+                self.assertRegex(self.text('driver.md'),
+                                 rf'(?m)^\| [^|\n]*`{name}`[^|\n]* \| The story, `design` or `flow`')
+
+    def test_driver_md_has_the_rule_of_an_agent_process_that_hangs(self):
+        body = self.section('driver.md', '## The Hung Agent')
+        for case in (agentproc.ENDED, agentproc.WORKS, agentproc.SILENT):
+            self.assertIn(f'`{case}`', body)
+        for step in ('agent', 'agent_exit'):
+            value = retry.show(f'{step}_wait', retry.SHIPPED[step]['wait'])
+            self.assertIn(f'`{step}_wait` ({value})', body)
+        for text in (f'SIGKILL after {hang.GRACE_S} s', f'more than {hang.SLEEP_S} s between',
+                     f'category `{hang.CATEGORY}`', 'event `agent-ended`', 'class `agent`'):
+            with self.subTest(text=text):
+                self.assertIn(text, body)
+        self.assertIn(f'| {hang.CATEGORY} |', self.section('driver.md', '## Restart Policy'))
+        for name, heading in (('monitoring.md', '## Failure Triage'),
+                              ('recovery.md', '## Known Problems')):
+            with self.subTest(file=name):
+                self.assertIn('| `agent-ended` event', self.section(name, heading))
+
+    def test_no_document_asks_the_user_for_a_far_reset(self):
+        # the supervisor waits up to `usage_wait` and goes on by itself, also for a far reset
+        for path in sorted((ROOT / 'plugin').rglob('*.md')):
+            text = ' '.join(path.read_text(encoding='utf-8').split())
+            with self.subTest(file=path.name):
+                self.assertNotIn('LONG LIMIT', text)
+                self.assertNotRegex(text, r'(?i)no network for 24 hours|\b6 h away|6 h \|')
+        limits = self.section('limits.md', '## Long Limits: After the End of the Wait')
+        self.assertIn('While the wait lasts, ask nothing', limits)
+        self.assertIn('`usage_wait`', limits)
 
     def test_the_final_report_of_an_epic_waits_for_a_request_that_can_merge(self):
         # Story 14: the chat reports an epic only at `FLOW done`, and a conflict or a failed check
@@ -1292,7 +1336,7 @@ REPORTS = {
         ('../../autopilot-setup/SKILL.md', '## Stage 7 — Final Check'),
         ('../../autopilot-setup/references/final-check.md', '## Setup Is Complete')),
     'Report of a failure or a recovery': (('recovery.md', '## Guardrails'),),
-    'Report of a limit': (('limits.md', '## Long Limits: the Agent Decides'),),
+    'Report of a limit': (('limits.md', '## Long Limits: After the End of the Wait'),),
     'Report of a plan check': (('plan-check.md', '## Acting on the Verdict'),),
     'Report of a review': (('reviews.md', None),),
     '"What did it build?"': (('control.md', '## Mid-Run Requests'),)}
@@ -1811,7 +1855,7 @@ class ProgressBlockDocs(unittest.TestCase):
                 '`• Change ...`, `✓ Change ...`, `✗ Change ...`', '`⏱ <qid> no reply ...`',
                 '`⏩ ... (decide = 0)`', '`ACCOUNT CHANGED: <old> → <new> ...`',
                 '`⏸ The <tool> login does not work any more ...`')
-    OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`, `LONG LIMIT (...)`',
+    OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`',
                '`WAKE: the usage limit reset ...`', '`FLOW stopping → stopped`',
                '`FLOW done ...`', '`NO NEWS`', '`SIDE s1 started ...`, `SIDE s1 ended ...`',
                '`waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: '

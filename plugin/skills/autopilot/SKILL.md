@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.7.0"
+  version: "2.10.0"
 ---
 
 # Autopilot
@@ -190,7 +190,7 @@ search for a cause) is side work: the chat sends it to a background subagent
 with `AP side start` and goes on with `flow next` ("Side Work" in
 `references/orchestrator.md`).
 
-On `LIMIT`, `LONG LIMIT`, `WAKE` or a message that starts with `autopilot:
+On `LIMIT`, `WAKE` or a message that starts with `autopilot:
 wake flow`, follow "The Wake Path" in `references/orchestrator.md`. On the
 login question of `autopilot`, follow "Expired Login" there.
 

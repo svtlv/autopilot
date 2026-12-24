@@ -58,6 +58,41 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.10.0
+
+Version 2.10.0 documents the end of each long wait of a run, a planning session
+and a design session. The change is in the CLI, so it needs a CLI that has it. The
+minimum CLI version of the plugin stays 1.1.0.
+
+```
+a usage limit, a lost login or a lost network ─► the run waits ─┬─ it is over ──► the same step goes on
+                                                                └─ 24 hours ───► the run is `failed`, and
+                                                                                 a problem names your action
+```
+**Note:** the time starts at the first loss. A restart of the driver does not start
+it again.
+
+| Case | Before | Now | Key in `[limits]` |
+|---|---|---|---|
+| A usage limit with a reset more than 6 hours away | The run failed, and the chat asked you | The run waits and goes on at the reset, with no chat and no question | `usage_wait` (24h) |
+| A usage limit with a reset after the end of the wait | The same | The run fails at once. A problem names the reset time and the command | `usage_wait` |
+| A login that stopped working | The run waited with no end | The wait ends | `login_wait` (24h) |
+| A lost network of a run | The wait ended after 24 hours | The same, and you can set the time | `network_wait` (24h) |
+| A lost network of a publish or a merge | The conductor tried again with no end | The wait ends with a problem and a question | `network_wait` |
+| An agent process that does not exit after its session | The run waited with no end | The driver ends this process, and the run goes on | `agent_exit_wait` (10m) |
+| An agent process with no sign of work, also in a long command | The same | The driver ends the process and its commands, and the run goes on | `agent_wait` (4h) |
+
+The start at a known reset and the end of an agent process use one restart of the
+session each. When a good command of your project can run for more than 4 hours
+with no output, set a larger `agent_wait`.
+
+With `rule: skip-review`, the external review is now skipped only for a reset after
+the end of `usage_wait`. For a nearer reset, the run waits and then does the review.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "The Retry
+Limits", "The Expired Login", "The Lost Network" and "The Hung Agent", and in
+[limits.md](skills/autopilot/references/limits.md).
+
 ## What Is New in 2.7.0
 
 Version 2.7.0 documents the new CI wait of an epic. The driver merges a story
@@ -457,8 +492,9 @@ commits) come together: with the next important event, or after 30 minutes.
 | A long step | Every 30 minutes without news, a step gets a "still running" line with the time since the last output and since the agent last wrote its transcript. A run is stalled only when both are old. |
 | Only Codex is available | Setup recommends Codex. Under the Codex executor, ralphex offers no External reviewer, so the plan review is a same-agent review. Claude availability includes login and router checks. A Claude-configured session can fall back to Codex when its sandbox and routing support execution; otherwise setup explains what to change. |
 | You want to skip a plan review | Say "skip the Claude review", "skip the Codex review", or "skip the plan review". The plan is kept as written and the skip is logged. A missing or logged-out reviewer is skipped automatically. |
-| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). A reset more than 6 hours away gets a decision with a 30-minute default: continue on Codex (this costs the exact session resume), skip the limited external review, or wait. |
-| A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. |
+| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. With no flow, the chat also offers Codex (this costs the exact session resume) or a run with no external review. |
+| An agent process hangs | Autopilot looks at the `claude` or `codex` process of the run. It ends a process that does not exit 10 minutes after its session, and one with no sign of work for 4 hours, also in a long command. The run goes on with its finished tasks. You get one line. Each end uses one restart. The keys are `agent_exit_wait` and `agent_wait` in `[limits]`. |
+| A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. After 24 hours with no login (`login_wait` in `[limits]`), the run is `failed`: log in, then `AP resume <session>` continues it. |
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
 | Driver gives up (fatal error, restart limit) | The agent recovers on its own: known fixes (worktree instead of a dirty tree, a restart in the worktree that the run already has, config fixes, router bypass when the key fails) or a diagnosed code/plan fix committed on the run's branch, then starts again. Up to 3 rounds; never destructive git commands. |
 | Trivial questions | Autopilot asks you only the critical questions: the decision to implement, the architecture, new dependencies, security, scope and real trade-offs. It answers trivial ones at once with its recommendation and posts one `⏩` line: the plan review questions, names, and choices the codebase already settles. When in doubt, it asks. The final report lists each trivial answer. |
@@ -614,8 +650,8 @@ its host (Claude Code: `CronCreate`). In Codex and in other hosts with no such
 tool, the watchdog line above wakes the chat. At that time the chat runs
 `AP flow wake --flow <flow> --fire`. It checks the account and the quota. It
 then records the new reset or prints the plan of `flow recover`, and the chat
-does each item of it. The conductor goes on by itself. For a reset more than
-6 hours away, the chat asks you first.
+does each item of it. The conductor goes on by itself, and a run that waits starts
+at the reset by itself. A far reset is no question: the chat does not ask you.
 
 For the other wake lines, see "Sleep and Network Loss" below and "Waking the
 Chat" in [control.md](skills/autopilot/references/control.md).
@@ -624,7 +660,7 @@ Chat" in [control.md](skills/autopilot/references/control.md).
 
 After a sleep of the laptop, the network can be off for a time. A run, the
 conductor or the chat can then end with a network error. Autopilot waits for the network
-and goes on by itself, with no model call and no setting.
+and goes on by itself, with no model call.
 
 ```
 network off ─┬─► the run ─────► the supervisor waits ─► same step, no restart used
@@ -635,9 +671,9 @@ network off ─┬─► the run ─────► the supervisor waits ─► 
 
 | Situation | Behavior |
 |---|---|
-| A run cannot reach Claude or Codex | It waits and tries again: after 30 seconds, then with pauses of up to 5 minutes. You get one line at the start and one when the work goes on. After 24 hours with no progress the run is `failed`: `AP resume <session>` continues it. |
+| A run cannot reach Claude or Codex | It waits and tries again: after 30 seconds, then with pauses of up to 5 minutes. You get one line at the start and one when the work goes on. After 24 hours with no progress (`network_wait` in `[limits]`), the run is `failed`: `AP resume <session>` continues it. |
 | The CI checks of a pull request cannot be read | The conductor reads them again when the network is back. A lost network alone blocks no story. |
-| The conductor cannot reach the network | A later pass tries the step again. The watchdog starts a dead conductor again. |
+| The conductor cannot reach the network | A later pass tries the step again. The watchdog starts a dead conductor again. A publish or a merge with no network for `network_wait` ends with a problem and a question. |
 | The chat ends, and nothing of the flow runs (the idle wake-up) | After 10 minutes the watchdog sends a wake line, then 3 more, 30 minutes apart. The time while the machine sleeps does not count, and the network must be on. The cause does not matter: a lost network, an API error or a closed window. |
 | The flow gets no idle wake-up | It is stopped, `done` or reported, it had no activity for 24 hours, or it waits for you or for a usage limit. |
 
@@ -1016,7 +1052,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.7.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.10.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

@@ -457,16 +457,24 @@ class Conductor:
                                             recommend=None)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
-        conductrec.update(self.flow, ask={'qid': qid, 'why': why, 'session': sid},
-                          state='waiting')
+        conductrec.update(self.flow, state='waiting', ask={
+            'qid': qid, 'why': why, 'session': sid, 'newest': sid and guard.newest(sid)})
         return None
 
     def wait_ask(self, rec):
-        """Act on the answer to the driver question of the conductor."""
+        """Act on the answer to the driver question of the conductor. `newest` of the question is
+        the design session that ended: a newer one of its chain clears it."""
         ask = rec['ask']
         q = find_question(self.flow, ask.get('qid'))
         if q is not None and flows.unanswered(q):
-            return None
+            ended = ask.get('newest')
+            newer = ended and guard.newest(ended)
+            if newer == ended:
+                return None
+            # the user resumed the session (AP resume) and gave no answer: the question is moot
+            why = f'the session {newer} replaced the session {ended}'
+            questions.cancel(self.flow, why, qid=ask['qid'])
+            return self.clear_ask(ask, 'is cancelled', why)
         answer = chosen(q)
         if conductanswer.free_text(q, answer):  # a free reply counts as the other option
             answer = DESIGN_AGAIN if ask.get('why') == 'recovery' else TRY_AGAIN
@@ -488,12 +496,12 @@ class Conductor:
              'the conductor goes on', question=ask.get('qid'))
         return None
 
-    def clear_ask(self, ask):
+    def clear_ask(self, ask, how='has no reply of the user', why='the conductor asks again'):
         """The driver question ended with no reply of the user (the timer of an old question, or a
-        cancel): clear it, and the next pass asks again with no timer."""
+        cancel): clear it. The next pass asks again with no timer, or follows a newer session."""
         conductrec.update(self.flow, ask=None, state='running')
-        note(self.flow, f"the driver question {ask.get('qid')} has no reply of the user",
-             'the conductor asks again', question=ask.get('qid'))
+        note(self.flow, f"the driver question {ask.get('qid')} {how}", why,
+             question=ask.get('qid'))
         return None
 
     def stop(self, reason):

@@ -12,7 +12,7 @@ A fire does these steps:
 A fire of a record that has fired writes nothing and prints the plan again, so a kill before the
 output loses no plan. The one exception is the repair of `recovertext.repaired_plan`.
 
-Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`, `flowtext`,
+Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`,
 `flowwatch`, `quota`, `recovertext`, `termlease`, `wake` and `wakeplan`.
 """
 from datetime import datetime

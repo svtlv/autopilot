@@ -16,12 +16,19 @@ run is never mistaken for a hung or failed one, and never waited on twice.
         └─ not set ──────────► "error: detected ..." ─► exits
                                         │
                                         ▼
- autopilot supervisor ─► reset known? wait until reset + margin, else 15 min ─► restart run
-                       └─ reset more than 6 h away ─► `failed`, category `limit` ─► agent decides
+ autopilot supervisor ─┬─ reset known ─────► wait until the reset + 1 min ─► start the run again
+                       ├─ reset not known ─► a check each 15 min ─► start the run again
+                       └─ `usage_wait` is over, or the reset comes after its end
+                                           └─► `failed`, category `limit` ("Long Limits" below)
 ```
 **Note:** the runner's in-place retry is the preferred path: it resumes
 the exact step and keeps the run's context. That is why the driver adds
-`--wait=900s` whenever `wait_on_limit` is not configured.
+`--wait=900s` whenever `wait_on_limit` is not configured. In each path, the
+supervisor waits with no chat and no model, and it asks no question.
+
+The wait has one end: `usage_wait` of `[limits]` (24 h by default) after the
+first loss. The end is the same for a runner that waits in place: the supervisor
+then stops it.
 
 A lost network is no usage limit: see "Sleep and Network Loss" in `recovery.md`.
 
@@ -92,17 +99,22 @@ These changes lose the resume:
 | `limit-retry` event | The runner retried and is still limited. Quiet: does not wake the agent. |
 | `limit-cleared` event | Work resumed; carries the minutes waited and the step it resumed on: `section`, `title` (a task), `model`, `how`, and `before` when the router chose another model than before the limit. |
 | `transient` event | A 5xx/529 API error the runner retries as a session timeout. Quiet. |
-| `failed`, category `limit` | The reset is more than 6 h away: the agent decides. |
+| `failed`, category `limit` | The wait ended with no reset, the reset comes after the end of `usage_wait`, or no restart is left ("Long Limits" below). |
 
-Limit lines are not counted as errors, and limit restarts do not use up
-the restart budget or the "same error three times" rule.
+Limit lines are not counted as errors, and no limit counts for the "same
+error three times" rule. The start at a known reset uses one restart of the
+session. A check with no known reset and the retries of the runner use none.
 
-| Fixed value | Effect |
+When the output gives the reset only as a text (`resets 3pm`), the supervisor
+reads the rate-limit record of the CLI on disk. With no such record, the reset is
+not known.
+
+| Time | Effect |
 |---|---|
 | 15 min | `--wait` added to the runner, and the supervisor's wait when no reset time is known |
 | 1 min | Margin added after a known reset time (and the shortest wait) |
 | 2 min | Margin of the watchdog after a known reset time, before it resumes a lost session |
-| 6 h | Longest wait the supervisor takes alone |
+| `usage_wait` (24 h) | The end of each wait, counted from the first loss. A key of `[limits]`: "The Retry Limits" in `driver.md` |
 
 ## What to Tell the User
 
@@ -126,7 +138,8 @@ The router's "routing skipped: ... quota exhausted" lines (also when the
 runner wraps them) belong to the limit: they are not errors and do not end it.
 
 Never call a limited run hung, and never stop or restart it because it is
-quiet: the runner is sleeping on purpose.
+quiet: the runner is sleeping on purpose. The driver does not end the agent
+process of a limited run either ("The Hung Agent" in `driver.md`).
 
 ## Wake the Chat at the Reset
 
@@ -157,16 +170,17 @@ the chat. The line `LIMIT` of `flow next` has the exact command.
    `orchestrator.md`). When it says `still limited`, arm the host tool for the
    new time.
 
-A reset more than 6 hours away shows as `LONG LIMIT`. Ask the user first
-("Long Limits" below). When the choice is to wait, arm the wake-up as above.
-`NO NEWS` before the wake time needs no chat text.
+The line and the steps are the same for a near and a far reset. Ask the user
+nothing and resume no session that waits: its supervisor starts it at the reset.
+The wake-up is for the chat only. `NO NEWS` before the wake time needs no chat text.
 
 When the chat arms none, the watchdog arms one itself from the open limit
 episode. From the wake time it sends the wake line, then 3 more times, 30
 minutes apart, until a chat takes it. A limit that is over before an armed
 wake-up gets its own `LIMIT` line: run its command too. Three cases get no
-wake-up: a run with no flow, a limit that gives its reset only as text, and a
-limit of the chat with no runner limit ("The Wake Record" in `driver.md`).
+wake-up: a run with no flow, a limit that gives its reset only as text with no
+record on disk, and a limit of the chat with no runner limit ("The Wake Record"
+in `driver.md`).
 
 ## While a Run Waits: the Chat and the Machine
 
@@ -328,25 +342,47 @@ same folder. It does not see a new Codex login in the same `CODEX_HOME`, or a
 change of a token, an API key or a cloud provider. Such a session does not move.
 After such a Codex login, run `AP stop <session>`, then `AP resume <session>`.
 
-## Long Limits: the Agent Decides
+## Long Limits: After the End of the Wait
 
-Check the account first (the section above). After `ACCOUNT CHANGED`, ask no
-question, unless `AP quota-probe` says that the new account is `limited` too.
-Run `AP resume <session>` for a session that failed on the old limit.
+A far reset is no question. While the wait lasts, ask nothing, also when the
+reset is many hours away.
 
-When the reset is far (category `limit` failure, or `resets_in_s` above
-6 hours while the runner waits in place), choose and recommend one option,
-ask with the `limit` response time (30 min, `response-times.md`),
-and log the choice. Show the question as plain text with a push notification,
-as the last part of the message ("Showing a Question" in `hosts.md`). Never
-use a blocking dialog. Nothing follows the question:
+```
+reset before the end of `usage_wait` ─► wait ─► start at the reset
+reset not known ─────► a check each 15 min ─► the end of `usage_wait` ─┐
+reset after the end of `usage_wait` ─► no wait ────────────────────────┴─► `failed`, category `limit`
+```
+**Note:** only the two lower lines need somebody. With no restart left, a known
+reset ends as the lowest line.
+
+In a flow, the driver writes a problem record with `AP resume <session>` and, when
+it is known, the reset time. Who acts depends on the session:
+
+| Session that failed | Who acts |
+|---|---|
+| The run of a flow | The conductor. In the external review with `rule: skip-review`, it starts the run again with no review. Else a decision model asks the user ("The Story Stages" in `driver.md`). |
+| The plan session of a story | The conductor asks the `plan` question. With no reply, only this story is blocked. |
+| The design session, or the plan session of a SIMPLE flow | The conductor asks the user, with no timer. |
+| A session with no flow | This chat, with the table below. |
+
+In a flow, relay the question of the queue and add none of your own. `AP resume
+<session>` after the reset continues the session in each row, and the conductor
+follows it. An open question of the session is then cancelled.
+
+For a session with no flow, check the account first (the section above). After
+`ACCOUNT CHANGED`, ask no question, unless `AP quota-probe` says that the new
+account is `limited` too. Run `AP resume <session>` for a session that failed on
+the old limit. Else choose and recommend one option, ask with the `limit` response
+time (30 min, `response-times.md`), and log the choice. Show the question as plain
+text with a push notification, as the last part of the message ("Showing a
+Question" in `hosts.md`). Never use a blocking dialog. Nothing follows the question:
 
 | Situation | Options (recommended first) |
 |---|---|
 | Claude limited, Codex available (`doctor.tools.codex`, not limited) | 1. Continue on Codex: start again with `-- --codex` (Codex executor; skips the external review). 2. Wait for the reset. 3. Stop and report. |
 | Codex limited during the external review only | 1. Finish without the external review: start again with `-- --external-review-tool=none`, noted in the report. 2. Wait. |
 | Codex executor limited, Claude available | 1. Wait (switching away from `executor = codex` needs a config change the user should approve). 2. Stop and report. |
-| Everything limited | Wait for the earliest reset: `AP timer` in steps (in the background where the host supports it), then start the same run again with the same `--flow`. Report the expected resume time. |
+| Everything limited | Wait for the earliest reset: `AP timer` in steps (in the background where the host supports it), then run `AP resume <session>`. Report the expected resume time. |
 
 The `-- --codex` fallback costs the exact resume. Codex starts a new session
 for the interrupted step, and the new run logs `session not resumable:
@@ -359,13 +395,14 @@ stopped rather than holding a process open: the run resumes from the first
 unchecked task whenever it is started again. `AP resume <session>` keeps the
 arguments, so a v1.7.0-windows.6 runner can also continue the interrupted
 session.
-In a flow, arm the wake-up for the reset in this case too ("Wake the Chat
-at the Reset" above).
+In a flow, a failed session with a known reset gives a `LIMIT` line too: arm the
+wake-up for it ("Wake the Chat at the Reset" above).
 
 ## Planning Sessions
 
 Plan creation uses the same policy: the runner waits in place, the
-driver tracks the episode, questions keep their response times. A limit
+driver tracks the episode and ends the wait at `usage_wait`, questions keep
+their response times. A limit
 during planning never auto-answers anything; a timer only runs while a
 prompt is open.
 

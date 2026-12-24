@@ -196,18 +196,18 @@ agent process under the runner
 - Modify: `AGENTS.md`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `README.md`, `tests/test_autopilot_layout.py`
 - Delete: two files of `docs/backlog/`
 
-- [ ] `driver.md`, new limits: update "The Expired Login", "The Lost Network", "The Retry Limits", "Restart Policy" (the `network` and `limit` rows) and "The `wait` Report" (`no network for 24 hours`).
-- [ ] `driver.md`, other places: update the `flow next` and `flow wake` rows (`LONG LIMIT`), the `skip-review` row and "Test-Only Hooks". Add "The Hung Agent". Add `agentproc`, `waits` and `hang` to "Code Layout".
-- [ ] `limits.md`: update the diagram, the `6 h` row, "Wake the Chat at the Reset" and "Long Limits". The chat asks nothing for a long reset.
-- [ ] Update each link to "Long Limits": `orchestrator.md`, `monitoring.md`, `recovery.md`, `reviews.md`, `driver.md`, `autopilot-run/SKILL.md`.
-- [ ] `plugin/README.md`: update "How It Works" (the `Usage limit` row), "The Watchdog" (6 hours) and "Sleep and Network Loss" (24 hours).
-- [ ] `monitoring.md`: update the `network` row of "Failure Triage", add a row for `agent-ended`, and remove `LONG LIMIT` from "Monitoring a Flow".
-- [ ] `orchestrator.md`: update "Watch the Flow" and "The Wake Path". Also update `LONG LIMIT` in `autopilot/SKILL.md` and the 24 hours in `autopilot-run/SKILL.md` and `recovery.md`.
-- [ ] Update the checks of these texts in `tests/test_autopilot_layout.py` (the `LONG LIMIT` row and the 24-hour network texts).
-- [ ] Update the list of limits in force in `AGENTS.md`.
-- [ ] Delete `20261213-autopilot-agent-hangs-after-its-session.md` and `20261210-autopilot-conductor-resume-limit-at-reset.md`. Remove their index lines and the links to them.
-- [ ] Raise the plugin version in each place that `AGENTS.md` names.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`. They must pass.
+- [x] `driver.md`, new limits: update "The Expired Login", "The Lost Network", "The Retry Limits", "Restart Policy" (the `network` and `limit` rows) and "The `wait` Report" (`no network for 24 hours`).
+- [x] `driver.md`, other places: update the `flow next` and `flow wake` rows (`LONG LIMIT`), the `skip-review` row and "Test-Only Hooks". Add "The Hung Agent". Add `agentproc`, `waits` and `hang` to "Code Layout".
+- [x] `limits.md`: update the diagram, the `6 h` row, "Wake the Chat at the Reset" and "Long Limits". The chat asks nothing for a long reset.
+- [x] Update each link to "Long Limits": `orchestrator.md`, `monitoring.md`, `recovery.md`, `reviews.md`, `driver.md`, `autopilot-run/SKILL.md`.
+- [x] `plugin/README.md`: update "How It Works" (the `Usage limit` row), "The Watchdog" (6 hours) and "Sleep and Network Loss" (24 hours).
+- [x] `monitoring.md`: update the `network` row of "Failure Triage", add a row for `agent-ended`, and remove `LONG LIMIT` from "Monitoring a Flow".
+- [x] `orchestrator.md`: update "Watch the Flow" and "The Wake Path". Also update `LONG LIMIT` in `autopilot/SKILL.md` and the 24 hours in `autopilot-run/SKILL.md` and `recovery.md`.
+- [x] Update the checks of these texts in `tests/test_autopilot_layout.py` (the `LONG LIMIT` row and the 24-hour network texts).
+- [x] Update the list of limits in force in `AGENTS.md`.
+- [x] Delete `20261213-autopilot-agent-hangs-after-its-session.md` and `20261210-autopilot-conductor-resume-limit-at-reset.md`. Remove their index lines and the links to them.
+- [x] Raise the plugin version in each place that `AGENTS.md` names.
+- [x] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`. They must pass.
 
 ## Post-Completion
 

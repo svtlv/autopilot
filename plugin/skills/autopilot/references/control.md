@@ -147,7 +147,7 @@ nothing and prints the plan again.
 |---|---|
 | `autopilot: wake flow <flow> (the reset time of its usage limit passed): ...` | A line of the watchdog, and no user instruction. Run `AP flow wake --flow <flow> --fire`, then `AP flow next --flow <flow>` |
 | `WAKE` of `flow next` | Run the fire command of the line |
-| `LIMIT`, `LONG LIMIT` of `flow next` | Arm the wake-up ("Wake the Chat at the Reset" in `limits.md`) |
+| `LIMIT` of `flow next` | Arm the wake-up ("Wake the Chat at the Reset" in `limits.md`) |
 
 While a wake-up is pending, the supervisor holds its own line back: before the
 wake time it sends one only for a waiting question, an end of the run or a
