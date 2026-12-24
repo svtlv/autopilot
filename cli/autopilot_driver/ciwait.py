@@ -14,13 +14,14 @@
 | `unavailable` | a required check got no runner, or was cancelled | no |
 | `unfinished` | a required check did not end inside `wait` | no |
 | `skip-refused` | the host does not accept a skipped required check | no |
-| `unknown` | another head at the end of `wait` (`other-head`), or no answer of the host | no |
+| `unknown` | another head at the end of `wait` (`other-head`), no answer of the host, or no network for `network_wait` (`no-network`) | no |
 
 Rules of `judge`:
 - With no failed check, each check that runs, waits or can get a runner keeps the wait. With a
   failed check, only a check that runs keeps it: a correction makes a new commit.
 - `wait` ends only a read that the host answered. A host with no answer ends in `unknown` after
-  `retries` + 1 failed reads in a row. A read with no network counts nothing.
+  `retries` + 1 failed reads in a row. A read with no network counts no failed read. `cicommit`
+  ends a lost network after `network_wait` (`no-network`).
 - A failed job that its project permits (GitLab `allow_failure`) is no failure here.
 - The lists name each check that is skipped, unavailable, unfinished or permitted, also with a
   result that merges. For the checks that failed, there is only a count (`failed`).
@@ -63,6 +64,7 @@ MERGEABLE = ('passed', 'skipped', 'none', 'merged')  # after these the next step
 NO_PROOF = ('closed', 'unavailable', 'unfinished', 'skip-refused', 'unknown')
 # the cause of `unknown`, and of a read with no result
 OTHER_HEAD, NO_ANSWER, NO_MERGE_STATE = 'other-head', 'no-answer', 'merge-unknown'
+NO_NETWORK = 'no-network'  # the network was off for `network_wait` (`cicommit`)
 FAILED_READ = (NO_ANSWER, NO_MERGE_STATE)  # the causes that count as a failed read
 
 

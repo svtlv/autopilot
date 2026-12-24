@@ -107,7 +107,8 @@ def poll(flow, sid, story, step, strict=False):
 def last_read(flow, sid, step):
     """The CI record of the commit of a story with no proof, after its last look: one forced read. The
     mark `last_look` of the step says that it is done. None: the look has no result yet, because the
-    network is off, or because the checks run again inside `ci_wait`. Then the caller comes again."""
+    network is off for less than `network_wait`, or because the checks run again inside `ci_wait`.
+    Then the caller comes again."""
     sha = step['no_proof']
     entry = conductrec.commit(conductrec.read(flow), sha)
     if entry and step.get('last_look'):
@@ -118,7 +119,7 @@ def last_read(flow, sid, step):
     force = not entry or bool(entry['result']) or not entry['polled']
     entry = cicommit.look(flow, sid, step.get('pr'), sha, step.get('worktree'), force=force)
     common.crash_point('last-look.read')
-    if entry['offline'] or not entry['result']:
+    if not entry['result'] or entry['offline'] and entry['cause'] != ciwait.NO_NETWORK:
         return None
     flows.record_step(flow, sid, last_look=True, unless=lambda now: now.get('no_proof') != sha)
     common.crash_point('last-look.marked')

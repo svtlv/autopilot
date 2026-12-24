@@ -324,6 +324,25 @@ class Shared:
                 self.assertEqual((entry['result'], entry['errors'], entry['offline']),
                                  (result, errors, False))
 
+    def test_a_lost_network_ends_after_network_wait_of_awake_time(self):
+        autopilot_fence.limits(self, **LIMITS, network_wait='1h')
+        self.host(mac='passed')
+        self.ci.host.serve('error')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.look()
+            self.look(3 * HOUR)  # the machine slept: this time does not count
+            for _ in range(59):
+                self.look()
+            self.assertEqual((self.entry['result'], self.entry['offline']), (None, True))
+            self.look()
+            self.assertEqual((self.entry['result'], self.entry['cause']),
+                             ('unknown', ciwait.NO_NETWORK))
+            self.look(since=self.now + 1)  # a new wait has its own start
+            self.assertEqual((self.entry['result'], self.entry['lost']), (None, self.now))
+        self.ci.serve()
+        self.look()
+        self.assertEqual((self.entry['result'], self.entry['lost']), ('passed', None))
+
     def test_a_skipped_check_permits_the_merge_when_the_host_accepts_it_or_it_is_optional(self):
         for jobs, refuses, result, skipped in (
                 ({'build': 'skipped'}, False, 'skipped', [('build', True)]),

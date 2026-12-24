@@ -127,6 +127,16 @@ class RestoreCase(unittest.TestCase):
 class RestoredLimit(RestoreCase):
 
     @both_ways
+    def test_the_rest_of_the_wait_uses_no_second_try(self, start):
+        sup = start(self.lost(status='restarting', limit=limit(resets_at=CLOCK + 240),
+                              lost={'usage': CLOCK - 600}, restarts=[restart('limit-reset')]))
+        with self.steps(sup) as order:
+            sup.run()
+        self.assertEqual(order, [('sleep', 300), ('attempt', 'restarting')])
+        self.assertEqual([r['category'] for r in sup.state['restarts']], ['limit-reset'])
+        self.assertEqual((sup.tries_used(), sup.state['status']), (1, 'done'))
+
+    @both_ways
     def test_a_stop_in_the_inbox_starts_no_runner_and_keeps_an_answer(self, start):
         sup = start(self.lost())  # no wait: the first attempt would start the runner
         common.write_json(sup.sdir / 'inbox' / '1.json', {'stop': True})

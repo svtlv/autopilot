@@ -166,6 +166,43 @@ class Ready(GateCase):
         self.head_checks(run_check('SUCCESS'))
         self.is_done(self.settle())
 
+    def assert_network_end(self, tick, cause):
+        """Passes with no network until `network_wait` is over: the problem and `epic-publish`."""
+        with self.network_off():
+            for minutes in (0, 20, 20):
+                tick(minutes)
+                self.assertIsNone(self.step())
+                self.is_open()
+            tick(20)
+            self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        note = self.network_problem('epic', cause)
+        self.assertEqual((why, note['state'], note['action']),
+                         ('epic-publish', 'open', f'AP design publish --flow {self.flow}'))
+        self.answer(q, TRY_AGAIN)
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.network_problem('epic', cause)['state'], self.network_waits()),
+                         ('solved', {}))
+
+    def test_a_publish_with_no_network_ends_the_wait_with_the_question(self):
+        def refuse():
+            raise flows.FlowError('git push failed')
+        tick, self.epic_results = self.clock(), [refuse] * 4
+        with mock.patch.object(epicsync, 'sync', self.fake_sync):  # its last read is not due yet
+            self.assert_network_end(tick, 'publish')
+
+    def test_a_base_sync_with_no_network_ends_the_wait_with_the_question(self):
+        tick, tries = self.clock(), []
+
+        def sync(flow, info, take_base=True):
+            tries.append(1)
+            if len(tries) <= 4:
+                raise flows.FlowError('cannot read the branches of origin')
+            return REAL_SYNC(flow, info, take_base=take_base)
+        with mock.patch.object(epicsync, 'sync', sync):
+            self.assert_network_end(tick, 'merge')
+
     def test_a_stop_of_the_flow_during_the_gate_leaves_the_request_as_it_is(self):
         self.head_checks(run_check(status='IN_PROGRESS'))
         self.go(2)

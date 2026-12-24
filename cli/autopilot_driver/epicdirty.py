@@ -203,8 +203,10 @@ def from_pushed(flow, info):
     got = publishretry.attempt(
         flow, epicstory.EPIC_ID, publishretry.epic_cause(info),
         functools.partial(pushed_request, flow, info),
-        functools.partial(conductpush.offline, flow, 'publish of the epic'),
+        functools.partial(conductpush.offline, flow, 'publish'),
         'the final pull request and the end of the flow')
+    if got.kind == publishretry.DONE:
+        conductpush.went_through(flow, epicstory.EPIC_ID)
     if got.kind != publishretry.WAIT:
         report(flow, info, got.out or {})
     return got

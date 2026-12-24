@@ -54,7 +54,7 @@ Rules of the publish:
   in `flow.json` or in the log of the run session (`publish.ended_publish`).
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
-  pass tries again.
+  pass tries again, until `network_wait` is over.
 - `AP publish` closes the flow when no session of it is live. Else `close` does it in a later pass,
   with no second publish. It also ends a flow that a kill left published and not closed.
 - A newer run of the flow (the user started it) replaces the published one: back to the stage `run`.
@@ -314,7 +314,7 @@ def publish_stage(conductor, story, info):
         if given is None:
             got = publishretry.attempt(
                 flow, SIMPLE_ID, session, functools.partial(publish_run, flow, story, info),
-                functools.partial(offline, flow, f'publish of the run {session}'),
+                functools.partial(offline, flow, session),
                 'the pull request of the flow')
             if got.kind == publishretry.WAIT:
                 return None
@@ -324,6 +324,7 @@ def publish_stage(conductor, story, info):
             given = {'pr': (out['pr'] or {}).get('url'), 'pushed': out['pushed'],
                      'skipped': out['skipped']}
         publishretry.solve(flow, SIMPLE_ID)  # also after a publish by hand
+        conductpush.went_through(flow, SIMPLE_ID)  # before the mark: a kill repeats it
         conductrec.update_story(flow, SIMPLE_ID, published=given)
         note(flow, f'the publish of the run {session} of the flow ended',
              given['pr'] or given['skipped'] or 'the branch is pushed, with no pull request')
@@ -354,19 +355,21 @@ def refused(conductor, session, problem):
     """A refused publish: its problem goes to the flow log, and the driver question waits. With no
     network there is no question, and the next pass tries again."""
     flow = conductor.flow
-    if decide.flow_quiet(flow) or offline(flow, f'publish of the run {session}', problem):
+    if decide.flow_quiet(flow) or offline(flow, session, problem):
         return None  # a stop came: the next pass ends the conductor
     note(flow, f'the conductor could not publish the run {session} of the flow', problem)
     return conductstory.ask(conductor, SIMPLE_ID, PUBLISH, session, asks=ASKS)
 
 
-def offline(flow, what, problem):
-    """`conductpush.no_network` for the remote of the run folder. The branch is the base of the pull
-    request: the remote has no run branch before the first publish."""
+def offline(flow, session, problem):
+    """`conductpush.no_network` for the publish of the run session to the remote of the run folder.
+    The branch is the base of the pull request: the remote has no run branch before the first
+    publish."""
     now = simplestory.view(flows.load_flow(flow) or {})
     folder, meta = now['worktree'], session_meta(now['session'])
     return bool(meta) and conductpush.no_network(
-        flow, (folder, *remotes.git_remote(folder)), run_work(meta)[2], what, problem)
+        flow, (folder, *remotes.git_remote(folder)), run_work(meta)[2],
+        'publish', f'publish of the run {session}', problem, SIMPLE_ID, f'AP publish {session}')
 
 
 def run_after(flow, info):

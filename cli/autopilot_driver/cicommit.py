@@ -79,9 +79,12 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     another head keeps a result that permits no merge. since: a stored result that permits no merge
     counts only when it was read after this time. with_state: a result
     that permits the merge needs the merge state of the host too (`reopen`). The field `offline` of
-    the record says that this read found no network. A URL that is no request is a failed read."""
+    the record says that this read found no network (`lost_network`). A URL that is no request is a
+    failed read."""
     entry = load(flow, sid, url, sha, strict)
     old = (entry['polled'] or 0) < (since or 0)
+    if old:
+        entry['lost'] = None  # a new wait gives a lost network its own start
     # the next read that is due decides, and it saves the record
     if old and entry['result'] not in (None, *ciwait.MERGEABLE):
         entry['result'] = None
@@ -109,12 +112,29 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
         found['cause'] == ciwait.OTHER_HEAD and entry['result'] not in ciwait.MERGEABLE)
     if force and entry['result'] and says_nothing:
         found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
+    found = lost_network(flow, entry, found, now) if found['offline'] else {**found, 'lost': None}
     waits = not (found['result'] or found['offline']) and found['cause'] in ciwait.FAILED_READ
     found['next'] = ciwait.next_poll(found, limits) if waits else None
     saved = conductrec.update_commit(flow, sha, found)
     if waits:  # a host retry has no entry in the retry rule, so its note is here
         retry.note_next(flow, 'host', sid, sha, found['next'])
     return saved
+
+
+def lost_network(flow, entry, found, now):
+    """The record `found` of a read with no network; `entry` is the record before it. `lost` keeps
+    the start of the loss. `network_wait` after it, the cause is `no-network`, and a commit with no
+    result gets `unknown`: only the user can go on then. A time of more than `retry.GAP_S` between
+    two reads is sleep, so it does not count."""
+    lost = entry.get('lost')
+    if lost is None:
+        lost = now
+    elif now - entry['polled'] > retry.GAP_S:
+        lost += now - entry['polled']
+    found = {**found, 'lost': lost}
+    if now - lost >= retry.limit('network', 'wait', flow):
+        found.update(result=found['result'] or 'unknown', cause=ciwait.NO_NETWORK)
+    return found
 
 
 def reopen(entry, old):

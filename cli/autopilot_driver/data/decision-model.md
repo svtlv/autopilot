@@ -314,6 +314,12 @@ limit and, in a follow-up job, the answer of the user.
    `Stop the flow`) starts no job. Only a stop answer of the user stops the
    flow: a timer that takes a stop answer blocks that one story only.
 6. When no resume and no question can help, write `gave-up`.
+7. A run that failed because a login does not work: never resume at once. The
+   new run only waits again. Ask the user to log in, and name the login command.
+8. A run that failed because the agent process hung and no restart is left
+   (category `hang`): read the log first. Never resume at once. Ask the user. A
+   good command that runs for a long time needs a larger `agent_wait` in
+   `[limits]`.
 
 ## Event `ci-failed`
 

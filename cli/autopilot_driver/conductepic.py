@@ -43,7 +43,8 @@ Rules:
   goes on with it in the same cycle: `land` pushes a merge that the model did not push, and the next
   sync pushes a fix of the checks. A new conflict or failed checks start the next attempt.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
-  of an older commit, a `none` read during a conflict, and a lost network.
+  of an older commit, a `none` read during a conflict, and a lost network. A sync or a publish that
+  has no network for `network_wait` asks `epic-publish` (`conductpush.offline`).
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
   asks `epic-user` (`no_proof`). At `ready`, the problem is solved.
 - Each merge of the base makes a new head, whose checks start again. After the common `retries`
@@ -52,8 +53,7 @@ Rules:
   into `base_since`.
 - The final publish and the base merge follow the retry rule (`publishretry`), each with its own
   count: a temporary error gets new tries, and only the last one asks. So the commits of a publish
-  whose push failed are not pushed outside the rule. `Try again` of each question of the epic step
-  gives new tries.
+  whose push failed are not pushed outside the rule. `Try again` of each question gives new tries.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced, base_since}). They
   have no timer, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply
   that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
@@ -68,8 +68,7 @@ Rules:
   line is written once for each change: a restart of the conductor repeats none (the ref of a
   fix is its decision, and the ref of a merge is its commit). A kill between a change and its line
   can lose the line.
-- No text holds repository text. A note names ids, the request and fixed words. Nothing goes
-  through `wake.deliver`.
+- No text holds repository text (only ids, the request, fixed words). None uses `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
@@ -349,7 +348,7 @@ def base(conductor, info, ask=None):
 
     def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
         return bool(unclean) or problem == epicsync.OFFLINE \
-            or conductpush.offline(flow, epicsync.WHAT, problem)
+            or conductpush.offline(flow, 'merge', problem, what=epicsync.WHAT)
 
     tried = publishretry.attempt(
         flow, EPIC, publishretry.sync_cause(info), call, offline,
@@ -427,7 +426,7 @@ def open_request(flow, info):
         return out, common.one_line(out.get('skipped')) or 'the publish opened no pull request'
 
     def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
-        return bool(unclean) or conductpush.offline(flow, 'publish of the epic', problem)
+        return bool(unclean) or conductpush.offline(flow, 'publish', problem)
 
     got = publishretry.attempt(
         flow, EPIC, publishretry.epic_cause(info), call, offline,
@@ -447,6 +446,7 @@ def open_request(flow, info):
         note(flow, text, got.problem)
         save_epic(flow, refused=why)
         return why
+    conductpush.went_through(flow, EPIC)
     pr, skipped = got.out['pr'], common.one_line(got.out.get('skipped'))
     note(flow, 'the conductor published the epic pull request',
          f"{pr['url']}: {skipped}" if skipped else pr['url'])

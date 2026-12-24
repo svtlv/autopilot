@@ -135,8 +135,8 @@ update lines between two marker lines, with one instruction line, so the chat
 copies the block as it is. The `Stop` hook checks the layout once for each
 turn ("Hooks" in `control.md`). An action line stays outside the block, as
 plain text: the head line, `FLOW ...`, `LOST`, `QUIET WORKER`, `LIMIT`,
-`LONG LIMIT`, `WAKE`, `NO NEWS`, `SIDE`, `!` and `next:`. The chat acts on
-these and may name them in its sentences.
+`WAKE`, `NO NEWS`, `SIDE`, `!` and `next:`. The chat acts on these and may
+name them in its sentences.
 
 A last message with two update lines, two plain sentences and a question:
 
@@ -165,7 +165,7 @@ sentences are below it. The question is the last part.
 | `waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: <qid>` in an update tag | A session or the conductor waits for the answer of the user. Say so when the user asks what the flow does. The flow line is outside the block. |
 | `ACCOUNT CHANGED: <old> → <new> ...` | Post it in the block, with the other update lines. Do not wait for the reset of the old account. See "After an Account Change". |
 | `LOST`, `QUIET WORKER` | Run `AP flow recover --flow <flow>`, which the line names ("Recover the Flow"). `QUIET WORKER driver` is a dead conductor: `flow recover` gives one `run here` item that starts it again, and the watchdog may start it first. The line is outside the block. |
-| `LIMIT (...)`, `LONG LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). For `LONG LIMIT`, ask the user first. The line is outside the block. |
+| `LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). Ask nothing, also for a far reset: the driver waits and goes on at the reset. The line is outside the block. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
 | `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
@@ -461,17 +461,16 @@ LIMIT line ─► AP flow wake --at <time> ─► host wake tool ─► AP flow 
 continues the work.
 
 1. On `LIMIT`, run the command of the line, then arm the wake tool of the host
-   for that time. Do both before the turn ends.
-2. On `LONG LIMIT` (a reset more than 6 hours away), ask the user first
-   ("Long Limits" in `limits.md`). When the choice is to wait, do step 1.
-3. At the time, on `WAKE`, or on the wake line `autopilot: wake flow <flow>
+   for that time. Do both before the turn ends. Ask no question: the supervisor
+   of each session waits up to `usage_wait` and goes on at the reset by itself.
+2. At the time, on `WAKE`, or on the wake line `autopilot: wake flow <flow>
    ...`, run `AP flow wake --flow <flow> --fire`. A second fire writes nothing
    and prints the plan again.
-4. When it says `still limited`, arm the wake tool for the new time.
-5. Else do each item of the plan ("Recover the Flow"). A design or plan
-   session that failed on a long limit waits for its resume: run `AP resume
-   <session>` for it ("Long Limits" in `limits.md`). Then run `flow next`
-   again.
+3. When it says `still limited`, arm the wake tool for the new time.
+4. Else do each item of the plan ("Recover the Flow"). Resume no session that
+   waits. Only a session that is `failed` with the category `limit` needs
+   `AP resume <session>` after the reset ("Long Limits" in `limits.md`). Its open
+   question is then cancelled. Then run `flow next` again.
 
 ## Expired Login
 
@@ -486,6 +485,8 @@ It also sends a notification, because the chat can have the same problem.
 3. The run continues at its step. The driver also continues by itself when the
    login status gets good, and then it cancels the question ("The Expired
    Login" in `driver.md`).
+4. With no login for `login_wait` (24 h by default), the session is `failed` and
+   its question is cancelled. After the login, run `AP resume <session>`.
 
 ## After an Account Change
 

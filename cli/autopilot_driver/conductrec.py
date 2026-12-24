@@ -161,7 +161,7 @@ CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'd
 COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'offline': False,
                    'errors': 0, 'next': None, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
                    'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
-                   'jobs': {}}
+                   'jobs': {}, 'lost': None}
 
 
 def path(flow):

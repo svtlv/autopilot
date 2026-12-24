@@ -26,7 +26,7 @@ from autopilot_driver import (  # noqa: E402
     changeapply, changes, common, conductrec, conductstory, control, flows, journal, plancmd,
     procinfo, questions, runcmd, sessions, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
-from test_autopilot_conductor_prompt import Killed  # noqa: E402
+from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 
 EPIC = conductor_tests.EPIC
@@ -406,6 +406,21 @@ class Questions(StoryCase):
         story = self.story('1')
         self.assertEqual((story['plan_session'], story['ask']), (new, None))
         self.assertEqual([sid for sid, _, _ in self.plans], ['1', '3'])  # no second plan
+
+    def test_a_plan_session_that_ended_on_a_usage_limit_asks_and_its_timer_blocks_one_story(self):
+        self.advance()
+        self.advance()
+        self.end(self.story('1')['plan_session'], status='failed', limit={'handled_by': 'agent'})
+        self.assertIsNone(self.advance())
+        [q] = self.story_asks()
+        self.assertEqual((self.story('1')['ask']['why'], q['options'], q['recommend']['summary']),
+                         ('plan', ['Stop the flow', 'Plan again'], 'Stop the flow'))
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        self.advance()
+        self.assertEqual((self.states()['1'], flows.load_flow(self.flow)['state']),
+                         ('blocked', 'active'))
+        self.assertEqual([sid for sid, _, _ in self.plans], ['1', '3'])  # no new plan
 
     def test_stop_the_flow_runs_the_stop_path(self):
         self.open_error = flows.FlowError('the epic branch epic/digest is gone')

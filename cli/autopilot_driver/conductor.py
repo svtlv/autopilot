@@ -44,8 +44,6 @@ Rules:
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
   timer of the head question, and the sweep takes its recommendation at the deadline. A question
   with no recommendation waits for the user.
-- A design session that handed a long usage limit to the agent (`limit.handled_by = agent`) is
-  not lost: the conductor asks no question and waits for its resume after the reset.
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
   a question of the design stage: those questions have no timer (`conductstop`, Story 14).
@@ -165,7 +163,6 @@ class Conductor:
     def __init__(self, flow, by='user'):
         self.flow, self.by = flow, by
         self.leases = conductlease.Leases(flow, LABEL)  # the claim, its lease, the watch leases
-        self.limited = None       # the design session whose long usage limit has a note
 
     # the process ----------------------------------------------------------------------------
 
@@ -264,12 +261,6 @@ class Conductor:
                               check={'file': rel, 'verdict': None, 'decision': None})
             note(self.flow, f'the design session {newest} wrote the epic {rel}',
                  'the result line of the design session')
-            return None
-        if status == 'failed' and (st.get('limit') or {}).get('handled_by') == 'agent':
-            if self.limited != newest:  # a long limit: no lost design, so no question
-                self.limited = newest
-                note(self.flow, f'the design session {newest} waits for a long usage limit',
-                     'the chat wakes at the reset and resumes it ("Long Limits")')
             return None
         if status in ('failed', 'stopped', conductheal.GONE):
             return self.ask(rec, 'recovery', sid)
@@ -464,16 +455,24 @@ class Conductor:
                                             recommend=None)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
-        conductrec.update(self.flow, ask={'qid': qid, 'why': why, 'session': sid},
-                          state='waiting')
+        conductrec.update(self.flow, state='waiting', ask={
+            'qid': qid, 'why': why, 'session': sid, 'newest': sid and guard.newest(sid)})
         return None
 
     def wait_ask(self, rec):
-        """Act on the answer to the driver question of the conductor."""
+        """Act on the answer to the driver question of the conductor. `newest` of the question is
+        the design session that ended: a newer one of its chain clears it."""
         ask = rec['ask']
         q = find_question(self.flow, ask.get('qid'))
         if q is not None and flows.unanswered(q):
-            return None
+            ended = ask.get('newest')
+            newer = ended and guard.newest(ended)
+            if newer == ended:
+                return None
+            # the user resumed the session (AP resume) and gave no answer: the question is moot
+            why = f'the session {newer} replaced the session {ended}'
+            questions.cancel(self.flow, why, qid=ask['qid'])
+            return self.clear_ask(ask, 'is cancelled', why)
         answer = chosen(q)
         if conductanswer.free_text(q, answer):  # a free reply counts as the other option
             answer = DESIGN_AGAIN if ask.get('why') == 'recovery' else TRY_AGAIN
@@ -495,12 +494,12 @@ class Conductor:
              'the conductor goes on', question=ask.get('qid'))
         return None
 
-    def clear_ask(self, ask):
+    def clear_ask(self, ask, how='has no reply of the user', why='the conductor asks again'):
         """The driver question ended with no reply of the user (the timer of an old question, or a
-        cancel): clear it, and the next pass asks again with no timer."""
+        cancel): clear it. The next pass asks again with no timer, or follows a newer session."""
         conductrec.update(self.flow, ask=None, state='running')
-        note(self.flow, f"the driver question {ask.get('qid')} has no reply of the user",
-             'the conductor asks again', question=ask.get('qid'))
+        note(self.flow, f"the driver question {ask.get('qid')} {how}", why,
+             question=ask.get('qid'))
         return None
 
     def stop(self, reason):

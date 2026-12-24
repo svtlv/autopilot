@@ -67,7 +67,7 @@ To answer a trivial prompt:
 | `decide` | Implement or stop, after the plan explanation | 60 min | 15 min before | implement in the place `AP place` recommends |
 | `run_start` | Start a standalone run | 30 min | 10 min before | start |
 | `runtime` | Runner prompt during execution (the run is blocked) | 10 min | — | safe answer |
-| `limit` | Long rate limit: switch executor or wait | 30 min | — | recommended (waiting continues meanwhile) |
+| `limit` | A session with no flow failed on a long rate limit ("Long Limits" in `limits.md`): switch executor or wait | 30 min | — | recommended |
 | `recovery` | Recovery step that needs a choice. The driver question of a story (`Stop the flow` is recommended): the timer blocks that story only. A question with no other story to go on has no timer | 15 min | — | recommended safe fix; for a stop of a story, the block of that story |
 | `preflight` | Worktree for a dirty tree, model-spec override, active session; in the setup gate: an optional item, doc drift, a newer tool release (a timeout continues and changes nothing; for a config change of a new version it also records `keep`) | 10 min | — | recommended |
 | `plan_pick` | Which plan to run when several exist | never | — | waits |

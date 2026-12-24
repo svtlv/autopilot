@@ -384,6 +384,12 @@ class LimitRule(FailCase):
     def rule(self, text='rule: skip-review'):
         common.log_decision(common.flow_dir(self.flow), kind='decision', by='user', text=text)
 
+    def test_a_reset_inside_the_wait_with_no_try_left_keeps_the_review(self):
+        self.fail_run(**dict(REVIEW_LIMIT, limit=dict(REVIEW_LIMIT['limit'], no_try=True)))
+        self.rule()
+        self.advance()
+        self.assertEqual((self.story('1')['limit_rule'], len(self.run_failed())), (None, 1))
+
     def test_a_failed_restart_gives_the_run_start_question(self):
         self.fail_run(**REVIEW_LIMIT)
         self.rule()

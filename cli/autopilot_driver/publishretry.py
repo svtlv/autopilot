@@ -163,7 +163,7 @@ def story_stage(flow, sid, step, story):
             return out, problem
 
         got = attempt(flow, sid, session, call,
-                      lambda problem: conductpush.offline(flow, f'publish of story {sid}', problem),
+                      lambda problem: conductpush.offline(flow, 'publish', problem, sid),
                       f'the merge of story {sid}', own_closed=True)
         if got.kind == WAIT:
             return None, None

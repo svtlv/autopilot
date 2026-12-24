@@ -320,6 +320,28 @@ class EndCase(fail_tests.FailCase):
         off.enter_context(mock.patch.object(self, 'epic_on_remote', 'tip' if readable else None))
         return off
 
+    def clock(self):
+        """`network_wait` is one hour, and the clock of the driver moves by hand: tick(minutes)."""
+        autopilot_fence.limits(self, network_wait='1h')
+        real, shift = common.now, [0]
+        patcher = mock.patch.object(common, 'now', lambda: real() + shift[0])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        def tick(minutes):
+            shift[0] += minutes * 60
+        return tick
+
+    def network_problem(self, subject, cause):
+        """The newest note of the problem of a network wait of the conductor, or None."""
+        return retry.problems(self.flow).get(f'network:{subject}:{cause}')
+
+    def network_waits(self):
+        """The network waits of the flow in retry.json: {`<subject>|<cause>`: the first loss}."""
+        data = common.read_json(common.flow_dir(self.flow) / retry.TRIES_FILE, {})
+        return {key.partition('|')[2]: entry['started']
+                for key, entry in (data.get('entries') or {}).items() if entry['step'] == 'network'}
+
     def ci_record(self, sid='1'):
         """The CI record of the published commit of the story, None when it has none."""
         return conductrec.commit(self.record(), self.step_info(sid)['published_sha'])
@@ -416,6 +438,123 @@ class Publishes(EndCase):
         self.assertIn('git push failed', note['reason'])
         self.advance()
         self.assertEqual((self.stage(), len(self.publishes)), ('ci', 3))
+
+
+class LostNetwork(EndCase):
+    """The network of a publish or a merge does not come back: one end, a problem and the question."""
+
+    def off(self, tick, *minutes):
+        """A pass with no network after each number of minutes; no question comes."""
+        with self.network_off():
+            for number in minutes:
+                tick(number)
+                self.assertIsNone(self.advance())
+                self.assertEqual((self.story()['ask'], self.open_questions()), (None, []))
+
+    def test_a_publish_with_no_network_ends_with_a_problem_and_the_question(self):
+        tick, run = self.clock(), self.ran()
+        self.publish_results = [lambda: common.die('git push failed')] * 5
+        self.off(tick, 0, 20)
+        [first] = self.network_waits().values()
+        self.restart()  # a new conductor keeps the time of the first loss
+        self.off(tick, 20)
+        self.assertEqual((self.network_waits(), self.network_problem('1', 'publish')),
+                         ({'1|publish': first}, None))
+        tick(20)
+        with self.network_off():
+            self.assertIsNone(self.advance())
+        q = self.asked('publish')
+        note = self.network_problem('1', 'publish')
+        self.assertEqual(
+            (note['state'], note['what'], note['tries'], note['skipped'], note['action']),
+            ('open', 'no network for 1h', [first], 'publish of story 1',
+             f'AP publish {run} --step 1'))
+        self.answer(q, TRY_AGAIN)
+        with self.network_off():
+            self.advance()  # the answer
+            self.advance()  # still no network: the question comes at once, with no second problem
+        q = self.asked('publish')
+        self.assertEqual(self.network_problem('1', 'publish')['number'], note['number'])
+        self.answer(q, TRY_AGAIN)
+        self.advance()
+        self.advance()
+        self.assertEqual((self.stage(), self.network_waits()), ('ci', {}))
+        self.assertEqual(self.network_problem('1', 'publish')['state'], 'solved')
+
+    def test_a_merge_with_no_network_ends_and_the_timer_blocks_this_story_only(self):
+        tick = self.clock()
+        self.to_merge()
+        self.merge_results = [lambda: common.die('git push failed')] * 4
+        self.off(tick, 0, 20, 20)
+        tick(20)
+        with self.network_off():
+            self.assertIsNone(self.advance())
+        q = self.asked('merge')
+        self.assertEqual(self.network_problem('1', 'merge')['action'],
+                         f'AP design merge 1 --flow {self.flow}')
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.states()['1'], flows.load_flow(self.flow)['state']),
+                         ('blocked', 'active'))
+        # the owner merges it by hand later: the last look solves the problem
+        self.edit_step('1', state='done')
+        conductend.last_look(self.conductor, flows.load_flow(self.flow))
+        self.assertEqual(self.network_problem('1', 'merge')['state'], 'solved')
+
+    def test_a_second_loss_after_a_success_has_a_new_start(self):
+        tick = self.clock()
+        self.to_merge()
+        self.merge_results = [lambda: common.die('git push failed')] * 2
+        self.off(tick, 0, 25)
+        with self.network_off():  # story 3 has a wait too
+            self.assertTrue(conductpush.offline(self.flow, 'publish', 'no route', '3'))
+        self.assertEqual(sorted(self.network_waits()), ['1|merge', '3|publish'])
+        self.advance()
+        self.assertEqual((self.states()['1'], self.network_waits()), ('done', {}))
+        with self.network_off():
+            for minutes in (10, 25, 25):  # 60 minutes after the first loss of story 3
+                tick(minutes)
+                self.assertTrue(conductpush.offline(self.flow, 'publish', 'no route', '3'))
+            tick(10)  # 60 minutes after the second one
+            self.assertFalse(conductpush.offline(self.flow, 'publish', 'no route', '3'))
+
+    def test_another_refusal_with_the_network_on_ends_the_wait(self):
+        tick = self.clock()
+        self.ran()
+        self.publish_results = [lambda: common.die('git push failed')] * 4
+        self.off(tick, 0, 25)
+        tick(25)
+        self.assertIsNone(self.advance())  # the network is back: this refusal is real
+        q = self.asked('publish')
+        self.assertEqual((self.network_waits(), self.network_problem('1', 'publish')), ({}, None))
+        self.answer(q, TRY_AGAIN)
+        tick(5)
+        self.advance()  # the answer
+        self.off(tick, 5)  # 60 minutes after the first loss: a new start
+        self.assertEqual(len(self.network_waits()), 1)
+
+    def test_a_refusal_behind_a_jump_host_ends_the_wait(self):
+        tick = self.clock()
+        self.ran()
+        self.publish_results = [lambda: common.die('git push failed')] * 2
+        self.off(tick, 0)
+        self.assertEqual(len(self.network_waits()), 1)
+        with self.network_off(readable=True):  # the address is silent, and Git reads the remote
+            self.assertIsNone(self.advance())
+        self.asked('publish')
+        self.assertEqual(self.network_waits(), {})
+
+    def test_a_push_whose_request_cannot_open_keeps_the_start(self):
+        tick = self.clock()
+        self.ran()
+
+        def pushed_only():
+            common.emit({'step': '1', 'pushed': True, 'pr': None, 'skipped': 'gh: no network'})
+        self.publish_results = [pushed_only] * 3
+        self.off(tick, 0)
+        first = self.network_waits()
+        self.off(tick, 20, 20)
+        self.assertEqual(self.network_waits(), first)
 
 
 class Checks(EndCase):
@@ -729,6 +868,18 @@ class Proof(EndCase):
         self.advance()
         self.assertEqual((self.states()['1'], len(self.merges)), ('done', 1))
 
+    def test_a_network_that_stays_off_blocks_the_story_after_network_wait(self):
+        self.to_ci()
+        tick = self.clock()
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(3):
+                self.assertIsNone(self.advance())
+                tick(20)
+            self.assertEqual((self.states()['1'], self.problems()), ('running', []))
+            self.assertIsNone(self.advance())
+        self.assert_blocked(ciwait.NO_NETWORK)
+
     def test_a_kill_after_the_spent_attempts_blocks_the_story_in_the_next_pass(self):
         self.spend()
         with mock.patch.object(conductend, 'block', side_effect=Killed), \
@@ -840,6 +991,17 @@ class LastLook(EndCase):
         self.checks_pass()
         self.step()
         self.assert_merged_once()
+
+    def test_a_network_that_stays_off_does_not_hold_the_gate_for_ever(self):
+        tick = self.clock()
+        self.answer_file.write_text('error')
+        with self.network_off():
+            for _ in range(3):
+                self.assertIsNone(self.step())
+                tick(20)
+            out = self.step() or self.step()
+        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual((self.step_info()['last_look'], self.merges, self.epics), (True, [], []))
 
     def test_a_look_with_no_network_reads_the_host_one_time_in_each_poll(self):
         self.answer_file.write_text('error')

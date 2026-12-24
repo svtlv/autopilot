@@ -19,6 +19,9 @@ has an id, so a second call after a kill counts nothing twice.
 The entry holds only facts: the times and the ids. Each read computes the state from the limits
 of now, so a new count or time applies at the next read, and the used count stays.
 
+A wait with no tries (a lost network of the conductor) has an entry too: `wait_for` keeps its start,
+and `clear_step` ends it.
+
 Each try that waits gets one note in the flow log with the time of the next try (`note_next`).
 
 A problem is a set of notes in the flow log with the key `problem`; the notes of one id are
@@ -32,14 +35,16 @@ import time
 from pathlib import Path
 
 from . import ciwait, common
-from .ini import (
-    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, scrub)
+from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, scrub
 from .retrykeys import (  # noqa: F401  (other modules read each name here)
     ABOUT, DEFAULTS, EFFECTIVE, FIELDS, HOUR, KEYS, RANGES, REASONS, SHIPPED, STEPS, STORY_STARTS,
     TIMES, UNKNOWN, UNREADABLE)
 from .timing import autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration
 
 SECTION = 'limits'
+# the causes of a `network` problem of the conductor: a publish or a merge. A session never solves it
+NETWORK_CAUSES = ('publish', 'merge')
+
 # parse_duration also takes `-5m` and `5mwrong`, so the complete value must match first
 DURATION_RE = re.compile(r'\d+|(?:\d+(?:\.\d+)?(?:h|ms|m|s))+', re.ASCII)
 COUNT_RE = re.compile(r'\d+', re.ASCII)
@@ -52,6 +57,7 @@ LOCK = 'retry.lock'
 OPEN, SOLVED = 'open', 'solved'  # the states of a problem
 NAME_CHARS = 200  # one name or text of a problem note
 MAX_NAMES = 50
+GAP_S = 30 * 60  # a longer time between two looks at a wait: the machine slept, or no conductor ran
 
 
 def parse(field, text):
@@ -480,6 +486,27 @@ def renew(flow, step, subject, cause):
     success. It makes no entry."""
     return _change(flow, step, subject, cause, lambda entry: entry.update(
         started=None, tries=[], next=None, fatal=False, done=False), create=False)
+
+
+def wait_for(flow, step, subject, cause):
+    """One more look at a wait that has no tries: (its start, True when `<step>_wait` is over). The
+    first look gives the start, and a new conductor keeps it. A gap between two looks (GAP_S) does
+    not count."""
+    t, limit_s = common.now(), limit(step, 'wait', flow)
+    with _edit(flow) as data:
+        entry = data['entries'].setdefault(f'{step}|{subject}|{cause}', {
+            **_new_entry(step, subject, cause), 'started': t, 'seen': t, 'slept': 0})
+        gap = t - entry['seen']
+        entry.update(seen=t, slept=entry['slept'] + (gap if gap > GAP_S else 0))
+        return entry['started'], t - entry['started'] - entry['slept'] >= limit_s
+
+
+def clear_step(flow, step):
+    """Remove each entry of the step: the next loss has its own start."""
+    if any(entry['step'] == step for entry in _load(common.flow_dir(flow))['entries'].values()):
+        with _edit(flow) as data:  # no lock for the usual case: no such entry
+            data['entries'] = {key: entry for key, entry in data['entries'].items()
+                               if entry['step'] != step}
 
 
 def tried(flow, step, causes):

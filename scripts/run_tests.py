@@ -56,6 +56,8 @@ INTEGRATION = (
     'test_autopilot_epic_sync',  # a real Git repository, a bare remote and an epic worktree for each test
     'test_autopilot_flowcmd',  # the fake runner and live sessions: flow stop, the inline loop
     'test_autopilot_flowwatch',  # a lease that threads renew and processes that wait for it
+    # a real supervisor and runner with fake agents that hang: it waits until they are ended
+    'test_autopilot_hang_proc',
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test

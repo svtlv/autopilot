@@ -499,7 +499,7 @@ def late_merge(conductor, sid, step):
     if step_of(flow, sid).get('state') == 'merging':
         return True  # `merge_stage` tries it again, or asks
     conductrec.update_story(flow, sid, stage='ended')
-    if out.get('changed') or conductpush.offline(flow, f'merge of story {sid}', problem):
+    if out.get('changed') or conductpush.offline(flow, 'merge', problem, sid):
         return True
     note(flow, f'the conductor could not merge story {sid}', problem)
     block(flow, sid, step, REFUSED, tries=[entry['t'], common.now()])  # no `no_proof`: no new look
@@ -511,7 +511,7 @@ def late_merge(conductor, sid, step):
 def refused(conductor, sid, why, problem):
     """A refused publish or merge: its problem goes to the flow log, and the story asks. With no
     network it asks nothing, and the next pass tries again."""
-    if conductpush.offline(conductor.flow, f'{why} of story {sid}', problem):
+    if conductpush.offline(conductor.flow, why, problem, sid):
         return None
     note(conductor.flow, f'the conductor could not {why} story {sid}', problem)
     return ask(conductor, sid, why)

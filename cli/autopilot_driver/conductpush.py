@@ -19,15 +19,19 @@ Rules:
   that fix, and the published commit is still the one whose checks failed.
 - `fast_forward` makes no commit and loses none. If it is not possible, the caller asks the user.
 - A remote that Git cannot read counts as another commit: no merge follows.
-- A refusal with no network asks no question (`offline`): its timer would stop the flow of a user
-  who is away. A later pass tries again.
+- A refusal with no network asks no question (`offline`): its timer would block the story of a user
+  who is away. A later pass tries again, until `network_wait` of `[limits]` is over. Then the
+  driver writes a problem with the command of the owner, and the refusal asks as each other one.
+- The start of this wait is in `retry.json` (`retry.wait_for`), so a new conductor keeps it. It goes
+  when the network is on again: after a step that worked (`went_through`), and at a refusal with
+  another reason. Until then, each new try with no network asks again at once.
 
 `publish_story` runs the publish itself, and `merge_story` runs `design merge`. `conductsimple` uses
 `publish_story` and `no_network` for the run of a SIMPLE flow, which has no story and no epic.
 
-Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `flows`, `gitlock`, `journal`,
-`netwait`, `openmerge`, `publish`, `readiness`, `remotes` and `steps`. `conductend`, `conductepic`,
-`conductsimple` and `epicsync` import it.
+Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `epicstory`, `flows`, `gitlock`,
+`journal`, `netwait`, `openmerge`, `publish`, `readiness`, `remotes`, `retry` and `steps`.
+`conductend`, `conductepic`, `conductsimple` and `epicsync` import it.
 """
 import argparse
 import contextlib
@@ -37,11 +41,12 @@ import os
 import sys
 
 from . import (
-    common, conductprompt, decide, epicmerge, flows, gitlock, journal, netwait, openmerge, publish,
-    readiness, remotes, steps)
+    common, conductprompt, decide, epicmerge, epicstory, flows, gitlock, journal, netwait, openmerge,
+    publish, readiness, remotes, retry, steps)
 
 # what a refused publish or merge raises: `common.die`, a wrong state, a held lock or a lost folder
 REFUSALS = (SystemExit, flows.FlowError, common.LockTimeout, journal.JournalError, OSError)
+NETWORK = 'network'            # the step in retry.json and the class of the problem
 
 
 def open_op(flow, kind, sid):
@@ -76,6 +81,9 @@ def publish_story(flow, sid, session, wt, title=None, body_file=None):
     sys.stdout.write(out.getvalue())
     if problem is None:
         result = json.loads(out.getvalue().strip().splitlines()[-1])
+        step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid)
+        if step and published(flow, sid, step, session):  # a push with no request can be offline
+            went_through(flow, sid)
     return result, problem
 
 
@@ -85,13 +93,16 @@ def merge_story(flow, sid, expect=None, expect_pr=None):
     commit and request; another published one gives {'changed': True}. {'waits': True}: the merge of
     the base into the integration branch must end first."""
     try:
-        return epicmerge.merge_step(flow, sid, expect, expect_pr), None
+        out = epicmerge.merge_step(flow, sid, expect, expect_pr)
     except epicmerge.CommitChanged:
         return {'changed': True}, None
     except openmerge.MergeWaits:
         return {'waits': True}, None
     except REFUSALS as exc:
         return {}, conductprompt.problem_of(exc, '')
+    if out.get('merged'):
+        went_through(flow, sid)
+    return out, None
 
 
 def unpublished(step):
@@ -199,30 +210,56 @@ def behind(flow, sid, step, session):
     return not published(flow, sid, step, session) or newer(flow, step)
 
 
-def offline(flow, what, problem):
-    """`no_network` for the remote of the epic."""
-    branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
-    return no_network(flow, epic_remote(flow), branch, what, problem)
+def offline(flow, cause, problem, sid=None, what=None):
+    """`no_network` for the remote of the epic. cause: `publish` or `merge`; sid: the story, None
+    for the epic; what: the words for the step, when the cause and the story do not say them."""
+    info = flows.load_flow(flow) or {}
+    what = what or (f'{cause} of story {sid}' if sid else f'{cause} of the epic')
+    if not sid:
+        command = f'AP design publish --flow {flow}'
+    elif cause == 'merge':
+        command = f'AP design merge {sid} --flow {flow}'
+    else:
+        session = ((info.get('steps') or {}).get(sid) or {}).get('session')
+        command = f'AP publish {session} --step {sid}'
+    return no_network(flow, epic_remote(flow), (info.get('epic') or {}).get('branch'), cause, what,
+                      problem, sid or epicstory.EPIC_ID, command)
 
 
-def no_network(flow, place, branch, what, problem):
+def no_network(flow, place, branch, cause, what, problem, subject, command):
     """True when the network to a remote is off: a refusal is no fault then, and a later pass tries
     what again. The flow log gets one note for each what, with the problem. place: the folder, the
-    name of the remote and its push URL; branch: a branch that the remote has.
+    name of the remote and its push URL; branch: a branch that the remote has. cause: `publish` or
+    `merge`. subject, command: the story of the problem and the action of the owner, when
+    `network_wait` is over. That gives False.
 
     Both signs are necessary: the address of the remote does not answer, and Git cannot read the
     remote. A host behind an SSH jump host does not answer, but Git reads it: its refusal is real.
     A remote with no host (a local folder) is never off."""
     folder, remote, url = place
     address = remotes.connect_url(url, folder)
-    if not address or netwait.online(address):
+    if not address or netwait.online(address) \
+            or remotes.remote_sha(folder, remote, branch) is not None:
+        retry.clear_step(flow, NETWORK)  # the network is on: the next loss has its own start
         return False
-    if remotes.remote_sha(folder, remote, branch) is not None:
+    since, over = retry.wait_for(flow, NETWORK, subject, cause)
+    if over:
+        limit = retry.show(f'{NETWORK}_wait', retry.limit(NETWORK, 'wait', flow))
+        retry.problem(flow, NETWORK, subject, cause, f'no network for {limit}', tries=[since],
+                      skipped=what, action=command)
         return False
     text = f'the network is off: the conductor tries the {what} again'
     if not conductprompt.logged(flow, kind='note', text=text):
         conductprompt.note(flow, text, f'it asks no question for a lost network: {problem}')
     return True
+
+
+def went_through(flow, subject):
+    """A publish, a merge or a push of the story worked: the network is on, so each wait of the flow
+    for it ends, and the problems of the waits of this story are solved."""
+    retry.clear_step(flow, NETWORK)
+    for cause in retry.NETWORK_CAUSES:
+        retry.solved(flow, f'{NETWORK}:{subject}:{cause}', 'the network is back')
 
 
 def fast_forward(flow, sid, step):

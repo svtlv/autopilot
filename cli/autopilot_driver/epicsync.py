@@ -30,12 +30,14 @@ Rules:
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
   merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after the
   common `retries`.
-- A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again.
+- A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again. After
+  `network_wait`, it is a `FlowError`.
 
-Layer: it imports `common`, `conductpush`, `flows`, `gitlock`, `openmerge`, `prhost`, `remotes` and
-`steps`.
+Layer: it imports `common`, `conductpush`, `epicstory`, `flows`, `gitlock`, `openmerge`, `prhost`,
+`remotes` and `steps`.
 """
-from . import common, conductpush, flows, gitlock, openmerge, prhost, remotes, steps
+from . import (
+    common, conductpush, epicstory, flows, gitlock, openmerge, prhost, remotes, steps)
 
 CURRENT, MERGED, CONFLICT, OFFLINE = 'current', 'merged', 'conflict', 'offline'  # the results
 EPIC_SYNC_POINTS = ('epic-sync.merged', 'epic-sync.pushed')  # test-only
@@ -117,7 +119,7 @@ def fetched(flow, wt, remote, base):
         if code == 0:
             return tip, None
         problem = f'git fetch of {base} failed: {prhost.error_line(out, 160)}'
-    if conductpush.offline(flow, WHAT, problem):
+    if conductpush.offline(flow, 'merge', problem, what=WHAT):
         return None, True
     raise flows.FlowError(problem)
 
@@ -147,10 +149,11 @@ def locked(flow, info, take_base):
     try:
         pushed = steps.push_branch(wt, remote, branch)
     except flows.FlowError as exc:
-        if conductpush.offline(flow, WHAT, common.one_line(exc)):
+        if conductpush.offline(flow, 'merge', common.one_line(exc), what=WHAT):
             return result(OFFLINE, wt, branch, merged=merged)
         raise
     common.crash_point('epic-sync.pushed')  # a rerun finds the push: nothing is pushed twice
+    conductpush.went_through(flow, epicstory.EPIC_ID)
     return result(MERGED if merged else CURRENT, wt, branch, merged=merged, pushed=pushed)
 
 

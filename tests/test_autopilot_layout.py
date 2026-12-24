@@ -23,8 +23,9 @@ PACKAGE = SCRIPTS / 'autopilot_driver'
 FINDER = ROOT / 'plugin/scripts/find_cli.py'  # the plugin finds the installed CLI with it
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
-    cihost, ciwait, conductasks, hostenv, probe, resources, retry, supervisor)
+    agentproc, cihost, ciwait, conductasks, hostenv, probe, resources, retry, supervisor)
 from autopilot_driver.cli import build_parser  # noqa: E402
+from autopilot_driver.supervisor import hang, waits  # noqa: E402
 
 SKILLS = ROOT / 'plugin/skills'
 DRIVER_DOC = SKILLS / 'autopilot/references/driver.md'
@@ -47,10 +48,10 @@ STANDARD_MODULES = frozenset((
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
-    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'worktree_mode',
-             'run_branch', 'launch', 'runner_env', 'remove_runner_folder', 'spawn',
-             'break_external_review', 'kill_child',
-             'safe_point', 'attempt', 'classify', 'run', 'sleep_interruptible'],
+    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'runner_env',
+             'remove_runner_folder', 'spawn', 'break_external_review', 'kill_child',
+             'safe_point', 'attempt', 'classify', 'run', 'tries_used', 'sleep_interruptible'],
+    'launch': ['worktree_mode', 'run_branch', 'launch'],
     'scan': ['reader', 'take_output', 'read_line', 'scan_line', 'hold_or_join_warning', 'flush_warning',
              'post_warning',
              'scan_review', 'scan_design', 'take_epic_file', 'scan_epic_problems',
@@ -59,12 +60,19 @@ SUPERVISOR_METHODS = {
              'router_log_mark', 'take_selection', 'use_logged_selection', 'selection_from_log',
              'use_selection', 'count_model', 'record_router_pids'],
     'limits': ['new_limit', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
-               'restored_wait', 'wait_restored_limit'],
+               'restored_limit', 'late_reset', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
+               'give_up_limit',
+               'end_waiting_runner'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',
               'login_answered', 'login_pause', 'login_question_over', 'login_renewed',
-              'end_login', 'leave_login'],
+              'end_login', 'give_up_login', 'leave_login'],
     'network': ['wait_out_network', 'wait_restored_network', 'network_pause', 'give_up_network',
                 'note_progress', 'end_network'],
+    'waits': ['note_loss', 'forget_loss', 'note_work', 'sections', 'past_loss', 'wait_limit',
+              'wait_end', 'wait_over', 'no_return', 'end_wait', 'wait_subject', 'write_problem',
+              'solve_waits'],
+    'hang': ['watch_agent', 'slept', 'hang_wait', 'check_agent', 'end_agent', 'exit_after_hang',
+             'go_on_after_hang'],
     'prompts': ['send', 'detect_prompt', 'extract_draft', 'publish_draft', 'clean_draft', 'own_answer', 'handle_prompt',
                 'review_prompt', 'review_plan_file', 'process_inbox', 'take_stop', 'take_switch',
                 'take_answer', 'queue_answer_line', 'deliver', 'set_deadline', 'check_deadline',
@@ -77,7 +85,8 @@ SUPERVISOR_METHODS = {
     'survive': ['start_watch', 'watch_checkout', 'worktree_gone', 'leave_worktree',
                 'records_lost', 'check_loss', 'restore_records', 'reopen_log', 'rewrite_events',
                 'rewrite_shims', 'give_up_state', 'give_up_worktree'],
-    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'report_restart',
+    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'restore_losses',
+                'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
     'decision': ['decide_env', 'start_decision', 'run_decide', 'end_decision'],
@@ -385,8 +394,8 @@ class DocsMatchTheDriver(unittest.TestCase):
 
 
 TEST_ONLY_HOOKS = re.compile(
-    r'\b(AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|'
-    r'AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
+    r'\b(AUTOPILOT_AGENT_EXIT_WAIT_S|AUTOPILOT_AGENT_WAIT_S|AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|'
+    r'AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
 
 
 class TestOnlyHooksStayHidden(unittest.TestCase):
@@ -432,8 +441,9 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
     def test_driver_md_documents_each_hook_as_test_only(self):
         text = DRIVER_DOC.read_text(encoding='utf-8')
         hooks = text.split('### Test-Only Hooks', 1)[1].split('\n#', 1)[0]
-        for name in ('AUTOPILOT_CRASH_AT', 'AUTOPILOT_END_STAGES', 'AUTOPILOT_LOCK_STALE',
-                     'AUTOPILOT_MIRROR_FENCE', 'AUTOPILOT_NET_CHECK', 'AUTOPILOT_WATCHDOG'):
+        for name in ('AUTOPILOT_AGENT_EXIT_WAIT_S', 'AUTOPILOT_AGENT_WAIT_S', 'AUTOPILOT_CRASH_AT',
+                     'AUTOPILOT_END_STAGES', 'AUTOPILOT_LOCK_STALE', 'AUTOPILOT_MIRROR_FENCE',
+                     'AUTOPILOT_NET_CHECK', 'AUTOPILOT_WATCHDOG'):
             self.assertIn(f'`{name}=', hooks)
 
 
@@ -910,7 +920,7 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         body = self.section(self.README, '### Sleep and Network Loss')
         for text in (f'after {network.FIRST_PAUSE_S} seconds',
                      f'pauses of up to {network.LONGEST_PAUSE_S // 60} minutes',
-                     f'After {network.LONGEST_WAIT_S // 3600} hours with no progress',
+                     f"After {retry.SHIPPED['network']['wait'] // 3600} hours with no progress",
                      f'After {idlewake.IDLE_S // 60} minutes the watchdog sends a wake line, then '
                      f'{idlewake.RESENDS} more, {idlewake.RESEND_S // 60} minutes apart',
                      f'no activity for {idlewake.OLD_S // 3600} hours', 'no restart used'):
@@ -926,12 +936,54 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertIn(f'`{name}`', start)
 
-    def test_driver_md_has_the_restart_rule_of_a_lost_network(self):
-        from autopilot_driver.supervisor import network
-        self.assertIn('| network | a network error of the Claude or Codex CLI |',
-                      self.section('driver.md', '## Restart Policy'))
-        self.assertIn(f'`no network for {network.LONGEST_WAIT_S // 3600} hours` '
-                      '(`category: network`)', self.section('driver.md', '## The `wait` Report'))
+    def test_driver_md_has_the_restart_rule_and_the_end_of_each_long_wait(self):
+        policy = self.section('driver.md', '## Restart Policy')
+        self.assertIn('| network | a network error of the Claude or Codex CLI |', policy)
+        shown = {kind: retry.show(f'{kind}_wait', retry.SHIPPED[kind]['wait'])
+                 for kind in waits.KINDS}
+        for kind in ('network', 'usage'):
+            self.assertIn(f'`{kind}_wait` ({shown[kind]})', policy)
+        for heading, kind in (('## The Expired Login', 'login'), ('## The Lost Network', 'network')):
+            self.assertIn(f'| Limit | `{kind}_wait` ({shown[kind]}) after the first loss',
+                          self.section('driver.md', heading))
+        report = ' '.join(self.section('driver.md', '## The `wait` Report').split())
+        for text in (f"`no network for {shown['network']}` (`category: network`)",
+                     f"`no claude login for {shown['login']}` (`category: login`",
+                     f"`no reset of the usage limit for {shown['usage']}`"):
+            with self.subTest(text=text):
+                self.assertIn(text, report)
+        for name in waits.PROBLEMS:  # the classes of the problem records
+            with self.subTest(problem=name):
+                self.assertRegex(self.text('driver.md'),
+                                 rf'(?m)^\| [^|\n]*`{name}`[^|\n]* \| The story, `design` or `flow`')
+
+    def test_driver_md_has_the_rule_of_an_agent_process_that_hangs(self):
+        body = self.section('driver.md', '## The Hung Agent')
+        for case in (agentproc.ENDED, agentproc.WORKS, agentproc.SILENT):
+            self.assertIn(f'`{case}`', body)
+        for step in ('agent', 'agent_exit'):
+            value = retry.show(f'{step}_wait', retry.SHIPPED[step]['wait'])
+            self.assertIn(f'`{step}_wait` ({value})', body)
+        for text in (f'SIGKILL after {hang.GRACE_S} s', f'more than {hang.SLEEP_S} s between',
+                     f'category `{hang.CATEGORY}`', 'event `agent-ended`', 'class `agent`'):
+            with self.subTest(text=text):
+                self.assertIn(text, body)
+        self.assertIn(f'| {hang.CATEGORY} |', self.section('driver.md', '## Restart Policy'))
+        for name, heading in (('monitoring.md', '## Failure Triage'),
+                              ('recovery.md', '## Known Problems')):
+            with self.subTest(file=name):
+                self.assertIn('| `agent-ended` event', self.section(name, heading))
+
+    def test_no_document_asks_the_user_for_a_far_reset(self):
+        # the supervisor waits up to `usage_wait` and goes on by itself, also for a far reset
+        for path in sorted((ROOT / 'plugin').rglob('*.md')):
+            text = ' '.join(path.read_text(encoding='utf-8').split())
+            with self.subTest(file=path.name):
+                self.assertNotIn('LONG LIMIT', text)
+                self.assertNotRegex(text, r'(?i)no network for 24 hours|\b6 h away|6 h \|')
+        limits = self.section('limits.md', '## Long Limits: After the End of the Wait')
+        self.assertIn('While the wait lasts, ask nothing', limits)
+        self.assertIn('`usage_wait`', limits)
 
     def test_the_final_report_of_an_epic_waits_for_a_request_that_can_merge(self):
         # Story 14: the chat reports an epic only at `FLOW done`, and a conflict or a failed check
@@ -1325,7 +1377,7 @@ REPORTS = {
         ('../../autopilot-setup/SKILL.md', '## Stage 7 — Final Check'),
         ('../../autopilot-setup/references/final-check.md', '## Setup Is Complete')),
     'Report of a failure or a recovery': (('recovery.md', '## Guardrails'),),
-    'Report of a limit': (('limits.md', '## Long Limits: the Agent Decides'),),
+    'Report of a limit': (('limits.md', '## Long Limits: After the End of the Wait'),),
     'Report of a plan check': (('plan-check.md', '## Acting on the Verdict'),),
     'Report of a review': (('reviews.md', None),),
     '"What did it build?"': (('control.md', '## Mid-Run Requests'),)}
@@ -1844,7 +1896,7 @@ class ProgressBlockDocs(unittest.TestCase):
                 '`• Change ...`, `✓ Change ...`, `✗ Change ...`', '`⏱ <qid> no reply ...`',
                 '`⏩ ... (decide = 0)`', '`ACCOUNT CHANGED: <old> → <new> ...`',
                 '`⏸ The <tool> login does not work any more ...`')
-    OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`, `LONG LIMIT (...)`',
+    OUTSIDE = ('`LOST`, `QUIET WORKER`', '`LIMIT (...)`',
                '`WAKE: the usage limit reset ...`', '`FLOW stopping → stopped`',
                '`FLOW done ...`', '`NO NEWS`', '`SIDE s1 started ...`, `SIDE s1 ended ...`',
                '`waiting for you: <qid> (worker <label>)` in the flow line, or ` · waiting for you: '

@@ -155,6 +155,64 @@ class StartFailure(ConductCase):
         self.assertEqual(self.record()['design_session'], SID2)
 
 
+class FailedSession(ConductCase):
+    """A design session that failed gets the `recovery` question, also after a usage limit."""
+
+    def test_a_design_session_that_ended_on_a_usage_limit_asks(self):
+        self.finish(rel=None, result=False, status='failed')
+        st = common.read_json(self.sdir / 'state.json')
+        common.write_json(self.sdir / 'state.json', dict(st, limit={'handled_by': 'agent'}))
+        self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((q['question'], q['options'], q['recommend']),
+                         (conductor.ask_text('recovery', self.flow, SID),
+                          [conductor.STOP_FLOW, conductor.DESIGN_AGAIN], None))
+        self.creates.append(SID2)
+        questions.answer(q['qid'], choice=2)
+        self.step()
+        self.step()
+        self.assertEqual(self.record()['design_session'], SID2)
+
+    def resume(self, old, new):
+        """`AP resume` of the design session old: a new session with `restore_from`."""
+        meta = common.read_json(self.state / 'sessions' / old / 'session.json')
+        self.creates.append(new)
+        self.fake_create(self.flow, meta['target'])
+        sdir = self.state / 'sessions' / new
+        meta = common.read_json(sdir / 'session.json')
+        common.write_json(sdir / 'session.json', dict(meta, restore_from=old))
+        return sdir
+
+    def question_state(self, q):
+        return conductprompt.find_question(self.flow, q['qid'])['state']
+
+    def test_a_resume_of_the_user_cancels_the_question_and_the_conductor_follows_it(self):
+        # the owner action of the problem record is `AP resume <session>`
+        self.finish(rel=None, result=False, status='failed')
+        self.step()
+        [q] = self.driver_asks()
+        self.step()
+        self.assertEqual(self.question_state(q), 'open')  # no resume: it waits
+        resumed = self.resume(SID, SID2)
+        for _ in range(3):
+            self.assertIsNone(self.step())
+        self.assertEqual((self.question_state(q), self.record()['ask'], self.record()['state']),
+                         ('cancelled', None, 'running'))
+        self.epic()
+        self.finish(sdir=resumed)
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        self.assertEqual(len(self.reviews()), 1)  # the epic of the resumed session goes on
+
+    def test_a_resume_that_failed_too_gets_one_question_that_stays(self):
+        self.finish(rel=None, result=False, status='failed')
+        self.finish(rel=None, result=False, status='failed', sdir=self.resume(SID, SID2))
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((self.question_state(q), self.record()['ask']['qid']), ('open', q['qid']))
+
+
 class NoTimer(ConductCase):
     """The design stage has no other story to go on: its driver questions have no timer, and only
     an answer of the user stops the flow (Story 14). The fixture of the refused start."""

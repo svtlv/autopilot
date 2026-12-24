@@ -154,8 +154,8 @@ def handle(conductor, sid, story, session, st, ask, restart):
     question of the story; restart(extra): start the run of the story again with the extra runner
     flags (its session id, or None). None to go on, else the result of the stop path."""
     flow = conductor.flow
-    if long_limit(st) and st.get('phase') == REVIEW_PHASE and story['limit_rule'] != session \
-            and conductrules.skip_review(flow):
+    if long_limit(st) and not st['limit'].get('no_try') and st.get('phase') == REVIEW_PHASE \
+            and story['limit_rule'] != session and conductrules.skip_review(flow):
         return limit_rule(flow, sid, session, restart)
     entry = entry_of(story, session)
     if not entry['refs']:

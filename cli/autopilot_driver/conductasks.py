@@ -8,10 +8,10 @@ the commit, also for the final request. The texts hold ids and fixed words only,
 questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
 flow (`NO_TIMER`).
 
-Layer: it imports `ciwait`, `conductfix`, `epicstory` and `retry`. Only `conductend`,
+Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory` and `retry`. Only `conductend`,
 `conductepic` and `publishretry` import it.
 """
-from . import ciwait, conductfix, epicstory, retry
+from . import ciwait, conductfix, conductpush, epicstory, retry
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -40,6 +40,8 @@ WITH_NO_PROOF = {
                'open the pull request again, or run the publish command by hand', None),
     'unknown': ('the driver could not read the checks from the host',
                 'look at the login of gh or glab and at the pull request', None),
+    'no-network': ('the network was off for `network_wait`, so nobody could read the checks',
+                   'connect the network, then look at the pull request', None),
     'other-head': ('the pull request has another commit than the published one',
                    'look at the branch of the pull request', None),
     NO_REQUEST: ('the story has no pull request, so nobody can read its checks',
@@ -64,7 +66,7 @@ EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
     MERGE: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the conflict of the final '
             f'pull request is reached; {LOG}. {WAITS}'),
     EPIC_USER: ([STOP_FLOW, TRY_AGAIN], 'only you can act on the final pull request (a login, a '
-                f'check that cannot run or a closed request); {LOG}. {WAITS}'),
+                f'lost network, a check that cannot run or a closed request); {LOG}. {WAITS}'),
 }
 
 
@@ -112,7 +114,8 @@ def proof_key(entry, url):
     """The key of `WITH_NO_PROOF` for the CI record of a commit whose checks permit no merge."""
     if not url:
         return NO_REQUEST
-    return entry['cause'] if entry['cause'] == ciwait.OTHER_HEAD else entry['result']
+    causes = (ciwait.OTHER_HEAD, ciwait.NO_NETWORK)  # they say more than the result `unknown`
+    return entry['cause'] if entry['cause'] in causes else entry['result']
 
 
 def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
@@ -126,7 +129,9 @@ def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
 
 
 def solve_problems(flow, done, by):
-    """Each open problem of a missing proof is solved when done(its story) is true."""
+    """Each open problem of a missing proof or of a lost network is solved when done(its story) is
+    true: the owner can publish and merge a story by hand."""
     for pid, found in retry.problems(flow).items():
-        if (found['class'], found['state']) == (PROOF, retry.OPEN) and done(found['subject']):
+        if found['class'] in (PROOF, conductpush.NETWORK) and found['state'] == retry.OPEN \
+                and done(found['subject']):
             retry.solved(flow, pid, by)
