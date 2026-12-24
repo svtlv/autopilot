@@ -404,6 +404,7 @@ class Checks(Case):
         self.sup = supervisor.Supervisor(sdir)
         self.addCleanup(self.sup.log.close)
         self.sup.proc = mock.Mock(pid=RUNNER)
+        self.sup.watch_agent()
         self.sup.quiet_from = CLOCK - HOUR
         self.sup.last_output = CLOCK - 20 * MIN
         self.agent()

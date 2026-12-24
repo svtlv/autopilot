@@ -95,7 +95,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.limit_kept = bool(self.restored and self.state.get('limit'))
         self.limit_over = False  # this supervisor stopped a runner that waited on a limit
         self.disk_looked = None  # the refusal for which reset_ahead read the disk
-        self.watch_agent()
+        self.hang = None  # the agent that this attempt ended (hang.py)
         try:
             self.setup = model_setup(self.meta['repo'], self.meta.get('cli_args'),
                                      self.meta.get('executor'), self.meta.get('mode'))

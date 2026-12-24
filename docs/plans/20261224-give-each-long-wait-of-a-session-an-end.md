@@ -185,8 +185,8 @@ agent process under the runner
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] Check that a test covers each case: a resume at the reset, a reset after `usage_wait`, an unknown reset, a login and a network that do not come back, a process that does not exit, a long command before `agent_wait`, a hung command.
-- [ ] Run `python3 scripts/run_tests.py`. It must pass.
+- [x] Check that a test covers each case: a resume at the reset, a reset after `usage_wait`, an unknown reset, a login and a network that do not come back, a process that does not exit, a long command before `agent_wait`, a hung command.
+- [x] Run `python3 scripts/run_tests.py`. It must pass.
 
 ### Task 7: Update documentation
 
