@@ -64,8 +64,10 @@ class ResumeCase(TimeLimit, end_tests.EndCase):
     def fake_open(self, flow, sid):
         wt = Path(self.tmp.name) / 'wt' / sid
         if not wt.exists():
-            git(self.repo, 'worktree', 'add', '-q', '-b', f'story/{sid}', str(wt),
-                autopilot_epicgit.BRANCH)
+            there = git(self.repo, 'branch', '--list', f'story/{sid}')
+            git(self.repo, 'worktree', 'add', '-q', *(
+                (str(wt), f'story/{sid}') if there
+                else ('-b', f'story/{sid}', str(wt), autopilot_epicgit.BRANCH)))
         return super().fake_open(flow, sid)
 
     def fake_remote_sha(self, folder, remote, branch):
@@ -185,6 +187,25 @@ class Timeout(ResumeCase):
         self.assertEqual((self.stage(), self.open_questions()), ('ran', []))
         self.assertEqual(retry.problems(self.flow)[problem]['state'], retry.SOLVED)
 
+    def older_version(self, event, ref, work):
+        """The decision has no `head`: the commit that failed or conflicted counts then."""
+        with decide.record_lock(*decide.parse_ref(ref)):
+            rec = self.decision(ref)
+            self.assertTrue(rec.pop('head'))
+            decide.save(rec)
+        self.assertIsNone(conductprogress.fix_commit(self.flow, '1', event))
+        work()
+        self.times_out(ref)
+        self.advance()
+        self.assert_committed(ref)
+        self.assertEqual((self.stage(), self.cycle(event)['taken']), ('ran', ref))
+
+    def test_a_fix_of_the_checks_of_an_older_version_is_found(self):
+        self.older_version(CI, self.failed_checks(), lambda: self.commit('1', 'fix.txt'))
+
+    def test_a_conflict_fix_of_an_older_version_is_found(self):
+        self.older_version(MERGE, self.conflict()[0], self.model_merges_epic)
+
     def test_the_commit_of_a_model_that_the_user_stopped_waits_for_the_user(self):
         ref = self.failed_checks()
         self.commit('1', 'fix.txt')
@@ -216,6 +237,17 @@ class NotReady(ResumeCase):
         ref, _, _ = self.conflict()
         self.commit('1', 'other.txt')
         self.goes_on(ref)
+
+    def test_the_entry_of_an_older_conflict_does_not_count(self):
+        """The commit has the epic commit of that conflict, and not the one that conflicts now."""
+        _, old, other = self.conflict()
+        story = conductrec.story(self.record(), '1')
+        conductrec.update_story(self.flow, '1', progress=conductrec.stage_progress(
+            story, conflict={'story': '0' * 40, 'epic': git(self.repo, 'rev-parse', f'{other}~1')}))
+        self.commit('1', 'other.txt')
+        self.assertIsNone(conductprogress.fix_commit(self.flow, '1', MERGE, old))
+        fix = self.model_merges_epic()
+        self.assertEqual(conductprogress.fix_commit(self.flow, '1', MERGE, old), fix)
 
     def test_a_merge_that_is_still_open(self):
         ref, _, _ = self.conflict()
@@ -347,6 +379,27 @@ class Requeue(ResumeCase):
             self.advance()
         self.assertEqual((self.states()['1'], self.merged(), len(self.publishes), self.starts()),
                          ('done', [fix], 2, [1, 1]))
+
+    def test_a_removed_worktree_with_its_branch_needs_no_new_run(self):
+        self.to_ci()
+        git(self.repo, 'worktree', 'remove', '--force', str(self.worktree('1')))
+        self.queue_again()
+        self.advance()
+        self.assertEqual((self.stage(), self.states()['1'], self.starts()),
+                         ('ran', 'running', [1, 1]))
+
+    def test_a_killed_story_merge_goes_on_with_an_open_merge_in_the_story_worktree(self):
+        """`merging`: the published commit goes on, and the work in the worktree is not in it."""
+        self.to_merge()
+        sha = self.step_info()['published_sha']
+        tip = self.merges_epic()
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1'].update(state='merging', merging_sha=sha, conflicts=FILES,
+                                      conflict_sha=sha)
+        self.advance()
+        self.assertEqual((self.states()['1'], self.merged(), self.decisions(MERGE)),
+                         ('done', [sha], []))
+        self.assertEqual(self.open_merge(), tip)
 
     def test_a_run_with_no_publish_and_an_open_merge_is_not_published(self):
         self.ran()
@@ -583,6 +636,58 @@ class EpicCommit(TimeLimit, gate_tests.GateCase):
         self.assertIsNone(self.step())
         self.assertEqual(self.git.remote_head(), self.git.head())
         self.assertEqual(conductfix.used(self.epic_cycle(MERGE)), 0)
+
+    def refused_with_a_story_left(self, problem):
+        """The driver cannot push the committed merge, and a story is left: one question, and one
+        note for it. `Try again` of the user goes on."""
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['3'].update(state='queued')
+        for _ in range(3):
+            self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        self.assertEqual((why, openmerge.base_first(self.flow)), ('epic-publish', True))
+        [note] = self.notes('the conductor could not bring the base into the epic branch')
+        self.assertIn(problem, note['reason'])
+        return q
+
+    def goes_on(self, q):
+        self.answer(q, TRY_AGAIN)
+        self.step()
+        self.step()
+        self.assertEqual((self.git.remote_head(), openmerge.base_first(self.flow)),
+                         (self.git.head(), False))
+
+    def test_a_file_that_the_model_left_asks_the_user_while_a_story_is_left(self):
+        self.resolved()
+        scratch = self.git.worktree / 'scratch.txt'
+        scratch.write_text('notes\n', encoding='utf-8')
+        q = self.refused_with_a_story_left('not committed (scratch.txt)')
+        scratch.unlink()
+        self.goes_on(q)
+
+    def test_a_push_that_the_remote_refuses_asks_the_user_while_a_story_is_left(self):
+        self.resolved()
+        mine, tree = self.git.head(), self.git.worktree
+        git(tree, 'checkout', '-q', '--detach', 'HEAD~1')
+        (tree / 'host.txt').write_text('host\n', encoding='utf-8')
+        git(tree, 'add', 'host.txt')
+        git(tree, 'commit', '-qm', 'by hand')
+        git(tree, 'push', '-q', 'origin', f'HEAD:{autopilot_epicgit.BRANCH}')
+        theirs = git(tree, 'rev-parse', 'HEAD')
+        git(tree, 'checkout', '-q', autopilot_epicgit.BRANCH)
+        self.assertEqual(self.git.head(), mine)
+        q = self.refused_with_a_story_left('never forced')
+        self.assertEqual(self.git.remote_head(), theirs)
+        git(tree, 'merge', '-q', '--no-edit', theirs)
+        self.goes_on(q)
+
+    def test_the_open_merge_names_the_base_commit_also_after_the_base_moved(self):
+        self.conflict()
+        opened = openmerge.merge_head(self.git.worktree)
+        self.assertNotEqual(self.git.move_base({'base.txt': 'later\n'}), opened)
+        conductprogress.save_conflict(self.flow, EPIC)
+        self.assertEqual(conductrec.story(self.record(), EPIC)['progress']['conflict']['epic'],
+                         opened)
 
     def test_a_base_that_conflicts_again_starts_the_next_attempt_of_the_cycle(self):
         ref = self.resolved()

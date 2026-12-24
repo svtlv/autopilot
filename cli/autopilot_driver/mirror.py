@@ -41,7 +41,7 @@ MIRRORED = {
 }
 # kind: the folders whose subfolders hold plain files, each one mirrored (decisions/<id>/job.md,
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
-# (decisions/<id>/out/result.json, merges/<id>/files/0001-app.py.staged)
+# (decisions/<id>/out/result.json, merges/<id>/files/<hash>-app.py.staged)
 NESTED = {'flows': ('decisions', 'changes', 'merges')}
 # kind: the mirrored files with a number in the name: the plan explanation of each round
 NUMBERED = {'flows': re.compile(r'plan-explain-[0-9]+\.md')}

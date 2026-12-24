@@ -72,7 +72,6 @@ OFFLINE = 'offline'  # no question: the network is off, and the next pass tries 
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
 NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
-NO_BASE = 'the conductor could not bring the base into the epic branch'  # of a refused sync
 # the text of each news line of the gate (`epicstage` has the ids and the labels)
 BASE_MERGED = epicstage.text(epicstage.BASE)
 CONFLICT_FIXED = epicstage.text(epicstage.CONFLICT)
@@ -164,7 +163,7 @@ def conflict_files(info, files=None):
     """The conflict files that the event text names: the given ones, else the unmerged files of an
     open merge in the epic worktree."""
     wt = epicstory.worktree_of(info)
-    if files is None and wt and Path(wt).is_dir() and epicsync.merge_open(wt):
+    if files is None and wt and Path(wt).is_dir() and openmerge.merge_head(wt):
         files = epicsync.unmerged(wt)
     return list(files or ())
 
@@ -172,10 +171,15 @@ def conflict_files(info, files=None):
 def base_cycle(conductor, info):
     """One step of the cycle `merge-conflict` while stories are left (a change or a requeue came
     after its start): their merges wait for it (`openmerge.base_first`). It asks no limit question:
-    the story merges go on then, and the gate asks it later (`open_cycle`)."""
-    if conductend.enabled() and openmerge.base_first(conductor.flow, info):
-        return cycle(conductor, MERGE, info, ask=lambda _why: None)
-    return None
+    the story merges go on then, and the gate asks it later (`open_cycle`). A refused sync asks
+    `epic-publish` here too: no story can merge before the user acts."""
+    if not (conductend.enabled() and openmerge.base_first(conductor.flow, info)):
+        return None
+    asked = epic_record(conductor.flow)['ask']
+    if asked and asked.get('why') == EPIC_PUBLISH:
+        return wait_epic(conductor, asked)
+    return cycle(conductor, MERGE, info, ask=lambda why: ask_epic(conductor, why)
+                 if why == EPIC_PUBLISH else None)
 
 
 def cycle(conductor, event, info, files=None, ask=None):
@@ -278,8 +282,7 @@ def base(conductor, info, ask=None):
         problem = conductprompt.problem_of(exc, '')
         if conductpush.offline(flow, 'merge of the base into the epic branch', problem):
             return None
-        if not conductprompt.logged(flow, kind='note', text=NO_BASE, reason=problem):
-            note(flow, NO_BASE, problem)  # once: `base_cycle` asks nothing and tries in each pass
+        note(flow, 'the conductor could not bring the base into the epic branch', problem)
         return ask(EPIC_PUBLISH)
     if got['result'] == epicsync.OFFLINE:
         return None

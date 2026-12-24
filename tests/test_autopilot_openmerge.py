@@ -103,7 +103,8 @@ class StoryWorktree(OpenCase):
         self.try_merge(wt, EPIC)
         self.model_works(wt)
         before = self.snapshot(wt)
-        self.assertEqual(openmerge.settle_story(self.flow, self.info(), '1', wt), tip)
+        kept = openmerge.settle_worktree(self.flow, '1', wt)
+        self.assertEqual(kept['conflicts'], ['also.txt', 'shared.txt'])
         work = openmerge.story_work(self.flow, '1')  # before the next fix attempt
         self.assertEqual((work['open'], work['files']), (tip, ['also.txt']))
         self.assertEqual(self.snapshot(wt), before)
@@ -119,7 +120,7 @@ class StoryWorktree(OpenCase):
             (wt / 'shared.txt').write_text(f'story {sid}\n', encoding='utf-8')
             git(wt, 'add', 'shared.txt')
             before[sid] = self.snapshot(wt)
-            self.assertIsNone(openmerge.settle_story(self.flow, self.info(), sid, wt))
+            self.assertEqual(openmerge.settle_worktree(self.flow, sid, wt), {})
             self.is_clean(wt)
         [(first, rec)], [(second, _)] = self.saved('1'), self.saved('2')
         self.assertEqual((rec['kind'], rec['head'], rec['worktree']),
@@ -269,6 +270,133 @@ class EpicWorktree(OpenCase):
         self.assertEqual(second.name, f'{first.name}-2')
         self.assertEqual([folder for folder, _ in self.saved()], [second, first])
 
+    def test_a_kill_or_a_refused_abort_after_the_clean_up_loses_no_edit(self):
+        """The save is complete, the worktree has the staged texts again, and the merge is open."""
+        self.base_merge()
+        self.model_works(self.wt)
+        (self.wt / 'plan.txt').write_text('planned\n', encoding='utf-8')
+        git(self.wt, 'add', '-N', 'plan.txt')  # Git refuses to abort over it
+        before, real = self.snapshot(self.wt), steps.git
+
+        def no_abort(wt, *args, **kwargs):
+            return (128, 'refused') if args[:2] == ('merge', '--abort') else real(wt, *args, **kwargs)
+
+        with mock.patch.object(Path, 'unlink', side_effect=Interrupted), \
+                self.assertRaises(Interrupted):  # plan.txt left the index, and the file is there
+            openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        with mock.patch.object(steps, 'git', no_abort), \
+                self.assertRaisesRegex(flows.FlowError, 'the work of the merge is saved in'):
+            openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.assertNotEqual(self.snapshot(self.wt), before)
+        folder = openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.is_clean(self.wt)
+        self.assertFalse((self.wt / 'plan.txt').exists())
+        self.assertEqual([found for found, _ in self.saved()], [folder])  # one save for all of it
+        self.assertEqual(self.sync()['files'], ['also.txt'])
+        self.assertEqual(self.snapshot(self.wt), before)
+        self.assertEqual((self.wt / 'plan.txt').read_text(encoding='utf-8'), 'planned\n')
+
+    def test_a_link_a_folder_and_a_name_that_is_no_text_survive(self):
+        """The conflict file has a byte in its name that is no UTF-8 text."""
+        odd = os.fsdecode(b'caf\xe9.txt')
+        try:
+            (self.wt / odd).write_text('x', encoding='utf-8')
+        except OSError:
+            self.skipTest('the file system refuses the name')
+        (self.wt / odd).unlink()
+        self.work(self.wt, {odd: 'epic\n'}, 'epic work')
+        self.move_base({odd: 'base\n'})
+        self.assertEqual(self.sync()['result'], epicsync.CONFLICT)
+        (self.wt / odd).write_text('half\n', encoding='utf-8')
+        (self.wt / 'sub').mkdir()
+        (self.wt / 'sub' / 'new.txt').write_text('new\n', encoding='utf-8')
+        os.symlink('shared.txt', self.wt / 'link')
+        git(self.wt, 'add', 'sub/new.txt', 'link')
+        folder = openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.is_clean(self.wt)
+        self.assertFalse((self.wt / 'link').is_symlink())
+        work = openmerge.epic_work(self.flow)
+        self.assertEqual((work['files'], work['left']), (['caf\ufffd.txt'], []))
+        self.assertEqual(work['back'], ['caf\ufffd.txt', 'link', 'sub/new.txt'])
+        '\n'.join(work['back'] + work['files']).encode('utf-8')  # the job of the model is UTF-8
+        self.assertEqual((self.wt / odd).read_text(encoding='utf-8'), 'half\n')
+        self.assertEqual((self.wt / 'sub' / 'new.txt').read_text(encoding='utf-8'), 'new\n')
+        self.assertEqual(os.readlink(self.wt / 'link'), 'shared.txt')
+        self.assertEqual(openmerge.saves(self.flow, 'epic')[0][0], folder)
+
+    def test_a_damaged_and_a_lost_copy_are_named_and_the_other_files_come_back(self):
+        self.base_merge()
+        self.model_works(self.wt)
+        folder = openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        files = self.saved()[0][1]['files']
+        (folder / files['also.txt']['work']['copy']).unlink()
+        (folder / files['tool.sh']['staged']).write_text('damaged\n', encoding='utf-8')
+        work = openmerge.epic_work(self.flow)
+        self.assertEqual((work['back'], work['left']),
+                         (['keep me.txt', 'old.txt', 'shared.txt'], ['also.txt', 'tool.sh']))
+        self.assertEqual((self.wt / 'tool.sh').read_text(encoding='utf-8'), 'start\n')
+        self.assertTrue(self.saved()[0][1]['restored'])
+
+    def test_a_file_that_changes_during_the_save_stops_the_abort(self):
+        self.base_merge()
+        self.model_works(self.wt)
+        real = openmerge.write_record
+
+        def changes(folder, record):
+            real(folder, record)
+            (self.wt / 'also.txt').write_text('more\n', encoding='utf-8')
+
+        with mock.patch.object(openmerge, 'write_record', changes), \
+                self.assertRaisesRegex(openmerge.SaveFailed, 'changed during the save'):
+            openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.assertTrue(openmerge.merge_head(self.wt))
+        self.assertEqual((self.wt / 'also.txt').read_text(encoding='utf-8'), 'more\n')
+
+    def test_a_conductor_that_ended_holds_no_story_merge(self):
+        """Nobody goes on with the merge of the base, so `design merge` by hand saves it."""
+        self.story(self.flow, '1', {'story.txt': 'story\n'})
+        self.base_merge()
+        for fields in ({'state': 'done'}, {'state': 'stopped'},
+                       {'state': 'running', 'refused': 'no progress'}):
+            self.conductor()
+            self.assertTrue(openmerge.base_first(self.flow))
+            conductrec.update(self.flow, **fields)
+            self.assertFalse(openmerge.base_first(self.flow), fields)
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertEqual([rec['kind'] for _, rec in self.saved()], [openmerge.BASE])
+
+    def test_a_remote_that_is_ahead_changes_nothing_under_an_open_base_merge(self):
+        self.story(self.flow, '1', {'story.txt': 'story\n'})
+        ahead = self.work(self.wt, {'host.txt': 'host\n'}, 'pressed on the host')
+        git(self.wt, 'push', '-q', 'origin', EPIC)
+        git(self.wt, 'reset', '-q', '--hard', 'HEAD~1')
+        self.move_base({'new.txt': 'base\n'})
+        git(self.wt, 'fetch', '-q', 'origin', self.branch)
+        self.try_merge(self.wt, '--no-commit', 'FETCH_HEAD')
+        before = self.snapshot(self.wt)
+        self.conductor()
+        self.assertEqual(conductpush.merge_story(self.flow, '1'), ({'waits': True}, None))
+        self.assertEqual((self.snapshot(self.wt), self.saved()), (before, []))
+        self.conductor(refs=[f'{self.flow}.d1'], exhausted=True)
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertTrue(steps.is_ancestor(self.wt, ahead, EPIC))
+        self.assertEqual(len(self.saved()), 1)
+
+    def test_a_killed_merge_of_another_story_waits_for_the_base_with_no_error(self):
+        for sid in ('1', '2'):
+            self.story(self.flow, sid, {f'{sid}.txt': 'story\n'})
+        with mock.patch.object(epicmerge, 'merge_commit', side_effect=Interrupted):
+            self.assertRaises(Interrupted, epicmerge.merge_step, self.flow, '1')
+        self.base_merge()
+        self.conductor()
+        self.assertEqual(conductpush.merge_story(self.flow, '2'), ({'waits': True}, None))
+        log = self.state / 'flows' / self.flow / 'decisions.jsonl'
+        self.assertNotIn('cannot finish', log.read_text(encoding='utf-8') if log.exists() else '')
+        self.assertEqual(self.info()['steps']['1']['state'], 'merging')  # its journal goes on later
+        self.conductor(refs=[f'{self.flow}.d1'], exhausted=True)
+        self.assertEqual(epicmerge.merge_step(self.flow, '2')['settled'],
+                         [{'step': '1', 'state': 'done'}])
+
     def test_a_merge_that_a_model_made_with_fetch_head_is_a_base_merge(self):
         self.work(self.wt, {'shared.txt': 'epic\n'}, 'epic work')
         self.move_base({'shared.txt': 'base\n'})
@@ -279,6 +407,11 @@ class EpicWorktree(OpenCase):
         git(self.repo, 'update-ref', '-d', f'refs/remotes/origin/{self.branch}')
         git(self.repo, 'reset', '-q', '--hard', 'HEAD~1')  # only the message names the base now
         self.assertEqual(openmerge.kind_of(self.info(), 'epic', self.wt, head), openmerge.BASE)
+        # the new merge names the commit in its markers: the file has no work, so it gets no name
+        openmerge.save_and_abort(self.flow, self.info(), 'epic', self.wt)
+        self.assertEqual(self.sync()['files'], ['shared.txt'])
+        restored = self.saved()[0][1]['restored']
+        self.assertEqual((restored['files'], restored['left']), ([], []))
 
 
 if __name__ == '__main__':

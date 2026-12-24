@@ -52,11 +52,6 @@ def result(kind, wt, branch, merged=False, pushed=False, files=()):
     return {'result': kind, 'merged': merged, 'pushed': pushed, 'files': list(files), 'head': head}
 
 
-def merge_open(wt):
-    """True while a merge is open in the worktree: MERGE_HEAD exists."""
-    return steps.git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')[0] == 0
-
-
 def unmerged(wt):
     """The files that the open merge of the worktree has not merged yet."""
     _, names = steps.git(wt, 'diff', '--name-only', '--diff-filter=U')
