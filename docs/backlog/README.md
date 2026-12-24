@@ -141,6 +141,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The epic gate then never merges the base, so the final request can stay behind it.
 79. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
+80. [Do not take a commit of the owner as the fix after `AP resume` of a decision](20261224-autopilot-owner-commit-before-a-decision-resume.md) (P3).
+    A commit between the end of a model and the resume counts as the commit of the resumed model.
 
 ## Not worth doing now (`worth: no`)
 

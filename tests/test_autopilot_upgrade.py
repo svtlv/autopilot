@@ -72,7 +72,9 @@ NEW_KEYS = {
                       'starts its model',
         '.at_start': 'the facts of the start: a recovery of a lost record compares them',
         '.grant': 'the question, its author and the starts of an accepted answer (`fixtries`)',
-        '.head': 'the head of the story branch when the model started (`conductprogress`)'},
+        '.head': 'the head of the story branch when the model started (`conductprogress`)',
+        '.starts[].head': 'the head of the story branch before this start',
+        '.end_head': 'the tip that a model made: a commit of the owner is no fix (`decide`)'},
     FLOW + 'conductor.json': {
         '.commits': 'the CI record of each commit (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',

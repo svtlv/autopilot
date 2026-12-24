@@ -522,14 +522,16 @@ def asked(conductor, sid, event, entry, view, ask, attempt):
 
 def takes(flow, sid, event, entry, view):
     """True when the commit of the decision that gave up is there: its open question is cancelled,
-    and the caller goes on with that commit. False also for a model that the user stopped."""
+    and the caller goes on with that commit. The commit must be one of a model (`end_head`), unless
+    the user answered the question. False also for a model that the user stopped."""
     if view.get('problem') == USER_STOP:
         return False
-    stage = conductprogress.open_stage(flow, sid, event, view.get('head'))
+    q = conductprompt.find_question(flow, view.get('driver_question'))
+    end = conductprogress.ANY if conductanswer.by_of(q) == 'user' else view.get('end_head')
+    stage = conductprogress.open_stage(flow, sid, event, view.get('head'), end)
     if stage == conductprogress.FIX:
         return False
     why = f"the commit of decision {view['ref']} is there"
-    q = conductprompt.find_question(flow, view.get('driver_question'))
     if q is not None and flows.unanswered(q):
         questions.cancel(flow, why, qid=q['qid'])
     retry.solved(flow, decidetries.problem_id(view), why)
