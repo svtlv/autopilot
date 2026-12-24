@@ -179,7 +179,7 @@ class Repaired(LegacyDecision):
         self.assertEqual(set(rec), set(json.loads(self.before[
             self.job.with_name('decision.json').relative_to(self.state).as_posix()])))
         self.assertEqual(sorted(p.name for p in self.job.parent.iterdir()),
-                         ['decision.json', 'event.txt', 'job.md', 'out'])
+                         ['decision.json', 'event.txt', 'job.md', 'out', 'starts.json'])
         self.assert_same_formats()
 
     def test_the_model_that_the_lost_supervisor_left_ends_first(self):

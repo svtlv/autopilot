@@ -12,14 +12,14 @@
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
 | 1 | Build one retry rule with its limits in the config | none | done | `docs/plans/20261223-build-one-retry-rule-with-its-limits-in-the-config.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-1-build-one-retry-rule-with-its-limits-in` | [#29](https://github.com/svtlv/autopilot/pull/29) |
-| 2 | Keep the conductor alive when a decision record cannot be read | 1 | running | `docs/plans/20261223-keep-the-conductor-alive-when-a-decision-record-cannot-be-read.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-2-keep-the-conductor-alive-when-a-decision` | — |
+| 2 | Keep the conductor alive when a decision record cannot be read | 1 | done | `docs/plans/20261223-keep-the-conductor-alive-when-a-decision-record-cannot-be-read.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-2-keep-the-conductor-alive-when-a-decision` | [#33](https://github.com/svtlv/autopilot/pull/33) |
 | 3 | Give the CI wait an end and retry a job with no runner | 1 | done | `docs/plans/20261223-give-the-ci-wait-an-end-and-retry-a-job-with-no-runner.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-3-give-the-ci-wait-an-end-and-retry-a-job` | [#30](https://github.com/svtlv/autopilot/pull/30) |
-| 4 | Resume a conflict and apply an accepted retry | 1 | running | `docs/plans/20261223-resume-a-conflict-and-apply-an-accepted-retry.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-4-resume-a-conflict-and-apply-an-accepted` | [#31](https://github.com/svtlv/autopilot/pull/31) |
-| 5 | Retry the publish and wait for a clean worktree | 1 | queued | — | — | — |
-| 6 | Start the conductor again for a story that is queued again | 2, 4 | queued | — | — | — |
-| 7 | Give each long wait of a session an end | 1 | queued | — | — | — |
-| 8 | End each flow with its final pull request, as a draft while a problem is open | 3, 4, 5, 6, 7 | queued | — | — | — |
-| 9 | Report each problem and prove the recovery with whole flows | 8 | queued | — | — | — |
+| 4 | Resume a conflict and apply an accepted retry | 1 | done | `docs/plans/20261223-resume-a-conflict-and-apply-an-accepted-retry.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-4-resume-a-conflict-and-apply-an-accepted` | [#31](https://github.com/svtlv/autopilot/pull/31) |
+| 5 | Retry the publish and wait for a clean worktree | 1 | running | `docs/plans/20261224-retry-the-publish-and-wait-for-a-clean-worktree.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-5-retry-the-publish-and-wait-for-a-clean-w` | — |
+| 6 | Start the conductor again for a story that is queued again | 2, 4 | blocked | — | — | — |
+| 7 | Give each long wait of a session an end | 1 | running | `docs/plans/20261224-give-each-long-wait-of-a-session-an-end.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-7-give-each-long-wait-of-a-session-an-end` | — |
+| 8 | End each flow with its final pull request, as a draft while a problem is open | 3, 4, 5, 6, 7 | blocked | — | — | — |
+| 9 | Report each problem and prove the recovery with whole flows | 8 | blocked | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal

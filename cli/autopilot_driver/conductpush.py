@@ -30,8 +30,8 @@ Rules:
 `publish_story` and `no_network` for the run of a SIMPLE flow, which has no story and no epic.
 
 Layer: it imports `common`, `conductprompt`, `decide`, `epicmerge`, `epicstory`, `flows`, `gitlock`,
-`journal`, `netwait`, `publish`, `readiness`, `remotes`, `retry` and `steps`. `conductend`,
-`conductepic`, `conductsimple` and `epicsync` import it.
+`journal`, `netwait`, `openmerge`, `publish`, `readiness`, `remotes`, `retry` and `steps`.
+`conductend`, `conductepic`, `conductsimple` and `epicsync` import it.
 """
 import argparse
 import contextlib
@@ -41,8 +41,8 @@ import os
 import sys
 
 from . import (
-    common, conductprompt, decide, epicmerge, epicstory, flows, gitlock, journal, netwait, publish,
-    readiness, remotes, retry, steps)
+    common, conductprompt, decide, epicmerge, epicstory, flows, gitlock, journal, netwait, openmerge,
+    publish, readiness, remotes, retry, steps)
 
 # what a refused publish or merge raises: `common.die`, a wrong state, a held lock or a lost folder
 REFUSALS = (SystemExit, flows.FlowError, common.LockTimeout, journal.JournalError, OSError)
@@ -88,11 +88,14 @@ def publish_story(flow, sid, session, wt, title=None, body_file=None):
 def merge_story(flow, sid, expect=None, expect_pr=None):
     """`AP design merge <sid>`, outside the story worktree that its cleanup removes: (its result,
     the problem or None). A `done` story gets only its cleanup again. expect, expect_pr: the checked
-    commit and request; another published one gives {'changed': True}."""
+    commit and request; another published one gives {'changed': True}. {'waits': True}: the merge of
+    the base into the integration branch must end first."""
     try:
         out = epicmerge.merge_step(flow, sid, expect, expect_pr)
     except epicmerge.CommitChanged:
         return {'changed': True}, None
+    except openmerge.MergeWaits:
+        return {'waits': True}, None
     except REFUSALS as exc:
         return {}, conductprompt.problem_of(exc, '')
     if out.get('merged'):
@@ -137,7 +140,9 @@ def pushed_elsewhere(flow, step):
 
 
 def in_epic(flow, tip):
-    """True when the integration branch on the remote has the commit tip."""
+    """True when the integration branch on the remote has the commit tip (None: no commit)."""
+    if not tip:
+        return False
     folder, remote, _ = epic_remote(flow)
     branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
     there = remotes.remote_sha(folder, remote, branch) if remote and branch else ''
@@ -233,7 +238,7 @@ def no_network(flow, place, branch, cause, what, problem, subject, command):
     address = remotes.connect_url(url, folder)
     if not address or netwait.online(address) \
             or remotes.remote_sha(folder, remote, branch) is not None:
-        retry.clear(flow, NETWORK)  # the network is on: the next loss has its own start
+        retry.clear_step(flow, NETWORK)  # the network is on: the next loss has its own start
         return False
     since, over = retry.wait_for(flow, NETWORK, subject, cause)
     if over:
@@ -250,7 +255,7 @@ def no_network(flow, place, branch, cause, what, problem, subject, command):
 def went_through(flow, subject):
     """A publish, a merge or a push of the story worked: the network is on, so each wait of the flow
     for it ends, and the problems of the waits of this story are solved."""
-    retry.clear(flow, NETWORK)
+    retry.clear_step(flow, NETWORK)
     for cause in retry.NETWORK_CAUSES:
         retry.solved(flow, f'{NETWORK}:{subject}:{cause}', 'the network is back')
 

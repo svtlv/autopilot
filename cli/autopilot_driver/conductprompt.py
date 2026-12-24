@@ -30,6 +30,10 @@ again` starts one new decision, `Stop the story` gives the caller the action `st
 user stops the flow, a timer blocks one story, see `conductstop`; a free reply of the user counts as
 a retry, and so does a timer or a cancel on a story that no other story can replace).
 
+A decision whose record is lost has two ends (`decidelost`). `closed`: the prompt is answered, so
+nothing is left to do. `unrecovered`: a story of `steps` gets the action `stop` with `by: recovery`,
+which blocks it only. Else the driver question comes, then the way of `gave-up`.
+
 While a decision runs, the prompt holds no safety deadline: the conductor posts the message of
 `AP extend --never` (`hold`). Else the supervisor would answer it with the fallback after 3 x the
 runtime wait, while each start of the decision can run `decision_wait`, with retries after a delay.
@@ -50,7 +54,7 @@ Each step finds its earlier work first (the record, then the decisions of the pr
 answer in the inbox), so a kill between a start and the record write starts nothing twice.
 `catch_up` advances the decisions of closed prompts of one kind: their outcome comes after the
 prompt closed. The prompt that still waits in its session is not closed: the story stages run
-more than one plan session at a time.
+more than one plan session at a time. A session whose state is lost shows no closed prompt.
 
 A flow in `flows.QUIET_STATES` gets no model, no question and no answer. As the conductor exits
 on such a flow, `unhold` gives a held prompt its safety deadline again: `flow stop --after-task`
@@ -60,12 +64,12 @@ The conductor modules (`conductor`, `conductstory`, `conductfail`) share the hel
 module: `note`, `error_of`, `problem_of` and `driver_question` (the driver question of the
 conductor, asked once: an open one with the same text is reused).
 
-The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer` and
-`answer_of` live in `conductanswer`; the other modules call them here.
+The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer`, `chosen`,
+`answer_of` and `log_trivial` live in `conductanswer`; the other modules call them here.
 
 Layer: it imports `answers`, `capabilities`, `changes`, `common`, `conductanswer`, `conductrec`,
-`conductrules`, `decide`, `decidebudget`, `flows`, `gate`, `patterns`, `questions`, `simplestory`,
-`supervisor/` and `watch`.
+`conductrules`, `decide`, `decidebudget`, `decidejob`, `decidelost`, `flows`, `gate`, `patterns`,
+`questions`, `simplestory`, `supervisor/` and `watch`.
 """
 import contextlib
 import hashlib
@@ -74,7 +78,7 @@ from typing import NamedTuple, Optional
 
 from . import (
     answers, capabilities, changes, common, conductanswer, conductrec, conductrules, decide,
-    decidebudget, decidejob, flows, gate, questions, simplestory)
+    decidebudget, decidejob, decidelost, flows, gate, questions, simplestory)
 from .patterns import PLAN_CONTINUE_Q, START_STORY_Q
 from .supervisor.prompts import fallback_answer
 from .watch import answer_lock
@@ -118,6 +122,7 @@ session_folder, short, remember = (
     conductanswer.session_folder, conductanswer.short, conductanswer.remember)
 logged, prompt_state = conductanswer.logged, conductanswer.prompt_state
 take_answer, answer_of = conductanswer.take_answer, conductanswer.answer_of
+log_trivial, chosen = conductanswer.log_trivial, conductanswer.summary_of
 
 
 def handled_key(sid, waiting):
@@ -376,16 +381,16 @@ def number(did):
 def newest_decision(flow, event, subject, after=None):
     """The ref of the newest decision of the flow with this event and subject and an id above
     after (a decision id `d<N>`), or None: a kill can come between a start and the record
-    write."""
+    write. A decision that replaced a lost one (`recovery`) is found through the lost one only."""
     root, best = decide.decisions_dir(flow), None
     for folder in sorted(root.iterdir()) if root.is_dir() else ():
         n = number(folder.name)
         if not n or n <= number(after):
             continue
-        rec = common.read_json(folder / 'decision.json', {})
-        if isinstance(rec, dict) and rec.get('event') == event \
-                and rec.get('subject') == subject and (best is None or n > best[0]):
-            best = (n, rec.get('ref'))
+        rec = decidelost.facts_of(flow, folder.name)  # also of a record that cannot be read now
+        if rec['event'] == event and not rec.get('recovery') \
+                and rec['subject'] == subject and (best is None or n > best[0]):
+            best = (n, decide.ref_of(flow, folder.name))
     return best[1] if best else None
 
 
@@ -423,11 +428,19 @@ def event_text(sid, waiting, kind=DESIGN, left=()):
     return '\n'.join(lines)
 
 
+def source_of(flow, sid, waiting, kind=DESIGN):
+    """The event, the subject, the event text and the review findings (None: it needs none) of a
+    decision of the open prompt."""
+    state = common.read_json(session_folder(sid) / 'state.json', {}) or {}
+    return {'event': event_of(waiting, kind), 'subject': subject_of(sid, waiting),
+            'text': event_text(sid, waiting, kind, open_changes(flow, sid, kind)),
+            'findings': decidejob.findings_of(waiting, state)}
+
+
 def start(flow, sid, waiting, kind=DESIGN):
     """Hold the prompt, then start a decision for it; its ref, or None for a quiet flow."""
     hold(sid, waiting)
-    text = event_text(sid, waiting, kind, open_changes(flow, sid, kind))
-    view = decide.start(flow, event_of(waiting, kind), text, subject_of(sid, waiting))
+    view = decide.start(flow, **source_of(flow, sid, waiting, kind))
     return view['ref'] if view else None
 
 
@@ -456,7 +469,11 @@ def ask_no_start(flow, sid, waiting, rec, key, kind=DESIGN):
 
 def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
     """Advance the decision of the open prompt one step and act on its outcome."""
-    view = decide.advance(ref)
+    view = decide.advance(ref, source=lambda: source_of(flow, sid, waiting, kind))
+    if view.get('state') == decide.CLOSED:
+        return {'did': 'closed', 'key': key}  # its answer is there: nothing more to record
+    if view.get('state') == decide.UNRECOVERED:
+        return unrecovered(flow, sid, waiting, rec, key, ref, view, kind)
     if view.get('state') != 'settled':
         hold(sid, waiting)  # also after a retry of decide or a restart of the conductor
         return {'did': 'decision', 'key': key, 'ref': ref, 'state': view.get('state')}
@@ -479,11 +496,23 @@ def find_question(flow, qid):
         if qid else None
 
 
-def chosen(q):
-    """The answer summary of an answered question, else None (open, cancelled, stale)."""
-    if not q or q.get('state') != 'answered':
-        return None
-    return (q.get('answer') or {}).get('summary')
+def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):
+    """The record of the decision ref is lost, and its recovery gave no result: nobody guesses an
+    answer. A stop answer that the user gave before stops the flow. A story of `steps` gets the action
+    `stop` with no user, which blocks it only. Else one driver question comes, and then `gave_up`; a
+    review prompt with no start left needs none."""
+    story = view['story'] or decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
+    qid = view['driver_question']
+    by = 'user' if conductanswer.user_stops(find_question(flow, qid)) else conductanswer.RECOVERY
+    if by == 'user' or conductanswer.blockable(flow, story):
+        return {'did': 'stop', 'key': key, 'ref': ref, 'qid': qid, 'reason': kind.stop_reason,
+                'by': by}
+    if kind_of(waiting, kind) != 'review' or decidebudget.session_has_start(flow, sid):
+        view = decidelost.asked(ref, view)
+    if view is None:
+        hold(sid, waiting)
+        return {'did': 'decision', 'key': key, 'ref': ref, 'state': decide.UNRECOVERED}
+    return gave_up(flow, sid, waiting, rec, key, view, kind)
 
 
 def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
@@ -526,55 +555,36 @@ def out_of_starts(flow, sid, waiting, rec, key, q, kind=DESIGN):
         or ask_no_start(flow, sid, waiting, rec, key, kind)
 
 
-def log_trivial(flow, view):
-    """Log a prompt that the decision model answered, once: `kind decision`, `by agent`, the
-    text `<question> → <answer summary>`, the reason `trivial: <why>` and `trivial: true`."""
-    ref, subject = view['ref'], view.get('subject') or {}
-    if logged(flow, decision=ref, trivial=True):
-        return
-    sid, prompt_id = subject.get('session'), subject.get('prompt')
-    question, summary, why, _ = answer_of(sid, prompt_id)
-    question = short(question) or f'prompt {prompt_id} of session {sid}'
-    summary = short(summary or view.get('summary')) or 'answered'
-    why = short(why or view.get('summary')) or 'the decision model answered it'
-    common.log_decision(common.flow_dir(flow), kind='decision', by='agent',
-                        text=f'{question} → {summary}', reason=f'trivial: {why}', trivial=True,
-                        decision=ref, session=sid, prompt=prompt_id)
-
-
-def still_open(key):
-    """True when the prompt of a handled key still waits in its session (the session id and the
-    prompt id of the key)."""
-    sid, _, rest = key.partition(':')
-    st = common.read_json(session_folder(sid) / 'state.json', {}) or {}
-    return st.get('status') == 'waiting' \
-        and str((st.get('waiting') or {}).get('id')) == rest.partition(':')[0]
-
-
 def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
     """Advance the decision of each handled prompt of this kind (its events) that is not open
     (`waiting` of the session sid, or a prompt that still waits in another session): log a
-    trivial answer, and cancel the open driver question of a decision that gave up, since its
-    prompt is closed. The decision is abandoned: a closed prompt never opens again (its id is the
-    seq of its own event), so no retry starts a model for it. The results, one dict for each decision that changed."""
+    trivial answer, and cancel the open driver question of a decision that gave up or is
+    `unrecovered`, since its prompt is closed. The decision is abandoned: a closed prompt never opens
+    again (its id is the seq of its own event), so no retry starts a model for it. The mark stays for
+    good, so a prompt that nobody knows now waits for the next pass (`conductanswer.still_open`). A
+    decision whose record cannot be read has the event of its `job.md`; with no known event it goes
+    on too. The results, one dict for each decision that changed."""
     if decide.flow_quiet(flow):
         return []
     skip = handled_key(sid, waiting) if waiting else None
     events = {kind.event, kind.review_event} - {None}
     done = []
     for key, ref in sorted(((rec or {}).get('handled') or {}).items()):
-        if key == skip or not decide.REF_RE.fullmatch(str(ref)) or still_open(key) \
-                or decide.read_record(*decide.parse_ref(ref)).get('event') not in events:
+        if key == skip or not decide.REF_RE.fullmatch(str(ref)) \
+                or conductanswer.still_open(flow, key):
+            continue
+        if decide.event_of(ref) not in (*events, None):
             continue
         view = decide.advance(ref, abandon=True)
-        if view.get('state') != 'settled':
+        if view.get('state') not in decide.ENDED:
             continue
-        if view.get('outcome') == 'answered' and not logged(flow, decision=ref, trivial=True):
+        if view.get('outcome') == 'answered' \
+                and not logged(flow, decision=view['ref'], trivial=True):
             log_trivial(flow, view)
             done.append({'did': 'answered', 'key': key, 'ref': ref})
         elif view.get('outcome') == 'asked' and decidejob.draft_review(view['event'], view['subject']):
             remember(flow, rec, key, view['qid'])
-        elif view.get('outcome') == 'gave-up':
+        else:  # `closed` has no question
             q = find_question(flow, view.get('driver_question'))
             if q is not None and flows.unanswered(q):
                 questions.cancel(flow, 'the prompt of the decision is closed', qid=q['qid'])

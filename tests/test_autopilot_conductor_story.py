@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, conductstory, control, flows, journal, plancmd, questions, runcmd,
-    steps, timing)
+    changeapply, changes, common, conductrec, conductstory, control, flows, journal, plancmd,
+    procinfo, questions, runcmd, sessions, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -222,6 +222,170 @@ class Restarts(StoryCase):
         self.assertEqual((self.stops, self.story('1')['plan_session']), ([], old))
         self.advance()  # no such runner now
         self.assertIsNone(self.story('1')['plan_session'])
+
+    def test_a_session_whose_state_is_lost_holds_the_story_only_while_it_can_run(self):
+        for name in ('missing', 'damaged'):
+            with self.subTest(name):
+                old, sdir = self.requeue_old_plan(
+                    {'status': 'running'}, created=common.now() - sessions.REGISTER_WAIT_S - 1)
+                (sdir / 'state.json').unlink()
+                if name == 'damaged':
+                    (sdir / 'state.json').write_bytes(b'')
+                supervisor = [(7, f'python3 autopilot.py _supervise {sdir}')]
+                with mock.patch.object(procinfo, 'process_list', return_value=supervisor):
+                    self.advance()
+                self.assertEqual(self.story('1')['plan_session'], old)
+                with mock.patch.object(procinfo, 'process_list', return_value=[(1, 'init')]):
+                    self.advance()
+                self.assertNotEqual(self.story('1')['plan_session'], old)
+                self.assertIn(old, self.story('1')['superseded'])
+
+
+class Requeue(StoryCase):
+    """A story that the user queues again: its done run goes on, and other work starts again."""
+
+    def queue_again(self, status='done'):
+        """The run of story 1 ended with this status, the story ended, and the user queues it again.
+        The story record before that."""
+        run = self.to_run('1')
+        self.end(run, status=status)
+        flows.set_step(self.flow, '1', 'failed', reason='by hand')
+        self.advance()
+        self.assertEqual(self.story('1')['stage'], 'ended')
+        before = self.story('1')
+        flows.set_step(self.flow, '1', 'queued')
+        return before
+
+    def starts(self):
+        """The plans and the runs of story 1 so far."""
+        return [sum(sid == '1' for sid, *_ in found) for found in (self.plans, self.runs)]
+
+    def assert_resumed(self, before):
+        after = self.story('1')
+        self.assertEqual((after['stage'], after['resume'], self.states()['1']),
+                         ('ran', False, 'running'))
+        for key in ('plan_session', 'plan_file', 'run_session', 'superseded'):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual((self.starts(), self.stops), ([1, 1], []))
+
+    def assert_new_plan(self, before):
+        self.advance()
+        after = self.story('1')
+        self.assertEqual((after['stage'], after['run_session'], self.starts()), ('plan', None, [2, 1]))
+        self.assertNotEqual(after['plan_session'], before['plan_session'])
+        self.assertIn(before['plan_session'], after['superseded'])
+
+    def test_a_done_run_goes_on_with_no_new_plan_and_no_new_run(self):
+        before = self.queue_again()
+        self.advance()
+        self.assert_resumed(before)
+        for state in ('blocked', 'queued'):  # again, with no pass between the two
+            flows.set_step(self.flow, '1', state, reason='by hand')
+        self.advance()
+        self.assert_resumed(before)
+
+    def test_a_resume_waits_for_its_slot(self):
+        before = self.queue_again()
+        conductrec.update_story(self.flow, '1', stage='run')  # queued again with no pass between
+        with mock.patch.object(flows, 'ready_steps', return_value=[]):
+            self.advance()
+            self.advance()
+        self.assertEqual((self.story('1')['stage'], self.story('1')['resume'], self.states()['1']),
+                         ('worktree', True, 'queued'))
+        self.advance()
+        self.assert_resumed(before)
+
+    def test_a_kill_at_each_write_of_the_resume_gives_one_resume(self):
+        real_open, real_set = steps.open_step, flows.set_step
+
+        def opened(*args):
+            real_open(*args)
+            raise Killed('the worktree is open')
+
+        def running(flow, sid, state, **fields):
+            real_set(flow, sid, state, **fields)
+            if state == 'running':
+                raise Killed('the story runs')
+        before = self.queue_again()
+        for target, name, value, state in ((steps, 'open_step', opened, 'planning'),
+                                           (flows, 'set_step', running, 'running')):
+            with mock.patch.object(target, name, value), self.assertRaises(Killed):
+                self.advance()
+            self.assertEqual((self.story('1')['stage'], self.story('1')['resume'],
+                              self.states()['1']), ('worktree', True, state))
+        self.advance()
+        self.assert_resumed(before)
+        self.assertEqual(self.opens.count('1'), 2)  # the first start, and one time for the resume
+
+    def test_a_failed_run_gets_a_new_plan(self):
+        before = self.queue_again('failed')
+        self.advance()
+        self.assertFalse(self.story('1')['resume'])
+        self.assert_new_plan(before)
+
+    def test_a_plan_after_the_run_shows_new_work(self):
+        run = self.queue_again('failed')['run_session']
+        self.advance()
+        self.advance()  # the new plan session
+        self.end(run)
+        flows.set_step(self.flow, '1', 'blocked', reason='by hand')
+        flows.set_step(self.flow, '1', 'queued')
+        self.advance()  # the old run is done now, but the newer plan replaced it
+        story = self.story('1')
+        self.assertEqual((story['stage'], story['resume'], len(story['superseded'])),
+                         ('plan', False, 2))
+        flows.set_step(self.flow, '1', 'blocked', reason='by hand')  # before its plan session
+        self.advance()
+        flows.set_step(self.flow, '1', 'queued')
+        self.advance()
+        self.assertEqual((self.story('1')['stage'], self.story('1')['resume']), ('plan', False))
+
+    def test_a_run_whose_worktree_and_branch_are_gone_gets_a_new_plan(self):
+        before = self.queue_again()
+        self.worktree('1').rename(Path(self.tmp.name) / 'moved')
+        self.advance()
+        self.assert_new_plan(before)
+
+    def change(self):
+        return changes.add(self.flow, '1', 'Add a column to the list')['id']
+
+    def route(self):
+        """The part of a pass before the stories: the open changes."""
+        changeapply.route(self.conductor, self.record(), flows.load_flow(self.flow))
+
+    def test_a_change_request_gets_a_new_plan_that_has_it(self):
+        run = self.to_run('1')
+        self.end(run)
+        flows.set_step(self.flow, '1', 'blocked', reason='by hand')
+        self.advance()
+        before, cid = self.story('1'), self.change()
+        self.route()
+        self.assertEqual(changes.view(self.flow, cid)['state'], 'recorded')  # the story is blocked
+        flows.set_step(self.flow, '1', 'queued')
+        for _ in range(2):
+            self.route()
+            self.advance()
+        self.assertEqual(changes.view(self.flow, cid)['state'], 'applied')
+        self.assertIn('Add a column', changes.story_block(self.flow, '1'))
+        self.assertNotEqual(self.story('1')['plan_session'], before['plan_session'])
+        self.assertEqual(self.starts(), [2, 1])
+
+    def test_a_change_request_during_the_wait_for_a_slot_ends_the_resume(self):
+        before = self.queue_again()
+        conductrec.update_story(self.flow, '1', stage='run')
+        with mock.patch.object(flows, 'ready_steps', return_value=[]):
+            self.advance()
+            self.assertTrue(self.story('1')['resume'])
+            cid = self.change()
+            for _ in range(2):
+                self.route()
+                self.advance()
+        story = self.story('1')
+        self.assertEqual((story['stage'], story['resume'], story['run_session']),
+                         ('worktree', False, None))
+        self.assertEqual(changes.view(self.flow, cid)['state'], 'applied')
+        self.advance()
+        self.assert_new_plan(before)
 
 
 class Questions(StoryCase):

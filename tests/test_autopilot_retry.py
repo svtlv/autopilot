@@ -6,6 +6,7 @@ Each test has its own temporary state folder, user config and repository. No mod
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -138,6 +139,29 @@ class Template(Case):
         self.assertEqual(bad, [])
         self.assertEqual({key: number for key, (number, _label) in values.items()},
                          {key: retry.value_of({}, key)[0] for key in retry.ABOUT})
+
+
+class Documents(unittest.TestCase):
+    """Each document that lists the keys in force names the ones that code reads, and no other."""
+
+    KEY_RE = re.compile(r'`([a-z_]+)`')
+
+    def keys(self, text):
+        return sorted(key for key in self.KEY_RE.findall(text) if key in retry.KEYS)
+
+    def test_driver_md_lists_each_key_that_code_reads(self):
+        text = (ROOT / 'plugin/skills/autopilot/references/driver.md').read_text(encoding='utf-8')
+        part = text.split('\n## The Retry Limits\n', 1)[1].split('\n## ', 1)[0]
+        table = part.split('| Keys that code reads now |', 1)[1].split('\n\n', 1)[0]
+        steps = [row.rsplit('|', 2)[1] for row in table.splitlines() if row.startswith('| `')]
+        common_keys = [*retry.FIELDS, retry.STORY_STARTS]
+        self.assertEqual(self.keys(' '.join(steps)),
+                         sorted(set(retry.EFFECTIVE) - set(common_keys)))
+
+    def test_agents_md_lists_each_key_in_force(self):
+        text = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        listed = text.split('The limits in force are ', 1)[1].split('. ', 1)[0]
+        self.assertEqual(self.keys(listed), sorted(retry.EFFECTIVE))
 
 
 class Ranges(Case):
@@ -397,12 +421,12 @@ class Waits(Tries):
         self.assertEqual(self.looks(1), [(1000.0, True)])
 
     def test_clear_removes_the_waits_of_the_step_only(self):
-        retry.clear(FLOW, 'network')
+        retry.clear_step(FLOW, 'network')
         self.assertFalse((common.flow_dir(FLOW) / retry.TRIES_FILE).exists())
         retry.start(FLOW, 'plan', '1', 'commit-a', 'a')
         self.looks(0)
         retry.wait_for(FLOW, 'network', '2', 'merge')
-        retry.clear(FLOW, 'network')
+        retry.clear_step(FLOW, 'network')
         self.assertEqual(list(self.entries()), ['plan|1|commit-a'])
         self.assertEqual(self.looks(5), [(1300.0, False)])
 

@@ -4,6 +4,7 @@ how the test fence keeps it away from every other repository.
 Each test makes its own temporary repository and state folder and sets the fence to the folder
 that holds them. It deletes only those.
 """
+import json
 import os
 from pathlib import Path
 import shutil
@@ -23,7 +24,7 @@ from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
-    common, flows, mirror, rebuild, side, supervisor, watch, worktree)
+    common, decidestore, flows, mirror, rebuild, side, supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -121,6 +122,103 @@ class SideRecord(MirrorRepo):
                          [(out['id'], 'running',
                            {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})])
         self.assertFalse(side.task_dir(flow, out['id']).joinpath('brief.md').exists())
+
+
+class DecisionRecord(MirrorRepo):
+    """restore_record: one `decision.json` comes back while `flow.json` exists."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = unittest.mock.patch.object(common, 'LOCK_WAIT_S', 1)  # no test waits 15 minutes
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.flow = flows.start_flow('simple', 'build it', str(self.repo))['flow']
+        self.path = decidestore.folder(self.flow, 'd1') / 'decision.json'
+        self.copy = self.mirror / 'flows' / self.flow / 'decisions' / 'd1' / 'decision.json'
+        self.rec = {'id': 'd1', 'flow': self.flow, 'ref': f'{self.flow}.d1',
+                    'event': 'plan-prompt', 'state': 'running',
+                    'subject': {'session': 's1', 'prompt': 'p1'},
+                    'starts': [], 'job': str(self.path.with_name('job.md'))}
+        decidestore.save(self.rec)
+
+    def restore(self, did='d1'):
+        return mirror.restore_record(self.flow, did)
+
+    def notes(self):
+        return [d['text'] for d in common.read_jsonl(common.flow_dir(self.flow) /
+                                                     'decisions.jsonl') if d.get('restored')]
+
+    def test_a_missing_and_a_damaged_record_come_back_with_one_note_each(self):
+        for number, bad in enumerate((None, b'{"id": "d1", '), start=1):
+            with self.subTest(bad=bad):
+                self.path.unlink()
+                if bad:
+                    self.path.write_bytes(bad)
+                self.assertTrue(self.restore())
+                self.assertEqual(common.read_json(self.path), self.rec)
+                self.assertEqual(self.notes(), [
+                    'restored decisions/d1/decision.json from the state mirror'] * number)
+        self.assertEqual(self.path.with_name('decision.json.damaged').read_bytes(), bad)
+        self.assertEqual(sorted(p.name for p in self.copy.parent.iterdir()),
+                         ['decision.json', 'starts.json'])  # the damaged file is no news
+
+    def test_a_readable_record_stays_also_when_it_comes_back_before_the_locks(self):
+        newer = dict(self.rec, state='settled')
+        self.path.write_text(json.dumps(newer), encoding='utf-8')  # the mirror has the older one
+        self.assertTrue(self.restore())
+        self.assertEqual(common.read_json(self.path), newer)
+        real = common.file_lock
+
+        def lock(path, **how):  # another writer puts the record back during the wait
+            if Path(path).name == 'restore.lock':
+                self.path.write_text(json.dumps(newer), encoding='utf-8')
+            return real(path, **how)
+        self.path.unlink()
+        with unittest.mock.patch.object(common, 'file_lock', lock):
+            self.assertTrue(self.restore())
+        self.assertEqual((common.read_json(self.path), self.notes()), (newer, []))
+
+    def test_a_copy_that_is_no_valid_record_of_this_decision_is_not_used(self):
+        self.path.unlink()
+        no_job = {key: value for key, value in self.rec.items() if key != 'job'}
+        for bad in (dict(self.rec, id='d2', ref=f'{self.flow}.d2'), no_job, 'torn'):
+            with self.subTest(bad=bad):
+                self.copy.write_text('{"id"' if bad == 'torn' else json.dumps(bad),
+                                     encoding='utf-8')
+                self.assertFalse(self.restore())
+                self.assertFalse(self.path.exists())
+        self.assertEqual(self.notes(), [])
+
+    def test_an_unknown_decision_gets_no_folder(self):
+        self.assertFalse(self.restore('d9'))
+        self.assertFalse(decidestore.folder(self.flow, 'd9').exists())
+
+    def test_a_busy_lock_is_an_error_and_not_a_missing_copy(self):
+        self.path.unlink()
+        with unittest.mock.patch.object(common, 'LOCK_WAIT_S', 0), \
+                decidestore.record_lock(self.flow, 'd1'), self.assertRaises(common.LockTimeout):
+            self.restore()
+        self.assertTrue(self.restore())
+
+    def test_a_flow_that_is_lost_too_comes_back_first_and_no_lock_waits_for_itself(self):
+        self.lose_state()
+        self.assertTrue(self.restore())
+        self.assertTrue((common.flow_dir(self.flow) / 'flow.json').is_file())
+        self.assertEqual(common.read_json(self.path), self.rec)
+        # the same loss between the read and restore.lock: this restore asks for no second one
+        real = mirror._put_record
+
+        def put(*args):
+            (common.flow_dir(self.flow) / 'flow.json').unlink()
+            return real(*args)
+        self.path.unlink()
+        locked = []  # at the time of the call: after `restore_record` the lock is always gone
+        with unittest.mock.patch.object(mirror, '_put_record', put), \
+                unittest.mock.patch.object(mirror, 'restore', lambda *_: locked.append(
+                    (self.mirror / 'restore.lock').exists())):
+            self.restore()
+        self.assertNotIn(True, locked)
+        self.assertEqual(common.read_json(self.path), self.rec)
 
 
 class LossCheck(MirrorRepo):

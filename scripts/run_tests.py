@@ -46,6 +46,8 @@ INTEGRATION = (
     # real Git repositories and a bare remote, real supervisors, decision sessions and commands
     'test_autopilot_conductor_end_git',
     'test_autopilot_conductor_kill',  # kills real conductors, then the watchdog pass restarts them
+    # a real Git repository, a bare remote and the worktrees of a story and of the epic for each test
+    'test_autopilot_conductor_resume',
     'test_autopilot_conductor_simple_kill',  # starts real conductors and kills them
     'test_autopilot_decision_kill',  # starts real supervisors and kills them
     'test_autopilot_designmove',  # a real Git repository for each test
@@ -60,6 +62,7 @@ INTEGRATION = (
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
+    'test_autopilot_openmerge',  # a real Git repository, a bare remote and worktrees for each test
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
@@ -95,6 +98,8 @@ SPLIT = {'test_autopilot_kill': 4}
 ALONE = (
     # a child process must print its line within 3 s: on a busy machine Python can start later
     'test_run_tests.RunTests',
+    # the finder gives `--version` of the real CLI 4 s: on a busy machine the hook prints nothing
+    'test_plugin_calls_cli.Hook',
 )
 
 

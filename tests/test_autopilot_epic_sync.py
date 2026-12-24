@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductpush, epicsync, flows, netwait, remotes, retry, steps)
+    common, conductpush, epicsync, flows, netwait, openmerge, remotes, retry, steps)
 from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_steps import EPIC, EpicRepo  # noqa: E402
 
@@ -143,6 +143,18 @@ class Conflict(SyncCase):
         self.assertNotEqual(self.remote_sha(EPIC), pushed)
         self.assertEqual(self.remote_sha(EPIC), self.head())
         self.assertEqual(self.sync()['pushed'], False)
+
+    def test_an_open_merge_of_another_branch_is_saved_and_the_sync_goes_on(self):
+        self.work(self.wt, {'shared.txt': 'epic\n'}, 'epic work')
+        git(self.repo, 'checkout', '-q', '-b', 'other')
+        self.move_base({'shared.txt': 'other\n'})  # on the branch `other`: the base stays
+        git(self.repo, 'checkout', '-q', self.branch)
+        steps.git(self.wt, 'merge', '--no-edit', 'other')
+        self.assertTrue(self.merge_head())
+        self.move_base({'base.txt': 'base\n'})
+        self.assertEqual((self.sync()['result'], self.merge_head()), (epicsync.MERGED, False))
+        [(_, rec)] = openmerge.saves(self.flow, 'epic')
+        self.assertEqual((rec['kind'], list(rec['files'])), (openmerge.OTHER, ['shared.txt']))
 
 
 class Dirty(SyncCase):

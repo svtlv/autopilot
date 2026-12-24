@@ -12,6 +12,9 @@ nothing. An outcome that the event does not allow is not ok (`outcome`).
     merge-conflict                              -                   resolved
     plan-change                                 -                   plan_changed
 
+A decision whose record is lost has no outcome. `over(rec)` says from the real state whether its work
+is done already, and `at_start(rec)` gives the facts of its start that `over` compares.
+
 `asked` is allowed for every event (`question_open`): the question belongs to the flow, it is
 open, it has a recommendation and it is newer than the start of the model.
 
@@ -53,11 +56,15 @@ PLAN_PASSES = ('ready', 'warnings')  # the verdicts of plancheck.check_plan that
 NOT_FINAL = ('pending', 'lookup')
 # the reason classes of a `fixed` that the real state refutes: `decide` asks no driver question,
 # because the caller starts the next attempt or asks its own question (`conductfix`)
-REFUTED = ('checks', 'no-merge', 'new-pr')
+FAILED = 'checks'  # the checks of the fix failed
+REFUTED = (FAILED, 'no-merge', 'new-pr')
 # the results of the checks of a fix that only the user can change: no check failed, so no attempt
 # follows, and the caller asks its own question
 NEEDS_USER = ciwait.NO_PROOF
-NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL
+# the class of a decision with no usable result whose fix commit is there (`conductprogress`): no new
+# model starts, and the caller goes on with that commit
+COMMITTED = 'committed'
+NO_QUESTION = REFUTED + NEEDS_USER + NOT_FINAL + (COMMITTED,)
 
 
 def subject_path(rec):
@@ -92,7 +99,7 @@ def conflict_facts(rec, info):
 def session_files(sid):
     """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session. A
     missing session.json asks the state mirror first: a lost state folder is no unknown session."""
-    if not sid or not common.FLOW_ID_RE.fullmatch(sid):
+    if not isinstance(sid, str) or not common.FLOW_ID_RE.fullmatch(sid):
         return {}, {}
     sdir = common.state_root() / 'sessions' / sid
     if not (sdir / 'session.json').exists():
@@ -137,7 +144,10 @@ def prompt_closed(rec, _result):
     if meta.get('flow') != rec['flow']:
         return False, 'session'
     for sid in sorted({subject['session'], guard.newest(subject['session'])}):
-        _, st = session_files(sid)
+        st = sessions.read_state(common.state_root() / 'sessions' / sid)
+        # `check` gives `unreadable`, `over` gives OPEN: the prompt can still wait
+        if st is None or sessions.prompt_unknown(st):
+            raise ValueError(f'the state of the session {sid} cannot be read')
         if st.get('status') == 'failed':
             return False, 'session-failed'
         if str((st.get('waiting') or {}).get('id')) == str(subject['prompt']):
@@ -227,7 +237,7 @@ def checks_pass(rec, _result):
     if result is None or entry['polled'] < since:
         failed_read = entry['offline'] or entry['cause'] in ciwait.FAILED_READ
         return False, 'lookup' if failed_read else 'pending'
-    return False, result if result in NEEDS_USER else 'checks'
+    return False, result if result in NEEDS_USER else FAILED
 
 
 def time_left(rec):
@@ -276,6 +286,8 @@ def plan_changed(rec, _result):
 
 
 PROMPT_EVENTS = ('design-prompt', 'plan-prompt', 'review-choice')
+FIX_EVENTS = ('ci-failed', 'merge-conflict')
+DONE, OPEN, GONE, LOOKUP = 'done', 'open', 'gone', 'lookup'  # the answers of `over`
 CHECKS = {
     **{(event, 'answered'): prompt_closed for event in PROMPT_EVENTS},
     ('design-format', 'fixed'): design_ready,
@@ -299,3 +311,59 @@ def check(rec, result):
         return found(rec, result)
     except (OSError, ValueError):
         return False, 'unreadable'
+
+
+def at_start(rec):
+    """The facts of the real state before the model starts, for `job.md`: the published commit of a
+    fix (for the checks of the epic: the pushed head of its branch), or the sha256 of the plan. {}
+    for each other event, and for a fact that nobody knows."""
+    if rec['event'] == 'plan-change':
+        found = {'plan': file_sha(rec)}
+    elif rec['event'] in FIX_EVENTS:
+        epic = rec['event'] == 'ci-failed' and epicstory.is_epic(rec['subject'].get('story'))
+        found = {'published': epicstory.pushed_head(flows.load_flow(rec['flow'])) if epic
+                 else published(rec)[0]}
+    else:
+        return {}
+    return {key: value for key, value in found.items() if value}
+
+
+def fix_pushed(rec):
+    """(ok, reason class) of a lost decision of FIX_EVENTS: its story is merged (the conflict of the
+    epic is solved: `epicstory.fixed`), or another commit is published than at its start."""
+    before, epic = (rec.get('at_start') or {}).get('published'), \
+        epicstory.is_epic(rec['subject']['story'])
+    if not epic or rec['event'] == 'merge-conflict':
+        ok, why = resolved(rec, None)
+        if ok or epic:
+            return ok, why
+    now = epicstory.pushed_head(flows.load_flow(rec['flow'])) if epic else published(rec)[0]
+    if now is None:
+        return False, 'lookup' if epic else 'no-merge'
+    return (True, None) if before and now and now != before else (False, 'no-merge')
+
+
+def over(rec):
+    """What the real state says of a decision whose record is lost: DONE (its work is done, or its
+    prompt is closed), GONE (its session or its file is gone: no new decision can do it), LOOKUP (the
+    remote gave no answer) or OPEN. rec: its flow, event, subject, `at_start`, `file_sha`, folder and
+    `finished` (`decidelost.finished`: a model that did not finish can leave half of a plan edit)."""
+    event = rec['event']
+    try:
+        if event in PROMPT_EVENTS:
+            ok, why = prompt_closed(rec, None)
+            ok = ok or why == 'session-failed'  # nobody waits on its prompt
+        elif event == 'run-failed':
+            ok, why = newer_run(rec, None)
+        elif event in FIX_EVENTS:
+            ok, why = fix_pushed(rec)
+        elif not subject_path(rec).is_file():
+            return GONE
+        elif event == 'design-format':
+            ok, why = design_ready(rec, None)
+        else:  # with no hash of its start, nothing shows a change of the plan
+            ok, why = plan_changed(rec, None) if rec.get('file_sha') and rec.get('finished') \
+                else (False, 'unchanged')
+    except (OSError, ValueError):
+        return OPEN
+    return DONE if ok else {'session': GONE, 'lookup': LOOKUP}.get(why, OPEN)

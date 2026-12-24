@@ -50,7 +50,7 @@ the account first, then the quota ("Check the Account First" in `limits.md`).
 |---|---|
 | `finish-op` | Run the given command: the one that the kill stopped, with the same arguments. It reads its journal and continues at the first open step. It does not repeat a push, a pull request, a merge or an answer that is already done (`resumed: true` in its output). |
 | `watch` | The session still runs. Watch it with the given `AP next` command. |
-| `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). |
+| `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. |
 | `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow, or `AP flow conduct --flow <flow>` for a dead conductor (run it in the background). |
 | `side` | A side task has a result that no chat told the user. Run the given `AP side show --flow <flow> --id <id>`, tell the user the result, then run `AP side done --flow <flow> --id <id>`. A `running` side task with no sign of life gives a `blocked` item: check the subagent with the host, then ask the user ("Side Work" in `driver.md`). |
 | `blocked` | The user must do a step first ("Exact Resume Lost"). A session that the user stopped waits for "resume". So does a lost session whose inbox holds a stop request: run `AP resume` only when the user wants the work to go on. |
@@ -499,8 +499,8 @@ and the items that `flow recover` gives it:
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. The conductor waits for the checks of the new commit. Then it runs `design merge` again ("The End Stages" in `driver.md`). |
 | A story is `blocked`, and its reason names its checks | No result of its checks permits the merge. The driver wrote a problem with the action of the user, and it asks no question. The user does this action. Before the epic step, the driver reads the checks one more time and merges the story when they permit it. To do the story again, run `design step <id> --state queued` ("The End Stages" in `driver.md`). |
 | A conflict the model cannot resolve safely | The model gives up, and the user gets one question. Never take one side of a conflict without a check. |
-| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. |
+| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. A blocked story with a finished run goes on at its publish, checks or merge, with no new plan ("The requeue" in `driver.md`). |
 
-The 3 recovery rounds count per session. The watchdog gives up after 3
-starts of the conductor with no progress, and the flow log has one
-`recovery` line for it.
+The 3 recovery rounds count per session. The watchdog gives up after
+`conductor_retries` (default 5) starts of the conductor with no progress, and
+the flow log has one `recovery` line for it.

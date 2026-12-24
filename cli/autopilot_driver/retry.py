@@ -32,13 +32,11 @@ import re
 from pathlib import Path
 
 from . import ciwait, common
-from .ini import (
-    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config)
+from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_config
 from .retrykeys import (  # noqa: F401  (other modules read each name here)
     ABOUT, DEFAULTS, EFFECTIVE, FIELDS, HOUR, KEYS, RANGES, REASONS, SHIPPED, STEPS, STORY_STARTS,
     TIMES, UNKNOWN, UNREADABLE)
-from .timing import (
-    autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration)
+from .timing import autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration
 
 SECTION = 'limits'
 # the causes of a `network` problem of the conductor: a publish or a merge. A session never solves it
@@ -75,10 +73,8 @@ def parse(field, text):
 
 
 def shown_key(key):
-    """A key that the driver does not know, as a note can show it: one short line, no secret.
-
-    A line such as `api_key: <key>=1` reaches the driver with the secret inside the key.
-    """
+    """A key that the driver does not know, as a note can show it: one short line, no secret. A
+    line such as `api_key: <key>=1` reaches the driver with the secret inside the key."""
     key = ''.join(c if c.isprintable() else '?' for c in common.one_line(key))
     if not PLAIN_KEY_RE.fullmatch(key) and (names_secret(key) or is_secret_key(key)):
         return '<set>'
@@ -154,11 +150,8 @@ def show(key, number):
 def rows(repo):
     """[{key, value, source}] of each effective key, for the report. It writes no note."""
     values, _bad = read(repo)
-    out = []
-    for key in EFFECTIVE:
-        number, source = value_of(values, key)
-        out.append({'key': key, 'value': show(key, number), 'source': source})
-    return out
+    found = ((key, *value_of(values, key)) for key in EFFECTIVE)
+    return [{'key': key, 'value': show(key, n), 'source': source} for key, n, source in found]
 
 
 def bad_line(key, label, reason):
@@ -485,12 +478,25 @@ def wait_for(flow, step, subject, cause):
         return entry['started'], t - entry['started'] - entry['slept'] >= limit_s
 
 
-def clear(flow, step):
+def clear_step(flow, step):
     """Remove each entry of the step: the next loss has its own start."""
     if any(entry['step'] == step for entry in _load(common.flow_dir(flow))['entries'].values()):
         with _edit(flow) as data:  # no lock for the usual case: no such entry
             data['entries'] = {key: entry for key, entry in data['entries'].items()
                                if entry['step'] != step}
+
+
+def tried(flow, step, causes):
+    """The keys of the entries of the step with one of these causes. It takes no lock."""
+    return [key for key, entry in _load(common.flow_dir(flow))['entries'].items()
+            if entry['step'] == step and entry['cause'] in causes]
+
+
+def clear(flow, keys):
+    """Remove these entries: a later failure of the same cause counts from the start."""
+    with _edit(flow) as data:
+        for key in keys:
+            data['entries'].pop(key, None)
 
 
 def problems(flow):

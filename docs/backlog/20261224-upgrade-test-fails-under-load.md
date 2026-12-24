@@ -20,4 +20,4 @@ In the run with 400 s, the record of the conductor had a driver question with `w
 
 ## Related work
 
-- [20261217-hook-test-fails-under-load.md](20261217-hook-test-fails-under-load.md): another test that fails under load.
+- [20261224-test-time-limits-fail-under-load.md](20261224-test-time-limits-fail-under-load.md): other tests that fail under load.

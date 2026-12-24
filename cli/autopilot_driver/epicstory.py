@@ -16,6 +16,7 @@ The helpers below give such a path one answer for a story of `steps` and for the
     step_of        the epic in the form of a step of `flow.json`: the worktree, the request (`pr`),
                    the commit that the checks must belong to (`published_sha`: the head of the
                    branch), and no `conflicts` (the host and the worktree hold the conflict)
+    pushed_head    the commit of `epic/<slug>` on the remote
     pr_of          the final pull request, or None
     subject        the subject of a decision of the event: `ci-failed` has the story and the request,
                    `merge-conflict` the story
@@ -72,6 +73,15 @@ def head_of(info):
     branch = ((info or {}).get('epic') or {}).get('branch')
     code, out = git(info, 'rev-parse', f'refs/heads/{branch}') if branch else (None, '')
     return out.strip() or None if code == 0 else None
+
+
+def pushed_head(info):
+    """The commit of the integration branch on the remote: '' for no such branch, None when the
+    remote gives no answer (or the epic has no worktree)."""
+    epic, wt = (info or {}).get('epic') or {}, worktree_of(info)
+    if not (wt and epic.get('branch') and epic.get('remote') and Path(wt).is_dir()):
+        return None
+    return remotes.remote_sha(wt, epic['remote'], epic['branch'])
 
 
 def step_of(info):
