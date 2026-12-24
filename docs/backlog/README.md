@@ -55,7 +55,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 30. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
     Its 2 s question deadline passes before the `recommend` process starts, also when the test runs alone.
 31. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
-    The conductor can merge with no pull request, but `design start` refuses such a repository.
+    A story then has no request and no readable checks, so it also needs another proof for its merge.
 32. [Check the worktree of a requeued story for an open merge](20261210-autopilot-requeue-open-merge.md) (P3).
     A stopped fix model can leave a merge open, and the new plan starts on top of it.
 33. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
@@ -118,6 +118,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
 69. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
     A retry that waits can start a model after the user answered the prompt.
+70. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
+    No tool can open a request or read its checks there, so `design start` refuses the repository.
 
 ## Not worth doing now (`worth: no`)
 

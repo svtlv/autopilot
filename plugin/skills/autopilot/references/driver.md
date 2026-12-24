@@ -151,7 +151,7 @@ wrapper pair, Python selection and review-skip recovery.
 | `design step N --flow ID --state queued\|planning\|running\|failed\|blocked [--reason T] [--plan P] [--session SID] [--pr URL]` | Change the state of one story of the flow's design and record the given fields; returns `step`, `from`, `state`, `blocked`, `unblocked` and `ready` (the queued steps whose dependencies are all done, while fewer than 3 steps are active). Allowed: queued → planning, failed, blocked; planning → queued, running, failed, blocked; running and merging → failed, blocked; failed → queued; blocked → queued, failed; the same state again only records the fields. `planning` needs every dependency `done` and a free slot. `done` and `merging` are refused: only `design merge` sets them. A failed or blocked step blocks every step that needs it (`blocked_by`); a retry (back to `queued`) frees the steps that nothing else blocks. A step blocked by hand stays blocked until it is queued again. |
 | `design start FILE --flow ID` | Start the epic of a complex flow: run `design check` (must be `ready`), check that the file is the accepted revision (`accepted_design`: the same path and Git blob hash; no approval, or a change after it, is an `error` that asks for the design-review question), check that publishing works (a remote, and `gh` or `glab` installed and logged in for its host; every story goes through a pull request), make `epic/<slug>` (`<slug>`: the design file name without its date) from the flow's base branch in the worktree `<parent>/workspaces/<repo>/<Design-title>` (an `epic/<slug>` branch that exists, here or on the remote, and that this flow did not make is an `error`; the git config entry `branch.epic/<slug>.autopilotflow` records the flow that made it, and Git drops it with the branch, so `design worktree`, `design merge`, `design publish` and a story `publish` refuse a branch that was deleted or made again), move the changes of the flow there (below), copy the untracked configs (`.ralphex/config`, `.agrouter/config`, `.autopilot/config`, `.ralphex/scripts/`) without a commit, push the branch and queue every story. The first start takes every file that changed since the `baseline` of the flow in this checkout: it copies them (and repeats the deletions) into the worktree, writes the design with its story table, then the `pending` backlog items and the items of the design stage with their README lines, makes one commit and marks those items `merged`. Then this checkout gets the moved files back as in HEAD. A file that had changes before the flow is copied and kept. A file that changed after its copy is kept. These stay and are not copied: the configs and runner scripts above, and a file whose committed version differs between this checkout and `epic/<slug>` (unless the epic version is the working file; a `docs/backlog/README.md` that stays gets only the new item lines). No move or commit takes `.ralphex/progress/` or `.ralphex/worktrees/`, also with no `.ralphex/.gitignore`. A flow without a `baseline` commits only the design and changes nothing here. The accepted bytes go to `<flow folder>/accepted-design.md`: a later start uses them when the design file is gone or is back at its HEAD version in this checkout. For a file of another checkout (the epic worktree) it uses them only when the file differs in the story table alone, so a revision with no approval is an `error`. Returns `epic`, `worktree`, `base`, `design`, `reused`, `commit`, `pushed`, `configs`, `moved`, `removed`, `kept`, `stayed`, `steps` and `ready` (`restore_problems` when a file could not be given back); the flow log keeps the four lists; `flow.json` gets `epic` (`branch`, `slug`, `worktree`, `base`, `path`, `remote`, `host`, `title`) and stage `steps`. A second call reuses the branch, the worktree and the recorded remote. It commits and pushes only the accepted design, and it changes no other file of this checkout. It is a journaled operation (`design-start`: `flows/<flow>/ops/design-start.json`, for one accepted revision; steps `branch`, `files`, `commit`, `restore`, `push`, `record`). After a stop, run the same command again: it commits and pushes once (`resumed: true`). When another revision was accepted meanwhile, the flow log keeps what the stopped start did, and the new revision starts. |
 | `design worktree N --flow ID` | Reserve a story and make its worktree: under the flow lock the story goes from `queued` to `planning` (refused when a dependency is not `done` or 3 stories are active), then the branch `{type}/<slug>-<id>-<story-title>` (`feature`, or `bugfix` when the title names a fix) is made from the current `epic/<slug>` in `<parent>/workspaces/<repo>/<Design-title>-<id>`, with the untracked configs. The git config entry `branch.<story-branch>.autopilotflow` records the flow before the branch is made. A story branch that exists is reused only when that entry names this flow, or when it has no entry and `flow.json` records the branch for this story. Any other branch is an `error` that names it: rename or delete it, then run the command again. A refused or failed create changes no branch and queues the story again. A story in `planning` gets its worktree again (`reused`). Returns `branch`, `worktree`, `base`, `forked_from` (the epic commit) and `next`. Plan and run the story in that folder. It is a journaled operation (`design-worktree`: `flows/<flow>/ops/design-worktree-<sid>.json`; steps `reserve`, `worktree`, `record`). After a stop, run the same command again: the story stays in `planning` and gets its one worktree (`resumed: true`). |
-| `design merge N --flow ID` | Merge one finished story into `epic/<slug>`, one merge at a time (`git.lock` in the flow folder). It needs the story's newest run session `done`, its `pr` and `published_sha` from a publish of that session after it ended `done` (a publish that found no request tool needs no `pr`: `pr_skipped`), and a published commit that `epic/<slug>` does not have yet. It stores `merging` with that commit, merges it with `--no-ff` in the integration worktree (never the local story head, which can move after the publish), adds the README links of the story's backlog items, renders the story table with the story `done`, commits the changed files (`docs(epic): story N done`, with the trailer `autopilot-merge: N`), pushes `epic/<slug>` and only then sets `done` (`merged_sha`) and queues the stories that its conflict blocked. The table and the README are built from the committed files (`HEAD`), never from the working files, and each file is replaced atomically. A design file in the integration worktree with an edit that has no commit (more than the story table) is an `error` before the merge, so a revision is never overwritten: run `design start` or restore the file. Returns `merged`, `state`, `published_sha`, `merge_commit`, `table_commit`, `pushed`, `retry`, `unblocked` and `ready`. A conflict aborts the merge and blocks the story (`conflicts`, `merged: false`) and the stories that need it; merge `epic/<slug>` into the story branch, resolve, publish again, then merge. `design merge` and `design publish` refuse an integration worktree that does not have `epic/<slug>` checked out. A retry after an interruption checks the run again (a run resumed meanwhile must end `done` and be published; one that added nothing after the merge commit needs no publish), skips the merge when the commit is already in `epic/<slug>`, commits only changed files and pushes only when the remote is behind: it never makes a second merge commit. A retry also needs the stored `pr` (or `pr_skipped`, the mark of a publish with no request tool): when a later publish removed it, publish again first. After `done` it removes the story worktree and branches (`cleanup`, see "Clean-up of Merged Work"). Run it from the integration worktree, not from the story worktree. A `done` story returns `already: true` and tries the clean-up again. It is a journaled operation (`merge`: `flows/<flow>/ops/merge-<sid>.json`, for the story and its published commit; steps `begin`, `merge`, `table`, `push`, `done`, `cleanup`). After a stop, run the same command again: it continues at the first open step and reports the merge, the table commit and the push of the one operation (`resumed: true`). After a stop just after the `done` step set the story `done`, the rerun reports `unblocked: []`; `ready` lists the queued stories. When the story was published again after the stop, the flow log keeps what the stopped merge did, and the new commit is merged. Before it changes the integration worktree, a merge completes the unfinished merge of every other story first (`settled`: `step` and `state`, or `error` when that merge cannot finish now; the flow log keeps the error and the journal stays for that story's own `design merge`). |
+| `design merge N --flow ID` | Merge one finished story into `epic/<slug>`, one merge at a time (`git.lock` in the flow folder). It needs the story's newest run session `done`, its `pr` and `published_sha` from a publish of that session after it ended `done` (a publish that found no request tool needs no `pr`: `pr_skipped`), and a published commit that `epic/<slug>` does not have yet. It reads no checks, but it refuses a story that is `blocked` with no proof for its merge (`no_proof`, "The End Stages"): correct its checks and queue the story again. It stores `merging` with that commit, merges it with `--no-ff` in the integration worktree (never the local story head, which can move after the publish), adds the README links of the story's backlog items, renders the story table with the story `done`, commits the changed files (`docs(epic): story N done`, with the trailer `autopilot-merge: N`), pushes `epic/<slug>` and only then sets `done` (`merged_sha`) and queues the stories that its conflict blocked. The table and the README are built from the committed files (`HEAD`), never from the working files, and each file is replaced atomically. A design file in the integration worktree with an edit that has no commit (more than the story table) is an `error` before the merge, so a revision is never overwritten: run `design start` or restore the file. Returns `merged`, `state`, `published_sha`, `merge_commit`, `table_commit`, `pushed`, `retry`, `unblocked` and `ready`. A conflict aborts the merge and blocks the story (`conflicts`, `merged: false`) and the stories that need it; merge `epic/<slug>` into the story branch, resolve, publish again, then merge. `design merge` and `design publish` refuse an integration worktree that does not have `epic/<slug>` checked out. A retry after an interruption checks the run again (a run resumed meanwhile must end `done` and be published; one that added nothing after the merge commit needs no publish), skips the merge when the commit is already in `epic/<slug>`, commits only changed files and pushes only when the remote is behind: it never makes a second merge commit. A retry also needs the stored `pr` (or `pr_skipped`, the mark of a publish with no request tool): when a later publish removed it, publish again first. After `done` it removes the story worktree and branches (`cleanup`, see "Clean-up of Merged Work"). Run it from the integration worktree, not from the story worktree. A `done` story returns `already: true` and tries the clean-up again. It is a journaled operation (`merge`: `flows/<flow>/ops/merge-<sid>.json`, for the story and its published commit; steps `begin`, `merge`, `table`, `push`, `done`, `cleanup`). After a stop, run the same command again: it continues at the first open step and reports the merge, the table commit and the push of the one operation (`resumed: true`). After a stop just after the `done` step set the story `done`, the rerun reports `unblocked: []`; `ready` lists the queued stories. When the story was published again after the stop, the flow log keeps what the stopped merge did, and the new commit is merged. Before it changes the integration worktree, a merge completes the unfinished merge of every other story first (`settled`: `step` and `state`, or `error` when that merge cannot finish now; the flow log keeps the error and the journal stays for that story's own `design merge`). |
 | `design publish --flow ID [--body-file F] [--title T]` | The final pull request from `epic/<slug>` into the flow's base branch (never another branch; an error when the base is not on the remote or an open request of `epic/<slug>` goes into another base). A draft while a story is not `done` (`not_done`); a reused draft is marked ready when every story is `done` (`skipped` says why when that fails). First it writes the stored backlog items that no story merge brings any more (no story, or a story that is done, failed, blocked or queued) into the integration worktree, adds their README links and commits them. With every story `done`, it then moves the epic to `docs/designs/completed/` ("The Completed Epic"). Then it pushes `epic/<slug>`. The push and the request use the remote that `design start` recorded, also when another remote was added later. The title is the design title; the default body is the story table. Returns `pr`, `draft`, `base`, `pushed`, `skipped`, `backlog` (`items`, `commit`), `design` (the `path` of the epic now, and the `commit` of the move or null; null for a draft) and `flow_done` ("The Done State"); `flow.json` records `epic.pr`. The open request of `epic/<slug>` is looked up first; a lookup that fails is an `error` and opens no request: check the network and the login, then run the same command again. It has no journal: after a stop, run the same command again. It finds the moved epic, the push (the remote has the commit) and the open request, so it moves the epic once, pushes once and opens one request. |
 | `config-summary` | The repository's setup property by property (executor, phase models with source local/global/default and mode, docs and wrapper style, router, external review, limits, local router limits, classifier key state, `notifications` (the names of the channels that are on), response-time overrides), issues and file git states. |
 | `config-unset FILE KEY [--section S]` | Comment a key out so it inherits again. |
@@ -950,6 +950,24 @@ The three common keys and the key `story_decision_starts` have an effect too
 | The report | `AP report` gives each effective key with its value and source (`limits`) |
 | A new value | It applies at the next check. The used count and the start time stay |
 
+**The limits of the CI checks.** One commit has one `ci_wait`, and all its runner
+tries are inside it ("The CI Wait"):
+
+```
+publish ─► `ci_wait` (4h) starts ─► reads of the host ─► runner tries ─► the result
+                                       │                    └─ `runner_wait`, `runner_retry_delay`, `runner_retries`
+                                       └─ `no_checks_wait`, `host_retries`, `host_retry_delay`
+```
+**Note:** the limits of the two lower lines run inside `ci_wait`. None of them
+starts it again.
+
+| Limit | What it counts |
+|---|---|
+| `host_retries` | Failed reads in a row. A good read starts the count again. The CI record of the commit holds it, not `retry.json` |
+| `runner_retries` | New starts of one CI job of one commit. The cause in `retry.json` is the commit with a hash of the run and the job name |
+| `fix_retries` | New attempts of one fix cycle. Each fix makes a new commit with its own `ci_wait` |
+| `retries` | Also the new heads in a row that the final request gets only from its base ("The epic step") |
+
 **The tries.** `flows/<flow>/retry.json` holds one entry for each step, subject
 and cause: the start time, the try times and the next try time. A cause is a
 stable ID (a commit, a session, a decision or a question), so two causes of one
@@ -959,8 +977,13 @@ nothing twice.
 **The problem records.** A problem is a note in the flow log with the key
 `problem`: the ID `<class>:<subject>:<cause>`, a number, the fields and the
 state `open` or `solved`. A record holds no secret. `retry.flush` completes a
-note that a kill stopped. The steps `decision` and `runner` write problem records
-now.
+note that a kill stopped. Three classes write problem records now:
+
+| Class | Subject and cause | When it is `solved` |
+|---|---|---|
+| `decision` | The subject and the ID of a decision that ended with no usable start | A later decision of the same event and subject succeeds |
+| `runner` | The story, and the commit with the CI job that got no runner | The check passes later |
+| `ci` | The story (or `epic`), and the commit with no proof for its merge ("The End Stages") | The story is merged, or the final request can merge |
 
 ## Restart Policy
 
@@ -1868,35 +1891,41 @@ its own and calls no `wake.deliver`.
 ### The End Stages
 
 A story whose run is `done` goes through the end stages (Story 12,
-`conductend.py`): the publish, the CI wait and the merge. After the last story,
-the epic step (`conductepic.py`) opens the pull request of the epic and ends
-the flow only when that request can merge ("The epic step"). No worker
-and no chat do this work. A model runs only for failed checks and for a merge
-conflict.
+`conductend.py`): the publish, the CI wait and the merge. When each story ended,
+the driver looks at the stories with no proof one more time. Then the epic step
+(`conductepic.py`) opens the pull request of the epic and ends the flow only
+when that request can merge ("The epic step"). No worker and no chat do this
+work. A model runs only for failed checks and for a merge conflict.
 
 ```
-run done ─► ran ─ publish ─► ci ─ checks pass ─► merge ─ design merge ─► ended ─► the next ready story
-             │                │ failed           ▲ ▲ │ conflict              ▲
-             │                ▼                  │ │ ▼                       │
-             │            `ci-failed` ─ fixed ───┘ │ `merge-conflict` ─ fixed ┘
-             └─ no request tool ───────────────────┘
+run done ─► ran ─ publish ─► ci ─ the checks permit it ─► merge ─ design merge ─► ended ─► the next ready story
+                             ▲ │                          ▲ │
+                             │ ├─ failed ─► `ci-failed` ──┘ │ conflict
+                             │ │                            ▼
+                             └─┼─ a new commit ────── `merge-conflict`
+                               │
+                               └─ no proof ─► a problem, and only this story is `blocked`
 
-each story `done` ─► the epic step: design publish ─► flow `done` ─► record `done`
+each story ended ─► the last look ─┬─ a story merged ─► the next pass starts its dependent stories
+                                   └─ each story `done` ─► the epic step ─► flow `done` ─► record `done`
 ```
 **Note:** `ran`, `ci`, `merge` and `ended` are stages of the story record in
 `conductor.json`. `ci-failed` and `merge-conflict` are decision models. One pass
 does one step of each story, so a story that waits never holds another one.
+A story whose remote has no host goes from `ran` to `merge` at once.
 
 | Stage | The conductor | Next stage |
 |---|---|---|
-| `ran` | `AP publish` of the run in the story worktree (`publish_story`), once: the final fields of a publish of this run in `flow.json` skip it. With no request tool for the host (no `gh` or `glab`, or another host) there is no pull request and no CI wait, with a note in the flow log | `ci` or `merge` |
-| `ci` | One lookup of the checks when it is due (`conductci.poll`). `passed`, `none` and `merged` end the stage. `failed` starts the fix cycle `ci-failed` (`conductfix`), and its `fixed` ends the stage with a new CI record. `manual`, `closed` and `unknown` ask one driver question | `merge`, or `ran` for a commit that is not published, also one that is only on the remote |
-| `merge` | `design merge` outside the story worktree (`merge_story`). A conflict starts the fix cycle `merge-conflict`. A story that is `done` waits for the end of its decision model, gets its cleanup once more and ends | `ended` |
+| `ran` | `AP publish` of the run in the story worktree (`publish_story`), once: the final fields of a publish of this run in `flow.json` skip it. Only a remote with no host, such as a local folder, has no checks to wait for (`no_host`). Each other story waits for its checks, also one with no request | `ci`, or `merge` for a remote with no host |
+| `ci` | One read of the checks when it is due (`conductci.poll`). A result that permits the merge ends the stage. `failed` starts the fix cycle `ci-failed` (`conductfix`), and its `fixed` ends the stage too. Each other result is no proof: the story becomes `blocked` with no question | `merge`, or `ran` for a commit that is not published, also one that is only on the remote |
+| `merge` | `design merge` outside the story worktree (`merge_story`), only with a proof for the published commit. With no proof, the story goes back to its checks (`recheck`). A conflict starts the fix cycle `merge-conflict`. A story that is `done` waits for the end of its decision model, gets its cleanup once more and ends | `ended`, or `ci` |
 
 `design start` (`designstart.start_epic`) refuses a repository with no `gh` or
 `glab`: the epic needs the request tool at its start. An epic does not start
-with no tool. So the path with no CI wait and with no pull request runs only
-when the tool goes away after the start of the epic.
+with no tool. A tool that goes away after the start of the epic merges nothing:
+nobody can read the checks, so the result is `unknown` and the story becomes
+`blocked`. When the publish finds no tool, the story has no request, and it ends
+in the same way.
 
 A story can also go back. A newer run of the story (the user resumed it, or
 started one) sends it to the stage `run` (`follow_run`). A branch with a commit
@@ -1930,31 +1959,102 @@ for the merged work, and the story gets no second request. A commit that a fix
 model left in the story worktree stays there: the cleanup keeps the worktree.
 A squash merge leaves no such commit, so the fix cycle goes on.
 
-**The merge follows the checks of its commit.** The conductor merges a story
-only after the checks of the commit that it merges passed, or after the
-repository is known to have no checks. A story with a merge conflict is the
-case that needs care. A host runs no checks for a request that has a conflict,
-so a user or a model who repairs the conflict in the story branch and
-publishes it has a new commit with no result. When no fix cycle is open and
-the published commit is not the one that conflicted (`conflict_sha`), the story
-goes back to the stage `ci` (`recheck`), with a new CI record for the new
-commit and its request, and with new fix cycles: one write. It merges only
-after `ci_stage` gives a result of `ciwait.MERGEABLE`. A failed result starts the
-cycle `ci-failed`, as for each story, and no merge. A merge needs no result in
-three cases only: the epic on the host has the commit (`in_epic`), the remote
-has no host (`no_host`), or a kill stopped this merge. A missing `gh` or `glab`
-is a failed read, so it merges nothing.
-While the story is marked `conflicts`, its CI wait is `strict`: a `none` counts
-as "no checks" only when the same lookup shows a merge state that is not
-`unknown` ("The CI Wait"). A host that still says `conflict` for the new commit
-sends the story on to `design merge`, which finds the conflict by Git. A kill
-between the answer `Try again` and the `recheck` gives one merge later: the
-`recheck` is one write, and the story merges the commit that its record names.
-The manual `design merge` makes no such check.
+**The result of the checks** (`conductci.py`). "The CI Wait" gives the reads,
+their times and the results. The field `ci` of the story record ({url, sha, t})
+names the request and the published commit that the story waits for. The result
+is in the CI record of this commit (`commits[<commit>]`). So a conductor that
+starts again goes on with the same wait.
+
+| Result | The conductor |
+|---|---|
+| None yet | Reads again in a later pass |
+| `passed`, `skipped`, `none`, `merged` | The stage `merge` |
+| `failed` | The fix cycle `ci-failed` |
+| `unavailable`, `unfinished`, `skip-refused`, `unknown`, `closed` | A problem, and the story is `blocked` ("A story with no proof") |
+
+**The proof before a merge.** The conductor merges a story only with a proof for
+the exact commit that it merges (`proof_of`). One of these is a proof:
+
+| Proof | What it says |
+|---|---|
+| The CI record of the commit (`conductci.merge_ci`) | The driver read the checks of this commit for this request, and the result permits the merge (`ciwait.MERGEABLE`: `passed`, `skipped`, `none` or `merged`) |
+| The epic on the host has the commit (`in_epic`) | The user merged the request on the host |
+| The remote has no host (`no_host`) | Nothing runs checks for this remote |
+| The story is `merging` with this commit | A kill stopped this merge. Its proof came before it |
+
+With no proof, `recheck` sends the story back to the stage `ci`, with new fix
+cycles, in one write. A commit that has a CI record goes on with its old wait.
+So a commit with no result, and an old story in the stage `merge`, read their
+checks first. A story whose publish did not end goes back to `ran`. A failed
+result of an older commit needs no fix: the story waits for the checks of the
+published commit (`conductci.stale`). The manual `design merge` reads no checks,
+but it refuses a story that is blocked with no proof.
+
+**The merge after a conflict.** The decision model only makes and publishes the
+resolution. It never merges the story.
+
+```
+conflict ─► `merge-conflict`: merge the epic branch, resolve, test, commit, publish
+                                     │ `fixed`
+                                     ▼
+            recheck: a new CI record ─► the checks of the new commit ─► the proof ─► design merge
+```
+**Note:** the conductor waits for the checks of the resolution, as for each other
+commit. Then it merges it.
+
+- `fixed` needs a new published commit that has the epic head of the first start
+  in it, and no open merge in the story worktree (`decidecheck.resolved`).
+- The fix cycle ends before the merge (`resolution`). So a new conflict gets its
+  own cycle.
+- A conflict that the user resolved and published gets no decision, when no
+  cycle is open. Its new commit waits for its checks in the same way.
+- A host runs no checks for a request that has a conflict. So the CI record of
+  such a story is `strict`: a `none` needs a merge state that is not `unknown`
+  ("The Result of a Commit"). When the host still says `conflict` and no check is
+  required, the story goes on to `design merge`, which finds the conflict by Git.
+- A kill between the answer `Try again` and the `recheck` gives one merge later:
+  the `recheck` is one write, and the story merges the commit that its record
+  names.
+
+**A story with no proof.** When no result permits the merge, the driver asks no
+question. It writes a problem of the class `ci` with the action of the owner
+("The Retry Limits"). Then it sets the story to `blocked`, with the commit in
+the step field `no_proof` and with no `conflicts`. The request stays open. The
+stories that need this story are `blocked` too, and the other stories go on.
+
+| Cause | The action of the owner |
+|---|---|
+| `failed`, and no fix attempt is left | Correct the failed checks |
+| `unavailable` | Make a runner available and start the check again |
+| `unfinished` | Find out why the check does not end |
+| `skip-refused` | Run the skipped check, or change the rule of the branch |
+| `closed` | Open the pull request again |
+| `unknown` | Look at the login of `gh` or `glab` and at the pull request |
+| `unknown` with the cause `other-head` | Look at the branch of the pull request. A commit that the user pushed gets its publish first, as above |
+| The story has no request | Install `gh` or `glab`, log in and queue the story again |
+
+**The last look.** When each story ended and no other work is left,
+`last_look` reads the checks of each story with no proof one more time, before
+the epic step. This is a forced read of the same commit: it starts no new wait,
+counts no try and sends no request to the host.
+
+```
+story with `no_proof` ─► forced read ─► save the result ─► mark `last_look` ─┬─ permits the merge ─► design merge, problem `solved`
+                                                                             └─ no proof ─► the story stays `blocked`
+```
+**Note:** the mark comes after the saved result, and the merge comes after the
+mark. So a kill at each point loses no read and no merge.
+
+- After a merge, the epic step waits for the next pass. This pass starts the
+  dependent stories, and the epic step comes when each story ended again.
+- A look with no network, or with checks that run again inside `ci_wait`, gets
+  no mark. The epic step waits for it.
+- When `design merge` refuses such a story, the driver writes one more problem
+  and asks nothing.
 
 **A lost network.** A publish or a merge that fails with no network asks no
-question (`conductpush.offline`): the timer of the question would stop the flow
-of a user who is away. The flow log gets one note with the problem, and a later
+question (`conductpush.offline`): the timer of the question would block the
+story of a user who is away. The flow log gets one note with the problem, and a later
 pass tries again. The network is off only when the address of the remote
 (`remotes.connect_url`: its own scheme and port) does not answer and Git cannot
 read the remote. Each other refusal asks. The epic step uses the same rule.
@@ -1965,23 +2065,8 @@ conductor then stops the decision model that still runs, because it would
 commit in the worktree of the new work. It also cancels the open questions.
 
 A story that waits for its checks stays `running` in `flow.json`. So it keeps
-its slot of `MAX_ACTIVE` (3). A story with a merge conflict is `blocked` and
-holds no slot.
-
-**The result of the checks** (`conductci.py`). The lookups, their times and the
-results are the ones of "The CI Wait". The record is `ci` of the story record
-({url, t, checks}), so a conductor that starts again goes on with the same wait.
-
-| Result | When | The conductor |
-|---|---|---|
-| No result | A check still runs, or no lookup is due (about one each minute) | Looks again in a later pass |
-| `passed` | Each check ended, and none failed | The merge |
-| `none` | No check started in `no_checks_wait` (5 minutes) | The merge |
-| `merged` | The request is merged on the host | The merge |
-| `failed` | Each check ended, and one or more failed | The fix cycle `ci-failed` |
-| `manual` | A GitLab pipeline waits for a manual job | The driver question `ci-other` |
-| `closed` | The request is closed with no merge | The driver question `ci-other` |
-| `unknown` | `host_retries` + 1 lookups (31) in a row failed, and the network was on | The driver question `ci-other` |
+its slot of `MAX_ACTIVE` (3). A story with a merge conflict or with no proof is
+`blocked` and holds no slot.
 
 **The fix cycle** (`conductfix.py`, open question 22). One attempt is one
 decision model ("The Decision Model"). The second start of `decide` for a lost
@@ -1990,32 +2075,31 @@ attempts (3 by default). Both events use the same rules:
 
 | The end of an attempt | The conductor |
 |---|---|
-| `fixed` | Goes on: the driver checked that the new checks pass, or that the story is merged |
+| `fixed` | Goes on. For `ci-failed`, the driver checked that the new checks permit the merge. For `merge-conflict`, it checked that the resolution is published, and the checks come next |
 | `asked` | Waits for the queue answer. `Stop the story` and `Stop the flow` run the stop path of a story. Each other answer goes into the text of the next attempt |
-| A `fixed` that the real state refutes: the checks of the fix failed (`checks`), or the story is not merged (`no-merge`) | Starts the next attempt with no question. So a flow with no user present uses all attempts |
+| A `fixed` that the real state refutes: the checks of the fix failed (`checks`), a publish replaced the request (`new-pr`), or the conflict has no published resolution (`no-merge`) | Starts the next attempt with no question. So a flow with no user present uses all attempts |
 | A `fixed` whose checks need the user (`closed`, `unavailable`, `unfinished`, `skip-refused` or `unknown`: `ciwait.NO_PROOF`) | Starts no attempt: no check failed. The CI record of the commit has this result, so the next pass blocks the story with its problem and asks no question |
 | A `fixed` whose checks have no result at the end of `ci_wait` of the commit: they still run (`pending`), or no read was possible (`lookup`) | Asks no question, because no check failed. The CI wait of the story goes on with the same CI record in the same cycle (`LATER`), and the next read ends it. Checks that fail then use up the attempt |
-| `gave-up` | Waits for the driver question of the decision. `Try the decision again` reads the real state again: checks that pass now end the cycle, checks that need the user now ask `ci-other`, else the next attempt starts. Each other answer runs the stop path of a story |
-| No attempt is left, the question of the model has no answer, or the budget of the story (`story_decision_starts`, 40) is spent | Asks the limit question of the story (`ci-failed` or `merge-conflict`). `Try again` starts a new cycle of attempts |
-
-A conflict that the user resolved and published merges with no decision, when no
-cycle is open.
+| `gave-up` | Waits for the driver question of the decision. `Try the decision again` reads the real state again: checks that permit the merge now end the cycle, checks that need the user now block the story, else the next attempt starts. Each other answer runs the stop path of a story |
+| No attempt is left, the question of the model has no answer, or the budget of the story (`story_decision_starts`, 40) is spent | `ci-failed` of a story: writes the problem and blocks the story, with no question ("A story with no proof"). `merge-conflict`, and both events of the final request: asks the limit question. `Try again` starts a new cycle of attempts |
 
 **The driver questions.** Each one has the options `Stop the flow`
 (recommended) and `Try again`. Its text is fixed: ids and the result class only.
 The flow log holds the problem. Only that story waits for the answer. When the
 timer takes the recommendation, only that story is `blocked` (the stop path of a
 story): the step loses its `conflicts` and `conflict_sha` in the same write, so
-the story ends. A story of the stage `ci`, `merge` or `publish` that the timer
-blocked starts again only with a requeue.
+the story ends. A story that the timer blocked starts again only with a requeue.
 
 | Question | Why | `Try again` does this first |
 |---|---|---|
 | `publish` | `AP publish` was refused, it recorded no request to merge, or the story worktree cannot take a newer commit of the remote | Nothing: the next pass publishes again |
 | `merge` | `design merge` was refused | Nothing: the next pass merges again, or publishes a newer commit of the story first |
-| `ci-other` | The result is `manual`, `closed` or `unknown` | A new CI record: the checks are read again |
-| `ci-failed` | The limit of the fix cycle | A new cycle and a new CI record |
 | `merge-conflict` | The limit of the fix cycle | A new cycle. A newer commit of the story, or one whose publish did not end, is published first |
+
+An older driver asked two more questions, `ci-failed` and `ci-other`. The
+conductor asks them for no story now, but it still takes the answer to an open
+one. `Try again` of the user starts the wait of the commit and its runner tries
+again. `ci-failed` also starts a new cycle.
 
 **The epic step.** Before the record is `done`, `conductepic.epic` ends the
 epic with a gate (Story 14): the flow is `done` only when the final pull request
@@ -2092,8 +2176,10 @@ pass looks at the live sessions again. After the last one ended, the flow is
 
 **Kill safety.** `publish`, `design merge` and `design publish` are journaled,
 and each pass reads `flow.json` again. A publish of the newest run that ended is
-skipped, and a story that is `done` merges no more. The stage and the CI record
-change in one write. A start of a decision first looks for a decision that is
+skipped, and a story that is `done` merges no more. The stage and the field `ci`
+of the story change in one write. The result, the errors and the runner tries of
+a commit are in `commits`, so a restart keeps them. The crash points of the last
+look are `last-look.read` and `last-look.marked`. A start of a decision first looks for a decision that is
 newer than the last one of the record. So a kill in each stage gives no second
 publish, merge, decision or epic pull request.
 
@@ -2451,7 +2537,7 @@ the final request can merge. A new runner, also one of `resume`, opens it again.
 
 | What ends the flow | When |
 |---|---|
-| The epic gate of the conductor (`conductepic`) | Every story is `done`, the final pull request exists, and it can merge into the base: no conflict, and its checks passed or the repository has no checks ("The epic step"). `flow next` ends with `FLOW done` and `◆ ready to merge` |
+| The epic gate of the conductor (`conductepic`) | Every story is `done`, the final pull request exists, and it can merge into the base: no conflict, and the result of its checks permits the merge ("The epic step"). `flow next` ends with `FLOW done` and `◆ ready to merge` |
 | `design publish` by hand | Every story is `done`, and the final pull request exists (a user has no conductor then: no gate) |
 | `publish` of a SIMPLE flow | The status of the run is `done`, and the publish ended. This counts for mode `pr`, `push` and `off`, for a repository with no remote or no request tool, and for a run with no new commit |
 | `flow done` | At once |
@@ -2734,29 +2820,127 @@ alone on the next line. The settled rule (question 9 of the epic
 
 ## The CI Wait
 
-The conductor reads the checks of the pull or merge request of a story
-(`ciwait.py`, through `conductci.py`) and keeps them in the story record
-(`ci`, "The End Stages"). No model call and no chat.
+The conductor reads the checks of the pull or merge request of a story, with no
+model call and no chat. The check of a fix and the gate of the final request
+read their checks in the same way. All three use one CI record for one commit:
+`commits[<commit>]` of `conductor.json`.
 
-| Host | Command |
+```
+read the host ─► runner tries ─► result of the commit ─┬─ permits the merge ─► the merge
+  (`cihost`)     (`cicommit`)        (`ciwait`)        ├─ `failed` ──────────► the fix cycle
+      ▲                                                ├─ no proof ──────────► a problem, no merge
+      │                                                └─ no result yet ─┐
+      └──────────────────── the next read, 1 minute later ◄──────────────┘
+```
+**Note:** one pass of the conductor makes one read, and only when it is due. So
+no pass waits for the checks. "The End Stages" gives the step of the conductor
+after each result.
+
+### The Host Interface
+
+`cihost.py` gives the request, its checks and the rules of its target branch in
+the same form for the two hosts. It keeps no state.
+
+| Item | GitHub (`gh`) | GitLab (`glab`) |
+|---|---|---|
+| The request | `gh pr view URL --json state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,baseRefName,url` | `glab mr view N --repo PROJECT --output json` |
+| The jobs | `actions/runs/<run>/jobs`, all pages. The driver reads them only for a check that is open or cancelled | `pipelines/<id>/jobs`, all pages, from the project of the pipeline. For a fork, this is the source project |
+| Job id | The id of the Actions job. A rerun gives each job of the run a new id, also a job that did not run again. The copy keeps `started_at` and `completed_at` | The id of the pipeline job. A retry gives a new id |
+| The commit of a job | `head_sha` of the job is `headRefOid` of the request, and the run is in the repository of the request | The job names the id, the `sha` and the project of the pipeline. The `sha` is the head of the request. A merged results pipeline has another `sha`: the head must be a parent of it |
+| No runner | `runner_id` is 0, null or missing. `started_at` is no proof of a runner | `runner` is null or missing |
+| `queued`: waits for a runner | Status `queued` with no runner | Status `pending` with no runner |
+| `waits`: waits for something else | `waiting`, `pending`, `requested`: an approval or another run | `created`, `manual`, `scheduled`, `waiting_for_resource`, `waiting_for_callback` |
+| `runs` | `in_progress`, or `queued` with a runner | `preparing`, `running`, `canceling`, or `pending` with a runner |
+| `no-runner`: ended, and no runner took it | `cancelled` with no runner and no steps | `canceled`, or `failed` with `stuck_or_timeout_failure`, with no `started_at` |
+| `passed`, `failed`, `skipped`, `cancelled` | The conclusion. `neutral` is `passed` | The status. An optional `manual` job is `skipped` |
+| A check is required | One of these says so: `isRequired` of the check, `refUpdateRule.requiredStatusCheckContexts` (the branch protection), or a rule of `rules/branches/<base>` (the rulesets) | `only_allow_merge_if_pipeline_succeeds` of the project is not `false`. A job with `allow_failure` is never required |
+| The host accepts a skipped required check | The merge state is known and is not `BLOCKED` | The project requires no pipeline, or it has `allow_merge_on_skipped_pipeline`, or the pipeline succeeded |
+| The host does not say it | The check is required. A missing or `UNKNOWN` merge state accepts no skip | The pipeline is required, and no skip is accepted |
+| Cancel | The whole run: `actions/runs/<run>/cancel` | One job: `jobs/<id>/cancel` |
+| Retry | One job, after its run ended: `actions/jobs/<id>/rerun` | One job: `jobs/<id>/retry` |
+
+More rules of the read:
+
+| Case | Rule |
 |---|---|
-| GitHub | `gh pr view URL --json state,statusCheckRollup,mergeable,mergeStateStatus` |
-| GitLab | `glab mr view N --repo PROJECT --output json`: the state, the pipeline and the merge state |
+| A state that the driver does not know | It is `waits`, so it never permits a merge |
+| A check with no job (a commit status, a check of another app) | It gets no runner try. Only `ci_wait` ends its wait |
+| A cancelled GitHub check that a newer run of the same workflow replaced | It does not count |
+| A GitLab pipeline whose status its jobs do not explain | It gives one more check with no job, `pipeline` |
+| A GitHub rule that names no check | Each check is required. Some rule types never ask for a check (`cihost.NO_CHECK_RULES`), and they do not count |
+| A GitHub rule `workflows` | A required workflow counts by the path of its run. One with no run is a required name with no check |
+| A private GitHub repository on the free plan | The rulesets give the error 403 `Upgrade to GitHub Pro`: there are none |
+| `detailed_merge_status` of GitLab | It shows one reason only, so it does not say which check is required |
+
+A failed read is never "no checks". These cases are failed reads: an error of
+the tool, a missing `gh` or `glab`, a story with no request, a URL that the
+driver cannot read, a host with no support, an answer in another form, rules
+that cannot be read, and a job of another commit, run, pipeline or project.
+
+### The Result of a Commit
+
+`ciwait.judge` gives the result from one read, the recorded commit and the
+limits.
+
+| Result | When | Merge |
+|---|---|---|
+| `passed` | Each check permits the merge | Yes |
+| `skipped` | Each check was skipped, and none of them holds the merge | Yes |
+| `none` | The list of checks is empty after `no_checks_wait` (5 minutes), and no check is required | Yes |
+| `merged` | The request is merged on the host | Yes |
+| `failed` | A check failed, also one that is not required | No |
+| `unavailable` | A required check got no runner in all its tries, or it was cancelled | No |
+| `unfinished` | A required check did not end inside `ci_wait`, or a required name has no check | No |
+| `skip-refused` | The host does not accept a skipped required check, or it did not say that inside `ci_wait` | No |
+| `unknown` | The host gave no answer in `host_retries` + 1 reads (31) in a row, or the request has another head at the end of `ci_wait` (the cause `other-head`) | No |
+| `closed` | The request is closed with no merge | No |
+
+A check that is not required can be `skipped`, `unavailable` or `unfinished`
+and does not hold the merge. A failed GitLab job with `allow_failure` does not
+hold it either. The CI record lists each of these checks, and the report shows
+them. It never shows a skipped check as passed.
 
 | Rule | Detail |
 |---|---|
-| Rate | The first lookup 1 minute after the wait starts (a new push starts its checks late), then about one each minute |
-| Who looks | The conductor, in the pass in which a lookup is due. It needs no chat, and `flow next` reads no checks |
-| Running | Any check that still runs keeps the wait, also after another one failed |
-| Result | `passed`, `failed`, `manual` (a GitLab pipeline that waits for a manual job), `closed` or `merged` |
-| No checks | `none`, `no_checks_wait` (5 minutes) after the wait starts. A host runs no checks for a request that has a conflict, so a story that had a merge conflict reads `none` only with a merge state that is not `unknown` (the next row) |
-| Merge state | `merge` of the same lookup (`cihost.merge_state`): `clean` (no conflict: GitHub `MERGEABLE`, GitLab `has_conflicts` false), `conflict` (`CONFLICTING` or `DIRTY`, `has_conflicts`) or `unknown` (the host has not computed it). A story that had a conflict counts an `unknown` with a `none` as a lookup with no answer: after `host_retries` + 1 in a row the result is `unknown` and the user gets the question `ci-other`. A `conflict` goes on to `design merge`, which finds the conflict by Git |
-| Lookup errors | After an error, the next lookup comes `host_retry_delay` (1 minute) later. `unknown` after `host_retries` + 1 failed lookups (31) in a row |
-| No network | A lookup that fails while the network is off is no error. The check opens one connection to the host of the request, or to the proxy for it |
-| Text | The reason names the URL and, on GitHub, the count of failed checks. It holds no check name and no tool error |
+| Rate | The first read comes 1 minute after the wait starts, because a new push starts its checks late. Then one comes each minute, and after a failed read each `host_retry_delay` (1 minute) |
+| Who reads | The conductor, in the pass in which a read is due. It needs no chat, and `flow next` reads no checks |
+| What keeps the wait | With no failed check: each check that runs, waits or can get a runner. With a failed check: only a check that runs, because the fix makes a new commit |
+| The end | `ci_wait` (4 hours) after its start. It ends only a read that the host answered |
+| The start | One time for each commit. A restart, a new story record, a new request for the same commit and the end of a decision keep it. Only `Try again` of the user starts it again (`cicommit.reset`). The answer of a timer does not |
+| The head | A request whose head is not the recorded commit gives no result inside `ci_wait`. No check of such a read counts |
+| The merge state | `cihost.merge_state` gives `clean`, `conflict` or `unknown` (the host has not computed it). A host runs no checks for a request with a conflict. So for a request that had one, a `none` needs a state that is not `unknown` (`strict`). The final request needs it for each result that permits its merge. Each read with such an `unknown` is a failed read |
+| No network | A read that fails while the network is off counts nothing, so a lost network alone blocks no story. The check opens one connection to the host of the request, or to the proxy for it |
+| A result stays | A later read changes it in three cases only. (1) A forced read. (2) The result permits no merge, and it is older than the wait of its caller: a fix can change the checks of the same commit. (3) The final request has a result that permits its merge, but its merge state is `unknown` |
+| Text | Only the CI record, the problem records and the report hold names of checks, and each name is cleaned first (`retry.clean`). No record and no text holds the output of the tool |
 
-A result stays: no later lookup changes it. "The End Stages" gives the step of
-the conductor for each result.
+### The Runner Tries
+
+A CI job with no runner gets more tries inside `ci_wait` (`cicommit.py`). One
+try is: a runner takes the job. The step `runner` of "The Retry Limits" counts
+the tries.
+
+| The host shows | What the driver does |
+|---|---|
+| A job that is `queued` for `runner_wait` (30 minutes) | It cancels the job. In the last try, it leaves the job in the queue, because a runner can still come |
+| A job that is `no-runner` or `cancelled` | It counts the failed try one time. After `runner_retry_delay` (5 minutes), it starts the job again, at most `runner_retries` times (2) |
+| No try is left, or the host refused the request | The check is `unavailable`. The driver writes a problem record |
+| The check passes later | The problem is `solved` |
+
+- GitHub cancels a whole run only. So the driver cancels a run only when each
+  open job of it waits for a runner that long. It reads the jobs again directly
+  before a cancel, so it never cancels a job that runs.
+- After the run ended, the driver starts one job of the run in each read.
+  GitLab cancels and starts one job alone.
+- No request goes out in these cases: a check failed, `ci_wait` ended, or the
+  read is a forced one.
+
+**A kill.** Before each request, the CI record gets an intent: the operation,
+the job, the number of the try and what the host shows now. After a restart, the
+driver reads the host first. When the host shows the effect, it sends nothing.
+Else it sends the same request again with the same number. A refused request
+counts only when the next read shows no effect. So the host gets no second
+effect, and the try counts one time. The crash points are `cicommit.intent` and
+`cicommit.requested`.
 
 ## The Decision Model
 
@@ -2945,10 +3129,12 @@ driver question. The CLI comes from the `PATH` of a clean environment. A file in
 repository never counts: no CLI gives `no-cli`.
 
 **The driver question.** A fix that the real state refutes (`decidecheck.REFUTED`:
-the reason classes `checks` and `no-merge`) adds no question: the fix cycle
-("The End Stages") starts the next attempt or asks its limit question. The
-classes `manual` and `closed` (`decidecheck.NEEDS_USER`) add none too: the story
-asks `ci-other`. Each other decision that gives up adds one critical question to the queue: sender `driver`, decision key `recovery`, the options `Stop the
+the reason classes `checks`, `no-merge` and `new-pr`) adds no question: the fix
+cycle ("The End Stages") starts the next attempt or ends. A fix whose checks only
+the user can change (`decidecheck.NEEDS_USER`: `closed`, `unavailable`,
+`unfinished`, `skip-refused` and `unknown`) adds none, because the conductor blocks
+the story or asks `epic-user`. A fix whose checks have no result yet
+(`decidecheck.NOT_FINAL`) adds none, because the CI wait goes on. Each other decision that gives up adds one critical question to the queue: sender `driver`, decision key `recovery`, the options `Stop the
 story` and `Try the decision again`, recommendation 1. Its text holds the
 decision ref, the event kind and the story only: no model text and no
 repository text. A scan of the queue keeps it to one question for each
@@ -3620,7 +3806,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `steps.py` | stories in Git: `design worktree` (the `design-worktree` journal), `design publish` (the final pull request; `publish_epic(..., close=False)` ends no flow: the gate of `conductepic` does it at `ready`); the Git helpers of the epic branch, which `designstart` and `epicmerge` use |
 | `designstart.py` | `design start`: the integration branch and its worktree, the move of the flow changes to it, the restore of the source checkout (the `design-start` journal); `finished`: the epic of flow.json has the path and no `design-start` journal is open |
 | `cleanup.py` | the clean-up of merged work: the story worktree and branches (`clean_story`, after `design merge`) and the run worktree of a SIMPLE flow (`clean_flow`, `flow cleanup`), and the worktree and branch of a `done` side task (`remove_side`, `clean_side`, `clean_sides`: Story 3, "Side Work"; `clean_flow` runs `clean_sides` first) |
-| `epicmerge.py` | `design merge`: the journaled merge of a published story into `epic/<slug>` (`MERGE_STEPS`; `no_request`: a story with no request tool merges with no request; `take_remote`: a fast-forward to the integration branch on the remote first), the story table and the backlog items built from `HEAD`, and the completion of the unfinished merges of other stories (only the commit of their journal: a newer published commit is a refusal, and `expect` and `expect_pr` of the conductor refuse a commit or a request with no checks: `CommitChanged`) |
+| `epicmerge.py` | `design merge`: the journaled merge of a published story into `epic/<slug>` (`MERGE_STEPS`; `no_request`: a publish with no request tool needs no request here, but the conductor asks for its proof first; `check_run` takes a story that is blocked with `no_proof` only with the checked commit of the conductor; `take_remote`: a fast-forward to the integration branch on the remote first), the story table and the backlog items built from `HEAD`, and the completion of the unfinished merges of other stories (only the commit of their journal: a newer published commit is a refusal, and `expect` and `expect_pr` of the conductor refuse a commit or a request with no checks: `CommitChanged`) |
 | `epicsync.py` | the base branch into `epic/<slug>` (Story 14): `sync(flow, info)` runs under the Git lock of the flow, in the epic worktree. It fetches the base from the remote of the epic; when the base is already in the branch (`merge-base --is-ancestor`) the result is `current`, else it merges the commit of the base with a normal merge commit (`merge --no-ff`, no rebase) and pushes with `steps.push_branch` (a normal push, never forced): `merged`. A conflict stays open in the epic worktree and gives `conflict` with the unmerged files, and nothing is pushed; an open merge gives `conflict` again with no new merge, because a decision works on it. A branch that a kill left ahead of its remote is pushed (`current`, `pushed`). A remote epic branch that is ahead (a user updated the request on the host) is taken first as a fast-forward (`take_epic`), so the push is not refused for it. A dirty worktree with no open merge is refused (`FlowError`); the files of the runner (`worktree.without_runner`) and the untracked copies of the repository configs (`steps.untracked_configs`) are no change. A lost network is `offline` (`conductpush.offline`), no failure. `base_merges` counts the merges of the base at the top of the first-parent chain of the branch, down to the first other commit or to `epic.base_since`, and `take_base=False` keeps the base out and only pushes. Git and the remote are the state, so a rerun after a kill merges once and pushes once (the test-only crash points `EPIC_SYNC_POINTS`: `epic-sync.merged`, `epic-sync.pushed`). The result has `result`, `merged`, `pushed`, `files` and `head`, the epic commit that the checks of the final request must belong to; it imports `common`, `conductpush`, `flows`, `gitlock`, `remotes`, `steps` and `worktree` |
 | `epicready.py` | is the final pull request of an epic ready to merge (Story 14): `read(flow, url, folder, sha, ci)` makes at most one read of the request (`cicommit.look` with `strict` and `with_state`, with the CI record of the head `sha`) and gives the verdict `{kind, why, ci, entry}`. `ready`: the request is open, the host says `clean` and the result of the head permits the merge, or the request is merged. `conflict`: the host says it conflicts with the base, also with no checks. `failed`: the checks failed. `wait` (no failure, no question): running checks, a merge state that is still `unknown` (the next read comes `host_retry_delay` later and counts as a failed one), a new head or an older commit on the host (a field `ci` of another head is dropped for a new one, `conductci.renew`), a lost network. `user`: `ciwait.NO_PROOF` (`closed`, `unavailable`, `unfinished`, `skip-refused`, `unknown`), also with no `gh` or `glab`. The caller keeps the `ci` of the verdict; `entry` is the CI record of the commit. No name of a check and no output of the tool is in `why`; `sync_due` says when the base is due again; it imports `cicommit`, `ciwait`, `conductci` and `epicstory` |
 | `epicstory.py` | the virtual story `epic` (Story 14): the final pull request of an epic as the subject of the fix cycle. Its id `EPIC_ID` is in the `stories` of `conductor.json` (`conductrec.story` gives it the stage `ended`) and never in the `steps` of `flow.json`. The helpers: `is_epic`, `worktree_of`, `pr_of`, `head_of` (the commit of `epic/<slug>` in the epic worktree), `step_of` (the epic in the form of a step: the worktree, the request, and the head as `published_sha`), `subject` and `facts` (the subject of a decision and the ids of its event text), `words` (the words for a text of the user) and `fixed` (the check of a `merge-conflict` fix: no open merge, the base on the remote is in the branch, the remote has the commit of the local branch; a lost network is `lookup`). `decide.folder_of`, `decidecheck`, `conductfix`, `conductasks`, `decidebrief`, `conductrec` and `simplestory.name_of` use it; it imports `common`, `flows` and `remotes` |

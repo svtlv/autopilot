@@ -222,12 +222,12 @@ Other decisions:
 - Create: `docs/backlog/20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md`
 - Modify: `docs/backlog/README.md`, `tests/test_autopilot_layout.py`
 
-- [ ] Replace the merge rules in `AGENTS.md` with the proof before a story merge.
-- [ ] Rewrite "The CI Wait" and "The End Stages" in `driver.md`, with the host table of this plan. Update "The Retry Limits" and the merge-conflict text.
-- [ ] `test_an_epic_does_not_start_with_no_request_tool` in `tests/test_autopilot_layout.py` requires the old text of the path with no CI wait and no pull request. Change that assertion to the new rule: a tool that goes away after the start of the epic merges nothing. Keep the assertions about the refusal of `design start`.
-- [ ] Add the backlog item for a host with no `gh` or `glab` support, with its index line.
-- [ ] Raise the plugin version to the next free one in each place that `AGENTS.md` names.
-- [ ] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions tests.test_backlog_items` and `python3 scripts/validate_plugins.py`.
+- [x] Replace the merge rules in `AGENTS.md` with the proof before a story merge.
+- [x] Rewrite "The CI Wait" and "The End Stages" in `driver.md`, with the host table of this plan. Update "The Retry Limits" and the merge-conflict text.
+- [x] `test_an_epic_does_not_start_with_no_request_tool` in `tests/test_autopilot_layout.py` requires the old text of the path with no CI wait and no pull request. Change that assertion to the new rule: a tool that goes away after the start of the epic merges nothing. Keep the assertions about the refusal of `design start`.
+- [x] Add the backlog item for a host with no `gh` or `glab` support, with its index line. (The older item `20261210-autopilot-design-start-needs-gh.md` described the removed path, so its text changed too.)
+- [x] Raise the plugin version to the next free one in each place that `AGENTS.md` names. (2.7.0: the branch of story 2 has 2.6.0 already. `plugin/README.md` has a new part "What Is New in 2.7.0".)
+- [x] Run `python3 -m unittest tests.test_agents_md tests.test_autopilot_layout tests.test_release_versions tests.test_backlog_items` and `python3 scripts/validate_plugins.py`.
 
 ### Task 9: Verify acceptance criteria
 
