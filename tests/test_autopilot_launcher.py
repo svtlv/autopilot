@@ -41,6 +41,7 @@ SCRIPT_USES = {
     ('conductlaunch', 'argv'): 'the command of the detached conductor',
     ('decidejob', 'command_line'): 'the command line that a decision job names',
     ('docsconfig', 'regenerate_wrapper'): 'the wrapper rewrite runs `set-docs` again',
+    ('endpass', 'stop_session'): 'the child `AP stop` of a session, when the flow ends',
     ('jobs', 'reexec_supervisor'): 'the detached supervisor of a session',
     ('probe', 'start_dummy'): 'the beat command of a probe',
     ('qnudge', 'launch'): 'the detached nudge of a question',

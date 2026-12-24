@@ -10,9 +10,10 @@ a manager start, the env file of `jobs.write_env_file` (mode 0600), which the co
 deletes. A second start of the same flow is harmless: the new process finds the lock of the live
 one and exits at once (`conductentry.conduct`). A start by a requeue waits for that lock.
 
-`flowcmd` (`flow kind` and `flow start` with the kind `simple` or `complex`, and a requeue) and the
-watchdog (a lost conductor) call `start`. They must not import `conductor`, which imports `flowcmd`
-for the stop path: this module keeps that import cycle away.
+`flowcmd` (`flow kind` and `flow start` with the kind `simple` or `complex`, and a requeue), the
+watchdog (a lost conductor) and `endpass` (the end of a flow with no conductor) call `start`. They must
+not import `conductor`, which imports `flowcmd` for the stop path: this module keeps that import cycle
+away.
 
 A plain start makes the conductor a child of the process that calls `start`. A terminal watcher and
 the watchdog live on, so a thread waits for that child: a dead child that nobody waits for still
@@ -28,7 +29,9 @@ from . import common, hostenv, jobs
 FOLDER = 'conductor'
 LOG = 'conductor.log'
 REQUEUE = 'requeue'  # this start waits for the process lock of an old conductor
-BY = ('flow-kind', 'flow-start', 'watchdog', 'user', REQUEUE)  # who starts a conductor
+END = 'end-pass'  # this start only ends the flow, and it runs no stage (`endpass`)
+BY = ('flow-kind', 'flow-start', 'watchdog', 'user', REQUEUE, END)  # who starts a conductor
+KEEPS = ('watchdog', END)  # these starts do not end a refusal of the watchdog
 
 
 def folder(flow):

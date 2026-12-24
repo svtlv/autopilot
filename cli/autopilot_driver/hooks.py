@@ -13,7 +13,8 @@ from .sessions import in_repo
 from .watch import (
     limit_line, recent_sessions, short_text, TO_POST, unreported_end, watch_status)
 from .flows import DONE, FlowError, load_flow, step_id, watcher_state
-from .flowwatch import CURSOR, flow_activity, flow_list
+from .flowlist import flow_activity, flow_list
+from .flowwatch import CURSOR
 
 AP = f'"{LAUNCHER}"'
 

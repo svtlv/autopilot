@@ -25,7 +25,7 @@ Note: the conductor takes no decision on a failed run itself. Only the rule of t
 a run with no model; each other case goes to a decision model or to the user. A stop answer of the
 user stops the flow. A timer or a cancel blocks this story only, and it ends the flow of a story that
 no other story can replace (`conductstop.stop_story`). In a SIMPLE flow, a timer takes `Try again` one
-time. Then the failed run ends the flow, and `conductsimple.publish_failed` publishes its work.
+time. Then the failed run ends the flow, and `simpleend.publish_failed` publishes its work.
 
 Rules:
 - The story record keeps each failed session in `failed` (`conductrec`): its decision refs, the
@@ -46,7 +46,7 @@ Rules:
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
 `decidebudget`, `decidetries`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
-`changeresume`, `conductstart`, `conductstory` and `conductsimple` import it.
+`changeresume`, `conductstart`, `conductstory`, `conductsimple` and `simpleend` import it.
 """
 from . import (
     common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget,

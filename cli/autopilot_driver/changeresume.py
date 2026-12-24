@@ -40,7 +40,7 @@ Rules:
 Layer: it imports `changecheck`, `changes`, `common`, `conductfail`, `conductheal`, `conductprompt`,
 `conductrec`, `control`, `decide`, `flows`, `guard`, `journal`, `questions`, `resumematch`,
 `sessions`, `simplestory` and `uncommitted`. `changerun` imports it, `simpledecide` for
-`cancel_question` and `conductsimple` for `user_stopped`.
+`cancel_question` and `simpleend` for `user_stopped`.
 """
 import contextlib
 import io

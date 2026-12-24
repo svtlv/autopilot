@@ -3,7 +3,8 @@ and step.
 
 `design step --state queued` of a flow with a conductor goes through `flowreopen` (`requeue`): it
 opens an ended flow again and starts a conductor.
-`flow status` adds the `epic_stage` of the epic gate (`epicstage.view`) to the status of the flow.
+`flow status` adds the `epic_stage` of the epic gate (`epicstage.view`) to the status of the flow. It
+goes on with the end of a flow whose conductor the watchdog gave up (`endpass.look`).
 `flow kind` records the triage result of a pending flow once. A flow that gets its kind
 (`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4 and 15), started
 detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becomes
@@ -18,8 +19,8 @@ import time
 from . import common
 from .common import log_decision, now, one_line
 from . import (
-    changeapply, changes, chataccount, conductlaunch, conductrec, design, epicstage, flowreopen,
-    gate, journal, questions, side, simplestory, waiting, watchdogjob)
+    changeapply, changes, chataccount, conductlaunch, conductrec, design, endpass, epicstage,
+    flowreopen, gate, journal, questions, side, simplestory, waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .flows import (
@@ -311,6 +312,7 @@ def cmd_flow_publish_choice(args):
 def cmd_flow_status(args):
     def current():
         settle_stop(args.flow)
+        endpass.look(args.flow)
         out = waiting.status_view(args.flow)
         # the stage `final checks` of the epic gate and its reason (null before the gate starts)
         out['epic_stage'] = epicstage.view(epicstage.last(epicstage.entries(args.flow)))

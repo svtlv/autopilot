@@ -52,7 +52,7 @@ from .retry import problem as write_problem
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
 RECOVERY = conductanswer.RECOVERY
-STORY = 'story'  # the class of the problem of a story that ended with no merge
+STORY = conductrec.STORY
 NO_ANSWER = 'the question ended with no answer'
 ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_ANSWER
            RECOVERY: 'the record of its decision is lost, and the recovery gave no result'}

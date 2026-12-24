@@ -131,7 +131,7 @@ def mark(flow, folder, host, item, info, problems):
     if saved.get('url') == url and saved.get('state') in (DRAFT, READY) and not item['draft']:
         return save(flow, url, READY)  # the decision of a person
     text = with_part(item['text'], part(info, problems))
-    failed = [None if same(text, item['text']) else prhost.write_text(folder, url, text)]
+    failed = [None if same(text, item['text']) else prhost.set_text(folder, url, text)]
     common.crash_point('finalpr.text')
     why = None if item['draft'] else prhost.set_draft(folder, host, url, True)
     common.crash_point('finalpr.draft')
@@ -152,7 +152,7 @@ def clear(flow, folder, host, item, info, keep_draft):
         if ours and item['draft'] and not keep_draft else None
     common.crash_point('finalpr.ready')
     if why is None and text != item['text']:
-        why = prhost.write_text(folder, url, text)
+        why = prhost.set_text(folder, url, text)
     common.crash_point('finalpr.cleared')
     if why is None:
         with flows.edit_flow(flow) as fresh:

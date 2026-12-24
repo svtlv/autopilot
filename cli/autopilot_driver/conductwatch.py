@@ -12,7 +12,8 @@ Each watchdog check looks at each record:
     restarted    a lost conductor: the detached start `conductlaunch.start(flow, 'watchdog')`
     retry        the start failed: the next check tries again
     refused      `conductor_retries` starts with no progress (`conductrec.count_restart`): no
-                 more starts
+                 more starts. From here each check goes on with the end pass (`endpass.go_on`), and
+                 the watchdog stays alive until the flow is `done`
 
 A start is detached and returns at once. It is not a timed child (`watchdog.child` cuts a child at
 CHILD_TIMEOUT_S, and a conductor runs for hours). It makes no commit and no fetch, pull or change
@@ -20,12 +21,13 @@ of the base: the conductor continues at the step of its record.
 
 The keys of a check result are `conductor <flow>`: the wake passes use the flow id.
 
-Layer: it imports `common`, `conductlaunch`, `conductrec`, `flowdone`, `flowreopen`, `flows`,
-`guard`, `termlease` and `wake`. Only `watchdog` imports it.
+Layer: it imports `common`, `conductlaunch`, `conductrec`, `endpass`, `flowdone`, `flowreopen`,
+`flows`, `guard`, `termlease` and `wake`. Only `watchdog` imports it.
 """
 import contextlib
 
-from . import common, conductlaunch, conductrec, flowdone, flowreopen, flows, guard, termlease
+from . import (
+    common, conductlaunch, conductrec, endpass, flowdone, flowreopen, flows, guard, termlease)
 from .wake import deliver, wake_mode
 
 KEY = 'conductor'  # the key of a conductor in a check result: `conductor <flow>`
@@ -72,11 +74,13 @@ def check_flow(flow):
     """(action, reason, work) of the conductor of one flow, after it did what it decided."""
     info, rec = work_left(flow)
     if rec is None:
-        return SKIP, 'its conductor has no work', False
+        return end_flow(flow) or (SKIP, 'its conductor has no work', False)
     if conductrec.alive(rec) or conductrec.locked(flow):  # restart_due of this record
         return SKIP, 'its conductor is live', True
     if not conductrec.count_restart(flow):
-        return give_up(flow, info)
+        found = give_up(flow, info)
+        end_flow(flow)
+        return found
     try:
         started = conductlaunch.start(flow, guard.WATCHDOG)
     except Exception as exc:  # the next check tries again
@@ -84,12 +88,22 @@ def check_flow(flow):
     return RESTARTED, f"its conductor started again ({started.get('method')})", True
 
 
+def end_flow(flow):
+    """One look of the end pass at a flow whose conductor is refused: the outcome of a check, or None
+    when the flow is not due."""
+    found = endpass.go_on(flow)
+    if found is None:
+        return None
+    state, why = found
+    return SKIP if state == endpass.LIVE else state, why, state != endpass.ENDED
+
+
 def give_up(flow, info):
     """`conductor_retries` starts with no progress: one line in the flow log and one wake line."""
     rec = conductrec.read(flow) or {}
-    why = (f"{rec.get('refused') or GIVE_UP}. Read "
-           f'{common.flow_dir(flow) / conductlaunch.FOLDER / conductlaunch.LOG}, then run AP flow '
-           f'conduct --flow {flow}')
+    why = (f"{rec.get('refused') or GIVE_UP}, so its end pass ends the flow. Read "
+           f'{common.flow_dir(flow) / conductlaunch.FOLDER / conductlaunch.LOG}. To continue the flow '
+           f'before its end, run AP flow conduct --flow {flow}')
     common.log_decision(common.flow_dir(flow), kind='recovery', by='autopilot', text=GIVE_UP,
                         reason=why)
     if wake_mode() != 'off' and common.FLOW_ID_RE.fullmatch(flow):
@@ -99,7 +113,7 @@ def give_up(flow, info):
                 f'--flow {flow}, then post the missed updates')
         deliver(info, line, f'flow {flow}: its conductor stopped. '
                             f'{termlease.go_on_text(flow, info)}')
-    return REFUSED, why, False
+    return REFUSED, why, True
 
 
 def watch_pass():
@@ -114,10 +128,14 @@ def watch_pass():
 
 
 def has_work(skip=()):
-    """True when a conductor has work left, live or lost: the watchdog stays alive for its flow.
-    It changes nothing but the missing record of a flow with the launch intent. skip: the keys whose last check failed."""
+    """True when a conductor has work left, live or lost, or when its flow waits for the end pass: the
+    watchdog stays alive for the flow. It changes nothing but the missing record of a flow with the
+    launch intent. skip: the keys whose last check failed."""
     for flow in record_flows():
         with contextlib.suppress(Exception, SystemExit):  # a damaged record is no work
-            if key(flow) not in skip and work_left(flow)[1] is not None:
+            if key(flow) in skip:
+                continue
+            info, rec = work_left(flow)
+            if rec is not None or endpass.due(flow, info):
                 return True
     return False

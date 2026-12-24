@@ -143,17 +143,17 @@ class ConductorPass(CheckCase):
         self.assertEqual(actions, [watchdog.RESTARTED] * 5 + [watchdog.REFUSED])
         self.assertIn('started the conductor 5 times', conductrec.read(FLOW)['refused'])
 
-    def test_no_conductor_retry_starts_nothing(self):
+    def test_no_conductor_retry_starts_the_end_pass_only(self):
         self.global_config.write_text('[limits]\nconductor_retries = 0\n', encoding='utf-8')
         self.assertEqual(self.found()[0], watchdog.REFUSED)
-        self.assertEqual(self.starts, [])
+        self.assertEqual(self.starts, [(FLOW, conductlaunch.END)])
 
     def test_a_new_conductor_limit_applies_to_the_starts_that_were_made(self):
         for _ in range(2):
             self.assertEqual(self.found()[0], watchdog.RESTARTED)
         self.global_config.write_text('[limits]\nconductor_retries = 2\n', encoding='utf-8')
         self.assertEqual(self.found()[0], watchdog.REFUSED)
-        self.assertEqual(len(self.starts), 2)
+        self.assertEqual([by for _, by in self.starts], ['watchdog'] * 2 + [conductlaunch.END])
 
     def test_the_give_up_wake_line_has_fixed_text_and_names_no_recover(self):
         lines = []

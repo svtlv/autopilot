@@ -72,8 +72,8 @@ Rules (the end rule has its own in `conductover`):
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductover`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
 `conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge`, `publishretry` and `retry`.
-`conductstart`, `conductstory`, `flowend`, `conductepicask`, `conductepic` and `conductsimple` import
-it.
+`conductstart`, `conductstory`, `flowend`, `conductepicask`, `conductepic`, `conductsimple` and
+`simpleend` import it.
 """
 import functools
 

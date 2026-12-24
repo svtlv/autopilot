@@ -7,7 +7,7 @@ and a new run use it.
     reopen: flow lock ─► conductor record lock ─► the stopped state and the dependencies again
         1  flow.json       `reopening` holds the story id; the story goes to `queued`;
                            `reopening_run` holds a new run of a SIMPLE flow
-        2  retry.json      the entries of the marked stories and of `epic` go
+        2  retry.json      the entries of the marked stories, of `epic` and of the end pass go
         3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
                            timer (`taken`) and no part that was given up; `running`
         4  flow.json       `active`, `reopened`, no mark and no result (the last write)
@@ -145,6 +145,7 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
         _write(info)
         common.crash_point('reopen.story')
         retry.drop_subjects(flow, {*marked, epicstory.EPIC_ID})
+        retry.clear_step(flow, conductrec.RESTARTS)  # new tries of the end pass (`endpass`)
         common.crash_point('reopen.retry')
         if rec is not None:
             _write_record(info, rec, marked)

@@ -572,6 +572,13 @@ def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', act
         OPEN, fields['tries']) else fields)
 
 
+def act(flow, pid, action):
+    """A new action of the owner for the open problem pid; no note when it is the same."""
+    line = clean(action)
+    return _record(flow, pid, lambda old: {**old, 'action': line}
+                   if old and old['state'] == OPEN and old['action'] != line else None)
+
+
 def solved(flow, pid, by):
     """Record that the problem pid is solved, and by what; no note for an unknown or a solved
     one."""

@@ -14,7 +14,8 @@ These paths end a flow:
     no story is merged ──────────────────► close   (`conductepic.epic`): no request opens
     `Finish with no pull request` ───────► close   (`conductepicask.finish_flow`)
     nobody can go on with the epic step ─► end     `last_writes`, inside `conductgiveup.end`
-    a SIMPLE flow ───────────────────────► settle  (`conductsimple`, which closes the flow itself)
+    the end pass, with no conductor ─────► end     (`endpass`): as the line above
+    a SIMPLE flow ───────────────────────► settle  (`conductsimple` and `simpleend`)
 
 `last_writes` opens the request from the pushed commits (`epicdirty.last_request`), when a story is
 merged and no request has the last state. It makes no commit, no push and no base merge.
@@ -22,7 +23,7 @@ merged and no request has the last state. It makes no commit, no push and no bas
 Rules:
 - A problem is stale when the work that it names is over (`over`): the design stage after the stories
   began, and the epic step when its request can merge. A live conductor makes this end, so a problem
-  that says that no conductor runs is stale too.
+  that says that no conductor runs is stale too. It stays open in the end pass (`refused`).
 - A story that did not end is blocked first (`block_open`), so the list of problems has it.
 - Only the open problems decide the draft state. A missing approval is no problem.
 - The driver never merges the final request, and it does not watch it after the end of the flow. It
@@ -32,7 +33,7 @@ Rules:
 
 Layer: it imports `conductend`, `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`,
 `epicdirty`, `epicstory`, `finalpr`, `flowdone`, `flows`, `publishretry`, `retry` and `simplestory`.
-`conductepicask`, `conductepic`, `conductsimple` and `conductor` import it.
+`conductepicask`, `conductepic`, `conductsimple`, `simpleend` and `conductor` import it.
 """
 import functools
 
@@ -49,12 +50,14 @@ BLOCKED = 'the flow ended before this story did'  # the reason of `block_open`
 
 def solve_stale(flow, over):
     """Each open problem of the subjects `over` is solved, and each one that says that no conductor
-    runs. A problem with the text of the request stays: `finalpr` solves it."""
+    runs, but not in the end pass. A problem with the text of the request stays: `finalpr` solves it."""
+    lost = bool((conductrec.read(flow) or {}).get('refused'))
     for pid, found in retry.problems(flow).items():
         if found['state'] != retry.OPEN or flowdone.about_request(found):
             continue
         if found['class'] == conductrec.RESTARTS:
-            retry.solved(flow, pid, 'a conductor ran the flow to its end')
+            if not lost:
+                retry.solved(flow, pid, 'a conductor ran the flow to its end')
         elif found['subject'] in over:
             retry.solved(flow, pid, 'its work ended')
 

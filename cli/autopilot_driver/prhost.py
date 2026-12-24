@@ -329,7 +329,7 @@ def request_at(folder, host, url):
             'text': item.get('body' if host == 'github' else 'description') or ''}
 
 
-def write_text(folder, url, text):
+def set_text(folder, url, text):
     """Replace the whole text of the request at url: None, or why the host did not take it. It uses the
     API: the edit command of an old gh also reads the project boards, which GitHub removed."""
     place = cihost.host_of(url, folder)

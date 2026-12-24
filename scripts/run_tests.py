@@ -53,6 +53,8 @@ INTEGRATION = (
     'test_autopilot_designmove',  # a real Git repository for each test
     # an epic from a task to its pull request: a real conductor, fake runner, bare remote, fake gh
     'test_autopilot_epic_scenario',
+    # a real Git repository and a bare remote for each test, and a real process of the end pass
+    'test_autopilot_end_pass',
     'test_autopilot_epic_sync',  # a real Git repository, a bare remote and an epic worktree for each test
     # a real Git repository, a bare remote and an epic worktree for each test
     'test_autopilot_flow_end',

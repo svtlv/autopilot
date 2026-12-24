@@ -102,12 +102,15 @@ asks no answered prompt again:
                     such a question no second time (`conductgiveup`). An answer of the owner clears
                     the marks of its subject, and a requeue the marks of its story and of `epic`
     given_up        the part that ends the flow, since nobody can go on with it (`conductgiveup`):
-                    {subject, reason, cause, action}. Each pass does the rest of that end
+                    {subject, reason, cause, action}. Each pass does the rest of that end. The end
+                    pass (`endpass`) writes it with the cause `conductor`, and for a SIMPLE flow with
+                    `run`: the run that it publishes, or null
     stop_reason     why the stop path ran (state `stopped`)
     restarts        the watchdog starts with no progress in the record (`count_restart`)
     restart_mark    the step fields at the last watchdog start (`progress_mark`)
-    refused         why the watchdog starts the conductor no more (a start that is not by the
-                    watchdog clears it)
+    refused         why the watchdog starts the conductor no more: the end pass ends the flow
+                    (`endpass`). A start by the owner and a requeue clear it. It stays in the record
+                    of a flow that the end pass ended
     updated         the time of the last write
 
 The record is in the state mirror (`mirror.MIRRORED`). Each change reads it again under its own
@@ -117,8 +120,8 @@ The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is 
 `restart_due` (work is left and no conductor lives). `simplestory.has_work` is the rule for the
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
 `conductor_retries` starts in a row that change no step field end the restarts (`refused`), with
-the problem `conductor:flow:<hash of restart_mark>`. It is `solved` when the conductor ends
-(`solve_restarts`).
+the problem `conductor:flow:<hash of restart_mark>`. It is `solved` when a conductor ends the flow
+(`solve_restarts`), and it stays open when the end pass does it.
 
 `owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
@@ -140,6 +143,7 @@ LOCK = 'conductor-record.lock'  # the lock of a record change
 PROCESS_LOCK = 'conductor.lock'  # held while a conductor process runs
 LABEL = 'driver'  # the claim and lease label of the conductor
 RESTARTS = 'conductor'  # the class of the problem of a conductor that nothing restarts
+STORY = 'story'  # the class of the problem of a story that ended with no merge
 STATES = ('running', 'waiting', 'done', 'stopped')
 FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
@@ -360,9 +364,9 @@ def pending(flow, finished, info=None):
 
 def owns(flow, finished, info=None):
     """True when the conductor owns the work of the flow: its record is not `done` or `stopped` (a
-    live or lost conductor, also one that the watchdog gave up: `refused`). No chat worker starts
-    for a part of such a flow. A lost conductor gives `flow recover` one item (the command that
-    starts it again); the watchdog also starts it."""
+    live or lost conductor, also one that the watchdog gave up: `refused`, the end pass then ends the
+    flow). No chat worker starts for a part of such a flow. A lost conductor gives `flow recover` one
+    item (the command that starts it again); the watchdog also starts it."""
     info = info if info is not None else flows.load_flow(flow)
     if not simplestory.has_work(info, finished):
         return False
@@ -403,8 +407,10 @@ def count_restart(flow):
 
 
 def solve_restarts(flow):
-    """When the record of the conductor is final, each open problem of `count_restart` is solved."""
-    if (read(flow) or {}).get('state') not in FINAL:
+    """When the record of the conductor is final, each open problem of `count_restart` is solved. Not
+    after the end pass (`refused`): no conductor ended the flow."""
+    rec = read(flow) or {}
+    if rec.get('state') not in FINAL or rec.get('refused'):
         return
     for pid, note in retry.problems(flow).items():
         if (note['class'], note['state']) == (RESTARTS, retry.OPEN):

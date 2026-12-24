@@ -9,13 +9,13 @@ flow, with the result `incomplete`:
     failure comes again after the timer took the recommended option
           │
           ▼
-    give_up ──► the field `given_up` of `conductor.json`, one write
-          │
+    give_up ──► the field `given_up` of `conductor.json`, one write (or `endpass.begin`, for a flow
+          │     whose conductor the watchdog gave up)
           ▼  each pass of the conductor, before each other step
     end ──► 1  one problem, when the subject has no open one
             2  the live sessions of the flow stop
             3  the last writes on the host: the publish of the failed run of a SIMPLE flow
-               (`conductsimple.last_writes`), or the final request from the pushed commits when a
+               (`simpleend.last_writes`), or the final request from the pushed commits when a
                story is merged (`flowend.last_writes`). Then its draft state and its list of
                problems
             4  flow.json `done`, `incomplete`; the record `done`
@@ -34,13 +34,13 @@ Rules:
 - The texts hold ids and fixed words. Only the action of a prompt holds its text, as one line that
   `retry.clean` cut and scrubbed.
 
-Layer: it imports `common`, `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `epicstory`,
-`flowdone`, `flows`, `guard`, `questions`, `retry`, `sessionstop` and `simplestory`. `conductstop`,
-`conductstory`, `conductsimple`, `conductepicask`, `flowend` and `conductor` import it.
+Layer: it imports `common`, `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `endpass`,
+`epicstory`, `flowdone`, `flows`, `guard`, `questions`, `retry`, `sessionstop` and `simplestory`.
+`conductstop`, `conductstory`, `simpleend`, `conductepicask`, `flowend` and `conductor` import it.
 """
 from . import (
-    common, conductanswer, conductheal, conductprompt, conductrec, epicstory, flowdone, flows, guard,
-    questions, retry, sessionstop, simplestory)
+    common, conductanswer, conductheal, conductprompt, conductrec, endpass, epicstory, flowdone, flows,
+    guard, questions, retry, sessionstop, simplestory)
 
 PROBLEM = 'question'  # the class of the problem that `end` writes
 AGAIN = 'a timer took the recommended option one time, and it failed again'
@@ -128,9 +128,11 @@ def end(conductor, given, publish=None):
     host for the work that is there, after its sessions stopped; False: a later pass tries them again."""
     flow, name = conductor.flow, given['subject']
     sid = None if name == conductrec.DESIGN else name
-    write_problem(flow, sid, given)
+    lost = endpass.is_lost(given)
+    if not lost:  # the lost conductor has its problem (`conductrec.count_restart`)
+        write_problem(flow, sid, given)
     common.crash_point('giveup.problem')
-    why = f'{simplestory.name_of(sid)} ended with no result'
+    why = endpass.WHY if lost else f'{simplestory.name_of(sid)} ended with no result'
     if not stop_sessions(flow, sid, why):
         return None
     common.crash_point('giveup.stopped')

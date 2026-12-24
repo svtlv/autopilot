@@ -244,18 +244,18 @@ Result: the sources of Apple `ps` and of the CPython launcher agree with this ca
 - Create: `cli/autopilot_driver/endpass.py`, `flowlist.py`, `tests/test_autopilot_end_pass.py`
 - Modify: `conductwatch.py`, `conductentry.py`, `conductlaunch.py`, `conductrec.py`, `flowwatch.py`, `flowcmd.py`, `recover.py`, `driver.md`, `scripts/run_tests.py`
 
-- [ ] First, move code out of `flowwatch.py`, which has 596 lines. Move the functions of `flow list` into `flowlist.py`. Update the test patches.
-- [ ] Add the end pass. It holds the process lock of the conductor and runs no stage.
-- [ ] It stops the live sessions first, and keeps each branch, worktree and commit.
-- [ ] It sets each open story to `blocked`. It opens the request from the pushed commits only, with no commit and no base merge.
-- [ ] It ends a SIMPLE flow as `publish_choice` says. A stopped flow gets no request.
-- [ ] Start it as a detached process from `conductwatch` after `give_up`. Keep the watchdog alive while the flow is not `done`.
-- [ ] Count its starts with the retry rule of the step `conductor`. After the last try, the watchdog writes `done`, `incomplete` and the problem itself, with no host call.
-- [ ] Keep the problem of the lost conductor open in this end. `solve_restarts` must not solve it here.
-- [ ] Start the same end pass from `flow next`, `flow status` and `flow recover` when they find such a flow.
-- [ ] Keep `AP flow conduct` of the owner as the way to continue the flow before its end.
-- [ ] Write tests: the watchdog ends a flow, an end pass that fails each time, a kill in the end pass, a computer with no watchdog, and a stopped flow.
-- [ ] Run the changed test files. They must pass before Task 9.
+- [x] First, move code out of `flowwatch.py`, which has 596 lines. Move the functions of `flow list` into `flowlist.py`. Update the test patches.
+- [x] Add the end pass. It holds the process lock of the conductor and runs no stage.
+- [x] It stops the live sessions first, and keeps each branch, worktree and commit.
+- [x] It sets each open story to `blocked`. It opens the request from the pushed commits only, with no commit and no base merge.
+- [x] It ends a SIMPLE flow as `publish_choice` says. A stopped flow gets no request.
+- [x] Start it as a detached process from `conductwatch` after `give_up`. Keep the watchdog alive while the flow is not `done`.
+- [x] Count its starts with the retry rule of the step `conductor`. After the last try, the watchdog writes `done`, `incomplete` and the problem itself, with no host call.
+- [x] Keep the problem of the lost conductor open in this end. `solve_restarts` must not solve it here.
+- [x] Start the same end pass from `flow next`, `flow status` and `flow recover` when they find such a flow.
+- [x] Keep `AP flow conduct` of the owner as the way to continue the flow before its end.
+- [x] Write tests: the watchdog ends a flow, an end pass that fails each time, a kill in the end pass, a computer with no watchdog, and a stopped flow.
+- [x] Run the changed test files. They must pass before Task 9.
 
 ### Task 9: Verify acceptance criteria
 

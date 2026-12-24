@@ -59,8 +59,8 @@ Rules:
 Layer: it imports `changeapply` (a story that a change request owns waits), `conductanswer`,
 `conductend`, `conductepic`, `conductfail`, `conductgiveup`, `conductheal`, `conductprompt`,
 `conductrec`, `conductstart`, `conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`,
-`plancmd`, `questions`, `runcmd`, `simplestory` and `watch`. Only `conductor`, `conductsimple` and
-`simpledecide` import it.
+`plancmd`, `questions`, `runcmd`, `simplestory` and `watch`. Only `conductor`, `conductsimple`,
+`simpledecide` and `simpleend` import it.
 """
 import contextlib
 import functools

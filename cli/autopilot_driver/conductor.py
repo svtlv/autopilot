@@ -48,16 +48,18 @@ Rules:
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
   a question of the design stage (`conductstop`, Story 14).
+- A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
+  each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
   each question (`taken` of the record). When the same thing fails again, `ask` asks no question. The
   design stage then has no result, and the flow ends `done`, `incomplete` (`conductgiveup`). A text
   prompt of the design session that nobody answered ends the same way.
 
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
-`conductheal`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`, `conductstop`,
-`conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
-`flowdone`, `flowend`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simplestory`, `watch` and
-`watchdogjob`. Only `conductentry` imports it.
+`conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
+`conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
+`flowdone`, `flowend`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`, `simplestory`,
+`watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
@@ -66,10 +68,10 @@ import sys
 import time
 
 from . import (
-    askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlease,
-    conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
+    askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
+    conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
     designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flows, guard, qnudge,
-    questions, retry, simplestory, watchdogjob)
+    questions, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -175,12 +177,14 @@ class Conductor:
 
     def run(self):
         # the state stays (a restart can wait on a question); a start that is not by the
-        # watchdog ends a refusal
-        fresh = {} if self.by == guard.WATCHDOG else {'refused': None, 'restarts': 0}
+        # watchdog or the end pass ends a refusal
+        fresh = {} if self.by in conductlaunch.KEEPS else {'refused': None, 'restarts': 0}
         conductrec.update(self.flow, pid=os.getpid(), token=common.own_token(), **fresh)
         watchdogjob.session_start(common.flow_dir(self.flow))  # it restarts a lost conductor
         kind = (flows.load_flow(self.flow) or {}).get('kind')
-        note(self.flow, f'the conductor started (by {self.by})', simplestory.DRIVER_RUNS.get(kind))
+        note(self.flow, f'the conductor started (by {self.by})',
+             'it ends the flow and runs no stage' if self.by == conductlaunch.END
+             else simplestory.DRIVER_RUNS.get(kind))
         self.leases.hold('flow conduct')
         try:
             while True:
@@ -221,7 +225,7 @@ class Conductor:
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
         if rec.get('given_up'):  # before each start and question: the flow has its end only
-            return conductsimple.end(self, rec, info) if simplestory.is_simple(info) \
+            return simpleend.end(self, rec, info) if simplestory.is_simple(info) \
                 else flowend.end(self, rec['given_up'])
         askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
