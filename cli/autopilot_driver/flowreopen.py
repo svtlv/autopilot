@@ -5,7 +5,8 @@ and a new run use it.
        │ None
        ▼
     reopen: flow lock ─► conductor record lock ─► the stopped state and the dependencies again
-        1  flow.json       `reopening` holds the story id; the story goes to `queued`
+        1  flow.json       `reopening` holds the story id; the story goes to `queued`;
+                           `reopening_run` holds a new run of a SIMPLE flow
         2  retry.json      the entries of the marked stories and of `epic` go
         3  conductor.json  new allowances, no refusal, no question of the end; `running`
         4  flow.json       `active`, `reopened`, no mark and no result (the last write)
@@ -27,11 +28,13 @@ Rules:
   host: no read of a request comes under a lock.
 - The allowances come from the ids of the mark, not from the queued stories: `set_step` also queues
   the dependent stories, and their counts stay. `story_decision_starts` stays: it is a budget.
-- A record leaves `done` only when a SIMPLE flow or a queued story gives the conductor work. A flow
-  with no record gets none, and it is never due.
+- A record leaves `done` only when a new run of a SIMPLE flow or a queued story gives the conductor
+  work. So a plan session leaves it `done`: else the conductor closes the flow again when that
+  session is lost. A flow with no record gets none, and it is never due.
 - A new run of a SIMPLE flow becomes the run of its story: stage `run`, so the conductor watches it
   and publishes it. The plan of this run becomes the plan of the story, so the pull request has its
-  title and its tasks. The stage `worktree` of a new story record never goes on.
+  title and its tasks. The stage `worktree` of a new story record never goes on. flow.json keeps
+  the id of the run with the mark, so the call that ends a killed reopening has it too.
 
 Layer: it imports `cicommit`, `cihost`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
 `layout`, `place`, `retry` and `simplestory`.
@@ -44,6 +47,7 @@ from . import (
     simplestory)
 
 MARK = 'reopening'  # the field of flow.json: the story ids, from the first write to the last one
+RUN = 'reopening_run'  # the field of flow.json next to it: the new run of a SIMPLE flow
 HELD_UP = ('failed', 'blocked')  # the states of a dependency that a requeue cannot wait for
 MERGE = 'merge-conflict'  # the event whose open cycle of the epic holds an open merge
 MERGED = 'is merged: start a new flow for more work'  # the end of the reason of a merged request
@@ -88,6 +92,7 @@ def drop_mark(flow, why):
     if MARK not in (flows.load_flow(flow) or {}):
         return
     with flows.edit_flow(flow) as info:
+        info.pop(RUN, None)
         if info.pop(MARK, None) is not None:
             flowdone.note(flow, 'the flow does not open again', why)
 
@@ -125,6 +130,8 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
         if sid and sid not in marked:
             marked.append(sid)
         info[MARK] = marked
+        if run and simplestory.is_simple(info):
+            info[RUN] = run
         change = flows.set_step(flow, sid, 'queued', held=info, **fields) if sid \
             else {'flow': flow}
         _write(info)
@@ -132,10 +139,10 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
         retry.drop_subjects(flow, {*marked, epicstory.EPIC_ID})
         common.crash_point('reopen.retry')
         if rec is not None:
-            _write_record(info, rec, marked, run)
+            _write_record(info, rec, marked)
             common.crash_point('reopen.record')
         info.update(state='active', reopened=common.now())
-        for key in (MARK, 'reported', 'result'):
+        for key in (MARK, RUN, 'reported', 'result'):
             info.pop(key, None)
         _write(info)
         common.crash_point('reopen.flow')
@@ -186,11 +193,12 @@ def _write(info):
     common.write_json(flows.flow_file(info['flow']), info)
 
 
-def _write_record(info, rec, marked, run=None):
+def _write_record(info, rec, marked):
     """The record of the conductor, under its lock: new allowances for the marked stories and the
     final request, the end of its refusal and its question of the end, and the new run of a SIMPLE
-    flow. `conductrec.edit` and `cicommit.reset` take that lock again, so this writes rec itself."""
-    simple = simplestory.is_simple(info)
+    flow (`RUN` of info). `conductrec.edit` and `cicommit.reset` take that lock again, so this
+    writes rec itself."""
+    simple, run = simplestory.is_simple(info), info.get(RUN)
     head = None if simple else epicstory.head_of(info)
     for sid in marked:
         _renew(rec, sid, ((info.get('steps') or {}).get(sid) or {}).get('published_sha'))
@@ -198,12 +206,12 @@ def _write_record(info, rec, marked, run=None):
     if head or rec.get('epic'):
         epic = {'pr': None, **(rec.get('epic') or {}), 'ask': None}
         rec['epic'] = {**epic, 'base_since': head} if head else epic
-    if simple and run:  # also a record with no story: the default stage `worktree` never goes on
+    if run:  # also a record with no story: the default stage `worktree` never goes on
         story = conductrec.story(rec, simplestory.SIMPLE_ID)
         rec['stories'][simplestory.SIMPLE_ID] = dict(story, stage='run', run_session=run,
                                                      published=None, ask=None, **_plan_of(run))
-    if simple or any((step.get('state') or 'queued') == 'queued'
-                     for step in (info.get('steps') or {}).values()):
+    if run or any((step.get('state') or 'queued') == 'queued'
+                  for step in (info.get('steps') or {}).values()):
         rec.update(state='running', stage='stories', step=None if simple else 'stories')
     rec.update(refused=None, restarts=0, restart_mark=None, updated=common.now())
     common.write_json(conductrec.path(info['flow']), rec)

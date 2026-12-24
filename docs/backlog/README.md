@@ -126,8 +126,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The batch blocks one story or refuses the change, and the other stories go on.
 72. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
     With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
-73. [Stop two time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
-    A side line test permits 5 seconds and a test helper permits 60 seconds. At a load above 60 both are too short.
+73. [Stop the time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
+    A side line test permits 5 seconds, a test helper 60 and the finder 4. All three can be too short under load.
 74. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
     No tool can open a request or read its checks there, so `design start` refuses the repository.
 75. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
@@ -144,8 +144,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A commit between the end of a model and the resume counts as the commit of the resumed model.
 81. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
     A commit between the end of a model and the next pass of a conductor counts as the model's commit.
-82. [Keep the plan of a new SIMPLE run when a kill stops the reopening](20261224-autopilot-simple-plan-lost-after-a-kill-in-a-reopening.md) (P3).
-    The finished reopening keeps the plan of the published run.
 
 ## Not worth doing now (`worth: no`)
 

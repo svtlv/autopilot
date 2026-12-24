@@ -398,10 +398,11 @@ class Reopen(Case):
     def test_a_simple_flow_gets_its_conductor_back(self):
         self.write_flow(kind='simple', state='done', steps={}, publish={'pr': PR})
         conductrec.update(FLOW, state='done', step='done')
-        flowreopen.reopen(FLOW)
+        flowreopen.reopen(FLOW, run='s1')
         rec = self.rec()
         self.assertEqual((rec['state'], rec['stage'], rec['step']), ('running', 'stories', None))
         self.assertEqual(self.info()['state'], 'active')
+        self.assertNotIn(flowreopen.RUN, self.info())
 
     def test_a_complex_flow_with_nothing_queued_keeps_its_done_record(self):
         self.epic()
@@ -907,13 +908,29 @@ class Launch(Case):
         self.assertEqual((story['plan_file'], story['title'], story['goal']),
                          ('docs/plans/new.md', 'New work', None))
 
-    def test_a_plan_session_after_the_end_keeps_the_story_of_the_published_run(self):
+    def test_a_plan_session_after_the_end_gives_the_conductor_no_work(self):
         self.simple(stories={'simple': {'stage': 'publish', 'run_session': 'old',
                                         'published': {'pr': PR}}})
         self.launch('plan')
         story = self.rec()['stories']['simple']
-        self.assertEqual((self.rec()['state'], story['stage'], story['run_session']),
-                         ('running', 'publish', 'old'))
+        self.assertEqual((self.info()['state'], self.rec()['state']), ('active', 'done'))
+        self.assertEqual((story['stage'], story['run_session']), ('publish', 'old'))
+        # a lost plan session: no conductor closes the flow while its plan is not complete
+        self.assertIsNone(conductwatch.work_left(FLOW)[1])
+
+    def test_the_call_that_ends_a_killed_reopening_has_the_new_run(self):
+        self.simple(stories={'simple': {'stage': 'publish', 'run_session': 'old',
+                                        'published': {'pr': PR}}})
+
+        def crash(point):
+            if point == 'reopen.story':
+                raise Killed()
+
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            self.launch()
+        flowreopen.reopen(FLOW)  # as `flow conduct` calls it: no run
+        self.check_run()
+        self.assertNotIn(flowreopen.RUN, self.info())
 
     def test_a_stop_between_the_check_and_the_reopening_starts_no_runner(self):
         self.epic()

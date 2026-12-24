@@ -2798,7 +2798,8 @@ flowreopen.blocker gives a reason ──► no write: the flow stays closed
        │ None
        ▼
 flow lock ─► conductor record lock ─► the stopped state and the dependencies again
-  1  flow.json       `reopening` holds the story ID; the story goes to `queued`
+  1  flow.json       `reopening` holds the story ID; the story goes to `queued`;
+                     `reopening_run` holds a new run of a SIMPLE flow
   2  retry.json      the entries of the marked stories and of `epic` go
   3  conductor.json  new allowances, no refusal, no question of the end; `running`
   4  flow.json       `active`, `reopened`; no mark, `reported` or `result` (last write)
@@ -2818,7 +2819,8 @@ due, and it gets no record.
 | `flow recover` | A flow that is due gives one `continue` item, `AP flow conduct --flow ID`, and no story or worker item |
 | The watchdog | It starts the conductor for a flow with the mark |
 | A resume or a new run (`sessions.launch_supervisor`) | In an ended flow (finished, or a `done` record), it asks `blocker` before the launch lock. A refusal starts no runner, removes the session folder and gives the reason |
-| A new run of a SIMPLE flow | The record gets the stage `run` and the new `run_session` for the SIMPLE story, with no `published` and no `ask`. So the conductor watches and publishes the run |
+| A new run of a SIMPLE flow | The record gets the stage `run` and the new `run_session` for the SIMPLE story, with no `published` and no `ask`. So the conductor watches and publishes the run. `flow.json` keeps the run in `reopening_run` until the last write, so `AP flow conduct` has it after a kill |
+| A plan or a plan review in a SIMPLE flow | The record stays `done`. Else the conductor closes the flow again when the session is lost |
 | A resume or a new run of a complex flow | It queues no story. The record leaves `done` only when a story is `queued` |
 
 Two rules of the conductor ("The End Stages") keep a flow with an `epic.pr`
