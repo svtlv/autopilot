@@ -69,7 +69,8 @@ NEW_KEYS = {
         '.starts[].unlaunched': 'an ended start whose session had no supervisor: a later launch '
                                 'of the same id is followed',
         '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
-                      'starts its model'},
+                      'starts its model',
+        '.at_start': 'the facts of the start: a recovery of a lost record compares them'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
@@ -81,7 +82,8 @@ NEW_KEYS = {
         '.delivered': 'the answer went to its session'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',
-        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)'},
+        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)',
+        '.budget_story': 'the story of a model session, for a decision that lost its files'},
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',

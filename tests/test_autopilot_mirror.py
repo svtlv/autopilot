@@ -136,7 +136,8 @@ class DecisionRecord(MirrorRepo):
         self.path = decidestore.folder(self.flow, 'd1') / 'decision.json'
         self.copy = self.mirror / 'flows' / self.flow / 'decisions' / 'd1' / 'decision.json'
         self.rec = {'id': 'd1', 'flow': self.flow, 'ref': f'{self.flow}.d1',
-                    'event': 'plan-prompt', 'state': 'running', 'subject': {'session': 's1'},
+                    'event': 'plan-prompt', 'state': 'running',
+                    'subject': {'session': 's1', 'prompt': 'p1'},
                     'starts': [], 'job': str(self.path.with_name('job.md'))}
         decidestore.save(self.rec)
 

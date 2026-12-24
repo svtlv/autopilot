@@ -56,6 +56,13 @@ def model_sessions(flow, did):
             if decidelaunch.is_decide(s['kind']) and s['target'] == ref]
 
 
+def launch_story(rec):
+    """The story for the meta of a model session (`budget_story`): the subject of a prompt names
+    none, and `kept_starts` reads it when both files of the decision are lost."""
+    kept = decidestore.read_starts(rec['flow'], rec['id'])
+    return story_of(kept or rec, flows.load_flow(rec['flow']) or {})
+
+
 def starts_of(flow, did, info):
     """(story, number of starts) of one decision: the larger number of its record and of its
     `starts.json`. A record that cannot be read: `kept_starts`."""
@@ -74,7 +81,8 @@ def kept_starts(flow, did, info):
         return story_of(kept, info), kept['starts']
     metas = [decidecheck.session_files(s['session'])[0] for s in model_sessions(flow, did)]
     begun = [meta for meta in metas if not meta.get('restore_from')]
-    story = next((str(meta['story']) for meta in begun if meta.get('story')), None)
+    found = (meta.get('budget_story') or meta.get('story') for meta in begun)
+    story = next((str(one) for one in found if one), None)
     return story or simplestory.story_of(info, begun[0] if begun else {}), len(begun)
 
 

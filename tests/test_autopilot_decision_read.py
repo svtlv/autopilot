@@ -29,7 +29,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
     decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
-    epicstory, flows, mirror, publish, questions, readers, remotes, retry, watch)
+    epicstory, flows, mirror, publish, questions, readers, remotes, retry, sessions, sessionstop,
+    watch)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -164,12 +165,26 @@ class ReadSafe(Lost, decisions.DecisionCase):
         good = common.read_json(path)
         for key, value in (('id', 'd2'), ('flow', 'other'), ('ref', 'other.d1'), ('event', 'x'),
                            ('event', []), ('state', None), ('subject', None), ('starts', {}),
-                           ('starts', [None]), ('job', None)):
+                           ('starts', [None]), ('starts', [{}]), ('starts', [{'session': None}]),
+                           ('starts', [{'session': 1}]), ('subject', {}), ('folder', None),
+                           ('command', None), ('job', None),
+                           ('subject', {'session': ['s1'], 'prompt': 'p1'}),
+                           ('subject', {'session': '../s1', 'prompt': 'p1'}),
+                           ('subject', {'session': 's1', 'prompt': 'p1', 'story': 2})):
             with self.subTest(key=key, value=value):
                 common.write_json(path, dict(good, **{key: value}))
                 self.assertEqual(decidestore.read_safe(self.flow, 'd1'), (None, 'damaged'))
         common.write_json(path, [good])
         self.assertEqual(decidestore.read_safe(self.flow, 'd1'), (None, 'damaged'))
+
+    def test_a_session_that_is_no_id_stops_no_count_and_starts_no_decision(self):
+        rec = self.begin()
+        starts = self.path(rec['ref']).with_name('starts.json')
+        common.write_json(starts, dict(common.read_json(starts), subject={'session': ['s1']}))
+        with self.unreadable(rec['ref']):
+            self.assertEqual(decidebudget.story_starts(self.flow, None), 1)
+        with self.assertRaises(decidestore.DecisionError):
+            decide.subject_of('design-prompt', {'session': '../s1', 'prompt': 'p1'})
 
     def test_each_record_of_the_2_2_1_fixture_is_valid(self):
         found = sorted(LEGACY.glob('*/decisions/d*/decision.json'))
@@ -459,6 +474,14 @@ class Budget(Lost, decisions.DecisionCase):
             self.assertEqual((self.starts(), self.starts('3')), (1, 0))
 
 
+    def test_with_neither_file_a_decision_of_a_prompt_still_counts_for_its_story(self):
+        self.make_session(self.flow, 's1', step='2')
+        rec = self.begin(subject={'session': 's1', 'prompt': 'p1'})
+        self.path(rec['ref']).with_name('starts.json').unlink()
+        with self.unreadable(rec['ref']):
+            self.assertEqual((self.starts(), self.starts(None)), (1, 0))
+
+
 class ClosedPrompt(Lost, prompt_tests.PromptCase):
     """conductprompt.catch_up: a closed prompt whose record cannot be read."""
 
@@ -505,6 +528,20 @@ class ClosedPrompt(Lost, prompt_tests.PromptCase):
                 self.assertIsNone(self.decision(ref).get('abandoned'))
         self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer'})
         self.assertEqual((self.handle()['state'], len(self.launch.calls)), ('running', 2))
+
+    def test_a_waiting_state_with_no_prompt_is_no_closed_prompt(self):
+        self.ask()
+        ref = self.handle()['ref']
+        path = self.sdir / 'state.json'
+        good = common.read_json(path)
+        for waiting in (None, {}, 'a prompt'):
+            with self.subTest(waiting=waiting):
+                common.write_json(path, dict(good, waiting=waiting))
+                self.assertEqual(self.catch_up(), [])
+                rec = self.decision(ref)
+                self.assertIsNone(rec.get('abandoned'))
+                self.assertEqual(decidecheck.check(rec, {'outcome': 'answered'}),
+                                 (False, 'unreadable'))
 
     def test_a_session_that_is_gone_for_good_abandons_its_decision(self):
         self.ask()
@@ -560,6 +597,45 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertEqual(shown, action)
         self.assertNotEqual(common.read_json(self.folder(self.old) / 'state.json')['status'],
                             'running')
+
+    def test_an_old_model_with_no_state_is_not_taken_as_stopped(self):
+        self.lose(self.ref)
+        (self.folder(self.old) / 'state.json').unlink()  # its runner can live
+        view = self.advance()
+        self.assertEqual((view['state'], view['session']), ('unrecovered', self.old))
+        self.assertEqual(self.lost_problems(self.ref), [('open', f'AP stop {self.old}')])
+        self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1'], 1))
+
+    def test_a_prompt_session_with_no_state_closes_no_prompt(self):
+        rec = self.decision(self.ref)
+        self.lose(self.ref)
+        path = self.sdir / 'state.json'
+        raw = path.read_bytes()
+        path.unlink()
+        self.assertEqual(decidecheck.check(rec, {'outcome': 'answered'}), (False, 'unreadable'))
+        for _ in range(2):
+            self.assertEqual(self.advance()['state'], 'unreadable')
+        self.assertEqual(self.lost_problems(self.ref), [])
+        path.write_bytes(raw)
+        self.assertEqual(self.advance()['state'], 'running')
+
+    def test_a_lost_record_waits_on_a_waiting_state_with_no_prompt(self):
+        self.lose(self.ref)
+        path = self.sdir / 'state.json'
+        good = common.read_json(path)
+        for waiting in (None, 'a prompt'):
+            with self.subTest(waiting=waiting):
+                common.write_json(path, dict(good, waiting=waiting))
+                self.assertEqual(self.advance()['state'], 'unreadable')
+        self.assertEqual((self.lost_problems(self.ref), len(self.launch.calls)), ([], 1))
+
+    def test_the_stop_checks_the_state_that_it_reads(self):
+        """A read that fails after the stop is unknown, also when a later read works."""
+        live = {'status': 'running', 'child_pid': os.getpid()}
+        with mock.patch.object(sessions, 'read_state',
+                               side_effect=[live, None, {'status': 'stopped'}]), \
+                self.assertRaises(flows.FlowError):
+            sessionstop.stop(self.old, 'test')
 
     def test_an_open_prompt_starts_one_new_decision_that_counts_as_a_start(self):
         text = decidejob.parse_job(Path(self.decision(self.ref)['job']).read_text('utf-8'))['text']

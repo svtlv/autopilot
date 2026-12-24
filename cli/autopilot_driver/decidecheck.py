@@ -67,7 +67,7 @@ def file_sha(rec):
 def session_files(sid):
     """(session.json, state.json) of a session id; ({}, {}) for a bad id or a gone session. A
     missing session.json asks the state mirror first: a lost state folder is no unknown session."""
-    if not sid or not common.FLOW_ID_RE.fullmatch(sid):
+    if not isinstance(sid, str) or not common.FLOW_ID_RE.fullmatch(sid):
         return {}, {}
     sdir = common.state_root() / 'sessions' / sid
     if not (sdir / 'session.json').exists():
@@ -112,7 +112,10 @@ def prompt_closed(rec, _result):
     if meta.get('flow') != rec['flow']:
         return False, 'session'
     for sid in sorted({subject['session'], guard.newest(subject['session'])}):
-        _, st = session_files(sid)
+        st = sessions.read_state(common.state_root() / 'sessions' / sid)
+        # `check` gives `unreadable`, `over` gives OPEN: the prompt can still wait
+        if st is None or sessions.prompt_unknown(st):
+            raise ValueError(f'the state of the session {sid} cannot be read')
         if st.get('status') == 'failed':
             return False, 'session-failed'
         if str((st.get('waiting') or {}).get('id')) == str(subject['prompt']):

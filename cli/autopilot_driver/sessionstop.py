@@ -30,7 +30,8 @@ def folder_of(sid):
 
 
 def state_of(sid):
-    return common.read_json(folder_of(sid) / 'state.json', {}) or {}
+    """The state of the session; {} also when nobody knows it, so `may_hold` says that it can."""
+    return sessions.read_state(folder_of(sid)) or {}
 
 
 def unfinished(st):
@@ -70,6 +71,16 @@ def refuse_orphan(folder, st):
         control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
 
 
+def known_state(folder):
+    """The state of the session; FlowError while nobody knows it: it names no runner, so a stop
+    reports success with that runner alive. One read: each check after it sees this same state."""
+    st = sessions.read_state(folder)
+    if st is None:
+        raise flows.FlowError(f'the state of the session {folder.name} cannot be read: its runner '
+                              f'can still run')
+    return st
+
+
 def registering(newest, st):
     """True when the supervisor of the session may still register: it has no pid and is younger
     than `REGISTER_WAIT_S` (the rule of `recover`). It would start a runner after a stop."""
@@ -82,7 +93,8 @@ def registering(newest, st):
 def stop(newest, why):
     """Stop the session `newest`, the last one of its resume chain: ENDED, REGISTERING or STOPPED
     (see the top). why: the reason in its log. An error of FAILED when a runner of it can live."""
-    st, folder = state_of(newest), folder_of(newest)
+    folder = folder_of(newest)
+    st = known_state(folder)
     if not unfinished(st):
         # an earlier stop marks a session `stopped` and keeps `spawning`: its runner can live
         refuse_orphan(folder, st)
@@ -101,7 +113,8 @@ def stop(newest, why):
     # the session during the stop: the stop then follows it, so check that one too
     after = guard.newest(newest)
     for one in dict.fromkeys([newest, after, (done or {}).get('session') or newest]):
-        where, latest = folder_of(one), state_of(one)
+        where = folder_of(one)
+        latest = known_state(where)
         refuse_orphan(where, latest)
         refuse_live_child(where, latest)
     return STOPPED

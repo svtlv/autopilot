@@ -62,12 +62,12 @@ Note: the pointer of the decision that the caller knows keeps the qid, so each l
 
 Layer: it imports `common`, `conductanswer`, `control`, `decideask`, `decidebudget`, `decidecheck`,
 `decidecommand`, `decidejob`, `decidelaunch`, `decidestore`, `decidetries`, `flows`, `guard`, `mirror`,
-`retry`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists. The
+`retry`, `sessions`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists. The
 callers of `decide` import it for `asked` and `old_ended`.
 """
 from . import (
     common, conductanswer, control, decideask, decidebudget, decidecheck, decidecommand, decidejob,
-    decidelaunch, decidestore, decidetries, flows, guard, mirror, retry, sessionstop)
+    decidelaunch, decidestore, decidetries, flows, guard, mirror, retry, sessions, sessionstop)
 from .decidelaunch import CLOSED, OLD, PENDING, REPLACED, UNRECOVERED
 from .watch import answer_lock
 
@@ -352,8 +352,10 @@ def answer_waits(rec):
     sdir = conductanswer.session_folder(rec['subject']['session'])
     try:
         with answer_lock(sdir, wait=conductanswer.LOCK_WAIT_S):
-            waiting = (common.read_json(sdir / 'state.json', {}) or {}).get('waiting') or {}
-            return str(waiting.get('id')) != str(rec['subject']['prompt']) \
+            st = common.read_json(sdir / 'state.json', {}) or {}
+            waiting = st.get('waiting') or {}
+            return sessions.prompt_unknown(st) \
+                or str(waiting.get('id')) != str(rec['subject']['prompt']) \
                 or conductanswer.prompt_state(sdir, waiting)[0] != 'open'
     except common.LockTimeout:
         return True

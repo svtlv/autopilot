@@ -117,6 +117,8 @@ def subject_of(event, subject):
     missing = [key for key in spec.subject if not out[key]]
     if missing:
         raise DecisionError(f"the event {event} needs {', '.join('--' + k for k in missing)}")
+    if out['session'] and not common.FLOW_ID_RE.fullmatch(out['session']):
+        raise DecisionError('--session must be a session id')
     return {key: value for key, value in out.items() if value}
 
 
@@ -253,7 +255,7 @@ def launch(rec):
         begun.update(end=common.now(), problem=stop)
         return settle(rec, 'gave-up', stop)
     extra = {'command': rec['command'], 'decision': rec['ref'], 'job': rec['job'],
-             'story': rec.get('story'),
+             'story': rec.get('story'), 'budget_story': decidebudget.launch_story(rec),
              'timeout_s': begun.get('timeout_s') or rec.get('timeout_s') or decidetries.DEFAULT_WAIT}
     # the one folder the model may write: also after a restore from the mirror, which brings
     # back the files only

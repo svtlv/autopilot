@@ -70,16 +70,38 @@ def result_file(flow, did):
     return folder(flow, did) / OUT_DIR / 'result.json'
 
 
+def valid_start(start):
+    """True for a start that `decide` can follow: it names its session, or it failed with none."""
+    if not isinstance(start, dict):
+        return False
+    sid = start.get('session', 0)
+    return isinstance(sid, str) or sid is None and bool(start.get('problem'))
+
+
+def valid_subject(subject, event):
+    """True for a subject that the driver can use: each value is a text (`decide.subject_of`), the
+    keys of the event are there, and a session is an id."""
+    return all(isinstance(value, str) for value in subject.values()) \
+        and all(subject.get(key) for key in decidejob.EVENTS[event].subject) \
+        and ('session' not in subject or bool(common.FLOW_ID_RE.fullmatch(subject['session'])))
+
+
 def valid(rec, flow, did):
     """True for a record of this decision that `decide` can move. It asks only for fields that a
     record of 2.2.1 has too."""
     if not isinstance(rec, dict) or not isinstance(rec.get('subject'), dict):
         return False
     starts, job = rec.get('starts'), rec.get('job')
-    return (rec.get('id'), rec.get('flow'), rec.get('ref')) == (did, flow, ref_of(flow, did)) \
-        and rec.get('event') in tuple(decidejob.EVENTS) and rec.get('state') in STATES \
-        and isinstance(starts, list) and all(isinstance(s, dict) for s in starts) \
-        and isinstance(job, str) and bool(job)
+    if (rec.get('id'), rec.get('flow'), rec.get('ref')) != (did, flow, ref_of(flow, did)) \
+            or rec.get('event') not in tuple(decidejob.EVENTS) or rec.get('state') not in STATES \
+            or not (isinstance(starts, list) and all(map(valid_start, starts))) \
+            or not valid_subject(rec['subject'], rec['event']):
+        return False
+    # a launched session: its folder and command start it again
+    if any(s['session'] for s in starts) and not (
+            isinstance(rec.get('folder'), str) and isinstance(rec.get('command'), dict)):
+        return False
+    return isinstance(job, str) and bool(job)
 
 
 def read_safe(flow, did):

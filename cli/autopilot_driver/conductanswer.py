@@ -30,10 +30,10 @@ The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `r
 `prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
 needs them or `conductprompt` has no room (600 lines). So does `still_open`, the check of `catch_up`.
 
-Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows` and
-`watch`.
+Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows`,
+`sessions` and `watch`.
 """
-from . import answers, common, conductrec, conductrules, decidebudget, flows
+from . import answers, common, conductrec, conductrules, decidebudget, flows, sessions
 from .watch import answer_lock, answer_pending
 
 LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
@@ -83,14 +83,14 @@ def still_open(flow, key):
     sid, _, rest = key.partition(':')
     folder = session_folder(sid)
     path = folder / 'state.json'
-    st = common.read_json(path, {}) or {}
-    if not st:
+    st = common.read_json(path, {})
+    if not (isinstance(st, dict) and st):
         common.on_sessions(flow)  # the whole folder was lost
         common.on_lost(path)  # or only this file
-        st = common.read_json(path, {}) or {}
-        if not st:
+        st = common.read_json(path, {})
+        if not (isinstance(st, dict) and st):
             return path.exists() or (folder / 'session.json').exists()
-    return st.get('status') == 'waiting' \
+    return sessions.prompt_unknown(st) or st.get('status') == 'waiting' \
         and str((st.get('waiting') or {}).get('id')) == rest.partition(':')[0]
 
 
