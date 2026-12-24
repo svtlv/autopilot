@@ -259,11 +259,29 @@ Result: the sources of Apple `ps` and of the CPython launcher agree with this ca
 
 ### Task 9: Verify acceptance criteria
 
-- [ ] Check each item of "Done when" of Story 8 against a named test. Add each missing test.
-- [ ] Run `python3 scripts/run_tests.py`. It must pass.
-- [ ] Run `python3 scripts/run_tests.py --integration` only if the user asks. CI runs the full set on the pull request.
-- [ ] Run `python3 scripts/validate_plugins.py`.
-- [ ] Check that no module of the driver is longer than 600 lines.
+- [x] Check each item of "Done when" of Story 8 against a named test. Add each missing test.
+- [x] Run `python3 scripts/run_tests.py`. It must pass.
+- [x] Run `python3 scripts/run_tests.py --integration` only if the user asks. CI runs the full set on the pull request. (not run: the user did not ask)
+- [x] Run `python3 scripts/validate_plugins.py`.
+- [x] Check that no module of the driver is longer than 600 lines.
+
+Result: each item of "Done when" has a named test.
+
+| Item | Test |
+|---|---|
+| Each question ends, also with `recovery = never` and no watcher | `test_autopilot_answer_wait`: `EachQuestion`, `Passes`, and the new classes `DesignFlow`, `EpicStep`, `SimpleFlow` |
+| The timer takes an option: normal request, `complete` | `EpicStep.test_the_option_that_helps_keeps_a_normal_request_and_the_result_complete` |
+| `Try again` fails: one problem | `EpicStep.test_the_option_that_fails_again_gives_one_problem` |
+| One blocked story: a draft that lists it | `test_autopilot_flow_end`: `Missing.test_one_blocked_story_gives_a_draft_that_lists_it` |
+| Failed final checks: a draft | `Checked.test_failed_final_checks_with_no_attempt_left_give_a_draft` |
+| A requeue makes the draft ready | `Missing.test_a_requeue_that_solves_the_last_problem_makes_the_draft_ready` |
+| A person marked the draft ready | `Missing.test_a_draft_that_a_person_marked_ready_stays_as_it_is` |
+| A missing approval: a normal request | `Checked.test_a_missing_approval_keeps_a_normal_request` |
+| A failed SIMPLE run for each `publish_choice` | `test_autopilot_conductor_simple`: `FailedRun.test_the_choice_*` |
+| The watchdog ends a flow | `test_autopilot_end_pass`: `Watchdog` |
+| The stop answer of the owner stops the flow | `test_autopilot_flow_end`: `Stopped.test_a_stop_answer_opens_no_request` |
+
+The unit run had one failure: `test_plugin_calls_cli.Hook.test_the_real_cli_answers_through_the_hook`. The computer had a load of about 50 on 4 CPUs, and `--version` took more than the 4 s of the finder. The class passed when it ran again.
 
 ### Task 10: Update documentation
 
