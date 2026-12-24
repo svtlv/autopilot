@@ -120,6 +120,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A retry that waits can start a model after the user answered the prompt.
 70. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
     No tool can open a request or read its checks there, so `design start` refuses the repository.
+71. [Stop the test of a hanging test file from failing on a busy machine](20261224-hang-test-fails-under-load.md) (P3).
+    Its child must start Python and print a line in 3 seconds; under a high load (about 105) the log stays empty.
 
 ## Not worth doing now (`worth: no`)
 

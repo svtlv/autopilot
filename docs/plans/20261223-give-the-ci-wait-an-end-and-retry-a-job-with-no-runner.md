@@ -231,9 +231,9 @@ Other decisions:
 
 ### Task 9: Verify acceptance criteria
 
-- [ ] Check that each "Done when" case of Story 3 has a test with a fake GitHub or a fake GitLab.
-- [ ] Add each new test file that waits for real processes to `INTEGRATION` in `scripts/run_tests.py`, with its reason.
-- [ ] Run `python3 scripts/run_tests.py` (the unit run) and each changed integration test file.
+- [x] Check that each "Done when" case of Story 3 has a test with a fake GitHub or a fake GitLab. (The skip, another head and a missing host tool had no full test with a fake GitLab. `tests/test_autopilot_cicommit.py` has them now for the two hosts.)
+- [x] Add each new test file that waits for real processes to `INTEGRATION` in `scripts/run_tests.py`, with its reason. (No new file needs it. `test_autopilot_cicommit` starts no process, and `test_autopilot_cihost` starts a few short calls of the fake `gh` and `glab`.)
+- [x] Run `python3 scripts/run_tests.py` (the unit run) and each changed integration test file. (The two changed integration files pass. In the unit run, 1792 tests ran and 2 failed under a load of 45 to 105 from other work: `test_the_real_cli_answers_through_the_hook` and `test_a_file_that_hangs_shows_its_log`. This plan changes no code of them. Each one passes with a longer time limit in a copy, and each one has a backlog item.)
 
 ## Post-Completion
 

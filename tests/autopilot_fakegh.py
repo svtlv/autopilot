@@ -226,6 +226,7 @@ class FakeCI:
             else 'https://gitlab.com/o/r/-/merge_requests/1'
         self.jobs, self.attempt, self.ids, self.clock = {}, 1, 100, 0
         self.optional, self.permitted = set(), set()  # the names of these jobs
+        self.refuses = False  # the host does not accept a skipped job that it requires
         self.error, self.works = None, False
         for name, state in jobs.items():
             self.jobs[name] = {}
@@ -276,27 +277,31 @@ class FakeCI:
         commit = {'oid': self.sha, 'statusCheckRollup': {'contexts': {'nodes': nodes}}}
         request = {'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}
         view = {'state': 'OPEN', 'url': self.url, 'headRefOid': self.sha, 'baseRefName': 'master',
-                'mergeable': 'MERGEABLE', 'mergeStateStatus': 'CLEAN', 'statusCheckRollup': rows}
+                'mergeable': 'MERGEABLE', 'statusCheckRollup': rows,
+                'mergeStateStatus': 'BLOCKED' if self.refuses else 'CLEAN'}
         return view, {'repos/o/r/actions/runs/5/jobs': {'jobs': jobs},
                       'repos/o/r/rules/branches/master': [],
                       'graphql': {'data': {'repository': {'pullRequest': request}}}}
 
     def gitlab_answers(self):
         place, jobs = {'id': 5, 'sha': self.sha, 'project_id': 77}, []
+        optional = self.permitted | self.optional  # GitLab has one mark for the two
         for name, job in self.jobs.items():
             ran = job['state'] in ('runs', 'passed', 'failed', 'cancelled')
             jobs.append({'id': job['id'], 'name': name, 'status': self.GITLAB[job['state']],
                          'runner': {'id': 7} if ran else None, 'finished_at': job['ended'],
                          'started_at': job['started'] if ran else None,
-                         'allow_failure': name in self.permitted, 'pipeline': place})
-        states = [job['state'] for name, job in self.jobs.items() if name not in self.permitted]
+                         'allow_failure': name in optional, 'pipeline': place})
+        states = [job['state'] for name, job in self.jobs.items() if name not in optional]
         status = 'running' if set(states) & set(self.OPEN) else 'failed' if 'failed' in states \
-            else 'canceled' if {'lost', 'cancelled'} & set(states) else 'success'
+            else 'canceled' if {'lost', 'cancelled'} & set(states) \
+            else 'skipped' if set(states) == {'skipped'} else 'success'
         view = {'state': 'opened', 'sha': self.sha, 'project_id': 77, 'target_project_id': 77,
                 'source_project_id': 77, 'target_branch': 'master', 'has_conflicts': False,
                 'detailed_merge_status': 'mergeable', 'head_pipeline': {**place, 'status': status}}
         return view, {'projects/77/pipelines/5/jobs': jobs,
-                      'projects/77': {'only_allow_merge_if_pipeline_succeeds': True}}
+                      'projects/77': {'only_allow_merge_if_pipeline_succeeds': True,
+                                      'allow_merge_on_skipped_pipeline': not self.refuses}}
 
     def rerun(self, name):
         """The host starts one job again. GitHub makes a new attempt and copies each other job."""

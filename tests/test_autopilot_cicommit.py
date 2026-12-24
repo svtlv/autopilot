@@ -300,6 +300,38 @@ class Shared:
                 self.assertEqual((entry['result'], entry['errors'], entry['offline']),
                                  (result, errors, False))
 
+    def test_a_skipped_check_permits_the_merge_when_the_host_accepts_it_or_it_is_optional(self):
+        for jobs, refuses, result, skipped in (
+                ({'build': 'skipped'}, False, 'skipped', [('build', True)]),
+                ({'build': 'skipped'}, True, 'skip-refused', [('build', True)]),
+                ({'build': 'passed', 'docs': 'skipped'}, True, 'passed', [('docs', False)])):
+            with self.subTest(jobs=jobs, refuses=refuses):
+                self.setUp()
+                self.host(**jobs)
+                self.ci.optional, self.ci.refuses = {'docs'}, refuses
+                self.ci.serve()
+                self.passes(1)
+                self.assertEqual((self.entry['result'], [(row['name'], row['required'])
+                                                         for row in self.entry['skipped']]),
+                                 (result, skipped))
+
+    def test_the_checks_of_another_head_are_no_proof(self):
+        self.host(mac='passed')
+        self.ci.sha = OLD
+        self.ci.serve()
+        self.assertEqual(self.passes(59), [])
+        self.assertEqual((self.entry['result'], self.entry['cause']), (None, 'other-head'))
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.entry['cause']), ('unknown', 'other-head'))
+
+    def test_a_missing_host_tool_is_no_proof(self):
+        autopilot_fence.limits(self, host_retries=1)
+        self.host(mac='passed')
+        with mock.patch.object(common, 'run_quiet', return_value=(None, 'no such file')):
+            for result in (None, 'unknown'):
+                self.look(HOUR / 4)
+                self.assertEqual(self.entry['result'], result)
+
     def test_try_again_starts_the_wait_and_the_tries_again(self):
         self.host(linux='passed', mac='queued')
         self.passes(30)
