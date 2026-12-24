@@ -155,7 +155,7 @@ def end_record(flow):
         return True
 
 
-def reopen(flow, why='a new question comes in it'):
+def reopen(flow):
     """A new question: open a done or finished flow again. The caller holds the flow lock. New work
     of another kind (a runner launch, a requeue) goes through `flowreopen`, which also gives the
     conductor its work back."""
@@ -163,7 +163,7 @@ def reopen(flow, why='a new question comes in it'):
     if info and flow_finished(info):
         t = now()
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
-        note(flow, 'the flow is open again', why)
+        note(flow, 'the flow is open again', 'a new question comes in it')
 
 
 def note(flow, text, reason, by='autopilot'):

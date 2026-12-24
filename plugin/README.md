@@ -71,7 +71,7 @@ so it needs a CLI that has it. The minimum CLI version of the plugin stays
 | You queue a story again (`AP design step <id> --flow <flow> --state queued`) | It opens the flow and starts a conductor. The story keeps its branch, commits and sessions. |
 | A kill stops this | `flow recover` gives one `continue` item: `AP flow conduct --flow <flow>`. The watchdog can also finish it. |
 | You resume or start a run in an ended flow | It opens the flow again. A simple flow gets its conductor back. |
-| The flow is stopped, or its final pull request is merged | It refuses and writes nothing. |
+| The flow is stopped, or its final pull request is merged or cannot be read | It refuses and writes nothing. When it cannot read the request, check the network and the `gh` or `glab` login, then run the command again. |
 | A try waits for its delay, or a story cannot go on | It records the time of the next try, or the exact blocker with the next command. |
 
 A decision model also changes. The driver takes a commit as its fix only when
@@ -422,10 +422,11 @@ branch. A story worktree lives only until its merge.
            the work is published
  active ──────────────────────────► done ──► final report, no watcher
    ▲                                  │
-   └────── a new run in the flow ─────┘
+   └── new work (see the note) ───────┘
 ```
 **Note:** the publish ends the flow. A new run, also after `AP resume`, opens it
-again.
+again. A requeue and `AP flow conduct` open it too. A stopped flow or a merged
+final pull request keeps it closed.
 
 | Situation | Behavior |
 |---|---|
@@ -648,7 +649,7 @@ starts the watchdog when none runs.
 |---|---|
 | A supervisor dies | The next check resumes the session: the same flow, the same step. The chat shows `↻ The watchdog restarted the lost session ...`. |
 | The lost run waits for a usage limit | The watchdog waits until 2 minutes after the reset. |
-| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. |
+| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. One exception: it finishes a reopening that a kill stopped. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
 | The CLI is updated | The next session start replaces the older watchdog, also one of the 2.2.1 plugin. The runs continue. |
@@ -853,7 +854,7 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |

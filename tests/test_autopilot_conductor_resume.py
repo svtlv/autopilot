@@ -231,6 +231,17 @@ class Timeout(ResumeCase):
         self.assert_committed(ref)
         self.assertEqual((self.decision(ref)['end_head'], self.stage()), (fix, 'ran'))
 
+    def test_a_commit_of_the_owner_during_the_check_keeps_the_end(self):
+        ref = self.failed_checks()
+        first = self.commit('1', 'fix.txt')
+        self.model_publishes()
+        self.checks_run()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.advance()
+        self.commit('1', 'owner.txt')
+        self.advance()
+        self.assertEqual(self.decision(ref)['end_head'], first)
+
     def test_a_resume_during_the_check_records_the_end_again(self):
         ref = self.failed_checks()
         first = self.commit('1', 'fix.txt')

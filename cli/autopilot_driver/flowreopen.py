@@ -30,14 +30,18 @@ Rules:
 - A record leaves `done` only when a SIMPLE flow or a queued story gives the conductor work. A flow
   with no record gets none, and it is never due.
 - A new run of a SIMPLE flow becomes the run of its story: stage `run`, so the conductor watches it
-  and publishes it. The stage `worktree` of a new story record never goes on.
+  and publishes it. The plan of this run becomes the plan of the story, so the pull request has its
+  title and its tasks. The stage `worktree` of a new story record never goes on.
 
 Layer: it imports `cicommit`, `cihost`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
-`retry` and `simplestory`.
+`layout`, `place`, `retry` and `simplestory`.
 """
 import contextlib
+from pathlib import Path
 
-from . import cicommit, cihost, common, conductrec, epicstory, flowdone, flows, retry, simplestory
+from . import (
+    cicommit, cihost, common, conductrec, epicstory, flowdone, flows, layout, place, retry,
+    simplestory)
 
 MARK = 'reopening'  # the field of flow.json: the story ids, from the first write to the last one
 HELD_UP = ('failed', 'blocked')  # the states of a dependency that a requeue cannot wait for
@@ -197,12 +201,23 @@ def _write_record(info, rec, marked, run=None):
     if simple and run:  # also a record with no story: the default stage `worktree` never goes on
         story = conductrec.story(rec, simplestory.SIMPLE_ID)
         rec['stories'][simplestory.SIMPLE_ID] = dict(story, stage='run', run_session=run,
-                                                     published=None, ask=None)
+                                                     published=None, ask=None, **_plan_of(run))
     if simple or any((step.get('state') or 'queued') == 'queued'
                      for step in (info.get('steps') or {}).values()):
         rec.update(state='running', stage='stories', step=None if simple else 'stories')
     rec.update(refused=None, restarts=0, restart_mark=None, updated=common.now())
     common.write_json(conductrec.path(info['flow']), rec)
+
+
+def _plan_of(run):
+    """The plan fields of the story record from the session.json of the run session run; {} when it
+    names no plan."""
+    meta = common.read_json(common.state_root() / 'sessions' / run / 'session.json', {}) or {}
+    repo, target = meta.get('repo'), meta.get('target')
+    if not (repo and target):
+        return {}
+    rel = layout.repo_relative(repo, target)
+    return {'plan_file': rel, 'title': place.plan_heading(Path(repo) / rel), 'goal': None}
 
 
 def _renew(rec, sid, sha):

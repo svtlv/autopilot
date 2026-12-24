@@ -324,7 +324,8 @@ def build_parser(description=None):
     s.add_argument('--flow', help='the flow of the check (no effect)')
     s.set_defaults(fn=cmd_design_check)
     designsession.add_parsers(design)
-    s = design.add_parser('step', help='set the state of one design step (story) of a flow')
+    s = design.add_parser('step', help='set the state of one design step (story) of a flow; '
+                                      'queued can open the flow and start its conductor')
     s.add_argument('step', help='the step id, for example 3 or 6a')
     s.add_argument('--flow', required=True)
     s.add_argument('--state', required=True, choices=STEP_STATES,

@@ -51,7 +51,7 @@ class Question(FlowState):
         conductrec.update(flow, state='done', step='done')
         finish(flow)
         with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
-            flowdone.reopen(flow, 'a new question comes in it')
+            flowdone.reopen(flow)
         info = flows.load_flow(flow)
         self.assertEqual(info['state'], 'active')
         self.assertIn('reopened', info)

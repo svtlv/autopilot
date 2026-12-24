@@ -452,6 +452,16 @@ class NextRead(CommitCase):
                          (0, None, 2))
 
 
+    def test_an_offline_read_records_no_next_try(self):
+        autopilot_fence.limits(self, **LIMITS, host_retries=5, host_retry_delay='5m')
+        self.host(mac='runs')
+        self.ci.host.serve('error')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.look()
+        self.assertEqual((self.entry['offline'], self.entry['next'], self.notes()),
+                         (True, None, []))
+
+
 class Gitlab(Shared, CommitCase):
     TOOL = 'glab'
 

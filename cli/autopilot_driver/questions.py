@@ -294,7 +294,7 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
     info = require_flow(flow)
     if info.get('state') == DONE:  # a done flow shows no question
         with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
-            reopen(flow, 'a new question comes in it')
+            reopen(flow)
         info = require_flow(flow)
     review = design_review(flow, info, approve_design, kind) if approve_design else None
     if review:

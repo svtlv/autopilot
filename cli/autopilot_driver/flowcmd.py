@@ -352,7 +352,7 @@ def requeue(flow, sid, **fields):
         cancel_epic_question(flow, rec, 'a story is queued again')
     change = flowreopen.reopen(flow, sid, **fields)
     # not `conductrec.alive`: an old conductor can live after its last check
-    if rec['state'] != 'done' and flowreopen.MARK not in info and process_runs(flow):
+    if rec['state'] != 'done' and flowreopen.MARK not in info and conductrec.locked(flow):
         return dict(change, conductor='running')
     started = start_conductor(flow, info.get('kind'), conductlaunch.REQUEUE)
     if started is None:  # a flow with no kind has no conductor to start
@@ -370,10 +370,3 @@ def cancel_epic_question(flow, rec, why):
         questions.cancel(flow, why, qid=asked.get('qid'))
 
 
-def process_runs(flow):
-    """True while a process holds the process lock of the conductor of the flow."""
-    try:
-        with common.file_lock(common.flow_dir(flow) / conductrec.PROCESS_LOCK, wait=0, stale=0):
-            return False
-    except common.LockTimeout:
-        return True

@@ -4,6 +4,7 @@
 Each test has its own state folder. The host is a fake read of `cihost`: no test starts a process, a
 CI job or a request.
 """
+import argparse
 import contextlib
 import io
 import os
@@ -20,9 +21,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, conductstop,
-    conductwatch, epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover, retry, sessions,
-    watchdogjob)
+    cihost, common, conductend, conductentry, conductlaunch, conductor, conductover, conductrec,
+    conductstop, conductwatch, epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover,
+    retry, runcmd, sessions, watchdogjob)
 
 FLOW = 'flow-reopen'
 PR = 'https://github.com/o/r/pull/9'
@@ -37,7 +38,7 @@ class Killed(BaseException):
 
 def cycle(*refs, exhausted=True):
     return {'refs': list(refs), 'base': 0, 'exhausted': exhausted, 'answered': True,
-            'answer': ['q', 'a'], 'taken': None, 'grant': None}
+            'answer': ['q', 'a'], 'taken': None, 'grant': ['q', 'user', 1]}
 
 
 def story_record(sid):
@@ -211,6 +212,26 @@ class StoryProblems(Problem):
         conductover.solve_stories(FLOW, ('1',))
         self.assertEqual(self.problems()[note['id']]['state'], retry.SOLVED)
 
+    def test_the_end_of_a_merged_story_and_the_last_look_solve_its_problem(self):
+        def merged(flow):
+            with flows.edit_flow(flow) as info:
+                info['steps']['1'] = {'state': 'done', 'depends_on': []}
+
+        def end_of_story():
+            conductrec.update_story(FLOW, '1', stage='worktree')
+            self.end()
+
+        def last_look():
+            with mock.patch.object(conductend, 'enabled', return_value=True):
+                conductend.last_look(mock.Mock(flow=FLOW), self.info())
+        for name, path in (('end', end_of_story), ('last look', last_look)):
+            with self.subTest(name):
+                self.setUp()
+                self.block('q1')
+                merged(FLOW)
+                path()
+                self.assertEqual(self.problems()['story:1:q1']['state'], retry.SOLVED)
+
 
 class ConductorProblem(Problem):
 
@@ -240,6 +261,32 @@ class ConductorProblem(Problem):
         conductrec.update(FLOW, state='done', refused=None)
         self.assertEqual(conductentry.conduct(FLOW)['conductor'], 'idle')
         self.assertEqual(self.problems('conductor')[note['id']]['state'], retry.SOLVED)
+
+
+class ConductorSolved(Problem):
+
+    def open_problem(self):
+        retry.problem(FLOW, 'conductor', 'flow', 'mark', 'the conductor made no progress')
+
+    def state(self):
+        note, = self.problems('conductor').values()
+        return note['state']
+
+    def test_a_conductor_that_ends_its_run_solves_it(self):
+        self.open_problem()
+
+        def run(conductor_):
+            conductrec.update(FLOW, state='done', step='done')
+            return {'flow': FLOW, 'conductor': 'done'}
+        with mock.patch.object(conductor.Conductor, 'run', run):
+            conductentry.conduct(FLOW)
+        self.assertEqual(self.state(), retry.SOLVED)
+
+    def test_the_end_of_the_record_of_a_done_flow_solves_it(self):
+        self.write_flow(kind='simple', state='done', steps={})
+        self.open_problem()
+        self.assertTrue(flowdone.end_record(FLOW))
+        self.assertEqual(self.state(), retry.SOLVED)
 
 
 class Refusals(Case):
@@ -304,6 +351,7 @@ class Reopen(Case):
         self.assertEqual(one['allowance'], {})
         self.assertEqual((one['fix']['ci-failed']['base'], one['fix']['ci-failed']['exhausted']),
                          (2, False))
+        self.assertIsNone(one['fix']['ci-failed']['grant'])
         self.assertEqual(one['run_session'], 'run-1')
         for sid in ('2', '4'):  # each other story keeps its counts
             self.assertEqual(rec['stories'][sid]['allowance'], {'ci-failed': 'q1'})
@@ -561,6 +609,20 @@ class Command(CommandCase):
         self.assertEqual(out['conductor'], 'not started')
         self.assertIn('no job manager', out['error'])
 
+    def test_the_command_of_a_requeue_opens_the_flow_and_starts_a_conductor(self):
+        args = mock.Mock(flow=FLOW, step='1', state='queued', reason=None, plan=None,
+                         session=None, pr=None)
+        self.epic()
+        with mock.patch.object(flows, 'emit'):
+            flowcmd.cmd_design_step(args)
+        self.assertEqual((self.info()['state'], self.starts), ('active', [conductlaunch.REQUEUE]))
+
+    def test_a_requeue_of_a_stopped_reopening_starts_a_conductor_also_with_the_lock_held(self):
+        self.epic(state='active', record='running')
+        self.kill_at('reopen.story', '1')
+        with self.lock():
+            self.assertEqual(self.requeue()['conductor'], 'started')
+
     def test_only_a_requeue_of_a_flow_with_a_record_goes_this_way(self):
         args = mock.Mock(flow=FLOW, step='1', state='queued', reason=None, plan=None,
                          session=None, pr=None)
@@ -584,6 +646,23 @@ class EndOfTheConductor(CommandCase):
             self.assertIsNone(conductover.finish(fake, self.info()))
         self.assertEqual(self.rec()['state'], 'running')
         fake.leases.end_all.assert_not_called()
+
+    def test_the_write_of_done_waits_for_the_lock_of_a_requeue(self):
+        self.epic(state='active', record='running')
+        out = []
+
+        def finish():
+            with mock.patch.object(conductover, 'changes_open', return_value=False):
+                out.append(conductover.finish(mock.Mock(flow=FLOW), self.info()))
+        with mock.patch.object(common, 'LOCK_WAIT_S', 30):
+            with common.file_lock(self.folder / 'flow.lock'):
+                thread = threading.Thread(target=finish)
+                thread.start()
+                time.sleep(0.3)
+                flows.set_step(FLOW, '4', 'queued', held=(info := self.info()))
+                common.write_json(self.folder / 'flow.json', info)
+            thread.join(30)
+        self.assertEqual((out, self.rec()['state']), ([None], 'running'))
 
     def test_the_process_runs_again_when_a_requeue_came_at_its_end(self):
         self.epic(state='active', record='running')
@@ -713,6 +792,13 @@ class Conduct(CommandCase):
         self.assertEqual(self.notes('the flow does not open again'), 1)
         self.assertEqual(conductwatch.work_left(FLOW)[1], None)
 
+    def test_a_stop_between_the_check_and_the_reopening_gives_idle(self):
+        self.kill()
+        ran = self.passes()
+        with mock.patch.object(flowreopen, 'reopen', side_effect=flows.FlowError('a stop came')):
+            out = conductentry.conduct(FLOW)
+        self.assertEqual((out['conductor'], out['reason'], ran), ('idle', 'a stop came', []))
+
     def test_a_stopped_flow_does_not_open(self):
         self.epic(state='stopped', record='stopped')
         with flows.edit_flow(FLOW) as info:
@@ -772,8 +858,8 @@ class Launch(Case):
         self.addCleanup(patcher.stop)
         self.sdir = common.state_root() / 'sessions' / '20261224-100000-run-aaaa'
 
-    def launch(self, kind='run'):
-        common.write_json(self.sdir / 'session.json', {'kind': kind, 'flow': FLOW})
+    def launch(self, kind='run', **meta):
+        common.write_json(self.sdir / 'session.json', {'kind': kind, 'flow': FLOW, **meta})
         sessions.launch_supervisor(self.sdir, self.repo, FLOW)
 
     def refused(self, text):
@@ -808,6 +894,56 @@ class Launch(Case):
         self.check_run()
         self.assertEqual(self.rec()['stories']['simple']['plan_file'], 'docs/plans/p.md')
         self.assertEqual(conductwatch.work_left(FLOW)[1]['state'], 'running')
+
+    def test_a_run_of_another_plan_gives_the_story_that_plan(self):
+        self.simple(stories={'simple': {'stage': 'publish', 'run_session': 'old',
+                                        'plan_file': 'docs/plans/old.md', 'title': 'Old',
+                                        'goal': 'Old goal.', 'published': {'pr': PR}}})
+        plan = Path(self.repo) / 'docs' / 'plans' / 'new.md'
+        plan.parent.mkdir(parents=True)
+        plan.write_text('# Plan: New work\n', encoding='utf-8')
+        self.launch(repo=self.repo, target=str(plan))
+        story = self.rec()['stories']['simple']
+        self.assertEqual((story['plan_file'], story['title'], story['goal']),
+                         ('docs/plans/new.md', 'New work', None))
+
+    def test_a_plan_session_after_the_end_keeps_the_story_of_the_published_run(self):
+        self.simple(stories={'simple': {'stage': 'publish', 'run_session': 'old',
+                                        'published': {'pr': PR}}})
+        self.launch('plan')
+        story = self.rec()['stories']['simple']
+        self.assertEqual((self.rec()['state'], story['stage'], story['run_session']),
+                         ('running', 'publish', 'old'))
+
+    def test_a_stop_between_the_check_and_the_reopening_starts_no_runner(self):
+        self.epic()
+        out = io.StringIO()
+        with mock.patch.object(flowreopen, 'reopen', side_effect=flows.FlowError('a stop came')), \
+                mock.patch.object(sessions, 'start_job') as start, \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            self.launch()
+        start.assert_not_called()
+        self.assertIn('a stop came', out.getvalue())
+        self.assertFalse(self.sdir.exists())
+
+    def test_a_new_worktree_run_of_a_merged_flow_moves_no_plan(self):
+        self.epic()
+        self.seen = cihost.Read('merged')
+        plan = Path(self.repo) / 'plan.md'
+        plan.write_text('# Plan: x\n', encoding='utf-8')
+        args = argparse.Namespace(plan=str(plan), flow=FLOW, step=None, worktree_path=None,
+                                  max_restarts=None, force=False)
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+        out = io.StringIO()
+        with mock.patch.object(common, 'git_root', return_value=self.repo), \
+                mock.patch.object(sessions, 'require_setup'), \
+                mock.patch.object(runcmd, 'move_to_worktree') as move, \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            runcmd.run_in_new_worktree(args, [])
+        move.assert_not_called()
+        self.assertIn('is merged', out.getvalue())
+        self.assertTrue(plan.exists())
 
     def test_a_record_with_no_simple_story_gets_one_in_the_stage_run(self):
         self.simple()
