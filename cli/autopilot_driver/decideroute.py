@@ -90,7 +90,10 @@ def failed_route(host, fail, reason, job_sha=None):
 def decision_spec(repo, host):
     """The `model[:effort]` text of `<host>_model` in `[decision]` of the autopilot config (the
     global file, then the file of the repository), or None when it is not set or not readable."""
-    value = timing.autopilot_config(SECTION, repo).get(f'{host}_model')
+    try:
+        value = timing.autopilot_config(SECTION, repo).get(f'{host}_model')
+    except (OSError, ValueError):
+        return None
     return (value or '').strip() or None
 
 

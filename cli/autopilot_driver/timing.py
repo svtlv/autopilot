@@ -88,14 +88,10 @@ def autopilot_config(section, repo=None):
     """Merged [section] of ~/.config/autopilot/config (AUTOPILOT_CONFIG) and <repo>/.autopilot/config
     (repo: the repository, else the one of the current folder).
 
-    {} when one of the files cannot be read: the built-in values apply. ini.merged reads with
-    read_config, which refuses a pipe and a large file, so this call cannot block a caller that
-    holds a lock.
+    OSError or ValueError when a file cannot be read. ini.merged reads with read_config, which
+    refuses a pipe and a large file, so this call cannot block a caller that holds a lock.
     """
-    try:
-        return merged(autopilot_config_paths(repo)).get(section, {})
-    except (OSError, ValueError):
-        return {}
+    return merged(autopilot_config_paths(repo)).get(section, {})
 
 
 def parse_active(text):
@@ -112,10 +108,10 @@ def max_active(repo=None):
     The last file of autopilot_config_paths that sets the key counts. MAX_ACTIVE with no key,
     with a bad value and with a file that cannot be read.
     """
-    value = autopilot_config(EPIC_SECTION, repo).get(ACTIVE_KEY)
     try:
+        value = autopilot_config(EPIC_SECTION, repo).get(ACTIVE_KEY)
         return MAX_ACTIVE if value is None else parse_active(value)
-    except ValueError:
+    except (OSError, ValueError):
         return MAX_ACTIVE
 
 
@@ -123,7 +119,8 @@ def load_policy(bad=None):
     """{key: {'timeout': s|None, 'remind_before': s|None, 'about': str}} after overrides.
 
     A value that cannot be read raises ValueError. With a list `bad`, its key goes into the list
-    and keeps the built-in time.
+    and keeps the built-in time. A file that cannot be read always raises: its built-in times
+    could answer a question that the user set to `never`.
     """
     policy = {k: {'timeout': t, 'remind_before': r, 'about': a} for k, (t, r, a) in POLICY.items()}
     overrides = dict(autopilot_config('timeouts'))

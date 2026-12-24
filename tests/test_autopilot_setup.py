@@ -180,9 +180,9 @@ class DoctorKey(DoctorCase):
                 self.assertEqual((out['max_active_stories'], out['response_times']), (3, {}))
                 [line] = [line for line in out['issues'] if 'cannot be read' in line]
                 self.assertIn(str(path), line)
-                # a run reads the same values as the summary shows
-                self.assertEqual(timing.load_policy()['draft']['timeout'], 1800)
-                self.assertEqual(timing.autopilot_config('timeouts'), {})
+                # no built-in timer replaces a time that the user can have set to `never`
+                with self.assertRaises(ValueError):
+                    timing.load_policy()
 
 
 @unittest.skipUnless(POSIX, 'Windows has no POSIX modes')
