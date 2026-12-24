@@ -43,13 +43,24 @@ the subject and the event text of the open prompt). The review findings of a fin
 its plan session again (`decidejob.read_findings`). A decision that ends with no result after a
 recovery is `unrecovered` too (`decideask.recovery_end`).
 
+What a caller does with an end (most of them through `conductstop.unrecovered`):
+
+    closed ──────► go on, and record nothing more
+    unrecovered ─┬─ a story of `steps` ──► block it. The other stories go on
+                 └─ no other story can replace it ──► `asked`: one driver question with no timer
+                                       (`ask`), then the path of a decision that gave up
+
+Note: the pointer of the decision that the caller knows keeps the qid, so each later view has it as
+`driver_question`. `Try the decision again` starts a model only after `old_ended`.
+
 Layer: it imports `common`, `conductanswer`, `control`, `decideask`, `decidebudget`, `decidecheck`,
 `decidecommand`, `decidejob`, `decidelaunch`, `decidestore`, `decidetries`, `flows`, `guard`, `mirror`,
-`retry`, `sessions`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists.
+`retry`, `sessionstop` and `watch`. `decide` imports it and gives it `start`, so no cycle exists. The
+callers of `decide` import it for `asked` and `old_ended`.
 """
 from . import (
     common, conductanswer, control, decideask, decidebudget, decidecheck, decidecommand, decidejob,
-    decidelaunch, decidestore, decidetries, flows, guard, mirror, retry, sessions, sessionstop)
+    decidelaunch, decidestore, decidetries, flows, guard, mirror, retry, sessionstop)
 from .decidelaunch import CLOSED, OLD, PENDING, REPLACED, UNRECOVERED
 from .watch import answer_lock
 
@@ -127,7 +138,7 @@ def count(rec, why, part=None):
 def live_session(flow, did):
     """The newest session of the decision that can still run, or None."""
     return next((s['session'] for s in reversed(decidebudget.model_sessions(flow, did))
-                 if s['status'] not in sessions.ENDED), None)
+                 if sessionstop.may_hold(sessionstop.state_of(s['session']))), None)
 
 
 def view(rec, state, why=None):
@@ -140,9 +151,66 @@ def view(rec, state, why=None):
 
 def ended(flow, did, data):
     """The view of a decision whose recovery ended with no new decision. data: its pointer."""
-    return view({'id': did, 'ref': decidestore.ref_of(flow, did), 'flow': flow,
-                 'event': data.get('event'), 'subject': data.get('subject') or {},
-                 'story': data.get('story')}, data['state'], data.get('problem'))
+    return with_question(view(lost_rec(flow, did, data), data['state'], data.get('problem')), data)
+
+
+def lost_rec(flow, did, data):
+    """What the pointer data keeps of the lost decision."""
+    return {'id': did, 'ref': decidestore.ref_of(flow, did), 'flow': flow,
+            'event': data.get('event'), 'subject': data.get('subject') or {},
+            'story': data.get('story')}
+
+
+def with_question(found, data):
+    """The view found of a decision with the driver question that its pointer data keeps (`ask`). The
+    caller knows only the lost decision, also when the new one gave no result."""
+    return dict(found, driver_question=data['question']) \
+        if found['state'] == UNRECOVERED and data.get('question') else found
+
+
+def ask(ref):
+    """The qid of the one driver question of the decision ref (the one that the caller knows), whose
+    recovery gave no result: fixed text, the options of a decision that gave up and no timer. None:
+    the flow is quiet, or the queue did not take it, so the next pass asks. The text finds an earlier
+    one again, and a question that is gone from the queue is asked again."""
+    flow, did = decidestore.parse_ref(ref)
+    with decidestore.record_lock(flow, did):
+        data = decidelaunch.pointer(flow, did)
+        if data.get('state') not in (REPLACED, UNRECOVERED):
+            return None
+        qid = decideask.add_lost(lost_rec(flow, did, data), live_session(flow, did))
+        if qid and qid != data.get('question'):
+            decidestore.save_pointer(flow, did, {**data, 'question': qid})
+    return qid
+
+
+def asked(ref, found):
+    """For a caller that has no story to block: the view found (`unrecovered`) of the decision ref
+    with its driver question, open or answered. None: the caller waits, because the question is not
+    in the queue yet, or an old model still runs and the answer asks for a new one."""
+    def question(qid):
+        return next((q for q in flows.flow_questions(found['flow']) if qid and q['qid'] == qid), None)
+
+    q = question(found.get('driver_question')) or question(ask(ref))
+    if q is None:
+        return None
+    if not flows.unanswered(q) and not (conductanswer.by_of(q) == 'user' and
+                                        conductanswer.is_stop(conductanswer.summary_of(q))) \
+            and not old_ended(found, 'a new decision takes its place'):
+        return None
+    return dict(found, driver_question=q['qid'])
+
+
+def old_ended(found, why):
+    """True when no old model of the decision of the view found runs. One that still runs gets one
+    more stop: the owner can have freed it since the recovery ended."""
+    sid = found.get('session') and guard.newest(found['session'])
+    if not sid or not sessionstop.may_hold(sessionstop.state_of(sid)):
+        return True
+    try:
+        return sessionstop.stop(sid, why) != sessionstop.REGISTERING
+    except sessionstop.FAILED:
+        return False
 
 
 def current(ref):
@@ -176,7 +244,7 @@ def stopped(flow, did, sid):
 
 
 def put(rec, state, why=None, ref=None):
-    """Write the pointer of the lost decision. It keeps `abandoned`."""
+    """Write the pointer of the lost decision. It keeps `abandoned` and `question`."""
     decidestore.save_pointer(rec['flow'], rec['id'], {
         **decidelaunch.pointer(rec['flow'], rec['id']), 'state': state, 'event': rec['event'],
         'subject': rec['subject'], 'story': rec['story'], 'ref': ref, 'problem': why,

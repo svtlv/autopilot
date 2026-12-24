@@ -96,6 +96,7 @@ ID_RE = re.compile(r'd([0-9]+)')
 # the storage of the record (`decidestore`), by the names that the callers of this module use
 DecisionError, REF_RE = decidestore.DecisionError, decidestore.REF_RE
 ref_of, parse_ref = decidestore.ref_of, decidestore.parse_ref
+ENDED, CLOSED, UNRECOVERED = decidestore.ENDED, decidelost.CLOSED, decidelost.UNRECOVERED
 decisions_dir, folder, result_file = \
     decidestore.decisions_dir, decidestore.folder, decidestore.result_file
 read_record, read_safe, save, record_lock, log = decidestore.read_record, \
@@ -294,8 +295,8 @@ def advance(ref, abandon=False, source=None):
     data = decidelaunch.pointer(flow, did)
     abandon = abandon or bool(data.get('abandoned'))
     if data.get('state') == decidelaunch.REPLACED:
-        return advance(data['ref'], abandon, source)
-    if data.get('state') in (decidelaunch.CLOSED, decidelaunch.UNRECOVERED):
+        return decidelost.with_question(advance(data['ref'], abandon, source), data)
+    if data.get('state') in (CLOSED, UNRECOVERED):
         return decidelost.ended(flow, did, data)
     rec, why = (None, None) if data.get('state') == decidelaunch.PENDING else read_safe(flow, did)
     if rec and rec['state'] != 'settled':
@@ -552,8 +553,9 @@ def give_up(rec, problem):
 
 def view(rec):
     """The record with the session of its newest start. A decision that replaced a lost one and gave
-    up has the state of that end (`decideask.recovery_end`)."""
+    up has the state of that end (`decideask.recovery_end`) and no outcome: the caller handles the
+    end, not `gave-up`."""
     begun = (rec.get('starts') or [{}])[-1]
     end = rec.get('state') == 'settled' and decideask.recovery_end(rec)
     return dict(rec, session=begun.get('newest') or begun.get('session'),
-                state=end or rec.get('state'))
+                **({'state': end, 'outcome': None} if end else {}))

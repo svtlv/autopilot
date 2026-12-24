@@ -308,13 +308,17 @@ def publish_again(flow, sid, story):
 
 def fix(conductor, sid, story, event, facts, gone=None):
     """One step of the fix cycle of the event (`conductfix.handle`): FIXED, USER, LATER, None while
-    it waits, or the result of the stop path. gone: True when the user ended the cause."""
+    it waits, or the result of the stop path. gone: True when the user ended the cause. CLOSED (its
+    record is lost, but its work is done) ends here: a merged story goes on, and a new commit gets its
+    checks before a merge (`recheck`)."""
     subject = {'story': sid, **({'pr': facts['pr']} if event == CI else {})}
     out = conductfix.handle(
         conductor, sid, story, event, subject,
         functools.partial(conductfix.event_text, event, conductor.flow, sid, facts),
         functools.partial(ask, conductor, sid), gone)
-    return None if out == conductfix.WAIT else out
+    if out == conductfix.CLOSED and step_of(conductor.flow, sid).get('state') != 'done':
+        recheck(conductor.flow, sid, 'the record of its fix decision is lost')
+    return None if out in (conductfix.WAIT, conductfix.CLOSED) else out
 
 
 # the merge -----------------------------------------------------------------------------------

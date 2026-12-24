@@ -30,6 +30,10 @@ again` starts one new decision, `Stop the story` gives the caller the action `st
 user stops the flow, a timer blocks one story, see `conductstop`; a free reply of the user counts as
 a retry, and so does a timer or a cancel on a story that no other story can replace).
 
+A decision whose record is lost has two ends (`decidelost`). `closed`: the prompt is answered, so
+nothing is left to do. `unrecovered`: a story of `steps` gets the action `stop` with `by: recovery`,
+which blocks it only. Else the driver question comes, then the way of `gave-up`.
+
 While a decision runs, the prompt holds no safety deadline: the conductor posts the message of
 `AP extend --never` (`hold`). Else the supervisor would answer it with the fallback after 3 x the
 runtime wait, while each start of the decision can run `decision_wait`, with retries after a delay.
@@ -60,12 +64,12 @@ The conductor modules (`conductor`, `conductstory`, `conductfail`) share the hel
 module: `note`, `error_of`, `problem_of` and `driver_question` (the driver question of the
 conductor, asked once: an open one with the same text is reused).
 
-The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer` and
-`answer_of` live in `conductanswer`; the other modules call them here.
+The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `take_answer`, `chosen`,
+`answer_of` and `log_trivial` live in `conductanswer`; the other modules call them here.
 
 Layer: it imports `answers`, `capabilities`, `changes`, `common`, `conductanswer`, `conductrec`,
-`conductrules`, `decide`, `decidebudget`, `flows`, `gate`, `patterns`, `questions`, `simplestory`,
-`supervisor/` and `watch`.
+`conductrules`, `decide`, `decidebudget`, `decidejob`, `decidelost`, `flows`, `gate`, `patterns`,
+`questions`, `simplestory`, `supervisor/` and `watch`.
 """
 import contextlib
 import hashlib
@@ -74,7 +78,7 @@ from typing import NamedTuple, Optional
 
 from . import (
     answers, capabilities, changes, common, conductanswer, conductrec, conductrules, decide,
-    decidebudget, decidejob, flows, gate, questions, simplestory)
+    decidebudget, decidejob, decidelost, flows, gate, questions, simplestory)
 from .patterns import PLAN_CONTINUE_Q, START_STORY_Q
 from .supervisor.prompts import fallback_answer
 from .watch import answer_lock
@@ -118,6 +122,7 @@ session_folder, short, remember = (
     conductanswer.session_folder, conductanswer.short, conductanswer.remember)
 logged, prompt_state = conductanswer.logged, conductanswer.prompt_state
 take_answer, answer_of = conductanswer.take_answer, conductanswer.answer_of
+log_trivial, chosen = conductanswer.log_trivial, conductanswer.summary_of
 
 
 def handled_key(sid, waiting):
@@ -465,6 +470,10 @@ def ask_no_start(flow, sid, waiting, rec, key, kind=DESIGN):
 def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
     """Advance the decision of the open prompt one step and act on its outcome."""
     view = decide.advance(ref, source=lambda: source_of(flow, sid, waiting, kind))
+    if view.get('state') == decide.CLOSED:
+        return {'did': 'closed', 'key': key}  # its answer is there: nothing more to record
+    if view.get('state') == decide.UNRECOVERED:
+        return unrecovered(flow, sid, waiting, rec, key, ref, view, kind)
     if view.get('state') != 'settled':
         hold(sid, waiting)  # also after a retry of decide or a restart of the conductor
         return {'did': 'decision', 'key': key, 'ref': ref, 'state': view.get('state')}
@@ -487,11 +496,20 @@ def find_question(flow, qid):
         if qid else None
 
 
-def chosen(q):
-    """The answer summary of an answered question, else None (open, cancelled, stale)."""
-    if not q or q.get('state') != 'answered':
-        return None
-    return (q.get('answer') or {}).get('summary')
+def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):
+    """The record of the decision ref is lost, and its recovery gave no result: nobody guesses an
+    answer. A story of `steps` gets the action `stop` with no user, which blocks it only. Else one
+    driver question comes, and then `gave_up`; a review prompt with no start left needs none."""
+    story = decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
+    if conductanswer.blockable(flow, story):
+        return {'did': 'stop', 'key': key, 'ref': ref, 'qid': None, 'reason': kind.stop_reason,
+                'by': conductanswer.RECOVERY}
+    if kind_of(waiting, kind) != 'review' or decidebudget.session_has_start(flow, sid):
+        view = decidelost.asked(ref, view)
+    if view is None:
+        hold(sid, waiting)
+        return {'did': 'decision', 'key': key, 'ref': ref, 'state': decide.UNRECOVERED}
+    return gave_up(flow, sid, waiting, rec, key, view, kind)
 
 
 def gave_up(flow, sid, waiting, rec, key, view, kind=DESIGN):
@@ -534,22 +552,6 @@ def out_of_starts(flow, sid, waiting, rec, key, q, kind=DESIGN):
         or ask_no_start(flow, sid, waiting, rec, key, kind)
 
 
-def log_trivial(flow, view):
-    """Log a prompt that the decision model answered, once: `kind decision`, `by agent`, the
-    text `<question> → <answer summary>`, the reason `trivial: <why>` and `trivial: true`."""
-    ref, subject = view['ref'], view.get('subject') or {}
-    if logged(flow, decision=ref, trivial=True):
-        return
-    sid, prompt_id = subject.get('session'), subject.get('prompt')
-    question, summary, why, _ = answer_of(sid, prompt_id)
-    question = short(question) or f'prompt {prompt_id} of session {sid}'
-    summary = short(summary or view.get('summary')) or 'answered'
-    why = short(why or view.get('summary')) or 'the decision model answered it'
-    common.log_decision(common.flow_dir(flow), kind='decision', by='agent',
-                        text=f'{question} → {summary}', reason=f'trivial: {why}', trivial=True,
-                        decision=ref, session=sid, prompt=prompt_id)
-
-
 def still_open(key):
     """True when the prompt of a handled key still waits in its session (the session id and the
     prompt id of the key)."""
@@ -562,11 +564,11 @@ def still_open(key):
 def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
     """Advance the decision of each handled prompt of this kind (its events) that is not open
     (`waiting` of the session sid, or a prompt that still waits in another session): log a
-    trivial answer, and cancel the open driver question of a decision that gave up, since its
-    prompt is closed. The decision is abandoned: a closed prompt never opens again (its id is the
-    seq of its own event), so no retry starts a model for it. A decision whose record cannot be read
-    has the event of its `job.md`; with no known event it goes on too. The results, one dict for each
-    decision that changed."""
+    trivial answer, and cancel the open driver question of a decision that gave up or is
+    `unrecovered`, since its prompt is closed. The decision is abandoned: a closed prompt never opens
+    again (its id is the seq of its own event), so no retry starts a model for it. A decision whose
+    record cannot be read has the event of its `job.md`; with no known event it goes on too. The
+    results, one dict for each decision that changed."""
     if decide.flow_quiet(flow):
         return []
     skip = handled_key(sid, waiting) if waiting else None
@@ -578,7 +580,7 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
         if decide.event_of(ref) not in (*events, None):
             continue
         view = decide.advance(ref, abandon=True)
-        if view.get('state') != 'settled':
+        if view.get('state') not in decide.ENDED:
             continue
         if view.get('outcome') == 'answered' \
                 and not logged(flow, decision=view['ref'], trivial=True):
@@ -586,7 +588,7 @@ def catch_up(flow, rec, sid=None, waiting=None, kind=DESIGN):
             done.append({'did': 'answered', 'key': key, 'ref': ref})
         elif view.get('outcome') == 'asked' and decidejob.draft_review(view['event'], view['subject']):
             remember(flow, rec, key, view['qid'])
-        elif view.get('outcome') == 'gave-up':
+        else:  # `closed` has no question
             q = find_question(flow, view.get('driver_question'))
             if q is not None and flows.unanswered(q):
                 questions.cancel(flow, 'the prompt of the decision is closed', qid=q['qid'])

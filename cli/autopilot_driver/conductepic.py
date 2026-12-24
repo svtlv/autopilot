@@ -177,8 +177,13 @@ def cycle(conductor, event, info, files=None):
         functools.partial(ask_epic, conductor))
     if out == conductfix.WAIT:
         return None
-    if out == conductfix.FIXED:
+    if out == conductfix.FIXED or out == conductfix.CLOSED and event == MERGE:
         return fixed(flow, event, story, info)
+    if out == conductfix.CLOSED:  # nobody checked the new head: with no CI record the gate reads it
+        conductrec.update_story(flow, EPIC, **conductend.renewed(story))
+        note(flow, 'the conductor reads the checks of the epic again',
+             'the record of its fix decision is lost')
+        return None
     if out == conductfix.LATER:
         return later(flow, event, story, info)
     if out == conductfix.USER:

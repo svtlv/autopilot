@@ -11,6 +11,9 @@ or while a conflict stopped its merge:
          │                         ├─► asked: the queue question waits for its answer ──┐
          │                         ├─► gave-up: `Try the decision again` ───────────────┤
          │                         ├─► USER: only the user can change its checks        │
+         │                         ├─► CLOSED: its record is lost, but its work is done │
+         │                         ├─► its record is lost with no result: this story is │
+         │                         │      blocked, or a driver question comes (epic) ───┤
          │                         ├─► LATER: its checks have no result yet. The caller │
          │                         │      reads them again, and then: they failed ──────┤
          │                         └─► a wrong `fixed`: the checks fail again, no merge ┤
@@ -60,16 +63,16 @@ Rules:
   question has no timer (no other story can go on, `conductstop`).
 
 Layer: it imports `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
-`decidebudget`, `decidecheck`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`. Its caller is
-`conductend`, which gives its own question function (`ask`).
+`decidebudget`, `decidecheck`, `decidelost`, `decidetries`, `epicstory`, `flows`, `questions` and `retry`.
+Its callers are `conductend` and `conductepic`, which give their own question function (`ask`).
 """
 from . import (
     conductheal, conductprompt, conductrec, conductstop, decide, decidebudget, decidecheck,
-    decidetries, epicstory, flows, questions, retry)
+    decidelost, decidetries, epicstory, flows, questions, retry)
 
 CI, MERGE = 'ci-failed', 'merge-conflict'  # the events; also the `why` of their limit question
 # the results of `handle` that are no stop
-FIXED, WAIT, USER, LATER = 'fixed', 'wait', 'user', 'later'
+FIXED, WAIT, USER, LATER, CLOSED = 'fixed', 'wait', 'user', 'later', 'closed'
 ENTRY = {'refs': [], 'answered': False, 'answer': None, 'base': 0, 'exhausted': False}
 LIVE = ('starting', 'running', 'lost')  # the states of a decision whose model can still work
 NO_MODEL = ('waiting', 'checking', 'asking')  # the open states of a decision with no live model
@@ -118,7 +121,8 @@ def settled(flow, sid, story, why, stop=False):
     """Follow the newest decision of each event to its end and cancel its open question (why): no
     fix is needed any more, so it gets no new start. False while a decision model runs. A decision that a kill left with no
     ref in the record counts too. stop: stop a model that still runs; then False only when the
-    stop failed (the next call tries again), and a check of its fix is not waited for."""
+    stop failed (the next call tries again), and a check of its fix is not waited for. A decision
+    whose lost record has an end is over too."""
     done = True
     url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
@@ -131,10 +135,12 @@ def settled(flow, sid, story, why, stop=False):
         if stop and view.get('state') in LIVE \
                 and conductheal.stop_old(flow, sid, view['session'], why):
             view = decide.advance(ref)
-        if view.get('state') != 'settled':
+        if view.get('state') not in decide.ENDED:
             # `unreadable` is not in NO_MODEL: a model of that decision can still run
             done = done and stop and view.get('state') in NO_MODEL
             continue
+        if view['state'] == decide.UNRECOVERED and not decidelost.old_ended(view, why) and stop:
+            done = False
         qid = view.get('qid' if view.get('outcome') == 'asked' else 'driver_question')
         q = conductprompt.find_question(flow, qid)
         if q is not None and flows.unanswered(q):
@@ -225,7 +231,8 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     text(attempt, answer): the event text of the next one; ask(event): the limit question of the
     story; gone(): True when the user ended the cause, so no attempt is necessary. FIXED (the driver
     checked the fix, or the cause is gone), WAIT, USER (the checks of the fix need the user), LATER
-    (they have no result yet), or the result of the stop path."""
+    (they have no result yet), CLOSED (the record of the decision is lost, and the real state shows a
+    new commit or a merge: nobody checked that commit), or the result of the stop path."""
     flow = conductor.flow
     entry = entry_of(story, event)
     if decide.flow_quiet(flow):
@@ -244,8 +251,14 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None):
     rec = decide.read_current(ref) if gone else None
     if rec and decidetries.due(rec) and gone():
         view = decide.advance(ref, abandon=True)  # the user ended the cause during the delay
-        return FIXED if view.get('state') == 'settled' else WAIT  # WAIT: a resume runs
+        return FIXED if view.get('state') in decide.ENDED else WAIT  # WAIT: a resume runs
     view = decide.advance(ref)
+    if view.get('state') == decide.CLOSED:
+        return CLOSED
+    if view.get('state') == decide.UNRECOVERED:
+        return conductstop.unrecovered(
+            conductor, sid, ref, view, f'{event} decision stopped',
+            lambda found: replied(conductor, sid, event, found, attempt)) or WAIT
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':
@@ -358,14 +371,20 @@ def asked(conductor, sid, event, entry, view, ask, attempt):
 
 
 def gave_up(conductor, sid, event, view, attempt):
-    """The decision gave up: wait for its driver question. `Try the decision again` is the next
-    attempt, or FIXED when the cause is gone now; each other answer runs the stop path (the user
-    stops the flow, a timer blocks story sid only). A fix that the driver found wrong has no
-    question: the next attempt starts. Checks that need the user now: USER."""
+    """The decision gave up. A fix that the driver found wrong has no question: the next attempt
+    starts. Checks that need the user now: USER. Else its driver question decides (`replied`)."""
     if view.get('problem') in decidecheck.REFUTED:
         return attempt()
     if view.get('problem') in decidecheck.NEEDS_USER:
         return USER
+    return replied(conductor, sid, event, view, attempt)
+
+
+def replied(conductor, sid, event, view, attempt):
+    """Wait for the driver question of the view. `Try the decision again` is the next attempt, or
+    FIXED when the cause is gone now; each other answer runs the stop path (the user stops the flow,
+    a timer blocks story sid only). A lost decision has no record for the checked commit: CLOSED, so
+    the caller reads the real state."""
     q = conductprompt.find_question(conductor.flow, view.get('driver_question'))
     if q is not None and flows.unanswered(q):
         return WAIT
@@ -373,6 +392,8 @@ def gave_up(conductor, sid, event, view, attempt):
         return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
+    if fixed and not keep_sha(view):  # WAIT: the next pass checks the real state again
+        return CLOSED if view['state'] == decide.UNRECOVERED else WAIT
     if fixed:
-        return FIXED if keep_sha(view) else WAIT  # the next pass checks the real state again
+        return FIXED
     return USER if problem in decidecheck.NEEDS_USER else attempt()

@@ -15,7 +15,7 @@ value in the conductor record. The prompt state decides under the answer lock:
 takes its default (`conductrules.no_start_answer`). Its log line has `trivial: true`, so `flow next`
 shows one `⏩` line (`flowwatch.not_asked`). The reason is fixed text with the story id, and it does
 not start with `trivial:`: `qshow` and `termreport` read that prefix as the answer of a model. The
-entry has no key `decision`, so `conductprompt.log_trivial` and `catch_up` never take it as the line
+entry has no key `decision`, so `log_trivial` and `conductprompt.catch_up` never take it as the line
 of a decision.
 
 What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
@@ -26,8 +26,8 @@ is no `Try the decision again`: a free reply of the user, or a timer or a cancel
 other story can replace). `conductstop` uses them for the stop path of one story.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
-`prompt_state`, `LOCK_WAIT_S`) live here, since `take_answer` needs them and `conductprompt` has no
-room (600 lines).
+`prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
+needs them or `conductprompt` has no room (600 lines).
 
 Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows` and
 `watch`.
@@ -39,6 +39,7 @@ LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 NO_START = 'no-start'           # the handled value of a prompt that no start was left for
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
+RECOVERY = 'recovery'           # who blocks a story: a lost decision whose recovery gave no result
 
 
 def session_folder(sid):
@@ -98,6 +99,22 @@ def log_answer(flow, sid, waiting, summary, reason, trivial=False):
         common.log_decision(common.flow_dir(flow), text=short(
             f'{answers.describe_prompt(waiting)} → {summary}'), reason=reason,
             **entry, **({'trivial': True} if trivial else {}))
+
+
+def log_trivial(flow, view):
+    """Log a prompt that the decision model answered, once: `kind decision`, `by agent`, the
+    text `<question> → <answer summary>`, the reason `trivial: <why>` and `trivial: true`."""
+    ref, subject = view['ref'], view.get('subject') or {}
+    if logged(flow, decision=ref, trivial=True):
+        return
+    sid, prompt_id = subject.get('session'), subject.get('prompt')
+    question, summary, why, _ = answer_of(sid, prompt_id)
+    question = short(question) or f'prompt {prompt_id} of session {sid}'
+    summary = short(summary or view.get('summary')) or 'answered'
+    why = short(why or view.get('summary')) or 'the decision model answered it'
+    common.log_decision(common.flow_dir(flow), kind='decision', by='agent',
+                        text=f'{question} → {summary}', reason=f'trivial: {why}', trivial=True,
+                        decision=ref, session=sid, prompt=prompt_id)
 
 
 def take_answer(flow, sid, waiting, rec, key, answer, value, trivial=False):

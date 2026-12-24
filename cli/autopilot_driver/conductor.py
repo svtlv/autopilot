@@ -323,7 +323,10 @@ class Conductor:
         ref, answered = chk.get('decision'), None
         if ref:
             view = decide.advance(ref)
-            if view.get('state') != 'settled':
+            if view.get('state') == decide.UNRECOVERED:
+                return conductstop.unrecovered(self, None, ref, view, DECISION_STOPPED,
+                                               lambda found: self.format_gave_up(rec, found))
+            if view.get('state') not in decide.ENDED:
                 return None
             if view.get('outcome') == 'gave-up':
                 return self.format_gave_up(rec, view)

@@ -13,6 +13,8 @@ Note: the question has fixed text with ids only, never model or repository text.
 a model question, the state stays `asking`, and the next `decide.advance` tries again.
 
 `drop_lost` ends the questions of a decision whose record is lost (`decidelost`): it needs the ref only.
+`add_lost` adds the driver question of a decision whose recovery gave no result, for a caller with no
+story to block (`decidelost.ask`). It never has a timer.
 
 Layer: it imports `decidebudget`, `decidecheck`, `decidejob`, `decidelaunch`, `decidestore`,
 `decidetries`, `epicstory`, `flows`, `questions` and `simplestory`. `decide` and `decidelost` import it.
@@ -63,17 +65,26 @@ def drop_lost(rec, why):
     return True
 
 
-def question_text(rec):
-    """The fixed text of the driver question: the ids only, never model or repository text."""
+def event_words(rec):
     sid = rec.get('story')  # the ref names the flow, so the virtual story needs no name
     story = epicstory.words(sid) if sid and sid != simplestory.SIMPLE_ID else ''
-    return (f"The decision model found no answer for decision {rec['ref']} "
-            f"(event {rec['event']}{story}). Stop the story, or try the decision again?")
+    return f"decision {rec['ref']} (event {rec.get('event') or 'unknown'}{story})"
 
 
-def asked_before(rec):
-    """The qid of the driver question of this decision in the queue, or None."""
-    text = question_text(rec)
+def question_text(rec):
+    """The fixed text of the driver question: the ids only, never model or repository text."""
+    return (f'The decision model found no answer for {event_words(rec)}. '
+            'Stop the story, or try the decision again?')
+
+
+def lost_text(rec):
+    """The fixed text of the driver question of a decision whose recovery gave no result."""
+    return (f'The record of {event_words(rec)} is lost, and its recovery gave no result. '
+            'Stop the story, or try the decision again?')
+
+
+def asked_before(rec, text):
+    """The qid of the driver question with this text in the queue, or None."""
     for q in flows.flow_questions(rec['flow']):
         if q.get('from') == DRIVER and q.get('question') == text:
             return q['qid']
@@ -102,14 +113,17 @@ def ask(rec):
         decidetries.lost(dict(rec, id=decidestore.parse_ref(rec['recovery'])[1]), end,
                          f"the new decision {rec['ref']} gave no result: {rec.get('problem')}")
     else:
-        qid = asked_before(rec) or add(rec)
+        qid = asked_before(rec, question_text(rec)) or add(rec)
     rec.update(driver_question=qid, state='settled')
     decidestore.save(rec)
     if qid:
-        decidestore.log(rec, kind='note', by='autopilot',
-                        text=f"asked the driver question {qid} for decision {rec['ref']}",
-                        reason='the decision gave up')
+        log_asked(rec, qid, 'the decision gave up')
     return None
+
+
+def log_asked(rec, qid, why):
+    decidestore.log(rec, kind='note', by='autopilot', reason=why,
+                    text=f"asked the driver question {qid} for decision {rec['ref']}")
 
 
 def add(rec):
@@ -120,12 +134,30 @@ def add(rec):
             or flow_quiet(rec['flow']):  # right before: questions.add reopens
         return None
     timed = decidebudget.timed(rec)  # no timer when no other story can go on (Story 14)
+    return put(rec, question_text(rec), 'the decision model did not settle the event; the flow '
+               'decision log has the reason' + (f'. {decidebudget.BLOCKS_ONLY}' if timed else ''),
+               timed)
+
+
+def add_lost(rec, session=None):
+    """The qid of the driver question of the lost decision rec (its flow, ref, event and story), or
+    None: the flow is quiet, or the queue did not take it. A kill can come before the caller keeps
+    the qid, so the text finds the question again. session: an old model that still runs."""
+    text = lost_text(rec)
+    qid = asked_before(rec, text)
+    if qid or flow_quiet(rec['flow']):  # right before: questions.add reopens
+        return qid
+    qid = put(rec, text, 'the flow decision log has the reason' + (
+        f'. An old model of it still runs. To end it, run AP stop {session}' if session else ''))
+    if qid:
+        log_asked(rec, qid, 'the recovery of its record gave no result')
+    return qid
+
+
+def put(rec, text, reason, timed=False):
+    """Add one driver question of the decision to the queue; its qid, or None for an error."""
     try:
-        return questions.add(rec['flow'], DRIVER, question_text(rec),
-                             'the decision model did not settle the event; the flow '
-                             'decision log has the reason' + (
-                                 f'. {decidebudget.BLOCKS_ONLY}' if timed else ''),
-                             QUESTION_KEY, options=OPTIONS,
+        return questions.add(rec['flow'], DRIVER, text, reason, QUESTION_KEY, options=OPTIONS,
                              kind='choice' if timed else 'question',
                              recommend=1 if timed else None)['qid']
     except (questions.QuestionError, flows.FlowError) as exc:

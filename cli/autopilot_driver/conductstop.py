@@ -16,6 +16,11 @@ Note: a question that can only stop the whole flow has no timer at all (`timer` 
 `driver_question` then adds a question with no recommendation that takes free text). So the rule
 above only reaches an old question, a cancel or a question of a story of `steps`.
 
+A decision whose record is lost and whose recovery gave no result (`unrecovered`) has no question yet.
+`unrecovered` sends it on: a story of `steps` is blocked with the words of `RECOVERY`, and each other
+one gets its driver question first (`decidelost.asked`), then the path of a decision that gave up. So
+`stop_story` never comes with no question for a story that no other story can replace.
+
 Rules:
 - `block` stops the sessions of the story first (`conductheal.stop_old`), then writes the step
   `blocked` in `flow.json` with no `conflicts` and no `conflict_sha` in the same write, so a kill
@@ -31,14 +36,19 @@ Rules:
 - A driver question holds fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `decidebudget`,
-`flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `conductend`, `conductor` and `simpledecide`
-import it.
+`decidelost`, `flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `conductend`,
+`conductepic`, `conductor`, `changerun` and `simpledecide` import it.
 """
 from . import (
-    conductanswer, conductheal, conductprompt, conductrec, decidebudget, flows, simplestory)
+    conductanswer, conductheal, conductprompt, conductrec, decidebudget, decidelost, flows,
+    simplestory)
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
 DROPPED = ('conflicts', 'conflict_sha')  # the step fields of the merge that a block removes
+RECOVERY = conductanswer.RECOVERY
+NO_ANSWER = 'the question ended with no answer'
+ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_ANSWER
+           RECOVERY: 'the record of its decision is lost, and the recovery gave no result'}
 
 
 def timer(flow, sid):
@@ -68,8 +78,7 @@ def block(flow, sid, reason, by=None):
     """Block story sid only. True when it is done, or when the story ended already; False while a
     session of the story could not be stopped (the caller goes on, and the next pass tries again)."""
     story = conductrec.story(conductrec.read(flow), sid)
-    ended = 'the timer took the stop answer' if by == 'auto' else 'the question ended with no answer'
-    why = f'{reason}; {ended}, so only story {sid} is blocked'
+    why = f'{reason}; {ENDINGS.get(by, NO_ANSWER)}, so only story {sid} is blocked'
     sessions = [*conductheal.old_plans(flow, sid, story, True), story['run_session'],
                 *conductheal.old_runs(flow, sid)]
     if not all([conductheal.stop_old(flow, sid, s, why) for s in dict.fromkeys(sessions)]):
@@ -100,6 +109,17 @@ def stop_story(conductor, sid, reason, q=None, reask=None, by=None):
         if q is not None and reask is not None:
             return reask()
     return conductor.stop(reason)
+
+
+def unrecovered(conductor, sid, ref, found, reason, gave_up):
+    """The end `unrecovered` of the decision ref of story sid (None: no story). found: its view;
+    reason: the stop reason; gave_up(view): the path of a decision that gave up, for a story that no
+    other story can replace. It reads the answer to the driver question of the view. The result of
+    the stop path, or None: the story is blocked, or the caller waits."""
+    if conductanswer.blockable(conductor.flow, sid):
+        return stop_story(conductor, sid, reason, by=RECOVERY)
+    found = decidelost.asked(ref, found)
+    return gave_up(found) if found else None
 
 
 def reopen(flow, q, about=''):

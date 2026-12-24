@@ -40,7 +40,8 @@ def add_parsers(sub):
     s.add_argument('--timeout', type=int, metavar='S',
                    help='the time limit of each start (default: decision_wait of [limits])')
     s.set_defaults(fn=cmd_decide_start)
-    s = cmds.add_parser('wait', help='move a decision on until it is settled or the time ends')
+    s = cmds.add_parser('wait', help='move a decision on until it is settled, its '
+                             'lost record has an end, or the time ends')
     s.add_argument('decision', metavar='ID', help='the decision id <flow>.d<N>')
     s.add_argument('--timeout', type=int, default=WAIT_S, metavar='S')
     s.set_defaults(fn=cmd_decide_wait)
@@ -93,12 +94,12 @@ def cmd_decide_wait(args):
     try:
         known(args.decision)
         rec = advance_once(args.decision)
-        while rec.get('state') != 'settled' and time.monotonic() < end:
+        while rec.get('state') not in decide.ENDED and time.monotonic() < end:
             time.sleep(min(POLL_S, max(0.0, end - time.monotonic())))
             rec = advance_once(args.decision)
     except decide.DecisionError as exc:
         common.die(str(exc))
-    common.emit(dict(rec, timed_out=rec.get('state') != 'settled'))
+    common.emit(dict(rec, timed_out=rec.get('state') not in decide.ENDED))
 
 
 def cmd_decide_show(args):

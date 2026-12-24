@@ -227,7 +227,8 @@ A failed remote lookup gives `unreadable`, so a later pass looks again. It count
 **Files:**
 - Modify: `conductprompt.py`, `conductfix.py`, `conductfail.py`, `changerun.py`, `changeresume.py`, `simpledecide.py`, `conductor.py`, `decidecli.py`
 - Modify: `conductend.py`, `conductepic.py`, `conductstop.py`, `decidestore.py`, `decidelost.py`
-- Modify: the matching test files in `tests/`
+- Create: `tests/test_autopilot_decision_ends.py` (one class for each caller, over the fixture of its own test file)
+- Modify: `decide.py`, `decideask.py`, `conductanswer.py`, the module rows of `driver.md`
 
 Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It handles the two ends:
 
@@ -245,16 +246,16 @@ Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It han
 | `simpledecide.revise` | Check the plan, as after `fixed` | Question, then `gave_up`. Never a flow stop. |
 | `decidecli wait` | Ends the wait | Ends the wait |
 
-- [ ] Add `decidestore.ENDED = ('settled', 'closed', 'unrecovered')` and use it where a caller asks "is it over?".
-- [ ] Add `decidelost.ask(ref)`: one driver question with fixed text, the options of today and no timer. The pointer keeps the qid, and the view gives it as `driver_question`. So `Try the decision again` uses the path of today.
-- [ ] Never call `stop_story` with no question for the SIMPLE story, the epic story or no story.
-- [ ] `changerun.change_plan` has no conductor. For a story of `steps`, call `conductstop.block(flow, sid, reason, by='recovery')` and return `False`. `block` uses its own fixed words for `recovery`. The next `changeapply.route` pass sees that `holds` is false, and `abandon` puts back a half edit and releases the batch. The open changes go into the story text when the user queues the story again. When `block` returns `False`, the next pass tries again.
-- [ ] For the SIMPLE story in a batch, do not stop the flow and ask no question. Refuse the change with `no-decision`, put the old plan back and go on, as `changerun.gave_up` does today. Never start the change again automatically.
-- [ ] `CLOSED` in `conductend`: for a merged story, go on. Else call `recheck`, so the new commit gets its CI wait before a merge.
-- [ ] `CLOSED` in `conductepic`: `merge-conflict` uses `fixed`. `ci-failed` renews the cycles with no CI record, so the gate reads the new head.
-- [ ] Keep `conductprompt.py` and `changerun.py` below 600 lines. Put shared caller code in `decidelost` or `conductstop`.
-- [ ] Test: a closed prompt gives one problem and the story is not blocked; `unrecovered` blocks one story and the others go on; the SIMPLE story gets the question and the flow does not stop; `ci-failed` with `CLOSED` waits for CI before a merge; an `unrecovered` change batch blocks its story, restores the plan and starts no model; the same case of the SIMPLE story refuses the change only; no caller waits for ever; a restart after the block starts no model.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_prompt tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_fail tests.test_autopilot_conductor_end tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_simple tests.test_autopilot_change_run`.
+- [x] Add `decidestore.ENDED = ('settled', 'closed', 'unrecovered')` and use it where a caller asks "is it over?".
+- [x] Add `decidelost.ask(ref)`: one driver question with fixed text, the options of today and no timer. The pointer keeps the qid, and the view gives it as `driver_question`. So `Try the decision again` uses the path of today.
+- [x] Never call `stop_story` with no question for the SIMPLE story, the epic story or no story.
+- [x] `changerun.change_plan` has no conductor. For a story of `steps`, call `conductstop.block(flow, sid, reason, by='recovery')` and return `False`. `block` uses its own fixed words for `recovery`. The next `changeapply.route` pass sees that `holds` is false, and `abandon` puts back a half edit and releases the batch. The open changes go into the story text when the user queues the story again. When `block` returns `False`, the next pass tries again.
+- [x] For the SIMPLE story in a batch, do not stop the flow and ask no question. Refuse the change with `no-decision`, put the old plan back and go on, as `changerun.gave_up` does today. Never start the change again automatically.
+- [x] `CLOSED` in `conductend`: for a merged story, go on. Else call `recheck`, so the new commit gets its CI wait before a merge.
+- [x] `CLOSED` in `conductepic`: `merge-conflict` uses `fixed`. `ci-failed` renews the cycles with no CI record, so the gate reads the new head.
+- [x] Keep `conductprompt.py` and `changerun.py` below 600 lines. Put shared caller code in `decidelost` or `conductstop`.
+- [x] Test: a closed prompt gives one problem and the story is not blocked; `unrecovered` blocks one story and the others go on; the SIMPLE story gets the question and the flow does not stop; `ci-failed` with `CLOSED` waits for CI before a merge; an `unrecovered` change batch blocks its story, restores the plan and starts no model; the same case of the SIMPLE story refuses the change only; no caller waits for ever; a restart after the block starts no model.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_prompt tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_fail tests.test_autopilot_conductor_end tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_simple tests.test_autopilot_change_run`.
 
 ### Task 6: Tests of the whole path
 

@@ -20,6 +20,8 @@ REF_RE = re.compile(r'(?P<flow>[A-Za-z0-9][A-Za-z0-9._-]*)\.(?P<id>d[0-9]+)')
 OUT_DIR = decidelaunch.OUT_DIR  # the folder of a decision that the model may write: result.json
 RECORD, STARTS, JOB = 'decision.json', 'starts.json', 'job.md'
 STATES = ('starting', 'running', 'waiting', 'lost', 'checking', 'asking', 'settled')
+# the states of a view that moves no more: `settled`, or an end of the recovery of a lost record
+ENDED = ('settled', decidelaunch.CLOSED, decidelaunch.UNRECOVERED)
 MISSING, DAMAGED, DENIED = 'missing', 'damaged', 'denied'  # why a record cannot be read
 
 
@@ -120,8 +122,8 @@ def read_job(flow, did):
 
 def save_pointer(flow, did, data):
     """Write `replaced.json` of a decision whose record was lost (`decidelaunch.pointer` reads it).
-    data: `state`, `event`, `subject`, `story`, `ref` (the new decision), `problem` and `stopped`
-    (the sessions that the recovery stopped)."""
+    data: `state`, `event`, `subject`, `story`, `ref` (the new decision), `problem`, `stopped` (the
+    sessions that the recovery stopped) and `question` (`decidelost.ask`)."""
     common.write_json(folder(flow, did) / decidelaunch.POINTER, data)
 
 
