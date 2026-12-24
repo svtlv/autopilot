@@ -95,6 +95,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.limit_kept = bool(self.restored and self.state.get('limit'))
         self.limit_over = False  # this supervisor stopped a runner that waited on a limit
         self.disk_looked = None  # the refusal for which reset_ahead read the disk
+        self.watch_agent()
         try:
             self.setup = model_setup(self.meta['repo'], self.meta.get('cli_args'),
                                      self.meta.get('executor'), self.meta.get('mode'))
@@ -295,6 +296,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         if self.head is None:
             self.plan_progress()
             self.new_commits()
+        self.watch_agent()
         checked = now()
         while self.proc.poll() is None:
             if self.check_loss():
@@ -314,6 +316,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 checked = now()
                 self.track_progress()
                 self.end_waiting_runner()
+                self.check_agent()
                 self.check_wake()
                 self.record_router_pids()
             time.sleep(0.2)
@@ -429,6 +432,10 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             self.state['last_error'] = err
             if category == 'network':
                 if self.wait_out_network(self.cut_off):
+                    continue
+                return
+            if category in ('fatal', 'transient') and self.exit_after_hang():
+                if self.go_on_after_hang(rc):
                     continue
                 return
             with self.lock:

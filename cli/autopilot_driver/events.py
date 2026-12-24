@@ -367,6 +367,12 @@ def event_line(e):
                 'waits for it and goes on by itself. Finished tasks are kept.')
     if k == 'network-restored':
         return f"▶ The network is back after {e.get('minutes')} min; the work continues."
+    if k == 'agent-ended':
+        them = ' and its commands' if e.get('commands') else ''
+        left = f"restart {e['restart']} of {e['max_restarts']}" \
+            if e['restart'] <= e['max_restarts'] else 'no restart is left'
+        return (f"⚠ The {e.get('tool')} process {e.get('what')}. Autopilot ended it{them} "
+                f'({left}); finished tasks are kept.')
     if k == 'needs-input':
         return f"⚠ Still needs input: {e.get('question')}. No safe answer: reply to it."
     if k == 'auto-answered':

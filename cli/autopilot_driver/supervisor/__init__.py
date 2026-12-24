@@ -9,6 +9,7 @@ The class is composed of mixins, one concern per module:
     login      the pause of a login that stopped working
     network    the wait of a run whose CLI lost its network
     waits      the time of each first loss, the end of a wait and its problem record
+    hang       the end of an agent process that hangs
     prompts    prompts, the inbox, answers and deadlines
     progress   plan progress, task starts and ends, heartbeats, commits
     attention  waking the owner chat, lingering after the end
@@ -23,6 +24,7 @@ from .. import common, decidelaunch, hostenv, jobs, sleepguard
 from .attention import AttentionMixin
 from .core import ResumeBlocked, SupervisorCore
 from .decision import DecisionMixin
+from .hang import HangMixin
 from .limits import LimitMixin
 from .login import LoginMixin
 from .network import NetworkMixin
@@ -36,7 +38,8 @@ __all__ = ['cmd_supervise', 'describe_prompt', 'fallback_answer', 'ResumeBlocked
 
 
 class Supervisor(SupervisorCore, ScanMixin, LimitMixin, LoginMixin, NetworkMixin, WaitsMixin,
-                 PromptMixin, ProgressMixin, AttentionMixin, SurviveMixin, DecisionMixin):
+                 HangMixin, PromptMixin, ProgressMixin, AttentionMixin, SurviveMixin,
+                 DecisionMixin):
     """Keeps one runner process alive, relays its prompts and records its progress."""
 
 

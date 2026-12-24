@@ -49,7 +49,8 @@ EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
              'decision_retry_delay', 'decision_wait', 'fix_retries', 'runner_retries',
              'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait', 'host_retries',
              'host_retry_delay', 'plan_retries', 'design_retries', 'run_retries',
-             'conductor_retries', 'network_wait', 'login_wait', 'usage_wait')
+             'agent_wait', 'agent_exit_wait', 'conductor_retries', 'network_wait', 'login_wait',
+             'usage_wait')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {

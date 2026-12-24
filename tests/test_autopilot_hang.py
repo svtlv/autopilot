@@ -1,6 +1,8 @@
-"""The three cases of an agent process: it works, its session ended, or it gives no sign of work.
+"""The three cases of an agent process (it works, its session ended, or it gives no sign of work), and
+what the supervisor does when it hangs.
 
-The process table, the transcripts and the clock are fake. No test starts or ends an agent.
+The process table, the transcripts and the clock are fake. No test starts or ends an agent:
+`test_autopilot_hang_proc` does that.
 """
 import datetime
 import json
@@ -16,8 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import agentproc, common, procinfo, sessioncarry  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    agentproc, common, events, procinfo, retry, sessioncarry, supervisor)
 from autopilot_driver.agentproc import ENDED, SILENT, WORKS  # noqa: E402
+from autopilot_driver.supervisor import hang  # noqa: E402
+import test_autopilot_netwait as netcase  # noqa: E402  (a module import: no test runs twice)
 
 CLOCK = 2_000_000_000.0
 MIN, HOUR, DAY = 60, 3600, 24 * 3600
@@ -115,8 +120,8 @@ class Case(unittest.TestCase):
         return self.write(self.codex / 'sessions' / f'{day:%Y/%m/%d}' / name, [meta, *end], age)
 
     def look(self, output=20 * MIN, slept=0, folders=None):
-        found = agentproc.look(RUNNER, folders or [str(self.repo)], CLOCK - output, slept,
-                               EXIT_WAIT, WAIT, CLOCK)
+        found = agentproc.look(RUNNER, folders or [str(self.repo)], CLOCK - output,
+                               lambda since: slept, EXIT_WAIT, WAIT, CLOCK)
         self.assertEqual(found.agent and found.agent.pid, None if found.agent is None else AGENT)
         return found.case
 
@@ -212,7 +217,8 @@ class Match(Case):
 
     def test_a_wrapper_is_no_agent(self):
         self.process(WRAPPER, RUNNER, '/x/codex-agrouter.sh', HOUR, f'bash codex exec {CLAUDE}')
-        self.assertIsNone(agentproc.look(RUNNER, [str(self.repo)], 0, 0, 1, 1, CLOCK).agent)
+        self.assertIsNone(agentproc.look(RUNNER, [str(self.repo)], 0, lambda since: 0, 1, 1,
+                                         CLOCK).agent)
         self.agent()
         self.transcript(turn('end_turn'))
         self.process(CHILD, AGENT, 'node', HOUR)
@@ -312,8 +318,8 @@ class Match(Case):
 
 class CheapCheck(Case):
     def quiet(self, output=DAY, slept=0):
-        return agentproc.quiet([str(self.repo)], CLOCK - output, CLOCK - HOUR, slept, EXIT_WAIT,
-                               CLOCK)
+        return agentproc.quiet([str(self.repo)], CLOCK - output, CLOCK - HOUR,
+                               lambda since: slept, EXIT_WAIT, CLOCK)
 
     def test_it_reads_the_output_and_the_transcripts_only(self):
         self.assertTrue(self.quiet())
@@ -363,6 +369,210 @@ class Table(unittest.TestCase):
         if not common.WINDOWS:
             self.assertEqual(os.path.realpath(agentproc.folder_of(own.pid)),
                              os.path.realpath(os.getcwd()))
+
+
+class Descendants(unittest.TestCase):
+    def test_the_processes_below_the_agent_and_no_other_one(self):
+        def process(pid, parent, age):
+            return agentproc.Process(pid, parent, 'x', None if age is None else CLOCK - age)
+        table = {row.pid: row for row in (
+            process(RUNNER, 1, DAY), process(AGENT, RUNNER, HOUR), process(CHILD, AGENT, MIN),
+            process(104, CHILD, MIN), process(105, AGENT, 30), process(106, RUNNER, 30),
+            process(107, AGENT, DAY),  # older: its dead parent had the pid of the agent
+            process(108, AGENT, None))}
+        self.assertEqual([row.pid for row in agentproc.descendants(table, table[AGENT])],
+                         [CHILD, 105, 104])
+
+
+class Checks(Case):
+    """`check_agent` of a supervisor whose runner works since one hour. No process gets a signal."""
+
+    def setUp(self):
+        super().setUp()
+        self.clock, self.ended = CLOCK, []
+        for patch in (mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.dir / 'state')}),
+                      mock.patch.object(hang, 'now', lambda: self.clock),
+                      mock.patch.object(hang, 'end_processes', self.ended.append),
+                      mock.patch.object(procinfo, 'process_token', lambda pid: f'start of {pid}')):
+            patch.start()
+            self.addCleanup(patch.stop)
+        sdir = self.dir / 'state/sessions/s1'
+        common.make_dirs(sdir / 'inbox')
+        common.write_json(sdir / 'session.json', {
+            'kind': 'run', 'target': 'p.md', 'repo': str(self.repo), 'argv': ['ralphex', 'p.md'],
+            'executor': 'claude', 'max_restarts': 2})
+        self.sup = supervisor.Supervisor(sdir)
+        self.addCleanup(self.sup.log.close)
+        self.sup.proc = mock.Mock(pid=RUNNER)
+        self.sup.quiet_from = CLOCK - HOUR
+        self.sup.last_output = CLOCK - 20 * MIN
+        self.agent()
+        self.transcript(turn('end_turn'), *AFTER)
+
+    def check(self, after=0):
+        self.clock += after
+        self.sup.check_agent()
+        return len(self.ended)
+
+    def test_an_ended_session_ends_the_agent_process_only(self):
+        self.process(CHILD, AGENT, 'node', HOUR)
+        self.assertEqual(self.check(), 1)
+        self.assertEqual(self.ended, [[AGENT]])
+        entry, = self.sup.state['restarts']
+        self.assertEqual((entry['category'], entry['at']), ('hang', CLOCK))
+        event, = [e for e in self.sup.state['events'] if e['kind'] == 'agent-ended']
+        self.assertEqual(events.event_line(event),
+                         '⚠ The claude process did not exit after its session. Autopilot ended it '
+                         '(restart 1 of 2); finished tasks are kept.')
+        decision, = common.read_jsonl(self.sup.sdir / 'decisions.jsonl')
+        self.assertEqual((decision['text'], decision['reason']), (
+            'ended the claude process: it did not exit after its session (restart 1 of 2)',
+            'no output and no new transcript entry for 10m (agent_exit_wait)'))
+
+    def test_a_silent_agent_ends_with_each_process_below_it(self):
+        self.agent(age=6 * HOUR)
+        self.process(CHILD, AGENT, 'bash', 5 * HOUR)
+        self.process(104, CHILD, 'pytest', 5 * HOUR)
+        self.transcript(turn('tool_use'), age=5 * HOUR, began=6 * HOUR - 2)
+        self.sup.quiet_from = CLOCK - 6 * HOUR
+        self.sup.last_output = CLOCK - WAIT + MIN
+        self.assertEqual(self.check(), 0)  # a long command before `agent_wait`
+        self.sup.last_output = CLOCK - WAIT - MIN
+        self.assertEqual(self.check(MIN), 1)
+        self.assertEqual(self.ended, [[AGENT, CHILD, 104]])
+        event = self.sup.state['events'][-1]
+        self.assertIn('gave no sign of work. Autopilot ended it and its commands (restart 1 of 2)',
+                      events.event_line(event))
+
+    def test_a_process_that_lives_on_uses_one_try(self):
+        self.assertEqual([self.check(), self.check(MIN)], [1, 2])
+        self.assertEqual(len(self.sup.state['restarts']), 1)
+
+    def test_no_process_is_read_before_all_is_quiet_and_a_look_comes_once_a_minute(self):
+        self.sup.last_output = CLOCK - MIN
+        self.assertEqual((self.check(), self.calls), (0, []))
+        self.sup.last_output = CLOCK - 20 * MIN
+        self.transcript(turn('tool_use'), age=MIN)
+        self.assertEqual((self.check(MIN), self.calls), (0, []))
+        self.transcript(turn('tool_use'))
+        self.check(MIN)
+        looks = len(self.calls)
+        self.assertGreater(looks, 0)
+        self.check(5)
+        self.assertEqual(len(self.calls), looks)
+
+    def test_an_open_prompt_and_a_limit_wait_stop_the_check(self):
+        for key, value in (('waiting', {'id': 1}), ('limit', {'next_retry_at': CLOCK + 30})):
+            with self.subTest(wait=key):
+                self.clock, self.sup.next_look = CLOCK, 0
+                self.sup.quiet_from = CLOCK - HOUR
+                self.sup.state[key] = value
+                self.assertEqual((self.check(), self.calls), (0, []))
+                self.sup.state[key] = None
+                self.assertEqual(self.check(MIN), 0)  # the quiet time starts at the end of it
+        self.clock, self.sup.quiet_from, self.sup.next_look = CLOCK, CLOCK - HOUR, 0
+        self.sup.state['limit'] = {'next_retry_at': CLOCK - HOUR}  # its retry works since then
+        self.sup.state['network'] = {'tool': 'claude', 'started': CLOCK - HOUR}
+        self.assertEqual(self.check(), 1)
+
+    def test_the_sleep_of_the_machine_does_not_count(self):
+        self.sup.agent_checked = CLOCK - 15 * MIN  # 5 minutes quiet, then 15 minutes of sleep
+        self.assertEqual(self.check(), 0)
+        self.assertEqual(self.sup.slept(CLOCK - HOUR), 15 * MIN)
+        self.assertEqual(self.sup.slept(CLOCK - 10 * MIN), 10 * MIN)  # a write in the gap
+        self.assertEqual(self.sup.slept(CLOCK), 0)  # a new sign of work
+        self.sup.agent_checked = CLOCK  # it is awake: checks come each few seconds
+        for _ in range(4):
+            self.assertEqual(self.check(MIN), 0)
+        self.assertEqual(self.check(MIN), 1)
+
+    def test_a_shorter_agent_wait_than_the_exit_wait_counts(self):
+        autopilot_fence.limits(self, agent_wait='5m')
+        self.transcript(turn('tool_use'), age=6 * MIN)
+        self.sup.last_output = CLOCK - 6 * MIN
+        self.assertEqual(self.check(), 1)
+
+
+class RunnerExit(netcase.WaitCase):
+    """The exit of the runner after its agent was ended. The attempts are scripted."""
+
+    def setUp(self):
+        super().setUp()
+        for patch in (mock.patch.object(hang, 'now', lambda: self.clock),
+                      mock.patch.object(hang, 'end_processes', lambda pids: None),
+                      mock.patch.object(procinfo, 'process_token', lambda pid: f'start of {pid}')):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def attempt(self, sup):
+        sup.watch_agent()
+        return super().attempt(sup)
+
+    def hung(self, *later, code=1):
+        """An attempt whose agent hangs; then the runner prints the lines `later` and exits."""
+        def action(sup):
+            sup.buf = '--- task iteration 1 ---\n'
+            sup.end_agent(agentproc.Process(AGENT, RUNNER, 'claude', self.clock), (),
+                          'did not exit after its session', 'agent_exit_wait', EXIT_WAIT)
+            sup.buf += ''.join(f'{line}\n' for line in later) + netcase.KILLED
+        return '', code, action
+
+    def categories(self, sup):
+        return [entry['category'] for entry in sup.state['restarts']]
+
+    def test_the_exit_that_follows_uses_no_second_try(self):
+        sup = self.session(self.hung('ERROR: no such file'), max_restarts=1)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.categories(sup)), ('done', ['hang']))
+        self.assertEqual(self.kinds(sup), ['agent-ended', 'done'])
+
+    def test_a_later_exit_of_a_runner_that_went_on_counts(self):
+        sup = self.session(self.hung('--- task iteration 2 ---'), max_restarts=2)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.categories(sup)),
+                         ('done', ['hang', 'transient']))
+
+    def test_it_does_not_count_for_the_same_error_three_times(self):
+        killed = netcase.KILLED
+        sup = self.session(killed, self.hung(), self.hung(), killed, max_restarts=5)
+        sup.run()
+        self.assertEqual(sup.state['status'], 'done')
+        self.assertEqual(self.categories(sup), ['transient', 'hang', 'hang', 'transient'])
+
+    def test_a_lost_network_and_a_usage_limit_have_their_own_wait(self):
+        self.online = [True]
+        cut_off = netcase.CUT_OFF.split('\n', 1)[1]  # with no new section
+        for sid, line, kind, tries in ((netcase.A, cut_off, 'network', ['hang']), (
+                netcase.B, "You've hit your usage limit", 'limit', ['hang', 'limit'])):
+            with self.subTest(wait=kind):
+                sup = self.session(self.hung(line), sid=sid, max_restarts=1)
+                sup.run()
+                self.assertEqual(self.kinds(sup)[:2], ['agent-ended', kind])
+                self.assertEqual((sup.state['status'], self.categories(sup)), ('done', tries))
+
+    def test_with_no_try_left_the_runner_exit_ends_the_session(self):
+        flow, sid = 'flow-20261224-100000-abcd', netcase.A
+        common.write_json(common.flow_dir(flow, create=True) / 'flow.json',
+                          {'flow': flow, 'state': 'running'})
+        meta = dict(flow=flow, step='3', max_restarts=1)
+        sup = self.session(self.hung(), self.hung(), **meta)
+        sup.run()
+        self.assertEqual((sup.state['status'], len(self.attempts)), ('failed', 2))
+        self.assertIn('no restart is left', events.event_line(sup.state['events'][-2]))
+        failed = self.event(sup, 'failed')
+        self.assertEqual((failed['category'], failed['reason'], failed['error']), (
+            'hang', 'restart limit reached (1)', 'the claude process did not exit after its session'))
+        note, = retry.problems(flow).values()
+        self.assertEqual({key: note[key] for key in ('id', 'state', 'count', 'action')}, {
+            'id': f'agent:3:{sid}', 'state': 'open', 'count': 2, 'action': f'AP resume {sid}'})
+        self.session(sid=netcase.B, **meta).run()
+        note, = retry.problems(flow).values()
+        self.assertEqual(note['state'], 'solved')
+
+    def test_with_no_try_left_a_runner_that_goes_on_can_end_the_work(self):
+        sup = self.session(self.hung('--- task iteration 2 ---', code=0), max_restarts=0)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.categories(sup)), ('done', ['hang']))
 
 
 if __name__ == '__main__':

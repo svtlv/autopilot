@@ -170,18 +170,18 @@ agent process under the runner
 - Create: `cli/autopilot_driver/supervisor/hang.py`, `tests/test_autopilot_hang_proc.py`
 - Modify: `cli/autopilot_driver/supervisor/core.py`, `cli/autopilot_driver/supervisor/__init__.py`, `cli/autopilot_driver/events.py`, `cli/autopilot_driver/retrykeys.py`, `scripts/run_tests.py`, `tests/test_autopilot_gate.py`
 
-- [ ] Check the agent each few seconds in the attempt loop. Skip it while a prompt, a limit, a login or a network wait is open.
-- [ ] Read the process table only after the output and the transcript are quiet for `agent_exit_wait`. `ps` or PowerShell can block this loop, which also serves prompts and the inbox.
-- [ ] Measure the sleep of the machine as `network.py` does: a gap of more than 120 s between two checks is sleep. New output or a new entry sets the slept time to zero.
-- [ ] ENDED: end only the agent process (SIGTERM, then SIGKILL; `taskkill` with no `/T` on Windows).
-- [ ] SILENT: end the agent process and all processes below it. Never end the runner.
-- [ ] Count one try at each end, with the category `hang`. Do not count the runner exit that follows a second time, and do not count it in the "same error" streak.
-- [ ] With no try left, still end the agent. Then fail the session when the runner exits, and write the problem record (class `agent`).
-- [ ] Write one decision line and one event `agent-ended`.
-- [ ] Add `agent_wait` and `agent_exit_wait` to `EFFECTIVE` in `retrykeys.py`. In `test_autopilot_gate.py`, use `usage_retries` as the key with no effect.
-- [ ] Add the test-only variables `AUTOPILOT_AGENT_WAIT_S` and `AUTOPILOT_AGENT_EXIT_WAIT_S` (seconds). `[limits]` accepts no wait below 1 minute.
-- [ ] Write a real-process test with a fake runner and fake agents: one does not exit after its session, one has a hung command. Use the two test-only variables. The fake agent has the program name `claude` (a link to the Python interpreter); skip the test on Windows. Check that the runner stays and goes on. Add the file to `INTEGRATION`.
-- [ ] Run the two hang test files, `tests.test_autopilot_gate` and `tests.test_autopilot`. They must pass before task 6.
+- [x] Check the agent each few seconds in the attempt loop. Skip it while a prompt, a limit, a login or a network wait is open.
+- [x] Read the process table only after the output and the transcript are quiet for `agent_exit_wait`. `ps` or PowerShell can block this loop, which also serves prompts and the inbox.
+- [x] Measure the sleep of the machine as `network.py` does: a gap of more than 120 s between two checks is sleep. New output or a new entry sets the slept time to zero.
+- [x] ENDED: end only the agent process (SIGTERM, then SIGKILL; `taskkill` with no `/T` on Windows).
+- [x] SILENT: end the agent process and all processes below it. Never end the runner.
+- [x] Count one try at each end, with the category `hang`. Do not count the runner exit that follows a second time, and do not count it in the "same error" streak.
+- [x] With no try left, still end the agent. Then fail the session when the runner exits, and write the problem record (class `agent`).
+- [x] Write one decision line and one event `agent-ended`.
+- [x] Add `agent_wait` and `agent_exit_wait` to `EFFECTIVE` in `retrykeys.py`. In `test_autopilot_gate.py`, use `usage_retries` as the key with no effect.
+- [x] Add the test-only variables `AUTOPILOT_AGENT_WAIT_S` and `AUTOPILOT_AGENT_EXIT_WAIT_S` (seconds). `[limits]` accepts no wait below 1 minute.
+- [x] Write a real-process test with a fake runner and fake agents: one does not exit after its session, one has a hung command. Use the two test-only variables. The fake agent has the program name `claude` (a link to the Python interpreter); skip the test on Windows. Check that the runner stays and goes on. Add the file to `INTEGRATION`.
+- [x] Run the two hang test files, `tests.test_autopilot_gate` and `tests.test_autopilot`. They must pass before task 6.
 
 ### Task 6: Verify acceptance criteria
 

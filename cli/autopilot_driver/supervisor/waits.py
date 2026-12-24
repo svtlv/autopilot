@@ -14,7 +14,8 @@ The start of a runner, its first section and one more error of the same kind say
 After the end, the session is `failed` with the kind as its category (`limit` for usage). A wait for
 a usage limit also ends at once when the limit resets after this end (limits.py). A session of a
 flow writes a problem record too: class = the kind, subject = the story, `design` or `flow`, cause =
-the session. The next session of this subject that ends `done` solves it.
+the session. The next session of this subject that ends `done` solves it. The record of an agent
+process that hangs (hang.py) has the class `agent` and the same rules.
 
 `self.lost` is another thing: a lost state folder or worktree (survive.py).
 """
@@ -27,6 +28,7 @@ from ..flows import load_flow
 from ..patterns import SECTION_RE
 
 KINDS = ('usage', 'login', 'network')
+PROBLEMS = (*KINDS, 'agent')  # the classes of the records that `solve_waits` closes
 CATEGORIES = {'usage': 'limit'}  # of a kind whose failure has another name
 # the events that show work after a usage limit or a login pause; a second section of one attempt
 # shows it too. A prompt counts when it is not the one of the login pause itself
@@ -59,11 +61,14 @@ class WaitsMixin:
                 or (kind == 'section' and self.second_section()):
             self.forget_loss('usage', 'login')
 
+    def sections(self):
+        """The number of sections that the runner started in this attempt."""
+        return len([1 for line in self.buf.splitlines() if SECTION_RE.match(clean_line(line))])
+
     def second_section(self):
         """True when the attempt came to a second section: its first one starts with no answer of
         the API too."""
-        found = [1 for line in self.buf.splitlines() if SECTION_RE.match(clean_line(line))]
-        return len(found) >= 2
+        return self.sections() >= 2
 
     def wait_limit(self, kind):
         """The seconds of `<kind>_wait` now: the config can change while the wait lasts."""
@@ -94,7 +99,7 @@ class WaitsMixin:
         category = CATEGORIES.get(kind, kind)
         # first, so a kill before the end status loses nothing: the next supervisor writes no
         # second record for the same wait
-        self.write_wait_problem(kind, reason, action)
+        self.write_problem(kind, reason, action, [self.state['lost'][kind]])
         self.state.update(status='failed', last_error=error)
         log_decision(self.sdir, kind='recovery', by='autopilot',
                      text=f'stopped waiting for the {category}: {reason}', reason=error)
@@ -107,21 +112,22 @@ class WaitsMixin:
             return 'design'
         return simplestory.story_of(info, self.meta) or 'flow'
 
-    def write_wait_problem(self, kind, reason, action):
-        """The open problem of a wait that ended; none for a session with no flow."""
+    def write_problem(self, kind, reason, action, tries):
+        """The open problem of a wait that ended, or of an agent that hung (hang.py); none for a
+        session with no flow. tries: the time of each try, or of the first loss."""
         flow = self.meta.get('flow')
         info = load_flow(flow)
         if info is None:
             return
         try:
-            retry.problem(flow, kind, self.wait_subject(info), self.sdir.name, reason,
-                          tries=[self.state['lost'][kind]],
+            retry.problem(flow, kind, self.wait_subject(info), self.sdir.name, reason, tries=tries,
                           skipped=f'the rest of session {self.sdir.name}', action=action)
         except (OSError, ValueError) as exc:  # a busy flow log never stops the end of a run
             self.event('error', line=f'could not write the problem record: {exc}')
 
     def solve_waits(self):
-        """This session is done: the open wait problems of its subject are solved."""
+        """This session is done: the open problems that such a session writes are solved, for its
+        subject."""
         flow = self.meta.get('flow')
         info = load_flow(flow)
         if info is None:
@@ -129,6 +135,6 @@ class WaitsMixin:
         with contextlib.suppress(OSError, ValueError):  # a busy flow log never stops a run
             subject = self.wait_subject(info)
             for pid, note in retry.problems(flow).items():
-                if note['class'] in KINDS and note['subject'] == subject \
+                if note['class'] in PROBLEMS and note['subject'] == subject \
                         and note['state'] == retry.OPEN:
                     retry.solved(flow, pid, f'session {self.sdir.name}')

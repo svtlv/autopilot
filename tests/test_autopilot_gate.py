@@ -230,7 +230,7 @@ class Limits(DoctorCase):
 
     def test_a_bad_key_is_a_warning_and_a_key_of_a_later_step_is_a_note(self):
         before = self.report()
-        self.write(self.tmp / 'autopilot.config', '[limits]\nagent_wait = 2h\nrun_retries = 7\n')
+        self.write(self.tmp / 'autopilot.config', '[limits]\nusage_retries = 2\nrun_retries = 7\n')
         self.repo_config('.autopilot/config', '[limits]\nretries = -1\nnot_a_key = 3\n')
         report = self.report()
         self.assertEqual([line for line in report['warnings'] if line.startswith('limits:')], [
@@ -238,7 +238,7 @@ class Limits(DoctorCase):
             'driver does not use it',
             'limits: not_a_key in the repository file: unknown key; the driver does not use it'])
         self.assertEqual([line for line in report['notes'] if line.startswith('limits:')],
-                         ['limits: agent_wait in the user file has no effect yet'])
+                         ['limits: usage_retries in the user file has no effect yet'])
         self.assertEqual((self.required(report), report['setup_gate']['ready']),
                          (self.required(before), True))
 

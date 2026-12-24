@@ -49,8 +49,10 @@ WINDOWS_EPOCH_S = 11644473600  # from 1601, where the Windows file time begins, 
 Process = namedtuple('Process', 'pid parent name started')
 # changed: the newest write of the session, also of its subagents
 Transcript = namedtuple('Transcript', 'path changed')
-# agent: the Process that `case` is about, None when it is not sure
-Look = namedtuple('Look', 'case agent')
+# agent: the Process that `case` is about, None when it is not sure; below: each process below an
+# agent that does not work
+Look = namedtuple('Look', 'case agent below')
+UNSURE = Look(WORKS, None, ())
 
 
 # the process table -------------------------------------------------------------------------------
@@ -105,6 +107,23 @@ def start_of(process):
 def below(table, pids):
     """The processes whose parent is one of `pids`."""
     return [p for p in table.values() if p.parent in pids and p.pid not in pids]
+
+
+def descendants(table, process):
+    """Each process below `process`, the parents first. One that began before its parent is no
+    child: on Windows a process keeps the pid of its dead parent, which another one can have now."""
+    found, level = [], [process]
+    while level:
+        level = [child for parent in level for child in below(table, {parent.pid})
+                 if child != process and child not in found and began_after(child, parent)]
+        found.extend(level)
+    return tuple(found)
+
+
+def began_after(process, other):
+    """True when both starts are known and `process` did not begin before `other`."""
+    start, before = start_of(process), start_of(other)
+    return start is not None and before is not None and start >= before - SLACK_S
 
 
 def find_agent(table, runner):
@@ -375,28 +394,27 @@ def judge(clock, output, changed, slept, ended, command, exit_wait, silent_wait)
 
 def quiet(folders, output, since, slept, wait, clock):
     """The cheap check: True when the run gave no output and wrote to no transcript of its folders
-    for `wait` seconds. `since` is the start of the present step."""
-    if clock - output - slept < wait:
+    for `wait` seconds. `since` is the start of the present step; `slept(t)` gives the seconds that
+    the machine slept after the time t."""
+    if clock - output - slept(output) < wait:
         return False
     changed = newest_change(folders, since, clock)
-    return changed is None or clock - changed - slept >= wait
+    return changed is None or clock - changed - slept(changed) >= wait
 
 
 def look(runner, folders, output, slept, exit_wait, silent_wait, clock):
     """The Look at the agent below the runner process `runner`. `folders` are the `run_folders`,
-    for a system that does not tell the folder of a process."""
+    for a system that does not tell the folder of a process; `slept` is the one of `quiet`."""
     table = process_table(clock)
     agent = find_agent(table, runner) if table else None
-    if agent is None or runner not in table:
-        return Look(WORKS, None)
-    start, began = start_of(agent), start_of(table[runner])
-    # on Windows the parent of a process can be gone, and its pid can belong to the runner now
-    if start is None or began is None or start < began - SLACK_S:
-        return Look(WORKS, None)
+    if agent is None or runner not in table or not began_after(agent, table[runner]):
+        return UNSURE
+    start = start_of(agent)
     transcript = transcript_of(agent, procinfo.process_command(agent.pid), folder_of(agent.pid),
                                folders, start, clock)
     if transcript is None:
-        return Look(WORKS, None)
-    return Look(judge(clock, output, transcript.changed, slept,
-                      session_ended(agent, transcript.path, start),
-                      runs_command(table, agent, start), exit_wait, silent_wait), agent)
+        return UNSURE
+    case = judge(clock, output, transcript.changed, slept(max(output, transcript.changed)),
+                 session_ended(agent, transcript.path, start), runs_command(table, agent, start),
+                 exit_wait, silent_wait)
+    return Look(case, agent, () if case == WORKS else descendants(table, agent))
