@@ -140,6 +140,24 @@ class WriteExplain(TempCase):
         self.assertIn('No decision was made without the user.', text)
         self.assertIn('**Design check: redesign', text)
 
+    def test_the_explanation_names_the_limit_of_active_stories(self):
+        config = self.tmp / 'active.config'
+        cases = ((None, 'At most 3 stories run at the same time.',
+                  'run in parallel, at most 3 stories at the same time.'),
+                 (5, 'At most 5 stories run at the same time.',
+                  'run in parallel, at most 5 stories at the same time.'),
+                 (1, 'At most 1 story runs at the same time.',
+                  'run one at a time, at most 1 story at the same time.'))
+        with mock.patch.object(timing, 'autopilot_config_paths', lambda repo=None: [config]):
+            for value, summary, note in cases:
+                with self.subTest(value=value):
+                    if value:
+                        config.write_text(f'[epic]\nmax_active_stories = {value}\n',
+                                          encoding='utf-8')
+                    text = self.explain()
+                    self.assertIn(summary, text)
+                    self.assertIn(note, text)
+
     def test_an_absolute_epic_path_gives_the_same_file(self):
         self.assertEqual(self.explain(str(self.epic)), self.explain())
 

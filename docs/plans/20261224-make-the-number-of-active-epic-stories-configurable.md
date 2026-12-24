@@ -85,17 +85,17 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 - Modify: `tests/test_autopilot_conductor_story.py`
 - Modify: `tests/test_autopilot_epic_explain.py`
 
-- [ ] in `design.py` remove `MAX_ACTIVE` and its comment, and give `ready` a required argument `limit`; correct its docstring
-- [ ] in `flows.py` add `max_active(info)` (`timing.max_active` for the `repo` of the flow), and use it in `ready_steps` and in the slot check of `set_step`; the error text names the limit in use; remove the import of `MAX_ACTIVE`
-- [ ] correct the docstrings of `set_step` and of `conductstory.py` that name `MAX_ACTIVE`
-- [ ] treat a full slot as a reason to wait: the limit can become lower between `ready_steps()` and `set_step()`. In `flows.py` add `SlotsFull`, a subclass of `FlowError`, and raise it from the slot check of `set_step`. In `conductstory.worktree()` catch it before `FAILED_STARTS` and return None: the conductor asks no question about a failed start, the story stays queued, and a later pass tries again
-- [ ] in `epicexplain.py` give `render` the limit of the flow (`flows.max_active(info)` in `write_explain`) and use it in the two sentences that name the number; make both correct for the value 1 ("1 story")
-- [ ] in `data/design-format.md` replace "at most 3 at a time" with a text that names the default 3 and the key `[epic] max_active_stories`
-- [ ] write tests in `tests/test_autopilot_flows.py` with `FlowRepo` and the `FLAT` design (eight stories with no dependency): the default gives 3 ready stories and refuses a fourth active story; the value 5 gives 5; the value 1 gives 1 and its error text names 1
-- [ ] add a test of a change during a flow: with 3 active stories and a new value of 2, no story is ready and the 3 active stories keep their state
-- [ ] add a test in `tests/test_autopilot_conductor_story.py`: the story is in the ready list, then the limit becomes lower and no slot is free; `worktree()` returns None, asks no question, and the story stays queued
-- [ ] write tests in `tests/test_autopilot_epic_explain.py`: the explanation names 3 by default, 5 with the value 5, and has the singular form with the value 1 (the test case patches `autopilot_config_paths`, so give it a file in its own temporary folder)
-- [ ] run `python3 -m unittest tests.test_autopilot_flows tests.test_autopilot_design tests.test_autopilot_conductor_story tests.test_autopilot_epic_explain tests.test_autopilot_guide tests.test_autopilot_decision_job` - must pass before task 3
+- [x] in `design.py` remove `MAX_ACTIVE` and its comment, and give `ready` a required argument `limit`; correct its docstring
+- [x] in `flows.py` add `max_active(info)` (`timing.max_active` for the `repo` of the flow), and use it in `ready_steps` and in the slot check of `set_step`; the error text names the limit in use; remove the import of `MAX_ACTIVE`
+- [x] correct the docstrings of `set_step` and of `conductstory.py` that name `MAX_ACTIVE`
+- [x] treat a full slot as a reason to wait: the limit can become lower between `ready_steps()` and `set_step()`. In `flows.py` add `SlotsFull`, a subclass of `FlowError`, and raise it from the slot check of `set_step`. In `conductstory.worktree()` catch it before `FAILED_STARTS` and return None: the conductor asks no question about a failed start, the story stays queued, and a later pass tries again
+- [x] in `epicexplain.py` give `render` the limit of the flow (`flows.max_active(info)` in `write_explain`) and use it in the two sentences that name the number; make both correct for the value 1 ("1 story")
+- [x] in `data/design-format.md` replace "at most 3 at a time" with a text that names the default 3 and the key `[epic] max_active_stories`
+- [x] write tests in `tests/test_autopilot_flows.py` with `FlowRepo` and the `FLAT` design (eight stories with no dependency): the default gives 3 ready stories and refuses a fourth active story; the value 5 gives 5; the value 1 gives 1 and its error text names 1
+- [x] add a test of a change during a flow: with 3 active stories and a new value of 2, no story is ready and the 3 active stories keep their state
+- [x] add a test in `tests/test_autopilot_conductor_story.py`: the story is in the ready list, then the limit becomes lower and no slot is free; `worktree()` returns None, asks no question, and the story stays queued
+- [x] write tests in `tests/test_autopilot_epic_explain.py`: the explanation names 3 by default, 5 with the value 5, and has the singular form with the value 1 (the test case patches `autopilot_config_paths`, so give it a file in its own temporary folder)
+- [x] run `python3 -m unittest tests.test_autopilot_flows tests.test_autopilot_design tests.test_autopilot_conductor_story tests.test_autopilot_epic_explain tests.test_autopilot_guide tests.test_autopilot_decision_job` - must pass before task 3
 
 ### Task 3: Add the section to the template, doctor and config-summary
 

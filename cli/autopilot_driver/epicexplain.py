@@ -206,8 +206,11 @@ def decision_rows(lines, flow):
     return (['| Decision | By | Why | Logged in |', '|---|---|---|---|'] + rows) if rows else []
 
 
-def render(flow, path, rel, data):
-    """The text of the explanation of the epic file path (bytes data)."""
+def render(flow, path, rel, data, limit):
+    """The text of the explanation of the epic file path (bytes data).
+
+    limit: the number of stories of the flow that run at the same time.
+    """
     text = data.decode('utf-8', errors='replace')
     lines = text.replace('\r\n', '\n').split('\n')
     check = design.check_design(path, data)
@@ -218,6 +221,7 @@ def render(flow, path, rel, data):
     steps_line = section_line(lines, dict(design.SECTIONS)['Implementation steps'])
     questions = question_rows(text, steps)
     decisions = decision_rows(lines, flow)
+    at_once = '1 story' if limit == 1 else f'{limit} stories'
     waves = check['waves']
     verdict = ('ready' if check['verdict'] == 'ready'
                else f"{check['verdict']} ({len(check['problems'])} problems)")
@@ -228,7 +232,7 @@ def render(flow, path, rel, data):
            f"- **{link(rel, goal_line, 'Goal')}**, " + (
                'the first two sentences of this file.' if goal else 'not found in the epic.'),
            f"- **{link(rel, steps_line, f'{len(steps)} stories')}**, in {len(waves)} waves. "
-           f'At most {design.MAX_ACTIVE} stories run at the same time.',
+           f'At most {at_once} {"runs" if limit == 1 else "run"} at the same time.',
            f"- **Design check: {verdict}**." + (
                '' if check['verdict'] == 'ready' else ' The driver fixes the format first.'),
            f'- **{len(questions[2:])} open questions**, settled in the plans of their stories.',
@@ -239,11 +243,12 @@ def render(flow, path, rel, data):
     out += wave_rows(steps, waves) if steps else ['No waves: the epic has no stories.']
     out += ['', '### The Graph', '']
     if steps:
+        together = 'one at a time' if limit == 1 else 'in parallel'
         out += ['```'] + graph_lines(steps, waves) + ['```', '',
                 '**Note:** each line is one story, in the order of its wave. The arrow points '
                 'to the stories that the story needs. A story starts when these stories are '
-                'merged. The stories of one wave run in parallel, at most '
-                f'{design.MAX_ACTIVE} at the same time.']
+                f'merged. The stories of one wave run {together}, at most {at_once} at the '
+                'same time.']
     else:
         out += ['No graph: the epic has no stories.']
     out += ['', '### Open Questions per Story', '']
@@ -270,7 +275,7 @@ def write_explain(flow, epic_path):
         text = (f'# The epic {rel}\n\nThe driver cannot read the epic file: '
                 f'{one_line(exc.strerror or exc)}. Read the epic file before the answer.\n')
     else:
-        text = render(flow, path, rel, data)
+        text = render(flow, path, rel, data, flows.max_active(info))
     target = common.flow_dir(flow, create=True) / FILE
     common.atomic_write(target, text)
     return str(target)

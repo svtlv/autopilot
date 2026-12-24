@@ -46,7 +46,8 @@ branch `epic/<slug>`.
   The first 2000 characters of the scope go into the plan description.
 - A story depends only on what it needs: the code, the data or the API
   of an earlier story. Stories without a dependency run in parallel, at
-  most 3 at a time.
+  most 3 at a time by default. The autopilot config key
+  `[epic] max_active_stories` changes this number.
 - The graph shows the same dependencies as the `**Depends on:**` lines.
 - Each `**Done when:**` is one result that someone can check.
 
