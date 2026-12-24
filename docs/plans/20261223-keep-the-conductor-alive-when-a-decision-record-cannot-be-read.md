@@ -282,10 +282,10 @@ Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It han
 
 ### Task 8: Verify acceptance criteria
 
-- [ ] Check the "Done when" list of Story 2, item by item.
-- [ ] Check that each changed module has 600 lines or fewer.
-- [ ] Run `python3 scripts/run_tests.py` once.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Check the "Done when" list of Story 2, item by item.
+- [x] Check that each changed module has 600 lines or fewer.
+- [x] Run `python3 scripts/run_tests.py` once. (1740 tests in 101 files. Two tests failed under a high load of the machine only; each one passed when it ran again. Both have a backlog item.)
+- [x] Run `python3 scripts/validate_plugins.py`.
 
 ### Task 9: Update documentation
 

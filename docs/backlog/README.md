@@ -122,6 +122,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
 71. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
     The story stays in the stage `run` with no question. A plan session with no records gets one.
+72. [Stop the hang test of the test runner from failing on a busy machine](20261224-run-tests-hang-test-fails-under-load.md) (P3).
+    Its child process has 3 seconds to start and to print a line. Under a load above 50 it prints nothing in time.
 
 ## Not worth doing now (`worth: no`)
 
