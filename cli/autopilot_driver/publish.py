@@ -1,6 +1,5 @@
 """Push the run branch and open its pull or merge request (publish)."""
 import contextlib
-import json
 import re
 from pathlib import Path
 
@@ -13,7 +12,7 @@ from .backlog import publish_backlog, same_path
 from .flowdone import close_run
 from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
 from .gitlock import git_guard, publish_lock
-from .remotes import git_remote, remote_sha
+from .remotes import git_remote, remote_read, remote_sha
 
 # the result line that record() of push_run logs
 RESULT_RE = re.compile(r'(Opened (draft )?|Updated )pull request|Pushed |Did not publish')
@@ -351,10 +350,14 @@ def push_run(args, sdir, meta, st, story, ops):
     out['remote'] = remote
     if not remote:
         return finish('the repository has no git remote')
-    base_sha = remote_sha(folder, remote, base) if story else 'unused'
+    def unreadable(why):
+        """The server error line comes first: the conductor keeps only the start of a message."""
+        die(f'cannot read the branches of {remote}: {prhost.error_line(why)[:160]}: check the '
+            'network and the login, then publish again')
+
+    base_sha, why = remote_read(folder, remote, base) if story else ('unused', '')
     if base_sha is None:
-        die(f'cannot read the branches of {remote}: check the network and the login, then '
-            'publish again')
+        unreadable(why)
     if not base_sha:
         die(f'the integration branch {base} is not on {remote}: a story pull request goes '
             f'only into it; push it (git push -u {remote} {base}) and publish again')
@@ -387,14 +390,13 @@ def push_run(args, sdir, meta, st, story, ops):
             # a labelled child: a kill leaves it at work, and the journal stores its pid
             code, msg = git('push', '-u', remote, refspec, timeout=300, label='git-push')
         if code != 0:
-            raise PushFailed('git push failed (never forced): ' + (msg or '').splitlines()[-1][:300])
+            raise PushFailed('git push failed (never forced): ' + prhost.error_line(msg)[:300])
         return {'sha': local}
 
     def on_remote():
-        there = remote_sha(folder, remote, branch)
+        there, why = remote_read(folder, remote, branch)
         if there is None:  # unclear: never push again blindly
-            die(f'cannot read the branches of {remote}: check the network and the login, then '
-                'publish again')
+            unreadable(why)
         return {'sha': local} if there == local else None
 
     try:

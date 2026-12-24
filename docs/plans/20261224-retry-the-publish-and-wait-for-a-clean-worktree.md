@@ -124,34 +124,34 @@ When the recorded request is not open, the driver first looks for an open reques
 - Modify: `cli/autopilot_driver/prhost.py`, `cli/autopilot_driver/publish.py`, `cli/autopilot_driver/steps.py`, `cli/autopilot_driver/remotes.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `scripts/run_tests.py`
 
-- [ ] First, move the key tables of `retry.py` (from `STEPS` to `ABOUT`) to `retrykeys.py`. `retry.py` has 592 lines, and the limit is 600.
-- [ ] Import each moved name back into `retry.py`, so `retry.EFFECTIVE` and the other names stay valid.
-- [ ] Add one helper for a publish try. It reads the entry. `waiting` starts nothing. It counts the try, calls the publish, then records success or failure.
-- [ ] Before the helper counts a try, it calls `retry.renew` on a `done` entry. `retry.start` keeps the old tries after a success. So a later publish (after a user push or a conflict fix) gets new tries, also after a kill.
-- [ ] A lost network counts no try. A temporary error waits for `publish_retry_delay`. Another error gets no retry (`retry.fatal`). The last failure writes the problem `publish:<subject>:<cause>`.
-- [ ] Add `prhost.error_line(text)`: the first line for which `temporary` is true, else the last line. Use it for the push error of `push_run` and of `steps.push_branch`.
-- [ ] Add `remotes.remote_read(folder, remote, branch)`: the commit and the error text. `remote_sha` calls it and keeps its result of today.
-- [ ] Use `remote_read` for each "cannot read the branches" error of `push_run` and `steps.publish_epic`, and keep the server error line.
-- [ ] Put the server error line near the start of each message, because the conductor keeps only 300 characters.
-- [ ] Use a stable cause: the run session for a story and for SIMPLE, and the merge commit of the last merged story for the epic.
-- [ ] Use the helper for the story publish, the SIMPLE publish and the final publish. After the last try, ask the question of today.
-- [ ] `Try again` gives new tries. Add `retry.renew` for this. Call it before the question clears.
-- [ ] Story question `publish`: `conductend.wait_ask` calls `renew`.
-- [ ] SIMPLE question `publish`: `conductsimple.visit` calls `renew` before `conductstory.wait_ask`, only when the answer is `Try again`. `conductstory.py` (600 lines) does not change.
-- [ ] Epic question `epic-publish`: `conductepic.wait_epic` calls `renew`.
-- [ ] Keep `conductend.py` (600 lines) at 600 lines or less: move the body of `publish_stage` to `publishretry.py`. It returns the result, and `conductend` only calls `refused` or `no_proof`. `publishretry.py` does not import `conductend`.
-- [ ] Closed request of a story: block that story only, with no question. Write the recorded URL into the step field `pr`, then call `no_proof(flow, sid, 'closed')`.
-- [ ] `no_proof` records the published commit, so `last_look` reads the story again before the epic gate. The reason of the block names the queue command (`conductstop.command`).
-- [ ] In `WITH_NO_PROOF['closed']`, set the action to "open the pull request again, or run the publish command by hand".
-- [ ] Closed request of SIMPLE: ask `publish`. Closed request of the epic: ask `epic-user`. The problem has the same owner action, with the URL.
-- [ ] A success writes `solved` for an open publish problem.
-- [ ] Add `publish_retries` and `publish_retry_delay` to `EFFECTIVE` and `ABOUT` in `retrykeys.py`.
-- [ ] Write tests: an error that ends, one that stays, one that is not temporary, a request closed or merged between two retries, a restart of the conductor during the wait, and `Try again`.
-- [ ] Write tests: a failed read of the request before a retry, a push with the server error before the last line, and a failed remote read with a server error. Each one gets a new try.
-- [ ] Write tests: a new publish after a success has all its tries. A closed story request that the owner opens again merges at the last look.
-- [ ] Write one test: the number of plan and run sessions is the same before and after a publish retry.
-- [ ] Add the new test file to `INTEGRATION` if it makes real Git repositories, with the reason.
-- [ ] Run the changed test files. They must pass before task 4.
+- [x] First, move the key tables of `retry.py` (from `STEPS` to `ABOUT`) to `retrykeys.py`. `retry.py` has 592 lines, and the limit is 600.
+- [x] Import each moved name back into `retry.py`, so `retry.EFFECTIVE` and the other names stay valid.
+- [x] Add one helper for a publish try. It reads the entry. `waiting` starts nothing. It counts the try, calls the publish, then records success or failure.
+- [x] Before the helper counts a try, it calls `retry.renew` on a `done` entry. `retry.start` keeps the old tries after a success. So a later publish (after a user push or a conflict fix) gets new tries, also after a kill.
+- [x] A lost network counts no try. A temporary error waits for `publish_retry_delay`. Another error gets no retry (`retry.fatal`). The last failure writes the problem `publish:<subject>:<cause>`.
+- [x] Add `prhost.error_line(text)`: the first line for which `temporary` is true, else the last line. Use it for the push error of `push_run` and of `steps.push_branch`.
+- [x] Add `remotes.remote_read(folder, remote, branch)`: the commit and the error text. `remote_sha` calls it and keeps its result of today.
+- [x] Use `remote_read` for each "cannot read the branches" error of `push_run` and `steps.publish_epic`, and keep the server error line.
+- [x] Put the server error line near the start of each message, because the conductor keeps only 300 characters.
+- [x] Use a stable cause: the run session for a story and for SIMPLE, and the merge commit of the last merged story for the epic.
+- [x] Use the helper for the story publish, the SIMPLE publish and the final publish. After the last try, ask the question of today.
+- [x] `Try again` gives new tries. Add `retry.renew` for this. Call it before the question clears.
+- [x] Story question `publish`: `conductend.wait_ask` calls `renew`.
+- [x] SIMPLE question `publish`: `conductsimple.visit` calls `renew` before `conductstory.wait_ask`, only when the answer is `Try again`. `conductstory.py` (600 lines) does not change.
+- [x] Epic question `epic-publish`: `conductepic.wait_epic` calls `renew`.
+- [x] Keep `conductend.py` (600 lines) at 600 lines or less: move the body of `publish_stage` to `publishretry.py`. It returns the result, and `conductend` only calls `refused` or `no_proof`. `publishretry.py` does not import `conductend`.
+- [x] Closed request of a story: block that story only, with no question. Write the recorded URL into the step field `pr`, then call `no_proof(flow, sid, 'closed')`.
+- [x] `no_proof` records the published commit, so `last_look` reads the story again before the epic gate. The reason of the block names the queue command (`conductstop.command`).
+- [x] In `WITH_NO_PROOF['closed']`, set the action to "open the pull request again, or run the publish command by hand".
+- [x] Closed request of SIMPLE: ask `publish`. Closed request of the epic: ask `epic-user`. The problem has the same owner action, with the URL.
+- [x] A success writes `solved` for an open publish problem.
+- [x] Add `publish_retries` and `publish_retry_delay` to `EFFECTIVE` and `ABOUT` in `retrykeys.py`.
+- [x] Write tests: an error that ends, one that stays, one that is not temporary, a request closed or merged between two retries, a restart of the conductor during the wait, and `Try again`.
+- [x] Write tests: a failed read of the request before a retry, a push with the server error before the last line, and a failed remote read with a server error. Each one gets a new try.
+- [x] Write tests: a new publish after a success has all its tries. A closed story request that the owner opens again merges at the last look.
+- [x] Write one test: the number of plan and run sessions is the same before and after a publish retry.
+- [x] Add the new test file to `INTEGRATION` if it makes real Git repositories, with the reason. (not added: it makes only the one repository of the conductor fixture for each test and starts no process, as `test_autopilot_conductor_end` of the unit set; the real Git push and read cases are in `test_autopilot_steps`, which is in `INTEGRATION`)
+- [x] Run the changed test files. They must pass before task 4.
 
 ### Task 4: Wait for a clean epic worktree
 

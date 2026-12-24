@@ -52,8 +52,9 @@ Rules of the publish:
   necessary: `AP publish` ends the flow also with a push only, with no `gh`, or with no remote.
 - `published` in the story record is the guard. A publish that a kill left with no record is found
   in `flow.json` or in the log of the run session (`publish.ended_publish`).
-- A refused publish asks one driver question. With no network it asks nothing (`offline`), and a
-  later pass tries again.
+- A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
+  publish asks one driver question. With no network it asks nothing (`offline`), and a later
+  pass tries again.
 - `AP publish` closes the flow when no session of it is live. Else `close` does it in a later pass,
   with no second publish. It also ends a flow that a kill left published and not closed.
 - A newer run of the flow (the user started it) replaces the published one: back to the stage `run`.
@@ -62,16 +63,16 @@ No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
 Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
 `conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `decide`, `flowdone`,
-`flows`, `layout`, `place`, `publish`, `questions`, `remotes`, `runcmd`, `simpledecide`,
-`simpleexplain` and `simplestory`. Only `conductor` imports it.
+`flows`, `layout`, `place`, `publish`, `publishretry`, `questions`, `remotes`, `runcmd`,
+`simpledecide`, `simpleexplain` and `simplestory`. Only `conductor` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstory, decide, flowdone, flows, layout, publish, questions,
-    remotes, runcmd, simpledecide, simpleexplain, simplestory)
+    conductpush, conductrec, conductstory, decide, flowdone, flows, layout, publish, publishretry,
+    questions, remotes, runcmd, simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
 
@@ -132,6 +133,8 @@ def visit(conductor, story, rec, info):
     if story['ask']:
         if story['ask'].get('why') == simpledecide.NO_PLACE:
             return simpledecide.wait_place(conductor, story)
+        if story['ask'].get('why') == PUBLISH:  # `Try again`: before the question clears
+            publishretry.renew_on_retry(flow, story['ask'], SIMPLE_ID, story['run_session'])
         return conductstory.wait_ask(conductor, SIMPLE_ID, story, (info.get('plan'),))
     if story['stage'] == 'plan':
         return plan(conductor, story, rec, info)
@@ -309,9 +312,18 @@ def publish_stage(conductor, story, info):
             return None  # test only: `AUTOPILOT_END_STAGES=off`
         given = earlier_publish(info, session)
         if given is None:
-            given, problem = publish_run(flow, story, info)
-            if problem:
-                return refused(conductor, session, problem)
+            got = publishretry.attempt(
+                flow, SIMPLE_ID, session, functools.partial(publish_run, flow, story, info),
+                functools.partial(offline, flow, f'publish of the run {session}'),
+                'the pull request of the flow')
+            if got.kind == publishretry.WAIT:
+                return None
+            if got.kind == publishretry.SPENT:
+                return refused(conductor, session, got.problem)
+            out = got.out
+            given = {'pr': (out['pr'] or {}).get('url'), 'pushed': out['pushed'],
+                     'skipped': out['skipped']}
+        publishretry.solve(flow, SIMPLE_ID)  # also after a publish by hand
         conductrec.update_story(flow, SIMPLE_ID, published=given)
         note(flow, f'the publish of the run {session} of the flow ended',
              given['pr'] or given['skipped'] or 'the branch is pushed, with no pull request')
@@ -328,17 +340,14 @@ def earlier_publish(info, session):
 
 
 def publish_run(flow, story, info):
-    """`AP publish` of the run in its folder, with the built-in text: (what it gave, None), or
-    (None, the problem)."""
+    """`AP publish` of the run in its folder, with the built-in text: (its result, None), or (its
+    result, the problem)."""
     out, problem = conductpush.publish_story(
         flow, None, story['run_session'], simplestory.worktree_of(info, SIMPLE_ID),
         title=story['title'], body_file=simpleexplain.pr_body(flow, info))
     if problem is None and 'flow_done' not in out:  # the user must repeat such a publish
         problem = common.one_line(out.get('skipped')) or 'the publish did not end'
-    if problem:
-        return None, problem
-    return {'pr': (out['pr'] or {}).get('url'), 'pushed': out['pushed'],
-            'skipped': out['skipped']}, None
+    return out, problem
 
 
 def refused(conductor, session, problem):

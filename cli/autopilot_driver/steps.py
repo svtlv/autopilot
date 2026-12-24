@@ -17,7 +17,8 @@ from .flows import (
 from .gitlock import git_lock, require_launch
 from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
-from .remotes import git_remote, remote_host, remote_sha, repo_url, safe_url, url_hostname
+from .remotes import (
+    git_remote, remote_host, remote_read, remote_sha, repo_url, safe_url, url_hostname)
 from .worktree import branch_owner, owner_key, porcelain_paths, without_runner, worktree_of
 
 EPIC_PREFIX = 'epic/'
@@ -223,7 +224,8 @@ def push_branch(folder, remote, branch):
         return False
     code, out = git(folder, 'push', '-u', remote, f'{branch}:{branch}', timeout=300)
     if code != 0:
-        raise FlowError(f'git push of {branch} failed (never forced): {tail(out)}')
+        raise FlowError(f'git push failed (never forced): {prhost.error_line(out)[:300]} '
+                        f'(branch {branch})')
     return True
 
 
@@ -423,10 +425,11 @@ def publish_epic(flow, body=None, title=None, close=True):
         message = (f'docs(backlog): add {len(written)} item(s) of stories that did not merge'
                    if written else 'docs(backlog): update the navigation')
         backlog = commit_paths(wt, [NAV] + files, message)
-        there = remote_sha(wt, remote, base)
-        if there is None:
-            raise FlowError(f'cannot read the branches of {remote}: check the network and the '
-                            'login, then publish again')
+        there, why = remote_read(wt, remote, base)
+        if there is None:  # the server error line comes first: the conductor keeps the start only
+            raise FlowError(f'cannot read the branches of {remote}: '
+                            f'{prhost.error_line(why)[:160]}: check the network and the login, '
+                            'then publish again')
         if not there:
             raise FlowError(f'the base branch {base} is not on {remote}: the final pull request '
                             f'goes only into it; push it (git push -u {remote} {base}) and '

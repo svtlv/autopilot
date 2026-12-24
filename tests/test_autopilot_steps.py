@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    netwait, prhost, remotes, steps)
+    netwait, prhost, publish, remotes, steps)
 
 # a complete design with two parallel stories and one that needs both
 SMALL = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
@@ -592,6 +592,28 @@ class PublishRules(EpicRepo):
         out = self.conduct(name, step)
         self.assertEqual((self.creates(), out['pr']['created']), (1, True))
         self.assertEqual(self.recorded(step['branch']), out['pr']['url'])
+
+    def test_a_server_error_of_the_read_the_push_or_the_remote_read_can_end_with_time(self):
+        step, name, _ = self.published()
+        wt = step['worktree']
+
+        def problem():
+            out, found = conductpush.publish_story(self.flow, '1', name, wt)
+            found = found or out['skipped']
+            self.assertTrue(prhost.temporary(found[:300]), found)  # the conductor keeps the start
+            return found
+
+        with unittest.mock.patch.dict(os.environ, {'FAKE_GH_LOOKUP_FAILS': '1'}):
+            self.assertIn(prhost.LOOKUP_FAILED, problem())
+        self.work(wt, {'two.txt': 'two\n'})  # a commit to push
+        hook = Path(self.remote) / 'hooks' / 'pre-receive'
+        hook.write_bytes(b'#!/bin/sh\necho "Internal Server Error" >&2\nexit 1\n')
+        hook.chmod(0o755)
+        self.assertIn('git push failed (never forced): remote: Internal Server Error', problem())
+        hook.unlink()
+        error = 'fatal: unable to access x: The requested URL returned error: 502'
+        with unittest.mock.patch.object(publish, 'remote_read', return_value=(None, error)):
+            self.assertIn(error, problem())
 
     def test_the_epic_publish_follows_the_same_rules(self):
         first = steps.publish_epic(self.flow, close=False)

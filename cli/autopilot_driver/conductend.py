@@ -44,6 +44,8 @@ Rules:
   and no merge.
 - A newer run of the story replaces the work: the story goes back to the stage `run`. It, a requeue
   and an end with no merge stop the fix model and cancel the open question (`release`).
+- A publish follows the retry rule (`publishretry`): a temporary error gets new tries, and only the
+  last one asks. A closed request asks nothing: the story gets no proof.
 - With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, and
   the end of the `merge-conflict` cycle, get one driver question (`ask`, fixed text and ids only).
   `Try again` resets the cause first and clears the question after it. Each other answer runs the
@@ -65,15 +67,16 @@ Rules:
 
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `decide`, `epicmerge`,
-`flowdone`, `flows`, `questions`, `retry` and `watchdogjob`. `conductstory`, `conductepic` and
-`conductsimple` import it.
+`flowdone`, `flows`, `publishretry`, `questions`, `retry` and `watchdogjob`. `conductstory`,
+`conductepic` and `conductsimple` import it.
 """
 import functools
 import os
 
 from . import (
     changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprompt, conductpush,
-    conductrec, conductstop, decide, epicmerge, flowdone, flows, questions, retry, watchdogjob)
+    conductrec, conductstop, decide, epicmerge, flowdone, flows, publishretry, questions, retry,
+    watchdogjob)
 from .conductasks import (  # the fixed texts and the problem of a missing proof
     ASKS, CI_OTHER, PROOF, REFUSED, STOP_FLOW, TRY_AGAIN, WHYS, WITH_NO_PROOF, ask_text, proof_key,
     solve_problems, write_problem)
@@ -237,30 +240,11 @@ def step_of(flow, sid):
 # the publish ---------------------------------------------------------------------------------
 
 def publish_stage(conductor, sid, step, story, info):
-    """The stage `ran`: publish the run once, then wait for its checks. Only a remote with no host has
-    no checks to wait for."""
-    flow, session = conductor.flow, story['run_session']
-    if conductpush.published(flow, sid, step, session) and not conductpush.unpublished(step):
-        problem = conductpush.fast_forward(flow, sid, step)
-        if problem:
-            return refused(conductor, sid, 'publish', problem)
-    if not conductpush.published(flow, sid, step, session) or conductpush.unpublished(step):
-        out, problem = conductpush.publish_story(flow, sid, session, step.get('worktree'))
-        step = step_of(flow, sid)
-        if not problem and not conductpush.published(flow, sid, step, session):
-            problem = common.one_line(out.get('skipped')) or 'the publish recorded no request'
-        if problem:
-            return refused(conductor, sid, 'publish', problem)
-        note(flow, f'the conductor published story {sid}', step.get('pr') or out.get('skipped'))
-    if conductpush.no_host(flow):  # ci=None: no old request for the merge to compare
-        conductrec.update_story(flow, sid, stage='merge', ci=None)
-        note(flow, f'story {sid} goes on with no CI wait', 'its remote has no host')
-    else:  # also with no request: nobody can read its checks, so the wait ends with no proof
-        conductrec.update_story(flow, sid, stage='ci',
-                                ci=conductci.new(step.get('pr'), step.get('published_sha')))
-        note(flow, f'the conductor waits for the checks of story {sid}',
-             step.get('pr') or 'the story has no pull request')
-    return None
+    """The stage `ran`: one try of the publish, then the wait for its checks (`publishretry`)."""
+    kind, problem = publishretry.story_stage(conductor.flow, sid, step, story)
+    if kind == publishretry.CLOSED:
+        return no_proof(conductor.flow, sid, 'closed')
+    return refused(conductor, sid, 'publish', problem) if kind == publishretry.REFUSED else None
 
 
 # the checks ----------------------------------------------------------------------------------
@@ -589,6 +573,8 @@ def wait_ask(conductor, sid, story):
         return conductstop.stop_story(
             conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
             functools.partial(conductstop.reask_story, conductor, sid, asked, q))
+    if why == 'publish':
+        retry.renew(flow, publishretry.STEP, sid, story['run_session'])
     if why in (CI, MERGE):
         conductfix.renew(flow, sid, why)
     if why in (CI, CI_OTHER):  # the user can have pushed a fix. A timer starts no new wait

@@ -1,0 +1,179 @@
+"""The common retry rule of a publish (`retry`, step `publish`), for a story, the SIMPLE story and
+the epic. One entry for each subject and cause.
+
+    attempt ──► waiting: no call ──► WAIT
+       │
+       ▼
+    call the publish ──► success ──────────────────────────────────────► DONE
+       ├─ a quiet flow, or a lost network: the try counts nothing ─────► WAIT
+       ├─ a temporary server error, and a try is left ─────────────────► WAIT
+       ├─ a closed request of a story (`own_closed`): no try counted ──► CLOSED
+       └─ else, or no try left ──► problem `publish:<subject>:<cause>` ► SPENT
+
+Note: after `SPENT`, the caller asks its question. After `CLOSED`, `conductend` blocks the story.
+
+Rules:
+- The cause is stable: the run session for a story and for SIMPLE, and the merge commit of the
+  last merged story for the epic (`epic_cause`). So a restart of the conductor keeps the count.
+- A try repeats only the publish. It starts no plan and no run.
+- Each try reads the recorded request first (`prhost.existing_pr`).
+- A new publish after a success has all its tries. After the last one, only `Try again` gives new
+  tries (`retry.renew`, `renew_on_retry`), and the caller calls it before the question clears.
+- A success solves each open publish problem of the subject.
+
+Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
+`conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
+`conductend`, `conductsimple` and `conductepic` import it. It imports none of them.
+"""
+from typing import NamedTuple, Optional
+
+from . import (
+    common, conductanswer, conductci, conductprompt, conductpush, conductrec, decide, epicstory,
+    flows, prhost, retry, simplestory)
+from .conductasks import TRY_AGAIN, WITH_NO_PROOF
+
+STEP = 'publish'  # the step of the retry rule, and the class of its problem
+DONE, WAIT, CLOSED, SPENT = 'done', 'wait', 'closed', 'spent'  # the end of one try
+REFUSED = 'refused'  # of `story_stage`: the story asks its question
+
+note = conductprompt.note
+
+
+class Try(NamedTuple):
+    kind: str                      # DONE, WAIT, CLOSED or SPENT
+    out: Optional[dict] = None     # the result of the publish, when it ran
+    problem: Optional[str] = None  # why it did not end
+
+
+def name_of(subject):
+    names = {simplestory.SIMPLE_ID: 'the flow', epicstory.EPIC_ID: 'the epic'}
+    return names.get(subject, f'story {subject}')
+
+
+def attempt(flow, subject, cause, call, offline, skipped, own_closed=False):
+    """One try of a publish.
+
+    call() runs the publish and gives (its result, None), or (its result or None, the problem).
+    offline(problem): True for a lost network. skipped: the work that does not run when no try is
+    left. own_closed: the caller writes its own problem for a closed request.
+    """
+    key = (flow, STEP, subject, cause)
+    view = retry.check(*key)
+    if view['state'] == 'done':  # `retry.start` keeps the old tries after a success
+        view = retry.renew(*key)
+    if view['state'] == 'waiting':
+        return Try(WAIT)
+    if view['state'] == 'spent':
+        failure(flow, subject, cause, view, skipped)  # a kill can come before the problem note
+        return Try(SPENT, problem='no try is left: the answer `Try again` gives new tries')
+    # a try that a kill stopped (`trying`) keeps its id, so it counts one time
+    try_id = f"try-{view['used'] + (view['state'] != 'trying')}"
+    retry.start(*key, try_id)
+    out, problem = call()
+    if problem is None:
+        retry.succeed(*key)
+        solve(flow, subject)
+        return Try(DONE, out)
+    if decide.flow_quiet(flow) or offline(problem):
+        retry.forget(*key, try_id)
+        return Try(WAIT)
+    if own_closed and (out or {}).get('request_state') == 'closed':
+        retry.forget(*key, try_id)
+        return Try(CLOSED, out, problem)
+    view = retry.failed(*key, try_id) if prhost.temporary(problem) else retry.fatal(*key, try_id)
+    if view['state'] != 'spent':
+        note(flow, f'a publish of {name_of(subject)} got a temporary error: the conductor tries '
+                   'it again', problem)
+        return Try(WAIT)
+    failure(flow, subject, cause, view, skipped, out)
+    return Try(SPENT, out, problem)
+
+
+def failure(flow, subject, cause, view, skipped, out=None):
+    """The problem of a publish with no try left. A note that is open with the same tries stays."""
+    state, url = (out or {}).get('request_state'), (out or {}).get('request_url')
+    if state == 'closed':
+        what, action = WITH_NO_PROOF['closed'][:2]
+    elif state == 'merged':
+        what = 'the pull request was merged without the published commit'
+        action = 'run the publish command by hand'
+    else:
+        what = 'the publish did not end'
+        action = 'read the flow decision log, correct the cause, then answer `Try again`'
+    retry.problem(flow, STEP, subject, cause, what, tries=view['tries'], skipped=skipped,
+                  action=': '.join(filter(None, (action, url))))
+
+
+def solve(flow, subject):
+    """Solve each open publish problem of the subject: a publish ended."""
+    for pid, found in retry.problems(flow).items():
+        if (found['class'], found['subject'], found['state']) == (STEP, subject, retry.OPEN):
+            retry.solved(flow, pid, 'a later publish ended')
+
+
+def renew_on_retry(flow, asked, subject, cause):
+    """New tries when the answer to the open publish question is `Try again` (also a free reply).
+    Call it before the question clears."""
+    q = conductprompt.find_question(flow, asked.get('qid'))
+    if q is None or flows.unanswered(q):
+        return
+    answer = conductprompt.chosen(q)
+    if answer == TRY_AGAIN or conductanswer.free_text(q, answer):
+        retry.renew(flow, STEP, subject, cause)
+
+
+def epic_cause(info):
+    """The cause of the final publish: the merge commit of the last merged story."""
+    merged = [s for s in (info.get('steps') or {}).values() if s.get('merged_sha')]
+    return max(merged, key=lambda s: s.get('merged_at') or 0)['merged_sha'] if merged else 'none'
+
+
+# the publish of a story ------------------------------------------------------------------------
+
+def story_stage(flow, sid, step, story):
+    """The stage `ran` of a story: publish the run once, then wait for its checks. Only a remote
+    with no host has no checks to wait for.
+
+    (REFUSED, problem): the story asks its question. (CLOSED, None): the request was closed, so
+    the story gets no proof (its URL is in the step field `pr`). (None, None): the stage moved on,
+    or it waits.
+    """
+    session = story['run_session']
+    if conductpush.published(flow, sid, step, session) and not conductpush.unpublished(step):
+        problem = conductpush.fast_forward(flow, sid, step)
+        if problem:
+            return REFUSED, problem
+    if not conductpush.published(flow, sid, step, session) or conductpush.unpublished(step):
+        def call():
+            out, problem = conductpush.publish_story(flow, sid, session, step.get('worktree'))
+            if not problem and not conductpush.published(flow, sid, step_of(flow, sid), session):
+                problem = common.one_line(out.get('skipped')) or 'the publish recorded no request'
+            return out, problem
+
+        got = attempt(flow, sid, session, call,
+                      lambda problem: conductpush.offline(flow, f'publish of story {sid}', problem),
+                      f'the merge of story {sid}', own_closed=True)
+        if got.kind == WAIT:
+            return None, None
+        if got.kind == SPENT:
+            return REFUSED, got.problem
+        if got.kind == CLOSED:
+            flows.record_step(flow, sid, pr=got.out.get('request_url'))
+            return CLOSED, None
+        step = step_of(flow, sid)
+        note(flow, f'the conductor published story {sid}', step.get('pr') or got.out.get('skipped'))
+    solve(flow, sid)  # also after a publish by hand
+    if conductpush.no_host(flow):  # ci=None: no old request for the merge to compare
+        conductrec.update_story(flow, sid, stage='merge', ci=None)
+        note(flow, f'story {sid} goes on with no CI wait', 'its remote has no host')
+    else:  # also with no request: nobody can read its checks, so the wait ends with no proof
+        conductrec.update_story(flow, sid, stage='ci',
+                                ci=conductci.new(step.get('pr'), step.get('published_sha')))
+        note(flow, f'the conductor waits for the checks of story {sid}',
+             step.get('pr') or 'the story has no pull request')
+    return None, None
+
+
+def step_of(flow, sid):
+    """The story of flow.json now."""
+    return ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}

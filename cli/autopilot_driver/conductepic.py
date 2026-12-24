@@ -38,6 +38,8 @@ Rules:
   such merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and
   the driver judges the last head. A fix and `Try again` start this count again: they write the head
   into `base_since`.
+- The final publish follows the retry rule (`publishretry`): a temporary error gets new tries, and
+  only the last one asks. `Try again` of each question of the epic step gives new tries.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced, base_since}). They
   have no timer, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply
   that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
@@ -57,7 +59,7 @@ Rules:
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
-`epicstory`, `epicsync`, `flowdone`, `flows`, `retry`, `steps` and `common`. Only
+`epicstory`, `epicsync`, `flowdone`, `flows`, `publishretry`, `retry`, `steps` and `common`. Only
 `conductstory` imports it.
 """
 import functools
@@ -66,13 +68,12 @@ from pathlib import Path
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
     conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
-    flows, retry, steps)
+    flows, publishretry, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, TRY_AGAIN,
     epic_text, proof_key, solve_problems, write_problem)
 
 EPIC = epicstory.EPIC_ID
-OFFLINE = 'offline'  # no question: the network is off, and the next pass tries again
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
 NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
@@ -96,7 +97,8 @@ def stage(flow, key, reason, ref=None, ever=False):
 
 
 def epic_record(flow):
-    """The record field `epic` ({pr, ask, synced, base_since}), with the first two fields."""
+    """The record field `epic` ({pr, ask, synced, base_since, refused}), with the first two
+    fields. refused: the question of the last publish with no try left."""
     return {'pr': None, 'ask': None, **((conductrec.read(flow) or {}).get('epic') or {})}
 
 
@@ -278,34 +280,48 @@ def base(conductor, info):
 
 def request(conductor, info):
     """`AP design publish` with the text of `conductpr` and no close of the flow: GO when the pull
-    request is open, else the result of the pass (the question, or None for a lost network)."""
+    request is open, else the result of the pass (the question, or None while it waits)."""
     why = open_request(conductor.flow, info)
     if why:
-        return None if why == OFFLINE else ask_epic(conductor, why)
+        return None if why == publishretry.WAIT else ask_epic(conductor, why)
     return GO if flowdone.epic_published(flows.load_flow(conductor.flow) or info) else None
 
 
 def open_request(flow, info):
-    """`AP design publish` with the text of `conductpr`, and `close=False`: None when the pull
-    request is open (also one that exists), else the `why` of the question (OFFLINE: none). It is
-    safe to run again after a kill."""
+    """`AP design publish` with the text of `conductpr`, and `close=False`, under the retry rule
+    (`publishretry`): None when the pull request is open (also one that exists), else the `why` of
+    the question (`publishretry.WAIT`: none). It is safe to run again after a kill."""
     if flowdone.epic_published(info):
+        publishretry.solve(flow, EPIC)  # also after a publish by hand
         return None
-    try:
-        out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
-    except conductpush.REFUSALS as exc:
-        problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'publish of the epic', problem):
-            return OFFLINE
-        note(flow, 'the conductor could not publish the epic', problem)
-        return EPIC_PUBLISH
-    pr, skipped = out.get('pr'), common.one_line(out.get('skipped'))
-    if not pr:
-        if conductpush.offline(flow, 'publish of the epic', skipped):
-            return OFFLINE
-        note(flow, 'the publish of the epic opened no pull request', skipped)
-        # a closed or merged request: only the user can act, and no timer ends the flow
-        return EPIC_USER if out.get('request_state') else EPIC_NO_PR
+
+    def call():
+        try:
+            out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
+        except conductpush.REFUSALS as exc:
+            return {}, conductprompt.problem_of(exc, '')  # {}: design publish was refused
+        if out.get('pr'):
+            return out, None
+        return out, common.one_line(out.get('skipped')) or 'the publish opened no pull request'
+
+    got = publishretry.attempt(
+        flow, EPIC, publishretry.epic_cause(info), call,
+        functools.partial(conductpush.offline, flow, 'publish of the epic'),
+        'the final pull request and the end of the flow')
+    if got.kind == publishretry.WAIT:
+        return publishretry.WAIT
+    if got.kind == publishretry.SPENT:
+        if got.out is None:  # no try was left, so none ran: the question of the last try
+            return epic_record(flow).get('refused') or EPIC_PUBLISH
+        if not got.out:
+            why, text = EPIC_PUBLISH, 'the conductor could not publish the epic'
+        else:  # a closed or merged request: only the user can act, and no timer ends the flow
+            why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
+            text = 'the publish of the epic opened no pull request'
+        note(flow, text, got.problem)
+        save_epic(flow, refused=why)
+        return why
+    pr, skipped = got.out['pr'], common.one_line(got.out.get('skipped'))
     note(flow, 'the conductor published the epic pull request',
          f"{pr['url']}: {skipped}" if skipped else pr['url'])
     return None
@@ -421,7 +437,9 @@ def wait_epic(conductor, asked):
         return conductstop.stop_story(
             conductor, None, f"the driver question {qid}: {answer or 'no answer'}", q,
             functools.partial(reask_epic, flow, qid))
-    why, head = asked.get('why'), epicstory.head_of(flows.load_flow(flow))
+    info = flows.load_flow(flow)
+    why, head = asked.get('why'), epicstory.head_of(info)
+    retry.renew(flow, publishretry.STEP, EPIC, publishretry.epic_cause(info))  # before the clear
     if why in (CI, MERGE, EPIC_USER):
         for event in (why,) if why != EPIC_USER else (MERGE, CI):
             conductfix.renew(flow, EPIC, event)
