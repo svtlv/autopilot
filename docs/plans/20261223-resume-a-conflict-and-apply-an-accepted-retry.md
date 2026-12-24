@@ -166,22 +166,23 @@ The rules for an open merge:
 ### Task 4: Continue a queued story whose run is done
 
 **Files:**
+- Create: `cli/autopilot_driver/conductstart.py` (`begin` and the stage `worktree` moved there from `conductstory.py`, which was over the limit of 600 lines)
 - Modify: `cli/autopilot_driver/conductstory.py`, `cli/autopilot_driver/conductrec.py`, `tests/test_autopilot_conductor_resume.py`, `tests/test_autopilot_conductor_story.py`, `tests/test_autopilot_conductor_end.py`
 
-- [ ] A story can resume when its newest run session is `done` and it has no open change request.
-- [ ] In `conductstory.begin`, keep `plan_session`, `plan_file` and `run_session` for such a story. Mark it with `resume` in its record.
-- [ ] In the stage `worktree`, open the worktree, set the story to `running` and go to the stage `ran`. Start no plan and no run.
-- [ ] Make this safe after a kill between `open_step` and the state change.
-- [ ] Before the stage `ran`, check the story worktree for an open merge. Never publish over an open merge.
-- [ ] With an open merge of the epic branch, keep it and go to the stage `merge`. Set `conflicts` (the files of the merge) and `conflict_sha` (the published commit), so a `merge-conflict` attempt finishes it.
-- [ ] With another open merge, save and abort it with `openmerge`, then go to `ran`. When the save fails, ask the question `worktree`.
-- [ ] Update `test_a_requeue_waits_for_a_model_that_cannot_be_stopped` in `tests/test_autopilot_conductor_end.py`. After the model stops, it expects a resume of the completed run, not a new plan.
-- [ ] Write tests: a resume with an open merge publishes nothing before the merge ends.
-- [ ] For a story that needs new work, save and abort an open merge in its worktree first. When the save fails, ask the question `worktree`.
-- [ ] Write tests: a requeue keeps the sessions and starts no new plan or run.
-- [ ] Write a test: a timer blocks a conflict, a later tested publish resolves it, and the story merges.
-- [ ] Write tests: a failed run gets a new plan, and a new plan never starts on an open merge.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_resume tests.test_autopilot_conductor_story tests.test_autopilot_conductor_end`. All tests must pass before task 5.
+- [x] A story can resume when its newest run session is `done` and it has no open change request.
+- [x] In `conductstory.begin`, keep `plan_session`, `plan_file` and `run_session` for such a story. Mark it with `resume` in its record.
+- [x] In the stage `worktree`, open the worktree, set the story to `running` and go to the stage `ran`. Start no plan and no run.
+- [x] Make this safe after a kill between `open_step` and the state change.
+- [x] Before the stage `ran`, check the story worktree for an open merge. Never publish over an open merge.
+- [x] With an open merge of the epic branch, keep it and go to the stage `merge`. Set `conflicts` (the files of the merge) and `conflict_sha` (the published commit), so a `merge-conflict` attempt finishes it.
+- [x] With another open merge, save and abort it with `openmerge`, then go to `ran`. When the save fails, ask the question `worktree`.
+- [x] Update `test_a_requeue_waits_for_a_model_that_cannot_be_stopped` in `tests/test_autopilot_conductor_end.py`. After the model stops, it expects a resume of the completed run, not a new plan.
+- [x] Write tests: a resume with an open merge publishes nothing before the merge ends.
+- [x] For a story that needs new work, save and abort an open merge in its worktree first. When the save fails, ask the question `worktree`.
+- [x] Write tests: a requeue keeps the sessions and starts no new plan or run.
+- [x] Write a test: a timer blocks a conflict, a later tested publish resolves it, and the story merges.
+- [x] Write tests: a failed run gets a new plan, and a new plan never starts on an open merge.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_resume tests.test_autopilot_conductor_story tests.test_autopilot_conductor_end`. All tests must pass before task 5.
 
 ### Task 5: Apply an accepted retry and use the common rule for fix attempts
 
@@ -200,7 +201,7 @@ The rules for an open merge:
 - [ ] Add the field `allowance` to the story record: `{event: question id}`. Write it before the decision starts.
 - [ ] In the same write, put the pending grant (question id and author) into the cycle entry. Do this before the driver clears the question. Remove it when the ref of the decision is saved.
 - [ ] Put the question id into the decision record. An allowance is used only when a decision with its question id exists. After a restart with no such decision, start the attempt for the same question id.
-- [ ] A new cycle keeps `allowance`. A requeue of the owner clears it in `conductstory.begin`.
+- [ ] A new cycle keeps `allowance`. A requeue of the owner clears it in `conductstart.begin`.
 - [ ] Add `grant` to `decide.start` and to the decision record. Use `1 + decision_retries` for an owner answer with no start left.
 - [ ] In `decidebudget`, do not count granted starts. `has_start` permits the starts of the grant.
 - [ ] Use one `retry` entry of the step `fix` for each cycle: the subject is the story, the cause is `<event>:<base>`, and the try id is the decision ref.

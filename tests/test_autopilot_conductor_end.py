@@ -460,13 +460,20 @@ class Merges(EndCase):
         self.assertEqual(self.states()['1'], 'done')
 
     def test_a_requeue_waits_for_a_model_that_cannot_be_stopped(self):
-        self.conflict()
+        ref = self.conflict()
+        before = self.story()
         flows.set_step(self.flow, '1', 'queued')
         with mock.patch.object(control, 'stop_session', side_effect=flows.FlowError('busy')):
             self.advance()
-            self.assertEqual(self.stage(), 'merge')  # no new plan next to the old model
-        self.advance()
-        self.assertEqual(self.stage(), 'plan')
+            self.assertEqual((self.stage(), self.states()['1']), ('merge', 'queued'))
+        self.advance()  # the model is stopped: the story goes on with its done run
+        after = self.story()
+        self.assertIn(self.decision(ref)['session'], self.stops)
+        self.assertEqual((after['stage'], after['resume'], self.states()['1']),
+                         ('ran', False, 'running'))
+        for key in ('plan_session', 'plan_file', 'run_session', 'superseded'):
+            self.assertEqual(after[key], before[key], key)
+        self.assertEqual(([sid for sid, _, _ in self.plans], len(self.runs)), (['1', '3'], 1))
 
 
 class Repaired(EndCase):

@@ -20,12 +20,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, conductci, conductfix, conductprogress, conductrec, decide, decidecheck, epicstory,
-    flows, publish, retry)
+    flows, openmerge, publish, retry)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_epic as gate_tests  # noqa: E402
-from test_autopilot_conductor_end import FILES, RETRY, request, run_check  # noqa: E402
+from test_autopilot_conductor_end import (  # noqa: E402
+    FILES, RETRY, TRY_AGAIN, request, run_check)
+from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
 CI, MERGE, EPIC = conductfix.CI, conductfix.MERGE, epicstory.EPIC_ID
 PASSED = conductci.tests_of
@@ -278,6 +280,170 @@ class SameCycle(ResumeCase):
         self.asked(CI)
 
 
+class Requeue(ResumeCase):
+    """A story that the user queues again goes on with its done run. An open merge in its worktree is
+    never published, and no new plan starts on it."""
+
+    def queue_again(self):
+        flows.set_step(self.flow, '1', 'blocked', reason='by hand')
+        self.advance()
+        flows.set_step(self.flow, '1', 'queued')
+
+    def readme(self, wt, text):
+        """A commit of README.md in the worktree."""
+        (wt / 'README.md').write_text(text, encoding='utf-8')
+        git(wt, 'commit', '-qam', text.strip())
+
+    def merges_epic(self):
+        """A merge of the epic branch stops on README.md in the worktree of story 1, with more.txt
+        staged: the commit of the epic."""
+        self.readme(self.worktree('1'), 'story\n')
+        tip = self.tree.work({'README.md': 'epic\n', 'more.txt': 'more\n'}, push=False)
+        git(self.worktree('1'), 'merge', '--no-ff', autopilot_epicgit.BRANCH, check=False)
+        self.assertEqual(self.open_merge(), tip)
+        return tip
+
+    def merges_other(self):
+        """A merge of a branch that the epic does not have, with a staged file of a model."""
+        other, wt = Path(self.tmp.name) / 'other', self.worktree('1')
+        git(self.repo, 'worktree', 'add', '-q', '-b', 'other', str(other), autopilot_epicgit.BRANCH)
+        self.readme(other, 'other\n')
+        git(wt, 'merge', '-q', '--no-ff', '--no-commit', 'other')
+        (wt / 'work.txt').write_text('work\n', encoding='utf-8')
+        git(wt, 'add', 'work.txt')
+
+    def open_merge(self):
+        return openmerge.merge_head(self.worktree('1'))
+
+    def saved(self):
+        """(kind, files) of each save of story 1."""
+        return [(rec['kind'], sorted(rec['files'])) for _, rec in openmerge.saves(self.flow, '1')]
+
+    def starts(self):
+        return [sum(sid == '1' for sid, *_ in found) for found in (self.plans, self.runs)]
+
+    def job(self):
+        return Path(self.decision(self.newest(MERGE))['job']).read_text(encoding='utf-8')
+
+    def test_an_open_merge_of_the_epic_ends_before_the_next_publish(self):
+        self.to_ci()
+        published = self.step_info()['published_sha']
+        tip = self.merges_epic()
+        self.queue_again()
+        self.advance()
+        step = self.step_info()
+        self.assertEqual((self.stage(), step['state'], step['conflicts'], step['conflict_sha']),
+                         ('merge', 'running', ['README.md'], published))
+        self.advance()
+        self.assertIn(f'A merge of the commit {tip[:12]} is open in this worktree', self.job())
+        self.assertEqual((self.open_merge(), len(self.publishes), self.merges, self.saved()),
+                         (tip, 1, [], []))
+        wt = self.worktree('1')
+        (wt / 'README.md').write_text('both\n', encoding='utf-8')
+        git(wt, 'commit', '-qam', 'merge the epic')  # the model ends the merge, then its time ends
+        fix = git(wt, 'rev-parse', 'HEAD')
+        self.times_out(self.newest(MERGE))
+        for _ in range(4):  # its commit is taken, published, tested and merged
+            self.advance()
+        self.assertEqual((self.states()['1'], self.merged(), len(self.publishes), self.starts()),
+                         ('done', [fix], 2, [1, 1]))
+
+    def test_a_run_with_no_publish_and_an_open_merge_is_not_published(self):
+        self.ran()
+        tip = self.merges_epic()
+        head = git(self.worktree('1'), 'rev-parse', 'HEAD')
+        self.queue_again()
+        self.advance()
+        self.assertEqual((self.stage(), self.step_info()['conflict_sha']), ('merge', head))
+        self.advance()
+        self.advance()
+        self.assertEqual((self.stage(), len(self.decisions(MERGE)), self.publishes, self.open_merge()),
+                         ('merge', 1, [], tip))
+
+    def test_another_open_merge_is_saved_and_a_failed_save_asks(self):
+        self.to_ci()
+        self.merges_other()
+        self.queue_again()
+        with mock.patch.object(openmerge, 'verified', return_value=False):
+            self.advance()
+        q = self.asked('worktree')
+        self.assertEqual((self.stage(), bool(self.open_merge()), self.saved()),
+                         ('worktree', True, []))
+        self.answer(q, TRY_AGAIN)
+        self.advance()
+        self.advance()
+        self.assertEqual((self.stage(), self.states()['1'], self.open_merge(), self.saved()),
+                         ('ran', 'running', None, [('other', ['README.md', 'work.txt'])]))
+        self.assertEqual((len(self.publishes), self.starts()), (1, [1, 1]))
+
+    def test_a_run_that_the_user_starts_during_the_question_keeps_its_merge(self):
+        run = self.to_ci()
+        self.merges_other()
+        self.queue_again()
+        with mock.patch.object(openmerge, 'verified', return_value=False):
+            self.advance()
+        new = self.resume(run, 'run')
+        self.answer(self.asked('worktree'), TRY_AGAIN)
+        for _ in range(3):
+            self.advance()
+        self.assertEqual((self.stage(), self.story()['run_session'], self.step_info()['session']),
+                         ('run', new, new))
+        self.assertEqual((bool(self.open_merge()), self.saved(), self.stops), (True, [], []))
+
+    def test_a_new_plan_never_starts_on_an_open_merge(self):
+        self.end(self.to_run(), status='failed')
+        self.merges_epic()
+        self.queue_again()
+        with mock.patch.object(openmerge, 'verified', return_value=False):
+            self.advance()
+        q = self.asked('worktree')
+        self.advance()
+        self.assertEqual((self.stage(), bool(self.open_merge()), self.starts()),
+                         ('worktree', True, [1, 1]))
+        self.answer(q, TRY_AGAIN)
+        self.advance()
+        self.advance()
+        self.assertEqual((self.stage(), self.open_merge(), self.saved(), self.starts()),
+                         ('plan', None, [('base', ['README.md', 'more.txt'])], [1, 1]))
+        self.advance()
+        self.assertEqual(self.starts(), [2, 1])
+
+    def test_a_conflict_that_a_timer_blocked_merges_after_a_later_tested_publish(self):
+        ref, old, _ = self.conflict()
+        qid = self.model_gives_up(ref)
+        self.advance()
+        timer_answer(self.flow, qid)
+        self.advance()
+        self.advance()
+        step = self.step_info()
+        self.assertEqual((step['state'], self.stage(), step['saved_conflict']['conflict_sha']),
+                         ('blocked', 'ended', old))
+        fix = self.model_merges_epic()  # the user resolves the conflict and publishes it
+        self.model_publishes()
+        flows.set_step(self.flow, '1', 'queued')
+        for stage in ('ran', 'ci', 'merge', 'merge'):
+            self.assertEqual(self.merged(), [old])
+            self.advance()
+            self.assertEqual(self.stage(), stage)
+        self.assertEqual((self.states()['1'], self.merged(), len(self.publishes)),
+                         ('done', [old, fix], 2))
+        self.assertEqual((self.decisions(MERGE), self.starts()), ([ref], [1, 1]))
+
+    def test_a_merge_that_opens_before_the_publish_waits_or_is_saved(self):
+        self.ran()
+        self.merges_other()
+        with mock.patch.object(openmerge, 'verified', return_value=False):
+            self.advance()
+        self.answer(self.asked('publish'), TRY_AGAIN)
+        self.assertEqual((bool(self.open_merge()), self.publishes), (True, []))
+        self.advance()
+        git(self.worktree('1'), 'merge', '--abort')
+        self.merges_epic()
+        self.advance()
+        self.assertEqual((self.stage(), self.step_info()['conflicts'], self.publishes),
+                         ('merge', ['README.md'], []))
+
+
 class Facts(ResumeCase):
     """The four facts, and the first stage that is not complete."""
 
@@ -314,7 +480,7 @@ class Results(ResumeCase):
     def head_checks(self, head, *rows):
         self.answer_file.write_text(autopilot_fakegh.answer(*rows, head=head))
 
-    def tests(self):
+    def kept_result(self):
         return self.story()['progress']['tests']
 
     def test_only_a_pass_of_the_recorded_commit_is_kept(self):
@@ -322,16 +488,16 @@ class Results(ResumeCase):
         sha = self.step_info()['published_sha']
         self.head_checks('f' * 40, run_check('SUCCESS'))  # the host shows another head
         self.advance()
-        self.assertEqual((self.stage(), self.story()['ci']['checks']['result'], self.tests()),
+        self.assertEqual((self.stage(), self.story()['ci']['checks']['result'], self.kept_result()),
                          ('ci', None, None))
         self.checks_pass()  # the host shows no head: the result counts, and nothing is kept
         self.advance()
-        self.assertEqual((self.stage(), self.tests()), ('merge', None))
+        self.assertEqual((self.stage(), self.kept_result()), ('merge', None))
         conductrec.update_story(self.flow, '1', stage='ran', ci=None)
         self.advance()
         self.head_checks(sha, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.stage(), self.tests()), ('merge', PASSED(request('1'), sha)))
+        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), sha)))
 
     def test_a_kept_pass_needs_no_lookup_and_a_new_commit_needs_its_own_checks(self):
         self.to_ci()
@@ -366,10 +532,10 @@ class Results(ResumeCase):
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
         self.head_checks('f' * 40, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.decision(ref)['state'], self.tests()), ('checking', None))
+        self.assertEqual((self.decision(ref)['state'], self.kept_result()), ('checking', None))
         self.head_checks(fix, run_check('SUCCESS'))
         self.advance()
-        self.assertEqual((self.stage(), self.tests()), ('merge', PASSED(request('1'), fix)))
+        self.assertEqual((self.stage(), self.kept_result()), ('merge', PASSED(request('1'), fix)))
 
 
 class EpicCommit(TimeLimit, gate_tests.GateCase):

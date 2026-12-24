@@ -20,6 +20,8 @@ asks no answered prompt again:
                         plan_session  the plan session of the story (`guard.newest` follows it)
                         plan_file     the plan file of the done plan session
                         run_session   the run session of the story (`guard.newest` follows it)
+                        resume        true in the stage `worktree` of a story that is queued again
+                                      and goes on with its done run: no plan and no run starts
                         superseded    the plan sessions that `Plan again` replaced; of a
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
@@ -122,7 +124,8 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
-                  'run_session': None, 'superseded': [], 'ask': None, 'limit_rule': None,
+                  'run_session': None, 'resume': False, 'superseded': [], 'ask': None,
+                  'limit_rule': None,
                   'decision': None, 'failed': {}, 'ci': None, 'fix': {},
                   'progress': {'conflict': None, 'publish': None, 'tests': None, 'merge': None},
                   # of a SIMPLE flow only

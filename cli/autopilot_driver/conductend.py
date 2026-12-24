@@ -24,6 +24,10 @@ Rules:
   tries the cleanup again and ends the stage.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
+- Nothing is published over an open merge of the story worktree. A merge of the integration branch
+  stays: the story gets its conflict (`conflicts`, `conflict_sha`) and the stage `merge`, where a
+  `merge-conflict` attempt finishes it (`openmerge.settle_worktree`). Another merge is saved and
+  aborted first.
 - The merge takes the published commit, and only after the checks of that commit passed, or the
   repository is known to have no checks. A story with another commit (a hand-pushed fix), or with a
   publish that did not end (`conductpush.behind`), goes back to `ran`. The checks belong to the
@@ -63,7 +67,7 @@ Rules:
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
 `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge`, `questions` and `watchdogjob`.
-`conductstory`, `conductepic` and `conductsimple` import it.
+`conductstart`, `conductstory`, `conductepic` and `conductsimple` import it.
 """
 import functools
 import os
@@ -130,8 +134,8 @@ def mark_ended(flow, sid, story, step):
         fields = {'progress': conductrec.stage_progress(story, merge=merge)} \
             if step['state'] == 'done' else {}
         # the open cycles close in the same write: no later pass asks or stops the story again
-        conductrec.update_story(flow, sid, stage='ended', ask=None, fix=renewed(story)['fix'],
-                                **fields)
+        conductrec.update_story(flow, sid, stage='ended', ask=None, resume=False,
+                                fix=renewed(story)['fix'], **fields)
         note(flow, f"story {sid} is {step['state']}: the conductor ends its stages",
              'the state of the story in flow.json')
 
@@ -245,8 +249,18 @@ def step_of(flow, sid):
 
 def publish_stage(conductor, sid, step, story, info):
     """The stage `ran`: publish the run once, then wait for its checks, or merge when there is
-    nothing to wait for."""
+    nothing to wait for. A merge of the integration branch that is open in the worktree ends first."""
     flow, session = conductor.flow, story['run_session']
+    try:
+        kept = openmerge.settle_worktree(flow, sid, step.get('worktree'))
+    except openmerge.FAILURES as exc:
+        return refused(conductor, sid, 'publish', conductprompt.problem_of(exc, ''))
+    if kept:
+        flows.record_step(flow, sid, **kept)
+        conductrec.update_story(flow, sid, stage='merge')
+        note(flow, f'the publish of story {sid} waits for the open merge in its worktree',
+             'a fix attempt finishes the merge first')
+        return None
     if conductpush.published(flow, sid, step, session) and not conductpush.unpublished(step):
         problem = conductpush.fast_forward(flow, sid, step)
         if problem:
@@ -418,12 +432,17 @@ def merge_stage(conductor, sid, step, story, info):
     decision settles. A conflict that the user resolved and published, or merged on the host, merges
     with no decision. The commit of a used attempt (`taken`) merges first too: only a new conflict
     starts the next attempt. The story can be `behind`: a push while a question waits, or a publish
-    of a fix that did not end. A merge that a kill stopped (`merging`) goes on with its own commit."""
+    of a fix that did not end. A merge that a kill stopped (`merging`) goes on with its own commit.
+    With a merge of the integration branch open in the story worktree, an attempt finishes it
+    first."""
     flow, entry = conductor.flow, conductfix.entry_of(story, MERGE)
     if openmerge.base_first(flow, info):  # `design merge` of a fix model is refused too
         return base_goes_first(flow)
     on_host = functools.partial(conductpush.in_epic, flow, step.get('published_sha'))
-    if (not conductfix.used(entry) or conductfix.is_taken(entry)) and not entry['exhausted']:
+    held = step.get('state') != 'merging' and conflicted(step) \
+        and openmerge.open_base(info, sid, step.get('worktree'))
+    if (not conductfix.used(entry) or conductfix.is_taken(entry)) and not entry['exhausted'] \
+            and not held:
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')
         # `design merge` starts with the commit that conflicted only when the epic has it
         there = hit and (step.get('state') == 'merging' or on_host())

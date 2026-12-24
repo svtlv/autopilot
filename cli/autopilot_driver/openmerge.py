@@ -20,6 +20,7 @@ for the integration worktree. Two story worktrees with one merge head have two s
 |---|---|---|
 | Story | A commit of the epic branch (`base`) | keep |
 | Story | `other` | save, abort |
+| Story, before a new plan | each kind | save, abort |
 | Integration | A story merge (`story`) | save, abort: its journal runs the merge again |
 | Integration | `base`, and the fix cycle can continue | keep: the story merge waits |
 | Integration | `base` with no attempt left, or `other` | save, abort |
@@ -43,7 +44,8 @@ Rules:
   for a story.
 
 Layer: it imports `common`, `conductrec`, `epicstory`, `flows`, `gitlock`, `retry` and `steps`.
-`epicmerge`, `epicsync`, `conductpush`, `conductend` and `conductepic` import it.
+`epicmerge`, `epicsync`, `conductpush`, `conductend`, `conductepic`, `conductprogress` and
+`conductstart` import it.
 """
 import contextlib
 import os
@@ -192,6 +194,12 @@ def read(wt):
 
 # the kind of a merge, and who goes first -----------------------------------------------------
 
+def open_base(info, owner, wt):
+    """True while a merge of the kind `base` is open in the worktree of owner."""
+    head = merge_head(wt) if wt and Path(wt).is_dir() else None
+    return head is not None and kind_of(info, owner, wt, head) == BASE
+
+
 def in_branch(wt, sha, branch, remote):
     """True when the branch has the commit sha, here or as the remote had it at the last fetch."""
     return bool(branch) and any(
@@ -248,9 +256,7 @@ def base_first(flow, info=None):
     if len(entry.get('refs') or ()) > (entry.get('base') or 0):
         return True
     info = info or flows.load_flow(flow) or {}
-    wt = epicstory.worktree_of(info)
-    head = merge_head(wt) if wt and Path(wt).is_dir() else None
-    return head is not None and kind_of(info, EPIC, wt, head) == BASE
+    return open_base(info, EPIC, epicstory.worktree_of(info))
 
 
 # the rules -------------------------------------------------------------------------------------
@@ -274,6 +280,25 @@ def settle_story(flow, info, sid, wt):
         save_and_abort(flow, info, sid, wt)
         return None
     return head
+
+
+def settle_worktree(flow, sid, wt, keep=True):
+    """The rule of the worktree of story sid before its publish: {} with no open merge left, else the
+    merge of the integration branch that stays, as the conflict of the story (`conflicts`: its files,
+    `conflict_sha`: the published commit). keep False: before new work, so each merge is saved and
+    aborted. One of FAILURES: the merge is still open."""
+    if not (wt and Path(wt).is_dir()) or merge_head(wt) is None:
+        return {}
+    with gitlock.publish_lock(flow, sid):
+        info = flows.require_flow(flow)
+        if not keep:
+            save_and_abort(flow, info, sid, wt)
+            return {}
+        if settle_story(flow, info, sid, wt) is None:
+            return {}
+        unsolved, solved = conflicts(wt)
+        return {'conflicts': shown(sorted({*unsolved, *solved})) or changed_paths(wt),
+                'conflict_sha': steps.require_step(info, sid).get('published_sha') or head_of(wt)}
 
 
 def save_and_abort(flow, info, owner, wt, fresh=False):
@@ -342,25 +367,29 @@ def save(flow, owner, wt, head, kind, fresh=False):
             raise ValueError('the record or the worktree changed during the save')
     except FAILURES as exc:
         why = common.one_line(exc)
-        paths = [os.fsencode(path).decode('utf-8', 'replace')
-                 for path in list(files) or changed_paths(wt)]
+        paths = shown(files) or changed_paths(wt)
         with contextlib.suppress(*FAILURES):  # the same full disk can refuse this record too
             retry.problem(flow, PROBLEM, owner, cause,
                           f'the work of an open merge is not saved: {why}', names=paths,
                           skipped='the abort of the merge',
                           action=f'correct the cause; the merge is open in {wt}')
-        shown = ', '.join(paths[:SHOWN]) + (', ...' if len(paths) > SHOWN else '')
+        some = ', '.join(paths[:SHOWN]) + (', ...' if len(paths) > SHOWN else '')
         raise SaveFailed(f'cannot save the open merge of {head[:12]} in {wt}, so it stays open '
-                         f'({shown or "no file is known"}): {why}')
+                         f'({some or "no file is known"}): {why}')
     with contextlib.suppress(*FAILURES):
         retry.solved(flow, f'{PROBLEM}:{owner}:{cause}', f'the save {folder.name}')
     return folder, files
 
 
+def shown(paths):
+    """The paths as plain text: a name of a file can have bytes that are no text."""
+    return [os.fsencode(path).decode('utf-8', 'replace') for path in paths]
+
+
 def changed_paths(wt):
-    """The changed files of the worktree for an error text, also when `read` failed."""
+    """The changed files of the worktree for a text, also when `read` failed."""
     with contextlib.suppress(flows.FlowError):
-        return sorted(set(names(git(wt, 'diff', '--name-only', '-z', 'HEAD'))))
+        return shown(sorted(set(names(git(wt, 'diff', '--name-only', '-z', 'HEAD')))))
     return []
 
 

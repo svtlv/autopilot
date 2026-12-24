@@ -122,7 +122,9 @@ def pushed_elsewhere(flow, step):
 
 
 def in_epic(flow, tip):
-    """True when the integration branch on the remote has the commit tip."""
+    """True when the integration branch on the remote has the commit tip (None: no commit)."""
+    if not tip:
+        return False
     folder, remote, _ = epic_remote(flow)
     branch = ((flows.load_flow(flow) or {}).get('epic') or {}).get('branch')
     there = remotes.remote_sha(folder, remote, branch) if remote and branch else ''

@@ -10,6 +10,8 @@ work need a repair before the conductor goes on with it:
 - an open run-step journal of a story that is queued again: its run is old work, so it ends
   with the run (`old_runs`, `drop_run_journal`).
 
+`completed_run` finds the done run that a story queued again goes on with.
+
 Each helper takes plain values: no flow lock, no conductor object. It writes only notes. The
 finders also take the id of the virtual story of a SIMPLE flow: its sessions have no `step`
 (`simplestory.of_story`). Its run has no run-step journal, so `conductsimple` finds the work that a
@@ -118,6 +120,25 @@ def last_run(flow, sid):
              and not (state_of(name).get('status') in sessions.ENDED
                       and not state_of(name).get('pid'))]
     return max(found, key=lambda name: guard.age_key(name, metas[name]), default=None)
+
+
+def completed_run(flow, sid, story):
+    """The newest run session of story sid when it ended `done` and holds the newest work of the
+    story, else None. A plan session that is newer than the run, or a record that names no session
+    (a requeue started new work already), shows that other work replaced the run."""
+    plans = old_plans(flow, sid, story, True)  # first: it restores the session files that are missing
+    if not (story['plan_session'] or story['run_session']):
+        return None
+    metas = guard.session_metas()
+
+    def age(name):
+        return guard.age_key(name, metas.get(name))
+    run = max((name for name, meta in metas.items()
+               if meta.get('flow') == flow and meta.get('kind') == 'run'
+               and simplestory.of_story(meta, sid)), key=age, default=None)
+    if run is None or state_of(run).get('status') != 'done' or any(age(p) > age(run) for p in plans):
+        return None
+    return run
 
 
 def unfinished(st):
