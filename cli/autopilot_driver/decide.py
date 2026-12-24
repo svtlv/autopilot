@@ -88,7 +88,6 @@ NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'budget', 'j
 SUBJECT_KEYS = ('session', 'prompt', 'file', 'story', 'pr', 'review')
 ID_RE = re.compile(r'd([0-9]+)')
 
-
 # the storage of the record (`decidestore`), by the names that the callers of this module use
 DecisionError, REF_RE = decidestore.DecisionError, decidestore.REF_RE
 ref_of, parse_ref = decidestore.ref_of, decidestore.parse_ref
@@ -121,7 +120,7 @@ def subject_of(event, subject):
 folder_of, in_folder = decidecommand.folder_of, decidecommand.in_folder
 
 
-def new_record(flow, event, subject, timeout):
+def new_record(flow, event, subject, timeout, grant=None):
     """The record of a new decision, with the next id of the flow (under the ids lock)."""
     root = common.make_dirs(decisions_dir(flow))
     with common.file_lock(root / 'ids.lock'):
@@ -130,7 +129,7 @@ def new_record(flow, event, subject, timeout):
         common.make_dirs(root / did)
         rec = {'id': did, 'ref': ref_of(flow, did), 'flow': flow, 'event': event,
                'story': subject.get('story'), 'subject': subject, 'state': 'starting',
-               'created': common.now(), 'timeout_s': timeout,
+               'created': common.now(), 'timeout_s': timeout, 'grant': grant,
                'job': str(root / did / 'job.md'), 'job_sha': None, 'folder': None, 'head': None,
                'command': None, 'starts': [], 'outcome': None, 'summary': None, 'qid': None,
                'file_sha': None, 'check': None, 'problem': None, 'driver_question': None}
@@ -138,9 +137,10 @@ def new_record(flow, event, subject, timeout):
     return rec
 
 
-def start(flow, event, text, subject, timeout=None):
-    """Start a decision model for one event of the flow; the record (`view`), or None for a
-    quiet flow (no record and no model). DecisionError for a wrong call."""
+def start(flow, event, text, subject, timeout=None, grant=None):
+    """Start a decision model for one event of the flow; the record (`view`), or None for a quiet
+    flow (no record and no model). DecisionError for a wrong call. grant: the accepted retry that
+    asked for it, {question, by, starts: the ones outside the budget of the story} (`fixtries`)."""
     info = flows.load_flow(flow)
     if info is None:
         raise DecisionError(f'unknown flow: {flow}')
@@ -153,7 +153,7 @@ def start(flow, event, text, subject, timeout=None):
         raise DecisionError('the time limit must be a number of seconds over 0')
     if flow_quiet(flow):
         return None
-    rec = new_record(flow, event, subject, timeout)
+    rec = new_record(flow, event, subject, timeout, grant)
     with record_lock(flow, rec['id']):
         first_start(rec, text, info)
     return view(rec)

@@ -187,27 +187,29 @@ The rules for an open merge:
 ### Task 5: Apply an accepted retry and use the common rule for fix attempts
 
 **Files:**
-- Modify: `cli/autopilot_driver/conductfix.py`, `cli/autopilot_driver/conductrec.py`, `cli/autopilot_driver/conductstory.py`, `cli/autopilot_driver/conductend.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/decide.py`, `cli/autopilot_driver/decidebudget.py`, `cli/autopilot_driver/retry.py`
-- Modify: `tests/test_autopilot_conductor_fix.py`, `tests/test_autopilot_conductor_stop.py`, `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_decide.py`, `tests/test_autopilot_retry.py`
+- Create: `cli/autopilot_driver/fixtries.py` (the retry entry, the grant, the allowance and the problem of a fix cycle; `conductfix.py` would be over the limit of 600 lines with them)
+- Modify: `cli/autopilot_driver/conductfix.py`, `cli/autopilot_driver/conductrec.py`, `cli/autopilot_driver/conductstart.py` (`begin` moved there in task 4), `cli/autopilot_driver/conductend.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/decide.py`, `cli/autopilot_driver/decidebudget.py`, `cli/autopilot_driver/retry.py`
+- Modify: `tests/test_autopilot_conductor_fix.py`, `tests/test_autopilot_conductor_stop.py`, `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_decision.py` (the class `StoryBudget` tests `decidebudget`)
+- Modify: `plugin/skills/autopilot/references/driver.md`, `plugin/README.md`, `AGENTS.md` (the layout tests check the new module and the limits in force)
 
 | Answer | No attempt left | No decision start left |
 |---|---|---|
 | Owner | One more attempt | Add the starts of this one attempt |
 | Timer | One more attempt, one time for each event | No attempt |
 
-- [ ] Pass the author of the answer (`conductanswer.by_of`) to the next attempt: from a model question, from `Try the decision again` and from `Try again`.
-- [ ] In `conductfix.begin`, look for an existing decision before the limit check.
-- [ ] In `conductepic.wait_epic`, apply the same rule to `Try again` of the final request: pass the author and the question id to the next attempt, not only `renew`.
-- [ ] Add the field `allowance` to the story record: `{event: question id}`. Write it before the decision starts.
-- [ ] In the same write, put the pending grant (question id and author) into the cycle entry. Do this before the driver clears the question. Remove it when the ref of the decision is saved.
-- [ ] Put the question id into the decision record. An allowance is used only when a decision with its question id exists. After a restart with no such decision, start the attempt for the same question id.
-- [ ] A new cycle keeps `allowance`. A requeue of the owner clears it in `conductstart.begin`.
-- [ ] Add `grant` to `decide.start` and to the decision record. Use `1 + decision_retries` for an owner answer with no start left.
-- [ ] In `decidebudget`, do not count granted starts. `has_start` permits the starts of the grant.
-- [ ] Use one `retry` entry of the step `fix` for each cycle: the subject is the story, the cause is `<event>:<base>`, and the try id is the decision ref.
-- [ ] Call `retry.start` when the driver starts or finds the decision. For an old cycle with no entry, give its earlier refs as `earlier`.
-- [ ] Call `retry.failed` when the decision ends with no good fix: gave up, asked, refuted, or the checks fail again.
-- [ ] Let the view of the entry control the next attempt. It replaces the count check in `conductfix.begin`.
+- [x] Pass the author of the answer (`conductanswer.by_of`) to the next attempt: from a model question, from `Try the decision again` and from `Try again`.
+- [x] In `conductfix.begin`, look for an existing decision before the limit check.
+- [x] In `conductepic.wait_epic`, apply the same rule to `Try again` of the final request: pass the author and the question id to the next attempt, not only `renew`.
+- [x] Add the field `allowance` to the story record: `{event: question id}`. Write it before the decision starts.
+- [x] In the same write, put the pending grant (question id and author) into the cycle entry. Do this before the driver clears the question. Remove it when the ref of the decision is saved.
+- [x] Put the question id into the decision record. An allowance is used only when a decision with its question id exists. After a restart with no such decision, start the attempt for the same question id.
+- [x] A new cycle keeps `allowance`. A requeue of the owner clears it in `conductstart.begin`.
+- [x] Add `grant` to `decide.start` and to the decision record. Use `1 + decision_retries` for an owner answer with no start left.
+- [x] In `decidebudget`, do not count granted starts. `has_start` permits the starts of the grant.
+- [x] Use one `retry` entry of the step `fix` for each cycle: the subject is the story, the cause is `<event>:<base>`, and the try id is the decision ref.
+- [x] Call `retry.start` when the driver starts or finds the decision. For an old cycle with no entry, give its earlier refs as `earlier`.
+- [x] Call `retry.failed` when the decision ends with no good fix: gave up, asked, refuted, or the checks fail again.
+- [x] Let the view of the entry control the next attempt. It replaces the count check in `conductfix.begin`.
 
 | View | Next attempt |
 |---|---|
@@ -215,16 +217,16 @@ The rules for an open merge:
 | `waiting` | Wait until `next`. The delay is `fix_retry_delay`. |
 | `spent` | Start it only with a grant. Else ask the limit question. |
 
-- [ ] Add `fix_retry_delay` to `retry.EFFECTIVE`.
-- [ ] When the view is `spent` and there is no grant, write the problem `fix:<story>:<cause>` with `retry.problem`.
-- [ ] When the driver verifies a fix, call `retry.succeed` for the entry. Call `retry.solved` for each open `fix` problem of this story and event.
-- [ ] Update the fixture `EndTimer.limit_question` in `tests/test_autopilot_conductor_stop.py`. Use a wrong `fixed` outcome to use the attempts, not owner `Try the decision again` answers.
-- [ ] Write tests: an accepted retry after the last attempt, and an owner answer with no start left.
-- [ ] Write tests: the delay, the exhaustion and the success of the `fix` entry, and a retry answer for the final request.
-- [ ] Write a test: a kill between the allowance write and the decision start gives the attempt one time.
-- [ ] Write tests: a timer answer gives one extra attempt only, also after a new cycle and a restart.
-- [ ] Write tests: a requeue renews the allowance, and the problem appears one time.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_stop tests.test_autopilot_conductor_epic tests.test_autopilot_decide tests.test_autopilot_retry`. All tests must pass before task 6.
+- [x] Add `fix_retry_delay` to `retry.EFFECTIVE`.
+- [x] When the view is `spent` and there is no grant, write the problem `fix:<story>:<cause>` with `retry.problem`.
+- [x] When the driver verifies a fix, call `retry.succeed` for the entry. Call `retry.solved` for each open `fix` problem of this story and event.
+- [x] Update the fixture `EndTimer.limit_question` in `tests/test_autopilot_conductor_stop.py`. Use a wrong `fixed` outcome to use the attempts, not owner `Try the decision again` answers.
+- [x] Write tests: an accepted retry after the last attempt, and an owner answer with no start left.
+- [x] Write tests: the delay, the exhaustion and the success of the `fix` entry, and a retry answer for the final request.
+- [x] Write a test: a kill between the allowance write and the decision start gives the attempt one time.
+- [x] Write tests: a timer answer gives one extra attempt only, also after a new cycle and a restart.
+- [x] Write tests: a requeue renews the allowance, and the problem appears one time.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_stop tests.test_autopilot_conductor_epic tests.test_autopilot_decide tests.test_autopilot_retry`. All tests must pass before task 6.
 
 ### Task 6: Verify acceptance criteria
 

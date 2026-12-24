@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductci, conductend, conductepic, conductfix, conductrec, epicstage,
-    epicstory, epicsync, flows, openmerge, questions, remotes, steps)
+    epicstory, epicsync, flows, openmerge, questions, remotes, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -290,6 +290,11 @@ class Checks(GateCase):
         super().setUp()
         autopilot_fence.limits(self, decision_retry_delay='0s', fix_retries=1)  # two attempts
 
+    def fix_problems(self):
+        """(id, state, action of the owner) of each problem of a fix cycle."""
+        return [(pid, note['state'], note['action'])
+                for pid, note in retry.problems(self.flow).items() if note['class'] == 'fix']
+
     def failed(self):
         """The request is published and its checks fail: the first decision runs."""
         self.head_checks(run_check('FAILURE'), run_check('SUCCESS'))
@@ -334,14 +339,32 @@ class Checks(GateCase):
             self.go(2)
         self.go(1)
         why, q = self.epic_ask()
+        self.spend(EPIC)  # the answer of the owner also adds the starts of its attempt
         self.answer(q, TRY_AGAIN)
         self.go(3)
         self.assertEqual(len(self.decisions(CI)), 3)  # a new cycle: the next attempt started
         self.assertNotEqual(self.newest(CI, EPIC), ref)
+        self.assertEqual(self.decision(self.newest(CI, EPIC))['grant'], {
+            'question': q['qid'], 'by': 'user', 'starts': end_tests.fail_tests.STARTS})
+        self.assertEqual(self.fix_problems(), [('fix:epic:ci-failed:0', 'open', EPIC_PR)])
         qid = self.model_gives_up(self.newest(CI, EPIC))  # its own driver question
         self.go(1)
         self.choose(qid, end_tests.STOP)
         self.assertEqual(self.step()['conductor'], 'stopped')
+
+    def test_a_request_that_can_merge_solves_the_problem_of_its_fix_cycle(self):
+        self.failed()
+        for _ in (1, 2):
+            self.model_ends(self.newest(CI, EPIC), {'outcome': 'fixed', 'summary': 'fixed it'})
+            self.head_checks(run_check('FAILURE'))
+            self.go(2)
+        self.go(1)
+        self.assertEqual([p[:2] for p in self.fix_problems()], [('fix:epic:ci-failed:0', 'open')])
+        self.head_checks(run_check('SUCCESS'))  # the user corrected the cause by hand
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.is_done(self.settle())
+        self.assertEqual([p[:2] for p in self.fix_problems()], [('fix:epic:ci-failed:0', 'solved')])
+        self.assertEqual(len(self.decisions(CI)), 2)  # no attempt for the answer: no cause is left
 
     def test_checks_that_only_the_user_can_change_give_one_question(self):
         self.head_checks(state='CLOSED')

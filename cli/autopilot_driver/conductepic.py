@@ -235,6 +235,7 @@ def fixed(flow, event, story, info):
     sha, pr = (epicstory.head_of(info), epicstory.pr_of(info)) if event == MERGE \
         else conductfix.checked(flow, EPIC, story)
     ref = conductfix.entry_of(story, event)['refs'][-1]
+    conductfix.solve(flow, EPIC, story, f'decision {ref}', (event,))
     stage(flow, epicstage.CONFLICT if event == MERGE else epicstage.CHECKS, f'decision {ref}',
           ref=ref)
     ci = conductci.new(pr, sha) if pr else None
@@ -361,6 +362,8 @@ def ready(conductor, info, saved, verdict):
     open: one question waits, and each pass tries the end again."""
     flow = conductor.flow
     stage(flow, epicstage.READY, f"{epicstory.pr_of(info)}: {verdict['detail'] or verdict['why']}")
+    conductfix.solve(flow, EPIC, conductrec.story(conductrec.read(flow), EPIC),
+                     'the final pull request can merge')
     if closed(flow, info, saved):
         return True
     if saved['ask']:
@@ -416,7 +419,8 @@ def ask_epic(conductor, why):
 def wait_epic(conductor, asked):
     """Act on the answer to the question of the epic step. Each answer that is no option here runs
     the stop path. `Try again` of a fix limit or of `epic-user` renews the cycles and the CI
-    record first, and clears the question after it, so a kill between the two repeats the reset."""
+    record first, and clears the question after it, so a kill between the two repeats the reset.
+    The next attempt of a fix limit gets the answer as its grant (`fixtries`)."""
     flow, qid = conductor.flow, asked.get('qid')
     q = conductprompt.find_question(flow, qid)
     if q is not None and flows.unanswered(q):
@@ -433,7 +437,7 @@ def wait_epic(conductor, asked):
     why = asked.get('why')
     if why in (CI, MERGE, EPIC_USER):
         for event in (why,) if why != EPIC_USER else (MERGE, CI):
-            conductfix.renew(flow, EPIC, event)
+            conductfix.renew(flow, EPIC, event, q if why == event else None)
         conductrec.update_story(flow, EPIC, ci=None)
     save_epic(flow, ask=None)
     note(flow, f'the answer to the driver question {qid} of the epic: {answer}',

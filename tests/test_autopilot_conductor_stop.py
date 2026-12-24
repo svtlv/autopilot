@@ -26,7 +26,7 @@ import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 
-CI, MERGE, RETRY = conductend.CI, conductend.MERGE, conductprompt.RETRY
+CI, MERGE = conductend.CI, conductend.MERGE
 STOP_FLOW = conductend.STOP_FLOW
 
 
@@ -143,10 +143,8 @@ class EndTimer(end_tests.EndCase):
             self.to_merge()
             self.conflicts['1'] = end_tests.FILES
         self.assertIsNone(self.advance())
-        for _ in range(conductfix.attempts(self.flow)):
-            qid = self.model_gives_up(self.newest(event))
-            self.advance()
-            self.choose(qid, RETRY)
+        for _ in range(conductfix.attempts(self.flow)):  # a wrong `fixed`: a used attempt
+            self.model_ends(self.newest(event), {'outcome': 'fixed', 'summary': 'fixed, it says'})
             self.advance()
         return self.asked(event)
 
@@ -199,9 +197,31 @@ class EndTimer(end_tests.EndCase):
         self.assertTrue(conductend.conflicted(step))
         self.assertFalse(all_ended())
 
+    def fix_problems(self):
+        """[(id, number, state)] of each note about a problem of a fix cycle."""
+        notes = [d['problem'] for d in common.read_jsonl(
+            common.flow_dir(self.flow) / 'decisions.jsonl') if d.get('problem')]
+        return [(n['id'], n['number'], n['state']) for n in notes if n['class'] == 'fix']
+
     def test_the_timer_on_the_failed_checks_question_blocks_the_story(self):
         self.timer_blocks(CI)
         self.assert_ended()
+
+    def test_a_requeue_renews_the_allowance_and_the_problem_of_the_cycle_appears_once(self):
+        self.timer_blocks(CI)
+        conductfix.save(self.flow, '1', CI, allowance='q1')
+        self.restart()
+        self.assert_ended()
+        self.assertEqual(self.fix_problems(), [('fix:1:ci-failed:0', 1, 'open')])
+        self.assertEqual(self.story()['allowance'], {CI: 'q1'})  # the end of the story keeps it
+        flows.set_step(self.flow, '1', 'queued')
+        self.checks_pass()
+        self.advance()
+        self.assertEqual(self.story()['allowance'], {})
+        for _ in range(8):  # it goes on with its done run: publish, checks, merge
+            self.advance()
+        self.assertEqual((self.states()['1'], self.stage()), ('done', 'ended'))
+        self.assertEqual(self.fix_problems()[1:], [('fix:1:ci-failed:0', 2, 'solved')])
 
     def test_a_kill_between_the_block_and_the_record_does_the_record_write_next(self):
         self.timer_blocks(MERGE)

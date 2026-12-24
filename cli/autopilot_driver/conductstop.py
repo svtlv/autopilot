@@ -32,8 +32,8 @@ Rules:
 - A driver question holds fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `decidebudget`,
-`flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `conductend`, `conductor` and `simpledecide`
-import it.
+`flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `fixtries`, `conductend`,
+`conductor` and `simpledecide` import it.
 """
 from . import (
     conductanswer, conductheal, conductprompt, conductrec, decidebudget, flows, simplestory)

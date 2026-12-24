@@ -13,7 +13,7 @@ again`) counts from the start.
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
 calls it under the lock of the decision.
-`conductfix` only reads `due` and `problem_id`.
+`conductfix` only reads `due` and `problem_id`, and `fixtries` reads `retries`.
 """
 from . import common, decidebudget, decidejob, decidelegacy, flows, guard, retry
 

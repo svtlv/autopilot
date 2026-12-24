@@ -364,6 +364,19 @@ class StoryBudget(DecisionCase):
         self.assert_gave_up(self.advance(rec), 'budget')
         self.assertEqual(len(self.launch.calls), 1)
 
+    def test_the_starts_of_a_grant_run_with_no_start_left_and_do_not_count(self):
+        self.spend(STORY_STARTS, story='2')
+        grant = {'question': 'q5', 'by': 'user', 'starts': 2}
+        self.assertFalse(decidebudget.grant_used(self.flow, 'q5'))
+        rec = self.begin(subject=self.subject('2'), grant=grant)
+        self.assertEqual((rec['grant'], len(self.launch.calls)), (grant, 1))
+        self.end(rec)
+        self.assertEqual(len(self.advance(rec)['starts']), 2)  # its retry is in the grant too
+        self.assertEqual(decidebudget.story_starts(self.flow, '2'), STORY_STARTS)
+        self.assertTrue(decidebudget.grant_used(self.flow, 'q5'))
+        self.assertFalse(decidebudget.starts_left(self.flow, '2'))
+        self.assertIsNone(self.begin(subject=self.subject('3'))['grant'])  # a usual decision
+
     def test_the_decisions_of_no_story_count_apart(self):
         self.spend(STORY_STARTS)  # the design stage and the flow: no story
         self.assertEqual([decidebudget.story_starts(self.flow, story)

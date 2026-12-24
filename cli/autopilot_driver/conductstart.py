@@ -16,7 +16,7 @@ end stages (`conductend`) do only the work that is left.
 Rules:
 - A story that is queued again (`requeued`: also from `planning`, or with no pass in its end state)
   first ends its old work: each session that still runs, the run-step journal, the fix model and the
-  open question.
+  open question. The timer can then give one extra fix attempt for each event again (`allowance`).
 - A story that is queued again goes on with its newest run when that run is done and no change
   request is missing in it (`done_run`): the field `resume` of its record is true in the stage
   `worktree`, and then the story is `running` in the stage `ran`, with no new plan and no new
@@ -102,7 +102,7 @@ def begin(flow, sid, step, story, again, ready=True):
         'plan_session': None, 'plan_file': None, 'run_session': None,
         'superseded': story['superseded'] + [s for s in olds if s not in story['superseded']]}
     story = conductrec.update_story(flow, sid, stage='worktree', resume=bool(run), ask=None,
-                                    decision=None, limit_rule=None, **work,
+                                    decision=None, limit_rule=None, allowance={}, **work,
                                     **conductend.renewed(story))
     note(flow, f'the conductor starts story {sid}' + (' again' if again else ''),
          ('the story is ready: its dependencies are done and a slot is free' if ready

@@ -36,7 +36,11 @@ asks no answered prompt again:
                         fix           event (`ci-failed`, `merge-conflict`): its decision cycle,
                                       {refs: its decisions, answered, answer, base: the attempts
                                       of the cycles before, exhausted: the limit is reached,
-                                      taken: the decision whose commit goes through the stages}
+                                      taken: the decision whose commit goes through the stages,
+                                      grant: the accepted retry that has no decision yet,
+                                      {question, by} (`fixtries`)}
+                        allowance     event: the question whose timer answer used the one extra
+                                      fix attempt of the event. Only a requeue clears it
                         progress      the commits that the driver verified at each end stage
                                       (`conductprogress`): {conflict: {story, epic: the two
                                       commits}, publish: {sha, pr}, tests: {sha, pr, result: only
@@ -126,7 +130,7 @@ STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish'
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
                   'run_session': None, 'resume': False, 'superseded': [], 'ask': None,
                   'limit_rule': None,
-                  'decision': None, 'failed': {}, 'ci': None, 'fix': {},
+                  'decision': None, 'failed': {}, 'ci': None, 'fix': {}, 'allowance': {},
                   'progress': {'conflict': None, 'publish': None, 'tests': None, 'merge': None},
                   # of a SIMPLE flow only
                   'title': None, 'goal': None, 'places': [], 'place': None, 'explain': None,

@@ -128,7 +128,9 @@ def mark_ended(flow, sid, story, step):
     if story['stage'] != 'ended':
         why = f"story {sid} is {step['state']}"
         drop_ask(flow, story, why)
-        if step['state'] != 'done':
+        if step['state'] == 'done':
+            conductfix.solve(flow, sid, story, f'story {sid} is merged')
+        else:
             conductfix.settled(flow, sid, story, why, stop=True)
         merge = {'sha': step.get('published_sha'), 'epic': step.get('merged_sha')}
         fields = {'progress': conductrec.stage_progress(story, merge=merge)} \
@@ -299,7 +301,7 @@ def ci_stage(conductor, sid, step, story, info):
         return other_head(flow, sid, step, story)
     if result in ciwait.MERGEABLE:  # a commit that a fix attempt left passed: its cycle is over
         return to_merge(flow, sid, step, story, f'the result of its checks: {result}',
-                        **conductfix.over(story))
+                        **conductfix.over(flow, sid, story))
     if result != 'failed':
         return ask(conductor, sid, 'ci-other', result)
     if conductci.stale(story['ci'], step.get('published_sha')) and conductfix.idle(story):
@@ -315,7 +317,8 @@ def ci_stage(conductor, sid, step, story, info):
     ci = conductci.new(pr or step.get('pr') or url, sha)
     if out == conductfix.FIXED:
         return to_merge(flow, sid, step, story, 'its checks pass now', ci=ci,
-                        progress=conductrec.stage_progress(story, **conductfix.tested(story)))
+                        progress=conductrec.stage_progress(story, **conductfix.tested(story)),
+                        **conductfix.over(flow, sid, story))
     if out == conductfix.LATER:  # slow checks, or no network: the same cycle goes on
         conductrec.update_story(flow, sid, ci=ci)
         note(flow, f'the conductor waits for the checks of story {sid} again',
@@ -531,7 +534,7 @@ def wait_ask(conductor, sid, story):
             conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
             functools.partial(conductstop.reask_story, conductor, sid, asked, q))
     if why in (CI, MERGE):
-        conductfix.renew(flow, sid, why)
+        conductfix.renew(flow, sid, why, q)
     if why in (CI, 'ci-other'):  # the user can have pushed a fix
         conductci.reset(flow, sid, step_of(flow, sid).get('published_sha'))
     conductrec.update_story(flow, sid, ask=None)
