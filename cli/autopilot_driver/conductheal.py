@@ -1,6 +1,6 @@
 """What the conductor repairs of a story after a kill (Story 11): the helpers of `conductstory`.
 
-`conductstory` adopts the work that an earlier pass or a killed conductor left. Five facts of that
+`conductstory` adopts the work that an earlier pass or a killed conductor left. Six facts of that
 work need a repair before the conductor goes on with it:
 
 - a session with a `session.json` and no registered supervisor (`finish_launch`);
@@ -8,7 +8,8 @@ work need a repair before the conductor goes on with it:
 - an open run-step journal of a run that is marked `running` (`open_run_journal`);
 - an old session of a story that is queued again, which still runs (`stop_old`, `old_plans`, `old_runs`);
 - an open run-step journal of a story that is queued again: its run is old work, so it ends
-  with the run (`old_runs`, `drop_run_journal`).
+  with the run (`old_runs`, `drop_run_journal`);
+- a plan session, or the design session, that lost its records: nobody can wait for its end (`gone`).
 
 Each helper takes plain values: no flow lock, no conductor object. It writes only notes. The
 finders also take the id of the virtual story of a SIMPLE flow: its sessions have no `step`
@@ -25,6 +26,16 @@ from . import (
 
 FAILED_STARTS = sessionstop.FAILED
 state_of, may_hold = sessionstop.state_of, sessionstop.may_hold
+GONE = 'gone'  # the status of a session with no record
+
+
+def gone(flow, session):
+    """GONE for a session that lost its `session.json` and its `state.json`, also in the state mirror,
+    else None. Nobody can say what it did, so its caller takes it as ended with no result. An
+    empty folder is no session: a stop makes one."""
+    flows.flow_sessions(flow)  # first: it restores the session files that are missing
+    folder = sessionstop.folder_of(session)
+    return None if any((folder / name).exists() for name in ('session.json', 'state.json')) else GONE
 
 
 def finish_launch(flow, wt, session, cli_args, kind='plan'):

@@ -127,12 +127,14 @@ def save_pointer(flow, did, data):
     common.write_json(folder(flow, did) / decidelaunch.POINTER, data)
 
 
-def save(rec):
+def save(rec, story=None):
     """Write the record, and `starts.json` before it: a kill between the two counts a start too
-    much, never one too few. The number never goes down: an older record can come back."""
+    much, never one too few. The number never goes down: an older record can come back. story: the
+    story of the subject session, for a record that names none. `starts.json` keeps it, because the
+    session can be gone when the record is lost."""
     flow, did = rec['flow'], rec['id']
     old = read_starts(flow, did)
-    new = {'flow': flow, 'story': rec.get('story'),
+    new = {'flow': flow, 'story': rec.get('story') or old.get('story') or story,
            'subject': {'session': rec['subject'].get('session')},
            'starts': max(len(rec['starts']), old.get('starts', 0))}
     if new != old:

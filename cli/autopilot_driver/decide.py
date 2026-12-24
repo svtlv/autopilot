@@ -139,7 +139,7 @@ def new_record(flow, event, subject, timeout, recovery=None):
                'command': None, 'starts': [], 'outcome': None, 'summary': None, 'qid': None,
                'file_sha': None, 'check': None, 'problem': None, 'driver_question': None,
                **({'recovery': recovery} if recovery else {})}
-        save(rec)
+        save(rec, decidebudget.story_of(rec, flows.load_flow(flow) or {}))
     return rec
 
 

@@ -500,7 +500,7 @@ def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):
     """The record of the decision ref is lost, and its recovery gave no result: nobody guesses an
     answer. A story of `steps` gets the action `stop` with no user, which blocks it only. Else one
     driver question comes, and then `gave_up`; a review prompt with no start left needs none."""
-    story = decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
+    story = view['story'] or decidebudget.session_story(flow, sid, flows.load_flow(flow) or {})
     if conductanswer.blockable(flow, story):
         return {'did': 'stop', 'key': key, 'ref': ref, 'qid': None, 'reason': kind.stop_reason,
                 'by': conductanswer.RECOVERY}

@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeresume, common, conductanswer, conductepic, conductfix, conductor, conductprompt, decide,
-    decidecli, decidelost, decidestore, flows, publish, questions, simpleexplain)
+    changeresume, common, conductanswer, conductepic, conductfix, conductprompt, decide, decidecli,
+    decidelost, decidestore, flows, publish, questions, simpleexplain)
 import test_autopilot_change_run as change_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor as conductor_tests  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -75,11 +75,6 @@ class Ends(Lost):
 
     def is_active(self):
         self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
-
-    def restart_conductor(self):
-        self.conductor.leases.close()
-        self.conductor = conductor.Conductor(self.flow, 'watchdog')
-        self.addCleanup(self.conductor.leases.close)
 
     def assert_blocked(self, passes=3):
         """Only story 1 and its dependent are blocked. Each later pass, also after a restart of the

@@ -35,7 +35,8 @@ Other decisions:
 - A recovered decision gets a new id. The pointer file `decisions/<id>/replaced.json` links the old id to it. `decide.advance(ref)` follows the pointer before it reads the old record.
 - The new record has the field `recovery` (the old ref), from its first save. Only this field identifies a replacement. `newest_decision` skips such a record.
 - A record with `recovery` that settles `gave-up` is `unrecovered`, also for a reason of `decidecheck.REFUTED`. `decide` asks no driver question for it. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
-- `decisions/<id>/starts.json` keeps the counted starts of a decision and its story. So the story budget also counts a record that cannot be read.
+- `decisions/<id>/starts.json` keeps the counted starts of a decision and its story. So the story budget also counts a record that cannot be read. The story of a prompt comes from its session at the start, because that session can be gone later.
+- A plan or design session with no records, also in the mirror, is a session that ended with no result. It gets the driver question of today, which blocks a story of `steps` when nobody answers (Task 6).
 - The read retry uses `retry` step `record`, cause = decision id. The keys are `record_retries` (default 2) and `record_retry_delay` (default 5m).
 - New modules: `decidelost.py` (the failed read and the recovery) and `decideask.py` (the driver question, moved out of `decide.py`).
 - One more new module: `sessionstop.py`. It holds the stop rules that `conductheal.stop_old` and the recovery share.
@@ -260,11 +261,12 @@ Each caller treats `unreadable` as a wait, also with `stop` or `abandon`. It han
 ### Task 6: Tests of the whole path
 
 **Files:**
-- Modify: `tests/test_autopilot_decision_read.py`
+- Modify: `tests/test_autopilot_decision_read.py`, `tests/test_autopilot_decision_ends.py`
+- Modify, for the faults that these tests found: `decidestore.py`, `decide.py`, `decideask.py`, `conductprompt.py`, `conductheal.py`, `conductstory.py`, `conductor.py`, the module rows of `driver.md`
 
-- [ ] Cover each case of "Done when": a short read failure; a missing record and a damaged record that the mirror gives back while `flow.json` exists; a record that never comes back; a source review that is gone; failures that repeat after a restart of the conductor.
-- [ ] Each case checks that the other stories go on.
-- [ ] Run `python3 -m unittest tests.test_autopilot_decision_read`.
+- [x] Cover each case of "Done when": a short read failure; a missing record and a damaged record that the mirror gives back while `flow.json` exists; a record that never comes back; a source review that is gone; failures that repeat after a restart of the conductor.
+- [x] Each case checks that the other stories go on.
+- [x] Run `python3 -m unittest tests.test_autopilot_decision_read`.
 
 ### Task 7: Limits, documentation and version
 

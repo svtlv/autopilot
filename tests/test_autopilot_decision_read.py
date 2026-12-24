@@ -6,6 +6,9 @@ test_autopilot_decision, and a caller runs in this process over the fixture of i
 restart of the conductor is a new call with the same state folder. A test hides the record
 (`missing`), cuts it (`damaged`) or puts a folder in its place (`denied`: an access error on each
 system).
+
+`WholePath` has the cases of "Done when" of Story 2: full passes of the conductor process, from the
+failed read to what the story does after it, beside a story that goes on.
 """
 import argparse
 import contextlib
@@ -28,7 +31,8 @@ from autopilot_driver import (  # noqa: E402
     decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
     epicstory, flows, mirror, publish, questions, readers, remotes, retry)
 import autopilot_epicgit  # noqa: E402
-import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
+import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
+import test_autopilot_conductor_end as end_tests  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_fix as fix_tests  # noqa: E402
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402
@@ -57,7 +61,8 @@ class Lost:
         if self.stop_fails:
             raise flows.FlowError('another command moves the session now')
         path = Path(sdir) / 'state.json'
-        common.write_json(path, dict(common.read_json(path), status='stopped'))
+        if path.exists():  # the real stop of a session that is gone writes no state
+            common.write_json(path, dict(common.read_json(path), status='stopped'))
         self.stops.append(Path(sdir).name)
         return {'ok': True, 'session': Path(sdir).name, 'status': 'stopped'}
 
@@ -92,6 +97,32 @@ class Lost:
         self.limits(record_retries=0)
         for name in ('decision.json', *others):
             self.path(ref).with_name(name).unlink()
+
+    def lose_record(self, ref, how):
+        """The record of ref is lost for good; its bytes before the loss."""
+        path = self.path(ref)
+        raw = path.read_bytes()
+        path.unlink()
+        if how == 'damaged':
+            path.write_bytes(raw[:len(raw) // 2])
+        return raw
+
+    def mirror_on(self):
+        """The state mirror takes the flow of this test from now on."""
+        self.fence = Path(self.tmp.name).resolve()  # it holds the repository of this test only
+        patcher = mock.patch.dict(os.environ, {mirror.FENCE: str(self.fence)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        path = common.flow_dir(self.flow) / 'flow.json'
+        common.write_json(path, common.read_json(path))  # written again: now the mirror takes it
+
+    def restores(self):
+        return [(e['kind'], e['reason']) for e in self.flow_log('autopilot') if e.get('restored')]
+
+    def restart_conductor(self):
+        self.conductor.leases.close()
+        self.conductor = conductor.Conductor(self.flow, 'watchdog')
+        self.addCleanup(self.conductor.leases.close)
 
     def pointer(self, ref):
         return decidelaunch.pointer(*decide.parse_ref(ref))
@@ -258,31 +289,14 @@ class Mirrored(Lost, decisions.DecisionCase):
     def setUp(self):
         super().setUp()
         self.limits(record_retries=1)
-        self.fence = Path(self.tmp.name).resolve()  # it holds the repository of this test only
-        patcher = mock.patch.dict(os.environ, {mirror.FENCE: str(self.fence)})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        path = common.flow_dir(self.flow) / 'flow.json'
-        common.write_json(path, common.read_json(path))  # written again: now the mirror takes it
+        self.mirror_on()
         self.rec = self.begin()
-
-    def restores(self):
-        return [(e['kind'], e['reason']) for e in self.flow_log('autopilot') if e.get('restored')]
-
-    def lose_record(self, how):
-        """The record is lost for good; its bytes before the loss."""
-        path = self.path(self.rec['ref'])
-        raw = path.read_bytes()
-        path.unlink()
-        if how == 'damaged':
-            path.write_bytes(raw[:len(raw) // 2])
-        return raw
 
     def test_a_lost_record_comes_back_after_its_tries_and_the_same_decision_goes_on(self):
         path = self.path(self.rec['ref'])
         for how in ('missing', 'damaged'):
             with self.subTest(how=how):
-                raw = self.lose_record(how)
+                raw = self.lose_record(self.rec['ref'], how)
                 bad = path.read_bytes() if how == 'damaged' else None
                 if how == 'missing':
                     self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
@@ -311,7 +325,7 @@ class Mirrored(Lost, decisions.DecisionCase):
         self.assertEqual(self.advance(self.rec)['state'], 'running')
 
     def test_with_no_copy_in_the_mirror_the_recovery_comes(self):
-        self.lose_record('missing')
+        self.lose_record(self.rec['ref'], 'missing')
         [copy] = self.fence.glob(f'**/{mirror.MIRROR_DIR}/flows/{self.flow}/decisions/d1/'
                                  'decision.json')
         copy.unlink()
@@ -845,8 +859,7 @@ class OtherStories(Lost, fail_tests.FailCase):
         with self.unreadable(ref, 'damaged'):
             self.end_plan('3')
             self.assertIsNone(self.advance())  # the plan check of story 3
-            self.conductor = conductor.Conductor(self.flow, 'test')
-            self.addCleanup(self.conductor.leases.close)
+            self.restart_conductor()
             self.assertIsNone(self.advance())
             self.assertEqual(self.states()['3'], 'running')
             self.assertEqual((self.refs(run), self.story('1')['run_session']), ([ref], run))
@@ -854,6 +867,229 @@ class OtherStories(Lost, fail_tests.FailCase):
         self.assertIsNone(self.advance())
         self.assertEqual(decide.advance(ref)['state'], 'running')  # the same decision goes on
         self.assertEqual(len(self.run_failed()), 1)
+
+
+class WholePath(Lost, fail_tests.FailCase):
+    """Story 1 has the decision whose record is lost. Each pass is one of the conductor process, and
+    story 3 takes its next step in the same passes."""
+
+    REVIEW = {**prompt_tests.NoStartCase.APPLY, 'id': 1, 'review': {'step': 'apply'}}
+
+    def setUp(self):
+        super().setUp()
+        conductrec.update(self.flow, step='stories')
+
+    # the two decisions of story 1 -----------------------------------------------------------------
+
+    def failed_run(self):
+        """The run of story 1 failed, and the decision for it runs: (the run, the ref)."""
+        run = self.fail_run('1')
+        self.pass_on()
+        [ref] = self.refs(run)
+        return run, ref
+
+    def review(self):
+        """The plan review of story 1 asks which findings to apply, and the decision for it runs: (the
+        plan session, the ref)."""
+        self.pass_on(2)  # the worktrees, then the plan sessions
+        plan = self.story('1')['plan_session']
+        path = self.folder(plan) / 'state.json'
+        common.write_json(path, dict(common.read_json(path), status='waiting', waiting=self.REVIEW,
+                                     review_findings=prompt_tests.NoStartCase.FINDINGS))
+        self.pass_on()
+        [ref] = [v for v in self.record()['handled'].values() if decide.REF_RE.fullmatch(v)]
+        self.assertEqual(self.decision(ref)['event'], 'review-choice')
+        return plan, ref
+
+    # the passes -----------------------------------------------------------------------------------
+
+    def pass_on(self, count=1):
+        for _ in range(count):
+            self.assertIsNone(self.step())
+
+    def beside(self):
+        """One pass in which story 3 takes its next step: its plan is ready, its run starts, or its
+        run is done. Three of them are possible."""
+        before = self.story('3')
+        if before['stage'] == 'plan':
+            self.end_plan('3')
+        elif before['run_session']:
+            self.end(before['run_session'])
+        self.pass_on()
+        after = self.story('3')
+        self.assertNotEqual((after['stage'], after['run_session']),
+                            (before['stage'], before['run_session']))
+
+    def at(self, seconds):
+        return mock.patch.object(common, 'now', return_value=time.time() + seconds)
+
+    # the two ends of story 1 ----------------------------------------------------------------------
+
+    def is_fixed(self, run, ref):
+        """The model of the decision ref resumes the run: story 1 follows the new run to its end."""
+        new = self.resume(run, 'run')
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'resumed the run'})
+        self.pass_on()
+        self.assertEqual(self.story('1')['run_session'], new)
+        self.end(new)
+        self.pass_on()
+        self.assertEqual((self.story('1')['stage'], self.decision(ref)['outcome']),
+                         ('ran', 'fixed'))
+
+    def is_blocked(self):
+        """Story 1 and its dependent are blocked with the owner action, and the flow goes on. A restart
+        changes nothing: no model starts, and no question comes."""
+        models, asks = len(self.launch.calls), len(flows.flow_questions(self.flow))
+        self.restart_conductor()
+        self.pass_on(2)
+        info = flows.load_flow(self.flow)
+        self.assertEqual((self.states()['1'], self.states()['2']), ('blocked', 'blocked'))
+        self.assertIn(flows.requeue_command(self.flow, '1'), info['steps']['1']['reason'])
+        self.assertNotIn(info['state'], flows.QUIET_STATES)
+        self.assertEqual((len(self.launch.calls), len(flows.flow_questions(self.flow))),
+                         (models, asks))
+
+    def owner_action(self, ref):
+        self.assertEqual(self.lost_problems(ref),
+                         [('open', flows.requeue_command(self.flow, '1'))])
+
+    # the cases ------------------------------------------------------------------------------------
+
+    def test_a_short_read_failure(self):
+        run, ref = self.failed_run()
+        self.limits(record_retries=5)
+        for number, how in enumerate(('missing', 'damaged', 'denied'), start=1):
+            with self.subTest(how=how), self.unreadable(ref, how):
+                self.beside()
+                self.assertEqual(self.tries(ref), number)
+        self.is_fixed(run, ref)
+        self.assertEqual((len(self.launch.calls), self.stops, self.lost_problems(ref)), (1, [], []))
+
+    def test_a_missing_and_a_damaged_record_that_the_mirror_gives_back(self):
+        self.mirror_on()
+        run, ref = self.failed_run()
+        self.limits(record_retries=1)
+        self.lose_record(ref, 'missing')
+        self.beside()
+        self.assertEqual(self.restores(), [])  # a try is left
+        self.beside()
+        self.lose_record(ref, 'damaged')
+        self.beside()
+        self.assertEqual([reason for _, reason in self.restores()], [
+            f'decisions/d1/decision.json was {how} in the state folder'
+            for how in ('missing', 'damaged')])
+        self.assertTrue((common.flow_dir(self.flow) / 'flow.json').is_file())
+        self.is_fixed(run, ref)
+        self.assertEqual((len(self.launch.calls), self.stops, self.lost_problems(ref)), (1, [], []))
+
+    def test_a_record_that_never_comes_back_gets_one_new_decision(self):
+        run, ref = self.failed_run()
+        old = self.decision(ref)['session']
+        self.limits(record_retries=2)
+        self.lose_record(ref, 'damaged')
+        for models in (1, 1, 2):
+            self.beside()
+            self.assertEqual(len(self.launch.calls), models)
+        self.assertEqual((self.tries(ref), self.stops, self.refs(run)), (3, [old], [ref]))
+        self.is_fixed(run, decide.current(ref))
+        self.assertEqual((len(self.launch.calls), self.lost_problems(ref)), (2, []))
+
+    def test_a_new_decision_with_no_result_blocks_the_story(self):
+        run, ref = self.failed_run()
+        self.lose(ref)
+        self.beside()
+        new = decide.current(ref)
+        for _ in range(fail_tests.STARTS):
+            self.assertEqual(self.states()['1'], 'running')
+            self.model_ends(new, {'outcome': 'gave-up', 'summary': 'no fix found'})
+            self.pass_on()
+        self.is_blocked()
+        self.owner_action(ref)
+        self.assertEqual(len(self.launch.calls), 1 + fail_tests.STARTS)
+        self.beside()
+
+    def test_a_source_review_with_no_session_record_blocks_the_story(self):
+        plan, ref = self.review()
+        self.lose(ref)
+        (self.folder(plan) / 'session.json').unlink()
+        self.beside()
+        self.is_blocked()
+        self.owner_action(ref)
+        self.assertEqual((len(self.launch.calls), flows.flow_questions(self.flow)), (1, []))
+        self.assertIn(plan, self.stops)
+        self.beside()
+
+    def test_a_source_review_with_no_findings_blocks_the_story(self):
+        plan, ref = self.review()
+        self.lose(ref)
+        path = self.folder(plan) / 'state.json'
+        common.write_json(path, dict(common.read_json(path), review_findings=[]))
+        self.beside()
+        self.is_blocked()
+        self.owner_action(ref)
+        self.assertEqual((len(self.launch.calls), flows.flow_questions(self.flow)), (1, []))
+        self.beside()
+
+    def test_a_source_review_whose_folder_is_gone_blocks_the_story_after_its_question(self):
+        """The decision is `closed`, and its plan session never ends: the story must not wait for it."""
+        plan, ref = self.review()
+        self.lose(ref)
+        self.assertIn(Path(self.tmp.name), self.folder(plan).parents)  # the folder of this test
+        shutil.rmtree(self.folder(plan))
+        self.beside()
+        self.pass_on()
+        self.assertEqual((decide.advance(ref)['state'], self.lost_problems(ref)),
+                         ('closed', [('solved', None)]))
+        [q] = self.story_asks()
+        self.assertEqual((q['options'], q['recommend']['choice']),
+                         ([conductor.STOP_FLOW, 'Plan again'], 1))
+        prompt_tests.timer_answer(self.flow, q['qid'])
+        self.beside()
+        self.is_blocked()
+        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_failures_that_repeat_after_each_restart_of_the_conductor(self):
+        run, ref = self.failed_run()
+        self.limits(record_retries=2, record_retry_delay='5m')
+        self.lose_record(ref, 'missing')
+        for number in (1, 2, 3):
+            with self.at(301 * (number - 1)):
+                # the second pass is in the delay, or after the recovery: it counts nothing more
+                for one in (self.pass_on, self.beside) if number == 1 else (self.beside, self.pass_on):
+                    self.restart_conductor()
+                    one()
+                    self.assertEqual((self.tries(ref), len(self.launch.calls)),
+                                     (number, 2 if number == 3 else 1))
+        # each new record is lost too, until the story has no decision start left
+        self.limits(record_retries=0, story_decision_starts=3)
+        for models in (3, 3):
+            newest = decide.current(ref)
+            self.lose_record(newest, 'missing')
+            self.restart_conductor()
+            self.pass_on()
+            self.assertEqual(len(self.launch.calls), models)
+        self.assertEqual(newest, f'{self.flow}.d3')
+        self.is_blocked()
+        self.owner_action(newest)
+
+
+class WholeDesign(Lost, conductor_tests.ConductCase):
+    """The design stage has no other story: a source that is gone gets the driver question of today."""
+
+    def test_a_design_session_whose_folder_is_gone_asks_and_the_flow_does_not_stop(self):
+        self.ask()
+        self.assertIsNone(self.step())
+        ref = f'{self.flow}.d1'
+        self.lose(ref)
+        self.assertIn(Path(self.tmp.name), self.sdir.parents)  # the folder of this test
+        shutil.rmtree(self.sdir)
+        for _ in range(3):
+            self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((q['options'], q['recommend']),
+                         ([conductor.STOP_FLOW, conductor.DESIGN_AGAIN], None))
+        self.assertEqual((decide.advance(ref)['state'], len(self.launch.calls)), ('closed', 1))
+        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.QUIET_STATES)
 
 
 if __name__ == '__main__':

@@ -120,6 +120,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A retry that waits can start a model after the user answered the prompt.
 70. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
     The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
+71. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
+    The story stays in the stage `run` with no question. A plan session with no records gets one.
 
 ## Not worth doing now (`worth: no`)
 

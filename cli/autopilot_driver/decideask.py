@@ -109,8 +109,10 @@ def ask(rec):
     if not drop_questions(rec, 'the decision model gave up'):
         return None
     qid, end = None, recovery_end(rec)
-    if end:  # the problem names the lost decision: its caller knows that id only
-        decidetries.lost(dict(rec, id=decidestore.parse_ref(rec['recovery'])[1]), end,
+    if end:  # the problem names the lost decision and its story: its caller knows that id only
+        flow, did = decidestore.parse_ref(rec['recovery'])
+        story = decidebudget.kept_starts(flow, did, flows.load_flow(flow) or {})[0]
+        decidetries.lost(dict(rec, id=did, story=story), end,
                          f"the new decision {rec['ref']} gave no result: {rec.get('problem')}")
     else:
         qid = asked_before(rec, question_text(rec)) or add(rec)
