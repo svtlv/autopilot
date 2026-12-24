@@ -91,6 +91,9 @@ EPIC = textwrap.dedent('''\
     ''')
 
 
+CONFIG_PATHS = timing.autopilot_config_paths  # the real one: TempCase replaces it
+
+
 class TempCase(unittest.TestCase):
     """A temporary state folder, home, config and a repository folder with the epic."""
 
@@ -139,6 +142,31 @@ class WriteExplain(TempCase):
         self.assertIn('No open question names a story.', text)
         self.assertIn('No decision was made without the user.', text)
         self.assertIn('**Design check: redesign', text)
+
+    def test_the_explanation_names_the_limit_of_active_stories(self):
+        config = self.tmp / 'active.config'
+        cases = ((None, 'At most 3 stories run at the same time.',
+                  'run in parallel, at most 3 stories at the same time.'),
+                 (5, 'At most 5 stories run at the same time.',
+                  'run in parallel, at most 5 stories at the same time.'),
+                 (1, 'At most 1 story runs at the same time.',
+                  'run one at a time, at most 1 story at the same time.'))
+        with mock.patch.object(timing, 'autopilot_config_paths', lambda repo=None: [config]):
+            for value, summary, note in cases:
+                with self.subTest(value=value):
+                    if value:
+                        config.write_text(f'[epic]\nmax_active_stories = {value}\n',
+                                          encoding='utf-8')
+                    text = self.explain()
+                    self.assertIn(summary, text)
+                    self.assertIn(note, text)
+
+    def test_the_limit_comes_from_the_repository_of_the_flow(self):
+        own = self.repo / '.autopilot/config'
+        own.parent.mkdir()
+        own.write_text('[epic]\nmax_active_stories = 5\n', encoding='utf-8')
+        with mock.patch.object(timing, 'autopilot_config_paths', CONFIG_PATHS):
+            self.assertIn('At most 5 stories run at the same time.', self.explain())
 
     def test_an_absolute_epic_path_gives_the_same_file(self):
         self.assertEqual(self.explain(str(self.epic)), self.explain())

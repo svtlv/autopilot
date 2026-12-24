@@ -1,4 +1,5 @@
-"""Durations, the response-time policy and the policy, timer and ask-timer commands."""
+"""Durations, the response-time policy, the limit of active stories and the policy, timer and
+ask-timer commands."""
 import os
 import re
 import time
@@ -6,7 +7,7 @@ from pathlib import Path
 
 from . import common
 from .common import die, emit, now, read_json, state_root, write_json
-from .ini import ini_active
+from .ini import global_autopilot_config, merged, read_lines
 
 
 def go_duration(text):
@@ -44,6 +45,12 @@ POLICY = {
 }
 
 
+# the number of stories of one epic that plan, run or merge at the same time, and the key of the
+# autopilot config that changes it: `[epic] max_active_stories`
+MAX_ACTIVE = 3
+EPIC_SECTION, ACTIVE_KEY = 'epic', 'max_active_stories'
+
+
 # the reason of an implement decision that `[timeouts] decide = 0` made: nobody was asked
 NOT_ASKED = 'decide = 0'
 
@@ -63,11 +70,6 @@ def parse_duration(text):
     return value
 
 
-def global_autopilot_config():
-    """The autopilot config of the user."""
-    return Path(os.environ.get('AUTOPILOT_CONFIG') or Path.home() / '.config/autopilot/config')
-
-
 def autopilot_config_paths(repo=None):
     """Global then repository autopilot config; the repository file wins."""
     paths = [global_autopilot_config()]
@@ -79,21 +81,41 @@ def autopilot_config_paths(repo=None):
 
 def autopilot_config(section, repo=None):
     """Merged [section] of ~/.config/autopilot/config (AUTOPILOT_CONFIG) and <repo>/.autopilot/config
-    (repo: the repository, else the one of the current folder)."""
-    values = {}
-    for cfg in autopilot_config_paths(repo):
-        if cfg.exists():
-            for sec, key, value in ini_active(cfg.read_text(encoding='utf-8')):
-                if sec == section:
-                    values[key] = value
-    return values
+    (repo: the repository, else the one of the current folder).
+
+    OSError or ValueError when a file cannot be read. ini.read_lines refuses a pipe and a large
+    file, so this call cannot block a caller that holds a lock.
+    """
+    return merged(autopilot_config_paths(repo), read_lines).get(section, {})
+
+
+def parse_active(text):
+    """The limit of active stories: a whole number of 1 or more, else ValueError."""
+    number = str(text).strip()
+    if not re.fullmatch('[0-9]+', number) or int(number) < 1:
+        raise ValueError(f'bad number of active stories: {number}')
+    return int(number)
+
+
+def max_active(repo=None):
+    """The limit of active stories of repo (else of the repository of the current folder).
+
+    The last file of autopilot_config_paths that sets the key counts. MAX_ACTIVE with no key,
+    with a bad value and with a file that cannot be read.
+    """
+    try:
+        value = autopilot_config(EPIC_SECTION, repo).get(ACTIVE_KEY)
+        return MAX_ACTIVE if value is None else parse_active(value)
+    except (OSError, ValueError):
+        return MAX_ACTIVE
 
 
 def load_policy(bad=None):
     """{key: {'timeout': s|None, 'remind_before': s|None, 'about': str}} after overrides.
 
     A value that cannot be read raises ValueError. With a list `bad`, its key goes into the list
-    and keeps the built-in time.
+    and keeps the built-in time. A file that cannot be read always raises: its built-in times
+    could answer a question that the user set to `never`.
     """
     policy = {k: {'timeout': t, 'remind_before': r, 'about': a} for k, (t, r, a) in POLICY.items()}
     overrides = dict(autopilot_config('timeouts'))

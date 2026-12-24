@@ -34,7 +34,7 @@ repo/
 │   ├── .gitignore                written by ralphex (progress/, worktrees/)
 │   └── scripts/codex-agrouter.sh Codex through the router, committed, executable
 ├── .autopilot/
-│   └── config                    full commented template: [timeouts] and [decision], committed
+│   └── config                    full commented template: [timeouts], [decision] and [epic], committed
 ├── .agrouter/
 │   ├── config                    full commented template: provider, quota prefix, CLIs, limits; no key, committed
 │   └── .gitignore                written by agrouter (logs/)
@@ -48,7 +48,7 @@ lives only in the user's global router config or the environment.
 | `~/.config/agrouter/config` (`AGROUTER_CONFIG_DIR`) | user | **API key** and classifier `url` of each provider (and the provider, for repositories without their own config) |
 | `.agrouter/config` | repository | classifier provider, Codex quota prefix, disabled CLIs, limits for this project's docs. **Never a key or a `url`.** |
 | `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times |
-| `.autopilot/config` | repository | response times (`[timeouts]`) and, with no router, the decision model (`[decision]`) for this project |
+| `.autopilot/config` | repository | response times (`[timeouts]`), with no router the decision model (`[decision]`) and the limit of active stories of an epic (`[epic] max_active_stories`) for this project |
 | `~/.config/ralphex/config` (`RALPHEX_CONFIG_DIR`) | user | personal defaults (often `plan_model` and `design_model`), notifications |
 | `.ralphex/config` | repository | command, executor, models, review tool, limit waiting |
 | `.ralphex/scripts/codex-agrouter.sh` (`.cmd` + `.py` on Windows) | repository | Codex wrapper |
@@ -61,6 +61,12 @@ config pins a key the recipe routes (for example `plan_model = opus:high`),
 show it and ask whether this repository inherits it or overrides it. A
 global `design_model` (for example `opus:high`) is shown the same way: ask
 whether this repository inherits it or overrides it with `:`.
+
+`[epic] max_active_stories` sets how many stories of an epic are active at the
+same time (default 3). Offer this setting only when the output of
+`AP config-summary` holds `max_active_stories`. An older CLI accepts the key in
+`config-set` and then ignores it. With no field, show no row and do not set the
+key.
 
 ## The Config Table
 

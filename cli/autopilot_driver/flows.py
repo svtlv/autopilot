@@ -8,10 +8,10 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, layout
+from . import common, layout, timing
 from .common import FLOW_ID_RE, die, emit, now, read_json, session_active, write_json
 from .design import (
-    ACTIVE_STATES, MAX_ACTIVE, blob_hash, check_design, design_problem, ready,
+    ACTIVE_STATES, blob_hash, check_design, design_problem, ready,
     step_brief)
 from .wake import host_session_id, own_agent, own_tab
 from .worktree import dirty_snapshot
@@ -45,6 +45,10 @@ STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'pla
 
 class FlowError(ValueError):
     """A flow command that cannot be done; the text says why and what to do."""
+
+
+class SlotsFull(FlowError):
+    """No slot is free for one more active story: the story waits, it did not fail."""
 
 
 def new_flow_id():
@@ -232,8 +236,13 @@ def step_list(info):
             for sid, s in (info.get('steps') or {}).items()]
 
 
+def max_active(info):
+    """The limit of active stories of the flow: the config of its repository decides."""
+    return timing.max_active(info.get('repo'))
+
+
 def ready_steps(info):
-    return ready(step_list(info), info.get('steps') or {})
+    return ready(step_list(info), info.get('steps') or {}, max_active(info))
 
 
 def set_design(flow, path, repo=None):
@@ -311,10 +320,10 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
 
     A failed or blocked step blocks every step that needs it; a retry (failed or blocked
     back to queued) frees them again. `planning` needs every dependency done and a free
-    slot (at most MAX_ACTIVE active steps). extra holds more step fields to record. A value
-    that is callable gets the step and returns the value, so it reads the step inside the lock.
-    drop: step fields to remove in the same write (the conductor blocks a story with no leftover
-    `conflicts`).
+    slot (at most max_active(info) active steps), else SlotsFull. extra holds more step fields
+    to record. A value that is callable gets the step and returns the value, so it reads the step
+    inside the lock. drop: step fields to remove in the same write (the conductor blocks a story
+    with no leftover `conflicts`).
     """
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
@@ -343,9 +352,10 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                 raise FlowError(f"step {sid} waits for step(s) {', '.join(waiting)}: a step "
                                 'starts only after every dependency is merged (done)')
             active = [k for k, s in steps.items() if k != sid and s.get('state') in ACTIVE_STATES]
-            if len(active) >= MAX_ACTIVE:
-                raise FlowError(f"{len(active)} steps are active ({', '.join(active)}): at most "
-                                f'{MAX_ACTIVE} steps plan, run or merge at the same time')
+            limit = max_active(info)
+            if len(active) >= limit:
+                raise SlotsFull(f"{len(active)} steps are active ({', '.join(active)}): the limit "
+                                f'of steps that plan, run or merge at the same time is {limit}')
         step['state'] = state
         for name, value in (('reason', reason), ('plan', plan), ('session', session), ('pr', pr),
                             *(extra or {}).items()):

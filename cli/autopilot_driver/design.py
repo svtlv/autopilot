@@ -7,8 +7,6 @@ from . import layout
 from .common import emit, one_line
 from .plancheck import scan
 
-# at most this many steps plan, run or merge at the same time (rate limits; not a setting)
-MAX_ACTIVE = 3
 ACTIVE_STATES = ('planning', 'running', 'merging')
 SCOPE_LIMIT = 2000  # characters of step scope in a plan description (Windows command lines)
 TABLE_START = '<!-- autopilot:steps -->'
@@ -194,11 +192,11 @@ def state_of(states, sid):
     return (value.get('state') or 'queued') if isinstance(value, dict) else value
 
 
-def ready(steps, states):
+def ready(steps, states, limit):
     """Queued steps whose dependencies are all `done`, in file order, while slots are free.
 
-    At most MAX_ACTIVE steps are active (planning, running or merging) at a time. A step
-    without a state is queued.
+    At most limit steps are active (planning, running or merging) at a time. A step without a
+    state is queued.
     """
     deps = dependency_map(steps)
     active = sum(1 for sid in deps if state_of(states, sid) in ACTIVE_STATES)
@@ -211,7 +209,7 @@ def ready(steps, states):
             continue
         if all(state_of(states, dep) == 'done' for dep in deps[sid]):
             out.append(sid)
-    return out[:max(0, MAX_ACTIVE - active)]
+    return out[:max(0, limit - active)]
 
 
 def section_problems(lines):

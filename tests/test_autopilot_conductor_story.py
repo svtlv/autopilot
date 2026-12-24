@@ -224,6 +224,32 @@ class Restarts(StoryCase):
         self.assertIsNone(self.story('1')['plan_session'])
 
 
+class Slots(StoryCase):
+    def setUp(self):
+        super().setUp()
+        self.config = Path(self.tmp.name) / 'active.config'  # the fixture reads no config file
+        patcher = mock.patch.object(timing, 'autopilot_config_paths',
+                                    lambda repo=None: [self.config])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def limit(self, value):
+        self.config.write_text(f'[epic]\nmax_active_stories = {value}\n', encoding='utf-8')
+
+    def test_a_slot_taken_after_the_ready_list_makes_the_story_wait(self):
+        ready = flows.ready_steps(flows.load_flow(self.flow))
+        self.assertEqual(ready, ['1', '3'])
+        self.limit(1)
+        flows.set_step(self.flow, '1', 'planning')
+        step = flows.load_flow(self.flow)['steps']['3']
+        self.assertIsNone(conductstory.worktree(self.conductor, '3', step, ready))
+        self.assertEqual((self.opens, self.states()['3'], self.story_asks()),
+                         (['3'], 'queued', []))
+        self.limit(2)  # a later pass tries again
+        self.assertIsNone(conductstory.worktree(self.conductor, '3', step, ready))
+        self.assertEqual((self.states()['3'], self.story('3')['stage']), ('planning', 'plan'))
+
+
 class Questions(StoryCase):
     """A refused start or a plan that the runner cannot use: one driver question of the story."""
 

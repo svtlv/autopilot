@@ -18,11 +18,9 @@ Note: each box is one stage of the story record (`conductrec.story`). A pass doe
 each story, so a conductor that starts again continues each story at the stage of its record.
 
 Rules:
-- The start path: `flows.ready_steps` gives the stories to start (at most `MAX_ACTIVE` stories
-  are active). It is the one "next ready story" path, also after a merge (Story 12). A quiet or
-  finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`). A story that
-  is queued again (`requeued`: also from `planning`, or with no pass in its end state) starts
-  at `worktree` with a new plan session.
+- The start path: `flows.ready_steps` gives the stories to start, up to `flows.max_active`. A quiet
+  or finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`). A `requeued`
+  story starts at `worktree` with a new plan session.
 - Each step reads the story record and the story of `flow.json` first, and finds its earlier
   work before a start: the worktree of a story in `planning`, the plan session of the story that
   `superseded` does not name, and the run session that the run-step journal marked in
@@ -282,6 +280,8 @@ def worktree(conductor, sid, step, ready):
     try:
         with contextlib.redirect_stdout(out):
             made = steps.open_step(flow, sid)
+    except flows.SlotsFull:  # the limit became lower after the ready list: not a failed start
+        return None
     except FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
         note(flow, f'the conductor could not open the worktree of story {sid}',

@@ -6,7 +6,7 @@
       "task_model": "opus:medium",
       "review_model": "sonnet:medium"
     },
-    "decision": "sonnet:medium",
+    "decision": "opus:medium",
     "review": {
       "codex_model": "gpt-6.2-sol",
       "codex_reasoning_effort": "high"

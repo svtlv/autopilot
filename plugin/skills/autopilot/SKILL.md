@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.4.0"
+  version: "2.5.0"
 ---
 
 # Autopilot
@@ -161,7 +161,8 @@ The setting is the consent to run and to open the pull request.
    `references/orchestrator.md`).
 2. A yes records the approved revision. The conductor runs `design start`:
    the integration branch `epic/<slug>` and its worktree.
-3. The conductor runs each ready story, at most 3 at a time: plan, run,
+3. The conductor runs each ready story, at most 3 by default
+   (`[epic] max_active_stories`) at a time: plan, run,
    publish, CI wait and merge ("The Conductor" in
    `references/orchestrator.md`). A story starts only after all its
    dependencies are merged. The approved epic is the consent: a story plan

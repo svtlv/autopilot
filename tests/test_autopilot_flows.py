@@ -104,5 +104,68 @@ class FlowRepo(Repo):
         self.edit_flow_json(flow, steps=info['steps'])
 
 
+class ActiveStories(FlowRepo):
+    """The limit of active stories comes from the autopilot config of the flow repository."""
+
+    def limit(self, value):
+        self.write('.autopilot/config', f'[epic]\nmax_active_stories = {value}\n')
+
+    def ready(self, flow):
+        return flows.ready_steps(flows.load_flow(flow))
+
+    def start(self, flow, *ids):
+        for sid in ids:
+            flows.set_step(flow, sid, 'planning')
+
+    def test_the_default_gives_three_stories_and_refuses_a_fourth(self):
+        flow = self.design_flow(FLAT)
+        ready = self.ready(flow)
+        self.assertEqual(len(ready), 3)
+        self.start(flow, *ready)
+        self.assertEqual(self.ready(flow), [])
+        fourth = next(sid for sid in self.states(flow) if sid not in ready)
+        with self.assertRaisesRegex(flows.SlotsFull, 'at the same time is 3'):
+            self.start(flow, fourth)
+        self.assertEqual(self.states(flow)[fourth], 'queued')
+
+    def test_a_higher_value_gives_more_stories(self):
+        flow = self.design_flow(FLAT)
+        self.limit(5)
+        ready = self.ready(flow)
+        self.assertEqual(len(ready), 5)
+        self.start(flow, *ready)
+        self.assertEqual(list(self.states(flow).values()).count('planning'), 5)
+
+    def test_the_value_one_gives_one_story_and_the_error_names_it(self):
+        flow = self.design_flow(FLAT)
+        self.limit(1)
+        first, second = list(self.states(flow))[:2]
+        self.assertEqual(self.ready(flow), [first])
+        self.start(flow, first)
+        with self.assertRaisesRegex(flows.SlotsFull, 'at the same time is 1$'):
+            self.start(flow, second)
+
+    def test_a_lower_value_during_a_flow_stops_no_active_story(self):
+        flow = self.design_flow(FLAT)
+        active = self.ready(flow)
+        self.start(flow, *active)
+        self.limit(2)
+        self.assertEqual(self.ready(flow), [])
+        states = self.states(flow)
+        self.assertEqual([states[sid] for sid in active], ['planning'] * 3)
+        flows.set_step(flow, active[0], 'running')  # an active story still moves on
+
+    def test_a_merging_story_holds_a_slot(self):
+        flow = self.design_flow(FLAT)
+        self.limit(1)
+        first, second = list(self.states(flow))[:2]
+        steps = self.flow_json(flow)['steps']
+        steps[first]['state'] = 'merging'  # only design merge sets it
+        self.edit_flow_json(flow, steps=steps)
+        self.assertEqual(self.ready(flow), [])
+        with self.assertRaisesRegex(flows.SlotsFull, 'at the same time is 1$'):
+            self.start(flow, second)
+
+
 if __name__ == '__main__':
     unittest.main()

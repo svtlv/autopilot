@@ -100,8 +100,9 @@ or the mirror.
 | SIMPLE | Plan, explanation, implement question, run, publish. The flow ends at the publish: the user merges the request | "The SIMPLE Stages" |
 | Epic | `ralphex --design` with its draft, the design check, the design-review question and `design start`. Then for each story: plan, run, publish, CI wait and merge. Then the gate of the epic: the base into `epic/<slug>`, the final pull request, and its conflict and checks, until the request can merge | "The Conductor", "The Story Stages", "The End Stages", "The epic step" |
 
-Each story starts only after all its dependencies are merged. The driver
-allows at most 3 active stories (planning, running or merging). Failed
+Each story starts only after all its dependencies are merged. The number of
+active stories (planning, running or merging) is at most 3 by default
+(`[epic] max_active_stories`). Failed
 checks and a merge conflict start a decision model ("The Decision Model").
 A conflict that the model cannot fix comes to the user as a question.
 
