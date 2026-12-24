@@ -85,6 +85,7 @@ def path_without(name, path):
 
 for variable in [name for name in os.environ if name.startswith('ORCA_')]:
     del os.environ[variable]
+os.environ.pop('AUTOPILOT_DECISION', None)  # a fix model can run the tests
 os.environ['PATH'] = path_without('orca', os.environ.get('PATH', ''))
 
 

@@ -8,8 +8,8 @@ the commit, also for the final request. The texts hold ids and fixed words only,
 questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
 flow (`NO_TIMER`).
 
-Layer: it imports `ciwait`, `conductfix`, `epicstory` and `retry`. Only `conductend` and
-`conductepic` import it.
+Layer: it imports `ciwait`, `conductfix`, `epicstory` and `retry`. Only `conductend`,
+`conductepic` and `publishretry` import it.
 """
 from . import ciwait, conductfix, epicstory, retry
 
@@ -36,7 +36,8 @@ WITH_NO_PROOF = {
                    'find out why the check does not end', 'unfinished'),
     'skip-refused': ('the host does not accept a skipped required check',
                      'run the skipped check, or change the rule of the branch', 'skipped'),
-    'closed': ('the pull request was closed with no merge', 'open the pull request again', None),
+    'closed': ('the pull request was closed with no merge',
+               'open the pull request again, or run the publish command by hand', None),
     'unknown': ('the driver could not read the checks from the host',
                 'look at the login of gh or glab and at the pull request', None),
     'other-head': ('the pull request has another commit than the published one',

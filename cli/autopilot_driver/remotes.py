@@ -234,14 +234,20 @@ def fetch_pushed(folder, remote, branch, timeout=300):
                             timeout=timeout, env=env)
 
 
-def remote_sha(folder, remote, branch):
-    """The commit of branch where a push to remote goes: '' without such a branch, None on error."""
+def remote_read(folder, remote, branch):
+    """(commit, '') of branch where a push to remote goes ('' without such a branch), or (None,
+    the error text of Git). The error text holds no login of a URL."""
     target, env = push_target(folder, remote)
     ref = f'refs/heads/{branch}'
     code, out = common.run_quiet(['git', 'ls-remote', '--heads', target, ref],
-                                 cwd=folder, timeout=60, env=env, stderr=False)
+                                 cwd=folder, timeout=60, env=env, stderr='on-failure')
     if code != 0:
-        return None
+        return None, re.sub(r'(\w+://)[^/\s\'"]*@', r'\1', out or '')
     # the pattern of ls-remote matches the end of a name: refs/heads/x/refs/heads/<branch> too
     lines = (line.partition('\t') for line in out.splitlines())
-    return next((sha for sha, _, name in lines if name == ref), '')
+    return next((sha for sha, _, name in lines if name == ref), ''), ''
+
+
+def remote_sha(folder, remote, branch):
+    """The commit of branch where a push to remote goes: '' without such a branch, None on error."""
+    return remote_read(folder, remote, branch)[0]

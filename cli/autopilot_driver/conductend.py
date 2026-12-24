@@ -51,6 +51,8 @@ Rules (the end rule has its own in `conductover`):
   and no merge.
 - A newer run of the story replaces the work: the story goes back to the stage `run`. It, a requeue
   and an end with no merge stop the fix model and cancel the open question (`release`).
+- A publish follows the retry rule (`publishretry`): a temporary error gets new tries, and only the
+  last one asks. A closed request asks nothing: the story gets no proof.
 - With no network, a refused publish or merge asks nothing: a later pass tries it again. Else it, and
   the end of the `merge-conflict` cycle, get one driver question (`ask`, fixed text and ids only).
   `Try again` resets the cause first and clears the question after it. Each other answer runs the
@@ -72,7 +74,7 @@ Rules (the end rule has its own in `conductover`):
 
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductover`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
-`conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge` and `retry`.
+`conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge`, `publishretry` and `retry`.
 `conductstart`, `conductstory`, `conductepic` and `conductsimple` import it.
 """
 import functools
@@ -80,7 +82,7 @@ import functools
 from . import (
     changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprogress,
     conductprompt, conductpush, conductrec, conductstop, decide, epicmerge, flowdone, flows,
-    openmerge, retry)
+    openmerge, publishretry, retry)
 from .conductasks import (  # the fixed texts and the problem of a missing proof
     ASKS, CI_OTHER, PROOF, REFUSED, STOP_FLOW, TRY_AGAIN, WHYS, WITH_NO_PROOF, ask_text, proof_key,
     solve_problems, write_problem)
@@ -147,18 +149,15 @@ def follow_run(flow, sid, story):
     return True
 
 
-def step_of(flow, sid):
-    """The story of flow.json now."""
-    return ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+step_of = publishretry.step_of
 
 
 # the publish ---------------------------------------------------------------------------------
 
 def publish_stage(conductor, sid, step, story, info):
-    """The stage `ran`: publish the run once, then wait for its checks. Only a remote with no host has
-    no checks to wait for. A merge of the integration branch that is open in the worktree ends
-    first."""
-    flow, session = conductor.flow, story['run_session']
+    """The stage `ran`: one try of the publish, then the wait for its checks (`publishretry`). A
+    merge of the integration branch that is open in the worktree ends first."""
+    flow = conductor.flow
     try:
         kept = openmerge.settle_worktree(flow, sid, step.get('worktree'))
     except openmerge.FAILURES as exc:
@@ -169,29 +168,10 @@ def publish_stage(conductor, sid, step, story, info):
         note(flow, f'the publish of story {sid} waits for the open merge in its worktree',
              'a fix attempt finishes the merge first')
         return None
-    if conductpush.published(flow, sid, step, session) and not conductpush.unpublished(step):
-        problem = conductpush.fast_forward(flow, sid, step)
-        if problem:
-            return refused(conductor, sid, 'publish', problem)
-    if not conductpush.published(flow, sid, step, session) or conductpush.unpublished(step):
-        out, problem = conductpush.publish_story(flow, sid, session, step.get('worktree'))
-        step = step_of(flow, sid)
-        if not problem and not conductpush.published(flow, sid, step, session):
-            problem = common.one_line(out.get('skipped')) or 'the publish recorded no request'
-        if problem:
-            return refused(conductor, sid, 'publish', problem)
-        note(flow, f'the conductor published story {sid}', step.get('pr') or out.get('skipped'))
-    pr, sha = step.get('pr'), step.get('published_sha')
-    progress = conductrec.stage_progress(story, publish={'sha': sha, 'pr': pr})
-    if conductpush.no_host(flow):  # ci=None: no old request for the merge to compare
-        conductrec.update_story(flow, sid, stage='merge', ci=None, progress=progress)
-        note(flow, f'story {sid} goes on with no CI wait', 'its remote has no host')
-    else:  # also with no request: nobody can read its checks, so the wait ends with no proof
-        conductrec.update_story(flow, sid, stage='ci', progress=progress,
-                                ci=conductci.new(pr, sha))
-        note(flow, f'the conductor waits for the checks of story {sid}',
-             pr or 'the story has no pull request')
-    return None
+    kind, problem = publishretry.story_stage(flow, sid, step, story)
+    if kind == publishretry.CLOSED:
+        return no_proof(flow, sid, 'closed')
+    return refused(conductor, sid, 'publish', problem) if kind == publishretry.REFUSED else None
 
 
 # the checks ----------------------------------------------------------------------------------
@@ -566,6 +546,8 @@ def wait_ask(conductor, sid, story):
         return conductstop.stop_story(
             conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
             functools.partial(conductstop.reask_story, conductor, sid, asked, q))
+    if why == 'publish':
+        retry.renew(flow, publishretry.STEP, sid, story['run_session'])
     if why in (CI, MERGE):
         conductfix.renew(flow, sid, why, q)
     if why in (CI, CI_OTHER):  # the user can have pushed a fix. A timer starts no new wait

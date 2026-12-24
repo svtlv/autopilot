@@ -5,7 +5,10 @@
 request can merge into the base as it is now. Each pass of the gate reads the state again (the remote
 only once for each `ciwait.POLL_S`, or at a new head of the branch: `epicready.sync_due`):
 
-    every story done ──► keep_open ──► sync: the base into epic/<slug>, pushed
+    every story done ──► keep_open ──► dirty epic worktree? ──► wait (`epicdirty`), then the
+                                           │                    request from the pushed commits
+                                           ▼ clean
+                                  sync: the base into epic/<slug>, pushed
                                            │ conflict ──► fix cycle `merge-conflict` (epic)
                                            ▼
                                   not published? ──► design publish (close=False)
@@ -30,6 +33,10 @@ Rules:
 - A fix cycle that is open goes on first (`due`): while its decision goes on, and while the CI record
   says `failed`. After `LATER`, the gate reads the checks again. A cycle that ended with `FIXED` is
   renewed (`conductend.renewed`), so the next event starts a new cycle.
+- Files that are not committed in the epic worktree hold the base merge and the publish. The
+  conductor keeps them and looks again (step `worktree`, `epicdirty`). After the last try it opens
+  the final request from the pushed commits (`epicdirty.from_pushed`) and asks `epic-publish`.
+  While stories are left (`base_cycle`), it only asks. `Try again` gives new tries.
 - Before an attempt of `merge-conflict`, the saved work of an earlier merge comes back into the epic
   worktree (`openmerge.epic_work`). While stories are left, `base_cycle` goes on with this cycle.
 - A fix model that ended with no result can have made its commit (`conductfix.TAKEN`). The driver
@@ -43,11 +50,17 @@ Rules:
   such merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and
   the driver judges the last head. A fix and `Try again` start this count again: they write the head
   into `base_since`.
+- The final publish and the base merge follow the retry rule (`publishretry`), each with its own
+  count: a temporary error gets new tries, and only the last one asks. So the commits of a publish
+  whose push failed are not pushed outside the rule. `Try again` of each question of the epic step
+  gives new tries.
 - The questions of the epic step are in the record field `epic` ({pr, ask, synced, base_since}). They
   have no timer, except `epic-no-pr` (`conductasks.NO_TIMER`): only the user stops the flow. A reply
   that is no option counts as `Try again`. `Try again` renews the cycles and the wait of the head.
 - A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
   conductor passes `close=False` and closes the flow itself (`closed`, `flowdone.close_epic`).
+- The conductor opens no new final request after a closed one, or after a merged one without the
+  head of `epic/<slug>` (`prhost.existing_pr`): it asks `epic-user`, with no timer.
 - A flow with a story that is not `done` has no final request: its draft stays (`NO_EPIC_PR`).
 - The news lines are notes with the key `epic_stage` (`epicstage`): `final checks`, `base merged
   into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge` and `waiting for
@@ -60,22 +73,21 @@ Rules:
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
-`epicready`, `epicstage`, `epicstory`, `epicsync`, `flowdone`, `flows`, `openmerge`, `retry`, `steps`
-and `common`. Only `conductstory` imports it.
+`epicdirty`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `flowdone`, `flows`, `openmerge`,
+`publishretry`, `retry`, `steps` and `common`. Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprogress,
-    conductprompt, conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync,
-    flowdone, flows, openmerge, retry, steps)
+    conductprompt, conductpush, conductrec, conductstop, epicdirty, epicready, epicstage, epicstory,
+    epicsync, flowdone, flows, openmerge, publishretry, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, TRY_AGAIN,
     epic_text, proof_key, solve_problems, write_problem)
 
 EPIC = epicstory.EPIC_ID
-OFFLINE = 'offline'  # no question: the network is off, and the next pass tries again
 GO = object()  # a step of the gate that holds nothing: the next step comes
 NO_EPIC_PR = 'the conductor opens no epic pull request'  # the note of an epic with a story left
 NOT_DONE_YET = 'the flow cannot be done yet'  # the note of a refused `flow done`
@@ -99,7 +111,8 @@ def stage(flow, key, reason, ref=None, ever=False):
 
 
 def epic_record(flow):
-    """The record field `epic` ({pr, ask, synced, base_since}), with the first two fields."""
+    """The record field `epic` ({pr, ask, synced, base_since, refused}), with the first two
+    fields. refused: the question of the last publish with no try left."""
     return {'pr': None, 'ask': None, **((conductrec.read(flow) or {}).get('epic') or {})}
 
 
@@ -301,26 +314,52 @@ def later(flow, event, story, info):
 # the base ------------------------------------------------------------------------------------
 
 def base(conductor, info, ask=None):
-    """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it, a
-    conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
-    asks the question `epic-publish` (ask: see `cycle`). After the limit of its merges the base stays
-    out: the branch is only pushed."""
-    flow, saved = conductor.flow, epic_record(conductor.flow)
+    """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it.
+    Files that are not committed hold this step and the publish (`epicdirty`). A conflict goes to
+    the fix cycle `merge-conflict`, and a lost network waits (None). A temporary server error gets
+    new tries (`publishretry`). The last one, or another refusal, asks the question `epic-publish`
+    (ask: see `cycle`). After the limit of its merges the base stays out: the branch is only pushed."""
+    flow = conductor.flow
     ask = ask or functools.partial(ask_epic, conductor)
+    held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
+    if held == epicdirty.WAIT:
+        return None
+    if held and any(s.get('state') != 'done' for s in (info.get('steps') or {}).values()):
+        epicdirty.report(flow, info, {})  # `base_cycle`: no final request while stories are left
+        return ask(EPIC_PUBLISH)
+    if held:
+        return from_pushed(conductor, info)
+    saved = epic_record(flow)
     if not epicready.sync_due(saved.get('synced'), epicstory.head_of(info), common.now()):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
     limit = retry.base_limit(flow)
     takes = epicsync.base_merges(info, limit, saved.get('base_since')) < limit
-    try:
-        got = epicsync.sync(flow, info, take_base=takes)
-    except conductpush.REFUSALS as exc:
-        problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'merge of the base into the epic branch', problem):
-            return None
-        note(flow, 'the conductor could not bring the base into the epic branch', problem)
-        return ask(EPIC_PUBLISH)
-    if got['result'] == epicsync.OFFLINE:
+
+    unclean = []
+
+    def call():
+        try:
+            out = epicsync.sync(flow, info, take_base=takes)
+        except steps.HeldWorktree as exc:
+            unclean.append(exc)
+            return {}, conductprompt.problem_of(exc, '')
+        except conductpush.REFUSALS as exc:
+            return {}, conductprompt.problem_of(exc, '')
+        return out, epicsync.OFFLINE if out['result'] == epicsync.OFFLINE else None
+
+    def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
+        return bool(unclean) or problem == epicsync.OFFLINE \
+            or conductpush.offline(flow, epicsync.WHAT, problem)
+
+    tried = publishretry.attempt(
+        flow, EPIC, publishretry.sync_cause(info), call, offline,
+        'the final pull request and the end of the flow', own_only=True)
+    if tried.kind == publishretry.WAIT:
         return None
+    if tried.kind == publishretry.SPENT:
+        note(flow, 'the conductor could not bring the base into the epic branch', tried.problem)
+        return ask(EPIC_PUBLISH)
+    got = tried.out
     if got['result'] == epicsync.CONFLICT:
         return cycle(conductor, MERGE, info, files=got['files'], ask=ask)
     if got['merged']:
@@ -335,37 +374,80 @@ def base(conductor, info, ask=None):
     return GO
 
 
+def from_pushed(conductor, info):
+    """The epic worktree stays dirty: the final request from the pushed commits, then the question
+    of the epic step. None while the publish waits for a new try."""
+    flow = conductor.flow
+    got = epicdirty.from_pushed(flow, info)
+    if got.kind == publishretry.WAIT:
+        return None
+    if got.out is None:  # no try was left, so none ran: the question of the last try
+        return ask_epic(conductor, epic_record(flow).get('refused') or EPIC_PUBLISH)
+    if got.out.get('pr'):
+        note(flow, 'the conductor opened the epic pull request from the pushed commits',
+             got.out['pr']['url'])
+    else:
+        note(flow, 'the conductor opened no epic pull request from the pushed commits', got.problem)
+    why = EPIC_USER if got.out.get('request_state') else EPIC_PUBLISH  # closed or merged: the user
+    save_epic(flow, refused=why)
+    return ask_epic(conductor, why)
+
+
 # the final request ---------------------------------------------------------------------------
 
 def request(conductor, info):
     """`AP design publish` with the text of `conductpr` and no close of the flow: GO when the pull
-    request is open, else the result of the pass (the question, or None for a lost network)."""
+    request is open, else the result of the pass (the question, or None while it waits)."""
     why = open_request(conductor.flow, info)
     if why:
-        return None if why == OFFLINE else ask_epic(conductor, why)
+        return None if why == publishretry.WAIT else ask_epic(conductor, why)
     return GO if flowdone.epic_published(flows.load_flow(conductor.flow) or info) else None
 
 
 def open_request(flow, info):
-    """`AP design publish` with the text of `conductpr`, and `close=False`: None when the pull
-    request is open (also one that exists), else the `why` of the question (OFFLINE: none). It is
-    safe to run again after a kill."""
+    """`AP design publish` with the text of `conductpr`, and `close=False`, under the retry rule
+    (`publishretry`): None when the pull request is open (also one that exists), else the `why` of
+    the question (`publishretry.WAIT`: none). It is safe to run again after a kill."""
     if flowdone.epic_published(info):
+        publishretry.solve(flow, EPIC)  # also after a publish by hand
         return None
-    try:
-        out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
-    except conductpush.REFUSALS as exc:
-        problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'publish of the epic', problem):
-            return OFFLINE
-        note(flow, 'the conductor could not publish the epic', problem)
-        return EPIC_PUBLISH
-    pr, skipped = out.get('pr'), common.one_line(out.get('skipped'))
-    if not pr:
-        if conductpush.offline(flow, 'publish of the epic', skipped):
-            return OFFLINE
-        note(flow, 'the publish of the epic opened no pull request', skipped)
-        return EPIC_NO_PR
+
+    unclean = []
+
+    def call():
+        try:
+            out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
+        except steps.HeldWorktree as exc:
+            unclean.append(exc)
+            return {}, conductprompt.problem_of(exc, '')
+        except conductpush.REFUSALS as exc:
+            return {}, conductprompt.problem_of(exc, '')  # {}: design publish was refused
+        if out.get('pr') and not out.get('draft'):  # a draft: `gh pr ready` failed
+            return out, None
+        return out, common.one_line(out.get('skipped')) or 'the publish opened no pull request'
+
+    def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
+        return bool(unclean) or conductpush.offline(flow, 'publish of the epic', problem)
+
+    got = publishretry.attempt(
+        flow, EPIC, publishretry.epic_cause(info), call, offline,
+        'the final pull request and the end of the flow')
+    if got.kind == publishretry.WAIT:
+        return publishretry.WAIT
+    if got.kind == publishretry.SPENT:
+        if got.out is None:  # no try was left, so none ran: the question of the last try
+            return epic_record(flow).get('refused') or EPIC_PUBLISH
+        if not got.out:
+            why, text = EPIC_PUBLISH, 'the conductor could not publish the epic'
+        elif got.out.get('pr'):  # the request is there, so no timer finishes the flow without it
+            why, text = EPIC_PUBLISH, 'the epic pull request stays a draft'
+        else:  # a closed or merged request: only the user can act, and no timer ends the flow
+            why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
+            text = 'the publish of the epic opened no pull request'
+        note(flow, text, got.problem)
+        save_epic(flow, refused=why)
+        return why
+    pr, skipped = got.out['pr'], common.one_line(got.out.get('skipped'))
     note(flow, 'the conductor published the epic pull request',
          f"{pr['url']}: {skipped}" if skipped else pr['url'])
     return None
@@ -483,7 +565,11 @@ def wait_epic(conductor, asked):
         return conductstop.stop_story(
             conductor, None, f"the driver question {qid}: {answer or 'no answer'}", q,
             functools.partial(reask_epic, flow, qid))
-    why, head = asked.get('why'), epicstory.head_of(flows.load_flow(flow))
+    info = flows.load_flow(flow)
+    why, head = asked.get('why'), epicstory.head_of(info)
+    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info)):
+        retry.renew(flow, publishretry.STEP, EPIC, cause)  # before the clear
+    epicdirty.renew(flow, info)
     if why in (CI, MERGE, EPIC_USER):
         for event in (why,) if why != EPIC_USER else (MERGE, CI):
             conductfix.renew(flow, EPIC, event, q if why == event else None)

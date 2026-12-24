@@ -32,7 +32,8 @@ import time
 from pathlib import Path
 
 from . import ciwait, common
-from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_config
+from .ini import (
+    SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, scrub)
 from .retrykeys import (  # noqa: F401  (other modules read each name here)
     ABOUT, DEFAULTS, EFFECTIVE, FIELDS, HOUR, KEYS, RANGES, REASONS, SHIPPED, STEPS, STORY_STARTS,
     TIMES, UNKNOWN, UNREADABLE)
@@ -51,9 +52,6 @@ LOCK = 'retry.lock'
 OPEN, SOLVED = 'open', 'solved'  # the states of a problem
 NAME_CHARS = 200  # one name or text of a problem note
 MAX_NAMES = 50
-# `name=value` or `name: value` inside a line, and the login of a URL
-ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&]+)''')
-LOGIN_RE = re.compile(r'(\w+://)[^/\s@]+@')
 
 
 def parse(field, text):
@@ -252,9 +250,7 @@ def restart_limit(meta):
 def clean(text):
     """text as a problem note can hold it: one short line with no secret."""
     line = ''.join(c if c.isprintable() else '?' for c in common.one_line(text))
-    line = LOGIN_RE.sub(r'\1<set>@', SECRET_ARG.sub(r'\1<set>', line))
-    line = ASSIGN_RE.sub(lambda m: f'{m[1]}{m[2]}<set>' if is_secret_key(m[1]) else m[0], line)
-    return line[:NAME_CHARS]
+    return scrub(line)[:NAME_CHARS]
 
 
 def _load(folder):
@@ -477,6 +473,13 @@ def succeed(flow, step, subject, cause):
     """Record the success of the entry."""
     return _change(flow, step, subject, cause, lambda entry: entry.update(done=True),
                    create=False)
+
+
+def renew(flow, step, subject, cause):
+    """The entry starts again with all its tries: `Try again` of the owner, or new work after a
+    success. It makes no entry."""
+    return _change(flow, step, subject, cause, lambda entry: entry.update(
+        started=None, tries=[], next=None, fatal=False, done=False), create=False)
 
 
 def tried(flow, step, causes):
