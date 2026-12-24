@@ -8,18 +8,22 @@ supervisor can leave a runner with no recorded pid (`spawning`), and a launch ca
     its supervisor can still register (younger than `REGISTER_WAIT_S`) ──► REGISTERING: try again
     each other one                   the stop (`control.stop_session`), then the check that no runner
                                      of it lives ──► STOPPED
+    its state is lost, so no record names its processes: the process list has no supervisor and no
+                                     runner of it ──► ENDED
 
 Note: an error of FAILED means that the session can still run. The caller starts no replacement then.
+A lost state gives this error only while a process of the session can run, or while its `session.json`
+is lost too: so a caller does not wait for ever for a session that is over.
 
 `conductheal.stop_old` stops the old sessions of a story with it, and `decidelost` the old models of a
 decision whose record is lost.
 
-Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard` and `sessions`.
+Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard`, `procinfo` and `sessions`.
 """
 import json
 import time
 
-from . import common, control, decidelaunch, flows, guard, sessions
+from . import common, control, decidelaunch, flows, guard, procinfo, sessions
 
 FAILED = (SystemExit, flows.FlowError, common.LockTimeout, OSError)
 ENDED, REGISTERING, STOPPED = 'ended', 'registering', 'stopped'
@@ -71,14 +75,21 @@ def refuse_orphan(folder, st):
         control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
 
 
-def known_state(folder):
-    """The state of the session; FlowError while nobody knows it: it names no runner, so a stop
-    reports success with that runner alive. One read: each check after it sees this same state."""
-    st = sessions.read_state(folder)
-    if st is None:
-        raise flows.FlowError(f'the state of the session {folder.name} cannot be read: its runner '
-                              f'can still run')
-    return st
+def refuse_unknown(folder):
+    """FlowError while a session whose state nobody knows can still run. The process list decides:
+    its supervisor comes first, because that one could start a runner after the check of the
+    runner. A young session can still get its supervisor."""
+    meta = common.read_json(folder / 'session.json', {}) or {}
+    unknown = f'the state of the session {folder.name} cannot be read'
+    if not all(meta.get(key) for key in ('target', 'argv', 'repo')):
+        raise flows.FlowError(f'{unknown}, and no record names its runner')
+    if common.now() - (meta.get('created') or 0) < sessions.REGISTER_WAIT_S:
+        raise flows.FlowError(f'{unknown}, and its supervisor may still register')
+    found = procinfo.process_list()
+    if found is None or any('_supervise' in command and folder.name in command
+                            for _, command in found):
+        raise flows.FlowError(f'{unknown}, and its supervisor can still run')
+    control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
 
 
 def registering(newest, st):
@@ -94,7 +105,10 @@ def stop(newest, why):
     """Stop the session `newest`, the last one of its resume chain: ENDED, REGISTERING or STOPPED
     (see the top). why: the reason in its log. An error of FAILED when a runner of it can live."""
     folder = folder_of(newest)
-    st = known_state(folder)
+    st = sessions.read_state(folder)  # one read: each check after it sees this same state
+    if st is None:
+        refuse_unknown(folder)
+        return ENDED
     if not unfinished(st):
         # an earlier stop marks a session `stopped` and keeps `spawning`: its runner can live
         refuse_orphan(folder, st)
@@ -114,7 +128,9 @@ def stop(newest, why):
     after = guard.newest(newest)
     for one in dict.fromkeys([newest, after, (done or {}).get('session') or newest]):
         where = folder_of(one)
-        latest = known_state(where)
+        latest = sessions.read_state(where)
+        if latest is None:  # the next try asks the process list
+            raise flows.FlowError(f'the state of the session {one} cannot be read after its stop')
         refuse_orphan(where, latest)
         refuse_live_child(where, latest)
     return STOPPED

@@ -244,11 +244,31 @@ def read_current(ref):
     return None if decidelaunch.inactive(flow, did) else decidestore.read_safe(flow, did)[0]
 
 
+def replaces(flow, did):
+    """The ref of the lost decision whose pointer names the decision did, or None."""
+    root, ref = decidestore.decisions_dir(flow), decidestore.ref_of(flow, did)
+    folders = root.iterdir() if root.is_dir() else ()
+    return next((decidestore.ref_of(flow, one.name) for one in folders
+                 if decidebudget.FOLDER_RE.fullmatch(one.name)
+                 and decidelaunch.pointer(flow, one.name).get('ref') == ref), None)
+
+
+def facts_of(flow, did):
+    """The record of a past decision. While it cannot be read: its `event`, `subject` and `recovery`
+    from the pointers and its `job.md`, each one None when no file has it. So a failed read never
+    looks like a decision that does not exist."""
+    rec = decidestore.read_safe(flow, did)[0]
+    if rec:
+        return rec
+    data = decidelaunch.pointer(flow, did)
+    kept = data if data.get('event') else decidestore.read_job(flow, did) or {}
+    return {'event': kept.get('event'), 'subject': kept.get('subject'),
+            'recovery': replaces(flow, did)}
+
+
 def event_of(ref):
-    """The event of a past decision from its record, its pointer or its `job.md`, else None."""
-    flow, did = decidestore.parse_ref(ref)
-    rec = decidestore.read_safe(flow, did)[0] or decidelaunch.pointer(flow, did)
-    return rec.get('event') or (decidestore.read_job(flow, did) or {}).get('event')
+    """The event of a past decision (`facts_of`), else None."""
+    return facts_of(*decidestore.parse_ref(ref))['event']
 
 
 def stopped(flow, did, sid):

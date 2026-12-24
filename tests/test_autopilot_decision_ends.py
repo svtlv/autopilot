@@ -461,6 +461,16 @@ class FixAnswers(Ends, fix_tests.FixCase):
                                  conductfix.CLOSED)
         attempt.assert_not_called()
 
+    def test_a_kill_and_an_unreadable_record_start_no_second_fix_model(self):
+        with mock.patch.object(conductfix, 'save', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):  # the kill: the model runs with no ref
+            self.handle(CI)
+        ref = f'{self.flow}.d1'
+        with self.unreadable(ref):
+            for _ in range(2):
+                self.assertEqual(self.handle(CI), conductfix.WAIT)
+        self.assertEqual((self.cycle(CI)['refs'], len(self.launch.calls)), ([ref], 1))
+
     def test_a_story_that_ends_leaves_no_model_of_an_unreadable_record(self):
         ref = self.first()
         model = self.decision(ref)['session']
@@ -728,6 +738,21 @@ class SimpleRevision(Ends, simple_changes.decide_tests.DecideCase):
             self.assertIsNone(self.step())
         new = self.story()['revise']['ref']
         self.assertEqual((new, self.decision(new)['state']), (f'{self.flow}.d2', 'running'))
+
+    def test_a_new_revision_does_not_take_an_old_decision_whose_record_comes_back(self):
+        ref = self.revising()
+        self.write_plan(simple_changes.NEW_PLAN)
+        self.end(self.decision(ref), result={'outcome': 'fixed', 'summary': 'uses Redis'})
+        while len(self.asked()) < 2:
+            self.assertIsNone(self.step())
+        with self.unreadable(ref):
+            self.choose(simpleexplain.REVISE, text='Use Postgres')
+            self.assertIsNone(self.step())  # the next round opens
+        while not (self.story()['revise'] or {}).get('ref'):
+            self.assertIsNone(self.step())
+        new = self.story()['revise']['ref']
+        self.assertEqual((new, len(self.launch.calls)), (f'{self.flow}.d2', 2))
+        self.assertIn('Use Postgres', Path(self.decision(new)['job']).read_text(encoding='utf-8'))
 
     def test_the_stop_answer_of_the_user_stops_the_flow(self):
         ref = self.revising()

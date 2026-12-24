@@ -122,6 +122,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The story stays in the stage `run` with no question. A plan session with no records gets one.
 71. [Stop the hang test of the test runner from failing on a busy machine](20261224-run-tests-hang-test-fails-under-load.md) (P3).
     Its child process has 3 seconds to start and to print a line. Under a load above 50 it prints nothing in time.
+72. [Count the decision starts of a decision whose folder is gone](20261224-autopilot-budget-misses-a-lost-decision-folder.md) (P3).
+    The budget of a story reads only the folders that exist, so the story can start more models than its limit.
+73. [Cancel the question of an unreadable decision when its story ends](20261224-autopilot-ended-story-leaves-an-open-question.md) (P3).
+    The question stays open until the flow ends, and its answer has no effect.
+74. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
+    The batch blocks one story or refuses the change, and the other stories go on.
 
 ## Not worth doing now (`worth: no`)
 

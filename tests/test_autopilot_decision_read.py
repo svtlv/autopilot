@@ -12,6 +12,7 @@ failed read to what the story does after it, beside a story that goes on.
 """
 import argparse
 import contextlib
+import functools
 import io
 import json
 import os
@@ -29,8 +30,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
     decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
-    epicstory, flows, mirror, publish, questions, readers, remotes, retry, sessions, sessionstop,
-    watch)
+    epicstory, flows, mirror, procinfo, publish, questions, readers, remotes, retry, sessions,
+    sessionstop, watch)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -598,13 +599,47 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertNotEqual(common.read_json(self.folder(self.old) / 'state.json')['status'],
                             'running')
 
+    def lose_state(self, age=sessions.REGISTER_WAIT_S + 1):
+        """Nobody knows the state of the old model, which started age seconds ago; its metadata."""
+        path = self.folder(self.old) / 'session.json'
+        meta = dict(common.read_json(path), created=common.now() - age)
+        common.write_json(path, meta)
+        path.with_name('state.json').unlink()
+        return meta
+
     def test_an_old_model_with_no_state_is_not_taken_as_stopped(self):
         self.lose(self.ref)
-        (self.folder(self.old) / 'state.json').unlink()  # its runner can live
-        view = self.advance()
+        meta = self.lose_state()
+        runner = [(77, f"{meta['argv'][0]} -p Read {meta['job']}")]
+        with mock.patch.object(procinfo, 'process_list', return_value=runner):
+            view = self.advance()
         self.assertEqual((view['state'], view['session']), ('unrecovered', self.old))
         self.assertEqual(self.lost_problems(self.ref), [('open', f'AP stop {self.old}')])
         self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1'], 1))
+
+    def test_an_old_model_with_no_state_and_no_process_ended(self):
+        self.lose(self.ref)
+        self.lose_state()
+        with mock.patch.object(procinfo, 'process_list', return_value=[(1, 'init')]):
+            self.assertEqual(self.advance()['id'], 'd2')
+        self.assertEqual((self.stops, len(self.launch.calls)), ([], 2))
+
+    def test_a_session_with_no_state_ended_only_when_no_process_of_it_can_run(self):
+        meta = self.lose_state()
+        young = self.folder(self.old) / 'session.json'
+        supervisor = f'python3 autopilot.py _supervise {self.folder(self.old)}'
+        for name, processes in (
+                ('no process list', None), ('its supervisor', [(7, supervisor)]),
+                ('its runner', [(7, f"{meta['argv'][0]} -p Read {meta['job']}")])):
+            with self.subTest(name), self.assertRaises(flows.FlowError), \
+                    mock.patch.object(procinfo, 'process_list', return_value=processes):
+                sessionstop.stop(self.old, 'test')
+        with mock.patch.object(procinfo, 'process_list',
+                               return_value=[(7, f'tail -f {self.folder(self.old)}/output.log')]):
+            self.assertEqual(sessionstop.stop(self.old, 'test'), sessionstop.ENDED)
+            common.write_json(young, dict(meta, created=common.now()))
+            with self.assertRaises(flows.FlowError):  # its supervisor can still register
+                sessionstop.stop(self.old, 'test')
 
     def test_a_prompt_session_with_no_state_closes_no_prompt(self):
         rec = self.decision(self.ref)
@@ -652,7 +687,8 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertEqual(decidebudget.story_starts(self.flow, None), 2)
         self.assertEqual(self.lost_problems(self.ref), [])
         # only the lost decision leads to it: another one with the same event and subject does not
-        self.assertIsNone(conductprompt.find_decision(self.flow, prompt_tests.SID, self.prompt))
+        find = functools.partial(conductprompt.find_decision, self.flow, prompt_tests.SID, self.prompt)
+        self.assertEqual((find(), find(after='d1')), (self.ref, None))
         self.end(new, result={'outcome': 'gave-up', 'summary': 'no answer'})
         for _ in range(2):
             new = self.advance()
@@ -980,6 +1016,25 @@ class RecoverPlanChange(Lost, decisions.DecisionCase):
         self.assertEqual(self.advance(self.rec)['id'], 'd2')
         self.assertIsNone(conductprompt.newest_decision(self.flow, 'plan-change', self.subject,
                                                         after='d1'))
+
+    def newest(self, after=None):
+        return conductprompt.newest_decision(self.flow, 'plan-change', self.subject, after=after)
+
+    def test_a_search_finds_a_decision_whose_record_cannot_be_read(self):
+        ref = self.rec['ref']
+        for how in ('missing', 'damaged', 'denied'):
+            with self.subTest(how=how), self.unreadable(ref, how):
+                self.assertEqual(self.newest(), ref)
+                self.assertIsNone(self.newest(after=self.rec['id']))
+                self.assertIsNone(conductprompt.newest_decision(
+                    self.flow, 'plan-change', dict(self.subject, story='2')))
+
+    def test_a_search_skips_a_replacement_whose_record_cannot_be_read(self):
+        self.lose(self.rec['ref'])
+        new = self.advance(self.rec)
+        with self.unreadable(new['ref']):
+            self.assertEqual(self.newest(), self.rec['ref'])  # its pointer has the event
+            self.assertIsNone(self.newest(after=self.rec['id']))
 
     def test_a_plan_that_is_gone_is_no_source(self):
         self.plan.unlink()

@@ -387,10 +387,10 @@ def newest_decision(flow, event, subject, after=None):
         n = number(folder.name)
         if not n or n <= number(after):
             continue
-        rec = common.read_json(folder / 'decision.json', {})
-        if isinstance(rec, dict) and rec.get('event') == event and not rec.get('recovery') \
-                and rec.get('subject') == subject and (best is None or n > best[0]):
-            best = (n, rec.get('ref'))
+        rec = decidelost.facts_of(flow, folder.name)  # also of a record that cannot be read now
+        if rec['event'] == event and not rec.get('recovery') \
+                and rec['subject'] == subject and (best is None or n > best[0]):
+            best = (n, decide.ref_of(flow, folder.name))
     return best[1] if best else None
 
 
