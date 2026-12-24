@@ -67,10 +67,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 36. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
 - [Read `git log` output with no signature lines](20261224-autopilot-git-log-readers-and-show-signature.md) (P3).
   With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
-- [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
 - [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
+  One HTTP 503 on this push asks a question with no timer.
 
 ## Later (`worth: later`)
 
@@ -139,6 +139,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 78. [End a wait of a session also when a new attempt has fewer sections](20261224-autopilot-wait-loss-section-count.md) (P3).
 79. [Find a hung agent also when another chat writes in the same folder](20261224-autopilot-hang-check-shared-folder.md) (P3).
+
+80. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
+    A kill in the publish leaves its own files, and the user must commit them.
+
+81. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
+    The gate merges the base first, so the merged request looks as if it misses a commit.
 
 ## Not worth doing now (`worth: no`)
 

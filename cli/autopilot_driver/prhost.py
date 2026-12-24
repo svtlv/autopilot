@@ -1,0 +1,303 @@
+"""The pull and merge requests on the host (gh or glab): look up, open, make ready, and the
+record of each request in `flow.json`.
+
+`remember` keeps the identity of a request in `requests[<branch>]` of flow.json. `find` reads
+this record before anybody opens a request, so a closed or merged request is not opened again.
+`temporary` says which error of the host or of Git can end with time.
+"""
+from datetime import datetime
+import json
+import math
+import re
+import shutil
+
+from . import common
+from .flows import edit_flow, load_flow
+from .ini import scrub
+from .remotes import remote_host, repo_args, safe_url, view_argv
+
+TOOLS = {'github': 'gh', 'gitlab': 'glab'}
+# the fixed start of the error of a failed read of `find`: `temporary` is true for it
+LOOKUP_FAILED = 'cannot read the requests of the branch'
+TEMPORARY_RE = re.compile(
+    r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
+    r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
+    r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED), re.IGNORECASE)
+# the error of a host with no draft requests (gh), and of an old glab with no such option
+NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft')
+# the state words of gh and glab; a `locked` merge request is one that GitLab merges now
+STATES = {'open': 'open', 'opened': 'open', 'locked': 'open', 'merged': 'merged',
+          'closed': 'closed'}
+GH_FIELDS = 'url,state,baseRefName,isDraft,headRefOid'
+STAMP_RE = re.compile(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.\d+)?(Z|[+-]\d\d:?\d\d)')
+
+
+class BaseMismatch(ValueError):
+    """An open pull request of the head branch goes into another base than the recorded one."""
+
+
+class PrLookupError(RuntimeError):
+    """The lookup of a pull or merge request failed: whether one exists is not known."""
+
+
+def temporary(text):
+    """True for an error of the host or of Git that can end with time (a server error)."""
+    return bool(TEMPORARY_RE.search(text or ''))
+
+
+def error_line(text, most=None):
+    """The line of an output that says why, with no secret: the first temporary one, else the last
+    line. A line longer than most keeps its start and its end: Git puts the status of the server
+    at the end, and `temporary` must still find it."""
+    lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
+    line = scrub(next((line for line in lines if temporary(line)), lines[-1] if lines else '?'))
+    if most and len(line) > most:
+        half = (most - 3) // 2
+        line = f'{line[:half]}...{line[-half:]}'
+    return line
+
+
+def no_drafts(text):
+    """True for the error of a host or a tool that cannot open a draft request."""
+    return any(mark in (text or '') for mark in NO_DRAFTS)
+
+
+def open_pr_of(folder, host, branch, url):
+    """The open pull or merge request of branch: {'url', 'base', 'draft'}, or None when the
+    lookup worked and found none. PrLookupError when the lookup failed: then it is not known
+    whether one exists, so no new request may be opened.
+
+    Both hosts list the open requests of the head branch (GitLab: `mr view BRANCH` also matches
+    closed and merged requests). A request from a fork with the same branch name does not count.
+    """
+    if host == 'github':
+        argv = ['gh', 'pr', 'list', '--head', branch, '--state', 'open', '--json',
+                'url,state,baseRefName,isDraft,isCrossRepository']
+    else:
+        argv = ['glab', 'mr', 'list', '--source-branch', branch, '--output', 'json']
+    argv += repo_args(url, folder)
+    # a notice of the tool on stderr must not break the JSON
+    code, view = common.run_quiet(argv, cwd=folder, timeout=60, stderr=False)
+    try:
+        found = json.loads(view) if code == 0 else None
+    except ValueError:
+        found = None
+    if not isinstance(found, list):
+        said = scrub(((view or '').splitlines() or ['no list'])[-1])[:200]
+        raise PrLookupError(
+            f'cannot look up the open pull request of {branch} ({argv[0]} exit {code}: '
+            f'{said}): check the network and '
+            'the login of the tool, then run the same command again')
+    for item in found:
+        if isinstance(item, dict) and not forked(host, item):
+            request = request_of(host, item)
+            if request['state'] == 'open':
+                return {key: request[key] for key in ('url', 'base', 'draft')}
+    return None
+
+
+def forked(host, item):
+    """True for a request from a fork: its branch is not the branch of this repository."""
+    if host == 'github':
+        return bool(item.get('isCrossRepository'))
+    return item.get('source_project_id') != item.get('target_project_id')
+
+
+def read_host(folder, branch, argv, kind):
+    """The JSON value (of type kind) that the command argv prints; PrLookupError when it fails."""
+    code, out = common.run_quiet(argv, cwd=folder, timeout=60, stderr='on-failure')
+    try:
+        found = json.loads(out) if code == 0 else None
+    except ValueError:
+        found = None
+    if not isinstance(found, kind):
+        # the branch comes last: the conductor keeps only the start of a long message
+        raise PrLookupError(
+            f"{LOOKUP_FAILED}: {error_line(out)[:160]} ({argv[0]} exit {code}); branch "
+            f'{branch}: check the network and the login of the tool, then run the same command '
+            'again')
+    return found
+
+
+def request_of(host, item):
+    """One request of the answer of gh or glab: {'url', 'base', 'draft', 'state', 'head'}."""
+    github = host == 'github'
+    state = str(item.get('state') or '').lower()
+    return {'url': item.get('url' if github else 'web_url'),
+            'base': item.get('baseRefName' if github else 'target_branch'),
+            'draft': bool(item.get('isDraft') if github
+                          else item.get('draft') or item.get('work_in_progress')),
+            'state': STATES.get(state, state),
+            'head': item.get('headRefOid' if github else 'sha')}
+
+
+def epoch(stamp):
+    """The time of a host such as `2026-11-10T09:36:25.217Z` in epoch seconds, or None."""
+    found = STAMP_RE.fullmatch(str(stamp or ''))
+    if not found:
+        return None
+    zone = '+0000' if found.group(2) == 'Z' else found.group(2).replace(':', '')
+    return datetime.strptime(found.group(1) + zone, '%Y-%m-%dT%H:%M:%S%z').timestamp()
+
+
+def listed(folder, host, branch, url):
+    """Each request of branch in each state, with no fork: [(request, time of its start)]."""
+    github = host == 'github'
+    if github:
+        argv = ['gh', 'pr', 'list', '--head', branch, '--state', 'all', '--json',
+                GH_FIELDS + ',isCrossRepository,createdAt']
+    else:
+        argv = ['glab', 'mr', 'list', '--source-branch', branch, '--all', '--output', 'json']
+    found = read_host(folder, branch, argv + repo_args(url, folder), list)
+    return [(request_of(host, item), epoch(item.get('createdAt' if github else 'created_at')))
+            for item in found if isinstance(item, dict) and not forked(host, item)]
+
+
+def find(flow, folder, host, branch, url):
+    """The request of branch that a publish of flow has to respect, or None when there is none:
+    {'url', 'base', 'draft', 'state' ('open', 'merged' or 'closed'), 'head'}.
+
+    The recorded request comes first, in each state. When it is not open, an open request of
+    the branch takes its place. With no record, an open request comes first, then the newest
+    closed or merged one that opened after the start of the flow. PrLookupError when the host
+    cannot be read: then nobody may open a request.
+    """
+    info = load_flow(flow) or {}
+    record = (info.get('requests') or {}).get(branch) or {}
+    recorded = None
+    if record.get('url'):
+        item = read_host(folder, branch, view_argv(host, record['url'], GH_FIELDS), dict)
+        recorded = request_of(host, item)
+        recorded['url'] = recorded['url'] or record['url']
+        if recorded['state'] == 'open':
+            return recorded
+    others = listed(folder, host, branch, url)
+    opened = next((request for request, _ in others if request['state'] == 'open'), None)
+    if opened or recorded:
+        return opened or recorded
+    # `epoch` has whole seconds (gh gives no more), so the start of the flow has them too
+    start = math.floor(info['created']) if info.get('created') is not None else None
+    later = [(at, request) for request, at in others
+             if at is not None and start is not None and at >= start]
+    return max(later, key=lambda pair: pair[0])[1] if later else None
+
+
+def remember(flow, branch, base, url):
+    """Record the request of branch in flow.json; nothing for a run with no flow.json."""
+    if load_flow(flow) is None:
+        return
+    number = url.rstrip('/').rsplit('/', 1)[-1]
+    with edit_flow(flow) as info:
+        info.setdefault('requests', {})[branch] = {
+            'url': url, 'number': int(number) if number.isdigit() else None,
+            'branch': branch, 'base': base}
+
+
+def pr_tool(folder, url):
+    """(host, None) when the request tool of the remote's host is installed; else (host, why)."""
+    host = remote_host(url, folder)
+    tool = TOOLS.get(host)
+    if not tool or not shutil.which(tool):
+        return host, (f'pushed only: install and log in to {tool} to open the pull request'
+                      if tool else f'pushed only: no pull request support for {safe_url(url)}')
+    return host, None
+
+
+def reuse_pr(existing, branch, base, strict=False):
+    """The result of an open request that is reused; strict: BaseMismatch for another base."""
+    if strict and existing.get('base') != base:
+        raise BaseMismatch(
+            f"the open pull request {existing.get('url')} of {branch} goes into "
+            f"{existing.get('base')}, not into {base}: change its base to {base} or close it")
+    return {'url': existing['url'], 'created': False, 'base': existing.get('base'),
+            **({'draft': True} if existing.get('draft') else {})}
+
+
+def create_pr(folder, host, url, branch, base, title, body, draft):
+    """Open a new pull or merge request of branch into base: (pr, skipped reason)."""
+    if host == 'github':
+        argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', title,
+                '--body', body] + (['--draft'] if draft else [])
+    else:
+        argv = ['glab', 'mr', 'create', '--source-branch', branch, '--target-branch', base,
+                '--title', title, '--description', body, '--yes'] + (['--draft'] if draft else [])
+    argv += repo_args(url, folder)
+    # a labelled child: a kill leaves it at work, and the rerun of a journal waits for it
+    code, msg = common.run_quiet(argv, cwd=folder, timeout=120, label='pr-create')
+    link = re.findall(r'https?://\S+', msg or '')
+    if code != 0 or not link:
+        # a usage text can follow the line of an old tool, so this line is not the last one
+        said = next((line for line in (msg or '').splitlines() if no_drafts(line)), None)
+        return None, 'pull request not created: ' + (scrub(said or '') or error_line(msg))[:300]
+    return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
+
+
+def has_commit(folder, head, commit):
+    """True when the head of a request is commit or comes after it; False when Git cannot tell."""
+    return bool(head) and (head == commit or common.run_quiet(
+        ['git', 'merge-base', '--is-ancestor', commit, head], cwd=folder)[0] == 0)
+
+
+def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False):
+    """The request of branch that a publish has to respect: (pr, None) to use it, (None, None)
+    when a new one may open, (None, blocked) when no new one may open. PrLookupError when the
+    host cannot be read.
+
+    By hand (commit None) only an open request counts. The conductor gives the commit that it
+    pushed, and the request of `find` counts in each state: an open one is used, a merged one is
+    used when its head has the commit, and a closed one or a merged one without it blocks.
+    strict (the requests of a design): BaseMismatch for an open request into another base, and a
+    merged request into another base blocks, because base does not have its work.
+    blocked: {'skipped' (the reason), 'request_state', 'request_url'}.
+    """
+    found = open_pr_of(folder, host, branch, url) if commit is None \
+        else find(flow, folder, host, branch, url)
+    if not found:
+        return None, None
+    state = found.get('state', 'open')  # `open_pr_of` gives only open requests
+    if state == 'open':
+        return reuse_pr(found, branch, base, strict), None
+    what = f'is {state}: open it again, or run the publish command by hand'
+    if state == 'merged':
+        if not has_commit(folder, found['head'], commit):
+            what = f'is merged without the commit {commit[:12]}: run the publish command by hand'
+        elif strict and found['base'] != base:
+            what = f"is merged into {found['base']}, not into {base}: run the publish command by hand"
+        else:
+            return reuse_pr(found, branch, base), None
+    # the URL comes first: the conductor keeps only the start of a long message
+    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}",
+                  'request_state': state, 'request_url': found['url']}
+
+
+def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None):
+    """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
+    that blocks a new one also 'request_state' and 'request_url'.
+
+    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
+    and strict). The request that is used or opened is recorded at once (`remember`).
+    """
+    host, why = pr_tool(folder, url)
+    if why:
+        return {'pr': None, 'skipped': why}
+    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict)
+    if blocked:
+        return {'pr': None, **blocked}
+    skipped = None
+    if not pr:
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
+    if pr:
+        remember(flow, branch, base, pr['url'])
+    return {'pr': pr, 'skipped': skipped}
+
+
+def mark_ready(folder, host, url):
+    """Take the open request at url out of draft: None, or why it stays a draft."""
+    # the URL names the repository too; glab takes only the number, so the repository is apart
+    argv = ['gh', 'pr', 'ready', url] if host == 'github' else \
+        ['glab', 'mr', 'update', url.rstrip('/').rsplit('/', 1)[-1], '--ready',
+         '--repo', url.split('/-/')[0]]
+    code, msg = common.run_quiet(argv, cwd=folder, timeout=60)
+    if code == 0:
+        return None
+    return 'the pull request stays a draft: ' + error_line(msg, 300)

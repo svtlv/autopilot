@@ -44,6 +44,7 @@ class DecisionMixin:
         env['AUTOPILOT_STATE_DIR'] = str(common.state_root())
         env.pop('AUTOPILOT_SESSION', None)
         env.update(NO_COLOR='1', PYTHONUTF8='1', AUTOPILOT_PYTHON=sys.executable)
+        env[hostenv.DECISION_ENV] = '1'
         return env
 
     def start_decision(self):

@@ -23,9 +23,8 @@ Rules:
   leaves it as it is and gives `conflict` again, with the files that are still unmerged. Another
   open merge is saved and aborted first (`openmerge`). A conflict of a new merge gets the saved work
   of an earlier merge of the base back.
-- A dirty worktree with no open merge is refused. The files of the runner
-  (`worktree.without_runner`) and the untracked copies of the repository configs
-  (`steps.untracked_configs`) are no change.
+- A dirty worktree with no open merge is refused (`steps.refuse_dirty`, also when `git status`
+  fails).
 - The remote epic branch can be ahead (a user pressed "Update branch" on the host): the worktree
   takes it as a fast-forward first, so the push is never refused for it.
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
@@ -34,15 +33,14 @@ Rules:
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again. After
   `network_wait`, it is a `FlowError`.
 
-Layer: it imports `common`, `conductpush`, `epicstory`, `flows`, `gitlock`, `openmerge`, `remotes`,
-`steps` and `worktree`.
+Layer: it imports `common`, `conductpush`, `epicstory`, `flows`, `gitlock`, `openmerge`, `prhost`,
+`remotes` and `steps`.
 """
-from . import common, conductpush, epicstory, flows, gitlock, openmerge, remotes, steps
-from .worktree import porcelain_paths, without_runner
+from . import (
+    common, conductpush, epicstory, flows, gitlock, openmerge, prhost, remotes, steps)
 
 CURRENT, MERGED, CONFLICT, OFFLINE = 'current', 'merged', 'conflict', 'offline'  # the results
 EPIC_SYNC_POINTS = ('epic-sync.merged', 'epic-sync.pushed')  # test-only
-SHOWN = 5  # file names in a refusal
 WHAT = 'merge of the base into the epic branch'  # the note of a lost network
 
 
@@ -60,17 +58,6 @@ def unmerged(wt):
     """The files that the open merge of the worktree has not merged yet."""
     _, names = steps.git(wt, 'diff', '--name-only', '--diff-filter=U')
     return sorted(n for n in (names or '').splitlines() if n.strip())
-
-
-def refuse_dirty(wt):
-    """FlowError when the worktree has a change that a merge could take or lose."""
-    own = set(steps.untracked_configs(wt))
-    dirty = [p for p in without_runner(porcelain_paths(str(wt))) if p not in own]
-    if dirty:
-        names = ', '.join(dirty[:SHOWN]) + (', ...' if len(dirty) > SHOWN else '')
-        raise flows.FlowError(
-            f'the epic worktree {wt} has changes that are not committed ({names}): the base is '
-            'merged into it only with a clean worktree; commit or remove them')
 
 
 def take_epic(wt, remote, branch):
@@ -120,8 +107,10 @@ def merge_base(flow, info, wt, base, branch, tip):
 def fetched(flow, wt, remote, base):
     """The commit of the base on the remote, taken into the repository: (commit, None); (None,
     the answer of an offline `sync`) with no network. FlowError when the remote has no base."""
-    tip = remotes.remote_sha(wt, remote, base)
-    problem = f'cannot read the branches of {remote}: check the network and the login'
+    tip, why = remotes.remote_read(wt, remote, base)
+    # the server error line comes near the start: the conductor keeps the start only
+    problem = (f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: '
+               'check the network and the login')
     if tip is not None:
         if not tip:
             raise flows.FlowError(f'the base branch {base} is not on {remote}: the epic takes '
@@ -129,7 +118,7 @@ def fetched(flow, wt, remote, base):
         code, out = remotes.fetch_pushed(wt, remote, base)
         if code == 0:
             return tip, None
-        problem = f'git fetch of {base} failed: {steps.tail(out)}'
+        problem = f'git fetch of {base} failed: {prhost.error_line(out, 160)}'
     if conductpush.offline(flow, 'merge', problem, what=WHAT):
         return None, True
     raise flows.FlowError(problem)
@@ -145,7 +134,7 @@ def locked(flow, info, take_base):
     if head and openmerge.kind_of(info, openmerge.EPIC, wt, head) == openmerge.BASE:
         return result(CONFLICT, wt, branch, files=unmerged(wt))
     openmerge.save_and_abort(flow, info, openmerge.EPIC, wt)  # nothing happens with no open merge
-    refuse_dirty(wt)
+    steps.refuse_dirty(wt, 'the base is merged into it only with a clean worktree')
     take_epic(wt, remote, branch)
     tip, off = fetched(flow, wt, remote, base) if take_base else (None, None)
     if off:

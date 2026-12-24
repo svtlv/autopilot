@@ -197,7 +197,7 @@ class Network(SyncCase):
         self.move_base({'base.txt': 'base\n'})
         before = self.head()
         with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}), \
-                mock.patch.object(remotes, 'remote_sha', return_value=None):
+                mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')):
             out = self.sync()
         self.assertEqual((out['result'], out['merged'], out['pushed'], out['head']),
                          (epicsync.OFFLINE, False, False, before))
@@ -212,7 +212,7 @@ class Network(SyncCase):
 
         def lost(minute):
             with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}), \
-                    mock.patch.object(remotes, 'remote_sha', return_value=None), \
+                    mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')), \
                     mock.patch.object(common, 'now', return_value=start + minute * 60):
                 return self.sync()['result']
         self.assertEqual([lost(minute) for minute in (0, 30, 59)], [epicsync.OFFLINE] * 3)
