@@ -151,13 +151,13 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] run the unit run one time: `python3 scripts/run_tests.py`
-- [ ] run `python3 -m unittest tests.test_autopilot_conductor_story` again if the unit run did not include it (see `INTEGRATION` in `scripts/run_tests.py`)
-- [ ] run `python3 scripts/trace_home_reads.py`: a config reader changed, so `AGENTS.md` requires this check. It runs the full suite (`--all`) under the trace and must exit 0
-- [ ] run `python3 scripts/validate_plugins.py` (the check of the plugin files; the repository has no other linter)
-- [ ] smoke test in one shell call, with a new `mktemp -d` folder, a temporary Git repository and the full isolation set of `AGENTS.md`: `config-init --tool autopilot`, `config-set` of the key to 5, then `config-summary` shows 5; set it to 0, then `config-summary` shows 3 and the issue
-- [ ] confirm that each changed branch has a test (the coverage of the changed code is 80% or more)
-- [ ] confirm with `git diff --stat master...HEAD` (the full branch, also the commits of earlier tasks) that `VERSION`, `cli-versions.json`, `Casks/` and `docs/releases/` did not change
+- [x] run the unit run one time: `python3 scripts/run_tests.py`
+- [x] run `python3 -m unittest tests.test_autopilot_conductor_story` again if the unit run did not include it (see `INTEGRATION` in `scripts/run_tests.py`) - not necessary: the unit run included it
+- [x] run `python3 scripts/trace_home_reads.py`: a config reader changed, so `AGENTS.md` requires this check. It runs the full suite (`--all`) under the trace and must exit 0
+- [x] run `python3 scripts/validate_plugins.py` (the check of the plugin files; the repository has no other linter)
+- [x] smoke test in one shell call, with a new `mktemp -d` folder, a temporary Git repository and the full isolation set of `AGENTS.md`: `config-init --tool autopilot`, `config-set` of the key to 5, then `config-summary` shows 5; set it to 0, then `config-summary` shows 3 and the issue
+- [x] confirm that each changed branch has a test (the coverage of the changed code is 80% or more)
+- [x] confirm with `git diff --stat master...HEAD` (the full branch, also the commits of earlier tasks) that `VERSION`, `cli-versions.json`, `Casks/` and `docs/releases/` did not change
 
 ## Post-Completion
 - The full suite runs in CI on the pull request (Ubuntu, macOS and Windows)
