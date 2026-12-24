@@ -131,6 +131,9 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 74. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
     The epic gate then never merges the base, so the final request can stay behind it.
 
+75. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
+    A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
+
 ## Not worth doing now (`worth: no`)
 
 ## Existing plans
