@@ -128,6 +128,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
 73. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
     One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
+74. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
+    The epic gate then never merges the base, so the final request can stay behind it.
 
 ## Not worth doing now (`worth: no`)
 

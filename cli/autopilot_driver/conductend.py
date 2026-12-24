@@ -289,7 +289,9 @@ def ci_stage(conductor, sid, step, story, info):
             and entry['cause'] != ciwait.OTHER_HEAD:
         files = conductpush.epic_conflicts(flow, step.get('published_sha'))
         if files:  # the host runs no checks for this request: no wait for them
-            return conflict_found(flow, sid, step, files)
+            problem = conductpush.take_epic(flow, sid)  # the fix model merges the local branch
+            return refused(conductor, sid, 'merge', problem) if problem \
+                else conflict_found(flow, sid, step, files)
     if result is None:
         return None
     if result != 'failed':
@@ -316,9 +318,8 @@ def ci_stage(conductor, sid, step, story, info):
 
 
 def conflict_found(flow, sid, step, files):
-    """Git and the host say that the published commit conflicts with the integration branch: the
-    state of a `design merge` that stopped, then the stage `merge`, whose fix cycle takes it. A kill
-    between the two writes does both again. None."""
+    """The published commit conflicts with the integration branch: block the story as a stopped
+    `design merge` does, then the stage `merge`. A kill between the writes does both again. None."""
     try:
         flows.set_step(flow, sid, 'blocked',
                        reason=f"merge conflict with the integration branch: {', '.join(files[:5])}",

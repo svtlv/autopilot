@@ -153,6 +153,17 @@ def epic_conflicts(flow, sha):
     return out.splitlines()[1:] if code == 1 else []  # the first line is the tree
 
 
+def take_epic(flow, sid):
+    """Fast-forward the integration worktree to its branch on the remote before a conflict fix that
+    no `design merge` found: the fix model merges the local branch. The problem, or None."""
+    try:
+        with gitlock.git_lock(flow):
+            epicmerge.take_remote(flow, sid)
+    except REFUSALS as exc:
+        return conductprompt.problem_of(exc, '')
+    return None
+
+
 def newer(flow, step):
     """True when the story has another commit than the published one, here or on the remote, and
     the epic does not have it yet. The user can push a commit and merge the request on the host:

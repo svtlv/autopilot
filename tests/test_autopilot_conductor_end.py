@@ -978,30 +978,60 @@ class Resolutions(EndCase):
                          ([old, new], 'done', 'ended'))
         self.assertEqual((len(self.decisions(MERGE)), self.open_questions()), (1, []))
 
-    def test_a_conflict_with_a_required_check_that_never_starts_gets_its_fix(self):
+    def hidden_conflict(self):
+        """Story 1 waits for its checks, and somebody pushed a commit to the epic branch that
+        conflicts with it: (the published commit, the epic worktree, the file, the remote tip).
+        The local epic branch stays behind, and the host starts no check."""
         line = self.tree / 'both.txt'
         line.write_text('the story\n')
         self.git(self.tree, 'add', line.name)
         self.git(self.tree, 'commit', '-qm', 'the story side')
         old = self.git(self.tree, 'rev-parse', 'HEAD')
-        other = Path(self.tmp.name) / 'other'
+        bare, other = Path(self.tmp.name) / 'host.git', Path(self.tmp.name) / 'other'
+        self.git(self.tree, 'init', '-q', '--bare', str(bare))
+        self.git(self.tree, 'remote', 'add', 'epic-host', str(bare))
+        owner = mock.patch.object(steps, 'branch_owner', return_value=self.flow)  # in `repo`
+        owner.start()
+        self.addCleanup(owner.stop)
         self.git(self.tree, 'worktree', 'add', '-q', str(other), EPIC['branch'])
         (other / line.name).write_text('another story\n')
         self.git(other, 'add', line.name)
         self.git(other, 'commit', '-qm', 'the epic side')
+        tip = self.git(other, 'rev-parse', 'HEAD')
+        self.git(other, 'push', '-q', 'epic-host', EPIC['branch'])
+        self.git(other, 'reset', '-q', '--hard', 'HEAD~1')
+        self.edit_flow_json(self.flow, epic={**EPIC, 'worktree': str(other),
+                                             'remote': 'epic-host'})
+        self.epic_on_remote = tip
         self.edit_step('1', published_sha=old)
         self.advance()
         self.assertEqual((self.stage(), self.story()['ci']['sha']), ('ci', old))
         self.checks(merge='conflict', headRefOid=old)  # no check row: the host starts no workflow
+        return old, other, line.name, tip
+
+    def read_conflict(self, other):
         rules = cihost.Rules((), ('test',), None)
         with mock.patch.object(cihost, 'rules', return_value=rules), \
                 mock.patch.object(conductpush, 'epic_remote', return_value=(
-                    str(self.tree), None, '')):
+                    str(other), 'epic-host', '')):
             self.advance()
+
+    def test_a_conflict_with_a_required_check_that_never_starts_gets_its_fix(self):
+        old, other, name, tip = self.hidden_conflict()
+        self.read_conflict(other)
         step = self.step_info()
         self.assertEqual((step['state'], step['conflicts'], step['conflict_sha'], self.stage()),
-                         ('blocked', [line.name], old, 'merge'))
+                         ('blocked', [name], old, 'merge'))
         self.assertEqual((self.merges, self.problems()), ([], []))
+        # the fix model merges the local branch: it has the commit of the host now
+        self.assertEqual(self.git(other, 'rev-parse', 'HEAD'), tip)
+
+    def test_an_epic_worktree_that_cannot_take_the_host_commit_asks_and_starts_no_fix(self):
+        _, other, _, _ = self.hidden_conflict()
+        self.git(other, 'commit', '-qm', 'a local commit', '--allow-empty')
+        self.read_conflict(other)
+        self.assertEqual((self.step_info()['state'] == 'blocked', self.stage()), (False, 'ci'))
+        self.assertEqual((self.decisions(MERGE), self.story()['ask']['why']), ([], 'merge'))
 
     def test_failed_checks_of_a_resolution_start_the_ci_cycle_and_no_merge(self):
         old = self.conflict()
