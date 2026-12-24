@@ -9,8 +9,6 @@ from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
 
-ASK_LONG = ('more than 6 h away: ask the user first, and offer the limit response times: wait for '
-            'the reset, or switch to another account or to Codex')
 FLOW_DONE = 'FLOW done · write the final report, if it is not written · start no new watcher'
 
 
@@ -91,9 +89,7 @@ def wake_lines(out):
     if limit:
         head = f"({limit.get('tool') or 'model'}): resets at {limit['reset_iso']}"
         command = f"{ap} flow wake --flow {flow} --at {limit['at_iso']}"
-        lines.append(f'LONG LIMIT {head}, {ASK_LONG} · to wait for the reset, run {command}'
-                     if limit['long'] else
-                     f'LIMIT {head} · before you go idle, run {command}, then set the wake tool '
+        lines.append(f'LIMIT {head} · before you go idle, run {command}, then set the wake tool '
                      'of your host for that time')
     return lines
 

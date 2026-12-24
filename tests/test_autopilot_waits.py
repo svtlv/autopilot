@@ -1,5 +1,7 @@
 """The end of a long wait of a session: the time of the first loss, the limit of `[limits]`, and the
-problem record. No runner, no network and no login is real, and each clock is fake."""
+problem record; and the resume at the reset of a usage limit. No runner, no network and no login is
+real, and each clock is fake."""
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -11,9 +13,11 @@ SCRIPTS = ROOT / 'cli'
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror is off in tests)
-from autopilot_driver import common, retry  # noqa: E402
-from autopilot_driver.supervisor import login, waits  # noqa: E402
-import test_autopilot_login as logincase  # noqa: E402  (a module import: no test runs twice)
+from autopilot_driver import account, common, quotadisk, retry, supervisor  # noqa: E402
+from autopilot_driver.supervisor import limits, login, waits  # noqa: E402
+import test_autopilot  # noqa: E402  (a module import: no test runs twice)
+from test_autopilot_guard import own_sleep  # noqa: E402
+import test_autopilot_login as logincase  # noqa: E402
 import test_autopilot_netwait as netcase  # noqa: E402
 
 A, B = netcase.A, netcase.B
@@ -286,6 +290,248 @@ class Restored(netcase.WaitCase):
                 self.session(sid=A, state=self.lost(lost=times, limit=limit), account=old)
                 sup = self.session(sid=B, restore_from=A, account=account)
                 self.assertEqual(sorted(sup.state['lost']), stay)
+
+
+class UsageCase(netcase.WaitCase):
+    """A usage limit. The record of the CLI on disk is a file of the test."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(limits, 'now', lambda: self.clock)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.home = self.dir / 'claude-home'
+        self.account = account.current({'CLAUDE_CONFIG_DIR': str(self.home)})
+        make_flow()
+
+    def usage(self, *script, **meta):
+        """A session of the flow with these attempts; then one is done."""
+        return self.session(*script, **{'flow': FLOW, 'step': '3', 'max_restarts': 5,
+                                        'account': self.account, **meta})
+
+    @staticmethod
+    def refusal(resets=''):
+        return f"agrouter: You've hit your limit; weekly subscription quota exhausted{resets}"
+
+    def at(self, seconds):
+        """The reset time in this many seconds, as the router prints it."""
+        return f'; resets at {quotadisk.iso_text(self.clock + seconds)}'
+
+    def limited(self, reset=None, text='', first=None):
+        """An attempt that exits on a usage limit. reset: the seconds until its reset time; text:
+        the reset as the CLI writes it; first: what the runner does before."""
+        def action(sup):
+            if first:
+                first(sup)
+            line = self.refusal(text if reset is None else self.at(reset))
+            sup.buf += f'{line}\n'
+            sup.scan_line(line)
+        return '', 1, action
+
+    def on_disk(self, reset):
+        """The CLI recorded a refusal that ends in this many seconds."""
+        record = {'timestamp': quotadisk.iso_text(self.clock),
+                  'rate_limit_info': {'status': 'rejected', 'resetsAt': self.clock + reset}}
+        common.write_text_atomic(common.make_dirs(self.home / 'projects/p') / 't.jsonl',
+                                 json.dumps(record) + '\n')
+
+    def categories(self, sup):
+        return [r['category'] for r in sup.state['restarts']]
+
+    def times(self):
+        """The start of each attempt, in seconds after the first one."""
+        return [at - CLOCK for at, _argv in self.attempts]
+
+    def assert_failed(self, sup, reason):
+        """It failed on the limit with this reason: the agent has it, and the flow one problem."""
+        self.assertEqual((sup.state['status'], sup.state['limit']['handled_by']),
+                         ('failed', 'agent'))
+        failed = self.event(sup, 'failed')
+        self.assertEqual(failed['category'], 'limit')
+        self.assertIn(reason, failed['reason'])
+        note, = notes()
+        self.assertEqual((note['id'], note['state'], note['what']),
+                         (f'usage:3:{A}', 'open', failed['reason']))
+        self.assertIn(f'AP resume {A}', note['action'])
+        return note
+
+
+class Usage(UsageCase):
+    """A runner that exits on a usage limit."""
+
+    def test_the_run_goes_on_at_the_reset_and_uses_one_try(self):
+        sup = self.usage(self.limited(10 * HOUR))
+        sup.run()
+        self.assertEqual((sup.state['status'], self.times()), ('done', [0, 10 * HOUR + MIN]))
+        self.assertEqual(self.categories(sup), ['limit-reset'])
+        self.assertEqual(notes(), [])
+
+    def test_a_reset_after_the_end_of_the_wait_fails_at_once(self):
+        sup = self.usage(self.limited(25 * HOUR))
+        sup.run()
+        self.assertEqual((self.times(), self.sleeps, self.categories(sup)), ([0], [], []))
+        note = self.assert_failed(sup, 'after the end of the wait (24h)')
+        day = limits.time.strftime('%Y-%m-%d %H:%M', limits.time.localtime(CLOCK + 25 * HOUR))
+        self.assertIn(day, note['what'])
+        self.assertIn(day, note['action'])
+        self.assertEqual(self.event(sup, 'failed')['resets_in_s'], 25 * HOUR)
+
+    def test_the_end_counts_from_the_first_loss(self):
+        autopilot_fence.limits(self, usage_wait='12h')
+        sup = self.usage(self.limited(), self.limited(12 * HOUR - 10 * MIN))
+        sup.run()
+        self.assertEqual(self.times(), [0, 15 * MIN])
+        self.assertEqual(self.assert_failed(sup, 'after the end of the wait (12h)')['tries'],
+                         [CLOCK])
+
+    def test_an_unknown_reset_gets_a_check_each_15_minutes_until_the_end(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        sup = self.usage(*[self.limited()] * 9, max_restarts=0)
+        sup.run()
+        # the last check is at the end
+        self.assertEqual(self.times(), [n * MIN for n in (0, 15, 30, 45, 50)])
+        self.assertEqual(self.categories(sup), ['limit'] * 4)
+        self.assert_failed(sup, 'no reset of the usage limit for 50m')
+
+    def test_only_a_known_reset_uses_a_try(self):
+        sup = self.usage(self.limited(), self.limited(HOUR), self.limited(), self.limited(HOUR),
+                         max_restarts=1)
+        sup.run()
+        self.assertEqual(self.categories(sup), ['limit', 'limit-reset', 'limit'])
+        self.assert_failed(sup, 'the restart limit is reached (1)')
+
+    def test_a_try_at_a_reset_counts_for_the_other_failures_too(self):
+        def works(sup):
+            for _ in range(4):  # the first three can be the rest of a wrapped limit line
+                sup.scan_line('Write the parser')
+        sup = self.usage(self.limited(HOUR), (KILLED, 1, works), max_restarts=1)
+        sup.run()
+        self.assertEqual(self.event(sup, 'failed')['reason'], 'restart limit reached (1)')
+
+    def test_a_reset_that_passed_is_not_known(self):
+        sup = self.usage(self.limited(HOUR), self.limited(-MIN), max_restarts=1)
+        sup.run()
+        self.assertEqual(sup.state['status'], 'done')
+        self.assertEqual(self.times(), [0, 61 * MIN, 76 * MIN])
+
+    def test_a_text_reset_takes_the_time_of_the_disk_record(self):
+        for hours, status, times in ((5, 'done', [0, 5 * HOUR + MIN]), (30, 'failed', [0])):
+            with self.subTest(hours=hours):
+                self.clock, self.attempts = CLOCK, []
+                self.on_disk(hours * HOUR)
+                sup = self.usage(self.limited(text=' · resets 3pm (Europe/London)'))
+                sup.run()
+                self.assertEqual((sup.state['status'], self.times()), (status, times))
+        self.assertEqual(sup.state['limit']['resets_at'], CLOCK + 30 * HOUR)
+        self.assert_failed(sup, 'after the end of the wait (24h)')
+
+    def test_a_text_reset_with_no_record_gets_the_checks(self):
+        sup = self.usage(*[self.limited(text=' · resets 3pm (Europe/London)')] * 2)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.times()), ('done', [0, 15 * MIN, 30 * MIN]))
+        self.assertEqual(self.categories(sup), ['limit'] * 2)
+
+    def test_a_failed_check_keeps_the_time_and_a_prompt_of_a_plan_session_gives_a_new_one(self):
+        autopilot_fence.limits(self, usage_wait='2h')
+        seen = []
+
+        def starts(then=None):
+            def action(sup):
+                sup.event('started', attempt=sup.state['attempt'])
+                sections(sup, 1)
+                seen.append(dict(sup.state.get('lost') or {}))
+                if then:
+                    then(sup)
+            return action
+
+        def much_later(sup):
+            ask(sup)
+            self.clock += 3 * HOUR
+        sup = self.usage(self.limited(), self.limited(first=starts()),
+                         self.limited(first=starts(much_later)), self.limited(first=starts()),
+                         *[self.limited()] * 9, kind='plan')
+        sup.run()
+        first, same, new = (found['usage'] for found in seen)
+        self.assertEqual((first, same), (CLOCK, CLOCK))
+        self.assertEqual(new, CLOCK + 3 * HOUR + 30 * MIN)
+        self.assertEqual(self.clock, new + 2 * HOUR)
+        self.assertEqual(self.assert_failed(sup, 'for 2h')['tries'], [new])
+
+
+class InPlace(UsageCase):
+    """A runner that waits on the limit itself: it tries again each 15 minutes."""
+
+    def run_it(self, reset=None, free=None, sleeps=None, **meta):
+        """Run a session whose runner gets a refusal at each try, until the time `free`. reset:
+        the time that a refusal names; sleeps: {time: how long the machine sleeps then}. All
+        times are seconds after the start. The supervisor."""
+        sup = self.usage(**meta)
+        case, sleeps, self.tries, self.stops = self, dict(sleeps or {}), [], []
+
+        class Runner(test_autopilot.FakeProc):
+            def poll(self):
+                t = case.clock - CLOCK
+                if self.rc is None and t >= (case.tries[-1] + 15 * MIN if case.tries else 0):
+                    case.tries.append(t)
+                    if free is not None and t >= free:
+                        sup.scan_line('continuing the task')
+                        self.rc = self.returncode = 0
+                    else:
+                        named = '' if reset is None else case.at(reset - t)
+                        sup.scan_line(case.refusal(named))
+                        sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude '
+                                      'output, waiting 15m0s before retry...')
+                return self.rc
+
+        def kill_child():
+            self.stops.append(self.clock - CLOCK)
+            sup.scan_line('the runner was interrupted')  # its last line is no sign of work
+            sup.proc.rc = sup.proc.returncode = 0
+
+        def sleep(_seconds):
+            self.clock += 5 * MIN + sleeps.pop(self.clock - CLOCK, 0)
+        with mock.patch.object(sup, 'attempt',
+                               lambda: supervisor.core.SupervisorCore.attempt(sup)), \
+                mock.patch.object(sup, 'spawn', lambda: setattr(sup, 'proc', Runner(rc=None))), \
+                mock.patch.object(sup, 'kill_child', kill_child), \
+                mock.patch.object(sup, 'track_progress'), \
+                mock.patch.object(supervisor.core, 'PROGRESS_S', 0), \
+                own_sleep(supervisor.core, sleep):
+            sup.run()
+        self.assertEqual(sup.state['restarts'], [])
+        return sup
+
+    def test_a_reset_inside_the_wait_leaves_the_runner_alone(self):
+        sup = self.run_it(reset=5 * HOUR, free=5 * HOUR)
+        self.assertEqual((sup.state['status'], self.stops), ('done', []))
+        self.assertEqual(self.kinds(sup).count('limit-cleared'), 1)
+
+    def test_a_reset_after_the_end_stops_the_runner_at_once(self):
+        sup = self.run_it(reset=25 * HOUR)
+        self.assertEqual((len(self.stops), len(self.tries)), (1, 1))
+        self.assertLess(self.stops[0], 5 * MIN)
+        self.assert_failed(sup, 'after the end of the wait (24h)')
+        self.assertNotIn('limit-cleared', self.kinds(sup))
+
+    def test_a_text_reset_takes_the_time_of_the_disk_record(self):
+        self.on_disk(30 * HOUR)
+        sup = self.run_it()
+        self.assertEqual(len(self.tries), 1)
+        self.assert_failed(sup, 'after the end of the wait (24h)')
+
+    def test_an_unknown_reset_stops_the_runner_at_the_end(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        with mock.patch.object(limits.wakeplan, 'disk_reset', return_value=None) as disk:
+            sup = self.run_it()
+        self.assertEqual(self.stops, [50 * MIN])
+        self.assertEqual(disk.call_count, len(self.tries))  # one look for each refusal
+        self.assert_failed(sup, 'no reset of the usage limit for 50m')
+
+    def test_a_late_try_of_the_runner_decides_first(self):
+        # the machine sleeps past the end: the next try of the runner works
+        sup = self.run_it(free=25 * HOUR, sleeps={5 * MIN: 25 * HOUR})
+        self.assertEqual((sup.state['status'], self.stops), ('done', []))
+        self.assertEqual(len(self.tries), 2)
 
 
 class Login(logincase.LoginCase):

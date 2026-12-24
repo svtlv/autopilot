@@ -180,7 +180,8 @@ class LoginMixin:
     def give_up_login(self, tool):
         """The wait took too long: the run failed. False."""
         self.leave_login('the wait of its run ended')
-        return self.end_wait('login', f'the {tool} login does not work', f'{tool} login',
+        return self.end_wait('login', f'the {tool} login does not work',
+                             self.no_return('login', f'{tool} login'),
                              loginwait.command_text(tool, self.meta.get('account')))
 
     def leave_login(self, why):

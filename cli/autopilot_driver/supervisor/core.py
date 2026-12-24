@@ -93,6 +93,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.refused_login = self.cut_off = None
         # a restored limit that the new runner has not come to yet: its start lines do not end it
         self.limit_kept = bool(self.restored and self.state.get('limit'))
+        self.limit_over = False  # this supervisor stopped a runner that waited on a limit
+        self.disk_looked = None  # the refusal for which reset_ahead read the disk
         try:
             self.setup = model_setup(self.meta['repo'], self.meta.get('cli_args'),
                                      self.meta.get('executor'), self.meta.get('mode'))
@@ -311,6 +313,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                     break
                 checked = now()
                 self.track_progress()
+                self.end_waiting_runner()
                 self.check_wake()
                 self.record_router_pids()
             time.sleep(0.2)
@@ -403,6 +406,14 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 return
             if self.switching:
                 return  # no end status: a new supervisor restores this state (restore.py)
+            if self.limit_over:  # the exit code of a runner that this supervisor stopped
+                self.limit_over = False
+                limit = self.state.get('limit') or {}
+                err = limit.get('message') or limit.get('pattern') or 'usage limit'
+                self.state['last_error'] = err
+                if self.wait_out_limit(err):
+                    continue
+                return
             if rc == 0:
                 self.clean_draft(self.created_document)
                 self.state['status'] = 'done'
@@ -481,7 +492,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             sig = (err, tasks.get('done'))
             streak = streak + 1 if sig == last_sig else 1
             last_sig = sig
-            used = len([r for r in self.state['restarts'] if r['category'] != 'limit'])
+            used = self.tries_used()
             max_restarts = retry.restart_limit(self.meta)  # of now: the config may change
             reason = None
             if category == 'fatal':
@@ -508,6 +519,11 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                        restart=used + 1, max_restarts=max_restarts)
             if not self.sleep_interruptible(delay):
                 return
+
+    def tries_used(self):
+        """The restarts that count for the limit of the session: a check of a usage limit whose
+        reset is not known uses none."""
+        return len([r for r in self.state['restarts'] if r['category'] != 'limit'])
 
     def sleep_interruptible(self, delay):
         """Sleep while serving the inbox; False when a stop or an account switch arrived."""

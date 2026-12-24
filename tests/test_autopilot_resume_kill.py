@@ -49,7 +49,7 @@ class SupervisorKilled(kill.KillCase):
             'AUTOPILOT_DRIVER_DIR': str(kill.SCRIPTS), 'FAKE_MODE': self.MODE, 'FAKE_FATAL': None,
             'FAKE_STARTS': str(self.dir / 'starts.jsonl'), 'FAKE_GATES': str(self.gates),
             'FAKE_COUNTER': str(self.dir / 'counter'), 'AUTOPILOT_PROGRESS_S': '0.3',
-            'AUTOPILOT_LIMIT_MIN': '1', 'AUTOPILOT_MAX_LIMIT_WAIT': '100000',
+            'AUTOPILOT_LIMIT_MIN': '1',
             'AUTOPILOT_NO_ROUTER': '1', 'AUTOPILOT_CODEX_LOGIN_OK': '1', 'AUTOPILOT_BACKOFF': '0',
             'AUTOPILOT_WAKE': 'off', 'AUTOPILOT_TIMEOUTS': '', 'PYTHONUTF8': '1',
             'RALPHEX_CONFIG_DIR': none, 'AGROUTER_CONFIG_DIR': none,
@@ -349,7 +349,7 @@ class KilledInALimitWait(SupervisorKilled):
         self.assertGreaterEqual(self.starts()[1]['at'], retry_at)
         st = self.ends(new, 'done')
         self.started_twice(old, second, new)
-        self.assertEqual([r['category'] for r in st['restarts']], ['limit'])
+        self.assertEqual([r['category'] for r in st['restarts']], ['limit-reset'])
         self.assertEqual([len(self.events(f, 'limit')) for f in (old, second, new)], [1, 0, 0])
         self.assertEqual([len(self.decisions('waiting ', f)) for f in (old, second, new)],
                          [1, 0, 0])
@@ -375,6 +375,23 @@ class KilledInALimitWaitOfTheRunner(SupervisorKilled):
         self.assertEqual(len(self.events(new, 'limit-cleared')), 1)
         self.assertEqual([len(self.decisions('waiting on a claude rate limit', f))
                           for f in (old, new)], [1, 0])
+
+
+class LimitAfterTheEnd(SupervisorKilled):
+    """The runner waits in place on a limit that resets after `usage_wait`."""
+
+    MODE = 'limit-wait'
+
+    def test_the_supervisor_stops_the_runner(self):
+        autopilot_fence.limits(self, usage_wait='10m')  # the limit of the runner resets in an hour
+        self.env['AUTOPILOT_CONFIG'] = os.environ['AUTOPILOT_CONFIG']
+        folder = self.run_plan()
+        st = self.ends(folder, 'failed')
+        self.assertEqual((st['limit']['handled_by'], st['restarts']), ('agent', []))
+        self.assertTrue(self.gone(self.starts()[-1]))
+        self.assertEqual(len(self.starts()), 1)
+        # the last lines of the stopped runner are no sign of work
+        self.assertEqual(self.events(folder, 'limit-cleared'), [])
 
 
 class KilledAtAPrompt(SupervisorKilled):

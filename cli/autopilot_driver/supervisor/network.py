@@ -90,7 +90,8 @@ class NetworkMixin:
     def give_up_network(self):
         """The wait took too long: the run failed. False."""
         return self.end_wait('network', netwait.error_text(self.state['network']['tool']),
-                             'network', f'AP resume {self.sdir.name}')
+                             self.no_return('network', 'network'),
+                             f'AP resume {self.sdir.name}')
 
     def note_progress(self, kind):
         """An event of this kind comes now: the wait is over when it shows progress."""

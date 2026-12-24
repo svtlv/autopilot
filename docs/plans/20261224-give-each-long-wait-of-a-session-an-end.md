@@ -99,21 +99,21 @@ The start of a runner, its first section and one more error of the same kind nev
 - Modify: `cli/autopilot_driver/wakeplan.py`, `cli/autopilot_driver/wakecmd.py`, `cli/autopilot_driver/flowtext.py`
 - Modify: `tests/test_autopilot_waits.py`, `tests/test_autopilot_resume_kill.py`, `tests/test_autopilot_restore.py`, `tests/test_autopilot.py`, `tests/test_autopilot_wake.py`
 
-- [ ] In `wait_out_limit`, replace the 6-hour limit and `AUTOPILOT_MAX_LIMIT_WAIT` with `usage_wait`, counted from `lost.usage`.
-- [ ] When the episode has no `resets_at` (a text such as `resets 3pm`), get it with `wakeplan.disk_reset` and keep it in the episode. With no disk record, the reset is not known.
-- [ ] Known reset inside `usage_wait`: wait until the reset plus the margin, then start. Record the restart with the category `limit-reset`, which uses one try.
-- [ ] Known reset after `usage_wait`: do not wait. Fail at once with `handled_by = agent`.
-- [ ] Unknown reset: try each 15 minutes with no try used, until `usage_wait` ends.
-- [ ] With no try left for a known reset, fail at once with the same record.
-- [ ] End a runner that waits in place when `usage_wait` ends, or when its known reset is after that end.
-- [ ] Write the problem record with the reset time and `AP resume <session>`. Add `usage_wait` to `EFFECTIVE` in `retrykeys.py`.
-- [ ] Remove the 6-hour question of the chat: `LONG_S`, `ASK_LONG` and the two `LONG LIMIT` lines. The JSON field `long` stays and is always false, because a released plugin can read it.
-- [ ] Write tests: a resume at the reset, a reset after `usage_wait`, an unknown reset until the end, the try count, a restored wait, a runner that waits in place.
-- [ ] Write a test: a plan session recovers from a usage limit, goes on to a prompt, and gets a second limit after `usage_wait`. The second limit has a new start time.
-- [ ] Write a test: a failed 15-minute check keeps the old start time, also after the start of the runner and its first section.
-- [ ] Write a test with a text reset: with a disk record, the supervisor resumes at the reset or does not wait. With no record, it checks each 15 minutes.
-- [ ] Write a test: the supervisor waits for a reset 10 hours away. `flow next` gives `LIMIT` and no `LONG LIMIT`. The plan of `flow wake --fire` resumes nothing.
-- [ ] Run the changed test files. They must pass before task 3.
+- [x] In `wait_out_limit`, replace the 6-hour limit and `AUTOPILOT_MAX_LIMIT_WAIT` with `usage_wait`, counted from `lost.usage`.
+- [x] When the episode has no `resets_at` (a text such as `resets 3pm`), get it with `wakeplan.disk_reset` and keep it in the episode. With no disk record, the reset is not known.
+- [x] Known reset inside `usage_wait`: wait until the reset plus the margin, then start. Record the restart with the category `limit-reset`, which uses one try.
+- [x] Known reset after `usage_wait`: do not wait. Fail at once with `handled_by = agent`.
+- [x] Unknown reset: try each 15 minutes with no try used, until `usage_wait` ends.
+- [x] With no try left for a known reset, fail at once with the same record.
+- [x] End a runner that waits in place when `usage_wait` ends, or when its known reset is after that end.
+- [x] Write the problem record with the reset time and `AP resume <session>`. Add `usage_wait` to `EFFECTIVE` in `retrykeys.py`.
+- [x] Remove the 6-hour question of the chat: `LONG_S`, `ASK_LONG` and the two `LONG LIMIT` lines. The JSON field `long` stays and is always false, because a released plugin can read it.
+- [x] Write tests: a resume at the reset, a reset after `usage_wait`, an unknown reset until the end, the try count, a restored wait, a runner that waits in place.
+- [x] Write a test: a plan session recovers from a usage limit, goes on to a prompt, and gets a second limit after `usage_wait`. The second limit has a new start time.
+- [x] Write a test: a failed 15-minute check keeps the old start time, also after the start of the runner and its first section.
+- [x] Write a test with a text reset: with a disk record, the supervisor resumes at the reset or does not wait. With no record, it checks each 15 minutes.
+- [x] Write a test: the supervisor waits for a reset 10 hours away. `flow next` gives `LIMIT` and no `LONG LIMIT`. The plan of `flow wake --fire` resumes nothing.
+- [x] Run the changed test files. They must pass before task 3.
 
 ### Task 3: The conductor and the network of a publish and a merge
 

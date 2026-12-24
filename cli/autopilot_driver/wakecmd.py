@@ -18,7 +18,6 @@ Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`, `f
 from datetime import datetime
 
 from . import acctswitch, common, flows, flowwatch, quota, recovertext, termlease, wakeplan
-from .flowtext import ASK_LONG
 from .wake import host_session_id, own_agent, own_tab
 from .wakeplan import local_iso
 
@@ -102,7 +101,7 @@ def still_limited(flow, record, answer):
         return None
     return {'tool': answer.get('cli'), 'at_iso': local_iso(current['at']),
             'reset_iso': local_iso(reset) if reset else None,
-            'long': bool(reset) and reset - t > wakeplan.LONG_S}
+            'long': False}  # always: see `wakeplan.to_arm`
 
 
 def fire(flow):
@@ -140,8 +139,6 @@ def fire_text(out):
         reset = f"resets at {limit['reset_iso']}" if limit['reset_iso'] else 'reset time unknown'
         lines.append(f"flow {flow} · still limited ({limit['tool']}): {reset} · wake-up at "
                      f"{limit['at_iso']}")
-        if limit['long']:
-            lines.append(f'LONG LIMIT: {ASK_LONG}')
         lines.append(f"next: set the wake tool of your host for {limit['at_iso']}, then run "
                      f'{ap} flow next --flow {flow}')
         return '\n'.join(lines)
