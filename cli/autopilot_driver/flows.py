@@ -36,8 +36,8 @@ MOVES = {
 }
 SETTABLE = tuple(s for s in MOVES if s not in ('done', 'merging'))  # what `design step` sets
 HISTORY = 50  # state changes kept per step
-# blocked with no proof for the merge: the commit, and the mark of `conductci.last_read`
-NO_PROOF = ('no_proof', 'last_look')
+# of one block, `set_step` drops them: no proof for the merge (commit, `last_look`), the question
+NO_PROOF = ('no_proof', 'last_look', 'block_cause')
 # the step fields that flow status shows
 STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
                     'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',

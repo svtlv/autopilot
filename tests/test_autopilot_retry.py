@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -393,6 +394,36 @@ class Count(Tries):
     def test_an_unknown_step_is_an_error(self):
         with self.assertRaises(ValueError):
             retry.start(FLOW, 'nothing', '1', 'c', 'a')
+
+
+class NextTry(Tries):
+
+    KEY = (FLOW, 'plan', '1', 'commit-a')
+
+    def notes(self):
+        log = common.flow_dir(FLOW) / 'decisions.jsonl'
+        return [d for d in common.read_jsonl(log) if d.get('next_try')]
+
+    def test_a_try_that_waits_has_one_note_with_the_time_of_the_next_one(self):
+        retry.start(*self.KEY, 'a')
+        for _ in range(2):  # a second call after a kill or a restart writes nothing
+            retry.failed(*self.KEY, 'a')
+            self.now += 10
+        note, = self.notes()
+        self.assertEqual(note['next_try'], ['plan', '1', 'commit-a', 1300.0])
+        when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(1300.0))
+        self.assertEqual(note['text'], f'next try of step plan for 1: {when}')
+        retry.start(*self.KEY, 'b')  # the next try waits too: it has its own note
+        retry.failed(*self.KEY, 'b')
+        self.assertEqual([n['next_try'][3] for n in self.notes()], [1300.0, 1320.0])
+
+    def test_a_spent_try_and_a_try_with_no_delay_have_no_note(self):
+        self.user_config('plan_retries = 0')
+        retry.start(*self.KEY, 'a')
+        self.assertEqual(retry.failed(*self.KEY, 'a')['state'], 'spent')
+        self.user_config('plan_retry_delay = 0s')
+        self.assertEqual(retry.failed(*self.KEY, 'a')['state'], 'ready')
+        self.assertEqual(self.notes(), [])
 
 
 class Problems(Tries):

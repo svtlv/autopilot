@@ -19,6 +19,8 @@ has an id, so a second call after a kill counts nothing twice.
 The entry holds only facts: the times and the ids. Each read computes the state from the limits
 of now, so a new count or time applies at the next read, and the used count stays.
 
+Each try that waits gets one note in the flow log with the time of the next try (`note_next`).
+
 A problem is a set of notes in the flow log with the key `problem`; the notes of one id are
 joined, and the newest number wins. A note is first saved in retry.json as pending, then
 appended, then the pending mark goes. So a kill loses no note and `flush` writes no second copy.
@@ -26,6 +28,7 @@ appended, then the pending mark goes. So a kill loses no note and `flush` writes
 import contextlib
 import json
 import re
+import time
 from pathlib import Path
 
 from . import ciwait, common
@@ -417,8 +420,26 @@ def _fail(entry, try_id):
 
 
 def failed(flow, step, subject, cause, try_id):
-    """Record a failed try; the view says `spent`, or `waiting` or `ready` for a new try."""
-    return _change(flow, step, subject, cause, lambda entry: _fail(entry, try_id))
+    """Record a failed try; the view says `spent`, or `waiting` or `ready` for a new try. A try
+    that waits gets its note (`note_next`)."""
+    view = _change(flow, step, subject, cause, lambda entry: _fail(entry, try_id))
+    if view['state'] == 'waiting':
+        note_next(flow, step, subject, cause, view['next'])
+    return view
+
+
+def note_next(flow, step, subject, cause, at):
+    """One note in the flow log with the time `at` of the next try of (step, subject, cause). The
+    same try again writes nothing."""
+    folder = common.flow_dir(flow)
+    key = [step, str(subject), str(cause), at]
+    with common.file_lock(folder / LOCK):
+        if any(d.get('next_try') == key for d in common.read_jsonl(folder / 'decisions.jsonl')):
+            return
+        when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(at))
+        common.log_decision(folder, kind='note', by='autopilot', next_try=key,
+                            text=f'next try of step {step} for {subject}: {when}',
+                            reason='the try waits for its delay')
 
 
 def reopen(flow, step, subject, cause, try_id):
@@ -493,7 +514,7 @@ def _record(flow, pid, make):
         fields = make(old)
         if fields is None:
             return old
-        note = {**fields, 'number': old['number'] + 1 if old else 1}
+        note = {**fields, 'number': old['number'] + 1 if old else 1, 'at': common.now()}
         data['pending'][pid] = note
         _save(folder, data)
         common.crash_point('retry.pending')

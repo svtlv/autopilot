@@ -90,6 +90,7 @@ asks no answered prompt again:
                         t             the start of `ci_wait`
                         strict        the request had a conflict (`ciwait.judge`)
                         polled, offline   the last read, and if it found no network
+                        next          the time of the next read after a failed one, else null
                         errors        the failed reads in a row
                         result, cause, skipped, unavailable, unfinished, permitted, failed,
                         total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
@@ -107,7 +108,9 @@ lock and writes it with `write_json`.
 The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is left) and
 `restart_due` (work is left and no conductor lives). `simplestory.has_work` is the rule for the
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
-`conductor_retries` starts in a row that change no step field end the restarts (`refused`).
+`conductor_retries` starts in a row that change no step field end the restarts (`refused`), with
+the problem `conductor:flow:<hash of restart_mark>`. It is `solved` when the conductor ends
+(`solve_restarts`).
 
 `owns` tells the readers of the claims (`flow recover`) that the claim `driver`
 is no chat worker: the conductor runs the parts of the flow, and the watchdog starts a lost one.
@@ -118,6 +121,7 @@ the test of a finished flow (`flowdone.flow_finished`) to `pending`, `restart_du
 this module stays below `flowdone`.
 """
 import contextlib
+import hashlib
 import json
 
 from . import common, epicstory, flows, retry, simplestory
@@ -127,6 +131,7 @@ RECORD = simplestory.RECORD
 LOCK = 'conductor-record.lock'  # the lock of a record change
 PROCESS_LOCK = 'conductor.lock'  # held while a conductor process runs
 LABEL = 'driver'  # the claim and lease label of the conductor
+RESTARTS = 'conductor'  # the class of the problem of a conductor that nothing restarts
 STATES = ('running', 'waiting', 'done', 'stopped')
 FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
@@ -153,7 +158,7 @@ CHANGE_PHASES = ('stopping', 'revising', 'committed', 'resuming')
 CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'done': [],
                    'refs': {}, 'last': None, 'answered': {}}
 COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'offline': False,
-                   'errors': 0, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
+                   'errors': 0, 'next': None, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
                    'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
                    'jobs': {}}
 
@@ -325,14 +330,28 @@ def progress_mark(rec):
 
 def count_restart(flow):
     """Count a watchdog start of the conductor, before the start. False when `conductor_retries`
-    starts in a row changed no step field: the record gets `refused`, and nothing restarts it."""
+    starts in a row changed no step field: the problem is written first, then the record gets
+    `refused`, and nothing restarts it. A kill between the two writes no second problem."""
     limit = retry.limit('conductor', 'retries', flow)
     with edit(flow) as rec:
         mark = progress_mark(rec)
         restarts = (rec.get('restarts') or 0) if rec.get('restart_mark') == mark else 0
         if restarts >= limit:
-            rec['refused'] = (f'the watchdog started the conductor {restarts} times with no '
-                              'progress')
+            why = f'the watchdog started the conductor {restarts} times with no progress'
+            retry.problem(flow, RESTARTS, 'flow', hashlib.sha256(mark.encode()).hexdigest()[:16],
+                          why, skipped='the rest of the flow',
+                          action=f'AP flow conduct --flow {flow}')
+            common.crash_point('conductor.refused')
+            rec['refused'] = why
         else:
             rec.update(restarts=restarts + 1, restart_mark=mark)
     return not rec.get('refused')
+
+
+def solve_restarts(flow):
+    """When the record of the conductor is final, each open problem of `count_restart` is solved."""
+    if (read(flow) or {}).get('state') not in FINAL:
+        return
+    for pid, note in retry.problems(flow).items():
+        if (note['class'], note['state']) == (RESTARTS, retry.OPEN):
+            retry.solved(flow, pid, 'the conductor ended')

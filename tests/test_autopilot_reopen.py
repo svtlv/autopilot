@@ -20,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, conductwatch,
-    epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover, retry, sessions,
+    cihost, common, conductentry, conductlaunch, conductor, conductover, conductrec, conductstop,
+    conductwatch, epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover, retry, sessions,
     watchdogjob)
 
 FLOW = 'flow-reopen'
@@ -115,6 +115,131 @@ class Case(unittest.TestCase):
                 raise Killed
         with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
             flowreopen.reopen(FLOW, sid)
+
+
+class Problem(Case):
+    """An active flow with a conductor, and its problem records."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(flows, 'now', lambda: self.now)  # the times of the history
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        self.write_flow(kind='complex', state='active', steps={
+            '1': {'state': 'running', 'depends_on': []},
+            '2': {'state': 'queued', 'depends_on': ['1']}})
+        conductrec.update(FLOW, state='running', stage='stories', step='stories')
+
+    def problems(self, cls='story'):
+        return {pid: note for pid, note in retry.problems(FLOW).items() if note['class'] == cls}
+
+    def notes(self):
+        log = self.folder / 'decisions.jsonl'
+        return [d['problem']['id'] for d in common.read_jsonl(log) if d.get('problem')]
+
+    def block(self, qid=None):
+        """Story 1 is blocked by the answer to the question qid, then its stages end."""
+        conductstop.stop_story(mock.Mock(flow=FLOW), '1', 'the plan failed',
+                               {'qid': qid} if qid else None, by='auto')
+        self.end()
+
+    def end(self):
+        step = self.info()['steps']['1']
+        conductover.mark_ended(FLOW, '1', conductrec.story(self.rec(), '1'), step)
+
+    def requeue(self):
+        self.now += 10
+        flows.set_step(FLOW, '1', 'queued')
+        conductrec.update_story(FLOW, '1', stage='worktree')
+        self.now += 10
+
+
+class StoryProblems(Problem):
+
+    def test_a_blocked_story_has_one_problem_with_the_question_of_its_block(self):
+        self.block('q7')
+        self.assertEqual(self.info()['steps']['1']['block_cause'], 'q7')
+        note = self.problems()['story:1:q7']
+        self.assertEqual((note['names'], note['state']), (['2'], retry.OPEN))
+        self.assertIn('the plan failed', note['what'])
+        self.assertEqual(note['action'], flows.requeue_command(FLOW, '1'))
+        self.end()  # a second pass, and the end of the conductor after a restart
+        with mock.patch.object(conductover, 'changes_open', return_value=False):
+            conductover.finish(mock.Mock(flow=FLOW), self.info())
+        self.assertEqual(self.notes(), ['story:1:q7'])  # story 2 waits for story 1: none
+
+    def test_the_next_change_of_a_step_removes_the_question_of_its_block(self):
+        self.block('q7')
+        self.requeue()
+        self.assertNotIn('block_cause', self.info()['steps']['1'])
+
+    def test_two_blocks_with_no_run_session_give_two_records(self):
+        self.block()
+        self.requeue()
+        self.block()
+        first, second = sorted(self.problems())
+        self.assertNotEqual(first, second)
+        self.assertEqual(len(self.notes()), 2)
+
+    def test_the_cause_is_the_first_fact_of_the_block(self):
+        story = conductrec.story(None, '1')
+        step = {'history': [{'to': 'blocked', 't': 5.0}]}
+        for field, value, cause in (
+                ('plan_session', 'plan-1', 'plan-1'), ('run_session', 'run-1', 'run-1'),
+                ('decision', f'{FLOW}.d3', 'd3'), ('ask', {'qid': 'q4'}, 'q4')):
+            story[field] = value
+            self.assertEqual(conductover.cause_of(story, step), cause)
+        self.assertEqual(conductover.cause_of(story, dict(step, block_cause='q9')), 'q9')
+
+    def test_an_open_problem_of_another_path_after_the_requeue_takes_its_place(self):
+        retry.problem(FLOW, 'ci', '1', SHA, 'no proof')
+        self.block('q1')
+        self.assertEqual(self.problems(), {})
+        self.requeue()  # the old problem stays open, but it is of the older work
+        self.block('q2')
+        self.assertEqual(list(self.problems()), ['story:1:q2'])
+
+    def test_the_end_records_a_story_with_no_record_and_a_merge_solves_it(self):
+        steps = {'1': {'state': 'failed', 'depends_on': [], 'reason': 'it broke'},
+                 '2': {'state': 'done', 'depends_on': []}}
+        self.write_flow(kind='complex', state='active', steps=steps)
+        with mock.patch.object(conductover, 'changes_open', return_value=False):
+            conductover.finish(mock.Mock(flow=FLOW), self.info())
+        note, = self.problems().values()
+        self.assertEqual((note['subject'], note['state']), ('1', retry.OPEN))
+        conductover.solve_stories(FLOW, ('1',))
+        self.assertEqual(self.problems()[note['id']]['state'], retry.SOLVED)
+
+
+class ConductorProblem(Problem):
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, conductor_retries=1)
+
+    def test_a_kill_before_the_refusal_loses_no_problem_and_the_end_solves_it(self):
+        self.assertTrue(conductrec.count_restart(FLOW))
+
+        def crash(name):
+            if name == 'conductor.refused':
+                raise Killed
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            conductrec.count_restart(FLOW)
+        self.assertIsNone(self.rec()['refused'])
+        for _ in range(2):  # the next passes of the watchdog
+            self.assertFalse(conductrec.count_restart(FLOW))
+        note, = self.problems('conductor').values()
+        self.assertEqual(len(self.notes()), 1)
+        self.assertTrue(note['id'].startswith('conductor:flow:'))
+        self.assertEqual(note['action'], f'AP flow conduct --flow {FLOW}')
+        conductrec.solve_restarts(FLOW)  # the conductor did not end
+        self.assertEqual(self.problems('conductor')[note['id']]['state'], retry.OPEN)
+        self.write_flow(kind='complex', state='active',
+                        steps={'1': {'state': 'failed', 'depends_on': []}})
+        conductrec.update(FLOW, state='done', refused=None)
+        self.assertEqual(conductentry.conduct(FLOW)['conductor'], 'idle')
+        self.assertEqual(self.problems('conductor')[note['id']]['state'], retry.SOLVED)
 
 
 class Refusals(Case):

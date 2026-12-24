@@ -151,6 +151,7 @@ def end_record(flow):
         if (load_flow(flow) or {}).get('state') != DONE:
             return False
         conductrec.update(flow, state='done', step='done')
+        conductrec.solve_restarts(flow)
         return True
 
 

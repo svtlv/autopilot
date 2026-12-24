@@ -77,6 +77,7 @@ def conduct(flow, by='user'):
         info = flows.load_flow(flow)
     why = why or idle_reason(flow, info)
     if why:
+        conductrec.solve_restarts(flow)  # also after a kill at the end of a conductor
         return {'flow': flow, 'conductor': 'idle', 'reason': why}
     wait = None if by == conductlaunch.REQUEUE else 0  # None: the old process releases the lock
     while True:
@@ -90,6 +91,7 @@ def conduct(flow, by='user'):
             result = conductor.Conductor(flow, by).run()
         # the lock is free now: a requeue that came at the end found it held
         if idle_reason(flow, flows.load_flow(flow)) is not None:
+            conductrec.solve_restarts(flow)
             return result
         wait = 0
 

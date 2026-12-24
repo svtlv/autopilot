@@ -86,7 +86,7 @@ from .conductasks import (  # the fixed texts and the problem of a missing proof
     solve_problems, write_problem)
 from .conductover import (  # the end rule; the callers of this module use its names here
     STAGES, SWITCH, all_ended, changes_open, conflicted, drop_ask, enabled, end_stage, ended,
-    finish, live_sessions, mark_ended, merged, recovered, renewed)
+    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note
@@ -493,6 +493,7 @@ def last_look(conductor, info):
         return False
     solve_problems(flow, lambda sid: (steps.get(sid) or {}).get('state') == 'done',
                    'the story is merged')  # also of a merge that a kill stopped here
+    solve_stories(flow, [sid for sid, step in steps.items() if step.get('state') == 'done'])
     waits = [late_merge(conductor, sid, step) for sid, step in steps.items()
              if step.get('state') == 'blocked' and step.get('no_proof')
              and step['no_proof'] == step.get('published_sha') and not changeapply.owns(flow, sid)]

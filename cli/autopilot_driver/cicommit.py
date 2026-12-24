@@ -109,7 +109,12 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
         found['cause'] == ciwait.OTHER_HEAD and entry['result'] not in ciwait.MERGEABLE)
     if force and entry['result'] and says_nothing:
         found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
-    return conductrec.update_commit(flow, sha, found)
+    waits = not (found['result'] or found['offline']) and found['cause'] in ciwait.FAILED_READ
+    found['next'] = ciwait.next_poll(found, limits) if waits else None
+    saved = conductrec.update_commit(flow, sha, found)
+    if waits:  # a host retry has no entry in the retry rule, so its note is here
+        retry.note_next(flow, 'host', sid, sha, found['next'])
+    return saved
 
 
 def reopen(entry, old):

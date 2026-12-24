@@ -167,21 +167,21 @@ design step N --state queued
 - Modify: `cli/autopilot_driver/retry.py`, `cli/autopilot_driver/cicommit.py`, `cli/autopilot_driver/ciwait.py`, `cli/autopilot_driver/conductrec.py`, `cli/autopilot_driver/conductwatch.py`, `cli/autopilot_driver/conductstop.py`, `cli/autopilot_driver/flows.py`, `cli/autopilot_driver/conductover.py`, `cli/autopilot_driver/conductend.py`
 - Modify: `tests/test_autopilot_retry.py`, `tests/test_autopilot_reopen.py`, `tests/test_autopilot_cicommit.py`
 
-- [ ] `retry.failed`: when the entry waits, write one flow note with the step, the subject and the time of the next try. A second call writes nothing.
-- [ ] Host retries do not use `retry.failed`. When `cicommit.look` saves a failed read that waits, record the time of the next read in the CI record (`next`) and write one flow note with it.
-- [ ] Get that time from one function of `ciwait` that `poll_due` also uses (last poll plus `host_retry_delay`). Add the field to `conductrec.COMMIT_DEFAULTS`.
-- [ ] `conductrec.count_restart`: write the problem `conductor:flow:<cause>` before the record gets `refused`, with a `crash_point` between. The cause is a hash of `restart_mark`. The action is `AP flow conduct --flow <flow>`. So a kill loses no problem.
-- [ ] `conductstop.stop_story` passes the question ID to `block`. `block` saves it in the step (`block_cause`) in the same `set_step` write. `set_step` removes the field in each call that does not set it.
-- [ ] `conductover.mark_ended`: for a `failed` or `blocked` story with no `blocked_by`, write `story:<id>:<cause>` before `drop_ask` and before the write that clears `ask`.
-- [ ] The cause is the first of: the question ID of the block, the open question of the story, its decision ID, its run or plan session, a short hash of the time of the block. The record holds the reason of the block, the waiting stories and the requeue command.
-- [ ] Write no such record when another path wrote an open problem for the story after its newest requeue.
-- [ ] At the end of the conductor, write the same record for each `failed` or `blocked` story that got none, for example a story with no story record.
-- [ ] Set these problems to `solved`: the story problem when the story merges, the conductor problem when the conductor ends.
-- [ ] Keep `conductend.py`, `retry.py`, `flows.py` and `conductor.py` at 600 lines or less.
-- [ ] Tests: the note of the next try; each problem one time, also after a restart; a kill between the problem and the refusal; each solution.
-- [ ] Test: a failed host read gives one note with the time, also after repeated passes and a restart.
-- [ ] Test: two different blocks of one story with no run session give two problem records, each with its cause.
-- [ ] Run the tests of `retry`, `cicommit`, `ciwait`, `reopen`, `conductor_end` and `layout` - must pass before task 6.
+- [x] `retry.failed`: when the entry waits, write one flow note with the step, the subject and the time of the next try. A second call writes nothing.
+- [x] Host retries do not use `retry.failed`. When `cicommit.look` saves a failed read that waits, record the time of the next read in the CI record (`next`) and write one flow note with it.
+- [x] Get that time from one function of `ciwait` that `poll_due` also uses (last poll plus `host_retry_delay`). Add the field to `conductrec.COMMIT_DEFAULTS`.
+- [x] `conductrec.count_restart`: write the problem `conductor:flow:<cause>` before the record gets `refused`, with a `crash_point` between. The cause is a hash of `restart_mark`. The action is `AP flow conduct --flow <flow>`. So a kill loses no problem.
+- [x] `conductstop.stop_story` passes the question ID to `block`. `block` saves it in the step (`block_cause`) in the same `set_step` write. `set_step` removes the field in each call that does not set it.
+- [x] `conductover.mark_ended`: for a `failed` or `blocked` story with no `blocked_by`, write `story:<id>:<cause>` before `drop_ask` and before the write that clears `ask`.
+- [x] The cause is the first of: the question ID of the block, the open question of the story, its decision ID, its run or plan session, a short hash of the time of the block. The record holds the reason of the block, the waiting stories and the requeue command.
+- [x] Write no such record when another path wrote an open problem for the story after its newest requeue.
+- [x] At the end of the conductor, write the same record for each `failed` or `blocked` story that got none, for example a story with no story record.
+- [x] Set these problems to `solved`: the story problem when the story merges, the conductor problem when the conductor ends.
+- [x] Keep `conductend.py`, `retry.py`, `flows.py` and `conductor.py` at 600 lines or less.
+- [x] Tests: the note of the next try; each problem one time, also after a restart; a kill between the problem and the refusal; each solution.
+- [x] Test: a failed host read gives one note with the time, also after repeated passes and a restart.
+- [x] Test: two different blocks of one story with no run session give two problem records, each with its cause.
+- [x] Run the tests of `retry`, `cicommit`, `ciwait`, `reopen`, `conductor_end` and `layout` - must pass before task 6.
 
 ### Task 6: Verify acceptance criteria
 
