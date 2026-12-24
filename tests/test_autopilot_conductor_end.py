@@ -28,7 +28,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     cicommit, cihost, ciwait, common, conductasks, conductci, conductend, conductepic, conductfix,
     conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowdone,
-    flows, publish, questions, remotes, retry, steps, wake)
+    flows, publish, questions, remotes, report, retry, steps, termreport, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -1088,6 +1088,45 @@ class EpicHead(EndCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.host_has(EPIC_PR, headRefOid=EPIC_HEAD)
+
+
+class Report(EpicHead):
+    """The final report names the checks that did not pass."""
+
+    def shown(self):
+        """The rows of the report data, and the lines of the terminal report."""
+        data = report.report_data(self.flow)
+        text = termreport.render(data, flows.load_flow(self.flow))
+        _, _, section = text.partition('4. Checks that did not pass\n')
+        return ([(row['story'], row['name'], row['state'], row['required'])
+                 for row in data['checks']], section.split('\n\n', 1)[0].splitlines())
+
+    def test_a_skipped_check_of_a_story_and_of_the_final_request_is_in_the_report(self):
+        self.to_ci()
+        self.checks(run_check('SKIPPED', name='build'), run_check('SUCCESS', name='unit'),
+                    run_check('SKIPPED', name='docs', required=False))
+        self.advance()
+        self.assertEqual(self.stage(), 'merge')
+        self.others_merged()
+        self.checks(run_check('SUCCESS', name='unit'),
+                    run_check('SKIPPED', name='e2e\x1b[31m', required=False))
+        ends = (self.conductor.step() for _ in range(5))
+        self.assertEqual(next(filter(None, ends)), {'flow': self.flow, 'conductor': 'done'})
+        rows, lines = self.shown()
+        self.assertEqual(rows, [('1', 'build', 'skipped', True), ('1', 'docs', 'skipped', False),
+                                ('epic', 'e2e?[31m', 'skipped', False)])
+        self.assertEqual(lines, ['- Story 1: build · skipped · required',
+                                 '- Story 1: docs · skipped · not required',
+                                 '- Epic: e2e?[31m · skipped · not required'])
+
+    def test_a_check_that_blocks_its_story_is_in_the_report(self):
+        self.no_ci_wait()
+        self.to_ci()
+        self.checks(run_check(status='IN_PROGRESS', name='mac'), run_check('SUCCESS'))
+        self.advance()
+        self.assertEqual(self.states()['1'], 'blocked')
+        self.assertEqual(self.shown(), ([('1', 'mac', 'unfinished', True)],
+                                        ['- Story 1: mac · did not end · required']))
 
 
 class Kills(EpicHead):

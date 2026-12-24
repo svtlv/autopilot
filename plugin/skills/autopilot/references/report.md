@@ -89,6 +89,11 @@ choose is the text `host default`, not null);
 `source`: `default`, `shipped`, `user file` or `repository file`; "The Retry
 Limits" in `driver.md`). The terminal report shows them in its limits section
 ("Limits", one line for each source). The layout below adds no section for them;
+`checks`, one row for each CI check that did not pass, for each story and for
+the final pull request (`story` `epic`): `story`, `pr`, `name`, `state`
+(`skipped`, `permitted`: it failed and its project permits that, `unavailable`:
+no runner took it or it was cancelled, or `unfinished`) and `required`. Never
+call such a check passed. A CLI that is older than this field gives no `checks`;
 and, on the run's branch, the commits and a diffstat against the default
 branch. Also read the final plan file (it may have moved to `<plans_dir>/completed/`).
 

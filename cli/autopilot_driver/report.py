@@ -4,7 +4,8 @@ import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, retry, side, switchreport
+from . import (
+    chataccount, common, conductrec, decideroute, epicstory, retry, side, switchreport)
 from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
@@ -29,6 +30,9 @@ HOST_DEFAULT = 'host default'
 QUESTION_KEYS = ('qid', 'from', 'question', 'kind', 'decision', 'state', 'created_iso')
 
 COMMITS_SHOWN = 60  # commits of a branch in the report, the newest ones
+
+# the lists of a CI record (`ciwait.Outcome`) that the report shows: the checks that did not pass
+CHECK_STATES = ('skipped', 'permitted', 'unavailable', 'unfinished')
 
 
 def session_steps(sdir, meta):
@@ -264,6 +268,32 @@ def side_rows(flow):
     return rows
 
 
+def check_rows(flow, info):
+    """One row for each CI check that did not pass, by story in the order of flow.json, then of the
+    final request (story `epic`): {story, pr, name, state, required}. state: one of CHECK_STATES.
+
+    It reads the CI record of the published commit, and for the final request the record of the head
+    that the gate read last. A record of another request does not count, as in `conductci.merge_ci`.
+    A commit whose wait goes on has no row. The record has only a count of the failures that a fix
+    must correct, so they have no row: the reason of a blocked story tells them. A SIMPLE flow has no
+    CI wait and no row."""
+    rec = conductrec.read(flow) if info else None
+    if rec is None:
+        return []
+    places = [(sid, step.get('pr'), step.get('published_sha'))
+              for sid, step in (info.get('steps') or {}).items()]
+    final = conductrec.story(rec, epicstory.EPIC_ID)['ci'] or {}
+    places.append((epicstory.EPIC_ID, final.get('url'), final.get('sha')))
+    rows = []
+    for sid, url, sha in places:
+        entry = conductrec.commit(rec, sha)
+        if entry and entry['url'] == url and entry['result']:
+            rows += [{'story': sid, 'pr': url, 'name': check['name'], 'state': state,
+                      'required': check['required']}
+                     for state in CHECK_STATES for check in entry[state]]
+    return rows
+
+
 def report_data(flow, session=None):
     """Everything that happened in a flow (or one session), for the final report.
 
@@ -316,7 +346,7 @@ def report_data(flow, session=None):
     linked = [{'session': d.name, 'step': m.get('step')} for d, m in zip(dirs, metas)]
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
             'without_user': without_user, 'switches': switches, 'subagents': subagents,
-            'side': side_rows(flow),
+            'side': side_rows(flow), 'checks': check_rows(flow, info),
             'limits': retry.rows(retry.repo_of(flow, metas[-1] if metas else None)),
             'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}

@@ -210,10 +210,10 @@ Other decisions:
 **Files:**
 - Modify: `report.py`, `termreport.py`, `tests/test_autopilot_conductor_end.py`, `tests/test_autopilot_report.py`, `tests/test_autopilot_termwatch.py`
 
-- [ ] `report.report_data` gives the data for each story and for the final request with skipped checks, permitted failures and checks that did not run, and says if a check is required.
-- [ ] `termreport.render` shows one line for each of them. Clean each check name with `plain`. Never show a skipped check as passed.
-- [ ] Test a skipped required and a skipped optional check in the data and in the terminal report.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_end tests.test_autopilot_report tests.test_autopilot_termwatch tests.test_autopilot_epic_stage`.
+- [x] `report.report_data` gives the data for each story and for the final request with skipped checks, permitted failures and checks that did not run, and says if a check is required. (The field `checks`: one row for each check, with `story`, `pr`, `name`, `state` and `required`. The final request has the story `epic`. The rows of `driver.md` and `report.md` name the field.)
+- [x] `termreport.render` shows one line for each of them. Clean each check name with `plain`. Never show a skipped check as passed. (Its own part "Checks that did not pass", after the pull requests, only when there is such a check.)
+- [x] Test a skipped required and a skipped optional check in the data and in the terminal report.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_end tests.test_autopilot_report tests.test_autopilot_termwatch tests.test_autopilot_epic_stage`.
 
 ### Task 8: Update the documentation
 
