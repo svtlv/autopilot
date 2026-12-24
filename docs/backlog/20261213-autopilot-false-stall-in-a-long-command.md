@@ -1,7 +1,7 @@
 ---
 worth: yes
 added: 2026-12-13
-where: cli/autopilot_driver/supervisor/progress.py:102
+where: cli/autopilot_driver/supervisor/progress.py:101
 finding_key: autopilot-false-stall-in-a-long-command
 priority: P3
 ---

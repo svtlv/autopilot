@@ -1,10 +1,9 @@
 """Plan progress: task starts and ends, steps, heartbeats, stalls and commits."""
-import os
 import re
 import time
 from pathlib import Path
 
-from .. import common, uncommitted
+from .. import agentproc, common, uncommitted
 from ..common import HEARTBEAT_S, now, STALL_S
 from ..events import DESIGN_MODES, model_how, model_label, steps_summary
 
@@ -100,32 +99,16 @@ class ProgressMixin:
                    steps_done=tasks.get('done'), steps_total=tasks.get('total'))
 
     def agent_activity_age(self):
-        """Seconds since the agent CLI last wrote its transcript for this run, or None.
-
-        Claude Code writes ~/.claude/projects/<cwd with non-alphanumerics as ->/<id>.jsonl on
-        every message and tool call; Codex writes today's rollout files under
-        ~/.codex/sessions/. Only files written after the current step started count.
-        """
+        """Seconds since the agent CLI last wrote a transcript of this run, or None. Only a write
+        after the start of the current step counts (`agentproc.newest_change`)."""
         if not self.step:
             return None
         t = now()
         if t - getattr(self, 'activity_checked', 0) < 30:
             return getattr(self, 'activity_age', None)
         self.activity_checked = t
-        cwd = self.state.get('resumed_in') or self.meta['repo']
-        dirs = [Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
-                / re.sub(r'[^A-Za-z0-9]', '-', str(Path(cwd).resolve())),
-                Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex') / 'sessions'
-                / time.strftime('%Y/%m/%d')]
-        newest = None
-        for folder in dirs:
-            try:
-                for f in folder.glob('*.jsonl'):
-                    m = f.stat().st_mtime
-                    if m >= self.step['at'] - 5 and (newest is None or m > newest):
-                        newest = m
-            except OSError:
-                continue
+        folders = agentproc.run_folders(self.meta, self.run_cwd, self.state.get('resumed_in'))
+        newest = agentproc.newest_change(folders, self.step['at'] - 5, t)
         self.activity_age = None if newest is None else max(0.0, t - newest)
         return self.activity_age
 

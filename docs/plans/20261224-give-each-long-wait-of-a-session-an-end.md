@@ -147,22 +147,22 @@ agent process under the runner
 ```
 **Note:** only ENDED and SILENT lead to an action. Each doubt gives WORKS.
 
-- [ ] Read the pid, the parent pid and the program name of each process in one call: `ps -A -o pid=,ppid=,comm=`, on Windows `Get-CimInstance Win32_Process`.
-- [ ] Find the agent process: the nearest process below the runner with the program name `claude` or `codex` (`.exe` on Windows). Never match text of a command line, so a wrapper (`agrouter`, `codex-agrouter.sh`) does not match.
-- [ ] Read the cwd of the agent process: `/proc/<pid>/cwd` on Linux, `lsof` on macOS. When it cannot be read (Windows), use the run folder, `resumed_in` and `<repo>/.ralphex/worktrees/<branch>`.
-- [ ] Move the transcript search from `agent_activity_age` to `agentproc`. Claude: search the project folder of each such cwd. Codex: search each date folder from the day of the process start to today.
-- [ ] Connect one transcript to the process:
+- [x] Read the pid, the parent pid and the program name of each process in one call: `ps -A -o pid=,ppid=,comm=`, on Windows `Get-CimInstance Win32_Process`.
+- [x] Find the agent process: the nearest process below the runner with the program name `claude` or `codex` (`.exe` on Windows). Never match text of a command line, so a wrapper (`agrouter`, `codex-agrouter.sh`) does not match.
+- [x] Read the cwd of the agent process: `/proc/<pid>/cwd` on Linux, `lsof` on macOS. When it cannot be read (Windows), use the run folder, `resumed_in` and `<repo>/.ralphex/worktrees/<branch>`.
+- [x] Move the transcript search from `agent_activity_age` to `agentproc`. Claude: search the project folder of each such cwd. Codex: search each date folder from the day of the process start to today.
+- [x] Connect one transcript to the process:
   - A session id in its command line (`--session-id`, `--resume`, `resume <id>`) names the transcript.
   - Else take the transcripts with the same recorded cwd (`sessioncarry.rollout_cwd` for Codex), with a first entry not older than the process.
   - Read the process start with `ps -o etime=`, on Windows with `procinfo.win_start_time`.
-- [ ] Count the subagent transcripts of this session too.
-- [ ] Read the last entry of this transcript. Claude: the last assistant turn is `end_turn`, with only hook or system entries after it. Codex: `task_complete`. An unknown form is not an end.
-- [ ] Return ENDED, WORKS or SILENT as a pure function of the clock, the output age, the transcript age, the entry, the child processes and the slept time.
-- [ ] Return WORKS when the process table cannot be read, or when the agent process or its transcript is not sure (no match, or two).
-- [ ] Add a cheap first check that reads no process: the age of the output and of the newest transcript of the candidate folders.
-- [ ] Write tests with a fake process table, fake transcripts and a fake clock: each case, a long command before `agent_wait`, a background command after `end_turn`.
-- [ ] Write tests for the match: a wrapper above the agent, two sessions (the `end_turn` of the other one gives no ENDED, two matches give WORKS), a `--worktree` cwd, a Codex rollout of yesterday.
-- [ ] Run `python3 -m unittest tests.test_autopilot_hang tests.test_autopilot`. They must pass before task 5.
+- [x] Count the subagent transcripts of this session too.
+- [x] Read the last entry of this transcript. Claude: the last assistant turn is `end_turn`, with only hook or system entries after it. Codex: `task_complete`. An unknown form is not an end.
+- [x] Return ENDED, WORKS or SILENT as a pure function of the clock, the output age, the transcript age, the entry, the child processes and the slept time.
+- [x] Return WORKS when the process table cannot be read, or when the agent process or its transcript is not sure (no match, or two).
+- [x] Add a cheap first check that reads no process: the age of the output and of the newest transcript of the candidate folders.
+- [x] Write tests with a fake process table, fake transcripts and a fake clock: each case, a long command before `agent_wait`, a background command after `end_turn`.
+- [x] Write tests for the match: a wrapper above the agent, two sessions (the `end_turn` of the other one gives no ENDED, two matches give WORKS), a `--worktree` cwd, a Codex rollout of yesterday.
+- [x] Run `python3 -m unittest tests.test_autopilot_hang tests.test_autopilot`. They must pass before task 5.
 
 ### Task 5: End the agent process that hangs
 

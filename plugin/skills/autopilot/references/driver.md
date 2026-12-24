@@ -3669,7 +3669,7 @@ entry file
         watch · doctor · probe
         quota · watchdog
         idlewake · conductwatch
-        wakeplan
+        wakeplan · agentproc
         quotadisk · grouped · decidetries
         rebuild · decidelegacy
         decideroute · decidecommand · decidebudget
@@ -3777,6 +3777,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `quota.py` | `quota-probe`: the limit episode, the disk record of the CLI, one cheap `claude -p` call, and the 10-minute cache; imports `account`, `sessions`, `limits`, `patterns`, `hostenv`, `ini`, `common` and `quotadisk`; `cli` and `wakecmd` import it |
 | `quotadisk.py` | the `disk-record` step of `quota-probe` (`disk_step`, which skips the older records of a carried file) and the answer helpers of all steps; imports only `account`; `quota`, `wakeplan` and `report` import it |
 | `sessioncarry.py` | the carry of the conversation files of the run folders to another account folder: the Claude and Codex selection (`claude_files`, `codex_files`), the copy that never replaces a file (`copy_file`, which writes the carry mark first) and `carry` with its counts; the `resume` step `carry` (`carry_step`: the run folders, the start of the resume chain and the decision lines); the lost line for a runner line that says a session is gone (`log_not_found`); imports `account`, `capabilities`, `common`, `patterns`, `place` and `uncommitted`; `control`, `supervisor/` and `probeaccount` import it |
+| `agentproc.py` | what the agent process of a run does (`look`: `works`, `ended` or `silent`; each doubt gives `works`): the process table in one call (`process_table`), the nearest `claude` or `codex` below the runner (`find_agent`), its transcript (`transcript_of`) and the last entry of it (`session_ended`), the pure answer (`judge`); the cheap check with no process (`quiet`) and the last write to a transcript of the run folders (`newest_change`, `run_folders`). It reads only; imports `place`, `procinfo`, `quotadisk` and `sessioncarry`; `supervisor/` imports it |
 | `launchlog.py` | the decision log lines of a session launch (`write`): the account, a plan with no review, the decisions of the command, the files that a new worktree moved or kept |
 | `sessions.py` | `list`, shims, tool checks, which commands pass the gate (`flow_exists`, `require_setup`), the session launch (`start_session`, `launch_reserved`, `finish_launch`, `register_lock`), the environment of the supervisor and its runner (`launch_env`, `path_mark`), the runner command of a new session (`new_command`) and of a resumed one (`resumed_command`: the same argv and policy), both through `ralphex_command` (a `decide` session takes `decidelaunch.command`), the executor and command that an argv starts with the configs of now (`runner_of`), the first `state.json` (`plan_file` for a plan review, or `epic_file` for `design-review`); the owner of a flow session |
 | `plancmd.py` | `plan` (with `--step`) and `plan-review`; the context block of a plan task (`plan_prompt`); the start of a story plan in this process (`start_plan`, for the conductor: no output, the checks in the order of `plan`; `block` adds the change requests of a simple flow to the text of the runner, and not to the target of the session) |
