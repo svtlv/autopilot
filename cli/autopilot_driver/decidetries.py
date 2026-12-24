@@ -10,6 +10,8 @@ again`) counts from the start.
     decision gave up ──► record (`decision:<subject>:<decision id>`, open)
     a later decision of the same event and subject succeeds ──► solve (solved)
     the record of a past decision is lost for good ──► lost (`decision:<subject>:<old id>`)
+    no access to the folder of a past decision ──► no_access (`record:<subject>:<id>`, open)
+    the access is back ──► access (solved)
 
 A start that the repair of a 2.2.1 job replaced counts nothing, and it has no delay. A stop (a
 stopped session, a quiet flow) is no problem. This module writes through `retry` only; `decide`
@@ -140,6 +142,23 @@ def lost(rec, end, why, session=None):
                   f"the event {event} of decision {decidestore.ref_of(flow, cause)}")
     if closed:
         retry.solved(flow, pid, why)
+
+
+def no_access(rec, why):
+    """The open problem of a past decision whose folder gives an access error after the last try: no
+    recovery can start in it, so only the owner can end the wait."""
+    flow, subject, did = rec['flow'], rec['story'] or 'flow', rec['id']
+    retry.problem(flow, READ_STEP, subject, did, f'the record of the decision cannot be read: {why}',
+                  action=f'restore the access to {decidestore.folder(flow, did)}',
+                  tries=retry.check(flow, READ_STEP, subject, did)['tries'],
+                  skipped=f"decision {rec['ref']}")
+
+
+def access(flow, did):
+    """`solved` for the open problem of `no_access`: the driver can use the folder again."""
+    for pid, note in retry.problems(flow).items():
+        if (note.get('class'), note.get('cause'), note.get('state')) == (READ_STEP, did, retry.OPEN):
+            retry.solved(flow, pid, 'the driver has access again')
 
 
 def solve(rec):

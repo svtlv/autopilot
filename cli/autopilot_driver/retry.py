@@ -533,6 +533,19 @@ def succeed(flow, step, subject, cause):
                    create=False)
 
 
+def tried(flow, step, causes):
+    """The keys of the entries of the step with one of these causes. It takes no lock."""
+    return [key for key, entry in _load(common.flow_dir(flow))['entries'].items()
+            if entry['step'] == step and entry['cause'] in causes]
+
+
+def clear(flow, keys):
+    """Remove these entries: a later failure of the same cause counts from the start."""
+    with _edit(flow) as data:
+        for key in keys:
+            data['entries'].pop(key, None)
+
+
 def problems(flow):
     """{id: the newest note} of each problem of the flow."""
     flush(flow)

@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeresume, common, conductanswer, conductepic, conductfix, conductprompt, decide, decidecli,
-    decidelost, decidestore, flows, publish, questions, simpleexplain)
+    changeresume, common, conductanswer, conductend, conductepic, conductfix, conductprompt, decide,
+    decidecli, decidelost, decidestore, flows, publish, questions, simpleexplain)
 import test_autopilot_change_run as change_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor as conductor_tests  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -125,6 +125,14 @@ class Question(Ends, decisions.DecisionCase):
         for _ in range(2):
             found = decidelost.asked(self.ref, decide.advance(self.ref))
             self.assertEqual(found['driver_question'], self.lost_question(self.ref)['qid'])
+
+    def test_a_queue_that_refuses_the_question_gets_it_in_the_next_pass(self):
+        self.no_source(self.ref)
+        view = decide.advance(self.ref)
+        with mock.patch.object(questions, 'add', side_effect=questions.QuestionError('busy')):
+            self.assertIsNone(decidelost.asked(self.ref, view))
+        self.assertEqual(decidelost.asked(self.ref, view)['driver_question'],
+                         self.lost_question(self.ref)['qid'])
 
     def test_a_quiet_flow_gets_no_question(self):
         self.no_source(self.ref)
@@ -243,6 +251,9 @@ class DesignPrompt(Ends, prompt_tests.PromptCase):
 
     def test_the_question_waits_and_try_again_starts_one_new_decision(self):
         self.gives_no_result(self.ref)
+        with mock.patch.object(questions, 'add', side_effect=questions.QuestionError('busy')):
+            out = self.handle()  # the queue has no question yet: no answer can stop the flow
+            self.assertEqual((out['did'], out['state']), ('decision', 'unrecovered'))
         for _ in range(2):
             self.assertEqual(self.handle()['did'], 'gave-up')
         self.reply(self.lost_question(self.ref), RETRY)
@@ -250,6 +261,11 @@ class DesignPrompt(Ends, prompt_tests.PromptCase):
         self.assertEqual((out['did'], out['ref']), ('retry', f'{self.flow}.d3'))
         self.assertEqual(self.handle()['state'], 'running')
         self.assertEqual(self.decision_refs(), ['d1', 'd2', 'd3'])
+        self.assertEqual([state for state, _ in self.lost_problems(self.ref)], ['open'])
+        self.close_prompt()
+        self.end(self.decision(out['ref']), result={'outcome': 'answered', 'summary': 'SQLite'})
+        self.assertEqual(decide.advance(out['ref'])['outcome'], 'answered')
+        self.assertEqual([state for state, _ in self.lost_problems(self.ref)], ['solved'])
 
     def test_a_cancelled_question_is_a_retry_and_the_user_stops_the_flow(self):
         self.gives_no_result(self.ref)
@@ -386,6 +402,7 @@ class FixAnswers(Ends, fix_tests.FixCase):
     def test_checks_that_pass_now_have_no_commit_so_the_caller_reads_them_again(self):
         subject = {'story': '1', 'pr': fix_tests.PR}
         ref = decide.start(self.flow, CI, 'x', subject)['ref']
+        raw = self.path(ref).read_bytes()
         self.lose(ref)
         self.limits(record_retries=0, story_decision_starts=1)
         view = decide.advance(ref)
@@ -394,10 +411,23 @@ class FixAnswers(Ends, fix_tests.FixCase):
         self.reply(self.lost_question(ref), RETRY)
         self.checks = {'result': 'passed'}
         attempt = mock.Mock()
-        with mock.patch.object(conductanswer, 'blockable', return_value=False):  # as for the epic
-            self.assertEqual(conductfix.replied(self.conductor, '1', CI, view, attempt),
-                             conductfix.CLOSED)
+        for back in (False, True):  # True: the old record is there again, but it counts no more
+            with self.subTest(back=back), mock.patch.object(
+                    conductanswer, 'blockable', return_value=False):  # as for the epic
+                if back:
+                    self.path(ref).write_bytes(raw)
+                self.assertEqual(conductfix.replied(self.conductor, '1', CI, view, attempt),
+                                 conductfix.CLOSED)
         attempt.assert_not_called()
+
+    def test_a_story_that_ends_leaves_no_model_of_an_unreadable_record(self):
+        ref = self.first()
+        model = self.decision(ref)['session']
+        flows.set_step(self.flow, '1', 'failed', reason='by hand')
+        with self.unreadable(ref):
+            conductend.end_stage(self.flow, '1', self.story('1'),
+                                 flows.load_flow(self.flow)['steps']['1'])
+        self.assertEqual((self.story('1')['stage'], self.stops), ('ended', [model]))
 
     def test_a_story_that_leaves_its_stages_ends_the_decision_and_its_question(self):
         ref = self.first()
@@ -529,12 +559,25 @@ class ChangeBatch(Ends, change_tests.RunCase):
 
     def test_a_plan_that_has_the_change_is_taken(self):
         cid, ref = self.deciding()
-        self.write_plan(change_tests.REVISED)
+        self.model_ends(text=change_tests.REVISED)
         self.lose(ref)
         self.passes()
         self.assertEqual(self.entry()['done'], [cid])
         self.assertIn(self.message(cid), self.subjects())
         self.assertEqual((self.lost_problems(ref), len(self.launch.calls)), ([('solved', None)], 1))
+
+    def test_a_plan_of_a_stopped_model_is_not_committed_before_the_new_model_ends(self):
+        cid, ref = self.deciding()
+        self.write_plan(change_tests.REVISED)  # one edit, and more can follow
+        self.lose(ref)
+        self.passes(2)
+        self.assertEqual((self.entry()['done'], len(self.launch.calls)), ([], 2))
+        self.assertNotIn(self.message(cid), self.subjects())
+        self.write_plan(change_tests.FILTER)
+        self.end_decision(decide.advance(ref), {'outcome': 'fixed', 'summary': 'all of the change'})
+        self.passes()
+        self.assertEqual(self.entry()['done'], [cid])
+        self.assertIn(self.message(cid), self.subjects())
 
     def test_no_result_blocks_the_story_restores_the_plan_and_starts_no_model(self):
         cid, ref = self.deciding()
@@ -615,6 +658,7 @@ class SimpleRevision(Ends, simple_changes.decide_tests.DecideCase):
     def test_a_revised_plan_gets_its_check_and_a_new_question(self):
         ref = self.revising()
         self.write_plan(simple_changes.NEW_PLAN)
+        self.end(self.decision(ref), result={'outcome': 'fixed', 'summary': 'uses Redis'})
         self.lose(ref)
         for _ in range(3):
             self.assertIsNone(self.step())

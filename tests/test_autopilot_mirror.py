@@ -211,11 +211,12 @@ class DecisionRecord(MirrorRepo):
             (common.flow_dir(self.flow) / 'flow.json').unlink()
             return real(*args)
         self.path.unlink()
+        locked = []  # at the time of the call: after `restore_record` the lock is always gone
         with unittest.mock.patch.object(mirror, '_put_record', put), \
-                unittest.mock.patch.object(mirror, 'restore') as again:
+                unittest.mock.patch.object(mirror, 'restore', lambda *_: locked.append(
+                    (self.mirror / 'restore.lock').exists())):
             self.restore()
-            for call in again.call_args_list:
-                self.assertFalse((self.mirror / 'restore.lock').exists(), call)
+        self.assertNotIn(True, locked)
         self.assertEqual(common.read_json(self.path), self.rec)
 
 

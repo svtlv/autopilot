@@ -160,7 +160,9 @@ def start(flow, event, text, subject, timeout=None, recovery=None, findings=None
         raise DecisionError('the time limit must be a number of seconds over 0')
     if flow_quiet(flow):
         return None
-    rec = new_record(flow, event, subject, timeout, recovery)
+    # a kill can leave the new decision of a recovery with no start: it gets its start now
+    rec = recovery and decidelost.adopted(flow, recovery) \
+        or new_record(flow, event, subject, timeout, recovery)
     with record_lock(flow, rec['id']):
         first_start(rec, text, info, findings)
     return view(rec)
@@ -309,6 +311,7 @@ def advance(ref, abandon=False, source=None):
                     save(rec)
                 step(rec)
     if rec:
+        decidelost.readable(flow, did)
         return view(rec)
     return decidelost.failed_read(flow, did, why, abandon, source, start) \
         or advance(ref, abandon, source)  # with no lock held

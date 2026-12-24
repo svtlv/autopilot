@@ -37,10 +37,12 @@ Other decisions:
 - A record with `recovery` that settles `gave-up` is `unrecovered`, also for a reason of `decidecheck.REFUTED`. `decide` asks no driver question for it. When nobody needs its result (`abandoned`), it ends as `closed`. The reasons of `NEEDS_USER` and `NOT_FINAL` keep the path of today.
 - `decisions/<id>/starts.json` keeps the counted starts of a decision and its story. So the story budget also counts a record that cannot be read. The story of a prompt comes from its session at the start, because that session can be gone later.
 - A plan or design session with no records, also in the mirror, is a session that ended with no result. It gets the driver question of today, which blocks a story of `steps` when nobody answers (Task 6).
-- The read retry uses `retry` step `record`, cause = decision id. The keys are `record_retries` (default 2) and `record_retry_delay` (default 5m).
+- The read retry uses `retry` step `record`, cause = decision id. The keys are `record_retries` (default 2) and `record_retry_delay` (default 5m). A read that works removes the tries.
 - New modules: `decidelost.py` (the failed read and the recovery) and `decideask.py` (the driver question, moved out of `decide.py`).
 - One more new module: `sessionstop.py`. It holds the stop rules that `conductheal.stop_old` and the recovery share.
 - The problem of a `closed` end is marked solved at once, because the owner has nothing to do. An open problem would keep the final pull request a draft.
+- A decision folder with no access takes no pointer. The view stays `unreadable`, and the owner gets one open problem of the class `record` until the access is back.
+- A kill can leave the new decision with no start. The next pass of the recovery starts that same decision.
 - The pointer keeps `abandoned: true` when a caller needs no result. A later pass with no `abandon` then also ends as `closed`.
 - An `unrecovered` view names an old model that can still run in `session`. A caller starts no new model while it lives (Task 5).
 - A finding with no text makes the whole list not available. When the prompt is closed or its session is gone, the event text says if the prompt was the findings question (`decidejob.read_findings`).
@@ -116,7 +118,7 @@ decide.start(recovery=old) ─▶ pointer `replaced`
 | `run-failed` | A newer run of the story is alive or done (`decidecheck.newer_run`). |
 | `ci-failed` | The story is merged, or the published commit differs from the job. For the epic: the pushed head of `epic/<slug>` differs. |
 | `merge-conflict` | `decidecheck.merged` is true (epic: `epicstory.fixed`), or the published commit differs from the job. |
-| `plan-change` | `decidecheck.plan_changed` is true. |
+| `plan-change` | `decidecheck.plan_changed` is true, and the model finished (`decidelost.finished`): a stopped model can leave half of an edit. |
 | `design-format` | `decidecheck.design_ready` is true. |
 
 A failed remote lookup gives `unreadable`, so a later pass looks again. It counts a `record` try. When the tries are spent, the view is `unrecovered`.

@@ -287,7 +287,8 @@ def fix_pushed(rec):
 def over(rec):
     """What the real state says of a decision whose record is lost: DONE (its work is done, or its
     prompt is closed), GONE (its session or its file is gone: no new decision can do it), LOOKUP (the
-    remote gave no answer) or OPEN. rec: its flow, event, subject, `at_start`, `file_sha` and folder."""
+    remote gave no answer) or OPEN. rec: its flow, event, subject, `at_start`, `file_sha`, folder and
+    `finished` (`decidelost.finished`: a model that did not finish can leave half of a plan edit)."""
     event = rec['event']
     try:
         if event in PROMPT_EVENTS:
@@ -302,7 +303,8 @@ def over(rec):
         elif event == 'design-format':
             ok, why = design_ready(rec, None)
         else:  # with no hash of its start, nothing shows a change of the plan
-            ok, why = plan_changed(rec, None) if rec.get('file_sha') else (False, 'unchanged')
+            ok, why = plan_changed(rec, None) if rec.get('file_sha') and rec.get('finished') \
+                else (False, 'unchanged')
     except (OSError, ValueError):
         return OPEN
     return DONE if ok else {'session': GONE, 'lookup': LOOKUP}.get(why, OPEN)

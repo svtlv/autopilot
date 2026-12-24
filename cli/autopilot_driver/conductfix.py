@@ -120,9 +120,10 @@ def renew(flow, sid, event):
 def settled(flow, sid, story, why, stop=False):
     """Follow the newest decision of each event to its end and cancel its open question (why): no
     fix is needed any more, so it gets no new start. False while a decision model runs. A decision that a kill left with no
-    ref in the record counts too. stop: stop a model that still runs; then False only when the
-    stop failed (the next call tries again), and a check of its fix is not waited for. A decision
-    whose lost record has an end is over too."""
+    ref in the record counts too. stop: stop a model that still runs, also while the record of
+    its decision cannot be read; then False only when the stop failed or while that record cannot be
+    read (the next call tries again), and a check of its fix is not waited for. A decision whose lost
+    record has an end is over too."""
     done = True
     url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
@@ -132,11 +133,11 @@ def settled(flow, sid, story, why, stop=False):
         if ref is None:
             continue
         view = decide.advance(ref, abandon=True)
-        if stop and view.get('state') in LIVE \
+        if stop and view.get('state') in (*LIVE, decidelost.UNREADABLE) \
                 and conductheal.stop_old(flow, sid, view['session'], why):
             view = decide.advance(ref)
         if view.get('state') not in decide.ENDED:
-            # `unreadable` is not in NO_MODEL: a model of that decision can still run
+            # `unreadable` is not in NO_MODEL: nobody knows the end of that decision yet
             done = done and stop and view.get('state') in NO_MODEL
             continue
         if view['state'] == decide.UNRECOVERED and not decidelost.old_ended(view, why) and stop:
@@ -294,10 +295,12 @@ def checked(flow, sid, story):
 def keep_sha(view):
     """Put the commit and the request that a check of the retry read (`sha`, `checked_pr` of the
     view) into the saved decision: `checked` reads them there, so a publish after the check is no
-    part of the checked fix. False when the record cannot be read now: nothing is written."""
-    flow, did = decide.parse_ref(decide.current(view['ref']))
+    part of the checked fix. False when the record cannot be read now, or counts no more (`checked`
+    does not read it then, also when it is back): nothing is written."""
+    ref = decide.current(view['ref'])
+    flow, did = decide.parse_ref(ref)
     with decide.record_lock(flow, did):
-        rec = decide.read_safe(flow, did)[0]
+        rec = decide.read_current(ref)
         if rec is None:
             return False
         rec['sha'], rec['checked_pr'] = view.get('sha'), view.get('checked_pr')

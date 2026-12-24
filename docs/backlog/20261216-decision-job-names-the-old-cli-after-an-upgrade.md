@@ -20,5 +20,5 @@ Found while the work on that plan. It needs an upgrade in the short time of an o
 ## Acceptance criteria
 
 - [ ] A decision whose job names a driver path that is gone gets a new `job.md` and a new start, also when a version of the CLI wrote the job.
-- [ ] The start that the repair replaces does not count against `MAX_STARTS`.
+- [ ] The start that the repair replaces does not count against `decision_retries`.
 - [ ] A test has a job of the CLI whose driver path is gone, and a job whose driver path exists, which stays.

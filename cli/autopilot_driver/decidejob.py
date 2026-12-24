@@ -545,7 +545,10 @@ def summary_line(repo, summary):
 
 
 def read_result(path):
-    """(result, None) of the result.json at path, or (None, reason class)."""
+    """(result, None) of the result.json at path, or (None, reason class). A lost file comes back from
+    the state mirror first: else a second model would do the work again."""
+    if not os.path.lexists(path):
+        common.on_lost(path)
     try:
         raw = read_plain(path)
         common.on_written(path, raw)  # the model wrote it with no state hook: mirror it now

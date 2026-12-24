@@ -17,12 +17,13 @@ read raises nothing, because it must not end the conductor. It comes here, with 
 Note: `unreadable` means "wait". The caller reads the decision again in its next pass, and the other
 stories go on. A model of the decision can still run. The id of a try is its number, so a restart of
 the conductor or a second caller counts no try two times. The mirror comes last, because its copy
-can be older than a record that only one read could not get.
+can be older than a record that only one read could not get. A read that works removes the tries
+(`readable`): only failures in a row count.
 
 `recover` does its steps in this order, under the lock of the lost decision. The pointer
 `replaced.json` (`decidelaunch.pointer`) keeps the result, so each step can run again after a kill:
 
-    a decision has `recovery` = this one ──► pointer REPLACED: `advance` follows it
+    a decision has `recovery` = this one, and a start ──► pointer REPLACED: `advance` follows it
     pointer PENDING ──► no old session resumes any more
     stop the old models ─┬─ not possible: a try of `<id>:stop` ──► `unreadable`, then the end
                          └─ the record is back ──► pointer OLD: it counts again
@@ -32,11 +33,14 @@ can be older than a record that only one read could not get.
     an answer waits in the inbox, or the flow is quiet ──► `unreadable`
     no source, or no decision start left ──► the end `unrecovered`
     the record is back ──► pointer OLD
-    `decide.start` with `recovery` ──► pointer REPLACED
+    `decide.start` with `recovery` (a new decision, or the one that a kill left with no start)
+                     ──► pointer REPLACED
 
 Note: an end writes one problem (`decidetries.lost`), then the pointer. `closed` means "go on", and
 `unrecovered` never guesses an answer. No old model runs at an end, but for a model that does not
-stop: the view then has it in `session`, and nobody starts a new model while it lives.
+stop: the view then has it in `session`, and nobody starts a new model while it lives. A folder with
+no access takes no pointer: the view stays `unreadable`, and the owner gets a problem
+(`decidetries.no_access`).
 
 The source of the new decision is `job.md`, else the caller (`source`: a function that gives the event,
 the subject and the event text of the open prompt). The review findings of a findings question come from
@@ -68,14 +72,12 @@ STEP = decidetries.READ_STEP  # the step of the retry rule
 UNREADABLE = 'unreadable'
 STOP, LOOKUP = 'stop', 'lookup'  # the two waits of a recovery, each with its own tries
 STOPPED = 'recovery-stop'  # the reason class of a start whose model the recovery stopped
-WHAT = {None: 'the record of decision {} cannot be read',
+WHAT = {None: 'the record of decision {} cannot be read',  # the log note of a failed try
         STOP: 'an old model or question of decision {} does not end',
         LOOKUP: 'the remote gives no answer about the work of decision {}'}
 # why a recovery ended
 NOT_NEEDED, WORK_DONE = 'nobody needs its result any more', 'the real state shows its work done'
 NO_SOURCE, NO_START = 'its source is gone', 'no decision start is left for its story'
-ENDS = {STOP: 'an old model or question of it does not end', LOOKUP: 'the remote gives no answer'}
-NO_VALUES = {'outcome': None, 'qid': None, 'driver_question': None, 'abandoned': None, 'starts': []}
 
 
 def failed_read(flow, did, why, abandon=False, source=None, start=None):
@@ -95,9 +97,22 @@ def failed_read(flow, did, why, abandon=False, source=None, start=None):
         if why != decidestore.DENIED and mirror.restore_record(flow, did):
             return None
     try:
-        return recover(rec, abandon, source, start)
+        found = recover(rec, abandon, source, start)
     except OSError as exc:  # a folder with no access: the next pass goes on at the same step
+        if not isinstance(exc, common.LockTimeout):  # a busy lock is no problem of the owner
+            decidetries.no_access(rec, type(exc).__name__)
         return view(rec, UNREADABLE, type(exc).__name__)
+    decidetries.access(flow, did)
+    return found
+
+
+def readable(flow, did):
+    """The record can be read: its earlier failed tries count no more. The problem comes first, so a
+    kill between the two does not leave it open."""
+    keys = retry.tried(flow, STEP, (did, f'{did}:{STOP}', f'{did}:{LOOKUP}'))
+    if keys:
+        decidetries.access(flow, did)
+        retry.clear(flow, keys)
 
 
 def keep_abandoned(flow, did):
@@ -121,15 +136,16 @@ def key_of(rec, part=None):
     return rec['flow'], STEP, rec['story'] or 'flow', f"{rec['id']}:{part}" if part else rec['id']
 
 
-def count(rec, why, part=None):
+def count(rec, why=None, part=None):
     """Count the failed try of this pass (the diagram above) and give the view of its tries. Each
-    counted try has one note in the flow log."""
+    counted try has one note in the flow log. why: the class of a failed read."""
     key, name = key_of(rec, part), part or 'read'
     tries = retry.check(*key)
     if tries['state'] in ('new', 'ready'):
         tries = retry.failed(*key, f"{name}-{tries['used'] + 1}")
         decidestore.log(rec, kind='note', by='autopilot', text=WHAT[part].format(rec['ref']),
-                        reason=f"{why}: try {tries['used']} of {1 + tries['retries']}")
+                        reason=(f'{why}: ' if why else '')
+                        + f"try {tries['used']} of {1 + tries['retries']}")
     elif tries['state'] == 'trying':
         tries = retry.failed(*key, f"{name}-{tries['used']}")
     return tries
@@ -144,8 +160,8 @@ def live_session(flow, did):
 def view(rec, state, why=None):
     """The view of a decision with no record: the keys of `decide.view` that a caller reads. An
     unknown value is None, {} or []. rec: its id, ref, flow, event, subject and story."""
-    return {**NO_VALUES, 'state': state, 'problem': why, 'starts': [],
-            'session': live_session(rec['flow'], rec['id']),
+    return {'state': state, 'problem': why, 'outcome': None, 'qid': None, 'driver_question': None,
+            'abandoned': None, 'starts': [], 'session': live_session(rec['flow'], rec['id']),
             **{key: rec[key] for key in ('id', 'ref', 'flow', 'event', 'subject', 'story')}}
 
 
@@ -215,13 +231,8 @@ def old_ended(found, why):
 
 def current(ref):
     """The ref of the decision that counts for ref now: itself, or the one that took its place."""
-    seen = set()
-    while ref not in seen:
-        seen.add(ref)
-        data = decidelaunch.pointer(*decidestore.parse_ref(ref))
-        if data.get('state') == REPLACED:
-            ref = data['ref']
-    return ref
+    data = decidelaunch.pointer(*decidestore.parse_ref(ref))
+    return current(data['ref']) if data.get('state') == REPLACED else ref
 
 
 def read_current(ref):
@@ -260,15 +271,27 @@ def end(rec, state, why, session=None):
 
 
 def adopted(flow, ref):
-    """The ref of the newest decision that replaced the decision ref: a kill can come between its
-    start and the pointer. None for no such decision."""
+    """The record of the newest decision that replaced the decision ref: a kill can come between its
+    first save and the pointer. None for no such decision."""
     root, found = decidestore.decisions_dir(flow), []
     for folder in root.iterdir() if root.is_dir() else ():
         if decidebudget.FOLDER_RE.fullmatch(folder.name):
             rec = decidestore.read_safe(flow, folder.name)[0]
             if rec and rec.get('recovery') == ref:
-                found.append((int(folder.name[1:]), rec['ref']))
-    return max(found)[1] if found else None
+                found.append(rec)
+    return max(found, key=lambda rec: int(rec['id'][1:]), default=None)
+
+
+def finished(rec):
+    """True when the newest model of the decision finished its work: its result says `fixed`, or its
+    session is `done` and the result is lost. A model that was stopped (`end_models`) or that failed
+    can leave a half edit."""
+    flow, did = rec['flow'], rec['id']
+    result = decidejob.read_result(decidestore.result_file(flow, did))[0]
+    if result:
+        return result['outcome'] == 'fixed'
+    models = decidebudget.model_sessions(flow, did)
+    return bool(models) and sessionstop.state_of(models[-1]['session']).get('status') == 'done'
 
 
 def add_source(rec, data, source):
@@ -333,8 +356,10 @@ def recover(rec, abandon, source, start):
             return None  # another process ended it
         add_source(rec, data, source)
         new = adopted(flow, ref)
-        if new:  # before each check: it can have used the last start of the story
-            return put(rec, REPLACED, ref=new)
+        # before each check: it can have used the last start of the story. One with no start used none:
+        # each check comes first, and `start` takes it again
+        if new and (new['starts'] or new['state'] != 'starting'):
+            return put(rec, REPLACED, ref=new['ref'])
         if data.get('state') != PENDING:
             if decidestore.read_safe(flow, did)[0]:
                 return None
@@ -342,9 +367,9 @@ def recover(rec, abandon, source, start):
 
         def wait(part):
             """A step was not possible: `unreadable`, and the end when its tries are spent."""
-            if count(rec, ENDS[part], part)['state'] != 'spent':
+            if count(rec, part=part)['state'] != 'spent':
                 return view(rec, UNREADABLE, part)
-            return end(rec, UNRECOVERED, ENDS[part],
+            return end(rec, UNRECOVERED, WHAT[part].format(ref),
                        live_session(flow, did) if part == STOP else None)
 
         def delayed(part):
@@ -364,6 +389,7 @@ def recover(rec, abandon, source, start):
             return end(rec, UNRECOVERED, NO_SOURCE)
         if delayed(LOOKUP):
             return view(rec, UNREADABLE, LOOKUP)
+        rec['finished'] = finished(rec)
         real = decidecheck.over(rec)
         if real == decidecheck.LOOKUP:
             return wait(LOOKUP)

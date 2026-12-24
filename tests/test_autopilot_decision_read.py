@@ -29,7 +29,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprompt, conductrec, control,
     decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch, decidelost, decidestore,
-    epicstory, flows, mirror, publish, questions, readers, remotes, retry)
+    epicstory, flows, mirror, publish, questions, readers, remotes, retry, watch)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -133,6 +133,11 @@ class Lost:
         return [(note['state'], note['action']) for note in retry.problems(flow).values()
                 if (note['class'], note['cause']) == ('decision', did)]
 
+    def access_problems(self):
+        """[(state, action)] of each problem of a folder with no access."""
+        return [(note['state'], note['action']) for note in retry.problems(self.flow).values()
+                if note['class'] == 'record']
+
     def tries(self, ref):
         """The used tries of the record of ref, for each subject."""
         flow, did = decide.parse_ref(ref)
@@ -182,9 +187,9 @@ class Advance(Lost, decisions.DecisionCase):
         return mock.patch.object(common, 'now', return_value=time.time() + seconds)
 
     def test_a_short_failure_gives_unreadable_and_the_next_pass_reads_again(self):
-        self.limits(record_retries=3)
+        self.limits(record_retries=1)
         rec = self.begin(subject={'session': 's1', 'prompt': 'p1', 'story': '2'})
-        for number, how in enumerate(('missing', 'damaged', 'denied'), start=1):
+        for how in ('missing', 'damaged', 'denied'):  # not in a row: they never spend the tries
             with self.subTest(how=how):
                 with self.unreadable(rec['ref'], how):
                     view = self.advance(rec)
@@ -193,8 +198,9 @@ class Advance(Lost, decisions.DecisionCase):
                     'subject': {}, 'story': '2', 'state': 'unreadable', 'outcome': None,
                     'qid': None, 'driver_question': None, 'session': rec['session'],
                     'problem': how, 'abandoned': None, 'starts': []})
-                self.assertEqual(self.tries(rec['ref']), number)
+                self.assertEqual(self.tries(rec['ref']), 1)
                 self.assertEqual(self.advance(rec)['state'], 'running')
+                self.assertEqual(self.tries(rec['ref']), 0)
         self.end(rec, result={'outcome': 'gave-up', 'summary': 'no answer'})
         with self.unreadable(rec['ref']):
             self.assertIsNone(self.advance(rec)['session'])  # its model ended
@@ -264,6 +270,30 @@ class Advance(Lost, decisions.DecisionCase):
                          ('unreadable', 'damaged', [False]))
         self.assertEqual(self.tries(rec['ref']), 1)
 
+    def test_a_folder_with_no_access_gives_the_owner_one_problem_until_it_is_back(self):
+        self.limits(record_retries=0)
+        rec = self.begin()
+        action = f"restore the access to {decide.folder(self.flow, 'd1')}"
+        with self.unreadable(rec['ref'], 'denied'), \
+                mock.patch.object(decidestore, 'record_lock', side_effect=PermissionError):
+            for _ in range(2):
+                view = self.advance(rec)
+                self.assertEqual((view['state'], view['problem']), ('unreadable', 'PermissionError'))
+            self.assertEqual(self.access_problems(), [('open', action)])
+        self.assertEqual(self.advance(rec)['state'], 'running')
+        self.assertEqual(self.access_problems(), [('solved', action)])
+        self.assertEqual([e['text'] for e in self.flow_log('autopilot')
+                          if e['text'].startswith('problem ')],
+                         [f'problem {state}: record:flow:d1' for state in ('open', 'solved')])
+
+    def test_a_busy_lock_in_the_recovery_is_no_problem_of_the_owner(self):
+        self.limits(record_retries=0)
+        rec = self.begin()
+        with self.unreadable(rec['ref'], 'denied'), \
+                mock.patch.object(decidestore, 'record_lock', side_effect=common.LockTimeout):
+            self.assertEqual(self.advance(rec)['state'], 'unreadable')
+        self.assertEqual(self.access_problems(), [])
+
     def test_a_flow_that_is_gone_gets_no_new_folder(self):
         view = decidelost.failed_read('flow-gone', 'd1', 'missing')
         self.assertEqual((view['state'], view['session']), ('unreadable', None))
@@ -298,9 +328,9 @@ class Mirrored(Lost, decisions.DecisionCase):
             with self.subTest(how=how):
                 raw = self.lose_record(self.rec['ref'], how)
                 bad = path.read_bytes() if how == 'damaged' else None
-                if how == 'missing':
-                    self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
-                    self.assertEqual(self.restores(), [])  # a try is left
+                before = len(self.restores())
+                self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+                self.assertEqual(len(self.restores()), before)  # a try is left
                 view = self.advance(self.rec)
                 self.assertEqual((view['state'], view['session']),
                                  ('running', self.rec['session']))
@@ -344,6 +374,18 @@ class Mirrored(Lost, decisions.DecisionCase):
         self.assertEqual((view['state'], len(view['starts'])), ('running', 2))
         self.assertEqual(Path(self.rec['job']).read_bytes(), job)
 
+    def test_a_lost_folder_gives_the_result_back_so_no_second_model_starts(self):
+        folder = decide.folder(self.flow, 'd1')
+        self.end(self.rec, result={'outcome': 'answered', 'summary': 'fixed the test'})
+        with mock.patch.object(decidecheck, 'check', return_value=(False, 'pending')), \
+                mock.patch.object(decide.ciwait, 'POLL_S', 0):
+            self.assertEqual(self.advance(self.rec)['state'], 'checking')
+            self.assertIn(self.fence, folder.resolve().parents)  # the folder of this test
+            shutil.rmtree(folder)
+            self.assertEqual(self.advance(self.rec)['state'], 'unreadable')
+            view = self.advance(self.rec)
+        self.assertEqual((view['state'], len(view['starts']), len(self.launch.calls)),
+                         ('checking', 1, 1))
 
     def test_a_lost_pointer_comes_back_and_the_old_record_stays_inactive(self):
         self.make_session(self.flow, 's1', status='waiting')
@@ -534,6 +576,112 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertEqual((self.advance()['id'], self.pointer(self.ref)['state']), ('d2', 'replaced'))
         self.assertEqual(len(self.launch.calls), 2)
 
+    def test_a_kill_before_the_first_start_of_the_new_decision_starts_it_later(self):
+        self.lose(self.ref)
+        self.limits(record_retries=0, story_decision_starts=2)
+        with mock.patch.object(decide, 'first_start', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            self.advance()
+        self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1', 'd2'], 1))
+        for _ in range(2):
+            view = self.advance()
+            self.assertEqual((view['id'], view['state'], view['recovery'], len(view['starts'])),
+                             ('d2', 'running', self.ref, 1))
+        self.assertEqual((self.decision_refs(), len(self.launch.calls)), (['d1', 'd2'], 2))
+        self.assertEqual(self.lost_problems(self.ref), [])
+
+    def test_a_kill_before_the_closed_pointer_writes_the_problem_once(self):
+        self.close_prompt()
+        self.lose(self.ref)
+        real = decidestore.save_pointer
+
+        def killed(flow, did, data):
+            if data['state'] == 'closed':
+                raise KeyboardInterrupt
+            real(flow, did, data)
+        with mock.patch.object(decidestore, 'save_pointer', killed), \
+                self.assertRaises(KeyboardInterrupt):
+            self.advance()
+        self.assert_ended('closed', None)
+        [note] = retry.problems(self.flow).values()
+        self.assertEqual(note['number'], 2)  # open, then solved
+
+    def waits(self, problem):
+        """This pass starts no model."""
+        view = self.advance()
+        self.assertEqual((view['state'], view['problem'], self.decision_refs()),
+                         ('unreadable', problem, ['d1']))
+
+    def test_no_new_model_starts_beside_an_old_one_or_its_open_question(self):
+        self.lose(self.ref)
+        for number in range(1, 6):  # the reads are spent, and each wait below uses one of 5 tries
+            retry.failed(self.flow, 'record', 'flow', 'd1', f'read-{number}')
+        self.limits(record_retries=4)
+        path = self.folder(self.old) / 'state.json'
+        state = common.read_json(path)
+        with self.subTest('its supervisor can still register'):
+            common.write_json(path, {'status': 'starting'})
+            self.waits('stop')
+            self.assertEqual(self.stops, [])
+            common.write_json(path, state)
+        with self.subTest('an AP resume runs'), control.no_resume(self.old) as free:
+            self.assertTrue(free)
+            self.waits('stop')
+        real, meta = control.no_resume, self.meta(self.old)
+        late = '20991231-235959-decide-beef'
+
+        @contextlib.contextmanager
+        def resumed(sid):
+            with real(sid) as free:
+                self.make_session(self.flow, late, restore_from=self.old, status='running', **{
+                    key: meta[key] for key in ('kind', 'target', 'decision')})
+                yield free
+        with self.subTest('a resume started a session during the stop'), \
+                mock.patch.object(control, 'no_resume', resumed):
+            self.waits('stop')
+        with self.subTest('the queue keeps an old question'), mock.patch.object(
+                questions, 'cancel', side_effect=questions.QuestionError('busy')):
+            self.waits('stop')
+        self.assertEqual((self.advance()['id'], len(self.launch.calls)), ('d2', 2))
+        self.assertEqual(self.stops, [self.old, late])
+
+    def test_a_record_that_only_gives_an_access_error_is_replaced_after_its_tries(self):
+        self.limits(record_retries=0)
+        with self.unreadable(self.ref, 'denied'):
+            view = self.advance()
+        self.assertEqual((view['id'], view['state'], view['recovery']), ('d2', 'running', self.ref))
+        self.assertEqual((self.advance()['id'], self.stops), ('d2', [self.old]))
+
+    def test_a_busy_answer_lock_starts_no_model(self):
+        self.lose(self.ref)
+        with mock.patch.object(decidelost.conductanswer, 'LOCK_WAIT_S', 0), \
+                watch.answer_lock(self.sdir):
+            self.waits('answer')
+        self.assertEqual(self.advance()['id'], 'd2')
+
+    def test_a_record_that_is_back_after_the_stop_keeps_its_questions(self):
+        q = questions.add(self.flow, f'decision-{self.ref}', 'Which side?', 'both', 'recovery')
+        raw = self.path(self.ref).read_bytes()
+        self.lose(self.ref)
+        real = decidelost.end_models
+
+        def end_models(rec):
+            self.path(self.ref).write_bytes(raw)
+            return real(rec)
+        with mock.patch.object(decidelost, 'end_models', end_models), \
+                mock.patch.object(decidelost.decideask, 'drop_lost') as drop:
+            self.advance()
+        drop.assert_not_called()
+        self.assertEqual((self.pointer(self.ref)['state'], self.decision_refs()), ('old', ['d1']))
+        self.assertIn(q['qid'], [found['qid'] for found in flows.flow_questions(self.flow)])
+
+    def test_an_event_with_no_text_is_no_source(self):
+        self.lose(self.ref)
+        with mock.patch.object(decide, 'flow_quiet', return_value=True):
+            self.waits('quiet')  # the pointer has the event now
+        self.path(self.ref).with_name('job.md').unlink()
+        self.assert_ended('unrecovered', f'AP question list --flow {self.flow}')
+
     def test_with_no_start_left_the_recovery_ends(self):
         self.lose(self.ref)
         self.limits(record_retries=0, story_decision_starts=1)
@@ -658,11 +806,34 @@ class RecoverPlanChange(Lost, decisions.DecisionCase):
         self.subject = {'story': '1', 'file': 'docs/plans/x.md'}
         self.rec = self.begin('plan-change', self.subject)
 
-    def test_a_plan_with_the_change_needs_no_decision(self):
+    def change_plan(self):
         self.plan.write_text(self.PLAN.replace('- [ ] a', '- [ ] a\n- [ ] b'), encoding='utf-8')
-        self.lose(self.rec['ref'])
-        self.assertEqual(self.advance(self.rec)['state'], 'closed')
-        self.assertEqual(len(self.launch.calls), 1)
+
+    def test_a_plan_with_the_change_needs_no_decision(self):
+        for result in ({'outcome': 'fixed', 'summary': 'added b'}, None):  # None: it is lost too
+            with self.subTest(result=result):
+                self.limits()
+                self.plan.write_text(self.PLAN, encoding='utf-8')
+                rec, models = self.begin('plan-change', self.subject), len(self.launch.calls)
+                self.change_plan()
+                self.end(rec, result=result)
+                self.lose(rec['ref'])
+                self.assertEqual(self.advance(rec)['state'], 'closed')
+                self.assertEqual(len(self.launch.calls), models)
+
+    def test_half_an_edit_of_a_model_that_did_not_finish_is_no_change(self):
+        for status, result in (('running', None), ('failed', None),
+                               ('done', {'outcome': 'gave-up', 'summary': 'no answer'})):
+            with self.subTest(status=status):
+                self.limits()
+                self.plan.write_text(self.PLAN, encoding='utf-8')
+                rec, models = self.begin('plan-change', self.subject), len(self.launch.calls)
+                self.change_plan()
+                self.end(rec, status=status, result=result)
+                self.lose(rec['ref'])
+                view = self.advance(rec)
+                self.assertEqual((view['state'], view['recovery']), ('running', rec['ref']))
+                self.assertEqual(len(self.launch.calls), models + 1)
 
     def test_a_second_change_request_does_not_adopt_the_replacement_of_the_first(self):
         self.lose(self.rec['ref'])
@@ -761,8 +932,13 @@ class FixCycle(Lost, fix_tests.FixCase):
 
     def test_a_story_that_leaves_its_stages_waits_since_a_model_can_still_run(self):
         ref = self.first()
+        model = self.decision(ref)['session']
+        self.limits(record_retries=5)  # no recovery here: only the wait
         with self.unreadable(ref):
+            self.assertFalse(conductfix.settled(self.flow, '1', self.story('1'), 'gone'))
+            self.assertEqual(self.stops, [])
             self.assertFalse(conductfix.settled(self.flow, '1', self.story('1'), 'gone', stop=True))
+            self.assertEqual(self.stops, [model])  # no later pass can follow a story that ended
         self.assertTrue(conductfix.settled(self.flow, '1', self.story('1'), 'gone', stop=True))
 
     def test_the_epic_gate_changes_nothing_with_no_checked_commit(self):
@@ -813,6 +989,18 @@ class RecoverEpic(Lost, fix_tests.FixCase):
             for state in ('unreadable', 'unrecovered', 'unrecovered'):
                 self.assertEqual(decide.advance(ref)['state'], state)
         self.assertEqual((len(self.launch.calls), len(self.lost_problems(ref))), (1, 1))
+
+    def test_a_pass_during_the_delay_of_the_lookup_does_not_ask_the_remote(self):
+        ref = self.start(CI)
+        self.lose(ref)
+        self.limits(record_retries=1, record_retry_delay='5m')
+        for number in (1, 2):
+            retry.failed(self.flow, 'record', epicstory.EPIC_ID, 'd1', f'read-{number}')
+        with mock.patch.object(remotes, 'remote_sha', return_value=None) as asked:
+            for _ in range(3):
+                view = decide.advance(ref)
+                self.assertEqual((view['state'], view['problem']), ('unreadable', 'lookup'))
+            self.assertEqual(asked.call_count, 1)
 
 
 class EndStages(Lost, end_tests.EndCase):
@@ -973,6 +1161,7 @@ class WholePath(Lost, fail_tests.FailCase):
         self.beside()
         self.assertEqual(self.restores(), [])  # a try is left
         self.beside()
+        self.limits(record_retries=0)  # the read that worked removed the tries of the first loss
         self.lose_record(ref, 'damaged')
         self.beside()
         self.assertEqual([reason for _, reason in self.restores()], [

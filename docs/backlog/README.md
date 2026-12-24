@@ -116,13 +116,11 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Its agent can edit `.autopilot/config` of the flow checkout, and the new limits apply at once.
 68. [Make the restart limit of a lost session chain a setting](20261223-autopilot-chain-restart-limit-is-not-a-setting.md) (P3).
     `watchdog.MAX_RESTARTS` stays a constant. The other restart limits are in `[limits]`.
-69. [Start no retry of a decision whose prompt is closed](20261223-autopilot-closed-prompt-decision-retry.md) (P3).
-    A retry that waits can start a model after the user answered the prompt.
-70. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
+69. [Keep the supervisor alive when the state folder goes during a write](20261223-autopilot-supervisor-write-during-a-state-loss.md) (P3).
     The write raises, and the session ends as `failed` with no restore. A mirror test shows it on a busy machine.
-71. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
+70. [End the wait for a run session whose folder is gone](20261224-autopilot-run-session-folder-gone.md) (P3).
     The story stays in the stage `run` with no question. A plan session with no records gets one.
-72. [Stop the hang test of the test runner from failing on a busy machine](20261224-run-tests-hang-test-fails-under-load.md) (P3).
+71. [Stop the hang test of the test runner from failing on a busy machine](20261224-run-tests-hang-test-fails-under-load.md) (P3).
     Its child process has 3 seconds to start and to print a line. Under a load above 50 it prints nothing in time.
 
 ## Not worth doing now (`worth: no`)
