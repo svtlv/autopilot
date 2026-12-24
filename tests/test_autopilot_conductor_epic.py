@@ -300,6 +300,14 @@ class Dirty(GateCase):
         self.assertNotIn('dirty', self.record()['epic'])
         self.assertEqual(self.open_questions(), [])
 
+    def test_an_open_merge_with_no_fix_attempt_is_no_dirty_worktree(self):
+        self.git.move_base({'README.md': 'base text\n'})
+        self.git.work({'README.md': 'epic text\n'})
+        epicsync.sync(self.flow, flows.load_flow(self.flow))  # a kill before the first attempt
+        self.assertIsNone(self.step())
+        self.assertEqual(len(self.decisions(MERGE)), 1)
+        self.assertNotIn('dirty', self.record().get('epic') or {})
+
     def test_a_restart_keeps_the_count_and_try_again_gives_new_tries(self):
         autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s')
         path = self.dirty()
@@ -313,7 +321,9 @@ class Dirty(GateCase):
         [problem] = self.worktree_problems()
         self.assertEqual((problem['names'], problem['count']), (['notes.txt'], 2))
         self.answer(q, TRY_AGAIN)
-        self.go(3)  # the files are still there: the tries start again
+        self.go(2)  # the answer, then the first look: the files are there, and the tries start again
+        self.assertEqual(self.open_questions(), [])
+        self.assertIsNone(self.step())
         self.assertEqual(self.epic_ask()[0], 'epic-publish')
         self.assertEqual(len(self.epics), 0)
         path.unlink()
@@ -348,6 +358,7 @@ class Requests:
     def __init__(self):
         self.rows, self.creates, self.refusals = [], [], []
         self.no_drafts = None  # the output of each create of a draft
+        self.ready_refusals = []
 
     def add(self, url, draft=False, state='open'):
         self.rows.append({'url': url, 'draft': draft, 'state': state, 'base': None, 'body': ''})
@@ -387,6 +398,8 @@ class Requests:
                                  body=argv[argv.index('--body' if github else '--description') + 1])
             return 0, url
         if verb in ('ready', 'update'):
+            if self.ready_refusals:
+                return 1, self.ready_refusals.pop(0)
             self.of(argv[3])['draft'] = False
             return 0, ''
         return None
@@ -549,6 +562,74 @@ class Pushed(GateCase):
             self.assertEqual(self.git.remote_head(), self.git.head())
             self.head_checks(run_check('SUCCESS'))
             self.is_done(self.settle())
+
+    def publish_the_draft(self, *refusals):
+        """The draft of the pushed commits, then a clean worktree and `Try again`; `gh pr ready`
+        fails with refusals. The row of the request."""
+        path = self.dirty()
+        self.go(2)
+        self.requests.ready_refusals = list(refusals)
+        path.unlink()
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.go(2)
+        return self.requests.rows[0]
+
+    def real_publish(self):
+        for target, name, value in ((steps, 'publish_epic', REAL_PUBLISH),
+                                    (steps, 'git_remote', mock.Mock(return_value=(
+                                        'origin', 'https://github.com/o/r.git')))):
+            patcher = mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_a_draft_that_is_not_ready_after_a_server_error_gets_a_new_try(self):
+        self.real_publish()
+        row = self.publish_the_draft('HTTP 502: Bad Gateway')
+        self.assertEqual((row['draft'], flowdone.epic_published(flows.load_flow(self.flow)),
+                          self.open_questions()), (True, False, []))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertFalse(row['draft'])
+
+    def test_a_request_that_stays_a_draft_asks_and_the_flow_is_not_done(self):
+        self.real_publish()
+        row = self.publish_the_draft('permission denied')
+        self.head_checks(run_check('SUCCESS'))
+        self.go(3)
+        self.assertEqual((self.epic_ask()[0], row['draft'], flows.load_flow(self.flow)['state']),
+                         ('epic-publish', True, 'active'))
+
+    def test_a_closed_request_asks_the_owner_also_after_a_cancelled_question(self):
+        url = f'{Requests.GH}99'
+        self.requests.add(url, state='closed')
+        self.requests.rows[0]['base'] = self.branch
+        prhost.remember(self.flow, autopilot_epicgit.BRANCH, self.branch, url)
+        self.dirty()
+        self.go(2)
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.requests.creates), ('epic-user', []))
+        questions.cancel(self.flow, 'the queue was cleared', qid=q['qid'])
+        self.go(2)
+        self.assertEqual(self.epic_ask()[0], 'epic-user')  # asked again with the same type
+        self.assertEqual(len(self.notes(f"the driver question {q['qid']} of the epic has no reply "
+                                        'of the user')), 1)
+
+    def test_a_kill_between_the_request_and_its_record_opens_one_request(self):
+        self.dirty()
+        with mock.patch.object(prhost, 'remember', side_effect=end_tests.Killed('remember')), \
+                self.assertRaises(end_tests.Killed):
+            self.go(2)
+        self.restart()
+        self.go(2)
+        [row] = self.requests.rows
+        self.assertEqual((self.requests.creates, flows.load_flow(self.flow)['epic']['pr']),
+                         ([True], row['url']))
+
+    def test_a_stopping_flow_opens_no_request_from_the_pushed_commits(self):
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'stopping'
+        got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
+        self.assertEqual((got.kind, self.requests.creates), (publishretry.WAIT, []))
 
 
 class BaseLimit(GateCase):

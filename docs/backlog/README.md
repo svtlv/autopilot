@@ -77,6 +77,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Act on the answer of a fix question that used the last attempt](20261217-autopilot-fix-answer-after-last-attempt.md) (P2).
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
+- [Retry the push of the base merge after a temporary server error](20261224-autopilot-base-merge-push-gets-no-retry.md) (P2).
+  One HTTP 503 on this push asks a question with no timer.
 
 ## Later (`worth: later`)
 
@@ -137,6 +139,9 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 
 76. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
     A kill in the publish leaves its own files, and the user must commit them.
+
+77. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
+    The gate merges the base first, so the merged request looks as if it misses a commit.
 
 ## Not worth doing now (`worth: no`)
 

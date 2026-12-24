@@ -232,9 +232,7 @@ def follow_run(flow, sid, story):
     return True
 
 
-def step_of(flow, sid):
-    """The story of flow.json now."""
-    return ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+step_of = publishretry.step_of
 
 
 # the publish ---------------------------------------------------------------------------------

@@ -43,10 +43,16 @@ def temporary(text):
     return bool(TEMPORARY_RE.search(text or ''))
 
 
-def error_line(text):
-    """The line of an output that says why: the first temporary one, else the last line."""
+def error_line(text, most=None):
+    """The line of an output that says why: the first temporary one, else the last line. A line
+    longer than most keeps its start and its end: Git puts the status of the server at the end,
+    and `temporary` must still find it."""
     lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
-    return next((line for line in lines if temporary(line)), lines[-1] if lines else '?')
+    line = next((line for line in lines if temporary(line)), lines[-1] if lines else '?')
+    if most and len(line) > most:
+        half = (most - 3) // 2
+        line = f'{line[:half]}...{line[-half:]}'
+    return line
 
 
 def no_drafts(text):
@@ -79,16 +85,19 @@ def open_pr_of(folder, host, branch, url):
             f'cannot look up the open pull request of {branch} ({argv[0]} exit {code}: '
             f"{((view or '').splitlines() or ['no list'])[-1][:200]}): check the network and "
             'the login of the tool, then run the same command again')
-    for item in (m for m in found if isinstance(m, dict)):
-        if host == 'github' and item.get('state') == 'OPEN' \
-                and not item.get('isCrossRepository'):
-            return {'url': item.get('url'), 'base': item.get('baseRefName'),
-                    'draft': bool(item.get('isDraft'))}
-        if host == 'gitlab' and item.get('state') == 'opened' \
-                and item.get('source_project_id') == item.get('target_project_id'):
-            return {'url': item.get('web_url'), 'base': item.get('target_branch'),
-                    'draft': bool(item.get('draft') or item.get('work_in_progress'))}
+    for item in found:
+        if isinstance(item, dict) and not forked(host, item):
+            request = request_of(host, item)
+            if request['state'] == 'open':
+                return {key: request[key] for key in ('url', 'base', 'draft')}
     return None
+
+
+def forked(host, item):
+    """True for a request from a fork: its branch is not the branch of this repository."""
+    if host == 'github':
+        return bool(item.get('isCrossRepository'))
+    return item.get('source_project_id') != item.get('target_project_id')
 
 
 def read_host(folder, branch, argv, kind):
@@ -138,9 +147,7 @@ def listed(folder, host, branch, url):
         argv = ['glab', 'mr', 'list', '--source-branch', branch, '--all', '--output', 'json']
     found = read_host(folder, branch, argv + repo_args(url, folder), list)
     return [(request_of(host, item), epoch(item.get('createdAt' if github else 'created_at')))
-            for item in found if isinstance(item, dict)
-            and not (item.get('isCrossRepository') if github
-                     else item.get('source_project_id') != item.get('target_project_id'))]
+            for item in found if isinstance(item, dict) and not forked(host, item)]
 
 
 def find(flow, folder, host, branch, url):

@@ -1,9 +1,10 @@
 """Push the run branch and open its pull or merge request (publish)."""
 import contextlib
+import os
 import re
 from pathlib import Path
 
-from . import common, guard, journal, prhost, simplestory
+from . import common, guard, hostenv, journal, prhost, simplestory
 from .common import die, emit, log_decision, read_json, session_dir
 from .readiness import branch_tip, draft_reasons
 from .worktree import branch_owner, porcelain_paths, without_runner
@@ -196,6 +197,7 @@ def push_run(args, sdir, meta, st, story, ops):
         out['step'] = story[1]
     j, local, reasons, no_tool = None, None, [], False
     newer = {}  # the cache of `replaced`
+    by_model = bool(os.environ.get(hostenv.DECISION_ENV))  # a fix model is not the user
 
     def ends_flow(complete):
         """True for the publish of a done run with no story: it ends its simple flow (flowdone). A
@@ -223,9 +225,13 @@ def push_run(args, sdir, meta, st, story, ops):
         `published` in the line of a done run tells that its publish ended (`ended_publish`)."""
         url = (out['pr'] or {}).get('url')
         if story and out['pushed']:
+            # a fix model keeps a closed request on the story: the check of its fix reads `closed`
+            # at once, and the story waits for the user
+            kept = url or (out.get('request_url') if by_model
+                           and out.get('request_state') == 'closed' else None)
             try:  # no request now: an older one must not make the new commit mergeable
-                record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=url,
-                            drop=('pr_skipped',) if url else ('pr',) if no_tool else NO_PR,
+                record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=kept,
+                            drop=('pr_skipped',) if kept else ('pr',) if no_tool else NO_PR,
                             pr_skipped=NO_TOOL if no_tool else None, session=sdir.name,
                             published_session=sdir.name,
                             published_status=st.get('status') or 'unknown',
@@ -352,7 +358,7 @@ def push_run(args, sdir, meta, st, story, ops):
         return finish('the repository has no git remote')
     def unreadable(why):
         """The server error line comes first: the conductor keeps only the start of a message."""
-        die(f'cannot read the branches of {remote}: {prhost.error_line(why)[:160]}: check the '
+        die(f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: check the '
             'network and the login, then publish again')
 
     base_sha, why = remote_read(folder, remote, base) if story else ('unused', '')
@@ -390,7 +396,7 @@ def push_run(args, sdir, meta, st, story, ops):
             # a labelled child: a kill leaves it at work, and the journal stores its pid
             code, msg = git('push', '-u', remote, refspec, timeout=300, label='git-push')
         if code != 0:
-            raise PushFailed('git push failed (never forced): ' + prhost.error_line(msg)[:300])
+            raise PushFailed('git push failed (never forced): ' + prhost.error_line(msg, 200))
         return {'sha': local}
 
     def on_remote():
@@ -457,7 +463,7 @@ def push_run(args, sdir, meta, st, story, ops):
             return None
         pr, blocked = prhost.existing_pr(
             meta.get('flow'), folder, host, branch, url, base,
-            local if getattr(args, 'conductor', False) else None, strict=bool(story))
+            local if by_model or getattr(args, 'conductor', False) else None, strict=bool(story))
         if blocked:
             return {'pr': None, **blocked}
         if not pr:

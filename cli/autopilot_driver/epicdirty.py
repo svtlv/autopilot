@@ -41,7 +41,7 @@ from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    epicsync, flows, prhost, publishretry, remotes, retry)
+    epicsync, flows, gitlock, prhost, publishretry, remotes, retry)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -108,13 +108,13 @@ def pushed_head(info):
     wt, remote, branch = epic['worktree'], epic['remote'], epic['branch']
     sha, why = remotes.remote_read(wt, remote, branch)
     if sha is None:  # the server error line comes near the start: the conductor keeps the start
-        return None, (f'cannot read the branches of {remote}: {prhost.error_line(why)[:160]}: '
+        return None, (f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: '
                       'check the network and the login')
     if not sha:
         return None, f'the epic branch {branch} is not on {remote}'
     code, out = remotes.fetch_pushed(wt, remote, branch)
     if code != 0:
-        return None, f'git fetch of the epic branch failed: {retry.clean(prhost.error_line(out))}'
+        return None, f'git fetch of the epic branch failed: {retry.clean(prhost.error_line(out, 160))}'
     return sha, None
 
 
@@ -144,16 +144,19 @@ def pushed_request(flow, info):
                               commit=sha)
 
     try:
-        made = open_as(True)
-        if not made['pr'] and prhost.no_drafts(made['skipped']):
-            made = open_as(False)
-    except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
+        with gitlock.git_lock(flow):  # `flow stop` ends only when no command holds it
+            if (flows.load_flow(flow) or {}).get('state') in flows.STOP_STATES:
+                return {}, 'the flow is stopping or stopped: no remote write'
+            made = open_as(True)
+            if not made['pr'] and prhost.no_drafts(made['skipped']):
+                made = open_as(False)
+            if not made['pr']:
+                return made, made['skipped']
+            with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later
+                fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(),
+                                     published_all=False, published_waiting=None)
+    except (prhost.BaseMismatch, prhost.PrLookupError, common.LockTimeout) as exc:
         return {}, str(exc)
-    if not made['pr']:
-        return made, made['skipped']
-    with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later
-        fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(), published_all=False,
-                             published_waiting=None)
     return {**made, 'sha': sha}, None
 
 

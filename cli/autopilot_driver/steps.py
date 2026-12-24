@@ -224,7 +224,7 @@ def push_branch(folder, remote, branch):
         return False
     code, out = git(folder, 'push', '-u', remote, f'{branch}:{branch}', timeout=300)
     if code != 0:
-        raise FlowError(f'git push failed (never forced): {prhost.error_line(out)[:300]} '
+        raise FlowError(f'git push failed (never forced): {prhost.error_line(out, 200)} '
                         f'(branch {branch})')
     return True
 
@@ -428,7 +428,7 @@ def publish_epic(flow, body=None, title=None, close=True):
         there, why = remote_read(wt, remote, base)
         if there is None:  # the server error line comes first: the conductor keeps the start only
             raise FlowError(f'cannot read the branches of {remote}: '
-                            f'{prhost.error_line(why)[:160]}: check the network and the login, '
+                            f'{prhost.error_line(why, 160)}: check the network and the login, '
                             'then publish again')
         if not there:
             raise FlowError(f'the base branch {base} is not on {remote}: the final pull request '
@@ -457,8 +457,11 @@ def publish_epic(flow, body=None, title=None, close=True):
         if pr:
             # `waiting` was read under git_lock: a merge in the gap before this write cannot make a
             # draft count as the publish of every story
-            info['epic'].update(pr=pr['url'], published_at=now(), published_all=not waiting,
-                               published_waiting=waiting)
+            # the conductor: a request that stays a draft is no publish, so a later try runs
+            draft = not close and not waiting and bool(pr.get('draft'))
+            info['epic'].update(pr=pr['url'], published_at=now(),
+                               published_all=not waiting and not draft,
+                               published_waiting=None if draft else waiting)
             done = close and not waiting and close_epic(info)
     return {**made, 'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,

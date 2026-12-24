@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductpush, conductrec, conductstop, epicdirty, epicstory, flows, prhost,
-    publishretry, questions, remotes, retry, simplestory)
+    common, conductend, conductepic, conductpush, conductrec, conductstop, epicdirty, epicstory,
+    flows, prhost, publishretry, questions, remotes, retry, simplestory)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_simple as simple_tests  # noqa: E402
 from test_autopilot_conductor_end import EPIC_PR, STOP_FLOW, TRY_AGAIN, request  # noqa: E402
@@ -208,6 +208,15 @@ class OneTry(end_tests.EndCase):
             self.assertEqual(self.attempt('git push failed', offline=True).kind, 'wait')
         self.assertEqual(self.used(), 0)
 
+    def test_a_flow_that_stops_during_a_publish_counts_no_try(self):
+        def call():
+            with flows.edit_flow(self.flow) as info:
+                info['state'] = 'stopping'
+            return {}, 'permission denied'
+
+        got = publishretry.attempt(self.flow, '1', 'cause', call, lambda problem: False, 'it')
+        self.assertEqual((got.kind, self.used()), ('wait', 0))
+
     def test_the_read_error_of_the_remote_has_no_login(self):
         out = "fatal: unable to access 'https://me:secret@host/r.git/': error: 502"
         with mock.patch.object(common, 'run_quiet', return_value=(128, out)), \
@@ -268,6 +277,13 @@ class EpicPublish(end_tests.EpicHead):
         self.answer(q, TRY_AGAIN)
         self.assertEqual(self.settle()['conductor'], 'done')
         self.assertEqual((len(self.epics), publish_problems(self.flow)), (6, []))
+
+    def test_a_publish_by_hand_solves_the_open_problem(self):
+        retry.problem(self.flow, publishretry.STEP, epicstory.EPIC_ID, 'cause', 'it did not end')
+        with flows.edit_flow(self.flow) as info:
+            info['epic'].update(pr=EPIC_PR, published_at=common.now(), published_all=True)
+        self.assertIsNone(conductepic.open_request(self.flow, flows.load_flow(self.flow)))
+        self.assertEqual((publish_problems(self.flow), self.epics), ([], []))
 
     def test_a_closed_final_request_asks_the_owner_with_its_link(self):
         self.epic_results = [lambda: blocked_result('closed', EPIC_PR)]
@@ -340,6 +356,15 @@ class SimplePublish(simple_tests.SimpleCase):
         self.assertIsNone(self.step())  # new tries, then the question clears
         self.assertIsNone(self.step())
         self.assertEqual((self.publishes, self.story()['ask']), (4, None))
+
+    def test_a_free_reply_also_gives_new_tries(self):
+        self.results = [({}, 'permission denied')] * 2
+        self.assertIsNone(self.step())
+        [q] = flows.flow_questions(self.flow)
+        questions.answer(q['qid'], text='I logged in again, go on')
+        self.assertIsNone(self.step())
+        self.assertIsNone(self.step())
+        self.assertEqual(self.publishes, 2)
 
 
 if __name__ == '__main__':

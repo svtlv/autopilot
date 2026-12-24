@@ -18,7 +18,8 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    netwait, prhost, publish, remotes, steps)
+    hostenv, netwait, prhost, publish, remotes, steps)
+from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
 SMALL = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
@@ -332,6 +333,15 @@ class FlowCleanup(EpicRepo):
             'session': name, 'done': True})
         return flow, wt
 
+    def test_the_conductor_opens_no_new_request_for_a_simple_flow_after_a_closed_one(self):
+        flow, wt = self.published()
+        [request] = json.loads(self.prs.read_text(encoding='utf-8'))
+        self.prs.write_text(json.dumps([{**request, 'state': 'closed'}]), encoding='utf-8')
+        name = self.flow_json(flow)['publish']['session']
+        out, problem = conductpush.publish_story(flow, None, name, str(wt))
+        self.assertEqual((problem, out['pr'], out['request_state']), (None, None, 'closed'))
+        self.assertEqual(sum(1 for call in self.gh() if call[:2] == ['pr', 'create']), 1)
+
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
         with self.assertRaisesRegex(flows.FlowError, 'has no run worktree'):
@@ -611,9 +621,41 @@ class PublishRules(EpicRepo):
         hook.chmod(0o755)
         self.assertIn('git push failed (never forced): remote: Internal Server Error', problem())
         hook.unlink()
-        error = 'fatal: unable to access x: The requested URL returned error: 502'
+        error = ("fatal: unable to access 'https://host/" + 'group/' * 30 + "r.git/': The "
+                 'requested URL returned error: 502')  # Git puts the status at the end
         with unittest.mock.patch.object(publish, 'remote_read', return_value=(None, error)):
-            self.assertIn(error, problem())
+            self.assertIn('returned error: 502', problem())
+
+    def test_a_server_error_of_the_epic_push_or_of_the_base_read_can_end_with_time(self):
+        self.published()
+
+        def problem():
+            with self.assertRaises(flows.FlowError) as caught:
+                steps.publish_epic(self.flow, close=False)
+            text = str(caught.exception)
+            self.assertTrue(prhost.temporary(text[:300]), text)
+            return text
+
+        error = ("fatal: unable to access 'https://host/" + 'group/' * 30 + "r.git/': The "
+                 'requested URL returned error: 503')
+        with unittest.mock.patch.object(steps, 'remote_read', return_value=(None, error)):
+            self.assertIn('cannot read the branches of origin', problem())
+        self.work(self.epic_wt(self.flow), {'epic.txt': 'e\n'})  # a commit to push
+        hook = Path(self.remote) / 'hooks' / 'pre-receive'
+        hook.write_bytes(b'#!/bin/sh\necho "Internal Server Error" >&2\nexit 1\n')
+        hook.chmod(0o755)
+        self.assertIn('git push failed (never forced): remote: Internal Server Error', problem())
+
+    def test_a_publish_of_a_fix_model_opens_no_new_request_and_keeps_the_closed_one(self):
+        step, name, url = self.published()
+        self.change(state='closed')
+        marked = decision.DecisionMixin.decide_env(None)[hostenv.DECISION_ENV]
+        out = self.publish(name, step['worktree'],
+                           env={**self.env, hostenv.DECISION_ENV: marked})
+        self.assertEqual((out['pr'], out['request_state'], self.creates()), (None, 'closed', 1))
+        story = self.flow_json(self.flow)['steps']['1']
+        self.assertEqual((story['pr'], story['published_sha']),
+                         (url, git(step['worktree'], 'rev-parse', 'HEAD')))
 
     def test_the_epic_publish_follows_the_same_rules(self):
         first = steps.publish_epic(self.flow, close=False)
@@ -656,6 +698,10 @@ class ServerErrors(unittest.TestCase):
         self.assertEqual(prhost.error_line('a\nreturned error: 502\nb\n'), 'returned error: 502')
         self.assertEqual(prhost.error_line('a\nb\n\n'), 'b')
         self.assertEqual(prhost.error_line(''), '?')
+        long = f"fatal: unable to access '{'g/' * 100}': The requested URL returned error: 503"
+        short = prhost.error_line(long, 160)
+        self.assertTrue(len(short) <= 160 and short.startswith('fatal: unable to access'), short)
+        self.assertTrue(prhost.temporary(short), short)
 
 
 class RewrittenRemotes(EpicRepo):

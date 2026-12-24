@@ -330,7 +330,7 @@ def open_request(flow, info):
             out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
         except conductpush.REFUSALS as exc:
             return {}, conductprompt.problem_of(exc, '')  # {}: design publish was refused
-        if out.get('pr'):
+        if out.get('pr') and not out.get('draft'):  # a draft: `gh pr ready` failed
             return out, None
         return out, common.one_line(out.get('skipped')) or 'the publish opened no pull request'
 
@@ -345,6 +345,8 @@ def open_request(flow, info):
             return epic_record(flow).get('refused') or EPIC_PUBLISH
         if not got.out:
             why, text = EPIC_PUBLISH, 'the conductor could not publish the epic'
+        elif got.out.get('pr'):  # the request is there, so no timer finishes the flow without it
+            why, text = EPIC_PUBLISH, 'the epic pull request stays a draft'
         else:  # a closed or merged request: only the user can act, and no timer ends the flow
             why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
             text = 'the publish of the epic opened no pull request'
