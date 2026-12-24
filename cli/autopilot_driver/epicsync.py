@@ -62,10 +62,16 @@ def unmerged(wt):
     return sorted(n for n in (names or '').splitlines() if n.strip())
 
 
+def dirty_files(wt):
+    """The files of the worktree with changes that are not committed. The files of the runner and
+    the untracked copies of the repository configs are no change."""
+    own = set(steps.untracked_configs(wt))
+    return [p for p in without_runner(porcelain_paths(str(wt))) if p not in own]
+
+
 def refuse_dirty(wt):
     """FlowError when the worktree has a change that a merge could take or lose."""
-    own = set(steps.untracked_configs(wt))
-    dirty = [p for p in without_runner(porcelain_paths(str(wt))) if p not in own]
+    dirty = dirty_files(wt)
     if dirty:
         names = ', '.join(dirty[:SHOWN]) + (', ...' if len(dirty) > SHOWN else '')
         raise flows.FlowError(

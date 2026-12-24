@@ -69,7 +69,10 @@ NEW_KEYS = {
                                 'of the same id is followed',
         '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
                       'starts its model'},
-    FLOW + 'conductor.json': {'.commits': 'the CI record of each commit (driver.md)'},
+    FLOW + 'conductor.json': {
+        '.commits': 'the CI record of each commit (driver.md)',
+        '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
+            'the files that hold the base merge and the publish of the epic (driver.md)'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.requests': 'the identity of each request, by branch (driver.md)',

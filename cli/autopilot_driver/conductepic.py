@@ -5,7 +5,9 @@
 request can merge into the base as it is now. Each pass of the gate reads the state again (the remote
 only once for each `ciwait.POLL_S`, or at a new head of the branch: `epicready.sync_due`):
 
-    every story done ──► keep_open ──► sync: the base into epic/<slug>, pushed
+    every story done ──► keep_open ──► dirty epic worktree? ──► wait (`epicdirty`)
+                                           ▼ clean
+                                  sync: the base into epic/<slug>, pushed
                                            │ conflict ──► fix cycle `merge-conflict` (epic)
                                            ▼
                                   not published? ──► design publish (close=False)
@@ -30,6 +32,9 @@ Rules:
 - A fix cycle that is open goes on first (`due`): while its decision goes on, and while the CI record
   says `failed`. After `LATER`, the gate reads the checks again. A cycle that ended with `FIXED` is
   renewed (`conductend.renewed`), so the next event starts a new cycle.
+- Files that are not committed in the epic worktree hold the base merge and the publish. The
+  conductor keeps them, asks no question and looks again (step `worktree`, `epicdirty`). After
+  the last try it asks `epic-publish`, and `Try again` gives new tries.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network.
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
@@ -58,8 +63,8 @@ Rules:
   through `wake.deliver`.
 
 Layer: it imports `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
-`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicready`, `epicstage`,
-`epicstory`, `epicsync`, `flowdone`, `flows`, `publishretry`, `retry`, `steps` and `common`. Only
+`conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`, `epicready`,
+`epicstage`, `epicstory`, `epicsync`, `flowdone`, `flows`, `publishretry`, `retry`, `steps` and `common`. Only
 `conductstory` imports it.
 """
 import functools
@@ -67,8 +72,8 @@ from pathlib import Path
 
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductpr, conductprompt,
-    conductpush, conductrec, conductstop, epicready, epicstage, epicstory, epicsync, flowdone,
-    flows, publishretry, retry, steps)
+    conductpush, conductrec, conductstop, epicdirty, epicready, epicstage, epicstory, epicsync,
+    flowdone, flows, publishretry, retry, steps)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, NO_TIMER, TRY_AGAIN,
     epic_text, proof_key, solve_problems, write_problem)
@@ -243,11 +248,15 @@ def later(flow, event, story, info):
 # the base ------------------------------------------------------------------------------------
 
 def base(conductor, info):
-    """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it, a
-    conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
+    """The base branch into `epic/<slug>`, pushed (`epicsync.sync`): GO when the branch has it.
+    Files that are not committed hold this step and the publish (`epicdirty`). A conflict goes to the fix cycle `merge-conflict`, a lost network waits (None), and a refusal
     asks the question `epic-publish`. After the limit of its merges the base stays out: the branch is
     only pushed."""
-    flow, saved = conductor.flow, epic_record(conductor.flow)
+    flow = conductor.flow
+    held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
+    if held:
+        return None if held == epicdirty.WAIT else ask_epic(conductor, EPIC_PUBLISH)
+    saved = epic_record(flow)
     if not epicready.sync_due(saved.get('synced'), epicstory.head_of(info), common.now()):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
     limit = retry.base_limit(flow)
@@ -440,6 +449,7 @@ def wait_epic(conductor, asked):
     info = flows.load_flow(flow)
     why, head = asked.get('why'), epicstory.head_of(info)
     retry.renew(flow, publishretry.STEP, EPIC, publishretry.epic_cause(info))  # before the clear
+    epicdirty.renew(flow, info)
     if why in (CI, MERGE, EPIC_USER):
         for event in (why,) if why != EPIC_USER else (MERGE, CI):
             conductfix.renew(flow, EPIC, event)

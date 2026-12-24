@@ -23,7 +23,7 @@ Rules:
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
 `conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
-`conductend`, `conductsimple` and `conductepic` import it. It imports none of them.
+`conductend`, `conductsimple`, `conductepic` and `epicdirty` import it. It imports none of them.
 """
 from typing import NamedTuple, Optional
 
@@ -104,11 +104,11 @@ def failure(flow, subject, cause, view, skipped, out=None):
                   action=': '.join(filter(None, (action, url))))
 
 
-def solve(flow, subject):
-    """Solve each open publish problem of the subject: a publish ended."""
+def solve(flow, subject, step=STEP, by='a later publish ended'):
+    """Solve each open problem of the step and the subject: by says why."""
     for pid, found in retry.problems(flow).items():
-        if (found['class'], found['subject'], found['state']) == (STEP, subject, retry.OPEN):
-            retry.solved(flow, pid, 'a later publish ended')
+        if (found['class'], found['subject'], found['state']) == (step, subject, retry.OPEN):
+            retry.solved(flow, pid, by)
 
 
 def renew_on_retry(flow, asked, subject, cause):

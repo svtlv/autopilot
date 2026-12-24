@@ -136,6 +136,9 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 75. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
     A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 
+76. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
+    A kill in the publish leaves its own files, and the user must commit them.
+
 ## Not worth doing now (`worth: no`)
 
 ## Existing plans

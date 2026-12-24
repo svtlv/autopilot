@@ -160,16 +160,16 @@ When the recorded request is not open, the driver first looks for an open reques
 - Modify: `cli/autopilot_driver/epicsync.py`, `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/retrykeys.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_upgrade.py`
 
-- [ ] Make the dirty-file list of `epicsync.refuse_dirty` one function that both callers use. An open merge is not this case: it goes to the fix cycle as today.
-- [ ] In the gate step `base`, look for dirty files before the `epicready.sync_due` check. So each pass sees them before a publish, also within `POLL_S` of a sync.
-- [ ] Keep each file. Ask no question.
-- [ ] Save the exact files and the stage in the record field `epic.dirty` of `conductor.json`. Write one note.
-- [ ] Look again with the step `worktree` (`worktree_retries`, `worktree_retry_delay`). Add both keys to `EFFECTIVE` and `ABOUT`.
-- [ ] A clean worktree renews the entry, removes `epic.dirty` and solves the problem. Then the gate merges the base and opens or reuses the request.
-- [ ] Add the new state key to `NEW_KEYS`.
-- [ ] Write tests: a worktree that becomes clean has the base merge, all story results and no question. A restart keeps the count.
-- [ ] Write one test: a backlog file becomes dirty within `POLL_S` of a sync. The driver makes no commit and no publish.
-- [ ] Run the changed test files. They must pass before task 5.
+- [x] Make the dirty-file list of `epicsync.refuse_dirty` one function that both callers use. An open merge is not this case: it goes to the fix cycle as today.
+- [x] In the gate step `base`, look for dirty files before the `epicready.sync_due` check. So each pass sees them before a publish, also within `POLL_S` of a sync.
+- [x] Keep each file. Ask no question.
+- [x] Save the exact files and the stage in the record field `epic.dirty` of `conductor.json`. Write one note.
+- [x] Look again with the step `worktree` (`worktree_retries`, `worktree_retry_delay`). Add both keys to `EFFECTIVE` and `ABOUT`.
+- [x] A clean worktree renews the entry, removes `epic.dirty` and solves the problem. Then the gate merges the base and opens or reuses the request.
+- [x] Add the new state key to `NEW_KEYS`.
+- [x] Write tests: a worktree that becomes clean has the base merge, all story results and no question. A restart keeps the count.
+- [x] Write one test: a backlog file becomes dirty within `POLL_S` of a sync. The driver makes no commit and no publish.
+- [x] Run the changed test files. They must pass before task 5.
 
 ### Task 5: Open the final request from the pushed commits
 

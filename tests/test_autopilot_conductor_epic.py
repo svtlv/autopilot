@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     ciwait, common, conductasks, conductend, conductepic, conductfix, conductrec, decidecheck,
-    epicstage, epicstory, epicsync, flows, questions, remotes, steps)
+    epicdirty, epicstage, epicstory, epicsync, flows, questions, remotes, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -262,14 +262,80 @@ class Base(GateCase):
         self.is_done(self.settle())
         self.assertEqual(self.decisions(MERGE), [ref])
 
-    def test_a_dirty_epic_worktree_asks_the_question_and_try_again_goes_on(self):
-        (self.git.worktree / 'notes.txt').write_text('not committed\n', encoding='utf-8')
+
+class Dirty(GateCase):
+    """Files that are not committed in the epic worktree hold the base merge and the publish."""
+
+    def dirty(self, name='notes.txt'):
+        path = self.git.worktree / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text('not committed\n', encoding='utf-8')
+        return path
+
+    def worktree_problems(self, state='open'):
+        return [note for note in retry.problems(self.flow).values()
+                if (note['class'], note['state']) == ('worktree', state)]
+
+    def test_a_clean_worktree_has_the_base_merge_all_stories_and_no_question(self):
+        path = self.dirty()
         self.git.move_base({'base.txt': 'x\n'})
+        head = self.git.head()
+        self.go(4)  # the delay of the second look did not pass: one try
+        self.is_open()  # no question
+        self.assertEqual((len(self.epics), self.merge_commits(), self.git.head()), (0, 0, head))
+        self.assertEqual(self.record()['epic']['dirty'],
+                         {'files': ['notes.txt'], 'stage': 'base'})
+        self.assertEqual(len(self.notes(epicdirty.WAITING)), 1)
+        self.assertEqual(path.read_text(encoding='utf-8'), 'not committed\n')
+        path.unlink()
+        self.assertIsNone(self.step())  # the base merge and the publish: a new head
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((len(self.epics), self.merge_commits()), (1, 1))
+        for sid in ('1', '2', '3'):
+            self.assertIn(f'| {sid} |', self.epics[0])
+        self.assertNotIn('dirty', self.record()['epic'])
+        self.assertEqual(self.open_questions(), [])
+
+    def test_a_restart_keeps_the_count_and_try_again_gives_new_tries(self):
+        autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s')
+        path = self.dirty()
         self.assertIsNone(self.step())
+        self.is_open()
+        self.restart()
+        self.assertIsNone(self.step())  # the last try
         why, q = self.epic_ask()
         self.assertEqual(why, 'epic-publish')
-        self.assertEqual(len(self.epics), 0)  # nothing published before the base is in
         self.assertNotIn('notes.txt', q['question'])  # ids and fixed words only
+        [problem] = self.worktree_problems()
+        self.assertEqual((problem['names'], problem['count']), (['notes.txt'], 2))
+        self.answer(q, TRY_AGAIN)
+        self.go(3)  # the files are still there: the tries start again
+        self.assertEqual(self.epic_ask()[0], 'epic-publish')
+        self.assertEqual(len(self.epics), 0)
+        path.unlink()
+        self.answer(self.open_questions()[0], TRY_AGAIN)
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.worktree_problems(), [])
+        self.assertEqual(len(self.worktree_problems('solved')), 1)
+
+    def test_a_backlog_file_that_gets_dirty_soon_after_a_sync_stops_the_publish(self):
+        def server_error():
+            raise flows.FlowError('HTTP 502: Bad Gateway')
+        autopilot_fence.limits(self, publish_retry_delay='0s')
+        self.epic_results = [server_error]
+        with mock.patch.object(ciwait, 'POLL_S', 3600):  # no new sync in the next passes
+            self.assertIsNone(self.step())  # the sync, and a publish that needs a new try
+            self.assertEqual(len(self.epics), 1)
+            head = self.git.head()
+            self.dirty('docs/backlog/20261224-item.md')
+            self.go(3)
+        self.assertEqual((len(self.epics), self.git.head(), self.git.remote_head()),
+                         (1, head, head))
+        self.assertEqual(self.record()['epic']['dirty']['files'],
+                         ['docs/backlog/20261224-item.md'])
+        self.is_open()
 
 
 class BaseLimit(GateCase):
