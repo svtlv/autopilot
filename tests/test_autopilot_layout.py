@@ -113,6 +113,12 @@ class DriverLayout(unittest.TestCase):
     def test_the_entry_file_stays_thin(self):
         self.assertLessEqual(line_count(ENTRY), MAX_ENTRY_LINES)
 
+    def test_only_timing_and_templates_name_the_default_limit_of_stories(self):
+        # each other module reads the limit in use with flows.max_active, not the default
+        named = {path.relative_to(PACKAGE).as_posix() for path in package_modules()
+                 if re.search(r'\bMAX_ACTIVE\b', path.read_text(encoding='utf-8'))}
+        self.assertEqual(named, {'timing.py', 'templates.py'})
+
     def test_every_module_parses_as_python_3_9(self):
         for path in [ENTRY, FINDER, *package_modules()]:
             with self.subTest(module=path.name):

@@ -143,11 +143,11 @@ Out of scope: a run cap per account across projects (`docs/backlog/20261206-auto
 - Modify: `AGENTS.md`
 - Modify: `tests/test_autopilot_layout.py`
 
-- [ ] in the backlog item correct the row "Active runs": the cap of active stories is per flow, 3 by default, and `[epic] max_active_stories` sets it
-- [ ] keep its acceptance criteria as they are, also "(built-in default 3, no config key)": that rule is for the separate cap per account, not for `[epic] max_active_stories`; keep the item open and change no other text
-- [ ] in `AGENTS.md` add one rule to "Large Helper Scripts": read the limit of active stories only through `flows.max_active` (reader `timing.max_active`), and never compare with the default constant
-- [ ] add a layout test: no module of `autopilot_driver/` other than `timing` and `templates` names `MAX_ACTIVE`
-- [ ] run `python3 -m unittest tests.test_autopilot_layout tests.test_agents_md tests.test_autopilot_release` - must pass before task 6
+- [x] in the backlog item correct the row "Active runs": the cap of active stories is per flow, 3 by default, and `[epic] max_active_stories` sets it
+- [x] keep its acceptance criteria as they are, also "(built-in default 3, no config key)": that rule is for the separate cap per account, not for `[epic] max_active_stories`; keep the item open and change no other text
+- [x] in `AGENTS.md` add one rule to "Large Helper Scripts": read the limit of active stories only through `flows.max_active` (reader `timing.max_active`), and never compare with the default constant
+- [x] add a layout test: no module of `autopilot_driver/` other than `timing` and `templates` names `MAX_ACTIVE`
+- [x] run `python3 -m unittest tests.test_autopilot_layout tests.test_agents_md tests.test_autopilot_release` - must pass before task 6
 
 ### Task 6: Verify acceptance criteria
 
