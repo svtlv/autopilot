@@ -253,7 +253,8 @@ def base(conductor, info):
         got = epicsync.sync(flow, info, take_base=takes)
     except conductpush.REFUSALS as exc:
         problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'merge of the base into the epic branch', problem):
+        if conductpush.offline(flow, 'merge', problem,
+                               what='merge of the base into the epic branch'):
             return None
         note(flow, 'the conductor could not bring the base into the epic branch', problem)
         return ask_epic(conductor, EPIC_PUBLISH)
@@ -294,13 +295,13 @@ def open_request(flow, info):
         out = steps.publish_epic(flow, body=conductpr.body(flow, info), close=False)
     except conductpush.REFUSALS as exc:
         problem = conductprompt.problem_of(exc, '')
-        if conductpush.offline(flow, 'publish of the epic', problem):
+        if conductpush.offline(flow, 'publish', problem):
             return OFFLINE
         note(flow, 'the conductor could not publish the epic', problem)
         return EPIC_PUBLISH
     pr, skipped = out.get('pr'), common.one_line(out.get('skipped'))
     if not pr:
-        if conductpush.offline(flow, 'publish of the epic', skipped):
+        if conductpush.offline(flow, 'publish', skipped):
             return OFFLINE
         note(flow, 'the publish of the epic opened no pull request', skipped)
         return EPIC_NO_PR

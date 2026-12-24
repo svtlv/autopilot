@@ -96,7 +96,7 @@ class NetworkMixin:
     def note_progress(self, kind):
         """An event of this kind comes now: the wait is over when it shows progress."""
         if self.state.get('network') and (
-                kind in PROGRESS or (kind == 'section' and self.second_section())):
+                kind in PROGRESS or (kind == 'section' and self.past_loss('network'))):
             self.end_network()
 
     def end_network(self):

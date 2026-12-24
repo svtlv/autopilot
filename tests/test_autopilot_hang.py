@@ -8,6 +8,7 @@ import datetime
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import unittest
@@ -384,6 +385,32 @@ class Descendants(unittest.TestCase):
                          [CHILD, 105, 104])
 
 
+class Guards(unittest.TestCase):
+    def test_a_nested_agent_or_a_late_child_of_codex_is_a_command(self):
+        def process(pid, parent, name, age):
+            return agentproc.Process(pid, parent, name, None if age is None else CLOCK - age)
+        for agent, child, age, expected in (
+                ('claude', 'claude', HOUR, True), ('claude', 'codex', HOUR, True),
+                ('claude', 'node', MIN, False), ('codex', 'node', None, True),
+                ('codex', 'node', MIN, True), ('codex', 'node', HOUR - 5, False)):
+            with self.subTest(agent=agent, child=child, age=age), \
+                    mock.patch.object(procinfo, 'ON_WINDOWS', False):
+                table = {row.pid: row for row in (
+                    process(AGENT, RUNNER, agent, HOUR), process(CHILD, AGENT, child, age))}
+                self.assertIs(agentproc.runs_command(table, table[AGENT], CLOCK - HOUR),
+                              expected)
+
+    @unittest.skipIf(common.WINDOWS, 'Windows has one forced end')
+    def test_a_pid_that_another_process_took_gets_no_second_signal(self):
+        sent = []
+        with mock.patch.object(hang, 'send', lambda pid, sig: sent.append((pid, sig))), \
+                mock.patch.object(hang, 'GRACE_S', 0), \
+                mock.patch.object(procinfo, 'process_token', return_value='old start'), \
+                mock.patch.object(common, 'owner_gone', return_value=True):
+            hang.end_processes([AGENT])
+        self.assertEqual(sent, [(AGENT, signal.SIGTERM)])
+
+
 class Checks(Case):
     """`check_agent` of a supervisor whose runner works since one hour. No process gets a signal."""
 
@@ -448,6 +475,12 @@ class Checks(Case):
     def test_a_process_that_lives_on_uses_one_try(self):
         self.assertEqual([self.check(), self.check(MIN)], [1, 2])
         self.assertEqual(len(self.sup.state['restarts']), 1)
+
+    def test_an_agent_that_just_ended_uses_no_try(self):
+        with mock.patch.object(procinfo, 'process_token', return_value=None):
+            self.assertEqual(self.check(), 0)
+        self.assertEqual(self.sup.state['restarts'], [])
+        self.assertNotIn('agent-ended', [e['kind'] for e in self.sup.state['events']])
 
     def test_no_process_is_read_before_all_is_quiet_and_a_look_comes_once_a_minute(self):
         self.sup.last_output = CLOCK - MIN

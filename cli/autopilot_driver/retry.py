@@ -41,6 +41,8 @@ from .timing import (
     autopilot_config_paths, fmt_duration, global_autopilot_config, parse_duration)
 
 SECTION = 'limits'
+# the causes of a `network` problem of the conductor: a publish or a merge. A session never solves it
+NETWORK_CAUSES = ('publish', 'merge')
 
 # parse_duration also takes `-5m` and `5mwrong`, so the complete value must match first
 DURATION_RE = re.compile(r'\d+|(?:\d+(?:\.\d+)?(?:h|ms|m|s))+', re.ASCII)

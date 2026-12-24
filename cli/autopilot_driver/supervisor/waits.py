@@ -9,7 +9,10 @@ on:
                    commit or the end of the run (WORK)
     network        the signs of network.py: it also ends at an answer of the API
 
-The start of a runner, its first section and one more error of the same kind say nothing.
+The start of a runner, its first section and one more error of the same kind say nothing. A section
+counts only past the point of the loss: `state.json` `lost_at` holds the number of sections that the
+attempt had then. An earlier section can be the work of another tool, so an attempt that fails at
+its second section again keeps the first time.
 
 After the end, the session is `failed` with the kind as its category (`limit` for usage). A wait for
 a usage limit also ends at once when the limit resets after this end (limits.py). A session of a
@@ -42,7 +45,10 @@ class WaitsMixin:
         """This kind of loss came now: an earlier time of the same loss stays. The `since` of a
         limit episode is no such time: the episode can stay open while the work goes on."""
         with self.state_lock:
-            self.state.setdefault('lost', {}).setdefault(kind, now())
+            lost = self.state.setdefault('lost', {})
+            if kind not in lost:
+                lost[kind] = now()
+                self.state.setdefault('lost_at', {})[kind] = self.sections()
 
     def forget_loss(self, *kinds):
         """These losses are over: the next one has its own time."""
@@ -57,18 +63,20 @@ class WaitsMixin:
     def note_work(self, kind, prompt=None):
         """An event of this kind comes now, with its prompt: each loss that it ends goes."""
         self.note_progress(kind)
-        if (kind in WORK and not (prompt or {}).get('login')) \
-                or (kind == 'section' and self.second_section()):
-            self.forget_loss('usage', 'login')
+        for loss in ('usage', 'login'):
+            if (kind in WORK and not (prompt or {}).get('login')) \
+                    or (kind == 'section' and self.past_loss(loss)):
+                self.forget_loss(loss)
 
     def sections(self):
         """The number of sections that the runner started in this attempt."""
         return len([1 for line in self.buf.splitlines() if SECTION_RE.match(clean_line(line))])
 
-    def second_section(self):
-        """True when the attempt came to a second section: its first one starts with no answer of
-        the API too."""
-        return self.sections() >= 2
+    def past_loss(self, kind):
+        """True when the attempt came past the point of this loss: to a second section at least (the
+        first one starts with no answer of the API too), and to a later one than the loss had."""
+        seen = self.sections()
+        return seen >= 2 and seen > (self.state.get('lost_at') or {}).get(kind, 0)
 
     def wait_limit(self, kind):
         """The seconds of `<kind>_wait` now: the config can change while the wait lasts."""
@@ -135,6 +143,9 @@ class WaitsMixin:
         with contextlib.suppress(OSError, ValueError):  # a busy flow log never stops a run
             subject = self.wait_subject(info)
             for pid, note in retry.problems(flow).items():
+                # a network record of a publish or a merge: only the conductor can solve it
                 if note['class'] in PROBLEMS and note['subject'] == subject \
-                        and note['state'] == retry.OPEN:
+                        and note['state'] == retry.OPEN \
+                        and not (note['class'] == 'network'
+                                 and note['cause'] in retry.NETWORK_CAUSES):
                     retry.solved(flow, pid, f'session {self.sdir.name}')

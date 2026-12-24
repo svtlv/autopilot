@@ -360,7 +360,7 @@ def offline(flow, session, problem):
     folder, meta = now['worktree'], session_meta(now['session'])
     return bool(meta) and conductpush.no_network(
         flow, (folder, *remotes.git_remote(folder)), run_work(meta)[2],
-        f'publish of the run {session}', problem, SIMPLE_ID, f'AP publish {session}')
+        'publish', f'publish of the run {session}', problem, SIMPLE_ID, f'AP publish {session}')
 
 
 def run_after(flow, info):

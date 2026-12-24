@@ -473,16 +473,16 @@ class LostNetwork(EndCase):
         self.merge_results = [lambda: common.die('git push failed')] * 2
         self.off(tick, 0, 25)
         with self.network_off():  # story 3 has a wait too
-            self.assertTrue(conductpush.offline(self.flow, 'publish of story 3', 'no route'))
+            self.assertTrue(conductpush.offline(self.flow, 'publish', 'no route', '3'))
         self.assertEqual(sorted(self.network_waits()), ['1|merge', '3|publish'])
         self.advance()
         self.assertEqual((self.states()['1'], self.network_waits()), ('done', {}))
         with self.network_off():
             for minutes in (10, 25, 25):  # 60 minutes after the first loss of story 3
                 tick(minutes)
-                self.assertTrue(conductpush.offline(self.flow, 'publish of story 3', 'no route'))
+                self.assertTrue(conductpush.offline(self.flow, 'publish', 'no route', '3'))
             tick(10)  # 60 minutes after the second one
-            self.assertFalse(conductpush.offline(self.flow, 'publish of story 3', 'no route'))
+            self.assertFalse(conductpush.offline(self.flow, 'publish', 'no route', '3'))
 
     def test_another_refusal_with_the_network_on_ends_the_wait(self):
         tick = self.clock()
@@ -498,6 +498,17 @@ class LostNetwork(EndCase):
         self.advance()  # the answer
         self.off(tick, 5)  # 60 minutes after the first loss: a new start
         self.assertEqual(len(self.network_waits()), 1)
+
+    def test_a_refusal_behind_a_jump_host_ends_the_wait(self):
+        tick = self.clock()
+        self.ran()
+        self.publish_results = [lambda: common.die('git push failed')] * 2
+        self.off(tick, 0)
+        self.assertEqual(len(self.network_waits()), 1)
+        with self.network_off(readable=True):  # the address is silent, and Git reads the remote
+            self.assertIsNone(self.advance())
+        self.asked('publish')
+        self.assertEqual(self.network_waits(), {})
 
     def test_a_push_whose_request_cannot_open_keeps_the_start(self):
         tick = self.clock()

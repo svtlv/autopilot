@@ -122,12 +122,32 @@ class Network(netcase.WaitCase):
             retry.problem(FLOW, 'network', subject, A, 'no network for 2h')
         retry.problem(FLOW, 'login', '3', A, 'no claude login for 2h')
         retry.problem(FLOW, 'ci', '3', 'c0ffee', 'the checks failed')
+        for cause in retry.NETWORK_CAUSES:  # of the conductor: a done session shows no push
+            retry.problem(FLOW, 'network', '3', cause, 'no network for 2h')
         self.session(sid=B, flow=FLOW, step='3').run()
         self.assertEqual({note['id']: note['state'] for note in problems()}, {
             f'network:3:{A}': 'solved', f'login:3:{A}': 'solved', f'network:4:{A}': 'open',
-            'ci:3:c0ffee': 'open'})
+            'ci:3:c0ffee': 'open', 'network:3:publish': 'open', 'network:3:merge': 'open'})
         solved = next(note for note in problems() if note['id'] == f'network:3:{A}')
         self.assertEqual(solved['solved_by'], f'session {B}')
+
+    def test_a_busy_flow_log_does_not_stop_a_run_that_is_done(self):
+        make_flow()
+        retry.problem(FLOW, 'network', '3', A, 'no network for 2h')
+        sup = self.session(sid=B, flow=FLOW, step='3')
+        with mock.patch.object(retry, 'solved', side_effect=common.LockTimeout('busy')):
+            sup.run()
+        self.assertEqual(sup.state['status'], 'done')
+
+    def test_the_wait_ends_also_when_the_check_passes_and_the_runner_still_fails(self):
+        make_flow()
+        self.online = [True]
+        autopilot_fence.limits(self, network_wait='10m')
+        sup = self.session(*[CUT_OFF] * 40, flow=FLOW, step='3')
+        sup.run()
+        self.assertEqual((sup.state['status'], sup.state['restarts']), ('failed', []))
+        self.assertEqual(self.event(sup, 'failed')['reason'], 'no network for 10m')
+        self.assertEqual(len(notes()), 1)
 
     def test_a_session_that_fails_solves_nothing(self):
         make_flow()
@@ -246,6 +266,17 @@ class Signs(netcase.WaitCase):
     def test_the_second_section_of_an_attempt_and_not_the_first_one(self):
         self.assertEqual(self.left('section', section(1)), ['login', 'network', 'usage'])
         self.assertEqual(self.left('section', section(2)), ['network'])
+
+    def test_a_section_counts_only_past_the_point_of_the_loss(self):
+        for number, stay in ((2, ['login', 'network', 'usage']), (3, ['network'])):
+            with self.subTest(section=number):
+                sup = self.session()
+                sections(sup, 2)  # the loss comes at the second section
+                for loss in waits.KINDS:
+                    sup.note_loss(loss)
+                sup.buf = ''  # the next attempt
+                sections(sup, number)
+                self.assertEqual(sorted(sup.state['lost']), stay)
 
 
 class Restored(netcase.WaitCase):
@@ -393,6 +424,13 @@ class Usage(UsageCase):
         self.assertEqual(self.categories(sup), ['limit'] * 4)
         self.assert_failed(sup, 'no reset of the usage limit for 50m')
 
+    def test_a_limit_at_the_second_section_of_each_attempt_still_ends(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        sup = self.usage(*[self.limited(first=section(2))] * 9, max_restarts=0)
+        sup.run()
+        self.assertEqual(self.times(), [n * MIN for n in (0, 15, 30, 45, 50)])
+        self.assert_failed(sup, 'no reset of the usage limit for 50m')
+
     def test_only_a_known_reset_uses_a_try(self):
         sup = self.usage(self.limited(), self.limited(HOUR), self.limited(), self.limited(HOUR),
                          max_restarts=1)
@@ -456,6 +494,24 @@ class Usage(UsageCase):
         self.assertEqual(new, CLOCK + 3 * HOUR + 30 * MIN)
         self.assertEqual(self.clock, new + 2 * HOUR)
         self.assertEqual(self.assert_failed(sup, 'for 2h')['tries'], [new])
+
+
+class RestoredInPlace(UsageCase):
+    """A new supervisor with the limit of a runner that waited in place."""
+
+    def test_the_new_runner_is_stopped_only_after_its_own_refusal(self):
+        sup = self.usage(state={
+            'status': 'running', 'pid': self.gone.pid, 'seq': 4, 'last_seq': 4, 'events': [],
+            'attempt': 1, 'restarts': [], 'lost': {'usage': CLOCK - 25 * HOUR},
+            'limit': {'since': CLOCK - 25 * HOUR, 'retries': 1, 'tool': 'claude',
+                      'handled_by': 'ralphex', 'next_retry_at': CLOCK + 15 * MIN}})
+        with mock.patch.object(sup, 'kill_child') as kill:
+            sup.end_waiting_runner()  # it has not come to the limit: the quota can be free
+            kill.assert_not_called()
+            sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude output, '
+                          'waiting 15m0s before retry...')
+            sup.end_waiting_runner()
+            kill.assert_called_once_with()
 
 
 class InPlace(UsageCase):

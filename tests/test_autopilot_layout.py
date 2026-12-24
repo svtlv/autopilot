@@ -67,7 +67,7 @@ SUPERVISOR_METHODS = {
               'end_login', 'give_up_login', 'leave_login'],
     'network': ['wait_out_network', 'wait_restored_network', 'network_pause', 'give_up_network',
                 'note_progress', 'end_network'],
-    'waits': ['note_loss', 'forget_loss', 'note_work', 'sections', 'second_section', 'wait_limit',
+    'waits': ['note_loss', 'forget_loss', 'note_work', 'sections', 'past_loss', 'wait_limit',
               'wait_end', 'wait_over', 'no_return', 'end_wait', 'wait_subject', 'write_problem',
               'solve_waits'],
     'hang': ['watch_agent', 'slept', 'hang_wait', 'check_agent', 'end_agent', 'exit_after_hang',

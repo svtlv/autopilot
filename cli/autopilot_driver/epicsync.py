@@ -137,7 +137,7 @@ def fetched(flow, wt, remote, base):
         if code == 0:
             return tip, None
         problem = f'git fetch of {base} failed: {steps.tail(out)}'
-    if conductpush.offline(flow, WHAT, problem):
+    if conductpush.offline(flow, 'merge', problem, what=WHAT):
         return None, True
     raise flows.FlowError(problem)
 
@@ -165,7 +165,7 @@ def locked(flow, info, take_base):
     try:
         pushed = steps.push_branch(wt, remote, branch)
     except flows.FlowError as exc:
-        if conductpush.offline(flow, WHAT, common.one_line(exc)):
+        if conductpush.offline(flow, 'merge', common.one_line(exc), what=WHAT):
             return result(OFFLINE, wt, branch, merged=merged)
         raise
     common.crash_point('epic-sync.pushed')  # a rerun finds the push: nothing is pushed twice

@@ -47,7 +47,6 @@ from . import (
 # what a refused publish or merge raises: `common.die`, a wrong state, a held lock or a lost folder
 REFUSALS = (SystemExit, flows.FlowError, common.LockTimeout, journal.JournalError, OSError)
 NETWORK = 'network'            # the step in retry.json and the class of the problem
-CAUSES = ('publish', 'merge')  # what the network stopped: the first word of `what` of `no_network`
 
 
 def open_op(flow, kind, sid):
@@ -204,27 +203,28 @@ def behind(flow, sid, step, session):
     return not published(flow, sid, step, session) or newer(flow, step)
 
 
-def offline(flow, what, problem):
-    """`no_network` for the remote of the epic. what: `publish of story <id>`, `merge of story <id>`,
-    or a text about the epic that starts with one of these two words."""
+def offline(flow, cause, problem, sid=None, what=None):
+    """`no_network` for the remote of the epic. cause: `publish` or `merge`; sid: the story, None
+    for the epic; what: the words for the step, when the cause and the story do not say them."""
     info = flows.load_flow(flow) or {}
-    kind, _, sid = what.partition(' of story ')
+    what = what or (f'{cause} of story {sid}' if sid else f'{cause} of the epic')
     if not sid:
         command = f'AP design publish --flow {flow}'
-    elif kind == 'merge':
+    elif cause == 'merge':
         command = f'AP design merge {sid} --flow {flow}'
     else:
         session = ((info.get('steps') or {}).get(sid) or {}).get('session')
         command = f'AP publish {session} --step {sid}'
-    return no_network(flow, epic_remote(flow), (info.get('epic') or {}).get('branch'), what, problem,
-                      sid or epicstory.EPIC_ID, command)
+    return no_network(flow, epic_remote(flow), (info.get('epic') or {}).get('branch'), cause, what,
+                      problem, sid or epicstory.EPIC_ID, command)
 
 
-def no_network(flow, place, branch, what, problem, subject, command):
+def no_network(flow, place, branch, cause, what, problem, subject, command):
     """True when the network to a remote is off: a refusal is no fault then, and a later pass tries
     what again. The flow log gets one note for each what, with the problem. place: the folder, the
-    name of the remote and its push URL; branch: a branch that the remote has. subject, command: the
-    story of the problem and the action of the owner, when `network_wait` is over. That gives False.
+    name of the remote and its push URL; branch: a branch that the remote has. cause: `publish` or
+    `merge`. subject, command: the story of the problem and the action of the owner, when
+    `network_wait` is over. That gives False.
 
     Both signs are necessary: the address of the remote does not answer, and Git cannot read the
     remote. A host behind an SSH jump host does not answer, but Git reads it: its refusal is real.
@@ -235,7 +235,6 @@ def no_network(flow, place, branch, what, problem, subject, command):
             or remotes.remote_sha(folder, remote, branch) is not None:
         retry.clear(flow, NETWORK)  # the network is on: the next loss has its own start
         return False
-    cause = what.split()[0]
     since, over = retry.wait_for(flow, NETWORK, subject, cause)
     if over:
         limit = retry.show(f'{NETWORK}_wait', retry.limit(NETWORK, 'wait', flow))
@@ -252,7 +251,7 @@ def went_through(flow, subject):
     """A publish, a merge or a push of the story worked: the network is on, so each wait of the flow
     for it ends, and the problems of the waits of this story are solved."""
     retry.clear(flow, NETWORK)
-    for cause in CAUSES:
+    for cause in retry.NETWORK_CAUSES:
         retry.solved(flow, f'{NETWORK}:{subject}:{cause}', 'the network is back')
 
 

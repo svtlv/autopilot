@@ -76,6 +76,7 @@ it again.
 |---|---|---|---|
 | A usage limit with a reset more than 6 hours away | The run failed, and the chat asked you | The run waits and goes on at the reset, with no chat and no question | `usage_wait` (24h) |
 | A usage limit with a reset after the end of the wait | The same | The run fails at once. A problem names the reset time and the command | `usage_wait` |
+| A usage limit with no known reset, also in a runner that waits in place | The run waited with no end | The wait ends, and the run is `failed` | `usage_wait` |
 | A login that stopped working | The run waited with no end | The wait ends | `login_wait` (24h) |
 | A lost network of a run | The wait ended after 24 hours | The same, and you can set the time | `network_wait` (24h) |
 | A lost network of a publish or a merge | The conductor tried again with no end | The wait ends with a problem and a question | `network_wait` |
@@ -492,7 +493,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | A long step | Every 30 minutes without news, a step gets a "still running" line with the time since the last output and since the agent last wrote its transcript. A run is stalled only when both are old. |
 | Only Codex is available | Setup recommends Codex. Under the Codex executor, ralphex offers no External reviewer, so the plan review is a same-agent review. Claude availability includes login and router checks. A Claude-configured session can fall back to Codex when its sandbox and routing support execution; otherwise setup explains what to change. |
 | You want to skip a plan review | Say "skip the Claude review", "skip the Codex review", or "skip the plan review". The plan is kept as written and the skip is logged. A missing or logged-out reviewer is skipped automatically. |
-| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. With no flow, the chat also offers Codex (this costs the exact session resume) or a run with no external review. |
+| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. A planning or design session that fails gets its usual question instead: try again, or stop. With no flow, the chat also offers Codex (this costs the exact session resume) or a run with no external review. |
 | An agent process hangs | Autopilot looks at the `claude` or `codex` process of the run. It ends a process that does not exit 10 minutes after its session, and one with no sign of work for 4 hours, also in a long command. The run goes on with its finished tasks. You get one line. Each end uses one restart. The keys are `agent_exit_wait` and `agent_wait` in `[limits]`. |
 | A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. After 24 hours with no login (`login_wait` in `[limits]`), the run is `failed`: log in, then `AP resume <session>` continues it. |
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
@@ -1238,6 +1239,9 @@ other way round. To give another host its own tools, see "Add a New Host" in
 - The wait for a lost network knows fixed error texts of Claude and Codex, which
   are not yet checked with a real network loss. Another text gets the normal
   restarts.
+- The check for a hung agent reads the process table and the transcripts of
+  Claude and Codex. The forms of the end of a session are not yet checked with a
+  real run. When the driver is not sure, it ends no process.
 - Restarts rely on the runner resuming from the first unchecked task. A run
   in a new worktree restarts in place in its folder; the folder is kept
   after the run for review, until `AP flow cleanup` removes it after the

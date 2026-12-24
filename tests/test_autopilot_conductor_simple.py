@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductor, conductprompt, conductrec, conductsimple, conductstop, conductstory, flowcmd,
-    flows, plancmd, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
+    common, conductend, conductor, conductprompt, conductrec, conductsimple, conductstop,
+    conductstory, flowcmd, flows, plancmd, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
@@ -239,6 +239,15 @@ class LostNetwork(SimpleCase):
         note = retry.problems(self.flow)['network:simple:publish']
         self.assertEqual((note['state'], note['tries'], note['action']),
                          ('open', [start], f'AP publish {run}'))
+        given = {'pr': None, 'pushed': True, 'skipped': None}  # a later publish works
+        with mock.patch.object(conductend, 'enabled', return_value=True), \
+                mock.patch.object(conductsimple, 'publish_run', return_value=(given, None)), \
+                mock.patch.object(conductsimple, 'close', return_value=None):
+            conductsimple.publish_stage(self.conductor, self.story(),
+                                        flows.load_flow(self.flow))
+        self.assertEqual(retry.problems(self.flow)['network:simple:publish']['state'], 'solved')
+        tries = common.read_json(common.flow_dir(self.flow) / retry.TRIES_FILE)
+        self.assertNotIn('network', [entry['step'] for entry in tries['entries'].values()])
 
 
 class Restarts(SimpleCase):

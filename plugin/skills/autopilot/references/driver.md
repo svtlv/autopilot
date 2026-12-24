@@ -994,8 +994,11 @@ supervisor keeps it too. So a series of short tries cannot wait for ever.
 | `usage`, `login` | A prompt that is not the login prompt of the pause, a second section of one attempt, a finished task, a commit, the end `done` |
 | `network` | The signs of the row "Progress" in "The Lost Network" |
 
-The start of a runner and its first section are no such sign. `usage_retries`,
-`login_retries` and `network_retries` have no effect.
+The start of a runner and its first section are no such sign. A second section
+counts only when it is past the point of the loss: `state.json` `lost_at` holds
+the number of sections that the attempt had then. An earlier section can be the
+work of another tool. `usage_retries`, `login_retries` and `network_retries` have
+no effect.
 
 **The tries.** `flows/<flow>/retry.json` holds one entry for each step, subject
 and cause: the start time, the try times and the next try time. A cause is a
@@ -1145,7 +1148,7 @@ no restart is used. The wait ends when the work makes progress.
 | Check | One TCP connection with no data: to the system proxy, else to the base URL of the tool (`ANTHROPIC_BASE_URL`, `OPENAI_BASE_URL`), else to its API host. |
 | A wrong check | The runner also gets a try each 30 minutes. |
 | Record | `network` in `state.json`, with the start time of the wait. The next supervisor of a lost one keeps it. |
-| Progress | A finished task, a commit, a ticked box, a second section in one attempt, or the end of the run. A usage limit, a refused login and a prompt show that the API answers. Each one ends the record. |
+| Progress | A finished task, a commit, a ticked box, a second section in one attempt that is past the point of the loss, or the end of the run. A usage limit, a refused login and a prompt show that the API answers. Each one ends the record. |
 | Limit | `network_wait` (24h) after the first loss, with no progress, the run is `failed` with the category `network`. The sleep of the machine in a pause does not count. In a flow, the problem record names `AP resume <session>`. |
 | Stop or account switch | The wait ends and this supervisor starts no runner. |
 
@@ -1368,7 +1371,7 @@ takes the state of the lost one over.
 | `router_warned` | The router warning of the run does not come again ("Grouped Updates"). The supervisor holds a warning that ends in `:` up to 2 s for its reason on the next line (a line that the runner wrapped), then posts one event. |
 | `login` | The supervisor goes on with the login pause and keeps its first status. A login pause of another account is not restored. |
 | `network` | The network wait goes on with its start time. When the network is on, the runner starts at once. |
-| `lost` | The time of the first loss of each kind (`usage`, `login`, `network`) stays, so a wait has one end. The usage and login times of another account are not restored. |
+| `lost`, `lost_at` | The time of the first loss of each kind (`usage`, `login`, `network`) stays, so a wait has one end. The usage and login times of another account are not restored. `lost_at` is the number of sections that the attempt had at each loss. |
 | `waiting` | It becomes `restored_prompt`. The first prompt of the new runner is the same one (event `prompt-restored`) or another one (`prompt-dropped`). |
 
 **Note:** each row is one part of the state. The supervisor logs the decision
