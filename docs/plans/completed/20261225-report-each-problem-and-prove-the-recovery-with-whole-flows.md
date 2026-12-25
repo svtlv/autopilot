@@ -226,9 +226,9 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 
 ### Task 10: Update documentation
 
-- [ ] Update `README.md` when the report change affects its text.
-- [ ] Update `AGENTS.md` with the new rules: no local path in the request text, and a stop answer wins over a lost conductor.
-- [ ] Move this plan to `docs/plans/completed/`.
+- [x] Update `README.md` when the report change affects its text.
+- [x] Update `AGENTS.md` with the new rules: no local path in the request text, and a stop answer wins over a lost conductor.
+- [x] Move this plan to `docs/plans/completed/`.
 
 ## Limit measurement
 
