@@ -98,6 +98,60 @@ class CommitCase(unittest.TestCase):
 class Shared:
     """The cases that are the same for the two hosts."""
 
+    def test_the_record_names_each_check_and_the_history_of_a_job(self):
+        self.host(linux='passed', mac='queued')
+        self.assertEqual(self.passes(9), ['cancel', 'retry'])
+        self.ci.put('mac', 'failed')
+        self.passes(1)
+        job = self.saved_job()
+        self.assertEqual((job['name'], job['result'], len(job['tries']), job['earlier']),
+                         ('mac', 'failed', 2, []))
+        self.assertEqual((self.names('passed'), self.names('failures')), (['linux'], ['mac']))
+
+    def test_try_again_keeps_the_name_the_result_and_the_earlier_tries(self):
+        self.host(linux='passed', mac='queued')
+        self.passes(30)
+        old = self.saved_job()
+        self.assertEqual(len(old['tries']), 3)
+        job, = cicommit.reset(FLOW, '1', self.ci.url, SHA)['jobs'].values()
+        self.assertEqual((job['name'], job['result'], job['tries'], job['earlier']),
+                         ('mac', None, [], old['tries']))
+        self.ci.put('mac', 'passed')
+        self.passes(1)
+        job, = cicommit.reset(FLOW, '1', self.ci.url, SHA)['jobs'].values()
+        self.assertEqual((job['result'], job['earlier']), ('passed', old['tries']))
+
+    def test_a_requeue_keeps_the_history_that_the_retry_rule_loses(self):
+        self.host(linux='passed', mac='queued')
+        self.passes(9)
+        old = conductrec.commit(conductrec.read(FLOW), SHA)
+        retry.drop_subjects(FLOW, {'1'})  # a requeue drops the tries before it renews the record
+        job, = cicommit.new_record(old['url'], old)['jobs'].values()
+        self.assertEqual((job['name'], job['tries'], len(job['earlier'])), ('mac', [], 2))
+
+    def test_a_missing_approval_is_a_fact_and_no_problem(self):
+        self.host(mac='passed')
+        self.ci.review = True
+        self.ci.serve()
+        self.passes(1)
+        self.assertEqual((self.entry['result'], self.entry['review'], self.problems()),
+                         ('passed', True, []))
+
+    def test_an_old_record_reads_as_empty_and_try_again_copies_its_tries(self):
+        self.host(mac='lost')
+        self.passes(3)
+        entry = conductrec.commit(conductrec.read(FLOW), SHA)
+        job, = entry['jobs'].values()
+        for key in ('name', 'result', 'tries', 'earlier'):  # a driver with no history wrote it
+            del job[key]
+        for key in ('passed', 'failures', 'review'):
+            del entry[key]
+        conductrec.update_commit(FLOW, SHA, entry)
+        old = conductrec.commit(conductrec.read(FLOW), SHA)
+        self.assertEqual((old['passed'], old['failures'], old['review']), ([], [], False))
+        job, = cicommit.reset(FLOW, '1', self.ci.url, SHA)['jobs'].values()
+        self.assertEqual((job['name'], job['result'], len(job['earlier'])), (None, None, 2))
+
     def test_a_job_that_stays_in_the_queue_is_unavailable_after_its_tries(self):
         self.host(linux='passed', mac='queued')
         self.assertEqual(self.passes(5), [])  # `runner_wait` counts from the first read

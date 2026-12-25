@@ -106,17 +106,17 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Modify: `cli/autopilot_driver/ciwait.py`, `cli/autopilot_driver/cicommit.py`, `cli/autopilot_driver/cihost.py`, `cli/autopilot_driver/conductrec.py`, `cli/autopilot_driver/conductasks.py`
 - Modify: `tests/test_autopilot_ciwait.py`, `tests/test_autopilot_cihost.py`, `tests/test_autopilot_cicommit.py`, `tests/autopilot_fakegh.py`, `tests/test_autopilot_upgrade.py`
 
-- [ ] Add the lists `passed` and `failures` (the failed checks) to `ciwait.Outcome` and to the CI record. Each entry is `{name, required}`, as in the other lists. Keep the count `failed`.
-- [ ] Save the cleaned job name and the job result (`passed` or `failed`) in the runner record of a job (`cicommit.JOB`). Today the record sets only `done`.
-- [ ] Keep the name, the result and the earlier tries of each job through `Try again`. `cicommit.new_record` replaces each job with `JOB` today. Copy the tries into the job record before a reset removes them.
-- [ ] Read from the host if an approval is missing. GitHub: `reviewDecision`. GitLab: `detailed_merge_status`. Save one flag `review` in the CI record.
-- [ ] Keep the approval read small: `cihost.py` has 589 of 600 lines.
-- [ ] Give the fake host in `tests/autopilot_fakegh.py` the new fields.
-- [ ] Keep the rule of story 8: a missing approval is no problem and makes no draft.
-- [ ] Put the names of the failed checks into the problem of a commit with no proof.
-- [ ] Read an old record with no new field as empty.
-- [ ] Write tests for both hosts: passed names, failed names, the job name, result and earlier tries after `Try again`, a missing approval, and an old record.
-- [ ] Run the test files of the changed modules and `test_autopilot_layout`.
+- [x] Add the lists `passed` and `failures` (the failed checks) to `ciwait.Outcome` and to the CI record. Each entry is `{name, required}`, as in the other lists. Keep the count `failed`.
+- [x] Save the cleaned job name and the job result (`passed` or `failed`) in the runner record of a job (`cicommit.JOB`). Today the record sets only `done`.
+- [x] Keep the name, the result and the earlier tries of each job through `Try again`. `cicommit.new_record` replaces each job with `JOB` today. Copy the tries into the job record before a reset removes them.
+- [x] Read from the host if an approval is missing. GitHub: `reviewDecision`. GitLab: `detailed_merge_status`. Save one flag `review` in the CI record.
+- [x] Keep the approval read small: `cihost.py` has 589 of 600 lines.
+- [x] Give the fake host in `tests/autopilot_fakegh.py` the new fields.
+- [x] Keep the rule of story 8: a missing approval is no problem and makes no draft.
+- [x] Put the names of the failed checks into the problem of a commit with no proof.
+- [x] Read an old record with no new field as empty.
+- [x] Write tests for both hosts: passed names, failed names, the job name, result and earlier tries after `Try again`, a missing approval, and an old record.
+- [x] Run the test files of the changed modules and `test_autopilot_layout`.
 
 ### Task 4: Give `AP report` the problems and the new lists
 

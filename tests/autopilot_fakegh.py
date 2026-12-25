@@ -229,6 +229,7 @@ class FakeCI:
         self.jobs, self.attempt, self.ids, self.clock = {}, 1, 100, 0
         self.optional, self.permitted = set(), set()  # the names of these jobs
         self.refuses = False  # the host does not accept a skipped job that it requires
+        self.review = False  # the request needs an approval (`serve` after a change)
         self.error, self.works = None, False
         for name, state in jobs.items():
             self.jobs[name] = {}
@@ -280,7 +281,8 @@ class FakeCI:
         request = {'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}
         view = {'state': 'OPEN', 'url': self.url, 'headRefOid': self.sha, 'baseRefName': 'master',
                 'mergeable': 'MERGEABLE', 'statusCheckRollup': rows,
-                'mergeStateStatus': 'BLOCKED' if self.refuses else 'CLEAN'}
+                'mergeStateStatus': 'BLOCKED' if self.refuses else 'CLEAN',
+                'reviewDecision': 'REVIEW_REQUIRED' if self.review else ''}
         return view, {'repos/o/r/actions/runs/5/jobs': {'jobs': jobs},
                       'repos/o/r/rules/branches/master': [],
                       'graphql': {'data': {'repository': {'pullRequest': request}}}}
@@ -300,7 +302,8 @@ class FakeCI:
             else 'skipped' if set(states) == {'skipped'} else 'success'
         view = {'state': 'opened', 'sha': self.sha, 'project_id': 77, 'target_project_id': 77,
                 'source_project_id': 77, 'target_branch': 'master', 'has_conflicts': False,
-                'detailed_merge_status': 'mergeable', 'head_pipeline': {**place, 'status': status}}
+                'detailed_merge_status': 'not_approved' if self.review else 'mergeable',
+                'head_pipeline': {**place, 'status': status}}
         return view, {'projects/77/pipelines/5/jobs': jobs,
                       'projects/77': {'only_allow_merge_if_pipeline_succeeds': True,
                                       'allow_merge_on_skipped_pipeline': not self.refuses}}

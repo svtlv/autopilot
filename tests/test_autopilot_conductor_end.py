@@ -864,6 +864,7 @@ class Proof(EndCase):
         note = self.assert_blocked('failed')
         self.assertEqual(note['tries'], conductfix.times(self.flow, '1', CI))
         self.assertEqual(len(note['tries']), 1)
+        self.assertEqual(note['names'], ['secret-check-name'])  # the failed check only
         self.advance()
         self.assertEqual((self.stage(), len(self.decisions(CI))), ('ended', 1))
 

@@ -29,7 +29,8 @@ WHYS = (*ASKS, CI_OTHER)  # the driver questions of a story (the field `why` of 
 # `other-head`, and two cases of `conductend`
 NO_REQUEST, REFUSED = 'no-request', 'refused'
 WITH_NO_PROOF = {
-    'failed': ('the checks failed, and no fix attempt is left', 'correct the failed checks', None),
+    'failed': ('the checks failed, and no fix attempt is left', 'correct the failed checks',
+               'failures'),
     'unavailable': ('a required check got no runner, or it was cancelled',
                     'make a runner available and start the check again', 'unavailable'),
     'unfinished': ('a required check did not end inside `ci_wait`',

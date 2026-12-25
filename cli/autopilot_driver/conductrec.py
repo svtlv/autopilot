@@ -93,9 +93,11 @@ asks no answered prompt again:
                         polled, offline   the last read, and if it found no network
                         next          the time of the next read after a failed one, else null
                         errors        the failed reads in a row
-                        result, cause, skipped, unavailable, unfinished, permitted, failed,
-                        total, merge  the last result (`ciwait.Outcome`), null while the wait goes on
-                        jobs          the runner tries of each job (`cicommit.JOB`)
+                        result, cause, passed, failures, skipped, unavailable, unfinished,
+                        permitted, failed, total, merge  the last result (`ciwait.Outcome`), null
+                                      while the wait goes on
+                        review        the host said that an approval is missing
+                        jobs          the runner tries and the history of each job (`cicommit.JOB`)
     taken           subject: the questions whose recommended option a timer took (`answered`). The
                     subject is a story id, `simple`, `epic` or `design` (the design stage). A
                     question is the `why` of a driver question, or `decision_key`. The driver asks
@@ -173,8 +175,9 @@ CHANGE_PHASES = ('stopping', 'revising', 'committed', 'resuming')
 CHANGE_DEFAULTS = {'wanted': [], 'batch': [], 'phase': None, 'session': None, 'done': [],
                    'refs': {}, 'last': None, 'answered': {}}
 COMMIT_DEFAULTS = {'url': None, 't': None, 'strict': False, 'polled': None, 'offline': False,
-                   'errors': 0, 'next': None, 'result': None, 'cause': '', 'skipped': [], 'unavailable': [],
-                   'unfinished': [], 'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown',
+                   'errors': 0, 'next': None, 'result': None, 'cause': '', 'passed': [],
+                   'failures': [], 'skipped': [], 'unavailable': [], 'unfinished': [],
+                   'permitted': [], 'failed': 0, 'total': 0, 'merge': 'unknown', 'review': False,
                    'jobs': {}, 'lost': None}
 
 

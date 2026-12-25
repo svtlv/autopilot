@@ -49,7 +49,9 @@ SHA_RE = re.compile(r'[0-9a-fA-F]{7,64}')
 UNKNOWN_GITLAB = ('checking', 'unchecked', 'preparing', 'cannot_be_merged_recheck')
 
 # what gh puts in its JSON. `url` holds the present name of a repository that was renamed
-FIELDS = 'state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,baseRefName,url'
+FIELDS = ('state,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,baseRefName,url,'
+          'reviewDecision')
+NO_APPROVAL = ('review_required', 'changes_requested', 'not_approved', 'requested_changes')
 JOB_URL = re.compile(r'https?://([^/]+)/([^/]+/[^/]+)/actions/runs/(\d+)/(?:attempts/\d+/)?job/(\d+)')
 CONCLUSIONS = {'success': PASSED, 'neutral': PASSED, 'skipped': SKIPPED, 'cancelled': CANCELLED}
 # one line with no quote: a Windows command file cuts an argument at a line end
@@ -99,6 +101,7 @@ class Read(NamedTuple):
     checks: tuple = ()
     status: str = ''   # GitHub: `mergeStateStatus`; GitLab: the status of the pipeline
     project: str = ''  # the repository of the request, as in `Check.project`
+    review: bool = False  # the host says that an approval is missing
 
 
 class Rules(NamedTuple):
@@ -237,6 +240,12 @@ def merge_state(found, tool):
     return 'clean' if mergeable == 'MERGEABLE' and status != 'UNKNOWN' else 'unknown'
 
 
+def review_missing(found, tool):
+    """True when the host says an approval is missing. GitLab shows one reason only."""
+    value = found.get('detailed_merge_status' if tool == 'glab' else 'reviewDecision')
+    return str(value).lower() in NO_APPROVAL
+
+
 # GitHub -------------------------------------------------------------------------------------------
 
 def read_github(host, found):
@@ -263,7 +272,8 @@ def read_github(host, found):
             check = with_job(check, jobs[run], head)
         checks.append(check)
     return Read('open', merge_state(found, 'gh'), head, str(found.get('baseRefName') or ''),
-                tuple(checks), str(found.get('mergeStateStatus') or '').upper(), repo)
+                tuple(checks), str(found.get('mergeStateStatus') or '').upper(), repo,
+                review_missing(found, 'gh'))
 
 
 def newest(rows):
@@ -362,7 +372,7 @@ def read_gitlab(host, found):
         checks = pipeline_checks(host, project, pipeline, head)
         status = str(pipeline['status']).lower()
     return Read('open', merge_state(found, 'glab'), head, str(found.get('target_branch') or ''),
-                tuple(checks), status, target)
+                tuple(checks), status, target, review_missing(found, 'glab'))
 
 
 def pipeline_checks(host, project, pipeline, head):

@@ -210,7 +210,8 @@ def ci_stage(conductor, sid, step, story, info):
         return no_proof(flow, sid, proof_key(entry, url), entry)
     out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
                                           'checks': entry},
-              lambda event: no_proof(flow, sid, 'failed', tries=conductfix.times(flow, sid, event)),
+              lambda event: no_proof(flow, sid, 'failed', entry,
+                                     tries=conductfix.times(flow, sid, event)),
               functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
     if out not in (conductfix.FIXED, conductfix.USER, conductfix.LATER):
         return out
