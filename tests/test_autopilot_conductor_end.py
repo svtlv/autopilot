@@ -1587,7 +1587,7 @@ class Report(EpicHead):
         """The rows of the report data, and the lines of the terminal report."""
         data = report.report_data(self.flow)
         text = termreport.render(data, flows.load_flow(self.flow))
-        _, _, section = text.partition('4. Checks\n')
+        _, _, section = text.partition('\nChecks:\n')
         return ([(row['story'], row['name'], row['state'], row['required'])
                  for row in data['checks']], section.split('\n\n', 1)[0].splitlines())
 

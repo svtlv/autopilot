@@ -170,9 +170,9 @@ sentences are below it. The question is the last part.
 | `LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). Ask nothing, also for a far reset: the driver waits and goes on at the reset. The line is outside the block. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
-| `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
+| `FLOW stopping → stopped` | The flow stopped. Write the final report, with the `owner_actions` and the `problems` of `AP report` ("End the Flow"). The line is outside the block. |
 | `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
-| `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
+| `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases, with the `owner_actions` and the `problems` of `AP report`. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
 | `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
 | `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: do not run `flow next` again. Say that a terminal watches the flow now. Say that `AP flow next --flow <flow>` takes it back, and that the user can ask you for that. See "A terminal takes over" below. |
 | `a newer watch took over` with no second line | Do nothing. The newer `flow next` reports. |
@@ -560,8 +560,8 @@ Each flow ends, also when a problem stays open. `flow next` then ends with
 
 ```
 FLOW done ─┬─ `complete` ───► no problem is open ─────► report: ready for the user
-           └─ `incomplete` ─► a problem is open ──────► report: the open problems, and
-                                                        the action of the user for each
+           └─ `incomplete` ─► a problem is open ──────► report: the `problems`, and the
+                                                        `owner_actions` under the result
 ```
 **Note:** the chat writes the report at each end. The result decides what the report
 says first.
@@ -576,9 +576,11 @@ The conductor does this work ("The epic step" and "The Done State" in
 CLI ended the flow: use the state of the stories and `epic_stage`.
 
 1. Write the final report ("Reports for the User" in `report.md`, then the
-   parts below it) at each end, `complete` or `incomplete`. For `incomplete`,
-   name each open problem and the action of the user under "Open items". The
-   marked part of the draft and the problem notes of `AP report` have them.
+   parts below it) at each end, `complete` or `incomplete`. `AP report` gives
+   `problems` and `owner_actions`. Put each entry of `owner_actions` under
+   **Result** and each entry of `problems` in "Problems". Do not write them
+   again in "Open items". A report with no `problems` field comes from an older
+   CLI: say that, and take the open problems from the marked part of the draft.
 2. Run `AP mark-reported --flow <flow>`.
 3. Stop the flow watcher when one still runs in the background. Do not start a
    new one.
@@ -587,7 +589,7 @@ Before step 1 of an epic, read the **Pull request** facts: `AP flow status
 --flow <flow>` gives `epic.pr` and `epic_stage` (`ready`, `news`, `reason`).
 
 **An `incomplete` epic.** Write the report at once. Correct nothing in its draft:
-the driver already used its tries, and the listed problems are open items for the
+the driver already used its tries, and each open problem has its action for the
 user. After the user did the action, a requeue opens the flow again.
 
 **A `complete` epic.** The request can change between `done` and the report: for example, the base

@@ -206,13 +206,14 @@ or ended at triage or at the epic. Follow "Reports for the User" in
 `references/report.md` and the parts below it, with `AP report --flow <flow>`.
 Write the report at each end (`FLOW done`), `complete` or `incomplete`. The
 `result` is in `AP flow status --flow <flow>`. An `incomplete` flow has an open
-problem: name each one with the action of the user, and correct nothing in the
+problem: give its `problems` and `owner_actions`, and correct nothing in the
 draft. A `complete` epic is ready to merge. If a conflict or a failed check then appears between `done` and
 the report, it is work to do, not an open item and not a question: correct it
 first ("End the Flow" in `references/orchestrator.md`).
-The report has two main parts: first every
-decision made without the user (`without_user`), then the goal and what
-was done. A COMPLEX flow adds the "Epic" line and the "Stories" table.
+The report gives the result and the actions of the user first. Then come the
+decisions made without the user (`without_user`), the problems, the goal with
+what was done, and the open items. A COMPLEX flow adds the "Epic" line and the
+"Stories" table.
 Every flow adds the "Decision models" and "Backlog items added" sections.
 
 After the report, also of a SIMPLE flow, run `AP mark-reported --flow <flow>`

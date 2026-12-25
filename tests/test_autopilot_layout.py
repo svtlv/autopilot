@@ -1414,6 +1414,7 @@ REPORT_LINK_RE = re.compile(r'"Reports for the User" in `([^`]*report\.md)`')
 FINAL_REPORT = (
     '# Autopilot report: <task in a few words>',
     '**Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration>',
+    '**Owner actions:** one line for each entry of `owner_actions`',
     '**Epic:** <title> · `<design path>` · `epic/<slug>`',
     '**Pull request:** <link> into <base>',
     '**Worktree:** <path>',
@@ -1422,7 +1423,9 @@ FINAL_REPORT = (
     '**Decided without you:** <N> decisions',
     '## 1. Decided without you',
     '| When | Decision | Made by | Why | How to change it |',
-    '## 2. Goal and what was done',
+    '## 2. Problems',
+    '| Subject | What happened | Tries | Skipped work | State | Action |',
+    '## 3. Goal and what was done',
     '**Goal:** one or two sentences',
     '**What was done:** explain and summarize the branch changes.',
     '### Summary',
@@ -1430,11 +1433,14 @@ FINAL_REPORT = (
     '| Task | Status ✓/✗/– | What was done | Model and effort | Chosen by | Minutes | Commit |',
     '| Step | Model and effort | Chosen by |',
     '| Story | State | Plan | Pull request | Depends on |',
+    '| Story | Conflict |',
+    '| Story | Job | Commit | Tries | Result |',
     '| Story | Check | State | Required |',
+    '| Story | Missing item | State |',
     '## Decision models',
     '| Event | Story | Model | Effort | Chosen by |',
     '## Backlog items added',
-    '## 3. Open items')
+    '## 4. Open items')
 
 # the layout of the status in monitoring.md: no report, so it stays short and the same
 STATUS_EXAMPLE = '''
@@ -1510,7 +1516,8 @@ class ReportStyle(unittest.TestCase):
             with self.subTest(report=name):
                 self.assertTrue(style.startswith('Explain and summarize'), style)
                 self.assertEqual(set(re.findall('`([^`]+)`', files)), {path for path, _ in places})
-        self.assertIn('"Decided without you" stays first', table['Final report'][0])
+        self.assertIn('"Decided without you" stays the first numbered part',
+                      table['Final report'][0])
         for name, style in OTHER_TEXTS.items():
             with self.subTest(text=name):
                 self.assertEqual(table[name][0], style)
@@ -1530,8 +1537,10 @@ class ReportStyle(unittest.TestCase):
 
     def test_the_final_report_keeps_each_part_and_field_in_its_order(self):
         parts = self.section('report.md', '## The Final Report')
-        self.assertLess(parts.index('1. **Decided without you:**'),
-                        parts.index('2. **Goal and what was done:**'))
+        order = [parts.index(part) for part in (
+            'result and the actions of the user', '1. **Decided without you:**',
+            '2. **Problems:**', '3. **Goal and what was done:**', '4. **Open items:**')]
+        self.assertEqual(order, sorted(order))
         layout = self.fence('report.md', '## Layout')
         found = [line for line in layout if re.match(r'#|\||\*\*[^*]+:\*\*', line)]
         self.assertEqual(len(found), len(FINAL_REPORT), found)
@@ -1545,7 +1554,11 @@ class ReportStyle(unittest.TestCase):
                       'the task as the user gave it, and the plan file path',
                       'One row for each entry of `decision_starts`',
                       'One line per item of `backlog`',
-                      'Only items that need the user'):
+                      'One row for each entry of `problems`, none skipped',
+                      'with its full command or link',
+                      'When `checks_unread` is true',
+                      'Only items that need the user',
+                      'Do not repeat a row of "Problems" or a line of **Owner actions**'):
             with self.subTest(field=field):
                 self.assertIn(field, text)
 

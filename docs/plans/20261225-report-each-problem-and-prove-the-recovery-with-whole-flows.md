@@ -149,15 +149,15 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Modify: `plugin/skills/autopilot/references/report.md`, `plugin/skills/autopilot/references/orchestrator.md`
 - Modify: `tests/test_autopilot_report.py`, `tests/test_autopilot_layout.py`, `tests/test_autopilot_termwatch.py`
 
-- [ ] Terminal: print the result line, then the owner actions, then "Decided without you", then a problem table, then the work.
-- [ ] Terminal: add the draft state with its reason, the resolved conflicts, the CI retries, the checks and the required items. Pass each repository text through `plain`.
-- [ ] `report.md`: add **Owner actions** under **Result**, add "## 2. Problems", and change the next section numbers.
-- [ ] `report.md`: describe the new fields. Say that a report with no `problems` field comes from an older CLI.
-- [ ] `orchestrator.md`: update the update lines and "End the Flow". Use `problems` and `owner_actions`.
-- [ ] Update `FINAL_REPORT` and the other report tables of the layout test.
-- [ ] Write tests: the order of the sections, one line for each action, the draft reason, and safe terminal text.
-- [ ] Update the exact report texts `SIMPLE_TEXT` and `EPIC_TEXT` in `tests/test_autopilot_termwatch.py`.
-- [ ] Run `test_autopilot_report`, `test_autopilot_termwatch`, `test_autopilot_layout` and `test_plugin_contract`.
+- [x] Terminal: print the result line, then the owner actions, then "Decided without you", then a problem table, then the work.
+- [x] Terminal: add the draft state with its reason, the resolved conflicts, the CI retries, the checks and the required items. Pass each repository text through `plain`.
+- [x] `report.md`: add **Owner actions** under **Result**, add "## 2. Problems", and change the next section numbers.
+- [x] `report.md`: describe the new fields. Say that a report with no `problems` field comes from an older CLI.
+- [x] `orchestrator.md`: update the update lines and "End the Flow". Use `problems` and `owner_actions`.
+- [x] Update `FINAL_REPORT` and the other report tables of the layout test.
+- [x] Write tests: the order of the sections, one line for each action, the draft reason, and safe terminal text.
+- [x] Update the exact report texts `SIMPLE_TEXT` and `EPIC_TEXT` in `tests/test_autopilot_termwatch.py`.
+- [x] Run `test_autopilot_report`, `test_autopilot_termwatch`, `test_autopilot_layout` and `test_plugin_contract`.
 
 ### Task 6: Prove the recovery with five whole flows
 
