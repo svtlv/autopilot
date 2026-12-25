@@ -1064,7 +1064,10 @@ after a failed read of the host (`next` of the CI record).
 **The problem records.** A problem is a note in the flow log with the key
 `problem`: the ID `<class>:<subject>:<cause>`, a number, the time of the note
 (`at`), the fields and the state `open` or `solved`. A record holds no secret. `retry.flush` completes a
-note that a kill stopped. These classes exist now:
+note that a kill stopped. The driver cuts each text of a record at 200 characters, and the action of
+the owner at 600. A command can follow a long path there. The record of `worktree` also has
+`dirty_files`, the number of the files that are not committed (0 when `git status` fails). These
+classes exist now:
 
 | Class | Subject and cause | When it is `solved` |
 |---|---|---|
@@ -2917,6 +2920,15 @@ The marked part stands between `<!-- autopilot:problems -->` and `<!-- /autopilo
 It starts with `Do not merge yet`. For each open problem it has the story or the check, the
 reason, the tries, the stories that wait for it and the action of the owner. It has at most 8000
 characters. The driver removes each secret, and it keeps all the other text of the request.
+
+The marked part holds no local data (`finalpr.private`). The problem record and the report keep
+the full values.
+
+| The text of a problem | In the marked part |
+|---|---|
+| An absolute path: the state folder, the home folder, the repository, a worktree, a Windows path, a `file://` URL and each other one | `<local path>` |
+| Another URL, and a relative path | As it is |
+| A problem of the class `worktree` | The reason, the number of the files (`dirty_files`) and a fixed action: `commit or remove the files in the epic worktree (the report of the flow lists them)`. When `git status` fails: `make git status work in the epic worktree (the report of the flow says where it is)`. No file name and no path |
 
 | The request at the end | The driver |
 |---|---|

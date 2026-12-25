@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import test_autopilot_netwait as netcase  # noqa: E402  (the supervisor with scripted runs)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductor, control, mirror, retry, templates)
+    ciwait, common, conductgiveup, conductor, control, finalpr, mirror, retry, templates)
 
 FLOW = 'flow-retry'
 H = 3600
@@ -533,6 +533,65 @@ class Problems(Tries):
                     complete()
                 self.assertIn(f'decision:1:{cause}',
                               [n['id'] for n in self.notes_of_problems()])
+
+
+    def test_a_long_action_keeps_its_command_and_a_second_end_writes_no_note(self):
+        command = f'AP design publish --flow {FLOW}'
+        action = f"read the log in {self.repo / ('a' * 250)}, then: {command}"
+        note = self.record(action=action)
+        self.assertEqual(note['action'], action)
+        self.assertEqual(retry.act(FLOW, self.PID, f'{action} now')['action'], f'{action} now')
+        self.assertEqual(len(retry.act(FLOW, self.PID, 'y' * 900)['action']), retry.ACTION_CHARS)
+        given = {'subject': 'epic', 'reason': 'no answer', 'cause': 'q1', 'action': action}
+        for _ in range(2):  # a second end pass
+            conductgiveup.write_problem(FLOW, 'epic', given)
+        mine = [n for n in self.notes_of_problems() if n['id'] == 'question:epic:q1']
+        self.assertEqual([(n['state'], n['action']) for n in mine], [(retry.OPEN, action)])
+        body = finalpr.part({'flow': FLOW, 'repo': str(self.repo)}, mine)
+        self.assertIn(f"`read the log in <local path>, then: {command}`", body)
+        self.assertNotIn(str(self.repo), body)
+
+
+class RequestText(Tries):
+    """The final request holds no local data (`finalpr.private`)."""
+
+    def test_each_local_path_goes_and_a_url_and_a_relative_path_stay(self):
+        spaced = self.tmp / 'my repo'
+        info = {'repo': str(spaced), 'epic': {'worktree': str(self.tmp / 'epic one')},
+                'steps': {'1': {'worktree': '/srv'}}}
+        roots = finalpr.local_roots(info)
+        for text, want in (
+                (f'in {spaced}/notes.txt and {Path.home()}.', 'in <local path> and <local path>.'),
+                (f'{self.tmp}/epic one/a: denied', '<local path>: denied'),
+                (f'{common.state_root()}/flows', '<local path>'),
+                ('at /srv and /opt/data/x, ~/secret', 'at <local path> and <local path>, <local path>'),
+                ("fatal: '/Volumes/My Drive/a b' is no tree", "fatal: '<local path>' is no tree"),
+                (r'C:\Users\Bob\x and c:/users/bob', '<local path> and <local path>'),
+                (r"open \\server\share\dir or 'C:\\Users\\Bob Smith'",
+                 "open <local path> or '<local path>'"),
+                ('file:///opt/x/remote.git error:/var/log/x', 'file://<local path> error:<local path>')):
+            with self.subTest(text):
+                self.assertEqual(finalpr.private(text, roots), want)
+        for text in ('https://github.com/o/r/pull/7', 'https://host/home/u/x ssh://git@host/srv/r.git',
+                     'git@github.com:o/r.git', 'docs/plans/x.md ./a/b ../c/d origin/epic/a',
+                     'run /autopilot-setup, and/or a // b'):
+            with self.subTest(text):
+                self.assertEqual(finalpr.private(text, roots), text)
+
+    def test_a_dirty_worktree_shows_fixed_words_and_the_number_of_files(self):
+        wt = str(self.tmp / 'epic one')
+        for files, action in ((2, finalpr.COMMIT), (0, finalpr.UNREAD)):
+            with self.subTest(files=files):
+                note = retry.problem(
+                    FLOW, finalpr.WORKTREE, 'epic', f'c{files}', 'the worktree is dirty',
+                    names=['secret.txt', 'backlog item that did not land: docs/backlog/x.md'],
+                    action=f'commit or remove the files in {wt}', dirty_files=files)
+                body = finalpr.part({'flow': FLOW, 'epic': {'worktree': wt}}, [note])
+                self.assertIn(f"- **the epic**: `the worktree is dirty`"
+                              f"{f' (files: {files})' if files else ''}\n", body)
+                self.assertIn(f'What to do: `{action}`', body)
+                for private in ('secret.txt', 'docs/backlog', 'epic one'):
+                    self.assertNotIn(private, body)
 
 
 class LostFile(Tries):

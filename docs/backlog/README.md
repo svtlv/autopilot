@@ -69,6 +69,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
+- [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
+  A publish of a stopped run writes the names of files that are not committed into the request body.
 
 ## Later (`worth: later`)
 

@@ -238,7 +238,9 @@ class Checked(epic_tests.PushedCase):
     def test_a_dirty_worktree_opens_the_request_from_the_pushed_commits(self):
         path = self.dirty()
         before = self.repo_state()
-        self.go(2)
+        with mock.patch.object(epicdirty, 'left_out',
+                               return_value=['design move that did not land: a to b']):
+            self.go(2)
         self.assertIn(finalpr.START, self.request()['body'])  # also while the question waits
         self.assertEqual(self.no_reply(), 'epic-publish')
         self.assertEqual(self.ended(), flowdone.INCOMPLETE)
@@ -247,7 +249,18 @@ class Checked(epic_tests.PushedCase):
                           path.read_text(encoding='utf-8')),
                          ([True], True, before, 'not committed\n'))
         self.assertIn('- **the epic**: `', row['body'])
-        self.assertIn('`notes.txt`', row['body'])
+        # no local data: only the number of the files and a fixed action
+        self.assertIn('(files: 1)', row['body'])
+        self.assertIn(f'What to do: `{finalpr.COMMIT}`', row['body'])
+        for private in ('notes.txt', 'design move', str(self.git.worktree), str(Path.home()),
+                        str(common.state_root())):
+            self.assertNotIn(private, row['body'])
+        # the local record keeps the full values
+        [found] = [note for note in retry.problems(self.flow).values()
+                   if (note['class'], note['state']) == (finalpr.WORKTREE, retry.OPEN)]
+        self.assertEqual((found['names'], found['dirty_files']),
+                         (['notes.txt', 'design move that did not land: a to b'], 1))
+        self.assertIn(str(self.git.worktree), found['action'])
 
     def test_a_late_request_keeps_the_problem_of_the_refused_publish(self):
         """The last look opens the request from the pushed commits only, so the publish did not end."""

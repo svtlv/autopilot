@@ -30,6 +30,9 @@ Rules:
   nothing about the work, so it never makes a draft (`flowdone.about_request`).
 - The text of a problem is data. It goes into a code span: the host then makes no mention, no link and
   no closed issue of it. `retry.clean` cuts it and removes each secret.
+- The request holds no local data. `private` writes `<local path>` in place of each absolute path of
+  this computer. The problem of a dirty epic worktree shows fixed words and the number of files
+  only. The local record and the report keep the full values.
 - A flow that is stopping or stopped writes nothing.
 
 Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `epicstory`,
@@ -37,6 +40,8 @@ Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conduc
 `flowend` and `conductepic` import it.
 """
 import functools
+import os
+from pathlib import Path
 import re
 import time
 
@@ -53,13 +58,59 @@ NAMES = 5  # the names of checks or files that one problem shows
 FIELD = flowdone.FINAL  # the field of flow.json
 DRAFT, NO_DRAFTS, READY = flowdone.DRAFT, flowdone.NO_DRAFTS, flowdone.READY  # its `state`
 WHAT = 'draft state and the list of problems of the final pull request'
+LOCAL = '<local path>'  # in place of a folder or a file of this computer
+WORKTREE = 'worktree'  # the class of the problem of a dirty epic worktree (`epicdirty.STEP`)
+# the fixed actions of that problem: its own one names the worktree
+COMMIT = 'commit or remove the files in the epic worktree (the report of the flow lists them)'
+UNREAD = 'make git status work in the epic worktree (the report of the flow says where it is)'
+# the starts of an absolute path that need no second `/`: `~/`, `C:\` and `\\server`
+ROOTED = r'~[\\/]|[A-Za-z]:[\\/]|\\\\'
+# a quoted path can hold spaces
+QUOTED_RE = re.compile(rf'([\'"`])(?:/[^/\n\'"`]+/|{ROOTED})[^\n]*?\1')
+FILE_RE = re.compile(r'(?<=file://)[^\s\'"`]+')  # a `file:` URL names a folder of this computer
+# another path ends at a space or a quote. A URL and a relative path have a name before their first
+# `/`, and the `//` of `://` starts no path
+PATH_RE = re.compile(
+    rf'(?<![\w.\-~/\\<>{{}}\]])(?:(?!(?<=:)//)//?[^\s/\'"`]+/|{ROOTED})[^\s\'"`]*')
+
+
+# the local data ----------------------------------------------------------------------------------
+
+def local_roots(info):
+    """A pattern for each folder of this computer that a text of a problem can name, the longest
+    first: the state folder, the home folder, the repository and each worktree of the flow. It
+    also finds a folder with a space in its name."""
+    found = [common.state_root(), Path.home(), info.get('repo'),
+             (info.get('epic') or {}).get('worktree'), (info.get('run') or {}).get('path'),
+             *(step.get('worktree') for step in (info.get('steps') or {}).values())]
+    forms = {form.rstrip('\\/') for root in found if root
+             for form in (str(root), os.path.realpath(root))}
+    return [re.compile(r'(?<![\w.\-])' + r'[\\/]+'.join(map(re.escape, re.split(r'[\\/]+', form)))
+                       + r'(?![\w\-])[^\s\'"`]*', re.IGNORECASE if common.WINDOWS else 0)
+            for form in sorted(forms, key=len, reverse=True)
+            if re.search(r'[\\/]', form)]  # never the root of the file system
+
+
+def hidden(match):
+    """LOCAL for one path; the punctuation after it stays."""
+    found = match[0]
+    return LOCAL + found[len(found.rstrip('.,:;)]}>')):]
+
+
+def private(text, roots):
+    """text with LOCAL in place of each absolute path of this computer. A URL and a relative path
+    stay. roots: `local_roots`."""
+    text = QUOTED_RE.sub(rf'\1{LOCAL}\1', str(text))
+    for pattern in (*roots, FILE_RE, PATH_RE):
+        text = pattern.sub(hidden, text)
+    return text
 
 
 # the marked part ---------------------------------------------------------------------------------
 
-def code(text):
+def code(text, limit=retry.NAME_CHARS):
     """A text of the driver, the runner or the host as a code span, which holds no mark of a part."""
-    return '`' + retry.clean(text).replace('`', "'").replace('<!--', '<! --') + '`'
+    return '`' + retry.clean(text, limit).replace('`', "'").replace('<!--', '<! --') + '`'
 
 
 def subject_name(subject):
@@ -76,29 +127,39 @@ def waiting(info, sid):
             if steps[other].get('state') != 'done'] if sid in steps else []
 
 
-def row(info, found):
-    """One open problem as a list item of the part."""
-    # the names in the problem of a story are the stories that wait for it: they have their own line
-    names = [] if found['class'] == conductrec.STORY else found['names']
-    shown = ', '.join(map(code, names[:NAMES]))
+def row(info, found, roots):
+    """One open problem as a list item of the part, with no local data (`private`)."""
+    def span(text, limit=retry.NAME_CHARS):
+        return code(private(text, roots), limit)
+
+    # the names in the problem of a story are the stories that wait for it: they have their own
+    # line. The names of a dirty worktree are local files: only their number goes into the request
+    names = [] if found['class'] in (conductrec.STORY, WORKTREE) else found['names']
+    shown = ', '.join(map(span, names[:NAMES]))
     more = f' and {len(names) - NAMES} more' if len(names) > NAMES else ''
+    action, files = found['action'], found.get('dirty_files')
+    if found['class'] == WORKTREE:
+        action = UNREAD if files == 0 else COMMIT  # 0: `git status` failed
+        shown = f'files: {files}' if files else ''
     tries = [t for t in found['tries'] if t]
     last = time.strftime(', the last one at %Y-%m-%d %H:%M UTC', time.gmtime(tries[-1])) \
         if tries else ''
     held = ', '.join(f'story {sid}' for sid in waiting(info, found['subject']))
     return '\n'.join([
-        f"- **{subject_name(found['subject'])}**: {code(found['what'])}"
+        f"- **{subject_name(found['subject'])}**: {span(found['what'])}"
         + (f' ({shown}{more})' if shown else ''),
         f"  - Tries: {found['count'] or 'none'}{last}",
         *([f'  - Waits for it: {held}'] if held else []),
-        *([f"  - What to do: {code(found['action'])}"] if found['action'] else [])])
+        *([f"  - What to do: {span(action, retry.ACTION_CHARS)}"] if action else [])])
 
 
 def part(info, problems):
     """The marked part for these open problems of the flow, of at most `conductpr.LIMIT` characters."""
     head = [START, f"**{WARNING}.** The Autopilot flow {info['flow']} ended with open problems. "
                    'In a command, `AP` is the `autopilot` program.', '']
-    return conductpr.fitted(head, [row(info, found) for found in problems], MORE, END).rstrip('\n')
+    roots = local_roots(info)
+    rows = [row(info, found, roots) for found in problems]
+    return conductpr.fitted(head, rows, MORE, END).rstrip('\n')
 
 
 def without_part(text):

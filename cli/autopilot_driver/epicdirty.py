@@ -202,7 +202,7 @@ def report(flow, info, out):
                   names=files + left_out(flow, info, out.get('sha')),
                   tries=retry.check(*key(flow, info))['tries'], skipped=skipped,
                   action=f'{fix}, then answer `Try again`. After the end of the flow: AP design publish '
-                         f'--flow {flow}')
+                         f'--flow {flow}', dirty_files=len(files))
 
 
 def from_pushed(flow, info):

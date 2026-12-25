@@ -110,7 +110,8 @@ def write_problem(flow, sid, given):
             continue
         if found['class'] != PROBLEM:
             others.append(found)
-        elif (found['what'], found['action']) != (retry.clean(what), retry.clean(action)):
+        elif (found['what'], found['action']) != (
+                retry.clean(what), retry.clean(action, retry.ACTION_CHARS)):
             retry.solved(flow, pid, 'a later end of the flow replaces it')
     if not given['action'] and any(
             found.get('at', 0) >= since and says_why(flow, sid, found) for found in others):
