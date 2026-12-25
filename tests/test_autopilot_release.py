@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+END_HEADING = '## What Is New in 2.13.0'  # the end of each flow
 WAIT_HEADING = '## What Is New in 2.12.0'  # the end of each long wait
 RESTART_HEADING = '## What Is New in 2.11.0'  # the conductor restart
 PUBLISH_HEADING = '## What Is New in 2.10.0'  # the publish retry and the dirty epic worktree
@@ -187,8 +188,19 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(WAIT_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(END_HEADING))
         part = whats_new(CURRENT_HEADING)
+        for word in ('final report', '"Owner actions"', 'Problems', 'draft state', 'CI job',
+                     'no local path', 'stop answer', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_13_0_names_the_end_of_each_flow(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(END_HEADING + '\n'), 1)
+        self.assertLess(text.index(END_HEADING), text.index(WAIT_HEADING))
+        part = whats_new(END_HEADING)
         for word in ('`[limits]`', '`answer_wait`', '`recovery = never`', '`complete`', '`incomplete`',
                      '`Do not merge yet`', 'publish choice', 'the end pass', '1.1.0'):
             with self.subTest(word=word):
@@ -482,6 +494,12 @@ class BacklogAndConfig(unittest.TestCase):
             with self.subTest(item=name):
                 self.assertFalse((folder / name).exists())
                 self.assertNotIn(name, readme)
+
+    def test_the_item_of_the_retry_epic_is_gone_with_its_line(self):
+        """Story 9 of the retry epic did the last work of this item."""
+        name = '20261211-autopilot-requeue-after-the-conductor-ended.md'
+        self.assertFalse((ROOT / 'docs/backlog' / name).exists())
+        self.assertNotIn(name, (ROOT / 'docs/backlog/README.md').read_text(encoding='utf-8'))
 
     def test_the_side_work_item_and_the_readme_item_are_gone_with_their_lines(self):
         """Story 6 built the side work and changed the README lines of the CLI version."""

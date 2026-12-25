@@ -8,10 +8,10 @@ the commit, also for the final request. The texts hold ids and fixed words only,
 of the epic step recommends the option that lets the flow go on, and a timer takes it one time. Only
 `epic-user` has no such option.
 
-Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory` and `retry`. Only `conductend`,
+Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory`, `flows` and `retry`. Only `conductend`,
 `conductepicask`, `conductepic` and `publishretry` import it.
 """
-from . import ciwait, conductfix, conductpush, epicstory, retry
+from . import ciwait, conductfix, conductpush, epicstory, flows, retry
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -29,7 +29,8 @@ WHYS = (*ASKS, CI_OTHER)  # the driver questions of a story (the field `why` of 
 # `other-head`, and two cases of `conductend`
 NO_REQUEST, REFUSED = 'no-request', 'refused'
 WITH_NO_PROOF = {
-    'failed': ('the checks failed, and no fix attempt is left', 'correct the failed checks', None),
+    'failed': ('the checks failed, and no fix attempt is left', 'correct the failed checks',
+               'failures'),
     'unavailable': ('a required check got no runner, or it was cancelled',
                     'make a runner available and start the check again', 'unavailable'),
     'unfinished': ('a required check did not end inside `ci_wait`',
@@ -121,9 +122,12 @@ def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
     skipped: the work that does not run. For the other parameters, see `conductend.no_proof`."""
     what, action, names = WITH_NO_PROOF[key]
     entry = entry or {}
+    action = ': '.join(filter(None, (action, pr)))
+    if sid in ((flows.load_flow(flow) or {}).get('steps') or {}):  # the story is blocked
+        action = f'{action}, then: {flows.requeue_command(flow, sid)}'
     retry.problem(flow, PROOF, sid, sha, what, tries=tries or [entry['t']] if entry else tries,
                   names=[row['name'] for row in entry.get(names) or ()], skipped=skipped,
-                  action=': '.join(filter(None, (action, pr))))
+                  action=action)
 
 
 def solve_problems(flow, done, by):

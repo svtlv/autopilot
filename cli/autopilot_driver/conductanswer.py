@@ -18,12 +18,12 @@ not start with `trivial:`: `qshow` and `termreport` read that prefix as the answ
 entry has no key `decision`, so `log_trivial` and `conductprompt.catch_up` never take it as the line
 of a decision.
 
-What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
-`auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
-`user_stops` (the user gave such a word), `blockable` (the story is a story of `steps`, so other
-stories can go on without it) and `goes_on` (the answer to the driver question of a decision that gave
-up asks for one more decision, though it is no `Try the decision again`: a free reply of the user).
-`conductstop` uses them for the stop path of one story.
+What an answer to a driver question means for one story (Story 14): `blockable` (the story is a story
+of `steps`, so other stories can go on without it) and `goes_on` (the answer to the driver question of a
+decision that gave up asks for one more decision, though it is no `Try the decision again`: a free
+reply of the user). `conductstop` uses them for the stop path of one story. It takes `by_of`,
+`summary_of`, `is_stop` and `user_stops` (who answered, and if the reply stops the flow) from
+`conductrec` under the same names.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
 `prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
@@ -33,12 +33,12 @@ Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudg
 `sessions` and `watch`.
 """
 from . import answers, common, conductrec, conductrules, decidebudget, flows, sessions
+from .conductrec import by_of, is_stop, summary_of, user_stops
 from .watch import answer_lock, answer_pending
 
 LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 NO_START = 'no-start'           # the handled value of a prompt that no start was left for
-STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 RECOVERY = 'recovery'           # who blocks a story: a lost decision whose recovery gave no result
 
 
@@ -176,29 +176,6 @@ def no_start(flow, sid, waiting, rec, key):
     answer = conductrules.no_start_answer(waiting, no_start_reason(flow, sid))
     return take_answer(flow, sid, waiting, rec, key, answer, NO_START, trivial=True) \
         if answer else None
-
-
-def by_of(q):
-    """Who answered the question q: `user`, `agent`, `auto` (the timer), else None (an open,
-    cancelled or stale question, or None)."""
-    return ((q or {}).get('answer') or {}).get('by')
-
-
-def summary_of(q):
-    """The answer summary of an answered question q, else None."""
-    if not q or q.get('state') != 'answered':
-        return None
-    return (q.get('answer') or {}).get('summary')
-
-
-def is_stop(answer):
-    """True when the reply of the user is a stop word."""
-    return (answer or '').strip().lower() in STOPS
-
-
-def user_stops(q):
-    """True when the user answered the question q with a stop word: the flow stops."""
-    return by_of(q) == 'user' and is_stop(summary_of(q))
 
 
 def blockable(flow, sid):

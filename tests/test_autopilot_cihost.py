@@ -208,6 +208,14 @@ class GithubRead(HostCase):
         self.assertEqual((seen.state, seen.head, seen.checks), ('open', '', ()))
         self.assertIsNone(cihost.rules(self.url, seen))
 
+    def test_a_missing_approval_of_a_pull_request(self):
+        for value, missing in (('REVIEW_REQUIRED', True), ('CHANGES_REQUESTED', True),
+                               ('APPROVED', False), ('', False), (None, False)):
+            with self.subTest(value=value):
+                self.view['reviewDecision'] = value
+                self.assertIs(self.read().review, missing)
+        self.assertIn('reviewDecision', self.host.calls()[0][-1])  # the lookup asks for it
+
     def test_a_request_that_is_not_open(self):
         for state in ('MERGED', 'CLOSED'):
             self.view['state'] = state
@@ -386,6 +394,13 @@ class GitlabRead(HostCase):
         self.api[FORK_JOBS] = [dict(self.jobs[0], **{'runner': None, 'started_at': None, **job})]
         seen = self.read()
         return [(check.name, check.state) for check in seen.checks]
+
+    def test_a_missing_approval_of_a_merge_request(self):
+        for value, missing in (('not_approved', True), ('requested_changes', True),
+                               ('mergeable', False), ('ci_still_running', False)):
+            with self.subTest(value=value):
+                self.view['detailed_merge_status'] = value
+                self.assertIs(self.read().review, missing)
 
     def test_a_recorded_pipeline_of_a_fork(self):
         seen = self.read()

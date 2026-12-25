@@ -296,6 +296,7 @@ class DesignFlow(NoOwner, conduct_tests.ConductCase):
         self.assertEqual((result, set(subjects), asks), ('incomplete', {'design'}, 1))
         self.assertEqual([(found['class'], found['cause']) for found in self.problems()],
                          [('decision', 'd1'), ('decision', 'd2')])  # none for the question
+        self.assertTrue(all(found['action'] for found in self.problems()))  # the owner can act
 
     def test_a_new_decision_that_helps_leaves_no_open_problem(self):
         self.new_try()

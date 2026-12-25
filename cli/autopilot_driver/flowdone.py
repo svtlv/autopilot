@@ -142,8 +142,12 @@ def write_story(flow, sid, story, steps):
     if step.get('state') not in STOPPED or step.get('blocked_by'):
         return
     since = changed_at(step, ('queued',))  # the newest requeue: an older problem is of older work
-    if any((note['subject'], note['state']) == (sid, retry.OPEN) and note.get('at', 0) >= since
-           for note in retry.problems(flow).values()):
+    found = {pid: note for pid, note in retry.problems(flow).items()
+             if (note['subject'], note['state']) == (sid, retry.OPEN) and note.get('at', 0) >= since}
+    if found:
+        for pid, note in found.items():
+            if not note['action']:  # such as a decision with no result: the owner needs a command
+                retry.act(flow, pid, requeue_command(flow, sid))
         return
     waiting = [other for other, found in steps.items() if sid in (found.get('blocked_by') or ())]
     retry.problem(flow, conductrec.STORY, sid, cause_of(story, step),

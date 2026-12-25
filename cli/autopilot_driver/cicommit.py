@@ -47,6 +47,10 @@ Note: these are the two crash points. The next read of the host decides. When th
 effect, the intent goes away with no request. Else the same request goes out with the same try number.
 A refused request counts only when that read shows no effect.
 
+**The history of a job.** The record of a job keeps what the report needs: its cleaned name, how it
+ended last (`result`) and the time of each try (`tries`). `retry.json` loses the tries at a reset,
+so the record holds its own copy. A reset moves the copy to `earlier`.
+
 Layer: above `cihost`, `ciwait`, `conductrec`, `netwait` and `retry`; below `conductci`,
 `decidecheck` and `epicready`.
 """
@@ -65,7 +69,11 @@ JOB = {'try': 1,         # the number of its try
        'counted': None,  # the ended job whose failure was counted last (`Runners.ended`)
        'intent': None,   # the open request
        'refused': False,  # the host refused a request for good
-       'done': False}    # a runner took the job, and it passed or failed
+       'done': False,    # a runner took the job, and it passed or failed
+       'name': None,     # the cleaned name of the job
+       'result': None,   # `passed` or `failed`: how the job ended; None while it waits for a runner
+       'tries': [],      # the time of each try of this wait. Assign a new list: `dict(JOB)` shares it
+       'earlier': []}    # the time of each try of the waits before a reset
 
 
 def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None,
@@ -180,6 +188,8 @@ def reset(flow, sid, url, sha):
     its place in the record, so its problem can still be solved. Returns the new record."""
     old = conductrec.commit(conductrec.read(flow), sha) or {'strict': False, 'jobs': {}}
     for key, job in old['jobs'].items():
+        # the retry rule is the source: copy its times before the tries go away
+        job['tries'] = retry.check(flow, STEP, sid, f'{sha}:{key}')['tries'] or job.get('tries', [])
         for number in range(1, job['try'] + 1):
             retry.forget(flow, STEP, sid, f'{sha}:{key}', str(number))
     return conductrec.update_commit(flow, sha, new_record(url, old))
@@ -187,9 +197,12 @@ def reset(flow, sid, url, sha):
 
 def new_record(url, old):
     """The CI record of a reset, from the record `old` of the commit: the wait of the request at url
-    starts now, and each job of old keeps its place with new tries. It writes nothing."""
-    return {'url': url, 't': common.now(), 'strict': old['strict'],
-            'jobs': {key: dict(JOB) for key in old['jobs']}}
+    starts now, and each job of old keeps its place with new tries. It also keeps its name, its
+    result and the times of its earlier tries. It writes nothing."""
+    jobs = {key: {**JOB, 'name': job.get('name'), 'result': job.get('result'),
+                  'earlier': [*job.get('earlier', []), *job.get('tries', [])]}
+            for key, job in old['jobs'].items()}
+    return {'url': url, 't': common.now(), 'strict': old['strict'], 'jobs': jobs}
 
 
 def key_of(check):
@@ -224,6 +237,9 @@ class Runners:
                 groups.setdefault(self.place(check), []).append(check)
             for group in groups.values():
                 self.ask(group)
+        for check, view in self.views.items():
+            if self.job(check):  # a forced read makes no record
+                self.job(check)['tries'] = view['tries']
         spent = {check for check, view in self.views.items() if view['state'] == 'spent'}
         for check in () if force else spent:
             self.problem(check)
@@ -256,6 +272,7 @@ class Runners:
         """The view of the try of a job that is in the queue or lost, after the failure of the try is
         counted one time."""
         job = self.entry['jobs'].setdefault(key_of(check), dict(JOB))
+        job.update(name=retry.clean(check.name), result=None)
         where, number = self.where(check), str(job['try'])
         queued = check.state == QUEUED
         new_place = queued and (job['queued'] or [None])[0] != check.job
@@ -283,15 +300,19 @@ class Runners:
                     and self.now - job['queued'][1] >= self.wait)
 
     def took_runner(self, check):
-        """The job needs no try now. When it passed, its problem is solved."""
+        """The job needs no try now. The record keeps how it ended. When it passed, its problem is
+        solved."""
         job = self.job(check)
-        if not job or job['done'] or check.state not in (PASSED, FAILED):
+        if not job or check.state not in (PASSED, FAILED):
             return
-        retry.succeed(*self.where(check))
+        job.update(name=retry.clean(check.name), result=check.state)
+        if job['done']:
+            return
+        view = retry.succeed(*self.where(check))
         if check.state == PASSED:
             retry.solved(self.flow, ':'.join((STEP, *self.where(check)[2:])),
                          'the CI job passed')
-        job.update(intent=None, done=True)
+        job.update(intent=None, done=True, tries=view['tries'])
 
     def problem(self, check):
         what = 'the host refused a request for a CI job with no runner' if self.job(check)['refused'] \

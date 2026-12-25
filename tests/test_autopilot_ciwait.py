@@ -58,8 +58,17 @@ class Judge(JudgeCase):
 
     def test_checks_that_all_passed_permit_the_merge(self):
         out = self.judge(check('a', 'passed'), check('b', 'passed'))
-        self.assertEqual(out, ciwait.Outcome('passed', total=2))
+        rows = tuple({'name': name, 'required': True} for name in 'ab')
+        self.assertEqual(out, ciwait.Outcome('passed', passed=rows, total=2))
         self.assertIn(out.result, ciwait.MERGEABLE)
+
+    def test_the_lists_name_the_passed_and_the_failed_checks(self):
+        out = self.judge(check('a', 'passed'), check('b', 'failed'), check('c', 'skipped'),
+                         check('lint', 'failed', permitted=True), required='abc')
+        self.assertEqual((out.passed, out.failures),
+                         (({'name': 'a', 'required': True},), ({'name': 'b', 'required': True},)))
+        self.assertEqual((names(out.skipped), names(out.permitted), out.failed, out.total),
+                         (['c'], ['lint'], 1, 4))
 
     def test_a_request_that_is_not_open_has_its_state_as_the_result(self):
         for state in ('merged', 'closed'):
@@ -224,9 +233,17 @@ class AfterRead(JudgeCase):
         entry = {'t': NOW - 600, 'jobs': {'a': 1}, 'errors': 2}
         self.assertEqual(self.after(entry, self.PASSED, self.RULES), {
             't': NOW - 600, 'jobs': {'a': 1}, 'polled': NOW, 'errors': 0, 'merge': 'clean',
-            'result': 'passed', 'cause': '', 'skipped': [], 'unavailable': [], 'unfinished': [],
-            'permitted': [], 'failed': 0, 'total': 1, 'offline': False})
+            'result': 'passed', 'cause': '', 'passed': [{'name': 'a', 'required': True}],
+            'failures': [], 'skipped': [], 'unavailable': [], 'unfinished': [], 'permitted': [],
+            'failed': 0, 'total': 1, 'offline': False, 'review': False})
         json.dumps(self.after(entry, self.PASSED, self.RULES))
+
+    def test_the_approval_is_the_last_one_that_the_host_said(self):
+        missing = self.PASSED._replace(review=True)
+        entry = self.after({'t': NOW - 600}, missing, self.RULES)
+        self.assertEqual((entry['review'], entry['result']), (True, 'passed'))  # no failure
+        self.assertTrue(self.after(entry, None, None)['review'])  # a failed read says nothing
+        self.assertFalse(self.after(entry, self.PASSED, self.RULES)['review'])
 
     def test_failed_reads_in_a_row_end_in_unknown(self):
         for seen in (None, self.PASSED):  # no answer for the request, or none for the rules

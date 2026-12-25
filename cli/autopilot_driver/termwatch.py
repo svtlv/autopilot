@@ -57,7 +57,7 @@ PROMPT = '> '
 REPORT, LINE, NO_INPUT, INTERRUPT, TAKEOVER, FAILED = (
     'report', 'line', 'no input', 'interrupt', 'takeover', 'failed')
 # a command in a text for the chat: `AP` is the short name of the launcher in the skill
-CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question|design) )')
+CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question|design|publish|run) )')
 
 # the triage question of the chat ("Start the Flow" in `orchestrator.md`), with a fixed reason
 TRIAGE = {

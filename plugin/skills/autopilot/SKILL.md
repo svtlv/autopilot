@@ -1,10 +1,10 @@
 ---
 name: autopilot
-description: 'This skill should be used when the user runs "/autopilot" or "$autopilot", or asks to "autopilot this", "plan and implement this autonomously", "do the full autopilot run", "take this from idea to code", "plan it, explain it, then build it", "run the whole plan-and-execute flow" or "build this while I''m away", or when a message starts with "autopilot: wake flow". The chat starts a flow on the autonomous plan runner and model router and then watches it: a triage question (one story or an epic), then the conductor of the driver does every step with no subagent. One story is planned, explained, run and published. An epic comes from the design step of the runner and a design review; its stories run in parallel worktrees, each planned, run, published and merged into the integration branch epic/<slug>, with one final pull request. The chat relays the critical questions one at a time, records change requests, takes the recommended answers when the user is away, and always ends with a short report: first every decision made without the user, then the goal and what was done.'
+description: 'This skill should be used when the user runs "/autopilot" or "$autopilot", or asks to "autopilot this", "plan and implement this autonomously", "do the full autopilot run", "take this from idea to code", "plan it, explain it, then build it", "run the whole plan-and-execute flow" or "build this while I''m away", or when a message starts with "autopilot: wake flow". The chat starts a flow on the autonomous plan runner and model router and then watches it: a triage question (one story or an epic), then the conductor of the driver does every step with no subagent. One story is planned, explained, run and published. An epic comes from the design step of the runner and a design review; its stories run in parallel worktrees, each planned, run, published and merged into the integration branch epic/<slug>, with one final pull request. The chat relays the critical questions one at a time, records change requests, takes the recommended answers when the user is away, and always ends with a short report: first the result and the actions of the user, then every decision made without the user, the problems, and the goal and what was done.'
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.13.0"
+  version: "2.14.0"
 ---
 
 # Autopilot
@@ -206,13 +206,14 @@ or ended at triage or at the epic. Follow "Reports for the User" in
 `references/report.md` and the parts below it, with `AP report --flow <flow>`.
 Write the report at each end (`FLOW done`), `complete` or `incomplete`. The
 `result` is in `AP flow status --flow <flow>`. An `incomplete` flow has an open
-problem: name each one with the action of the user, and correct nothing in the
+problem: give its `problems` and `owner_actions`, and correct nothing in the
 draft. A `complete` epic is ready to merge. If a conflict or a failed check then appears between `done` and
 the report, it is work to do, not an open item and not a question: correct it
 first ("End the Flow" in `references/orchestrator.md`).
-The report has two main parts: first every
-decision made without the user (`without_user`), then the goal and what
-was done. A COMPLEX flow adds the "Epic" line and the "Stories" table.
+The report gives the result and the actions of the user first. Then come the
+decisions made without the user (`without_user`), the problems, the goal with
+what was done, and the open items. A COMPLEX flow adds the "Epic" line and the
+"Stories" table.
 Every flow adds the "Decision models" and "Backlog items added" sections.
 
 After the report, also of a SIMPLE flow, run `AP mark-reported --flow <flow>`

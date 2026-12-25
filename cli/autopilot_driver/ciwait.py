@@ -23,8 +23,9 @@ Rules of `judge`:
   `retries` + 1 failed reads in a row. A read with no network counts no failed read. `cicommit`
   ends a lost network after `network_wait` (`no-network`).
 - A failed job that its project permits (GitLab `allow_failure`) is no failure here.
-- The lists name each check that is skipped, unavailable, unfinished or permitted, also with a
-  result that merges. For the checks that failed, there is only a count (`failed`).
+- The lists name each check: `passed`, `failures`, skipped, unavailable, unfinished and permitted
+  (a failed check that its project permits), also with a result that merges. `failed` is the count
+  of `failures`.
 
 **The merge state.** `merge` is what the host says of the merge of an open request
 (`cihost.merge_state`): `clean` (no conflict), `conflict`, or `unknown` (the host has not computed
@@ -82,6 +83,8 @@ class Outcome(NamedTuple):
     its checks, and it is empty while `result` is None."""
     result: Optional[str] = None  # None: the wait goes on
     cause: str = ''  # OTHER_HEAD, NO_ANSWER or NO_MERGE_STATE
+    passed: tuple = ()  # the host says that the check passed
+    failures: tuple = ()  # the check failed, and its project does not permit that
     skipped: tuple = ()
     unavailable: tuple = ()  # no runner took the check, or it was cancelled
     unfinished: tuple = ()  # the check runs or waits, or a required name has no check
@@ -91,12 +94,12 @@ class Outcome(NamedTuple):
 
 
 def group_of(check, spent):
-    """The list of `Outcome` for a check that did not pass (`failed`: the count), or None. A check
-    that ended with no runner has no result of its own, so it is never a failure."""
+    """The list of `Outcome` for a check. A check that ended with no runner has no result of its
+    own, so it is never a failure."""
     if check.state == PASSED:
-        return None
+        return 'passed'
     if check.state == FAILED:
-        return 'permitted' if check.permitted else 'failed'
+        return 'permitted' if check.permitted else 'failures'
     if check.state == SKIPPED:
         return 'skipped'
     lost = check.state in (CANCELLED, NO_RUNNER) or (check.state == QUEUED and check in spent)
@@ -126,15 +129,15 @@ def judge(seen, rules, sha, age, limits, clean, spent=(), strict=False, with_sta
         if (strict or with_state) and seen.merge == 'unknown':
             return Outcome('unknown' if late else None, NO_MERGE_STATE)
         return Outcome('none')
-    lists = {key: [] for key in ('failed', 'permitted', 'skipped', 'unavailable', 'unfinished')}
+    lists = {key: [] for key in (
+        'passed', 'failures', 'permitted', 'skipped', 'unavailable', 'unfinished')}
     lists['unfinished'] += [{'name': clean(name), 'required': True} for name in rules.missing]
     can_run = False  # a check that ended with no runner can get one more
     for check, required in zip(seen.checks, rules.required):
         group = group_of(check, spent)
-        if group:
-            lists[group].append({'name': clean(check.name), 'required': required})
+        lists[group].append({'name': clean(check.name), 'required': required})
         can_run = can_run or (group == 'unavailable' and check not in spent)
-    failed = len(lists.pop('failed'))
+    failed = len(lists['failures'])
     holds = any(check.state == RUNS for check in seen.checks) if failed \
         else can_run or lists['unfinished']
     if holds and not late:
@@ -164,8 +167,9 @@ def judge(seen, rules, sha, age, limits, clean, spent=(), strict=False, with_sta
 def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=True,
                with_state=False):
     """The CI record `entry` of the commit sha after one read of the host at `now`. The fields of
-    the Outcome, `polled`, `offline`, `errors` and `merge` are new; `t` (the start of the wait),
-    `strict` and each other field stay. For the parameters, see `judge`.
+    the Outcome, `polled`, `offline`, `errors`, `merge` and, after a read with an answer, `review`
+    (an approval is missing) are new; `t` (the start of the wait), `strict` and each other field
+    stay. For the parameters, see `judge`.
 
     network: False for a read that failed because the network was off: then only `polled` and
     `offline` are new."""
@@ -180,7 +184,8 @@ def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=Tr
             out = out._replace(result='unknown')
     lists = {key: list(value) if isinstance(value, tuple) else value
              for key, value in out._asdict().items()}
-    return {**entry, **lists, 'polled': now, 'offline': False, 'errors': errors,
+    review = {'review': seen.review} if seen else {}  # a failed read keeps what the host said
+    return {**entry, **lists, **review, 'polled': now, 'offline': False, 'errors': errors,
             'merge': seen.merge if seen else 'unknown'}
 
 

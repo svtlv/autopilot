@@ -22,8 +22,9 @@ Rules:
   tries (`retry.renew`, `renew_on_retry`), and the caller calls it before the question clears.
 - A success solves each open publish problem of the subject. A success of the base merge
   (`own_only`) solves only its own one.
-- The run of a SIMPLE flow gives its own action of the owner (`by_hand`): it names the run branch,
-  and it is also right after the end of the flow, when no question is left to answer.
+- The action of the owner is also right when no question is left to answer: a timer blocked the
+  story, or the flow ended. The action of a story names its requeue command (`story_action`). The
+  run of a SIMPLE flow gives its own action (`by_hand`): it names the run branch.
 - The problem of a publish of the epic names its branch and the reason (`epic_words`). Its action is
   also right after the end of the flow.
 - The draft state of the final request (`finalpr`) also goes through `attempt`. Its problem has its
@@ -174,6 +175,12 @@ def epic_words(info, what='the publish of {} did not end'):
 
 # the publish of a story ------------------------------------------------------------------------
 
+def story_action(flow, sid):
+    """The action of the owner for a story that cannot publish. The question of the story can be
+    closed when the owner reads the report, so the action also names the requeue command."""
+    return f'{CORRECT}. With no open question, run `{flows.requeue_command(flow, sid)}`'
+
+
 def story_stage(flow, sid, step, story):
     """The stage `ran` of a story: publish the run once, then wait for its checks. Only a remote
     with no host has no checks to wait for.
@@ -196,7 +203,7 @@ def story_stage(flow, sid, step, story):
 
         got = attempt(flow, sid, session, call,
                       lambda problem: conductpush.offline(flow, 'publish', problem, sid),
-                      f'the merge of story {sid}', own_closed=True)
+                      f'the merge of story {sid}', own_closed=True, action=story_action(flow, sid))
         if got.kind == WAIT:
             return None, None
         if got.kind == SPENT:

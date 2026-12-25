@@ -18,8 +18,9 @@ HOUR = 3600
 DEFAULTS = {'retries': 2, 'retry_delay': 300, 'wait': 1800, STORY_STARTS: 40}
 # only where the common value does not fit; a shipped value wins over a common key of the user
 SHIPPED = {
-    'decision': {'retries': 1, 'wait': 2400},
+    'decision': {'retries': 1, 'wait': HOUR},  # a large merge conflict takes about 40 minutes
     'fix': {'retry_delay': 0},
+    'runner': {'retry_delay': 1800},  # a host can have no free runner for almost an hour
     'ci': {'retries': 0, 'wait': 4 * HOUR},
     'no_checks': {'retries': 0, 'wait': 300},
     'host': {'retries': 30, 'retry_delay': 60},

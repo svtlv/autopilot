@@ -519,7 +519,7 @@ class Limits(DecisionCase):
         self.launch.fail.append(common.LockTimeout('busy'))  # the start stays open
         rec = self.begin()
         stored = decide.read_record(self.flow, rec['id'])
-        for record, want in ((1200, 1200), (None, 2400)):
+        for record, want in ((1200, 1200), (None, 3600)):
             with self.subTest(record=record):
                 del stored['starts'][-1]['timeout_s']
                 decide.save(dict(stored, timeout_s=record))

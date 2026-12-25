@@ -26,7 +26,9 @@ and nothing comes twice.
 
 Rules:
 - It keeps each branch, worktree and commit, and it merges nothing.
-- Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`).
+- Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`). A stop answer
+  of the user counts before the writes on the host and before the close (`endpass.stop_answer`), also
+  for a question that the dead conductor asked: then `conductor.stop`, and no write on the host.
 - A given action (`resume_action`, `prompt_action`) always gets its problem, also beside an open one:
   only this problem names the command or the prompt that the owner needs.
 - A requeue that comes before the end clears `given_up` (`flowreopen`): the flow stays open. So `end`
@@ -104,16 +106,21 @@ def write_problem(flow, sid, given):
     action = given['action'] or \
         f'read the flow decision log, correct the cause, then: {next_command(flow, sid)}'
     since = (flows.load_flow(flow) or {}).get('done_at') or 0  # the last end
-    others = []
+    others = {}
     for pid, found in retry.problems(flow).items():
         if (found['subject'], found['state']) != (subject, retry.OPEN):
             continue
         if found['class'] != PROBLEM:
-            others.append(found)
-        elif (found['what'], found['action']) != (retry.clean(what), retry.clean(action)):
+            others[pid] = found
+        elif (found['what'], found['action']) != (
+                retry.clean(what), retry.clean(action, retry.ACTION_CHARS)):
             retry.solved(flow, pid, 'a later end of the flow replaces it')
-    if not given['action'] and any(
-            found.get('at', 0) >= since and says_why(flow, sid, found) for found in others):
+    why = {pid: found for pid, found in others.items()
+           if found.get('at', 0) >= since and says_why(flow, sid, found)}
+    if not given['action'] and why:
+        for pid, found in why.items():
+            if not found['action']:  # such as a decision with no result: the owner needs a command
+                retry.act(flow, pid, action)
         return
     retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision', what,
                   skipped='the rest of the flow', action=action)
@@ -147,7 +154,8 @@ def stop_sessions(flow, sid, why):
 def end(conductor, given, publish=None):
     """One pass of the end of the subject given (the field `given_up`): the result `done`, or None
     while a session cannot be stopped, or when the flow has work again. publish(): the writes on the
-    host for the work that is there, after its sessions stopped; False: a later pass tries them again."""
+    host for the work that is there, after its sessions stopped; False: a later pass tries them again.
+    A stop answer of the user gives the result of `conductor.stop` instead."""
     flow, name = conductor.flow, given['subject']
     sid = None if name == conductrec.DESIGN else name
     lost = endpass.is_lost(given)
@@ -158,9 +166,15 @@ def end(conductor, given, publish=None):
     if not stop_sessions(flow, sid, why):
         return None
     common.crash_point('giveup.stopped')
+    stopped = endpass.stop_answer(flow)  # before the writes on the host
+    if stopped:
+        return conductor.stop(stopped)
     if publish and not publish():
         return None
     common.crash_point('giveup.published')
+    stopped = endpass.stop_answer(flow)  # an answer can come during the writes
+    if stopped:
+        return conductor.stop(stopped)
     with flows.edit_flow(flow) as info:
         if (conductrec.read(flow) or {}).get('given_up') != given:
             return None  # a requeue came first

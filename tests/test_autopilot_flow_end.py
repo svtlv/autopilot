@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductepic, conductgiveup, conductlaunch, epicdirty, finalpr, flowcmd, flowdone, flowend,
-    flows, prhost, publishretry, questions, retry, steps)
+    common, conductepic, conductgiveup, conductlaunch, conductprompt, epicdirty, finalpr, flowcmd,
+    flowdone, flowend, flows, prhost, publishretry, questions, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor_epic as epic_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_end import Killed, STOP_FLOW, run_check  # noqa: E402
@@ -238,7 +238,9 @@ class Checked(epic_tests.PushedCase):
     def test_a_dirty_worktree_opens_the_request_from_the_pushed_commits(self):
         path = self.dirty()
         before = self.repo_state()
-        self.go(2)
+        with mock.patch.object(epicdirty, 'left_out',
+                               return_value=['design move that did not land: a to b']):
+            self.go(2)
         self.assertIn(finalpr.START, self.request()['body'])  # also while the question waits
         self.assertEqual(self.no_reply(), 'epic-publish')
         self.assertEqual(self.ended(), flowdone.INCOMPLETE)
@@ -247,7 +249,18 @@ class Checked(epic_tests.PushedCase):
                           path.read_text(encoding='utf-8')),
                          ([True], True, before, 'not committed\n'))
         self.assertIn('- **the epic**: `', row['body'])
-        self.assertIn('`notes.txt`', row['body'])
+        # no local data: only the number of the files and a fixed action
+        self.assertIn('(files: 1)', row['body'])
+        self.assertIn(f'What to do: `{finalpr.COMMIT}`', row['body'])
+        for private in ('notes.txt', 'design move', str(self.git.worktree), str(Path.home()),
+                        str(common.state_root())):
+            self.assertNotIn(private, row['body'])
+        # the local record keeps the full values
+        [found] = [note for note in retry.problems(self.flow).values()
+                   if (note['class'], note['state']) == (finalpr.WORKTREE, retry.OPEN)]
+        self.assertEqual((found['names'], found['dirty_files']),
+                         (['notes.txt', 'design move that did not land: a to b'], 1))
+        self.assertIn(str(self.git.worktree), found['action'])
 
     def test_a_late_request_keeps_the_problem_of_the_refused_publish(self):
         """The last look opens the request from the pushed commits only, so the publish did not end."""
@@ -358,6 +371,25 @@ class GivenUp(EndCase):
         for name in ('the epic', 'story 3'):
             self.assertIn(f'- **{name}**: `', row['body'])
         self.assertIn('Waits for it: story 4', row['body'])
+
+    def test_a_stop_answer_during_the_end_stops_the_flow(self):
+        for index, (point, creates) in enumerate((('giveup.stopped', []),
+                                                  ('giveup.published', [True]))):
+            if index:
+                self.doCleanups()
+                self.setUp()
+            with self.subTest(point):
+                qid = conductprompt.driver_question(
+                    self.flow, 'Stop the flow, or try again?', [STOP_FLOW, 'Try again'], 'why')
+
+                def reply(name, point=point, qid=qid):
+                    if name == point:
+                        questions.answer(qid, choice=1)
+                with mock.patch.object(common, 'crash_point', reply):
+                    self.go(3)
+                self.assertEqual((self.requests.creates, self.info()['state']),
+                                 (creates, 'stopped'))
+                self.assertNotIn('result', self.info())
 
     def test_a_requeue_during_the_end_keeps_the_flow_open_and_the_story_queued(self):
         for point in ('giveup.stopped', 'giveup.published'):

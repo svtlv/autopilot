@@ -22,7 +22,7 @@ the details of the same points.
 | Report | Style | Made in |
 |---|---|---|
 | Explanation of an epic (design) or a plan | Explain and summarize. Link to the full Markdown file | `orchestrator.md`, `driver.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `monitoring.md` |
-| Final report | Explain and summarize in the parts of "Layout" below. "Decided without you" stays first | `orchestrator.md`, `driver.md`, `../SKILL.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `../../autopilot-run/SKILL.md` |
+| Final report | Explain and summarize in the parts of "Layout" below. "Decided without you" stays the first numbered part | `orchestrator.md`, `driver.md`, `../SKILL.md`, `../../autopilot-design/SKILL.md`, `../../autopilot-plan/SKILL.md`, `../../autopilot-run/SKILL.md` |
 | Report of a setup | Explain and summarize | `preflight.md`, `../../autopilot-setup/SKILL.md`, `../../autopilot-setup/references/final-check.md` |
 | Report of a failure or a recovery | Explain and summarize | `recovery.md` |
 | Report of a limit | Explain and summarize | `limits.md` |
@@ -46,17 +46,19 @@ the details of the same points.
 ## The Final Report
 
 Write the final report whenever a flow ends: done, failed after recovery,
-stopped by the user, or rejected at the plan stage. The report has two
-main parts, in this order:
+stopped by the user, or rejected at the plan stage. The report starts with the
+result and the actions of the user. Then it has these parts, in this order:
 
 1. **Decided without you:** every decision that the user did not make.
-2. **Goal and what was done:** the goal of the work and the result.
+2. **Problems:** each problem of the flow and its state.
+3. **Goal and what was done:** the goal of the work and the result.
+4. **Open items:** what still needs the user.
 
 Keep all other content short. "Reports for the User" above has the style.
 
 A flow gets its final report at `FLOW done`, `complete` or `incomplete` (`result`
-of `AP flow status`). An `incomplete` flow has an open problem: name each one in
-"Open items". The final pull request of a `complete` epic is ready to merge. If a
+of `AP flow status`). An `incomplete` flow has an open problem: each one is a row
+of "Problems", and its action is a line of **Owner actions**. The final pull request of a `complete` epic is ready to merge. If a
 conflict, a failed check or a necessary push on `epic/<slug>` then appears between
 `done` and the report, it is work to do, not an open item of the report and not a
 question: correct it first, then write the report ("End the Flow" in
@@ -90,15 +92,31 @@ choose is the text `host default`, not null);
 `source`: `default`, `shipped`, `user file` or `repository file`; "The Retry
 Limits" in `driver.md`). The terminal report shows them in its limits section
 ("Limits", one line for each source). The layout below adds no section for them;
-`checks`, one row for each CI check that did not pass, for each story and for
-the final pull request (`story` `epic`): `story`, `pr`, `name`, `state`
-(`skipped`, `permitted`: it failed and its project permits that, `unavailable`:
-no runner took it or it was cancelled, or `unfinished`) and `required`. Never
-call such a check passed. The terminal report shows them in the section
-"Checks that did not pass", only when there is such a check. The layout below
-has a table for them in part 2. A CLI that is older than this field gives no `checks`;
 and, on the run's branch, the commits and a diffstat against the default
 branch. Also read the final plan file (it may have moved to `<plans_dir>/completed/`).
+
+The facts of the problems, of the final pull request and of its checks come from
+saved records. The report reads no host. A story is a story ID, or `epic` for the
+final pull request.
+
+| Field | Holds |
+|---|---|
+| `result` | `complete` or `incomplete`; null for a flow that did not end with a result |
+| `pull_request` | the final pull request: `url`, `draft` (true, false, or null when the driver does not know) and `reason`; null when there is none |
+| `owner_actions` | one line for each thing that the user must do, with its command or link; no line two times |
+| `problems` | one row for each problem: `id`, `class`, `subject`, `state` (`open` or `solved`), `what`, `names`, `tries` (the times), `count`, `skipped`, `action`, `solved_by` |
+| `conflicts` | each story or epic that had a conflict: `story`, `resolved` |
+| `ci_retries` | each CI job with more than one try: `story`, `commit`, `name`, `tries`, `count`, `result` (`passed`, `failed`, or null when no runner took it) |
+| `checks` | one row for each CI check of the published commits: `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, or `unfinished`), `required` |
+| `checks_unread` | true for a SIMPLE flow: the driver did not read its checks |
+| `required_left` | each required check and approval that a request with no merge still needs: `story`, `pr`, `name`, `state` (a check state, or `approval`) |
+
+Only a check with the state `passed` is passed. A choice of a timer is no
+problem: it is in `without_user`. A report with no `problems` field comes from an
+older CLI. It has no `owner_actions` either. Then write "The installed CLI is
+older: it gives no problem list." in **Owner actions** and in "Problems". Never
+write "None." there. When the flow has a draft final request with a marked list
+of problems, take the problems and their actions from that list.
 
 The route lines of the report include each side task (`role` `side-<id>`,
 `type` `side`, a fixed `reason`). `side` has one row for each side task of the
@@ -133,7 +151,7 @@ the epic) has an empty `sessions` list; the report then comes from the
 flow state, the decisions and the questions.
 
 For "what was done", explain and summarize the branch changes. Put the
-Summary and Explanation into part 2 of the
+Summary and Explanation into part 3 of the
 layout, without its title. A flow with no code changes uses its plan or its
 epic as the target, in short form.
 
@@ -168,9 +186,10 @@ which task stopped and why, at the top.
 ```
 # Autopilot report: <task in a few words>
 
-**Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration>
+**Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration> · `complete` or `incomplete` (`result`; omit when null)
+**Owner actions:** one line for each entry of `owner_actions`, none skipped, with its full command or link; "None." when the list is empty
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
-**Pull request:** <link> into <base> (a draft with its reasons, or ready) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
+**Pull request:** <link> into <base> (a draft or ready, with `pull_request.reason`) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
 **Worktree:** <path> (kept for review; after the merge: `AP flow cleanup --flow <flow>` for a flow with a pull request, else `git worktree remove <path>`), only for a run in a new worktree
 **Account change:** <time> · <old> → <new> · <stage>, <stories> · <N> sessions moved; one line for each entry of `switches`, none when the list is empty
 **Limit wait:** <waited_min> min · <armed> → <fired> · <reason>; one line for each entry of `waits` ("did not fire" in place of the minutes and the fire time when `fired` is null), none when the list is empty
@@ -193,7 +212,15 @@ An account change can add two lines of "autopilot": `carried the session
 files ...` and `exact resume lost: session not on the new account (...)`.
 For both, "How to change it" is "nothing to do". Neither is an open item.
 
-## 2. Goal and what was done
+## 2. Problems
+| Subject | What happened | Tries | Skipped work | State | Action |
+One row for each entry of `problems`, none skipped. Subject is the story with
+its title, "Epic", "Design" or "Flow". "What happened" is `what` with `names`.
+"Tries" is `count` and the times of `tries`. "State" is `open`, or `solved`
+with `solved_by`. "Action" is `action` for an open problem, and "nothing to do"
+for a solved one. When the list is empty, write "None.".
+
+## 3. Goal and what was done
 **Goal:** one or two sentences: the task as the user gave it, and the
 plan file path.
 
@@ -234,12 +261,28 @@ For a COMPLEX flow, first give the stories as a table from `steps`:
 Name each story with its ID and title (`Story 3: UserService`). Then give
 the task table of each story under a line `**Story 3: UserService**`.
 
-When `checks` is not empty, add one table after the task tables:
+After the task tables, give these items. In each table, Story is the `story`
+("Epic" for `epic`).
+
+When `pull_request` is set, say if it is a draft or not, with its `reason`. For
+`draft` null, say that the driver does not know the draft state.
+
+When `conflicts` is not empty, add this table. The second column is "resolved"
+or "not resolved".
+| Story | Conflict |
+
+When `ci_retries` is not empty, add this table. A null `result` is "no runner
+took it".
+| Story | Job | Commit | Tries | Result |
+
+When `checks` is not empty, add this table. State is the `state`; call only the
+state `passed` passed.
 | Story | Check | State | Required |
-Story is the `story` ("Epic" for `epic`). State is the `state`; never call it
-passed. A required check that is `unavailable` or `unfinished` is in
-"Open items" too when its story is `blocked` or its request cannot merge. Do the
-same for a skipped check that the host refused.
+When `checks_unread` is true, say that the driver did not read the checks.
+
+When `required_left` is not empty, add this table. An entry with the state
+`approval` is a missing approval.
+| Story | Missing item | State |
 
 ## Decision models
 One row for each entry of `decision_starts`, oldest first:
@@ -260,18 +303,18 @@ When `backlog_pending` is set, add one line for each of its `items`:
 `- <title>: still pending, not in any branch`. Then give its `folder`
 once. A pending item is in "Open items" too.
 
-## 3. Open items
-Only items that need the user: failed or skipped tasks, problems that
-are not solved, a missing key, tests that do not pass, sessions that are
-still alive, sessions that an account change left `blocked`, `held`,
-`failed` or `long-limit` (an entry of `switches`). Then one to three next steps (for example: review the
-branch and open a PR). When nothing is open, write "None." and give the
-one next step.
+## 4. Open items
+Only items that need the user: failed or skipped tasks, a missing key, tests
+that do not pass, sessions that are still alive, sessions that an account
+change left `blocked`, `held`, `failed` or `long-limit` (an entry of
+`switches`). Do not repeat a row of "Problems" or a line of **Owner actions**.
+Then one to three next steps (for example: review the branch and open a PR).
+When nothing is open, write "None." and give the one next step.
 ```
 
 Do not add other sections. A part of the Explanation that needs a heading gets
-`####`. Problems that autopilot solved are already
-rows in "Decided without you". Routine restarts need only a count in the
+`####`. A problem that autopilot solved is a row of
+"Problems" with the state `solved`. Routine restarts need only a count in the
 **Result** line when there are any. Give the executor and models used
 only in the task and step tables and in the "Decision models" section.
 

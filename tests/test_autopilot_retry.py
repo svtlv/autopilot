@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 import test_autopilot_netwait as netcase  # noqa: E402  (the supervisor with scripted runs)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductor, control, mirror, retry, templates)
+    ciwait, common, conductgiveup, conductor, control, finalpr, mirror, retry, templates)
 
 FLOW = 'flow-retry'
 H = 3600
@@ -76,11 +76,21 @@ class SearchOrder(Case):
         self.assertEqual(self.value('plan', 'retry_delay'), (300, 'default'))
         self.assertEqual(self.value('plan', 'wait'), (1800, 'default'))
         self.assertEqual(self.value('decision', 'retries'), (1, 'shipped'))
-        self.assertEqual(self.value('decision', 'wait'), (2400, 'shipped'))
+        self.assertEqual(self.value('decision', 'wait'), (H, 'shipped'))
         self.assertEqual(self.value('fix', 'retry_delay'), (0, 'shipped'))
+        self.assertEqual(self.value('runner', 'retry_delay'), (1800, 'shipped'))
         self.assertEqual(self.value('ci', 'wait'), (4 * H, 'shipped'))
         self.assertEqual(self.value('run', 'retries'), (5, 'shipped'))
         self.assertEqual(retry.story_start_limit(str(self.repo)), (40, 'default'))
+
+    def test_the_shipped_ci_wait_holds_each_runner_try_each_delay_and_the_test_time(self):
+        shipped = {key: retry.value_of({}, key)[0] for key in
+                   ('runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait')}
+        tries = shipped['runner_retries'] + 1
+        need = (tries * shipped['runner_wait']
+                + shipped['runner_retries'] * shipped['runner_retry_delay']
+                + 35 * 60)  # the longest CI job of one commit
+        self.assertLessEqual(need, shipped['ci_wait'])
 
     def test_a_common_key_changes_each_step_with_no_value_of_its_own(self):
         self.user_config('retries = 7', 'retry_delay = 2m', 'wait = 3h')
@@ -190,7 +200,7 @@ class BadKeys(Case):
             self.assertEqual(self.value('plan', 'retries', FLOW), (2, 'default'))
             self.assertEqual(self.value('plan', 'wait', FLOW), (1800, 'default'))
             self.assertEqual(self.value('fix', 'retry_delay', FLOW), (0, 'shipped'))
-            self.assertEqual(self.value('decision', 'wait', FLOW), (2400, 'shipped'))
+            self.assertEqual(self.value('decision', 'wait', FLOW), (H, 'shipped'))
             self.assertEqual(self.value('host', 'retry_delay', FLOW), (60, 'shipped'))
             self.assertEqual(self.value('conductor', 'retries', FLOW), (5, 'shipped'))
             self.assertEqual(retry.story_start_limit(str(self.repo), FLOW), (40, 'default'))
@@ -361,7 +371,7 @@ class Count(Tries):
     def test_the_wait_ends_a_try(self):
         key = (FLOW, 'decision', '1', f'{FLOW}.d1')
         retry.start(*key, 'a')
-        self.now += 2399
+        self.now += H - 1
         self.assertFalse(retry.check(*key)['over'])
         self.now += 1
         self.assertTrue(retry.check(*key)['over'])
@@ -533,6 +543,76 @@ class Problems(Tries):
                     complete()
                 self.assertIn(f'decision:1:{cause}',
                               [n['id'] for n in self.notes_of_problems()])
+
+
+    def test_a_long_action_keeps_its_command_and_a_second_end_writes_no_note(self):
+        command = f'AP design publish --flow {FLOW}'
+        action = f"read the log in {self.repo / ('a' * 250)}, then: {command}"
+        note = self.record(action=action)
+        self.assertEqual(note['action'], action)
+        self.assertEqual(retry.act(FLOW, self.PID, f'{action} now')['action'], f'{action} now')
+        self.assertEqual(len(retry.act(FLOW, self.PID, 'y' * 900)['action']), retry.ACTION_CHARS)
+        given = {'subject': 'epic', 'reason': 'no answer', 'cause': 'q1', 'action': action}
+        for _ in range(2):  # a second end pass
+            conductgiveup.write_problem(FLOW, 'epic', given)
+        mine = [n for n in self.notes_of_problems() if n['id'] == 'question:epic:q1']
+        self.assertEqual([(n['state'], n['action']) for n in mine], [(retry.OPEN, action)])
+        body = finalpr.part({'flow': FLOW, 'repo': str(self.repo)}, mine)
+        self.assertIn(f"`read the log in <local path>, then: {command}`", body)
+        self.assertNotIn(str(self.repo), body)
+
+
+class RequestText(Tries):
+    """The final request holds no local data (`finalpr.private`)."""
+
+    def test_each_local_path_goes_and_a_url_and_a_relative_path_stay(self):
+        spaced = self.tmp / 'my repo'
+        info = {'repo': str(spaced), 'epic': {'worktree': str(self.tmp / 'epic one')},
+                'steps': {'1': {'worktree': '/srv'}}}
+        roots = finalpr.local_roots(info)
+        for text, want in (
+                (f'in {spaced}/notes.txt and {Path.home()}.', 'in <local path> and <local path>.'),
+                (f'{self.tmp}/epic one/a: denied', '<local path>: denied'),
+                (f'{common.state_root()}/flows', '<local path>'),
+                ('at /srv and /opt/data/x, ~/secret', 'at <local path> and <local path>, <local path>'),
+                ("fatal: '/Volumes/My Drive/a b' is no tree", "fatal: '<local path>' is no tree"),
+                (r'C:\Users\Bob\x and c:/users/bob', '<local path> and <local path>'),
+                (r"open \\server\share\dir or 'C:\\Users\\Bob Smith'",
+                 "open <local path> or '<local path>'"),
+                ('file:///opt/x/remote.git error:/var/log/x', 'file://<local path> error:<local path>'),
+                ('run 2>/var/tmp/x.log >/var/y/z {/var/log/x}',
+                 'run 2><local path> ><local path> {<local path>}'),
+                (f'cc -I/opt/inc/a and git -C{spaced} status',
+                 'cc -I<local path> and git -C<local path> status')):
+            with self.subTest(text):
+                self.assertEqual(finalpr.private(text, roots), want)
+        for text in ('https://github.com/o/r/pull/7', 'https://host/home/u/x ssh://git@host/srv/r.git',
+                     'git@github.com:o/r.git', 'docs/plans/x.md ./a/b ../c/d origin/epic/a',
+                     'run /autopilot-setup, and/or a // b',
+                     '<plans_dir>/completed/x.md ${HOME}/a/b {flow}/c/d a-I/b/c'):
+            with self.subTest(text):
+                self.assertEqual(finalpr.private(text, roots), text)
+
+    def test_the_root_of_the_file_system_is_no_local_folder(self):
+        # as `HOME=/` in a container: a pattern for it would replace each word of the text
+        roots = finalpr.local_roots({'repo': '/'})
+        text = 'a / b, see docs/plans/x.md'
+        self.assertEqual(finalpr.private(text, roots), text)
+
+    def test_a_dirty_worktree_shows_fixed_words_and_the_number_of_files(self):
+        wt = str(self.tmp / 'epic one')
+        for files, action in ((2, finalpr.COMMIT), (0, finalpr.UNREAD)):
+            with self.subTest(files=files):
+                note = retry.problem(
+                    FLOW, finalpr.WORKTREE, 'epic', f'c{files}', 'the worktree is dirty',
+                    names=['secret.txt', 'backlog item that did not land: docs/backlog/x.md'],
+                    action=f'commit or remove the files in {wt}', dirty_files=files)
+                body = finalpr.part({'flow': FLOW, 'epic': {'worktree': wt}}, [note])
+                self.assertIn(f"- **the epic**: `the worktree is dirty`"
+                              f"{f' (files: {files})' if files else ''}\n", body)
+                self.assertIn(f'What to do: `{action}`', body)
+                for private in ('secret.txt', 'docs/backlog', 'epic one'):
+                    self.assertNotIn(private, body)
 
 
 class LostFile(Tries):

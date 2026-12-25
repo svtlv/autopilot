@@ -56,6 +56,7 @@ TRIES_FILE = 'retry.json'
 LOCK = 'retry.lock'
 OPEN, SOLVED = 'open', 'solved'  # the states of a problem
 NAME_CHARS = 200  # one name or text of a problem note
+ACTION_CHARS = 600  # the action of the owner: its command can follow a long path
 MAX_NAMES = 50
 GAP_S = 30 * 60  # a longer time between two looks at a wait: the machine slept, or no conductor ran
 
@@ -253,10 +254,10 @@ def restart_limit(meta):
     return int(meta.get('max_restarts', 5))
 
 
-def clean(text):
+def clean(text, limit=NAME_CHARS):
     """text as a problem note can hold it: one short line with no secret."""
     line = ''.join(c if c.isprintable() else '?' for c in common.one_line(text))
-    return scrub(line)[:NAME_CHARS]
+    return scrub(line)[:limit]
 
 
 def _load(folder):
@@ -555,26 +556,29 @@ def _record(flow, pid, make):
     return note
 
 
-def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', action=None):
+def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', action=None,
+            dirty_files=None):
     """Record the open problem `<cls>:<subject>:<cause>`. No note when the newest one is open
     with the same tries.
 
     what: a fixed class of what happened; names: the checks or files; tries: the time of each
     try; skipped: the work that did not run; action: the one action of the owner, with its
-    command or link.
+    command or link; dirty_files: the number of files of a dirty worktree.
     """
     pid = f'{cls}:{subject}:{cause}'
     fields = {'id': pid, 'state': OPEN, 'class': cls, 'subject': subject, 'cause': cause,
               'what': clean(what), 'names': [clean(n) for n in list(names)[:MAX_NAMES]],
               'tries': list(tries), 'count': len(tries), 'skipped': clean(skipped),
-              'action': clean(action) if action else None}
+              'action': clean(action, ACTION_CHARS) if action else None}
+    if dirty_files is not None:
+        fields['dirty_files'] = dirty_files
     return _record(flow, pid, lambda old: None if old and (old['state'], old['tries']) == (
         OPEN, fields['tries']) else fields)
 
 
 def act(flow, pid, action):
     """A new action of the owner for the open problem pid; no note when it is the same."""
-    line = clean(action)
+    line = clean(action, ACTION_CHARS)
     return _record(flow, pid, lambda old: {**old, 'action': line}
                    if old and old['state'] == OPEN and old['action'] != line else None)
 

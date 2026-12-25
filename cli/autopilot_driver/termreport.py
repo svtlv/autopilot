@@ -2,24 +2,27 @@
 
 It keeps the content rules of "The Final Report" in `report.md`, in this order:
 
-    1. Decided without you      each decision of `without_user`, one line each
-    2. Goal and what was done   the task, the Git summary, the epic, the stories, the sessions
-    3. Pull request             the published request, or the one of the epic and of each story
-    4. Checks that did not pass only when a check was skipped, got no runner or did not end, or when it
-                                failed and its project permits that: one line each
-    5. Backlog items that wait  only when an item is in no branch
-    6. Limits                   the values of `[limits]`, one line for each source
+    Result                        the state of an ended flow, and `complete` or `incomplete`
+    Owner actions                 each line of `owner_actions`
+    1. Decided without you        each decision of `without_user`, one line each
+    2. Problems                   a table of `problems`, with the tries, the skipped work and the
+                                  action of each row below it
+    3. Goal and what was done     the task, the Git summary, the epic, the stories, the sessions, the
+                                  pull requests with the draft state and its reason, the conflicts,
+                                  the CI retries, the checks and the required items
+    4. Backlog items that wait    only when an item is in no branch
+    5. Limits                     the values of `[limits]`, one line for each source
 
 The text is for the user, so it names no step of a chat. Titles, questions, reasons and names of
 checks come from the repository and from models: `plain` takes out each character that can control a
-terminal.
+terminal. An action of the user is never cut, because it can end with a command.
 
-Layer: this module imports `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`, `flows`,
-`report` and `timing`.
+Layer: this module imports `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`,
+`flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing`.
 """
 import re
 
-from . import epicstage
+from . import conductrec, epicstage, reportfacts, retry, simplestory
 from .decidelaunch import is_decide
 from .epicexplain import short
 from .epicstory import is_epic
@@ -30,13 +33,17 @@ from .timing import NOT_ASKED
 TASK_LIMIT = 400  # characters of the task of the user
 TEXT_LIMIT = 160  # characters of a question, an answer, a reason or a title
 TARGET_LIMIT = 80  # characters of the target of a session: its plan file or its task
+NAMES_SHOWN = 5  # names of checks or files of one problem
 ARROW = ' → '
 MAKERS = {'agrouter': 'model router', 'ralphex': 'plan runner'}  # other makers keep their name
 LOST = ('failed', 'blocked')  # the states of a story that tell their reason
-# what each state of `report.CHECK_STATES` says to the user
-CHECKS = {'skipped': 'skipped', 'permitted': 'failed, and the project permits it',
+# what each state of `reportfacts.CHECK_STATES` says to the user
+CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
+          'permitted': 'failed, and the project permits it',
           'unavailable': 'did not run (no runner, or it was cancelled)',
           'unfinished': 'did not end'}
+DRAFTS = {True: 'a draft', False: 'not a draft', None: 'draft state not known'}
+UNREAD = 'The driver did not read the checks.'  # a SIMPLE flow has no CI wait
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
 CHANGE = 'To change a decision, revise the plan and run it again, or revert the commit.'
@@ -63,6 +70,31 @@ def joined(*parts):
 
 def count(n, noun, more=''):
     return f"{n}{more} {noun}{'' if n == 1 else 's'}"
+
+
+def clocks(times):
+    """The times of the tries to the minute. A try with no time was made before the count."""
+    return ', '.join(plain(t)[:16] for t in times if t)
+
+
+def where(sid):
+    """The story of a row of the report, or the other subject of a problem."""
+    if sid is None:
+        return 'No story'
+    if is_epic(sid):
+        return 'Epic'
+    if sid == conductrec.DESIGN:
+        return 'Design'
+    if sid in ('flow', simplestory.SIMPLE_ID):
+        return 'Flow'
+    return f'Story {plain(sid)}'
+
+
+def table(rows):
+    """The rows with aligned columns, one line each. The last column is not padded."""
+    widths = [max(len(row[n]) for row in rows) for n in range(len(rows[0]) - 1)]
+    return ['  '.join([*(f'{cell:<{width}}' for cell, width in zip(row, widths)), row[-1]]).rstrip()
+            for row in rows]
 
 
 def maker(d):
@@ -124,12 +156,51 @@ def decision_lines(data):
     return [*map(decision_line, found), '', CHANGE]
 
 
-def result_lines(info):
-    """The state of a flow that ended, and why a stopped one stopped. No line for other flows."""
+def result_lines(data, info):
+    """The result of a flow that ended: its state, `complete` or `incomplete`, and why a stopped
+    one stopped. No line for other flows."""
     if info.get('state') not in QUIET_STATES:
         return []
     reason = brief((info.get('stop') or {}).get('reason'))
-    return [f"Result: {info['state']}" + (f' ({reason})' if reason else '')]
+    found = joined(f"Result: {info['state']}", plain(data.get('result')))
+    return [found + (f' ({reason})' if reason else '')]
+
+
+def action_lines(data):
+    """The actions of the user, one line each."""
+    actions = data.get('owner_actions') or []
+    if not actions:
+        return ['Owner actions: none']
+    return ['Owner actions:', *(f'- {plain(line)}' for line in actions)]
+
+
+def happened(problem):
+    """What happened, with the names of the checks or files."""
+    names = [plain(name) for name in problem['names']]
+    more = f' and {len(names) - NAMES_SHOWN} more' if len(names) > NAMES_SHOWN else ''
+    shown = brief(', '.join(names[:NAMES_SHOWN]) + more)
+    return brief(problem['what']) + (f' ({shown})' if shown else '')
+
+
+def details(problem):
+    """The lines below the row of a problem: its tries, the skipped work, the action of the user for
+    an open one, or what solved it."""
+    found = (('tries', clocks(problem['tries'])), ('skipped', brief(problem['skipped'])),
+             ('action', plain(problem['action']) if problem['state'] == retry.OPEN else ''),
+             ('solved by', brief(problem['solved_by'])))
+    return [f'    {name}: {value}' for name, value in found if value]
+
+
+def problem_lines(data):
+    """The problems as a table, with the details of each one below its row."""
+    found = data.get('problems') or []
+    if not found:
+        return ['None.']
+    header, *rows = table([('Subject', 'State', 'Tries', 'What happened'), *(
+        (where(p['subject']), plain(p['state']), str(p['count'] or 'none'), happened(p))
+        for p in found)])
+    return [header, *(line for row, problem in zip(rows, found)
+                      for line in (row, *details(problem)))]
 
 
 def git_lines(data):
@@ -159,8 +230,7 @@ def story_lines(steps):
         reason = brief(s.get('reason')) if s.get('state') in LOST else ''
         rows.append((plain(s.get('id')), plain(s.get('state')) or 'queued',
                      brief(s.get('title')) + (f' ({reason})' if reason else '')))
-    first, second = (max(len(row[n]) for row in rows) for n in (0, 1))
-    return [f'{sid:<{first}}  {state:<{second}}  {title}'.rstrip() for sid, state, title in rows]
+    return table(rows)
 
 
 def session_line(s):
@@ -182,20 +252,6 @@ def session_lines(sessions):
     if models:
         lines.append(f"- {count(len(models), 'decision model session')}")
     return lines or ['None. No runner started.']
-
-
-def work_lines(data, info):
-    design, steps = data.get('design'), data.get('steps')
-    lines = [f"Goal: {brief(info.get('task'), TASK_LIMIT)}",
-             *result_lines(info)]
-    if design:
-        path = plain(design.get('path'))
-        lines.append('Epic: ' + (brief(design.get('title')) or 'no title')
-                     + (f' ({path})' if path else ''))
-    lines += git_lines(data)
-    if steps:
-        lines += ['', *story_lines(steps)]
-    return [*lines, '', 'Sessions:', *session_lines(data.get('sessions') or [])]
 
 
 def epic_state(data):
@@ -220,11 +276,68 @@ def request_lines(data):
         f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
 
 
+def draft_lines(data):
+    """Is the final request a draft, and why (`reportfacts.pull_request`). No line with no
+    request."""
+    found = data.get('pull_request')
+    if not found:
+        return []
+    return [joined(f"Final request: {DRAFTS[found['draft']]}", plain(found['reason']))]
+
+
+def conflict_line(row):
+    return f"- {where(row['story'])}: {'resolved' if row['resolved'] else 'not resolved'}"
+
+
+def retry_line(row):
+    """One CI job with more than one try. A job with no result got no runner."""
+    return f"- {where(row['story'])}: " + joined(
+        brief(row['name']) or 'no name', f"commit {plain(row['commit'])[:10]}",
+        f"{row['count']} tries at {clocks(row['tries'])}",
+        plain(row['result']) or 'no runner took it')
+
+
 def check_line(row):
-    """One check that did not pass: its request, its name, what happened and if it is required."""
-    where = 'Epic' if is_epic(row['story']) else f"Story {plain(row['story'])}"
-    return f"- {where}: " + joined(brief(row['name']) or 'no name', CHECKS[row['state']],
-                                   'required' if row['required'] else 'not required')
+    """One check: its request, its name, what happened and if it is required."""
+    return f"- {where(row['story'])}: " + joined(brief(row['name']) or 'no name',
+                                                 CHECKS[row['state']],
+                                                 'required' if row['required'] else 'not required')
+
+
+def required_line(row):
+    """One required check or approval that a request with no merge still needs."""
+    if row['state'] == reportfacts.APPROVAL:
+        return f"- {where(row['story'])}: " + joined('approval is missing', plain(row['pr']))
+    return f"- {where(row['story'])}: " + joined(brief(row['name']) or 'no name',
+                                                 CHECKS[row['state']])
+
+
+def block(title, lines):
+    """A part of "Goal and what was done" with its title; nothing when it has no line."""
+    return ['', f'{title}:', *lines] if lines else []
+
+
+def work_lines(data, info):
+    design, steps = data.get('design'), data.get('steps')
+    lines = [f"Goal: {brief(info.get('task'), TASK_LIMIT)}"]
+    if design:
+        path = plain(design.get('path'))
+        lines.append('Epic: ' + (brief(design.get('title')) or 'no title')
+                     + (f' ({path})' if path else ''))
+    lines += git_lines(data)
+    if steps:
+        lines += ['', *story_lines(steps)]
+    checks = [check_line(row) for row in data.get('checks') or []]
+    if data.get('checks_unread'):
+        checks.append(UNREAD)
+    return [*lines,
+            *block('Sessions', session_lines(data.get('sessions') or [])),
+            *block('Pull request', [*request_lines(data), *draft_lines(data)]),
+            *block('Conflicts', [conflict_line(r) for r in data.get('conflicts') or []]),
+            *block('CI retries', [retry_line(r) for r in data.get('ci_retries') or []]),
+            *block('Checks', checks),
+            *block('Required before the merge',
+                   [required_line(r) for r in data.get('required_left') or []])]
 
 
 def backlog_lines(pending):
@@ -248,15 +361,13 @@ def render(data, info):
     the state of the flow."""
     flow = plain(data['flow'])
     parts = [('Decided without you', decision_lines(data)),
-             ('Goal and what was done', work_lines(data, info)),
-             ('Pull request', request_lines(data))]
-    if data.get('checks'):
-        parts.append(('Checks that did not pass', map(check_line, data['checks'])))
+             ('Problems', problem_lines(data)),
+             ('Goal and what was done', work_lines(data, info))]
     if data.get('backlog_pending'):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
     if data.get('limits'):
         parts.append(('Limits', limit_lines(data['limits'])))
-    lines = [f'Autopilot report: {flow}']
+    lines = [f'Autopilot report: {flow}', '', *result_lines(data, info), *action_lines(data)]
     for number, (title, body) in enumerate(parts, 1):
         lines += ['', f'{number}. {title}', *body]
     lines += ['', f'All details: autopilot report --flow {flow}']
