@@ -201,19 +201,19 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Modify: `.autopilot/config` (only when a value is good for this repository only)
 - Modify: `tests/test_autopilot_retry.py` and each test that holds a changed default
 
-- [ ] Read `~/.local/state/autopilot/flows/flow-20261223-101804-4b42` and its session folders. Use this explicit path. Change nothing there.
-- [ ] Read the CI runs of the story pull requests with read-only `gh` commands.
-- [ ] For each step, find the number of tries, the longest successful try, the longest wait and the tries that a short limit ended.
-- [ ] Use the values of c8 when a record cannot be read.
-- [ ] Set the shipped `runner` `retry_delay` to 30m, when the records agree with c8. A shipped step value then wins over a common `retry_delay` of the user.
-- [ ] Set the shipped `decision` `wait` to 60m, when the records agree. Keep `decision_retries` 1, because each start costs money.
-- [ ] Keep `ci_wait` 4h, `agent_wait` 4h, `usage_wait` 24h and each value with no evidence.
-- [ ] Write the table (key, old value, measured value, new value, reason) into the section `## Limit measurement` of this plan file.
-- [ ] Put the changed defaults into the release notes. Keep the config template and `driver.md` in step.
-- [ ] Give the changed `[limits]` defaults in the 2.14.0 news of `plugin/README.md`.
-- [ ] Write a test: the shipped `ci_wait` holds all runner tries and delays, plus 35 minutes of test time.
-- [ ] Keep fixed fake values in the tests. No test reads the live state folder.
-- [ ] Run `test_autopilot_retry`, `test_autopilot_layout` and the tests that use the changed values.
+- [x] Read `~/.local/state/autopilot/flows/flow-20261223-101804-4b42` and its session folders. Use this explicit path. Change nothing there.
+- [x] Read the CI runs of the story pull requests with read-only `gh` commands.
+- [x] For each step, find the number of tries, the longest successful try, the longest wait and the tries that a short limit ended.
+- [x] Use the values of c8 when a record cannot be read.
+- [x] Set the shipped `runner` `retry_delay` to 30m, when the records agree with c8. A shipped step value then wins over a common `retry_delay` of the user.
+- [x] Set the shipped `decision` `wait` to 60m, when the records agree. Keep `decision_retries` 1, because each start costs money.
+- [x] Keep `ci_wait` 4h, `agent_wait` 4h, `usage_wait` 24h and each value with no evidence.
+- [x] Write the table (key, old value, measured value, new value, reason) into the section `## Limit measurement` of this plan file.
+- [x] Put the changed defaults into the release notes. Keep the config template and `driver.md` in step.
+- [x] Give the changed `[limits]` defaults in the 2.14.0 news of `plugin/README.md`.
+- [x] Write a test: the shipped `ci_wait` holds all runner tries and delays, plus 35 minutes of test time.
+- [x] Keep fixed fake values in the tests. No test reads the live state folder.
+- [x] Run `test_autopilot_retry`, `test_autopilot_layout` and the tests that use the changed values.
 
 ### Task 9: Verify acceptance criteria
 
@@ -229,6 +229,37 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - [ ] Update `README.md` when the report change affects its text.
 - [ ] Update `AGENTS.md` with the new rules: no local path in the request text, and a stop answer wins over a lost conductor.
 - [ ] Move this plan to `docs/plans/completed/`.
+
+## Limit measurement
+
+The source is the records of `flow-20261223-101804-4b42` (77 sessions, 52 decisions) and the CI
+runs of its story pull requests. The flow ran with the CLI 1.1.0, so its limit of one decision
+start was 20 min. "Old value" is the value of this branch before this task. Most times are upper
+values, because three stories ran in parallel on 4 cores.
+
+| Key | Old value | Measured value | New value | Reason |
+|---|---|---|---|---|
+| `decision_wait` | 40m | 6 of 57 starts ended at the limit of 20 min. Longest good start: 18 min. A large conflict needed 38 min in 2 starts | 60m | 40 min leaves almost no margin for one start that does all the work |
+| `decision_retries` | 1 | 5 decisions needed a second start. 1 used both, because its base moved | 1 | Each start costs money |
+| `decision_retry_delay` | 5m | No record: the CLI of the flow had no delay | 5m | No evidence |
+| `runner_retry_delay` | 5m (common) | 11 macOS tries got no runner. 3 tries in 51 min all failed. A try after a wait of 30 min got a runner | 30m | A short delay is not enough |
+| `runner_retries` | 2 (common) | The third try got a runner on one commit | 2 | It fits with the longer delay |
+| `runner_wait` | 30m (common) | Longest good wait for a runner: 10 min. GitHub ends a job with no runner after 15 min | 30m | It has a margin |
+| `ci_wait` | 4h | Ubuntu 5 to 8 min, macOS 11 to 19 min, Windows 15 to 33 min | 4h | 3 tries, 2 delays and 35 min of tests take 185 min |
+| `no_checks_wait` | 5m | No record of a late first check | 5m | No evidence |
+| `fix_retries`, `fix_retry_delay` | 2, 0s | At most 2 attempts in one cycle | 2, 0s | No reason to change |
+| `plan_retries`, `design_retries`, `run_retries` | 2, 2, 5 | No restart in 20 plan and run sessions | 2, 2, 5 | No evidence |
+| `agent_wait` | 4h | Longest task: 110 min. Longest silent time in a run log: 33 min | 4h | It has a margin |
+| `agent_exit_wait` | 10m | No record | 10m | No evidence |
+| `usage_wait` | 24h | Longest wait that ended: 111 min. One weekly limit of 54 h | 24h | The owner wants a Claude review, not a longer wait |
+| `answer_wait` | 24h | Longest time to a reply: 47 min | 24h | It has a margin |
+| `story_decision_starts` | 40 | At most 8 starts for one story | 40 | It has a margin |
+| `conductor_retries`, `conductor_retry_delay` | 5, 5m | No restart of the conductor | 5, 5m | No evidence |
+| `login_wait`, `network_wait` | 24h | No lost login and no lost network | 24h | No evidence |
+| `host_*`, `publish_*`, `worktree_*`, `record_*` | shipped or common | No record of such a failure | no change | No evidence |
+
+No value is good only for this repository, so `.autopilot/config` does not change.
+`limits.md` names no changed value, so it does not change.
 
 ## Post-Completion
 

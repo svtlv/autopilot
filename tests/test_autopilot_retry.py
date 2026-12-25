@@ -76,11 +76,21 @@ class SearchOrder(Case):
         self.assertEqual(self.value('plan', 'retry_delay'), (300, 'default'))
         self.assertEqual(self.value('plan', 'wait'), (1800, 'default'))
         self.assertEqual(self.value('decision', 'retries'), (1, 'shipped'))
-        self.assertEqual(self.value('decision', 'wait'), (2400, 'shipped'))
+        self.assertEqual(self.value('decision', 'wait'), (H, 'shipped'))
         self.assertEqual(self.value('fix', 'retry_delay'), (0, 'shipped'))
+        self.assertEqual(self.value('runner', 'retry_delay'), (1800, 'shipped'))
         self.assertEqual(self.value('ci', 'wait'), (4 * H, 'shipped'))
         self.assertEqual(self.value('run', 'retries'), (5, 'shipped'))
         self.assertEqual(retry.story_start_limit(str(self.repo)), (40, 'default'))
+
+    def test_the_shipped_ci_wait_holds_each_runner_try_each_delay_and_the_test_time(self):
+        shipped = {key: retry.value_of({}, key)[0] for key in
+                   ('runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait')}
+        tries = shipped['runner_retries'] + 1
+        need = (tries * shipped['runner_wait']
+                + shipped['runner_retries'] * shipped['runner_retry_delay']
+                + 35 * 60)  # the longest CI job of one commit
+        self.assertLessEqual(need, shipped['ci_wait'])
 
     def test_a_common_key_changes_each_step_with_no_value_of_its_own(self):
         self.user_config('retries = 7', 'retry_delay = 2m', 'wait = 3h')
@@ -190,7 +200,7 @@ class BadKeys(Case):
             self.assertEqual(self.value('plan', 'retries', FLOW), (2, 'default'))
             self.assertEqual(self.value('plan', 'wait', FLOW), (1800, 'default'))
             self.assertEqual(self.value('fix', 'retry_delay', FLOW), (0, 'shipped'))
-            self.assertEqual(self.value('decision', 'wait', FLOW), (2400, 'shipped'))
+            self.assertEqual(self.value('decision', 'wait', FLOW), (H, 'shipped'))
             self.assertEqual(self.value('host', 'retry_delay', FLOW), (60, 'shipped'))
             self.assertEqual(self.value('conductor', 'retries', FLOW), (5, 'shipped'))
             self.assertEqual(retry.story_start_limit(str(self.repo), FLOW), (40, 'default'))
@@ -361,7 +371,7 @@ class Count(Tries):
     def test_the_wait_ends_a_try(self):
         key = (FLOW, 'decision', '1', f'{FLOW}.d1')
         retry.start(*key, 'a')
-        self.now += 2399
+        self.now += H - 1
         self.assertFalse(retry.check(*key)['over'])
         self.now += 1
         self.assertTrue(retry.check(*key)['over'])

@@ -78,6 +78,17 @@ result ─► owner actions ─► 1. decided without you ─► 2. problems ─
 | Conflicts and CI retries | No list | Each story with a conflict, and each CI job with more than one try |
 | Checks | Only the checks that did not pass | Each check with its state, also a passed one, and each required item that is still missing |
 
+Two `[limits]` defaults of the CLI 1.2.0 change. They come from the times of a
+real epic.
+
+| Limit | Before | Default now | Key |
+|---|---|---|---|
+| Time of one decision model start | 40 min | 60 min | `decision_wait` |
+| Delay before a new start of a CI job with no runner | 5 min | 30 min | `runner_retry_delay` |
+
+**Note:** a common `retry_delay` in your config does not change the second value.
+Set `runner_retry_delay` to change it.
+
 The CLI also corrects two faults:
 
 - The list of problems in the final pull request holds no local path. For files that

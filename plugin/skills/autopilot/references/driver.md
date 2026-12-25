@@ -929,7 +929,7 @@ wins. So a shipped value wins over a common key of the user.
 
 | Step | Shipped values | Keys that code reads now |
 |---|---|---|
-| `decision` | 1 retry, wait 40m | `decision_retries`, `decision_retry_delay`, `decision_wait` |
+| `decision` | 1 retry, wait 60m | `decision_retries`, `decision_retry_delay`, `decision_wait` |
 | `fix` | delay 0 | `fix_retries`, `fix_retry_delay` |
 | `ci` | 0 retries, wait 4h | `ci_wait` |
 | `no_checks` | 0 retries, wait 5m | `no_checks_wait` |
@@ -941,7 +941,7 @@ wins. So a shipped value wins over a common key of the user.
 | `agent_exit` | wait 10m | `agent_exit_wait` |
 | `usage`, `login`, `network` | 0 retries, wait 24h | `usage_wait`, `login_wait`, `network_wait` |
 | `answer` | 0 retries, wait 24h | `answer_wait` |
-| `runner` | none | `runner_retries`, `runner_retry_delay`, `runner_wait` |
+| `runner` | delay 30m | `runner_retries`, `runner_retry_delay`, `runner_wait` |
 | `publish` | none | `publish_retries`, `publish_retry_delay` |
 | `worktree` | none | `worktree_retries`, `worktree_retry_delay` |
 | `record` | none | `record_retries`, `record_retry_delay` |
@@ -966,7 +966,8 @@ publish ─► `ci_wait` (4h) starts ─► reads of the host ─► runner trie
                                        └─ `no_checks_wait`, `host_retries`, `host_retry_delay`
 ```
 **Note:** the limits of the two lower lines run inside `ci_wait`. None of them
-starts it again.
+starts it again. With the shipped values, 3 runner tries and their 2 delays take
+2.5 h at most. So `ci_wait` holds them and the time of the tests.
 
 | Limit | What it counts |
 |---|---|
@@ -3685,7 +3686,7 @@ the tries.
 | The host shows | What the driver does |
 |---|---|
 | A job that is `queued` for `runner_wait` (30 minutes) | It cancels the job. In the last try, it leaves the job in the queue, because a runner can still come |
-| A job that is `no-runner` or `cancelled` | It counts the failed try one time. After `runner_retry_delay` (5 minutes), it starts the job again, at most `runner_retries` times (2) |
+| A job that is `no-runner` or `cancelled` | It counts the failed try one time. After `runner_retry_delay` (30 minutes), it starts the job again, at most `runner_retries` times (2) |
 | No try is left, or the host refused the request | The check is `unavailable`. The driver writes a problem record |
 | The check passes later | The problem is `solved` |
 
@@ -3778,7 +3779,7 @@ states ("A Lost Decision Record").
 | Decision-model text | The job of each event holds the text of `data/decision-model.md` in `cli/autopilot_driver/data/` (`resources.read_text`), and a design event also holds `data/design-format.md`. The command list of the job stays the only list of commands. A missing data file gives the reason class `no-skill`: no model starts without its rules |
 | The review findings | The job of the findings question of a plan review holds all findings, each one as `<id> <SEVERITY>: <full text>`. They come from the prompt (`review.findings`), else from `review_findings` in the `state.json` of the plan session. The driver never cuts them. No finding, a finding with no text, or more than 100000 characters of all findings together gives the reason class `findings`: no model starts, and the problem of the decision names the class. The reviewer pick, a clarifying question, a draft review and each event with no prompt get no such section. The debug command `AP decide start` gives no findings, so its job has no such section |
 | Environment | The model gets the real state folder: it runs the driver commands of its job on the state of the flow |
-| Time limit | `decision_wait` (40 minutes) for each start, kept as `timeout_s` of the start. A new value applies at the next start. `decide start --timeout` wins for each start of its record. An old start with no `timeout_s` uses the value of the record, else the shipped value. Exit code 0 is `done`; any other end is `failed` with fixed text (`exit code N`, `timeout`, `start failed`), never a line of the model |
+| Time limit | `decision_wait` (60 minutes) for each start, kept as `timeout_s` of the start. A new value applies at the next start. `decide start --timeout` wins for each start of its record. An old start with no `timeout_s` uses the value of the record, else the shipped value. Exit code 0 is `done`; any other end is `failed` with fixed text (`exit code N`, `timeout`, `start failed`), never a line of the model |
 | Visibility | The session writes only `decision-start` and `decision-end` ("Grouped Updates"), wakes no chat and does not linger |
 | Summary | It goes to the flow log only (by `decision-model`). A summary with a secret is not kept |
 
