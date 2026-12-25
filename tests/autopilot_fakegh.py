@@ -21,6 +21,9 @@ same source in the test process: a test of many answers starts no process. `reco
 
 `FakeCI` is a host with one request whose CI jobs change: it does what the driver asked for.
 
+`flow_gh` is the `gh` of a whole flow: many requests, and a `FakeCI` for the head commit of each one,
+which it keeps in a file.
+
 `FakeRequest` is a host with one request whose draft state and text change at once.
 """
 import contextlib
@@ -28,6 +31,8 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 from unittest import mock
@@ -221,6 +226,7 @@ class FakeCI:
     GITLAB = {'queued': 'pending', 'waits': 'created', 'runs': 'running', 'passed': 'success',
               'failed': 'failed', 'skipped': 'skipped', 'lost': 'canceled', 'cancelled': 'canceled'}
     OPEN = ('queued', 'waits', 'runs')
+    run = 5  # the id of its GitHub run
 
     def __init__(self, case, tool, sha, **jobs):
         self.host, self.github, self.sha = FakeHost(case, inside=True), tool == 'gh', sha
@@ -258,7 +264,7 @@ class FakeCI:
     def requests(self):
         """{path of a request: (operation, job name)}. The cancel of a GitHub run names no job."""
         if self.github:
-            return {'repos/o/r/actions/runs/5/cancel': ('cancel', None),
+            return {f'repos/o/r/actions/runs/{self.run}/cancel': ('cancel', None),
                     **{f"repos/o/r/actions/jobs/{job['id']}/rerun": ('retry', name)
                        for name, job in self.jobs.items()}}
         return {f"projects/77/jobs/{job['id']}/{op}": (op, name)
@@ -271,11 +277,12 @@ class FakeCI:
             times = {'started_at': job['started'], 'completed_at': job['ended']}
             jobs.append({'id': job['id'], 'name': name, 'head_sha': self.sha, 'status': status,
                          'conclusion': conclusion, 'run_attempt': self.attempt, 'runner_id': runner,
-                         'run_url': 'https://api.github.com/repos/o/r/actions/runs/5',
+                         'run_url': f'https://api.github.com/repos/o/r/actions/runs/{self.run}',
                          'steps': [{'name': 'x'}] if runner else [], **times})
             rows.append({'__typename': 'CheckRun', 'name': name, 'workflowName': 'Tests',
                          'status': status.upper(), 'conclusion': (conclusion or '').upper(),
-                         'detailsUrl': f"https://github.com/o/r/actions/runs/5/job/{job['id']}"})
+                         'detailsUrl':
+                         f"https://github.com/o/r/actions/runs/{self.run}/job/{job['id']}"})
         nodes = [{'name': name, 'isRequired': name not in self.optional} for name in self.jobs]
         commit = {'oid': self.sha, 'statusCheckRollup': {'contexts': {'nodes': nodes}}}
         request = {'baseRef': {'refUpdateRule': None}, 'commits': {'nodes': [{'commit': commit}]}}
@@ -283,7 +290,7 @@ class FakeCI:
                 'mergeable': 'MERGEABLE', 'statusCheckRollup': rows,
                 'mergeStateStatus': 'BLOCKED' if self.refuses else 'CLEAN',
                 'reviewDecision': 'REVIEW_REQUIRED' if self.review else ''}
-        return view, {'repos/o/r/actions/runs/5/jobs': {'jobs': jobs},
+        return view, {f'repos/o/r/actions/runs/{self.run}/jobs': {'jobs': jobs},
                       'repos/o/r/rules/branches/master': [],
                       'graphql': {'data': {'repository': {'pullRequest': request}}}}
 
@@ -335,6 +342,150 @@ class FakeCI:
                 assert not (self.github and busy), f'GitHub refuses a rerun while {busy} are open'
                 self.rerun(name)
         return sent
+
+
+# the CI of a whole flow ---------------------------------------------------------------------------
+
+# between the request helpers and the calls of `test_autopilot_steps.GH`
+CI_CALLS = '''\
+sys.path.insert(0, {tests!r})
+import autopilot_fakegh
+autopilot_fakegh.answer_ci(args, prs)
+'''
+
+
+def flow_gh():
+    """The source of the `gh` of a whole flow: the requests of `test_autopilot_steps.GH`, and the CI
+    of `answer_ci`.
+
+    FAKE_CI_SCRIPT: {part of a head branch: {job name: [states of `FakeCI`]}}. A job takes the first
+    state at the first read of its commit, and the next one at each rerun; the last one stays. A head
+    with no part has the job `compile`, which passes. FAKE_CI_STATE: the file of `FlowCI`.
+    FAKE_REMOTE: the bare remote, for the head commit of each request."""
+    from test_autopilot_steps import FAKE_PRS, GH
+    calls = CI_CALLS.format(tests=str(Path(__file__).resolve().parent))
+    return FAKE_PRS + calls + GH[len(FAKE_PRS):]
+
+
+def answer_ci(args, prs):
+    """Answer one CI call of the `gh` of a whole flow, then exit. Each other call returns, and the
+    source of the requests answers it."""
+    view = args[:2] == ['pr', 'view'] and 'statusCheckRollup' in args[-1]
+    if not view and (args[:1] != ['api'] or 'PATCH' in args):
+        return
+    host = FlowCI()
+    found = host.view(prs, args[2]) if view else host.api(prs, args[1:])
+    host.save()
+    print(json.dumps(found))
+    if isinstance(found, dict) and 'http_error' in found:
+        print('gh: {1} (HTTP {0})'.format(*found['http_error']), file=sys.stderr)
+        sys.exit(1)
+    sys.exit(0)
+
+
+class CommitCI(FakeCI):
+    """The CI of one commit of a whole flow: a `FakeCI` with its fields from the state file, and with
+    no host process of its own."""
+    KEPT = ('sha', 'url', 'run', 'attempt', 'ids', 'clock', 'jobs')
+
+    def __init__(self, saved):  # not `FakeCI.__init__`: it makes the programs of one request
+        vars(self).update(saved, github=True, optional=set(), permitted=set(), refuses=False,
+                          review=False)
+
+    @classmethod
+    def new(cls, sha, url, run, script):
+        ci = cls({'sha': sha, 'url': url, 'run': run, 'attempt': 1, 'ids': run * 1000, 'clock': 0,
+                  'jobs': {}})
+        for name, states in script.items():
+            ci.jobs[name] = {'script': states, 'at': 0}
+            ci.put(name, states[0], new=True)
+        return ci
+
+    def serve(self):
+        pass  # `FlowCI` answers each call itself
+
+    def again(self, name, state=None):
+        """The host starts the job again. It takes `state`, or the next one of its script."""
+        job = self.jobs[name]
+        job['at'] = min(job['at'] + 1, len(job['script']) - 1)
+        self.rerun(name)
+        self.put(name, state or job['script'][job['at']])
+
+    def cancel(self):
+        """Stop the run. A cancel of a job that runs fails the test."""
+        for name, job in self.jobs.items():
+            if job['state'] in self.OPEN:
+                assert job['state'] == 'queued', f'the cancel stopped {name}'
+                self.put(name, 'lost')
+
+
+class FlowCI:
+    """The state file FAKE_CI_STATE of the `gh` of a whole flow: the CI of each commit, and the
+    `cancel` and `rerun` requests of the driver (`sent`)."""
+
+    def __init__(self, path=None):
+        self.path = Path(path or os.environ['FAKE_CI_STATE'])
+        found = json.loads(self.path.read_text(encoding='utf-8')) if self.path.exists() else {}
+        self.commits = {sha: CommitCI(saved) for sha, saved in found.get('commits', {}).items()}
+        self.sent = found.get('sent', [])
+        self.heads = found.get('heads', {})  # {url: its last head}: a merged branch goes away
+
+    def save(self):
+        commits = {sha: {key: getattr(ci, key) for key in CommitCI.KEPT}
+                   for sha, ci in self.commits.items()}
+        made = self.path.with_name(self.path.name + '.tmp')
+        made.write_text(json.dumps({'commits': commits, 'sent': self.sent, 'heads': self.heads}),
+                        encoding='utf-8')
+        os.replace(made, self.path)
+
+    def commit(self, pr):
+        """The CI of the head commit of the request pr now."""
+        res = subprocess.run(['git', '--git-dir', os.environ['FAKE_REMOTE'], 'rev-parse', '-q',
+                              '--verify', f"refs/heads/{pr['head']}"], capture_output=True, text=True)
+        sha = self.heads[pr['url']] = res.stdout.strip() or self.heads[pr['url']]
+        if sha not in self.commits:
+            path = Path(os.environ['FAKE_CI_SCRIPT'])
+            script = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+            jobs = next((jobs for part, jobs in script.items() if part in pr['head']),
+                        {'compile': ['passed']})
+            self.commits[sha] = CommitCI.new(sha, pr['url'], 5 + len(self.commits), jobs)
+        ci = self.commits[sha]
+        ci.url = pr['url']
+        return ci
+
+    def view(self, prs, url):
+        [pr] = [p for p in prs if p['url'] == url]
+        view = self.commit(pr).github_answers()[0]
+        return {**view, 'state': pr['state'].upper(), 'baseRefName': pr['base']}
+
+    def api(self, prs, words):
+        """The answer to `gh api <words>`: the GraphQL rules, the rulesets, the jobs of a run, the
+        cancel of a run and the rerun of a job."""
+        [path] = [w for w in words if w == 'graphql' or w.startswith('repos/')]
+        if path == 'graphql':
+            number = next(w for w in words if w.startswith('number=')).partition('=')[2]
+            [pr] = [p for p in prs if p['url'].endswith('/' + number)]
+            return self.commit(pr).github_answers()[1]['graphql']
+        if '/rules/branches/' in path:
+            return []
+        run = re.fullmatch(r'repos/o/r/actions/runs/(\d+)/(jobs|cancel)', path)
+        if run:
+            [ci] = [ci for ci in self.commits.values() if ci.run == int(run[1])]
+            if run[2] == 'jobs':
+                return ci.github_answers()[1][path]
+            self.sent.append(['cancel', ci.sha])
+            ci.cancel()
+            return {}
+        rerun = re.fullmatch(r'repos/o/r/actions/jobs/(\d+)/rerun', path)
+        for ci in self.commits.values() if rerun else ():
+            for name, job in ci.jobs.items():
+                if job['id'] == int(rerun[1]):
+                    if any(other['state'] in ci.OPEN for other in ci.jobs.values()):
+                        return http_error(403, 'the run is not complete')  # as GitHub does
+                    self.sent.append(['rerun', ci.sha])
+                    ci.again(name)
+                    return {}
+        return http_error(404, 'Not Found')
 
 
 class FakeRequest:

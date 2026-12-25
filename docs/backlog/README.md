@@ -73,6 +73,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A publish of a stopped run writes the names of files that are not committed into the request body.
 - [Stop the flow for a rejected design when the conductor is lost](20261225-autopilot-design-rejection-after-a-lost-conductor.md) (P3).
   The end pass looks for stop words only, so the flow ends `incomplete` and not `stopped`.
+- [Give a stopped flow no owner action that needs a live flow](20261225-autopilot-stopped-flow-actions-need-a-live-flow.md) (P3).
+  After a stop, the report can still ask for `Try again` or a requeue, and the driver refuses both.
 
 ## Later (`worth: later`)
 

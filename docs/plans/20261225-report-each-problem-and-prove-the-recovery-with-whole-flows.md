@@ -165,18 +165,18 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Create: `tests/test_autopilot_recovery_flows.py`
 - Modify: `scripts/run_tests.py` (`INTEGRATION`, with the reason), `tests/autopilot_fakegh.py`
 
-- [ ] Use the harness of `EndGitCase`: a real `design start`, real supervisors and a fake `gh`.
-- [ ] Extend the fake `gh` for flows 2 and 3: `CHECKED_GH` has no CI job URL, job list, cancel or rerun. `FakeCI` of `tests/autopilot_fakegh.py` has them, but only for one request and one fixed commit.
-- [ ] Add to `tests/autopilot_fakegh.py` a fake program with the answers of `FakeCI` for each request and its head commit. Keep the job states in a JSON file in the temporary folder of the test. The program answers the job URLs, the job list, `cancel` and `rerun`.
-- [ ] Set short runner limits with `autopilot_fence.limits`: `runner_retries` 2, `runner_retry_delay` 0s, `runner_wait` 0s and a short `ci_wait`. Make sure that the child processes get this `AUTOPILOT_CONFIG`.
-- [ ] Flow 1, a conflict: the driver resolves it, opens the final request and lists the conflict.
-- [ ] Flow 2, two runner retries: the report shows the three tries, and the flow reaches its final request.
-- [ ] Flow 3, a canceled run: the driver stops the wait, records the problem with its action, and other work goes on.
-- [ ] Flow 4, a requeue after the end of the conductor: the conductor starts again, and the flow ends `complete`.
-- [ ] Flow 5, a stop answer of the owner: the state is `stopped`, and no request opens.
-- [ ] In each flow, check the report: each problem has its tries and its owner action.
-- [ ] Correct each driver fault that these tests find, inside the scope of the epic.
-- [ ] Run `test_autopilot_recovery_flows`.
+- [x] Use the harness of `EndGitCase`: a real `design start`, real supervisors and a fake `gh`.
+- [x] Extend the fake `gh` for flows 2 and 3: `CHECKED_GH` has no CI job URL, job list, cancel or rerun. `FakeCI` of `tests/autopilot_fakegh.py` has them, but only for one request and one fixed commit.
+- [x] Add to `tests/autopilot_fakegh.py` a fake program with the answers of `FakeCI` for each request and its head commit. Keep the job states in a JSON file in the temporary folder of the test. The program answers the job URLs, the job list, `cancel` and `rerun`.
+- [x] Set short runner limits with `autopilot_fence.limits`: `runner_retries` 2, `runner_retry_delay` 0s, `runner_wait` 0s and a short `ci_wait`. Make sure that the child processes get this `AUTOPILOT_CONFIG`. (The config takes `runner_wait` 1m at least: flow 2 patches this limit to 0 in the test.)
+- [x] Flow 1, a conflict: the driver resolves it, opens the final request and lists the conflict.
+- [x] Flow 2, two runner retries: the report shows the three tries, and the flow reaches its final request.
+- [x] Flow 3, a canceled run: the driver stops the wait, records the problem with its action, and other work goes on.
+- [x] Flow 4, a requeue after the end of the conductor: the conductor starts again, and the flow ends `complete`.
+- [x] Flow 5, a stop answer of the owner: the state is `stopped`, and no request opens.
+- [x] In each flow, check the report: each problem has its tries and its owner action.
+- [x] Correct each driver fault that these tests find, inside the scope of the epic.
+- [x] Run `test_autopilot_recovery_flows`.
 
 ### Task 7: Prepare CLI 1.2.0 and plugin 2.14.0
 

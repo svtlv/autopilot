@@ -68,6 +68,8 @@ INTEGRATION = (
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
     'test_autopilot_openmerge',  # a real Git repository, a bare remote and worktrees for each test
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
+    # five whole flows of the recovery: real supervisors, a real conductor, Git and a fake gh
+    'test_autopilot_recovery_flows',
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario

@@ -117,7 +117,10 @@ class StoryPublish(end_tests.EndCase):
         self.assertIsNone(self.advance())
         self.asked('publish')
         self.assertEqual((len(self.publishes), self.entry()['state']), (1, 'spent'))
-        self.assertEqual(publish_problems(self.flow)[0]['count'], 1)
+        [problem] = publish_problems(self.flow)
+        self.assertEqual(problem['count'], 1)
+        # a timer can close the question, so the action also names the requeue command
+        self.assertIn(flows.requeue_command(self.flow, '1'), problem['action'])
 
     def test_a_restart_during_the_wait_keeps_the_count(self):
         autopilot_fence.limits(self)  # the delay of 5 minutes
