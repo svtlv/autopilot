@@ -340,7 +340,7 @@ class SimplePublish(simple_tests.SimpleCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def fake_publish_story(self, flow, sid, session, wt, title=None, body_file=None):
+    def fake_publish_story(self, flow, sid, session, wt, title=None, body_file=None, at_end=False):
         self.publishes += 1
         return self.results.pop(0)
 

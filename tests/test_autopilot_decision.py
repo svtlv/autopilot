@@ -24,7 +24,7 @@ from autopilot_driver import (  # noqa: E402
     cihost, ciwait, cli, common, conductrec, control, decide, decideask, decidebrief, decidebudget,
     decidecheck,
     decidecommand, decidejob, decidelaunch, decidelegacy, decidetries, epicstory, flows, guard, journal,
-    questions, retry, sessions, simplestory, supervisor, uncommitted, watchdog)
+    questions, retry, sessionlaunch, sessions, simplestory, supervisor, uncommitted, watchdog)
 import autopilot_epicgit  # noqa: E402
 import legacy_state  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402  (a module import: its tests do not run twice)
@@ -1037,15 +1037,16 @@ class EpicSubject(DecisionCase):
         self.assertTrue(epicstory.is_epic('epic') and not epicstory.is_epic('2'))
         self.assertEqual({epicstory.step_of({}).get(key) for key in ('worktree', 'pr')}, {None})
 
-    def test_a_driver_question_of_the_epic_has_no_timer_and_names_the_epic(self):
+    def test_a_driver_question_of_the_epic_recommends_a_retry_and_names_the_epic(self):
         rec = self.begin('merge-conflict', self.SUBJECT)
         for _ in range(STARTS):
             self.end(rec, result={'outcome': 'gave-up', 'summary': 'no solution'})
             rec = self.advance(rec)
         q = self.assert_gave_up(rec, 'gave-up')
-        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertEqual((q['kind'], q['recommend']['summary']), ('question', decide.OPTIONS[1]))
         self.assertIn('(event merge-conflict, the epic)', q['question'])
-        self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
+        for words in (decidebudget.BLOCKS_ONLY, decidebudget.NO_REPLY):
+            self.assertNotIn(words, q['reason'])
         self.assertFalse(decidebudget.timed(rec))
 
     def test_the_brief_of_the_epic_has_the_flow_task_and_no_story_section(self):
@@ -1459,7 +1460,7 @@ class LegacyJob(DecisionCase):
         self.state_of(rec, pid=None, status='starting')
         path = self.folder(rec['session']) / 'session.json'
         common.write_json(path, dict(common.read_json(path),
-                                     created=common.now() - sessions.REGISTER_WAIT_S - 1))
+                                     created=common.now() - sessionlaunch.REGISTER_WAIT_S - 1))
         self.assertEqual(self.problems(self.advance(rec)), ['legacy-job', None])
 
     def test_an_end_with_no_result_to_check_is_replaced(self):

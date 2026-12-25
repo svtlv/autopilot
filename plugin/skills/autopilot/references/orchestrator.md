@@ -98,14 +98,16 @@ or the mirror.
 | Flow | The conductor | In `driver.md` |
 |---|---|---|
 | SIMPLE | Plan, explanation, implement question, run, publish. The flow ends at the publish: the user merges the request | "The SIMPLE Stages" |
-| Epic | `ralphex --design` with its draft, the design check, the design-review question and `design start`. Then for each story: plan, run, publish, CI wait and merge. Then the gate of the epic: the base into `epic/<slug>`, the final pull request, and its conflict and checks, until the request can merge | "The Conductor", "The Story Stages", "The End Stages", "The epic step" |
+| Epic | `ralphex --design` with its draft, the design check, the design-review question and `design start`. Then for each story: plan, run, publish, CI wait and merge. Then the gate of the epic: the base into `epic/<slug>`, the final pull request, and its conflict and checks, until the request can merge or an open problem is left | "The Conductor", "The Story Stages", "The End Stages", "The epic step" |
 
 Each story starts only after all its dependencies are merged. The driver
 allows at most 3 active stories (planning, running or merging). Failed
 checks and a merge conflict start a decision model ("The Decision Model").
 A story merges only with a proof that its checks permit it. With no proof, it is
 `blocked` with a problem and no question, and the other stories go on.
-A conflict that the model cannot fix comes to the user as a question.
+A conflict that the model cannot fix comes to the user as a question. With no
+reply, the driver goes on: it blocks that story, or it takes the option that lets
+the flow go on. So each flow comes to its end ("End the Flow").
 
 `design merge` removes the story worktree and branches. It keeps a worktree
 that can hold work and logs a `recovery` decision with the reason.
@@ -170,7 +172,7 @@ sentences are below it. The question is the last part.
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
 | `FLOW stopping → stopped` | The flow stopped. Write the final report ("End the Flow"). The line is outside the block. |
 | `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
-| `FLOW done ...` | The work is published. For an epic, the final request can merge. Write the final report. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
+| `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
 | `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
 | `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: do not run `flow next` again. Say that a terminal watches the flow now. Say that `AP flow next --flow <flow>` takes it back, and that the user can ask you for that. See "A terminal takes over" below. |
 | `a newer watch took over` with no second line | Do nothing. The newer `flow next` reports. |
@@ -415,11 +417,17 @@ The status of the flow names each side task ("The Status of All Stories" in
 
 ## Recover the Flow
 
-`AP flow recover --flow <flow>` reads the state and changes nothing, so it
-is always safe. One exception: a decision model whose job names a gone
-plugin path gets a new `job.md` and starts again. A part of the flow that
-its conductor runs gets no item. A lost conductor gives one item for the
-flow: the command that starts it again.
+`AP flow recover --flow <flow>` reads the state and says what continues the
+flow, so it is always safe. It changes the flow in two cases only:
+
+- A decision model whose job names a gone plugin path gets a new `job.md` and
+  starts again.
+- A flow whose conductor the watchdog gave up goes on to its end ("The end
+  pass" in `driver.md`). To continue such a flow, run
+  `AP flow conduct --flow <flow>` first.
+
+A part of the flow that its conductor runs gets no item. A lost conductor gives
+one item for the flow: the command that starts it again.
 
 ```
 LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
@@ -438,7 +446,7 @@ runs the command of an item or asks the user. A lost conductor gives a
 | The output says | Do |
 |---|---|
 | `nothing to recover: its conductor runs it` | Nothing. The conductor works. Run `flow next` again. |
-| `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. Read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
+| `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). Run `flow next` again until `FLOW done`. To continue the flow before its end, read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. For a lost conductor, and for an ended flow that must open again (a queued story, or a reopening that a kill stopped), the command is `AP flow conduct --flow <flow>`: run it in the background, like the `refused` row. A second start is harmless (the process lock). |
 | `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
 | `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
@@ -479,14 +487,15 @@ session, spends no restart and asks one question for each tool and account.
 It also sends a notification, because the chat can have the same problem.
 
 1. Relay the question of `autopilot` as each question ("Relay a Question").
-   It has no recommendation and no timer.
+   It has no recommendation and no timer: only `login_wait` ends it (step 4).
 2. The user runs the login command of the question and replies `done`. Run
    `AP question answer <qid> --reply "<reply>"`. Never log in for the user.
 3. The run continues at its step. The driver also continues by itself when the
    login status gets good, and then it cancels the question ("The Expired
    Login" in `driver.md`).
 4. With no login for `login_wait` (24 h by default), the session is `failed` and
-   its question is cancelled. After the login, run `AP resume <session>`.
+   its question is cancelled. After the login, run `AP resume <session>`. With no
+   login, the flow goes on with no result of this session and ends `incomplete`.
 
 ## After an Account Change
 
@@ -546,26 +555,45 @@ question.
 
 ## End the Flow
 
-The flow is `done` when its work is published: the publish of a SIMPLE run that
-is `done`, or the final pull request of an epic. An epic is `done` only when
-that request can merge: the base is in `epic/<slug>`, the request has no
-conflict, and its checks permit the merge. The
-conductor does this work ("The epic step" in `driver.md`). `flow next` then
-ends with `FLOW done` and the line `◆ ready to merge: <request>`.
+Each flow ends, also when a problem stays open. `flow next` then ends with
+`FLOW done`. `AP flow status --flow <flow>` gives the `result`:
+
+```
+FLOW done ─┬─ `complete` ───► no problem is open ─────► report: ready for the user
+           └─ `incomplete` ─► a problem is open ──────► report: the open problems, and
+                                                        the action of the user for each
+```
+**Note:** the chat writes the report at each end. The result decides what the report
+says first.
+
+| Flow | `complete` | `incomplete` |
+|---|---|---|
+| Epic | Each story is merged, and the final request can merge: the base is in `epic/<slug>`, no conflict, and its checks permit the merge. `flow next` shows `◆ ready to merge: <request>` | The final request is a draft with the list of the open problems. No request when no story is merged, or when the request cannot open |
+| SIMPLE | The run is `done` and published | The run failed or did not start. The publish choice decides if there is a draft, a pushed branch or nothing |
+
+The conductor does this work ("The epic step" and "The Done State" in
+`driver.md`). It never merges the final request. When `result` is null, an older
+CLI ended the flow: use the state of the stories and `epic_stage`.
 
 1. Write the final report ("Reports for the User" in `report.md`, then the
-   parts below it). Write it only for an epic that is ready to merge. A
-   conflict, a failed check or a push on the epic branch is work to do. It is
-   not an open item of the report, and it is not a question.
+   parts below it) at each end, `complete` or `incomplete`. For `incomplete`,
+   name each open problem and the action of the user under "Open items". The
+   marked part of the draft and the problem notes of `AP report` have them.
 2. Run `AP mark-reported --flow <flow>`.
 3. Stop the flow watcher when one still runs in the background. Do not start a
    new one.
 
 Before step 1 of an epic, read the **Pull request** facts: `AP flow status
 --flow <flow>` gives `epic.pr` and `epic_stage` (`ready`, `news`, `reason`).
-The request can change between `done` and the report: for example, the base
-moves. If the host now shows a conflict or a failed check, do not write the
-report yet. Correct it first, then write the report:
+
+**An `incomplete` epic.** Write the report at once. Correct nothing in its draft:
+the driver already used its tries, and the listed problems are open items for the
+user. After the user did the action, a requeue opens the flow again.
+
+**A `complete` epic.** The request can change between `done` and the report: for example, the base
+moves. A conflict, a failed check or a push on the epic branch is then work to
+do. It is not an open item of the report, and it is not a question. Correct it
+first, then write the report:
 
 - Merge the base into `epic/<slug>` in its worktree with a normal merge. Never
   rebase, never force a push and never write to the base branch.
@@ -577,7 +605,8 @@ no question for them. If the request needs an action that only the user can do
 (a login, a missing right, a closed request), the **Pull request** line of the
 report says so.
 
-When a flow ends with no publish, or with a failed run, run steps 1 to 3 too.
+When a flow is `stopped`, or ends with no publish or with a failed run, run steps
+1 to 3 too.
 Run `AP flow done --flow <flow>` only when the user says that the flow is
 finished. A new run or a requeue in a `done` flow opens it again: then watch it again.
 
@@ -598,7 +627,7 @@ command. The line `(no chat watches it)` comes from the watchdog, for example
 after a lost network: run `AP flow recover --flow <flow>` first ("Sleep and
 Network Loss" in `recovery.md`). The line `(its conductor stopped)` comes
 after `conductor_retries` (5 by default) restarts of the conductor with no
-progress ("Recover the Flow").
+progress. The driver then ends the flow ("Recover the Flow").
 
 When a flow that must exist is not in the list, its state can be lost.
 Follow "A Lost State Folder" in `recovery.md`: a flow command with its ID

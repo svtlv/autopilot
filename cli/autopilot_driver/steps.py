@@ -12,7 +12,7 @@ from . import common, journal, prhost
 from .common import now
 from .backlog import README, land_items
 from .designmove import complete, take_back
-from .flowdone import close_epic
+from .flowdone import FINAL, READY, close_epic, opened_draft
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
@@ -423,13 +423,16 @@ def epic_body(info):
             '\n\n(autopilot design publish)\n')
 
 
-def publish_epic(flow, body=None, title=None, close=True):
+def publish_epic(flow, body=None, title=None, close=True, draft=False):
     """`design publish`: the final pull request from epic/<slug> into the flow's base branch.
 
     It opens as a draft while a story is not done, and a reused draft becomes ready when
     every story is done. close false is the mode of the conductor: then a closed or merged
     request of the branch counts too (`prhost.existing_pr`), and the result names one that blocks
-    a new request (`request_state`, `request_url`). The stored backlog items of stories that did
+    a new request (`request_state`, `request_url`). draft, of the conductor only: a problem of the
+    flow is open and body lists it. Then the request opens as a draft (as a normal one when the
+    host has no drafts), and a reused draft stays one. The field `final` of flow.json says what the
+    driver opened (`flowdone.opened_draft`). The stored backlog items of stories that did
     not merge are written and committed first. With every story done, the design moves to the
     completed folder before the push (designmove). The base is the recorded one; it must be on
     the remote, and an open request of the branch must go into it. No journal: a rerun after
@@ -468,6 +471,7 @@ def publish_epic(flow, body=None, title=None, close=True):
                             f'goes only into it; push it (git push -u {remote} {base}) and '
                             'publish again')
         waiting = [k for k, s in info['steps'].items() if s.get('state') != 'done']
+        wanted = draft or bool(waiting)
         design = None if waiting else complete(flow, info)
         info = require_flow(flow)  # with the new path of the design
         pushed = push_branch(wt, remote, branch)
@@ -477,11 +481,16 @@ def publish_epic(flow, body=None, title=None, close=True):
         try:
             made = prhost.open_pr(
                 wt, url, branch, base, title or epic.get('title') or branch,
-                body or epic_body(info), bool(waiting), strict=True, flow=flow, commit=head)
+                body or epic_body(info), wanted, strict=True, flow=flow, commit=head,
+                normal=not close)
         except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
             raise FlowError(str(exc))
         pr, skipped = made.pop('pr'), made.pop('skipped')
-        if pr and not waiting and pr.get('draft'):  # reused: opened while a story was not done
+        if pr and not wanted and pr.get('draft'):  # reused: opened while a story was not done
+            if (info.get(FINAL) or {}).get('url') == pr['url']:
+                # before the call. Only the command of the owner is the decision of a person
+                with edit_flow(flow) as saved:
+                    saved[FINAL]['state'] = READY if close else None
             skipped = prhost.mark_ready(wt, remote_host(url, wt), pr['url'])
             pr['draft'] = bool(skipped)
         common.crash_point('design-publish.opened')
@@ -491,10 +500,12 @@ def publish_epic(flow, body=None, title=None, close=True):
             # `waiting` was read under git_lock: a merge in the gap before this write cannot make a
             # draft count as the publish of every story
             # the conductor: a request that stays a draft is no publish, so a later try runs
-            draft = not close and not waiting and bool(pr.get('draft'))
+            stays = not close and not wanted and bool(pr.get('draft'))
             info['epic'].update(pr=pr['url'], published_at=now(),
-                               published_all=not waiting and not draft,
-                               published_waiting=None if draft else waiting)
+                               published_all=not waiting and not stays,
+                               published_waiting=None if stays else waiting)
+            if wanted and not close:
+                opened_draft(info, pr)
             done = close and not waiting and close_epic(info)
     return {**made, 'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,

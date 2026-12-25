@@ -113,6 +113,7 @@ work the same, with these differences:
 | The scope of the story | The flow task, and the `Overview` of the plan when the plan is there |
 | The worktree of the story | The folder where the model runs: the checkout of the flow, or the worktree of its run |
 | A newer run of the story | A newer run of the flow |
+| A timer that takes a stop answer blocks that one story only | It ends the flow with the result `incomplete`: no other story can go on. Recommend an option that lets the flow go on |
 | A change request of the user (`plan-change`), with an id that ends with `c<N>` | The same, before and during the run. The driver refuses it as the section says. Before the run, the user then gets the implement question again |
 | A change request of the user (`plan-change`), with an id that ends with `r<n>` | The text of the user for `Revise the plan`, before the run. Use this id in a note line. After `gave-up` the driver asks the user. After a second question the user gets the implement question again, with the plan as it is |
 
@@ -426,8 +427,8 @@ changes:
 - The driver checks the real state. `ci-failed` is `fixed` when the checks of
   the pushed head pass. `merge-conflict` is `fixed` when no merge is open, the
   base is in the branch and the remote has the commit of the branch.
-- A question of the epic has no timer. Only a stop answer of the user stops
-  the flow.
+- Recommend an option that lets the flow go on: with no reply, a timer takes
+  it. Only a stop answer of the user stops the flow.
 
 ## Event `plan-change`
 

@@ -65,6 +65,8 @@ class EndCase(fail_tests.FailCase):
         self.publishes, self.merges, self.epics = [], [], []
         self.epic_closes = []  # the `close` argument of each call of `design publish`
         self.epic_results = []  # what the next calls of `design publish` do instead
+        self.epic_drafts = []  # the `draft` argument of each call of `design publish`
+        self.final_writes = []  # what the driver wrote on the final request: draft, ready or text
         self.publish_results, self.merge_results = [], []  # what the next calls do instead
         self.conflicts = {}   # story id: the conflict files of the commit in `conflict_of`
         self.epic_on_remote = ''  # what Git reads there; None: it cannot read the remote
@@ -115,7 +117,28 @@ class EndCase(fail_tests.FailCase):
         """`common.run_quiet`: `gh` runs in this process, or it is not there (`self.tool`)."""
         if argv[0] != 'gh':
             return self.run_quiet(argv, *args, **kwargs)
-        return autopilot_fakegh.FakeHost.run_quiet(argv) if self.tool else (None, 'no such file')
+        if not self.tool:
+            return None, 'no such file'
+        return self.final_write(argv) or autopilot_fakegh.FakeHost.run_quiet(argv)
+
+    def final_write(self, argv):
+        """The answer to a write of the driver on the final request, or None for another call. The host
+        keeps the draft state and the text."""
+        if argv[1:4] == ['pr', 'ready', EPIC_PR]:
+            draft = '--undo' in argv
+            self.final_writes.append('draft' if draft else 'ready')
+            self.host_has(EPIC_PR, isDraft=draft)
+        elif argv[1] == 'api' and 'PATCH' in argv and argv[-1].startswith('body='):
+            self.final_writes.append('text')
+            self.host_has(EPIC_PR, body=argv[-1][len('body='):])
+        else:
+            return None
+        return 0, ''
+
+    def final_request(self):
+        """(is it a draft, its text) of the final request on the host."""
+        shown = common.read_json(self.requests_file, {}).get(EPIC_PR, {})
+        return shown.get('isDraft'), shown.get('body') or ''
 
     def checks(self, *rows, state='OPEN', merge='clean', **fields):
         """The answer of the host: its checks, and its merge state (`clean`, `conflict`, `unknown`)."""
@@ -220,19 +243,25 @@ class EndCase(fail_tests.FailCase):
         real worktree)."""
         return {'result': 'current', 'merged': False, 'pushed': False, 'files': [], 'head': EPIC_HEAD}
 
-    def fake_publish_epic(self, flow, body=None, title=None, close=True):
+    def fake_publish_epic(self, flow, body=None, title=None, close=True, draft=False):
         """`AP design publish`: the request goes to flow.json, and a flow with no live session and
-        every story done is done (the conductor passes `close=False`: its gate closes the flow)."""
+        every story done is done (the conductor passes `close=False`: its gate closes the flow). draft:
+        a problem of the flow is open."""
         self.epics.append(body)
         self.epic_closes.append(close)
+        self.epic_drafts.append(draft)
         if self.epic_results:
             return self.epic_results.pop(0)()
         if not self.has_gh:
             return {'pr': None, 'skipped': NO_GH, 'flow_done': False}
         with flows.edit_flow(flow) as info:
+            made = {'url': EPIC_PR, 'created': not info['epic'].get('pr'), 'draft': draft}
             info['epic'].update(pr=EPIC_PR, published_at=common.now())
+            if draft:
+                flowdone.opened_draft(info, made)
             done = close and flowdone.close_epic(info)
-        return {'pr': {'url': EPIC_PR, 'created': True}, 'skipped': None, 'flow_done': done}
+        self.host_has(EPIC_PR, isDraft=draft, **({'body': body} if made['created'] else {}))
+        return {'pr': made, 'skipped': None, 'flow_done': done, 'draft': draft}
 
     # helpers ------------------------------------------------------------------------------------
 
@@ -389,7 +418,19 @@ class EndCase(fail_tests.FailCase):
         return [rec['ref'] for rec in found if rec['event'] == event]
 
 
-class Requeue(EndCase):
+class EpicHead(EndCase):
+    """The epic branch has a head, and the host shows it for the final request. (The tests of the gate
+    with a real epic worktree are in test_autopilot_conductor_epic.)"""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.object(epicstory, 'head_of', return_value=EPIC_HEAD)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.host_has(EPIC_PR, headRefOid=EPIC_HEAD)
+
+
+class Requeue(EpicHead):
     """A timer blocks the last story, the conductor ends, and the user queues it again."""
 
     def passes(self):
@@ -893,7 +934,7 @@ class Proof(EndCase):
         self.assertEqual(len(self.decisions(CI)), 1)
 
 
-class LastLook(EndCase):
+class LastLook(EpicHead):
     """Each story ended: one more read of the checks of a story with no proof, before the gate."""
 
     CHECK = {'try': 3, 'queued': None, 'counted': ['x'], 'intent': None, 'refused': False,
@@ -938,15 +979,27 @@ class LastLook(EndCase):
         self.assertEqual(self.epics, [])
         self.assert_merged_once()
 
-    def test_no_proof_is_read_one_time_and_the_flow_ends_with_no_request(self):
-        lookups = self.lookups()
+    def ends_with_a_draft(self):
+        """The checks of the final request pass: the flow ends, and the request is a draft that lists
+        story 1."""
+        self.checks_pass()
         for _ in range(3):
             out = self.step()
             if out:
                 break
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual((self.lookups(), self.merges, self.epics), (lookups + 1, [], []))
+        self.assertEqual((flows.load_flow(self.flow)['result'], self.merges, self.epic_drafts),
+                         ('incomplete', [], [True]))
+        draft, text = self.final_request()
+        self.assertTrue(draft)
+        self.assertIn('- **story 1**: `', text)
+
+    def test_no_proof_is_read_one_time_and_the_flow_ends_with_a_draft(self):
+        lookups = self.lookups()
+        self.assertIsNone(self.step())
+        self.assertEqual(self.lookups(), lookups + 1)
         self.assertEqual((self.step_info()['last_look'], len(self.problems())), (True, 1))
+        self.ends_with_a_draft()
         flows.set_step(self.flow, '1', 'queued')  # a story that starts again has no mark
         self.assertEqual([name for name in flows.NO_PROOF if name in self.step_info()], [])
 
@@ -999,9 +1052,9 @@ class LastLook(EndCase):
             for _ in range(3):
                 self.assertIsNone(self.step())
                 tick(20)
-            out = self.step() or self.step()
-        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual((self.step_info()['last_look'], self.merges, self.epics), (True, [], []))
+            self.assertIsNone(self.step())
+        self.assertTrue(self.step_info()['last_look'])
+        self.ends_with_a_draft()
 
     def test_a_look_with_no_network_reads_the_host_one_time_in_each_poll(self):
         self.answer_file.write_text('error')
@@ -1017,13 +1070,9 @@ class LastLook(EndCase):
         entry = dict(self.ci_record(), t=common.now())  # the wait is not over
         conductrec.update_commit(self.flow, self.sha, entry)
         with mock.patch.object(retry, 'ci_limits', lambda flow: limits(flow)._replace(wait=9999)):
-            for _ in range(3):
-                out = self.step()
-                if out:
-                    break
-        self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual((self.ci_record()['result'], self.states()['1'], self.merges),
-                         ('unfinished', 'blocked', []))
+            self.assertIsNone(self.step())
+        self.assertEqual((self.ci_record()['result'], self.states()['1']), ('unfinished', 'blocked'))
+        self.ends_with_a_draft()
 
     def test_a_late_merge_that_did_not_end_holds_the_gate_and_runs_again(self):
         def merging():
@@ -1530,18 +1579,6 @@ class Repaired(EndCase):
                          ('done', 'ended', lookups))  # no checks of the merge commit are read
 
 
-class EpicHead(EndCase):
-    """The epic branch has a head, and the host shows it for the final request. (The tests of the gate
-    with a real epic worktree are in test_autopilot_conductor_epic.)"""
-
-    def setUp(self):
-        super().setUp()
-        patcher = mock.patch.object(epicstory, 'head_of', return_value=EPIC_HEAD)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.host_has(EPIC_PR, headRefOid=EPIC_HEAD)
-
-
 class Report(EpicHead):
     """The final report names the checks that did not pass."""
 
@@ -1679,18 +1716,17 @@ class Epic(EpicHead):
         self.assertIsNotNone(conductrec.pending(self.flow, flowdone.flow_finished(info), info))
 
     def epic_asked(self, why):
-        """The open question of the epic step: it is in the field `epic`, not in `ask`."""
+        """The open question of the epic step, with its recommended option: it is in the field `epic`,
+        not in `ask`."""
         rec = self.record()
         self.assertEqual((rec['epic']['ask']['why'], rec['ask']), (why, None))
         [q] = self.open_questions()
         self.assertEqual((q['qid'], q['from'], q['decision'], q['question']),
                          (rec['epic']['ask']['qid'], 'driver', 'recovery',
                           conductasks.epic_text(why, self.flow)))
-        self.assertEqual(q['options'], conductasks.EPIC_ASKS[why][0])
-        if why in conductasks.NO_TIMER:  # only the user stops the flow: no timer, free text
-            self.assertEqual((q['kind'], q['recommend']), ('question', None))
-        else:
-            self.assertEqual(q['recommend']['summary'], q['options'][0])
+        options, _, number = conductasks.EPIC_ASKS[why]
+        self.assertEqual(q['options'], options)
+        self.assertEqual((q['recommend'] or {}).get('summary'), number and options[number - 1])
         self.goes_on()
         return q
 
@@ -1719,19 +1755,55 @@ class Epic(EpicHead):
                       self.notes('the conductor could not publish the epic')[0]['reason'])
 
     def refused_epic(self):
-        """The publish of the epic is refused: the question of the epic step (no timer)."""
+        """The publish of the epic is refused: the question of the epic step."""
         self.last_story()
         self.epic_results = [self.refused] * 3
         self.assertIsNone(self.merge_last())
         return self.epic_asked('epic-publish')
 
-    def test_the_question_of_the_epic_step_stays_open_after_the_old_deadline(self):
+    def ends_incomplete(self, passes=4):
+        """The next passes end the flow with no result, and no question is open."""
+        for _ in range(passes):
+            out = self.step()
+            if out:
+                break
+        self.is_done(out)
+        self.assertEqual(flows.load_flow(self.flow)['result'], 'incomplete')
+        self.assertEqual([found['subject'] for found in retry.problems(self.flow).values()
+                          if found['state'] == retry.OPEN], ['epic'])  # one problem
+
+    def test_a_timer_takes_try_again_one_time_and_then_the_flow_ends_with_one_problem(self):
         q = self.refused_epic()
-        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
-            questions.sweep(self.flow)
-        self.assertIsNone(self.step())
-        self.assertEqual(self.epic_asked('epic-publish')['qid'], q['qid'])  # still open, no stop
-        self.assertEqual(self.flow_state(), 'active')
+        timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.step())  # `Try again`
+        self.assertIsNone(self.record()['epic']['ask'])
+        self.assertIsNone(self.step())  # the same refusal: no second question
+        self.assertEqual((len(self.epics), self.open_questions()), (2, []))
+        self.ends_incomplete()
+        [problem] = [found for found in retry.problems(self.flow).values()
+                     if found['state'] == retry.OPEN]
+        self.assertIn('epic/digest did not end: the base branch secret-base', problem['what'])
+        self.assertIn(f'AP design publish --flow {self.flow}', problem['action'])
+
+    def test_a_timer_that_takes_try_again_and_a_publish_that_works_keep_a_normal_request(self):
+        q = self.refused_epic()
+        self.epic_results = []
+        timer_answer(self.flow, q['qid'])
+        for _ in range(5):
+            out = self.step()
+            if out:
+                break
+        self.is_done(out)
+        self.assertEqual((flows.load_flow(self.flow)['result'], self.epic_drafts, self.final_writes),
+                         ('complete', [False, False], []))
+
+    def test_no_request_tool_ends_the_flow_with_no_request_after_the_timer(self):
+        self.last_story()
+        self.has_gh = False
+        self.assertIsNone(self.merge_last())
+        timer_answer(self.flow, self.epic_asked('epic-no-pr')['qid'])
+        self.ends_incomplete()
+        self.assertEqual(len(self.epics), 1)
 
     def test_a_free_reply_is_try_again_and_the_stop_answer_of_the_user_stops_the_flow(self):
         q = self.refused_epic()
@@ -1743,7 +1815,7 @@ class Epic(EpicHead):
         self.answer(q, STOP_FLOW)  # the user
         self.assertEqual(self.step()['conductor'], 'stopped')
 
-    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+    def test_an_old_question_that_the_timer_answered_ends_the_flow_with_no_result(self):
         self.last_story()
         old = questions.add(self.flow, 'driver', conductasks.epic_text('epic-publish', self.flow),
                             'design publish was refused', 'recovery', kind='choice',
@@ -1753,11 +1825,7 @@ class Epic(EpicHead):
         self.assertEqual(self.record()['epic']['ask']['qid'], old['qid'])  # the same question
         timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())  # the timer stops nothing
-        self.assertIsNone(self.record()['epic']['ask'])
-        self.assertIsNone(self.step())
-        new = self.epic_asked('epic-publish')
-        self.assertNotEqual(new['qid'], old['qid'])
-        self.assertEqual(self.flow_state(), 'active')
+        self.ends_incomplete()  # the refused publish has a problem: no second one
 
 
 if __name__ == '__main__':

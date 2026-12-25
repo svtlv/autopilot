@@ -22,9 +22,8 @@ What an answer to a driver question means for one story (Story 14): `by_of` (who
 `auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
 `user_stops` (the user gave such a word), `blockable` (the story is a story of `steps`, so other
 stories can go on without it) and `goes_on` (the answer to the driver question of a decision that gave
-up asks for one more decision, though it is no `Try the decision again`: a free reply of the user, or a
-timer or a cancel on a story that no other story can replace). `conductstop` uses them for the stop
-path of one story.
+up asks for one more decision, though it is no `Try the decision again`: a free reply of the user).
+`conductstop` uses them for the stop path of one story.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
 `prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
@@ -209,19 +208,15 @@ def blockable(flow, sid):
 
 
 def free_text(q, answer):
-    """True when the user gave a free reply to a question with no timer: no option of the question
-    and no stop word. It counts as `Try again`, or as the other option of the question."""
-    return by_of(q) == 'user' and (q or {}).get('recommend') is None and bool(answer) \
+    """True when the user gave a free reply to a question that takes one (kind `question`): no option
+    of the question and no stop word. It counts as `Try again`, or as the other option of the
+    question."""
+    return by_of(q) == 'user' and (q or {}).get('kind') == 'question' and bool(answer) \
         and answer not in ((q or {}).get('options') or ()) and not is_stop(answer)
 
 
-def goes_on(flow, sid, q):
-    """True when the answer to the driver question q of a decision of story sid that gave up counts
-    as `Try the decision again`, though it is another option: a free reply of the user that is no
-    stop word, or a timer or a cancel on a story that no other story can replace (`blockable`). A
-    decision with no driver question (q None) has nobody to ask: it counts as no."""
-    if q is None:
-        return False
-    if by_of(q) == 'user':
-        return free_text(q, summary_of(q))
-    return not blockable(flow, sid)
+def goes_on(q):
+    """True when the answer to the driver question q of a decision that gave up counts as `Try the
+    decision again`, though it is no option: a free reply of the user that is no stop word. A timer, a
+    cancel and a decision with no driver question (q None) count as no."""
+    return free_text(q, summary_of(q))

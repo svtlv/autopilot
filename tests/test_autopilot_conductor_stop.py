@@ -3,7 +3,7 @@
 A driver question of a story has `Stop the flow` as its recommendation. When the timer takes it, only
 that story is blocked (its dependents with it), and the other stories go on. Only an answer by the
 user stops the flow. A question that can only stop the whole flow (the SIMPLE story, the epic step,
-the design stage, a decision with no story) has no timer.
+the design stage, a decision with no story) never recommends the stop answer.
 
 The classes start no process. They call the passes of the conductor in this process over the
 fixtures of test_autopilot_conductor_story (the stages of a story) and test_autopilot_conductor_end
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductanswer, conductend, conductepic, conductfix, conductheal, conductprompt,
-    conductrec, conductstop, flows, questions, retry)
+    conductrec, conductstop, decidebudget, finalpr, flows, questions, retry)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
@@ -131,7 +131,88 @@ class PromptTimer(fail_tests.FailCase):
         self.assertEqual(self.advance()['conductor'], 'stopped')
 
 
-class EndTimer(end_tests.EndCase):
+class RunEnds(fail_tests.FailCase):
+    """A run that only the owner can go on with: the timer blocks its story, and the one problem of
+    the story has the action of the owner."""
+
+    PROMPT = {'id': 1, 'kind': 'text', 'prompt': 'Which name? token=abc123', 'question': None}
+
+    def problems(self):
+        return [found for found in retry.problems(self.flow).values()
+                if found['state'] == retry.OPEN]
+
+    def waits(self, run):
+        """The run waits on a text prompt, and its queue question got no reply."""
+        path = self.state / 'sessions' / run / 'state.json'
+        common.write_json(path, dict(common.read_json(path), status='waiting', waiting=self.PROMPT))
+        self.assertIsNone(self.advance())
+        [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
+        self.assertIsNone(q['recommend'])
+        self.assertIsNone(self.advance())  # it waits for the owner
+        self.assertEqual(self.states()['1'], 'running')
+        questions.cancel(self.flow, 'no reply', qid=q['qid'])
+        return q
+
+    def assert_blocked(self, words):
+        for _ in range(2):  # the second pass ends the stages of the story
+            self.assertIsNone(self.advance())
+        self.assertEqual((self.states()['1'], self.story('1')['stage']), ('blocked', 'ended'))
+        [found] = self.problems()
+        self.assertEqual((found['class'], found['subject'], found['names']), ('story', '1', ['2']))
+        for word in (*words, conductstop.command(self.flow, '1')):
+            self.assertIn(word, found['action'])
+        self.assertNotIn('abc123', str(found) + str(self.record()))
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+
+    def test_a_stopped_run_names_the_resume(self):
+        run = self.to_run('1')
+        self.end(run, status='stopped')
+        self.assertIsNone(self.advance())
+        [q] = self.story_asks()
+        timer_answer(self.flow, q['qid'])
+        self.assert_blocked([f'AP resume {run}'])
+
+    def test_a_text_prompt_with_no_reply_stops_the_run(self):
+        run = self.to_run('1')
+        self.waits(run)
+        self.assert_blocked(['The runner asked: ', 'Which name?'])
+        self.assertIn(run, self.stops)
+
+    def test_a_kill_after_the_stop_of_the_run_asks_no_question_about_it(self):
+        run = self.to_run('1')
+        self.waits(run)
+        with mock.patch.object(flows, 'set_step', side_effect=Killed('blocked')), \
+                self.assertRaises(Killed):
+            self.advance()
+        self.assertIn(run, self.stops)
+        self.assert_blocked(['The runner asked: '])
+        self.assertEqual(self.story_asks(), [])
+
+    def test_a_resume_of_the_owner_wins_over_the_end_of_the_prompt(self):
+        run = self.to_run('1')
+        self.waits(run)
+        with mock.patch.object(conductheal, 'stop_old', return_value=False):
+            self.assertIsNone(self.advance())  # the session does not stop yet
+        new = self.resume(run, 'run')
+        self.assertIsNone(self.advance())
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.states()['1'], self.story('1')['run_session']), ('running', new))
+
+    def test_a_text_prompt_of_the_plan_session_with_no_start_left(self):
+        self.advance()
+        self.advance()
+        plan = self.story('1')['plan_session']
+        path = self.state / 'sessions' / plan / 'state.json'
+        common.write_json(path, dict(common.read_json(path), status='waiting', waiting=self.PROMPT))
+        with mock.patch.object(decidebudget, 'starts_left', return_value=False):
+            self.assertIsNone(self.advance())
+            [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
+            questions.cancel(self.flow, 'no reply', qid=q['qid'])
+            self.assert_blocked(['The runner asked: '])
+        self.assertIn(plan, self.stops)
+
+
+class EndTimer(end_tests.EpicHead):
     """The limit question of a fix cycle: the timer ends the story, and its conflict is saved."""
 
     def setUp(self):
@@ -258,22 +339,25 @@ class EndTimer(end_tests.EndCase):
         q = self.limit_question()
         self.others_merged()
         timer_answer(self.flow, q['qid'])
-        for _ in range(4):
+        for _ in range(8):
             out = self.conductor.step()
             if out:
                 break
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'done'})
-        self.assertEqual(self.notes(conductepic.NO_EPIC_PR)[0]['reason'],
-                         'these stories are not done: 1')
-        self.assertEqual(self.epics, [])  # no epic pull request: a story is not done
+        self.assertEqual((self.epic_drafts, self.notes(conductepic.NO_EPIC_PR)), ([True], []))
+        draft, text = self.final_request()  # the other stories are merged: a draft that lists story 1
+        self.assertTrue(draft and text.startswith(finalpr.START), text)
+        self.assertIn('- **story 1**: ', text)
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result']), ('done', 'incomplete'))
         self.assertEqual(self.step_info()['saved_conflict']['conflicts'], end_tests.FILES)
 
 
 class TypedStop(unittest.TestCase):
     """A reply that the user types: a stop word stops, any other free text is `Try again`."""
 
-    def question(self, summary, by='user', recommend=None):
-        return {'state': 'answered', 'recommend': recommend, 'options': ['Try again', 'Stop the flow'],
+    def question(self, summary, by='user', kind='question'):
+        return {'state': 'answered', 'kind': kind, 'options': ['Try again', 'Stop the flow'],
                 'answer': {'by': by, 'summary': summary}}
 
     def test_a_typed_stop_word_is_no_free_text_and_other_text_is(self):
@@ -286,10 +370,10 @@ class TypedStop(unittest.TestCase):
                 self.assertFalse(conductanswer.is_stop(text))
                 self.assertTrue(conductanswer.free_text(self.question(text), text))
 
-    def test_a_typed_reply_counts_only_for_the_user_on_a_question_with_no_timer(self):
+    def test_a_typed_reply_counts_only_for_the_user_on_a_question_that_takes_one(self):
         text = 'check again'
         self.assertFalse(conductanswer.free_text(self.question(text, by='auto'), text))
-        self.assertFalse(conductanswer.free_text(self.question(text, recommend=1), text))
+        self.assertFalse(conductanswer.free_text(self.question(text, kind='choice'), text))
         self.assertFalse(conductanswer.free_text(self.question('Try again'), 'Try again'))
 
 

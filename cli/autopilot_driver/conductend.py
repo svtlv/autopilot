@@ -14,8 +14,7 @@ end stages need no worker, no chat and no model of their own:
 
     after the pass ──► all_ended ──► last_look ──► the epic gate (`conductepic`) ──► flow `done`
                                         │                  │
-                                        │                  └─ a story failed or is blocked: no
-                                        │                     request, finish
+                                        │                  └─ no story is merged: no request
                                         └─ a story merged, or a look has no result yet: next pass
 
 Note: a pass does one step of each story. The last look and the epic gate run when each story ended.
@@ -58,12 +57,10 @@ Rules (the end rule has its own in `conductover`):
   `Try again` resets the cause first and clears the question after it. Each other answer runs the
   stop path: the user stops the flow, and the timer (or a cancel) blocks that story only
   (`conductstop`). An open question `ci-failed` or `ci-other` of an older driver is still handled.
-  The question of the epic step that can only stop the flow (`epic-publish`) has no timer: it waits
-  for the user and takes free text.
-- The end of the epic is `conductepic` (the gate: the base into `epic/<slug>`, the final request,
-  and `done` only when that request can merge). Its questions are in the record field `epic`
-  ({pr, ask}), not in `ask`. The virtual story `epic` uses `renewed`, `drop_ask` and `changes_open`
-  of this module.
+- The end of the epic is `conductepic` (the gate: the base into `epic/<slug>`, the final request and
+  its checks) and `flowend`, also when a story failed or is blocked. The questions of the epic step
+  are in the record field `epic` ({pr, ask}), not in `ask` (`conductepicask`). The virtual story
+  `epic` uses `renewed`, `drop_ask` and `changes_open` of this module.
 - A change request that still has work (`changeapply.route`, Story 13) holds `epic` and `finish`: no
   epic step and no final pull request start. A batch owns its story (`changeapply.owns`):
   `conductstory` runs no stage of it, so no publish, CI wait or merge (`ran`, `ci`, `merge`).
@@ -75,7 +72,8 @@ Rules (the end rule has its own in `conductover`):
 Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductasks`, `conductci`,
 `conductfix`, `conductover`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
 `conductstop`, `decide`, `epicmerge`, `flowdone`, `flows`, `openmerge`, `publishretry` and `retry`.
-`conductstart`, `conductstory`, `conductepic` and `conductsimple` import it.
+`conductstart`, `conductstory`, `flowend`, `conductepicask`, `conductepic`, `conductsimple` and
+`simpleend` import it.
 """
 import functools
 
@@ -540,12 +538,11 @@ def wait_ask(conductor, sid, story):
     if q is not None and flows.unanswered(q):
         return None
     answer, why = conductprompt.chosen(q), asked.get('why')
-    if conductanswer.free_text(q, answer):  # a question with no timer: a free reply is `Try again`
+    if conductanswer.free_text(q, answer):  # a free reply is `Try again`
         answer = TRY_AGAIN
     if answer != TRY_AGAIN:
         return conductstop.stop_story(
-            conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q,
-            functools.partial(conductstop.reask_story, conductor, sid, asked, q))
+            conductor, sid, f"the driver question {asked.get('qid')}: {answer or 'no answer'}", q)
     if why == 'publish':
         retry.renew(flow, publishretry.STEP, sid, story['run_session'])
     if why in (CI, MERGE):

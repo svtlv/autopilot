@@ -24,7 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from autopilot_driver import account, chataccount, cli, common, jobs, quota, sessions  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    account, chataccount, cli, common, jobs, quota, sessionlaunch)
 import autopilot_ready  # noqa: E402
 from test_autopilot import FAKE, python_tool  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
@@ -107,7 +108,7 @@ class SupervisorEnvironment(TempHome):
             for name in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME'):
                 if name not in environ:
                     os.environ.pop(name, None)
-            sessions.start_job(self.sdir, str(self.tmp_state))
+            sessionlaunch.start_job(self.sdir, str(self.tmp_state))
         launch.assert_called_once()
         return launch.call_args[0][4]
 

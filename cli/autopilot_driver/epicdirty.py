@@ -18,6 +18,9 @@ After `SPENT`, the gate calls `from_pushed` (step `publish`):
 
 Note: nothing here changes the worktree. It makes no commit, push or base merge.
 
+`flowend` calls `last_request` when nobody can go on with the epic step, also with a clean worktree: the
+same request, under its own cause (`last-<cause>`), and then the flow ends.
+
 Rules:
 - A `git status` that fails is no clean worktree: it holds the gate like a dirty file.
 - The driver keeps each file: it makes no commit, stash or restore. An open merge is no such
@@ -29,20 +32,24 @@ Rules:
 - A clean worktree renews the tries, solves the problem and then removes `epic.dirty`, so a kill
   between these steps repeats them.
 - The request from the pushed commits is a draft. It is a normal request only when the host or
-  the tool has no drafts (`prhost.no_drafts`). Its text comes from the pushed commit.
+  the tool has no drafts (`prhost.no_drafts`). Its text comes from the pushed commit. The caller
+  writes the list of the open problems into it (`flowend.settle`).
+- When the last request does not open, one problem names the branch and the reason: no second one
+  comes beside the problem of an earlier publish.
 - It records `published_all` False and `published_waiting` None, so the normal publish runs when
   the worktree is clean, and `flowdone.epic_published` stays False until then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `flows`, `gitlock`, `openmerge`, `prhost`,
-`publishretry`, `remotes`, `retry` and `steps`. `conductepic` imports it.
+`conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `openmerge`, `prhost`,
+`publishretry`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and `conductepic` import
+it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
+    flowdone, flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -52,6 +59,11 @@ DIRTY = 'the epic worktree has changes that are not committed'  # the problem, w
 UNREAD = '`git status` fails in the epic worktree'  # the problem when nobody can read it
 NONE_OPEN = ', and no final request is open'
 NO_REQUEST = f'{DIRTY}{NONE_OPEN}'
+OPENED = 'the conductor opened the epic pull request from the pushed commits'  # the two notes
+NOT_OPENED = 'the conductor opened no epic pull request from the pushed commits'
+LAST = 'last-'  # the start of the cause of the last request
+LAST_WHAT = 'the final pull request of the pushed branch {} did not open'  # its problem
+SKIPPED = 'the final pull request and the end of the flow'
 
 
 def key(flow, info):
@@ -148,23 +160,18 @@ def pushed_request(flow, info):
         return {}, why
     base = info.get('base_branch') or epic.get('base')
     title, body = epic.get('title') or branch, conductpr.body(flow, info, sha)
-
-    def open_as(draft):
-        return prhost.open_pr(wt, url, branch, base, title, body, draft, strict=True, flow=flow,
-                              commit=sha)
-
     try:
         with gitlock.git_lock(flow):  # `flow stop` ends only when no command holds it
             if (flows.load_flow(flow) or {}).get('state') in flows.STOP_STATES:
                 return {}, 'the flow is stopping or stopped: no remote write'
-            made = open_as(True)
-            if not made['pr'] and prhost.no_drafts(made['skipped']):
-                made = open_as(False)
+            made = prhost.open_pr(wt, url, branch, base, title, body, True, strict=True, flow=flow,
+                                  commit=sha, normal=True)
             if not made['pr']:
                 return made, made['skipped']
             with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later
                 fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(),
                                      published_all=False, published_waiting=None)
+                flowdone.opened_draft(fresh, made['pr'])
     except (prhost.BaseMismatch, prhost.PrLookupError, common.LockTimeout) as exc:
         return {}, str(exc)
     return {**made, 'sha': sha}, None
@@ -188,13 +195,14 @@ def report(flow, info, out):
     dirty = saved(flow) or {}
     files, unread = dirty.get('files') or [], dirty.get('unread')
     skipped = 'the last state of the final pull request and the end of the flow' if opened \
-        else 'the final pull request and the end of the flow'
+        else SKIPPED
     what = (UNREAD if unread else DIRTY) + ('' if opened else NONE_OPEN)
     fix = f'make `git status` work in {wt}' if unread else f'commit or remove the files in {wt}'
     retry.problem(*key(flow, info), what,
                   names=files + left_out(flow, info, out.get('sha')),
                   tries=retry.check(*key(flow, info))['tries'], skipped=skipped,
-                  action=f'{fix}, then answer `Try again`')
+                  action=f'{fix}, then answer `Try again`. After the end of the flow: AP design publish '
+                         f'--flow {flow}')
 
 
 def from_pushed(flow, info):
@@ -203,10 +211,36 @@ def from_pushed(flow, info):
     got = publishretry.attempt(
         flow, epicstory.EPIC_ID, publishretry.epic_cause(info),
         functools.partial(pushed_request, flow, info),
-        functools.partial(conductpush.offline, flow, 'publish'),
-        'the final pull request and the end of the flow')
+        functools.partial(conductpush.offline, flow, 'publish'), SKIPPED,
+        **publishretry.epic_words(info))
     if got.kind == publishretry.DONE:
         conductpush.went_through(flow, epicstory.EPIC_ID)
     if got.kind != publishretry.WAIT:
         report(flow, info, got.out or {})
     return got
+
+
+def last_request(flow, info):
+    """The flow ends with no result of the epic step: the final request from the pushed commits, once
+    under the retry rule of a publish. True when that ended, also with no request: then a problem says
+    why. False: a later pass tries it again."""
+    cause = f'{LAST}{publishretry.epic_cause(info)}'
+    if retry.check(flow, publishretry.STEP, epicstory.EPIC_ID, cause)['state'] == 'done':
+        return True  # a later write of the end waits: no second look at the host
+    words = publishretry.epic_words(info, LAST_WHAT)
+    if any(note['state'] == retry.OPEN and note['class'] == publishretry.STEP
+           and note['subject'] == epicstory.EPIC_ID and note['cause'] == publishretry.epic_cause(info)
+           for note in retry.problems(flow).values()):
+        words['what'] = None  # the problem of the earlier publish says that no request is open
+    got = publishretry.attempt(
+        flow, epicstory.EPIC_ID, cause, functools.partial(pushed_request, flow, info),
+        functools.partial(conductpush.offline, flow, 'publish'), 'the final pull request',
+        own_only=True, **words)
+    if got.kind == publishretry.WAIT:
+        return False
+    if got.kind == publishretry.DONE:
+        conductpush.went_through(flow, epicstory.EPIC_ID)
+        conductprompt.note(flow, OPENED, got.out['pr']['url'])
+    elif got.out is not None:  # else no call ran: the note is there
+        conductprompt.note(flow, NOT_OPENED, got.problem)
+    return True

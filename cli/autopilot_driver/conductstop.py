@@ -1,26 +1,28 @@
-"""The stop of one story: a timer never stops the whole flow (Story 14).
+"""The end of one story or part whose question stops it: a timer never stops the whole flow (Story 14).
 
-A driver question of a story has `Stop the flow` as its recommendation. The timer takes it when no
-reply comes. This module decides what a stop answer means. `stop_story` is the one stop path of the
-conductor modules for an answer that stops:
+This module decides what a stop answer means. `stop_story` is the one stop path of the conductor
+modules for an answer that stops, and for a question that ended with no answer:
 
     answer `by user`                        ──► `conductor.stop`: the whole flow stops
     the timer, another auto answer,         ──► a story of `steps`: `block` it. Only this story
-    or a cancelled question                     ends (`blocked`), its dependents are blocked,
+    or a question with no answer                ends (`blocked`), its dependents are blocked,
                                                 and the other stories go on
                                         └─► the SIMPLE story, the epic story, the epic step, the
                                             design stage, a decision with no story: no other story
-                                            can go on, so the question is asked again with no timer
+                                            can go on, so the flow ends `done` with the result
+                                            `incomplete` (`conductgiveup`)
 
-Note: a question that can only stop the whole flow has no timer at all (`timer` gives None, and
-`driver_question` then adds a question with no recommendation that takes free text). So the rule
-above only reaches an old question, a cancel or a question of a story of `steps`.
+Note: a question of a story of `steps` recommends the stop answer, so its timer blocks that story
+only (`timer`). Each other question recommends the option that goes on, or no option (the SIMPLE
+story: `conductstory.recommended`). A timer takes that option one time for each subject and question
+(`taken` of the record). After a new failure the driver asks no second question and ends the part.
+An answer of the user clears the mark.
 
 A decision whose record is lost and whose recovery gave no result (`unrecovered`) has no question yet.
 `unrecovered` sends it on: a story of `steps` is blocked with the words of `RECOVERY`, and each other
-one gets its driver question first (`decidelost.asked`), then the path of a decision that gave up. So
-`stop_story` never comes with no question for a story that no other story can replace. A stop answer
-that the user gave before the end of the recovery is in the view, and it stops the flow for each story.
+one gets its driver question first (`decidelost.asked`), then the path of a decision that gave up. A
+stop answer that the user gave before the end of the recovery is in the view, and it stops the flow
+for each story.
 
 Rules:
 - `block` stops the sessions of the story first (`conductheal.stop_old`), then writes the step
@@ -32,18 +34,21 @@ Rules:
 - The next pass of `conductend` ends the stages of the blocked story (`mark_ended`): the open
   decision, the question and the cycles close in one write, so no later pass asks or stops it.
 - The reason of the block names the question, says who ended it, and names the command that queues
-  the story again (`AP design step <id> --flow <flow> --state queued`).
+  the story again (`AP design step <id> --flow <flow> --state queued`). A block with its own action of
+  the owner (a stopped run, a prompt with no safe answer) writes the problem of the story itself,
+  before the step. `flowdone.write_story` finds it and writes no second one.
 - `retry` reads the answer to the driver question of a decision that gave up: `Try the decision
-  again`, or a free reply of the user, or (no other story can replace the story) a timer or a cancel.
+  again`, or a free reply of the user. It keeps the mark of a timer.
 - A driver question holds fixed text with ids only. Nothing goes through `wake.deliver`.
 
-Layer: it imports `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `decidebudget`,
-`decidelost`, `flows` and `simplestory`. `conductstory`, `conductfail`, `conductfix`, `fixtries`,
-`conductend`, `conductepic`, `conductor`, `changerun` and `simpledecide` import it.
+Layer: it imports `conductanswer`, `conductgiveup`, `conductheal`, `conductprompt`, `conductrec`,
+`decidebudget`, `decidelost`, `flows` and `retry`. `conductstory`, `conductfail`, `conductfix`,
+`conductend`, `conductepic`, `conductover`, `conductor`, `changerun` and `simpledecide` import it.
 """
 from . import (
-    conductanswer, conductheal, conductprompt, conductrec, decidebudget, decidelost, flows,
-    simplestory)
+    conductanswer, conductgiveup, conductheal, conductprompt, conductrec, decidebudget, decidelost,
+    flows)
+from .retry import problem as write_problem
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
 RECOVERY = conductanswer.RECOVERY
@@ -54,8 +59,8 @@ ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_AN
 
 def timer(flow, sid):
     """The recommendation of a driver question of story sid: 1 (the stop answer, which blocks this
-    story only) for a story of `steps`; None (no timer, free text) for a story that no other story
-    can replace."""
+    story only) for a story of `steps`; None for a story that no other story can replace: its caller
+    knows the option that goes on."""
     return 1 if conductanswer.blockable(flow, sid) else None
 
 
@@ -68,23 +73,36 @@ def reason_of(flow, sid, reason):
 command = flows.requeue_command  # the command that queues the story again
 
 
-def retry(flow, sid, q):
-    """True when the answer to the driver question q of a decision of story sid that gave up asks
-    for one more decision (see `conductanswer.goes_on`). A decision with no driver question (q
-    None) is no retry."""
-    return conductanswer.summary_of(q) == conductprompt.RETRY or conductanswer.goes_on(flow, sid, q)
+def retry(flow, sid, q, view):
+    """True when the answer to the driver question q of the decision of story sid that gave up (its
+    view) asks for one more decision: `Try the decision again`, or a free reply of the user. The
+    record then keeps that a timer took it, before the new decision starts. A decision with no driver
+    question (q None) is no retry."""
+    if conductanswer.summary_of(q) != conductprompt.RETRY and not conductanswer.goes_on(q):
+        return False
+    conductrec.note_answer(flow, sid, conductrec.decision_key(view.get('event'),
+                                                              view.get('subject')),
+                           conductanswer.by_of(q))
+    return True
 
 
-def block(flow, sid, reason, by=None, cause=None):
+def block(flow, sid, reason, by=None, cause=None, action=None):
     """Block story sid only. cause: the id of the question that blocks it, for its problem record
-    (`block_cause` of the step). True when it is done, or when the story ended already; False while a
-    session of the story could not be stopped (the caller goes on, and the next pass tries again)."""
+    (`block_cause` of the step). action: the action of the owner, when it is more than the requeue. True
+    when it is done, or when the story ended already; False while a session of the story could not be
+    stopped (the caller goes on, and the next pass tries again)."""
     story = conductrec.story(conductrec.read(flow), sid)
     why = f'{reason}; {ENDINGS.get(by, NO_ANSWER)}, so only story {sid} is blocked'
     sessions = [*conductheal.old_plans(flow, sid, story, True), story['run_session'],
                 *conductheal.old_runs(flow, sid)]
     if not all([conductheal.stop_old(flow, sid, s, why) for s in dict.fromkeys(sessions)]):
         return False
+    info = flows.load_flow(flow) or {}
+    if action and 'blocked' in flows.MOVES[info['steps'][str(sid)].get('state') or 'queued']:
+        write_problem(flow, conductrec.STORY, str(sid), cause or 'blocked',
+                      f'the story is blocked: {why}',
+                      names=flows.dependents(info, str(sid)), action=action,
+                      skipped=f'story {sid} and the stories that wait for it')
     try:
         flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}',
                        extra={'block_cause': cause})
@@ -94,23 +112,23 @@ def block(flow, sid, reason, by=None, cause=None):
     return True
 
 
-def stop_story(conductor, sid, reason, q=None, reask=None, by=None):
-    """The stop path of an answer that stops, for story sid (None: no story). reason: the stop
-    reason. q: the answered or cancelled question; by: who answered, when q is not at hand.
-    reask(): ask the question again with no timer (a story that no other story can replace); it
-    gives None, or the result of the stop path for a quiet flow.
+def stop_story(conductor, sid, reason, q=None, by=None, action=None):
+    """The stop path of an answer that stops, for story sid (None: the design stage). reason: the stop
+    reason. q: the question that was answered, that ended with no answer or that the decision did not
+    get (None); by: who answered, when q does not say it. action: the action of the owner, when the
+    subject has its own one.
 
-    The user stops the flow. Any other answer blocks the story of `steps`, or asks again. With no
-    question to ask again (q or reask None), the flow stops. The result is None when the story is
-    blocked, or the question is asked again; else the result of `conductor.stop`."""
+    Only the user stops the flow: the result of `conductor.stop`. Else the result is None: the story of
+    `steps` is blocked, or the next pass ends the flow (`conductgiveup.give_up`)."""
     flow, by = conductor.flow, by or conductanswer.by_of(q)
-    if by != 'user':
-        if conductanswer.blockable(flow, sid):
-            block(flow, sid, reason, by, (q or {}).get('qid'))
-            return None
-        if q is not None and reask is not None:
-            return reask()
-    return conductor.stop(reason)
+    if by == 'user':
+        return conductor.stop(reason)
+    cause = (q or {}).get('qid')
+    if conductanswer.blockable(flow, sid):
+        block(flow, sid, reason, by, cause, action)
+        return None
+    return conductgiveup.give_up(conductor, sid, f'{reason}; {ENDINGS.get(by, NO_ANSWER)}', cause,
+                                 action)
 
 
 def unrecovered(conductor, sid, ref, found, reason, gave_up):
@@ -123,23 +141,3 @@ def unrecovered(conductor, sid, ref, found, reason, gave_up):
         return stop_story(conductor, sid, reason, by=RECOVERY)
     found = decidelost.asked(ref, found)
     return gave_up(found) if found else None
-
-
-def reopen(flow, q, about=''):
-    """The qid of a new driver question with the text, the options and the reason of q, and with no
-    timer. The old one was answered by the timer (or cancelled) and has no user reply. None for a
-    quiet flow. about: the end of the note text."""
-    reason = (q.get('reason') or '').replace(f'. {BLOCKS_ONLY}', '')
-    return conductprompt.driver_question(flow, q['question'], q.get('options') or [], reason,
-                                         about=about, recommend=None)
-
-
-def reask_story(conductor, sid, asked, q):
-    """Ask the driver question of the story record again with no timer, and keep the new qid in the
-    record (`asked`: the field `ask`). None, or the result for a quiet flow."""
-    flow = conductor.flow
-    qid = reopen(flow, q, f' of {simplestory.name_of(sid)}')
-    if qid is None:
-        return conductor.result('quiet', reason='the flow is quiet')
-    conductrec.update_story(flow, sid, ask=dict(asked, qid=qid))
-    return None

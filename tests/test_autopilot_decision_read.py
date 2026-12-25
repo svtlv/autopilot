@@ -31,7 +31,7 @@ from autopilot_driver import (  # noqa: E402
     common, conductend, conductepic, conductfix, conductor, conductprogress, conductprompt,
     conductrec, control, decide, decidebudget, decidecheck, decidecli, decidejob, decidelaunch,
     decidelost, decidestore, epicstory, flows, guard, mirror, procinfo, publish, questions, readers,
-    remotes, retry, sessions, sessionstop, watch, watchdog)
+    remotes, retry, sessionlaunch, sessions, sessionstop, watch, watchdog)
 import autopilot_epicgit  # noqa: E402
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_end as end_tests  # noqa: E402
@@ -641,7 +641,7 @@ class RecoverPrompt(Lost, prompt_tests.PromptCase):
         self.assertNotEqual(common.read_json(self.folder(self.old) / 'state.json')['status'],
                             'running')
 
-    def lose_state(self, age=sessions.REGISTER_WAIT_S + 1):
+    def lose_state(self, age=sessionlaunch.REGISTER_WAIT_S + 1):
         """Nobody knows the state of the old model, which started age seconds ago; its metadata."""
         path = self.folder(self.old) / 'session.json'
         meta = dict(common.read_json(path), created=common.now() - age)
@@ -1539,8 +1539,8 @@ class WholeDesign(Lost, conductor_tests.ConductCase):
         for _ in range(3):
             self.assertIsNone(self.step())
         [q] = self.driver_asks()
-        self.assertEqual((q['options'], q['recommend']),
-                         ([conductor.STOP_FLOW, conductor.DESIGN_AGAIN], None))
+        self.assertEqual((q['options'], q['recommend']['summary']),
+                         ([conductor.STOP_FLOW, conductor.DESIGN_AGAIN], conductor.DESIGN_AGAIN))
         self.assertEqual((decide.advance(ref)['state'], len(self.launch.calls)), ('closed', 1))
         self.assertNotIn(flows.load_flow(self.flow)['state'], flows.QUIET_STATES)
 

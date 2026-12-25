@@ -20,14 +20,20 @@ again, or the process of the requeue runs after it.
 Rules:
 - A flow that is due (`flowreopen.due`) opens again first: a reopening that a kill stopped, or a
   queued story of an ended flow. A refusal keeps the open question of the epic step. A refusal for
-  a merged final request also removes the mark, so the watchdog starts no conductor again.
+  a merged final request also sets the record to `done` and removes the mark, so the watchdog starts
+  no conductor again.
 - One conductor for each flow: the process holds the lock `conductor.lock` while it runs.
 - A pending or quiet flow, or a record that is `done` or `stopped`: it exits with no work.
 - Only a start by a requeue waits for the lock (the default wait of `common.file_lock`). Each
   other start exits at once when a live conductor holds it.
+- The start `--by end-pass` ends a flow whose conductor the watchdog gave up (`endpass`): each pass does
+  the end only. When the refusal is gone, the same process goes on as the conductor.
+- A start of the owner takes such a flow back first (`endpass.take_back`). So an end pass that is at work
+  goes on as the conductor too, and this start exits (`busy`).
 
-Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `flowcmd`, `flowreopen`,
-`flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd` and the watchdog start it through `conductlaunch`.
+Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `endpass`, `flowcmd`,
+`flowreopen`, `flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd`, `endpass` and the
+watchdog start it through `conductlaunch`.
 """
 import contextlib
 import os
@@ -35,7 +41,8 @@ from pathlib import Path
 import sys
 
 from . import (
-    common, conductlaunch, conductor, conductrec, flowcmd, flowreopen, flows, jobs, simplestory)
+    common, conductlaunch, conductor, conductrec, endpass, flowcmd, flowreopen, flows, jobs,
+    simplestory)
 
 LOCK = conductrec.PROCESS_LOCK  # held while the process runs
 
@@ -72,6 +79,8 @@ def conduct(flow, by='user'):
     if repo and Path(repo).is_dir():
         os.chdir(repo)  # the repository config and the design session start here
     why = None
+    if by not in conductlaunch.KEEPS:
+        endpass.take_back(flow, info)
     if flowreopen.due(flow, info):
         why = open_again(flow)
         info = flows.load_flow(flow)
@@ -88,6 +97,8 @@ def conduct(flow, by='user'):
             except common.LockTimeout:
                 return {'flow': flow, 'conductor': 'busy',
                         'reason': 'another conductor runs this flow'}
+            if by == conductlaunch.END:
+                endpass.begin(flow)  # with no refusal, this process goes on as the conductor
             result = conductor.Conductor(flow, by).run()
         # the lock is free now: a requeue that came at the end found it held
         if idle_reason(flow, flows.load_flow(flow)) is not None:

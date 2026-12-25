@@ -50,8 +50,9 @@ EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
              'runner_retries', 'runner_retry_delay', 'runner_wait', 'ci_wait', 'no_checks_wait',
              'host_retries', 'host_retry_delay', 'record_retries', 'record_retry_delay',
              'plan_retries', 'design_retries', 'run_retries', 'agent_wait', 'agent_exit_wait',
-             'conductor_retries', 'network_wait', 'login_wait', 'usage_wait', 'publish_retries',
-             'publish_retry_delay', 'worktree_retries', 'worktree_retry_delay')
+             'conductor_retries', 'conductor_retry_delay', 'network_wait', 'login_wait',
+             'usage_wait', 'publish_retries', 'publish_retry_delay', 'worktree_retries',
+             'worktree_retry_delay', 'answer_wait')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {
@@ -84,7 +85,9 @@ ABOUT = {
     'run_retries': 'restarts of one run session, which is long; the flag --max-restarts wins',
     'agent_wait': 'longest time of an agent process with no sign of work',
     'agent_exit_wait': 'longest time of an agent process after the end of its session',
-    'conductor_retries': 'new starts of a conductor that makes no progress',
+    'conductor_retries': 'new starts of a conductor that makes no progress, and new tries of the end '
+                         'pass after them',
+    'conductor_retry_delay': 'time between two tries of the end pass of such a flow',
     'network_retries': 'no second wait for a lost network',
     'network_wait': 'longest wait for a lost network',
     'login_retries': 'no second wait for an expired login',
@@ -92,5 +95,5 @@ ABOUT = {
     'usage_retries': 'no second wait for a usage limit',
     'usage_wait': 'longest wait for a usage limit',
     'answer_retries': 'no second wait for an answer',
-    'answer_wait': 'longest wait for an answer to a question with no timer',
+    'answer_wait': 'longest wait for an answer to a question of a flow, from the time of the question',
 }

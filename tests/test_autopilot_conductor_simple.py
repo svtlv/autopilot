@@ -1,16 +1,20 @@
-"""conductsimple: the passes of the conductor over a SIMPLE flow (Story 15), the stage `plan`.
+"""conductsimple: the passes of the conductor over a SIMPLE flow (Story 15): the stage `plan`, and the
+end of a flow that nobody can go on with (`NoReply`, and `FailedRun` and `LaterEnd` with the real
+publish).
 The stages `explain` and `decide` are in test_autopilot_simple_decide, and the change requests of
 the user are in test_autopilot_simple_changes.
 
-The classes start no process. They call `Conductor.step` in this process over a SIMPLE flow.
-`plancmd.start_plan` is a fake that writes the session folder by hand, as the supervisor does. A
-plan session is a `Supervisor` object with a fake runner (`FakeProc`), so a test makes its prompts.
+The classes start no process but Git and the fakes of `ssh` and `gh` (`FailedCase`). They call
+`Conductor.step` in this process over a SIMPLE flow. `plancmd.start_plan` is a fake that writes the
+session folder by hand, as the supervisor does. A plan session is a `Supervisor` object with a fake
+runner (`FakeProc`), so a test makes its prompts.
 The decision model is the fake launch of test_autopilot_decision. `wake.deliver` refuses each call.
 The real conductor process is in test_autopilot_conductor_simple_proc (INTEGRATION of
 scripts/run_tests.py).
 """
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -22,12 +26,15 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductor, conductprompt, conductrec, conductsimple, conductstop,
-    conductstory, flowcmd, flows, plancmd, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
+    common, conductend, conductgiveup, conductor, conductprompt, conductrec, conductsimple,
+    conductstop, conductstory, control, finalpr, flowcmd, flowdone, flowreopen, flows, plancmd,
+    prhost, publish, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
+import test_autopilot_steps as step_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import FakeProc, Killed, SID, timer_answer  # noqa: E402
+from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
 TASK = 'add caching'  # the task of the flow that DecideCase makes
@@ -57,6 +64,7 @@ class SimpleCase(prompt_tests.PromptCase):
         for target, name, value in (
                 (plancmd, 'start_plan', self.fake_plan),
                 (flowcmd, 'stop_session', self.fake_stop),
+                (control, 'stop_session', self.fake_stop),  # `conductgiveup`
                 (wake, 'deliver', refuse('wake.deliver'))):  # no line for the owner chat
             patcher = mock.patch.object(target, name, value)
             patcher.start()
@@ -170,9 +178,15 @@ class Prompts(SimpleCase):
         self.assertEqual((self.launch.calls, self.asks()), ([], []))  # no model, no question
 
 
-class NoTimer(SimpleCase):
-    """Story 14: no other story can go on in a SIMPLE flow, so its driver questions have no timer.
-    Only an answer of the user stops the flow, and a free reply is `Try again`."""
+class NoReply(SimpleCase):
+    """No other story can go on in a SIMPLE flow, so a question recommends the option that goes on, and
+    a timer takes it one time. Then the flow ends. Only the user stops it."""
+
+    ALL = {**conductstory.ASKS, **conductsimple.ASKS}
+    GOES_ON = {**dict.fromkeys(('plan-start', 'run-start', 'no-place', 'publish', 'run-failed'),
+                               conductstory.TRY_AGAIN),
+               **dict.fromkeys(('plan', 'plan-file', 'plan-revise'), conductstory.PLAN_AGAIN)}
+    NONE = ('run-budget', 'run-stopped')  # only the owner resumes such a run
 
     def failed_plan(self):
         self.step()  # the plan session
@@ -181,15 +195,62 @@ class NoTimer(SimpleCase):
         [q] = self.asks()
         return q
 
-    def test_the_question_has_no_timer_and_waits_after_the_old_deadline(self):
-        q = self.failed_plan()
-        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+    def recommended(self, why):
+        """The recommended option of the question `why`, or None. The question ends then."""
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID, why, asks=self.ALL))
+        q = conductprompt.find_question(self.flow, self.story()['ask']['qid'])
+        questions.cancel(self.flow, 'the test ends it', qid=q['qid'])
+        self.assertEqual(q['options'][0], conductstory.STOP_FLOW)
         self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
-        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
-            questions.sweep(self.flow)
+        return q['recommend'] and q['recommend']['summary']
+
+    def test_each_question_recommends_the_option_that_goes_on(self):
+        self.assertEqual({*self.GOES_ON, *self.NONE}, {*self.ALL} - {'worktree'})  # an epic only
+        for why in self.GOES_ON:
+            with self.subTest(why=why):
+                self.assertEqual(self.recommended(why), self.GOES_ON[why])
+        for why in self.NONE:
+            with self.subTest(why=why):
+                self.assertIsNone(self.recommended(why))
+        self.edit_flow_json(self.flow, task=None)  # a new plan session needs the task
+        for why in self.GOES_ON:
+            with self.subTest(why=why, task=None):
+                option = self.GOES_ON[why]
+                self.assertEqual(self.recommended(why),
+                                 option if option == conductstory.TRY_AGAIN else None)
+
+    def test_no_question_comes_again_after_the_timer_took_its_option(self):
+        for why in self.GOES_ON:
+            with self.subTest(why=why):
+                conductrec.update_story(self.flow, simplestory.SIMPLE_ID, ask=None,
+                                        taken=(why, 'auto'))
+                self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID, why,
+                                                   asks=self.ALL))
+                self.assertEqual((self.record()['given_up']['cause'], self.asks()), (why, []))
+                conductrec.update(self.flow, given_up=None)
+
+    def test_the_timer_takes_one_new_plan_session_and_a_second_failure_ends_the_flow(self):
+        q = self.failed_plan()
+        self.assertEqual(q['recommend']['summary'], conductstory.PLAN_AGAIN)
+        timer_answer(self.flow, q['qid'])
+        for _ in range(2):
+            self.assertIsNone(self.step())
+        self.assertEqual((len(self.plans), self.story()['plan_session']), (2, SID2))
+        self.end_session('failed')
         self.assertIsNone(self.step())
-        self.assertTrue(flows.unanswered(self.asks()[0]))
-        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(len(self.asks()), 1)  # no second question
+        self.assert_incomplete('plan', 'start a new flow for the task')
+
+    def assert_incomplete(self, cause, action):
+        """The flow is `done` with no result, and one problem says what the owner does."""
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result'], self.record()['state']),
+                         ('done', 'incomplete', 'done'))
+        [found] = retry.problems(self.flow).values()
+        self.assertEqual((found['class'], found['subject'], found['cause']),
+                         ('question', simplestory.SIMPLE_ID, cause))
+        self.assertIn(action, found['action'])
 
     def test_a_free_reply_is_try_again_and_the_stop_answer_of_the_user_stops_the_flow(self):
         q = self.failed_plan()
@@ -197,11 +258,12 @@ class NoTimer(SimpleCase):
         self.assertIsNone(self.step())  # `Try again`: the plan session is still failed
         self.assertIsNone(self.step())
         [old, new] = self.asks()
-        self.assertEqual((old['state'], new['recommend']), ('answered', None))
+        self.assertEqual((old['state'], new['recommend']['summary']),
+                         ('answered', conductstory.PLAN_AGAIN))
         self.answer(new, conductstory.STOP_FLOW)
         self.assertEqual(self.step()['conductor'], 'stopped')
 
-    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+    def test_an_old_question_that_the_timer_answered_ends_the_flow_with_no_result(self):
         self.step()
         self.end_session('failed')
         old = questions.add(self.flow, conductrec.LABEL,
@@ -214,10 +276,372 @@ class NoTimer(SimpleCase):
         self.assertEqual(self.story()['ask']['qid'], old['qid'])
         timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())  # the stop of the timer is no stop of the flow
-        [_, new] = self.asks()
-        self.assertEqual((new['kind'], new['recommend']), ('question', None))
-        self.assertEqual(self.story()['ask']['qid'], new['qid'])
-        self.assertNotIn(flows.load_flow(self.flow)['state'], flows.STOP_STATES)
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(len(self.asks()), 1)  # no second question
+        self.assert_incomplete(old['qid'], 'start a new flow for the task')
+
+
+class FailedCase(SimpleCase, step_tests.EpicRepo):
+    """A flow with a run that ended, and the real publish: a bare remote and the fake `gh` of
+    test_autopilot_steps, which keeps its requests."""
+
+    RUN, NEWER = '20261210-120000-run-r1r1', '20261210-130000-run-r2r2'
+    BRANCH = 'feature/cache'
+
+    def setUp(self):
+        super().setUp()
+        os.environ.pop(conductend.SWITCH, None)  # the publish is on. The fence puts it back
+        autopilot_fence.limits(self, publish_retry_delay='0s')
+        self.prs = Path(self.tmp.name) / 'prs.json'
+        env = mock.patch.dict(os.environ, {'FAKE_PR_STATE': str(self.prs)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.env['FAKE_PR_STATE'] = str(self.prs)  # of a driver command
+
+    def run_session(self, status='failed', choice=None, commit=True):
+        """The run RUN on its branch in the flow repository, after its end."""
+        if choice:
+            flowcmd.set_publish_choice(self.flow, choice)
+        git(self.repo, 'checkout', '-qb', self.BRANCH)
+        if commit:
+            self.work(self.repo, {'src/cache.py': 'cache = {}\n'})
+        self.new_run(self.RUN, status)
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, stage='run', plan_file=PLAN_REL,
+                                run_session=self.RUN, title='Add the cache')
+
+    def new_run(self, name, status):
+        self.plan_session(name, kind='run', target=PLAN_REL, start_branch=self.branch,
+                          argv=['ralphex', '--branch', self.BRANCH, PLAN_REL], cli_args=[])
+        self.end_session(status, pid=os.getpid())
+
+    def ask_run(self, why='run-failed'):
+        """The driver question about the run; its id."""
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID, why, self.RUN))
+        return self.story()['ask']['qid']
+
+    def fails_again(self):
+        """The timer took `Try again`, and the run failed again."""
+        timer_answer(self.flow, self.ask_run())
+        self.assertIsNone(self.step())
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID, 'run-failed',
+                                           self.RUN))
+        self.assertTrue(self.record()['given_up'])
+
+    def creates(self):
+        return [call for call in self.gh() if call[:2] == ['pr', 'create']]
+
+    def writes(self):
+        """The calls that wrote the text or the draft state of a request."""
+        return [call for call in self.gh() if call[0] == 'api' or call[:2] == ['pr', 'ready']]
+
+    def request(self):
+        [found] = json.loads(self.prs.read_text(encoding='utf-8'))
+        return found
+
+    def assert_draft(self, *texts):
+        """The request is a draft, and its text starts with one marked part that has these texts."""
+        found = self.request()
+        self.assertTrue(found['draft'])
+        self.assertTrue(found['body'].startswith(f'{finalpr.START}\n**{finalpr.WARNING}.**'))
+        self.assertEqual(found['body'].count(finalpr.START), 1)
+        marked, _, rest = found['body'].partition(finalpr.END)
+        for text in texts:
+            self.assertIn(text, marked)
+        self.assertIn('Add the cache', rest)
+
+    def problems(self):
+        return {found['class']: found for found in retry.problems(self.flow).values()}
+
+    def assert_ended(self, pushed, *classes):
+        """The flow is `done`, `incomplete`, with one open problem of each class; the branch of the
+        run is on the remote when pushed."""
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['result'], self.record()['state']),
+                         ('done', 'incomplete', 'done'))
+        self.assertEqual({found['class']: found['state']
+                          for found in retry.problems(self.flow).values()},
+                         dict.fromkeys(classes, retry.OPEN))
+        self.assertEqual(len(retry.problems(self.flow)), len(classes))
+        self.assertEqual(self.remote_sha(self.BRANCH),
+                         git(self.repo, 'rev-parse', self.BRANCH) if pushed else None)
+
+    def killed_at(self, point):
+        """A kill at a crash point, or before the write of the story field `published`."""
+        def kill(name):
+            if name == point:
+                raise Killed(name)
+        real = conductrec.update_story
+
+        def update(flow, sid, **fields):
+            if fields.get(point):
+                raise Killed(point)
+            return real(flow, sid, **fields)
+        return mock.patch.object(common, 'crash_point', kill) if '.' in point \
+            else mock.patch.object(conductrec, 'update_story', update)
+
+
+class FailedRun(FailedCase):
+    """The end of a flow whose run did not end `done`."""
+
+    def test_the_choice_pr_opens_a_draft(self):
+        self.run_session(choice='pr')
+        self.fails_again()
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(True, 'question')
+        [create] = self.creates()
+        self.assertIn('--draft', create)
+        url = flows.load_flow(self.flow)['publish']['pr']
+        published = self.story()['published']
+        self.assertEqual((published['pr'], published['pushed']), (url, True))
+        [line] = [e for e in common.read_jsonl(self.sdir / 'decisions.jsonl') if url in e['text']]
+        self.assertIn(publish.NOT_ENDED, line['text'])
+        self.assertIn(f'AP resume {self.RUN}', self.problems()['question']['action'])
+        self.assertEqual(flows.load_flow(self.flow)['publish_choice'], {'mode': 'pr', 'draft': False})
+        self.assert_draft('**the flow**: `the flow ended with no result', f'AP resume {self.RUN}')
+        self.assertNotIn('Draft because', self.request()['body'])  # it would stay in the text
+
+    def test_the_choice_push_pushes_the_branch_with_no_request(self):
+        self.run_session(choice='push')
+        self.fails_again()
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(True, 'question')
+        self.assertEqual((self.creates(), self.story()['published']['pushed']), ([], True))
+        self.assertEqual(self.writes(), [])
+
+    def test_the_choice_off_publishes_nothing(self):
+        self.run_session(choice='off')
+        self.fails_again()
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(False, 'question')
+        self.assertEqual(self.creates(), [])
+
+    def test_a_run_with_no_commit_has_nothing_to_publish(self):
+        self.run_session(commit=False)
+        self.fails_again()
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(False, 'question')
+        self.assertEqual(self.creates(), [])
+
+    def stopped_run(self, by=None):
+        """A run that ended `stopped`, and the end of the flow with no reply. by: who asked for the
+        stop after the task; None: a stop at once, which has no line in the log."""
+        self.run_session('stopped')
+        if by:
+            self.end_session('stopped', stopped_after=True)
+            common.log_decision(self.sdir, kind='decision', by=by, reason=None,
+                                text='stop after the current task')
+        questions.cancel(self.flow, 'no reply', qid=self.ask_run('run-stopped'))
+        self.assertIsNone(self.step())
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(self.problems()['question']['action'], f'AP resume {self.RUN}')
+
+    def test_a_run_that_the_owner_stopped_gets_no_publish(self):
+        self.stopped_run()
+        self.assert_ended(False, 'question')
+        self.assertEqual((self.creates(), self.story()['published']), ([], None))
+
+    def test_a_run_that_the_owner_stopped_after_its_task_gets_no_publish(self):
+        self.stopped_run('user')
+        self.assert_ended(False, 'question')
+        self.assertEqual(self.creates(), [])
+
+    def test_a_run_that_a_change_request_stopped_gets_a_draft(self):
+        """The resume of the batch failed, so the stop is not the one of the owner."""
+        self.stopped_run('autopilot')
+        self.assert_ended(True, 'question')
+        self.assertIn('--draft', self.creates()[0])
+
+    def test_a_text_prompt_with_no_reply_ends_the_run_and_publishes_its_work(self):
+        ready = mock.patch.object(publish, 'draft_reasons', return_value=[])
+        ready.start()
+        self.addCleanup(ready.stop)
+        self.run_session('running')
+        self.sup.state.update(status='running', pid=os.getpid())
+        self.ask({'kind': 'text', 'question': 'Which name does the cache get?'})
+        self.assertIsNone(self.step())
+        [q] = flows.flow_questions(self.flow)
+        self.assertEqual((q['kind'], q['recommend']), ('text', None))
+        questions.cancel(self.flow, 'no reply', qid=q['qid'])
+        with mock.patch.object(conductgiveup.conductheal, 'stop_old',
+                               wraps=conductgiveup.conductheal.stop_old) as stop:
+            self.assertIsNone(self.step())
+            self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual([call.args[2] for call in stop.call_args_list], [self.RUN])
+        self.assertEqual(common.read_json(self.sdir / 'state.json')['status'], 'stopped')
+        self.assert_ended(True, 'question')
+        self.assertIn('--draft', self.creates()[0])  # also when the plan has no open box
+        action = self.problems()['question']['action']
+        self.assertTrue(action.startswith(f'AP resume {self.RUN}'), action)
+        self.assertIn('Which name does the cache get?', action)
+
+    def test_a_publish_with_no_try_left_keeps_its_problem_and_the_flow_ends(self):
+        self.run_session()
+        self.fails_again()
+        with mock.patch.dict(os.environ, {'FAKE_GH_CREATE_FAILS': '1'}):
+            self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(True, 'question', 'publish')
+        action = self.problems()['publish']['action']
+        self.assertIn(f'AP publish {self.RUN}', action)
+        self.assertIn(self.BRANCH, action)
+
+    def test_a_problem_that_says_nothing_about_the_end_never_hides_it(self):
+        self.run_session('done')
+        self.new_run(self.NEWER, 'failed')
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, run_session=self.NEWER)
+        for cls, cause in (('publish', self.RUN), (flowdone.CHANGE, 'q1'), ('network', 'publish'),
+                           ('publish', f'{flowdone.REQUEST}0')):
+            retry.problem(self.flow, cls, simplestory.SIMPLE_ID, cause, 'an older problem')
+        conductgiveup.give_up(self.conductor, simplestory.SIMPLE_ID, 'the run failed', 'run-failed')
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(flows.load_flow(self.flow)['result'], 'incomplete')
+        self.assert_draft('**the flow**: `the flow ended with no result', f'AP resume {self.NEWER}')
+
+    def test_a_temporary_error_holds_the_end_until_the_next_try(self):
+        self.run_session()
+        self.fails_again()
+        with mock.patch.dict(os.environ, {'FAKE_PR_CREATE_ERRORS': '1',
+                                          'FAKE_PR_CREATE_ERROR': 'HTTP 502: Bad Gateway'}):
+            self.assertIsNone(self.step())
+            self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+            self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(True, 'question')
+        self.assertEqual(len(self.creates()), 2)
+
+    def test_a_kill_around_the_publish_publishes_one_time(self):
+        self.run_session()
+        self.fails_again()
+        for point, creates in (('giveup.stopped', 0), ('published', 1), ('finalpr.text', 1),
+                               ('finalpr.draft', 1), ('giveup.published', 1), ('giveup.closed', 1)):
+            with self.subTest(point=point), self.killed_at(point), self.assertRaises(Killed):
+                self.step()
+            self.assertEqual(len(self.creates()), creates)
+            self.new_conductor()
+        self.step()
+        self.assert_ended(True, 'question')
+        self.assertEqual((len(self.creates()), len(self.writes())), (1, 1))
+        self.assert_draft('What to do')
+
+    def test_a_run_that_the_owner_starts_before_the_end_goes_on(self):
+        self.run_session()
+        self.fails_again()
+        self.new_run(self.NEWER, 'running')
+        self.assertIsNone(self.step())
+        story = self.story()
+        self.assertEqual((self.record()['given_up'], self.record()['taken'], story['stage'],
+                          story['run_session']), (None, {}, 'run', self.NEWER))
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.creates()), ('active', []))
+        self.assertEqual(common.read_json(self.sdir / 'state.json')['status'], 'running')
+
+
+class LaterEnd(FailedCase):
+    """The request of a flow that ended with a failed run, at each later end."""
+
+    def setUp(self):
+        super().setUp()
+        self.run_session()
+        self.fails_again()
+
+    def ends(self):
+        """The passes to the end of the flow; its result."""
+        for _ in range(6):
+            out = self.step()
+            if out is not None:
+                self.assertEqual((out['conductor'], self.record()['state']), ('done', 'done'))
+                return flows.load_flow(self.flow)['result']
+        raise AssertionError(f'the flow does not end: {self.story()}')
+
+    def runs_again(self, status):
+        """The owner starts a new run, which opens the flow and ends with the status."""
+        self.new_run(self.NEWER, status)
+        self.assertIsNone(flowreopen.blocker(self.flow))
+        flowreopen.reopen(self.flow, run=self.NEWER)
+
+    def test_a_done_run_removes_the_list_and_makes_the_request_ready(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], len(self.creates())), (False, 1))
+        self.assertNotIn(finalpr.START, found['body'])
+        self.assertNotIn(finalpr.FIELD, flows.load_flow(self.flow))
+        self.assertIn('Add the cache', found['body'])
+
+    def test_a_second_failed_run_replaces_the_problem_of_the_first_end(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('failed')
+        conductgiveup.give_up(self.conductor, simplestory.SIMPLE_ID, 'the run failed', 'run-failed')
+        self.assertEqual(self.ends(), 'incomplete')
+        self.assertIn(f'AP resume {self.NEWER}', self.problems()['question']['action'])
+        self.assert_draft(f'AP resume {self.NEWER}')
+        self.assertNotIn(f'AP resume {self.RUN}', self.request()['body'])
+        self.assertEqual(self.request()['body'].count('- **the flow**'), 1)
+
+    def test_a_temporary_error_holds_the_close_until_the_request_is_ready(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        errors, real = ['HTTP 502: Bad Gateway'], prhost.set_draft
+        with mock.patch.object(prhost, 'set_draft', side_effect=lambda *args:
+                               errors.pop() if errors else real(*args)):
+            self.assertEqual(self.ends(), 'complete')
+        self.assertEqual((self.request()['draft'], errors), (False, []))
+
+    def test_the_draft_that_the_user_chose_stays_a_draft(self):
+        flowcmd.set_publish_choice(self.flow, 'pr', draft=True)
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertTrue(found['draft'])
+        self.assertNotIn(finalpr.START, found['body'])
+
+    def test_a_done_run_with_a_problem_that_stays_open_keeps_the_draft(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        retry.problem(self.flow, flowdone.CHANGE, simplestory.SIMPLE_ID, 'q1', 'no change was made')
+        self.runs_again('done')
+        self.assertEqual(self.ends(), 'incomplete')
+        self.assert_draft('no change was made')
+        self.assertNotIn(f'AP resume {self.RUN}', self.request()['body'])  # its problem is solved
+
+    def test_a_kill_after_the_publish_of_the_done_run_loses_no_change_of_the_request(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        for point in ('published', 'finalpr.ready', 'finalpr.cleared'):
+            with self.subTest(point=point), self.killed_at(point), self.assertRaises(Killed):
+                self.ends()
+            self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+            self.new_conductor()
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], finalpr.START in found['body']), (False, False))
+
+    def test_a_publish_by_hand_also_removes_the_list(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.publish(self.NEWER, self.repo)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'done')
+        self.assertEqual(self.ends(), 'complete')
+        found = self.request()
+        self.assertEqual((found['draft'], finalpr.START in found['body']), (False, False))
+
+    def test_a_publish_by_hand_and_a_host_that_refuses_the_change_end_the_conductor(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.publish(self.NEWER, self.repo)
+        with mock.patch.dict(os.environ, {'FAKE_GH_READY_FAILS': '1'}):
+            self.assertEqual(self.ends(), 'complete')
+        self.assertTrue(self.request()['draft'])
+        self.assertTrue(flowdone.about_request(self.problems()['publish']))
+
+    def test_a_host_with_no_drafts_gets_a_normal_request_with_the_list(self):
+        with mock.patch.dict(os.environ, {'FAKE_NO_DRAFTS': '1'}):
+            self.assertEqual(self.ends(), 'incomplete')
+        found = self.request()
+        self.assertEqual((found['draft'], len(self.creates())), (False, 2))
+        self.assertTrue(found['body'].startswith(finalpr.START))
+        self.assertNotIn('Draft because', found['body'])
+        self.assertEqual(flows.load_flow(self.flow)[finalpr.FIELD],
+                         {'url': found['url'], 'state': finalpr.NO_DRAFTS})
+        self.assertEqual(list(self.problems()), ['question'])
 
 
 class LostNetwork(SimpleCase):

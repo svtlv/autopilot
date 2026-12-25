@@ -723,9 +723,10 @@ class RecoveryDocs(unittest.TestCase):
 
     def test_the_orchestrator_recovers_the_flow_with_flow_recover(self):
         body = self.section('orchestrator.md', '## Recover the Flow')
-        self.assertIn('`AP flow recover --flow <flow>` reads the state and changes nothing, so it is '
-                      'always safe. One exception: a decision model whose job names a gone plugin '
-                      'path gets a new `job.md` and starts again.', body)
+        for text in ('It changes the flow in two cases only:',
+                     'A decision model whose job names a gone plugin path gets a new `job.md` and '
+                     'starts again.', 'A flow whose conductor the watchdog gave up goes on to its end'):
+            self.assertIn(text, body)
         self.assertIn('Write no command by hand', body)
         self.assertIn('exact resume lost: <reason>', body)
         self.assertIn('run `AP flow conduct --flow <flow>` in the background', body)
@@ -985,10 +986,9 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         self.assertIn('While the wait lasts, ask nothing', limits)
         self.assertIn('`usage_wait`', limits)
 
-    def test_the_final_report_of_an_epic_waits_for_a_request_that_can_merge(self):
-        # Story 14: the chat reports an epic only at `FLOW done`, and a conflict or a failed check
-        # is work to do (not an open item, not a question), also between `done` and the report
-        rule = ('work to do', 'not an open item', 'not a question')
+    def test_the_final_report_comes_at_each_end_complete_or_incomplete(self):
+        # Story 8 of the retry epic: the chat reports each `FLOW done`. In a `complete` epic, a
+        # conflict or a failed check after `done` is work to do, not an open item and not a question
         docs = {'../SKILL.md': (SKILLS / 'autopilot/SKILL.md'),
                 'autopilot-design': (SKILLS / 'autopilot-design/SKILL.md'),
                 'orchestrator.md': (SKILLS / 'autopilot/references/orchestrator.md'),
@@ -996,11 +996,12 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         for name, path in docs.items():
             text = re.sub(r'\s+', ' ', path.read_text(encoding='utf-8')).lower()
             for need in ('ready to merge', 'work to do', 'between `done` and the report',
-                         'correct it first'):
+                         'correct it first', '`complete`', '`incomplete`', '`result`'):
                 with self.subTest(file=name, need=need):
                     self.assertIn(need, text)
         end = re.sub(r'\s+', ' ', self.section('orchestrator.md', '## End the Flow'))
-        for need in (*rule[:1], 'only for an epic that is ready to merge', '`◆ ready to merge',
+        for need in ('work to do', 'at each end, `complete` or `incomplete`', '`◆ ready to merge',
+                     'Correct nothing in its draft', 'When a flow is `stopped`',
                      'normal merge', 'Never rebase', 'never force a push',
                      'never write to the base branch', 'ask no question'):
             with self.subTest(end=need):
@@ -1011,12 +1012,33 @@ class FlowEndAndNetworkDocs(unittest.TestCase):
         self.assertIn('only the user can act', line)
         done = self.section('driver.md', '## The Done State')
         for need in ('The epic gate of the conductor', '`design publish` by hand',
-                     'ready to merge'):
+                     'ready to merge', '| `complete` |', '| `incomplete` |', '| The end pass'):
             with self.subTest(done=need):
                 self.assertIn(need, done)
         ended = self.section(self.README, '## The End of a Flow')
         self.assertIn('only when the request can merge', ended)
         self.assertIn('not an open item', ended)
+        self.assertIn('`incomplete`', ended)
+
+    def test_no_document_says_that_a_driver_question_waits_with_no_end(self):
+        value = retry.show('answer_wait', retry.SHIPPED['answer']['wait'])
+        intro = ' '.join(self.text('response-times.md').split('## Critical or Trivial')[0].split())
+        for need in ('No question holds a flow with no end', '`answer_wait`', '`recovery = never`',
+                     'SIMPLE flow, of the design stage or of the epic step', 'one time'):
+            with self.subTest(need=need):
+                self.assertIn(need, intro)
+        for heading in ('### The Story Stages', '### The End Stages', '### The SIMPLE Stages'):
+            with self.subTest(heading=heading):
+                body = ' '.join(self.section('driver.md', heading).split())
+                self.assertRegex(body, r'`recovery`.{0,40} last deadline|`answer_wait` '
+                                       rf'\({value}\) is its last deadline')
+        login = self.section('driver.md', '## The Expired Login')
+        self.assertIn('`recovery` and `answer_wait` do not end it', login)
+        for path in sorted(SKILLS.rglob('*.md')):
+            text = ' '.join(path.read_text(encoding='utf-8').split())
+            with self.subTest(file=path.relative_to(SKILLS).as_posix()):
+                self.assertNotRegex(text, r'asks the user, with no timer|other story to go on has no '
+                                          r'timer|has no recommendation and no timer: it waits')
 
     def test_each_heading_of_a_reference_is_there_once(self):
         # the references name a part by its heading

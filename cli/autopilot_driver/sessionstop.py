@@ -18,12 +18,13 @@ is lost too: so a caller does not wait for ever for a session that is over.
 `conductheal.stop_old` stops the old sessions of a story with it, and `decidelost` the old models of a
 decision whose record is lost.
 
-Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard`, `procinfo` and `sessions`.
+Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard`, `procinfo`,
+`sessionlaunch` and `sessions`.
 """
 import json
 import time
 
-from . import common, control, decidelaunch, flows, guard, procinfo, sessions
+from . import common, control, decidelaunch, flows, guard, procinfo, sessionlaunch, sessions
 
 FAILED = (SystemExit, flows.FlowError, common.LockTimeout, OSError)
 ENDED, REGISTERING, STOPPED = 'ended', 'registering', 'stopped'
@@ -83,7 +84,7 @@ def refuse_unknown(folder):
     unknown = f'the state of the session {folder.name} cannot be read'
     if not all(meta.get(key) for key in ('target', 'argv', 'repo')):
         raise flows.FlowError(f'{unknown}, and no record names its runner')
-    if common.now() - (meta.get('created') or 0) < sessions.REGISTER_WAIT_S:
+    if common.now() - (meta.get('created') or 0) < sessionlaunch.REGISTER_WAIT_S:
         raise flows.FlowError(f'{unknown}, and its supervisor may still register')
     found = procinfo.process_list()
     if found is None or any('_supervise' in command and folder.name in command
@@ -98,7 +99,7 @@ def registering(newest, st):
     if st.get('status') != 'starting' or st.get('pid'):
         return False
     meta = common.read_json(folder_of(newest) / 'session.json', {}) or {}
-    return common.now() - (meta.get('created') or 0) < sessions.REGISTER_WAIT_S
+    return common.now() - (meta.get('created') or 0) < sessionlaunch.REGISTER_WAIT_S
 
 
 def stop(newest, why):

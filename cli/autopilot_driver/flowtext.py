@@ -49,7 +49,9 @@ def question_lines(q):
     """The facts and the commands of a head question; the form comes last (form_lines)."""
     ap, qid = 'AP', q['qid']
     left = q.get('auto_answer_in_s')
-    when = ('no auto-answer: waits for the user' if q.get('never_expires')
+    ends = q.get('decision') == 'recovery' and not q.get('recommended') and not q.get('never')
+    when = ('no auto-answer: its reason says what no reply does' if ends  # `askdeadline`
+            else 'no auto-answer: waits for the user' if q.get('never_expires')
             else f'auto-answer at {clock(left)}' if left is not None
             else 'not shown yet: its timer starts at question shown')
     mark = ' · REPLAY (shown to an earlier chat)' if q.get('replay') else ''

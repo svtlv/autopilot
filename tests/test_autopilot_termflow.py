@@ -194,8 +194,8 @@ class TerminalFlow(scenario.ScenarioCase):
         self.wait_for(lambda: self.decisions()[-1][1:3] == ('settled', 'asked'), 'the outcome')
         first.chooses(draft, 'accept')
         first.chooses(first.asks(IMPLEMENT), scenario.WORKTREE)
-        first.sees('No default: the question waits for you.')
-        [run] = [q for q in flows.flow_questions(self.flow) if q['decision'] == 'runtime']
+        first.sees('No default: no answer is taken for you.')
+        [run] = [q for q in flows.flow_questions(self.flow) if q['kind'] == 'text']
         self.assertEqual(self.lease()['owner'], termlease.owner_id())
 
         first.keyboard.interrupt()

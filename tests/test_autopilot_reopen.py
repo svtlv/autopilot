@@ -23,7 +23,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     cihost, common, conductend, conductentry, conductlaunch, conductor, conductover, conductrec,
     conductstop, conductwatch, epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover,
-    retry, runcmd, sessions, watchdogjob)
+    retry, runcmd, sessionlaunch, sessions, watchdogjob)
 
 FLOW = 'flow-reopen'
 PR = 'https://github.com/o/r/pull/9'
@@ -34,6 +34,10 @@ POINTS = ('reopen.story', 'reopen.retry', 'reopen.record', 'reopen.flow')
 
 class Killed(BaseException):
     """The process was killed at a crash point."""
+
+
+class OnePass(BaseException):
+    """The end of a conductor after one pass, with the result of the pass."""
 
 
 def cycle(*refs, exhausted=True):
@@ -84,7 +88,9 @@ class Case(unittest.TestCase):
                              'ci-failed': cycle('e:d1'),
                              'merge-conflict': cycle('e:d2', exhausted=False)}}},
                 commits={SHA: commit, HEAD: dict(commit, url=PR), OTHER: commit},
-                epic={'pr': PR, 'ask': {'qid': 'q3', 'why': 'ci-failed'}, 'base_since': OTHER})
+                epic={'pr': PR, 'ask': {'qid': 'q3', 'why': 'ci-failed'}, 'base_since': OTHER},
+                taken={'1': ['run'], '4': ['run'], 'epic': ['epic-publish'], 'design': ['start']},
+                given_up={'subject': 'epic', 'reason': 'no reply', 'cause': 'q3', 'action': None})
         for sid in ('1', '2', '4', 'epic'):
             retry.start(FLOW, 'fix', sid, 'ci-failed:0', 'd1')
 
@@ -190,8 +196,8 @@ class StoryProblems(Problem):
                 ('plan_session', 'plan-1', 'plan-1'), ('run_session', 'run-1', 'run-1'),
                 ('decision', f'{FLOW}.d3', 'd3'), ('ask', {'qid': 'q4'}, 'q4')):
             story[field] = value
-            self.assertEqual(conductover.cause_of(story, step), cause)
-        self.assertEqual(conductover.cause_of(story, dict(step, block_cause='q9')), 'q9')
+            self.assertEqual(flowdone.cause_of(story, step), cause)
+        self.assertEqual(flowdone.cause_of(story, dict(step, block_cause='q9')), 'q9')
 
     def test_an_open_problem_of_another_path_after_the_requeue_takes_its_place(self):
         retry.problem(FLOW, 'ci', '1', SHA, 'no proof')
@@ -347,6 +353,8 @@ class Reopen(Case):
                          ('running', 'stories', 'stories'))
         self.assertEqual((rec['refused'], rec['restarts'], rec['restart_mark']), (None, 0, None))
         self.assertEqual(rec['epic'], {'pr': PR, 'ask': None, 'base_since': HEAD})
+        self.assertEqual((rec['taken'], rec['given_up']),  # a timer can take an option again
+                         ({'4': ['run'], 'design': ['start']}, None))
         one = rec['stories']['1']
         self.assertEqual(one['allowance'], {})
         self.assertEqual((one['fix']['ci-failed']['base'], one['fix']['ci-failed']['exhausted']),
@@ -793,6 +801,39 @@ class Conduct(CommandCase):
         self.assertEqual(self.notes('the flow does not open again'), 1)
         self.assertEqual(conductwatch.work_left(FLOW)[1], None)
 
+    def test_a_merged_request_ends_a_record_that_the_reopening_wrote(self):
+        self.epic()
+        self.kill_at('reopen.record', '1')
+        self.assertEqual(self.rec()['state'], 'running')
+        self.seen = cihost.Read('merged')
+        ran = self.passes()
+
+        def crash(point):
+            if point == 'reopen.dropped':
+                raise Killed()
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            conductentry.conduct(FLOW)
+        self.assertIn(flowreopen.MARK, self.info())  # a kill between the two writes: once more
+        self.assertEqual(conductentry.conduct(FLOW)['conductor'], 'idle')
+        self.assertEqual((self.rec()['state'], self.info()['state'], ran), ('done', 'done', []))
+        self.assertNotIn(flowreopen.MARK, self.info())
+
+    def test_a_reopening_that_another_process_completes_keeps_its_record(self):
+        """The mark goes while `drop_mark` waits for the flow lock: the flow is open."""
+        self.epic()
+        self.kill_at('reopen.record', '1')
+        real = flows.load_flow
+
+        def completed(flow):
+            info = real(flow)
+            with mock.patch.object(flows, 'load_flow', real):
+                flowreopen.reopen(flow)
+            return info
+        with mock.patch.object(flows, 'load_flow', completed):
+            flowreopen.drop_mark(FLOW, 'x')
+        self.assertEqual((self.rec()['state'], self.info()['state']), ('running', 'active'))
+        self.assertEqual(self.notes('the flow does not open again'), 0)
+
     def test_a_stop_between_the_check_and_the_reopening_gives_idle(self):
         self.kill()
         ran = self.passes()
@@ -851,7 +892,7 @@ class Launch(Case):
         job = mock.Mock(method='popen', attempts=[], pid=1)
         for name, new in (('start_job', lambda *a, **kw: job),
                           ('wait_for_registration', lambda *a: (False, {'status': 'running'}))):
-            patcher = mock.patch.object(sessions, name, new)
+            patcher = mock.patch.object(sessionlaunch, name, new)
             patcher.start()
             self.addCleanup(patcher.stop)
         patcher = mock.patch.object(watchdogjob, 'session_start')
@@ -861,14 +902,14 @@ class Launch(Case):
 
     def launch(self, kind='run', **meta):
         common.write_json(self.sdir / 'session.json', {'kind': kind, 'flow': FLOW, **meta})
-        sessions.launch_supervisor(self.sdir, self.repo, FLOW)
+        sessionlaunch.launch_supervisor(self.sdir, self.repo, FLOW)
 
     def refused(self, text):
         before = self.files()
         for kind in ('run', 'plan'):
             out = io.StringIO()
             with self.subTest(kind=kind), contextlib.redirect_stdout(out), \
-                    mock.patch.object(sessions, 'start_job') as start, \
+                    mock.patch.object(sessionlaunch, 'start_job') as start, \
                     self.assertRaises(SystemExit):
                 self.launch(kind)
             start.assert_not_called()
@@ -936,7 +977,7 @@ class Launch(Case):
         self.epic()
         out = io.StringIO()
         with mock.patch.object(flowreopen, 'reopen', side_effect=flows.FlowError('a stop came')), \
-                mock.patch.object(sessions, 'start_job') as start, \
+                mock.patch.object(sessionlaunch, 'start_job') as start, \
                 contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             self.launch()
         start.assert_not_called()
@@ -994,6 +1035,197 @@ class Launch(Case):
         self.seen = None
         self.launch()
         self.assertNotIn('reopened', self.info())
+
+
+class LateLaunch(Case):
+    """`launch_supervisor` waits for the flow lock while another launch of the session holds it."""
+
+    def launch_after(self, state):
+        """What a launch does that finds this state after its wait; (result, output, starts)."""
+        self.write_flow(kind='simple', state='active', steps={}, reopened=self.now)
+        sdir = common.state_root() / 'sessions' / '20261224-100000-run-aaaa'
+        common.write_json(sdir / 'session.json', {'kind': 'run', 'flow': FLOW})
+        common.write_json(sdir / 'state.json', {'status': 'starting'})
+        out, got = io.StringIO(), []
+
+        def launch():
+            try:
+                got.append(sessionlaunch.launch_supervisor(sdir, self.repo, FLOW))
+            except SystemExit:
+                got.append('refused')
+        with mock.patch.object(common, 'LOCK_WAIT_S', 30), contextlib.redirect_stdout(out), \
+                mock.patch.object(sessionlaunch, 'start_job') as start:
+            with common.file_lock(self.folder / 'flow.lock'):
+                thread = threading.Thread(target=launch)
+                thread.start()
+                time.sleep(0.3)
+                self.assertEqual(got, [])
+                common.write_json(sdir / 'state.json', state)
+            thread.join(30)
+        self.assertTrue((sdir / 'session.json').is_file())
+        return got[0], out.getvalue(), start.call_count
+
+    def test_a_supervisor_that_registered_gets_no_second_one(self):
+        self.assertEqual(self.launch_after({'status': 'running', 'pid': os.getpid()}),
+                         (None, '', 0))
+
+    def test_a_launch_that_failed_in_the_meantime_gives_its_reason(self):
+        got, out, starts = self.launch_after({'status': 'failed', 'last_error': 'no job manager'})
+        self.assertEqual((got, starts), ('refused', 0))
+        self.assertIn('no job manager', out)
+
+
+class Unstarted(CommandCase):
+    """A run of an ended SIMPLE flow: a kill after the record names it and before its supervisor
+    starts. One pass of a new conductor follows. The job of the supervisor is a fake."""
+
+    RUN = '20261224-100000-run-aaaa'
+
+    def setUp(self):
+        super().setUp()
+        self.repo = os.path.realpath(self.repo)
+        self.jobs, self.job_fails = [], False
+        for target, name, new in (
+                (sessionlaunch, 'start_job', self.start_job),
+                (watchdogjob, 'session_start', mock.Mock()),
+                (sessions, 'require_tools', mock.Mock(return_value='/fake/ralphex')),
+                (common, 'git_root', lambda: self.repo),
+                (conductor.Conductor, 'run', lambda conductor_: self.one_pass(conductor_))):
+            patcher = mock.patch.object(target, name, new)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(os.chdir, os.getcwd())
+        self.sdir = common.state_root() / 'sessions' / self.RUN
+
+    def start_job(self, sdir, repo, force=None):
+        """The supervisor registers, or it exits first."""
+        self.jobs.append(sdir.name)
+        if not self.job_fails:
+            common.write_json(sdir / 'state.json', {
+                'status': 'running', 'pid': os.getpid(), 'pid_token': common.own_token()})
+        return mock.Mock(method='popen', attempts=[], pid=1,
+                         poll=lambda: 1 if self.job_fails else None)
+
+    def one_pass(self, conductor_):
+        self.addCleanup(conductor_.leases.close)
+        raise OnePass(conductor_.step())
+
+    def conduct(self):
+        """`flow conduct` with one pass: its result, or None when the conductor goes on."""
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                return conductentry.conduct(FLOW, 'watchdog')
+        except OnePass as end:
+            return end.args[0]
+
+    def killed_launch(self, point):
+        """The user starts a new run of the ended flow; a kill comes at the crash point."""
+        self.write_flow(kind='simple', state='done', steps={}, task='x', publish_choice='pr',
+                        publish={'pr': PR, 'session': 'old', 'done': True})
+        conductrec.update(FLOW, state='done', step='done', stories={'simple': {
+            'stage': 'publish', 'run_session': 'old', 'plan_file': 'docs/plans/p.md',
+            'published': {'pr': PR}}})
+        common.write_json(self.sdir / 'session.json', {
+            'kind': 'run', 'flow': FLOW, 'repo': self.repo, 'target': 'docs/plans/p.md',
+            'argv': ['ralphex'], 'cli_args': [], 'created': self.now})
+        common.write_json(self.sdir / 'state.json', {'status': 'starting', 'seq': 0, 'events': []})
+
+        def crash(name):
+            if name == point:
+                raise Killed()
+        with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
+            sessionlaunch.launch_supervisor(self.sdir, self.repo, FLOW)
+        self.assertEqual((self.jobs, self.rec()['stories']['simple']['run_session']),
+                         ([], self.RUN))
+
+    def status(self):
+        return common.read_json(self.sdir / 'state.json')['status']
+
+    def asked(self):
+        return [q for q in flows.flow_questions(FLOW) if q['state'] == 'open']
+
+    def test_the_runner_starts_one_time(self):
+        for point in ('reopen.record', 'reopen.flow'):
+            with self.subTest(point=point):
+                self.jobs.clear()
+                self.killed_launch(point)
+                for _ in range(3):
+                    self.assertIsNone(self.conduct())
+                self.assertEqual((self.jobs, self.status()), ([self.RUN], 'running'))
+                self.assertEqual((self.info()['state'], self.rec()['state'], self.asked()),
+                                 ('active', 'waiting', []))
+
+    def test_nothing_starts_when_the_final_request_is_merged(self):
+        self.seen = cihost.Read('open')
+        for point in ('reopen.record', 'reopen.flow'):
+            with self.subTest(point=point):
+                self.killed_launch(point)
+                self.seen = cihost.Read('merged')
+                for _ in range(2):
+                    self.assertIn(self.conduct()['conductor'], ('done', 'idle'))
+                self.assertEqual((self.jobs, self.asked()), ([], []))
+                self.assertEqual((self.info()['state'], self.rec()['state']), ('done', 'done'))
+                self.assertNotIn(flowreopen.MARK, self.info())
+                self.assertIsNone(conductwatch.work_left(FLOW)[1])
+                self.seen = cihost.Read('open')
+
+    def test_nothing_starts_after_a_published_run_whose_request_is_merged(self):
+        """A kill came at the start of a newer run, before the record named it."""
+        self.seen = cihost.Read('open')
+        self.killed_launch('reopen.flow')
+        old = self.sdir.with_name('old')
+        common.write_json(old / 'session.json', {'kind': 'run', 'flow': FLOW, 'repo': self.repo,
+                                                 'target': 'docs/plans/p.md', 'created': self.now - 9})
+        common.write_json(old / 'state.json', {'status': 'done', 'pid': 99_999_999})
+        self.write_flow(kind='simple', state='active', steps={}, task='x', publish_choice='pr',
+                        reopened=self.now, publish={'pr': PR, 'session': 'old', 'done': True})
+        conductrec.update_story(FLOW, 'simple', stage='publish', run_session='old',
+                                published={'pr': PR})
+        self.seen = cihost.Read('merged')
+        for _ in range(2):
+            self.assertIn(self.conduct()['conductor'], ('done', 'idle'))
+        self.assertEqual((self.jobs, self.asked(), self.info()['state']), ([], [], 'done'))
+
+    def test_a_late_supervisor_of_a_merged_flow_finds_the_end_of_its_session(self):
+        self.killed_launch('reopen.flow')
+        self.seen = cihost.Read('merged')
+        self.conduct()
+        self.assertEqual(self.status(), 'stopped')  # `SupervisorCore.register` leaves it alone
+
+    def test_a_supervisor_that_registers_first_keeps_the_flow_open(self):
+        self.killed_launch('reopen.flow')
+        self.seen = cihost.Read('merged')
+        real = flowdone.close_run
+
+        def close_run(flow, why, unless):
+            self.start_job(self.sdir, self.repo)
+            return real(flow, why, unless=unless)
+        with mock.patch.object(flowdone, 'close_run', close_run):
+            self.assertIsNone(self.conduct())
+        self.assertIsNone(self.conduct())
+        self.assertEqual((self.info()['state'], self.status(), len(self.jobs)),
+                         ('active', 'running', 1))
+
+    def test_a_start_that_fails_asks_and_try_again_starts_it(self):
+        self.killed_launch('reopen.flow')
+        self.job_fails = True
+        for _ in range(2):
+            self.assertIsNone(self.conduct())
+        [q] = self.asked()
+        self.assertIn('could not start the run', q['question'])
+        self.assertEqual((self.jobs, self.status()), ([self.RUN], 'failed'))
+        self.job_fails = False
+        questions.answer(q['qid'], choice=q['options'].index('Try again') + 1)
+        for _ in range(2):
+            self.assertIsNone(self.conduct())
+        self.assertEqual((self.jobs, self.status(), self.asked()),
+                         ([self.RUN] * 2, 'running', []))
+
+    def test_a_request_that_cannot_be_read_asks_and_starts_nothing(self):
+        self.killed_launch('reopen.flow')
+        self.seen = None
+        self.assertIsNone(self.conduct())
+        self.assertEqual((len(self.asked()), self.jobs, self.info()['state']), (1, [], 'active'))
 
 
 if __name__ == '__main__':

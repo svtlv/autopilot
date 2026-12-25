@@ -259,7 +259,8 @@ def view(q, questions):
             'answer': q.get('answer'), 'delivered': q.get('delivered'),
             'story': q.get('story'), 'design_review': q.get('design_review'),
             'accepted': q.get('accepted'), 'accept_error': q.get('accept_error'),
-            **{k: q[k] for k in ('edited_file', 'stale_reason', 'kept_answer', 'shown_by') if q.get(k)}}
+            **{k: q[k] for k in ('edited_file', 'stale_reason', 'kept_answer', 'shown_by',
+                                'never') if q.get(k)}}
 
 
 def design_review(flow, info, path, kind):
@@ -494,7 +495,7 @@ def extend(qid, by='30m', never=False):
         if seconds is None:
             q.update(never=True, deadline=None, remind_at=None, reminded=False)
         else:
-            q.update(never=False, extended_s=seconds)
+            q.update(never=False, extended_s=seconds, extended_at=now())  # see askdeadline
             if q.get('shown'):
                 start_timer(q, seconds, remind=False)
         save(q)

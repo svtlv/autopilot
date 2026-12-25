@@ -9,8 +9,9 @@ import time
 from pathlib import Path
 
 from . import (
-    account, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore, guard, jobs,
-    journal, loginwait, procinfo, questions, sessioncarry, sessions, uncommitted)
+    account, capabilities, chataccount, common, decidelaunch, decidelegacy, decidestore,
+    decidetries, guard, jobs, journal, loginwait, procinfo, questions, sessioncarry, sessionlaunch,
+    sessions, uncommitted)
 from .common import (
     die, emit, log_decision, now, read_json, session_active, session_dir, state_root, write_json)
 from .flows import FlowError, load_flow, record_step, step_id
@@ -27,7 +28,7 @@ SESSION_KEYS = ('start_branch', 'kind', 'target', 'repo', 'argv', 'cli_args', 'o
 # plan_got_rules: a resume of this session changed its plan)
 FIRST_START_KEYS = ('source_repo', 'worktree', 'op_id', 'restore_from', 'restart_by',
                     'plan_got_rules')
-RESUME_STEPS = ('stop-orphan', 'carry', 'launch', 'rebind', 'record-step')
+RESUME_STEPS = ('stop-orphan', 'carry', decidetries.HEAD_STEP, 'launch', 'rebind', 'record-step')
 ORPHAN_GONE_S = 10  # how long a stopped orphan runner may still be there
 PLAIN = '[A-Za-z0-9_./-]'  # what ps and Windows show as it is
 # what stands between two plain words in a shown command line: an escape of ps, or any other
@@ -91,7 +92,7 @@ def stop_here(sdir, moved, after_task, cancel, by, reason):
     inbox."""
     st = read_json(sdir / 'state.json', {}) or {}
     meta = read_json(sdir / 'session.json', {}) or {}
-    deadline = time.monotonic() + sessions.REGISTER_WAIT_S
+    deadline = time.monotonic() + sessionlaunch.REGISTER_WAIT_S
     while moved and st.get('status') == 'starting' and not st.get('pid'):
         if time.monotonic() >= deadline:
             common.atomic_write(sdir / 'inbox' / f'{time.time_ns()}.json',
@@ -182,11 +183,11 @@ def resume_session(sdir, meta, account_record=None, by=None):
     journal open, and the watchdog would start the reserved session beside the new one.
 
     The session id is reserved when the journal begins. stop-orphan ends the runner that a lost
-    supervisor left, carry copies its conversation files to the new account, launch starts the
-    reserved session once, rebind moves the open questions to it and record-step points the story
-    to it; a busy flow lock leaves the journal open, so
-    a rerun records the story. A rerun after the journal is gone reports the active or finished
-    session that resumed sdir and starts no second runner.
+    supervisor left, carry copies its conversation files to the new account, decision-head saves the
+    branch tip of a decision model that ended (`decidetries.save_head`), launch starts the reserved
+    session once, rebind moves the open questions to it and record-step points the story to it; a
+    busy lock leaves the journal open, so a rerun records the story. A rerun after the journal is
+    gone reports the active or finished session that resumed sdir and starts no second runner.
     """
     source = unfinished_source(sdir.name, meta)
     if source:
@@ -220,6 +221,7 @@ def resume_session(sdir, meta, account_record=None, by=None):
             raise
         target = j.data.get('account') or account.current()
         sessioncarry.carry_step(j, sdir, meta, target)  # before the runner can start
+        decidetries.save_head(j, meta, bool(sessions.launched(new)))  # before it too
         extra = dict(resume_extra(meta), restore_from=old, account=target,
                      **({'restart_by': by} if by else {}))
         if switch and (account_record or chataccount.moved_parts(meta, target)):
@@ -374,7 +376,7 @@ def end_unregistered(sdir, why):
     """Mark a session that no supervisor registered as stopped, under its register lock. A
     supervisor of that launch that starts late finds the mark and leaves the session alone
     (`SupervisorCore.register`), so it never runs the job of the replacement a second time."""
-    with sessions.register_lock(sdir):
+    with sessionlaunch.register_lock(sdir):
         st = read_json(sdir / 'state.json', {}) or {}
         if not st.get('pid') and st.get('status') not in sessions.ENDED:
             write_json(sdir / 'state.json', dict(st, status='stopped', last_error=why,

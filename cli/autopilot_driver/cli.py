@@ -28,7 +28,8 @@ from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
     cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
     cmd_flow_status, cmd_flow_stop)
-from .flowwatch import cmd_flow_list, cmd_flow_next
+from .flowlist import cmd_flow_list
+from .flowwatch import cmd_flow_next
 from .termcmd import cmd_flow_start, cmd_flow_watch
 from .recovertext import cmd_flow_recover
 from .switchreport import cmd_watchdog_move, SessionSwitch
@@ -413,7 +414,8 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_next)
     s = flow.add_parser('recover', help='after a kill: one action for each lost session, unfinished '
                                         'operation and lost conductor (it changes nothing, except a '
-                                        'new job for a decision whose old plugin is gone)')
+                                        'new job for a decision whose old plugin is gone, and the '
+                                        'end of a flow whose conductor the watchdog gave up)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)

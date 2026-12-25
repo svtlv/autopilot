@@ -21,7 +21,8 @@ from ..capabilities import (codex_fallback_args, codex_fallback_blocker, review_
                             runner_has_design)
 from ..events import model_setup
 from ..flows import launch_problem
-from ..sessions import ENDED, register_lock, runner_of, write_shims
+from ..sessionlaunch import register_lock
+from ..sessions import ENDED, runner_of, write_shims
 from ..uncommitted import RESUME_LOST
 from ..watch import tail_run, WAIT_QUIET
 from .launch import LaunchMixin, ResumeBlocked

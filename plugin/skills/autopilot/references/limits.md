@@ -364,7 +364,7 @@ it is known, the reset time. Who acts depends on the session:
 |---|---|
 | The run of a flow | The conductor. In the external review with `rule: skip-review`, it starts the run again with no review. Else a decision model asks the user ("The Story Stages" in `driver.md`). |
 | The plan session of a story | The conductor asks the `plan` question. With no reply, only this story is blocked. |
-| The design session, or the plan session of a SIMPLE flow | The conductor asks the user, with no timer. |
+| The design session, or the plan session of a SIMPLE flow | The conductor asks the user (`recovery`, 15 min). With no reply, it starts a new session one time. When that fails too, the flow ends `done` and `incomplete`, and its problem names the action of the user. |
 | A session with no flow | This chat, with the table below. |
 
 In a flow, relay the question of the queue and add none of your own. `AP resume

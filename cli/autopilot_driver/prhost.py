@@ -1,5 +1,5 @@
-"""The pull and merge requests on the host (gh or glab): look up, open, make ready, and the
-record of each request in `flow.json`.
+"""The pull and merge requests on the host (gh or glab): look up, open, change the draft state and
+the text, and the record of each request in `flow.json`.
 
 `remember` keeps the identity of a request in `requests[<branch>]` of flow.json. `find` reads
 this record before anybody opens a request, so a closed or merged request is not opened again.
@@ -10,8 +10,9 @@ import json
 import math
 import re
 import shutil
+from urllib.parse import quote
 
-from . import common
+from . import cihost, common
 from .flows import edit_flow, load_flow
 from .ini import scrub
 from .remotes import remote_host, repo_args, safe_url, view_argv
@@ -23,8 +24,9 @@ TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
     r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED), re.IGNORECASE)
-# the error of a host with no draft requests (gh), and of an old glab with no such option
-NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft')
+# the error of a host with no draft requests (gh), and of an old gh or glab with no such option
+NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft',
+             'unknown flag: --undo')
 # the state words of gh and glab; a `locked` merge request is one that GitLab merges now
 STATES = {'open': 'open', 'opened': 'open', 'locked': 'open', 'merged': 'merged',
           'closed': 'closed'}
@@ -58,8 +60,15 @@ def error_line(text, most=None):
 
 
 def no_drafts(text):
-    """True for the error of a host or a tool that cannot open a draft request."""
+    """True for the error of a host or a tool that has no draft requests."""
     return any(mark in (text or '') for mark in NO_DRAFTS)
+
+
+def refusal(text):
+    """The line of a failed command that says why, with no secret. The line about drafts comes first:
+    the usage text of an old tool can follow it."""
+    said = next((line for line in (text or '').splitlines() if no_drafts(line)), None)
+    return (scrub(said or '') or error_line(text))[:300]
 
 
 def open_pr_of(folder, host, branch, url):
@@ -103,19 +112,19 @@ def forked(host, item):
     return item.get('source_project_id') != item.get('target_project_id')
 
 
-def read_host(folder, branch, argv, kind):
-    """The JSON value (of type kind) that the command argv prints; PrLookupError when it fails."""
+def read_host(folder, what, argv, kind):
+    """The JSON value (of type kind) that the command argv prints; PrLookupError when it fails. what:
+    the branch or the request that it reads."""
     code, out = common.run_quiet(argv, cwd=folder, timeout=60, stderr='on-failure')
     try:
         found = json.loads(out) if code == 0 else None
     except ValueError:
         found = None
     if not isinstance(found, kind):
-        # the branch comes last: the conductor keeps only the start of a long message
+        # `what` comes last: the conductor keeps only the start of a long message
         raise PrLookupError(
-            f"{LOOKUP_FAILED}: {error_line(out)[:160]} ({argv[0]} exit {code}); branch "
-            f'{branch}: check the network and the login of the tool, then run the same command '
-            'again')
+            f'{LOOKUP_FAILED}: {error_line(out)[:160]} ({argv[0]} exit {code}); {what}: check the '
+            'network and the login of the tool, then run the same command again')
     return found
 
 
@@ -148,7 +157,7 @@ def listed(folder, host, branch, url):
                 GH_FIELDS + ',isCrossRepository,createdAt']
     else:
         argv = ['glab', 'mr', 'list', '--source-branch', branch, '--all', '--output', 'json']
-    found = read_host(folder, branch, argv + repo_args(url, folder), list)
+    found = read_host(folder, f'branch {branch}', argv + repo_args(url, folder), list)
     return [(request_of(host, item), epoch(item.get('createdAt' if github else 'created_at')))
             for item in found if isinstance(item, dict) and not forked(host, item)]
 
@@ -166,7 +175,7 @@ def find(flow, folder, host, branch, url):
     record = (info.get('requests') or {}).get(branch) or {}
     recorded = None
     if record.get('url'):
-        item = read_host(folder, branch, view_argv(host, record['url'], GH_FIELDS), dict)
+        item = read_host(folder, f'branch {branch}', view_argv(host, record['url'], GH_FIELDS), dict)
         recorded = request_of(host, item)
         recorded['url'] = recorded['url'] or record['url']
         if recorded['state'] == 'open':
@@ -213,8 +222,16 @@ def reuse_pr(existing, branch, base, strict=False):
             **({'draft': True} if existing.get('draft') else {})}
 
 
-def create_pr(folder, host, url, branch, base, title, body, draft):
-    """Open a new pull or merge request of branch into base: (pr, skipped reason)."""
+def create_pr(folder, host, url, branch, base, title, body, draft, normal=False):
+    """Open a new pull or merge request of branch into base: (pr, skipped reason). normal: a host or a
+    tool with no draft requests gets a normal one in place of the draft."""
+    pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
+    if normal and draft and not pr and no_drafts(skipped):
+        return _create(folder, host, url, branch, base, title, body, False)
+    return pr, skipped
+
+
+def _create(folder, host, url, branch, base, title, body, draft):
     if host == 'github':
         argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', title,
                 '--body', body] + (['--draft'] if draft else [])
@@ -226,9 +243,7 @@ def create_pr(folder, host, url, branch, base, title, body, draft):
     code, msg = common.run_quiet(argv, cwd=folder, timeout=120, label='pr-create')
     link = re.findall(r'https?://\S+', msg or '')
     if code != 0 or not link:
-        # a usage text can follow the line of an old tool, so this line is not the last one
-        said = next((line for line in (msg or '').splitlines() if no_drafts(line)), None)
-        return None, 'pull request not created: ' + (scrub(said or '') or error_line(msg))[:300]
+        return None, f'pull request not created: {refusal(msg)}'
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
@@ -270,12 +285,14 @@ def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False
                   'request_state': state, 'request_url': found['url']}
 
 
-def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None):
+def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None,
+            normal=False):
     """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
     that blocks a new one also 'request_state' and 'request_url'.
 
     The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
-    and strict). The request that is used or opened is recorded at once (`remember`).
+    and strict). The request that is used or opened is recorded at once (`remember`). normal: see
+    `create_pr`.
     """
     host, why = pr_tool(folder, url)
     if why:
@@ -285,7 +302,7 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
         return {'pr': None, **blocked}
     skipped = None
     if not pr:
-        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal)
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}
@@ -293,11 +310,43 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
 
 def mark_ready(folder, host, url):
     """Take the open request at url out of draft: None, or why it stays a draft."""
+    return set_draft(folder, host, url, False)
+
+
+def set_draft(folder, host, url, draft):
+    """Make the open request at url a draft, or take it out of draft: None, or why it did not
+    change."""
     # the URL names the repository too; glab takes only the number, so the repository is apart
-    argv = ['gh', 'pr', 'ready', url] if host == 'github' else \
-        ['glab', 'mr', 'update', url.rstrip('/').rsplit('/', 1)[-1], '--ready',
-         '--repo', url.split('/-/')[0]]
+    argv = ['gh', 'pr', 'ready', url, *(['--undo'] if draft else [])] if host == 'github' else \
+        ['glab', 'mr', 'update', url.rstrip('/').rsplit('/', 1)[-1],
+         '--draft' if draft else '--ready', '--repo', url.split('/-/')[0]]
     code, msg = common.run_quiet(argv, cwd=folder, timeout=60)
     if code == 0:
         return None
-    return 'the pull request stays a draft: ' + error_line(msg, 300)
+    return ('the pull request does not become a draft: ' + refusal(msg) if draft
+            else 'the pull request stays a draft: ' + error_line(msg, 300))
+
+
+def request_at(folder, host, url):
+    """The request at url now: the fields of `request_of`, and its `text`. PrLookupError when the host
+    cannot be read."""
+    item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS + ',body'), dict)
+    return {**request_of(host, item),
+            'text': item.get('body' if host == 'github' else 'description') or ''}
+
+
+def set_text(folder, url, text):
+    """Replace the whole text of the request at url: None, or why the host did not take it. It uses the
+    API: the edit command of an old gh also reads the project boards, which GitHub removed."""
+    place = cihost.host_of(url, folder)
+    if place is None:
+        return f'no request of a known host is at {safe_url(url)}'
+    if place.tool == 'gh':
+        path, field, method = f'repos/{place.project}/pulls/{place.number}', 'body', 'PATCH'
+    else:
+        project = quote(place.project, safe='')
+        path, field, method = (f'projects/{project}/merge_requests/{place.number}', 'description',
+                               'PUT')
+    status, out = cihost.call(place, path, '-f', f'{field}={text}', method=method)
+    return None if status == 200 \
+        else 'the text of the pull request did not change: ' + error_line(out, 300)

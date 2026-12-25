@@ -3,13 +3,13 @@ and the question text. `WITH_NO_PROOF` has the texts of a story with no proof fo
 no question: `proof_key` gives its key, and `write_problem` and `solve_problems` write the problem of
 the commit, also for the final request. The texts hold ids and fixed words only, never repository text.
 
-`conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepic` for the epic step
-(`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. The epic
-questions have no timer, except `epic-no-pr`: no other story can go on, so only the user stops the
-flow (`NO_TIMER`).
+`conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepicask` for the epic step
+(`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. Each question
+of the epic step recommends the option that lets the flow go on, and a timer takes it one time. Only
+`epic-user` has no such option.
 
 Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory` and `retry`. Only `conductend`,
-`conductepic` and `publishretry` import it.
+`conductepicask`, `conductepic` and `publishretry` import it.
 """
 from . import ciwait, conductfix, conductpush, epicstory, retry
 
@@ -53,26 +53,24 @@ PROOF = 'ci'  # the class of the problem of a commit with no proof for its merge
 FINISH = 'Finish with no pull request'
 EPIC_PUBLISH, EPIC_NO_PR = 'epic-publish', 'epic-no-pr'
 EPIC_USER = 'epic-user'  # only the user can act on the final pull request (the gate, Story 14)
-NO_TIMER = (EPIC_PUBLISH, CI, MERGE, EPIC_USER)  # the epic questions that can only stop the flow
-WAITS = 'No other story can go on: it waits for your reply'
-EPIC_ASKS = {  # why: (options, reason) of the questions of the epic step
+GO_ON = 2  # the number of `Try again`: a timer takes it one time
+EPIC_ASKS = {  # why: (options, reason, the number of the recommended option or None)
     EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, or the base could not be '
-                   f'merged into the epic branch, or a session of the flow is still live; {LOG}. '
-                   f'{WAITS}'),
+                   f'merged into the epic branch; {LOG}', GO_ON),
     EPIC_NO_PR: ([FINISH, TRY_AGAIN], 'the integration branch is pushed, and its pull request is '
-                 f'not open; {LOG}'),
+                 f'not open; {LOG}', 1),
     CI: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the failed checks of the '
-         f'final pull request is reached; {LOG}. {WAITS}'),
+         f'final pull request is reached; {LOG}', GO_ON),
     MERGE: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the conflict of the final '
-            f'pull request is reached; {LOG}. {WAITS}'),
+            f'pull request is reached; {LOG}', GO_ON),
     EPIC_USER: ([STOP_FLOW, TRY_AGAIN], 'only you can act on the final pull request (a login, a '
-                f'lost network, a check that cannot run or a closed request); {LOG}. {WAITS}'),
+                f'lost network, a check that cannot run or a closed request); {LOG}', None),
 }
 
 
 def epic_fix_text(why, flow):
     """The fixed text of the limit question of the fix cycle of the epic (`epicstory`): the flow id
-    only. Its only options are `Stop the flow` and `Try again`, and it has no timer."""
+    only. Its only options are `Stop the flow` and `Try again`."""
     text = {CI: f'The checks of the final pull request of the epic of flow {flow} failed, and no '
                 'fix attempt is left.',
             MERGE: f'The final pull request of the epic of flow {flow} has a conflict with its '

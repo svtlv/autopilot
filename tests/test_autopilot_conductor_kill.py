@@ -640,7 +640,7 @@ class EndKill(StoryCase):
 
 # `design publish` of an epic entry: it writes the request into flow.json and logs each call
 EPIC_PUBLISH = textwrap.dedent('''\
-    def publish_epic(flow, body=None, title=None, close=True):
+    def publish_epic(flow, body=None, title=None, close=True, draft=False):
         with open(os.environ['FAKE_PUBLISH_LOG'], 'a', encoding='utf-8') as log:
             log.write(f'close={close}\\n')
         with flows.edit_flow(flow) as info:

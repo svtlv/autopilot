@@ -165,7 +165,7 @@ def check(head):
     return sha, verdict
 
 
-if args[:1] == ['api']:
+if args[:1] == ['api'] and 'PATCH' not in args:
     if args[-1] == 'graphql' or 'graphql' in args:
         number = next(a for a in args if a.startswith('number=')).partition('=')[2]
         [pr] = [p for p in prs if p['url'].endswith(f'/{number}')]
@@ -530,7 +530,9 @@ class Scenario(EndGitCase):
         [problem] = retry.problems(self.flow).values()
         self.assertEqual((problem['what'], problem['state']),
                          (conductasks.WITH_NO_PROOF[conductasks.NO_REQUEST][0], 'open'))
-        self.assertEqual(self.flow_json(self.flow)['state'], 'active')  # its work did not end
+        info = self.flow_json(self.flow)  # no story is merged: the flow ends with no final request
+        self.assertEqual((info['state'], info['result'], info['epic'].get('pr')),
+                         ('done', 'incomplete', None))
         # the manual command gives no way around the proof
         with self.assertRaisesRegex(flows.FlowError, 'no check result permits the merge'):
             epicmerge.merge_step(self.flow, '1')

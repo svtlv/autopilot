@@ -38,9 +38,10 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` finds what the kill stopped and changes nothing. One
-exception: a decision model whose job names a gone plugin path gets a new
-`job.md` and starts again.
+**Note:** `flow recover` finds what the kill stopped and changes nothing. Two
+exceptions: a decision model whose job names a gone plugin path gets a new
+`job.md` and starts again, and a flow whose conductor the watchdog gave up goes
+on to its end ("The end pass" in `driver.md`).
 Work outside a flow (`AP flow list` does not show it) needs only one command.
 
 In a new chat, after "Continue where you left off" or after a wake-up, check
@@ -221,7 +222,7 @@ it goes on.
 |---|---|---|
 | A run cannot reach its API | The supervisor. It waits up to `network_wait` (24 hours by default) and starts the same step again ("The Lost Network" in `driver.md`) | Nothing. After that time, the run is `failed` with the category `network`: the chat runs `AP resume <session>` when the network is on |
 | The CI checks cannot be read | The conductor. A read with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
-| The conductor cannot reach the network | The conductor. A later pass tries the step again, also after a new start by the watchdog ("The Conductor" in `driver.md`) | Nothing. A publish or a merge that has no network for `network_wait` gives a problem and a question |
+| The conductor cannot reach the network | The conductor. A later pass tries the step again, also after a new start by the watchdog ("The Conductor" in `driver.md`) | Nothing. A publish or a merge that has no network for `network_wait` gives a problem and a question. With no reply, the driver goes on as for each other question |
 | The chat ends or stops, and a session still runs | The supervisor wakes the chat when the run needs it ("Waking the Chat" in `control.md`) | Nothing. With a notification only: open the chat. For a flow that only a terminal watched, run `autopilot flow watch --flow <flow>` |
 | The chat ends or stops, and nothing of the flow runs | The watchdog. 10 minutes after the machine is awake, with the network on, it sends one line, then 3 more, 30 minutes apart ("The Idle Wake-up" in `driver.md`) | Nothing. With a notification only: open the chat, or run `autopilot flow watch --flow <flow>` for a flow of a terminal. On Windows in a terminal that cannot be typed into: write "continue" |
 | No chat came after the 4 lines, or the flow had no activity for 24 hours | Nobody | Write "continue" in the chat, or run `AP flow recover --flow <flow>` in a new one |
@@ -504,7 +505,8 @@ and the items that `flow recover` gives it:
 | The chat ends while the flow runs | A new chat runs `AP flow recover --flow <flow>` and does the action of each item ("Recover the Flow" in `orchestrator.md`). Write no command by hand. |
 | `flow next` reports `LOST session` | The supervisor exited. Run `AP flow recover --flow <flow>`. The watchdog resumes the session, for a run and for a plan session (the story stays on the session), and the conductor follows it. |
 | `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it gives one `continue` item, `AP flow conduct --flow <flow>`. Run it in the background. The watchdog may start the conductor first, and a second start is harmless. |
-| `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. Read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
+| `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). To continue it before its end, read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. After the end, write the final report. A requeue opens the flow again. |
+| A flow ended `done` with the result `incomplete` | At least one problem is open. Write the final report, and name each open problem with its action. After the user did the action, queue the blocked story again (`design step <id> --state queued`), or run the command of the problem. When no problem is open at the next end, the driver marks the draft ready. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. The conductor waits for the checks of the new commit. Then it runs `design merge` again ("The End Stages" in `driver.md`). |
 | A story is `blocked`, and its reason names its checks | No result of its checks permits the merge. The driver wrote a problem with the action of the user, and it asks no question. The user does this action. Before the epic step, the driver reads the checks one more time and merges the story when they permit it. To do the story again, run `design step <id> --state queued` ("The End Stages" in `driver.md`). |
@@ -513,4 +515,4 @@ and the items that `flow recover` gives it:
 
 The 3 recovery rounds count per session. The watchdog gives up after
 `conductor_retries` (default 5) starts of the conductor with no progress, and
-the flow log has one `recovery` line for it.
+the flow log has one `recovery` line for it. Then the end pass ends the flow.

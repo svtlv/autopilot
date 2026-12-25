@@ -470,7 +470,7 @@ def router_rows(repo, env, host, executor, agents):
 def report(repo, env, entries=(), cli_args=(), routing=False):
     """{ready, runner_path, items} of the checks.
 
-    env: the environment of the launch (sessions.launch_env). entries: the tool list of the
+    env: the environment of the launch (sessionlaunch.launch_env). entries: the tool list of the
     chat. cli_args: the runner flags of the request. routing: also one paid router decision,
     when the router is needed. ready is False only when a required item is False.
     """

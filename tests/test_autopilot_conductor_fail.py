@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeresume, common, conductfail, conductheal, conductor, conductrec, conductstop,
-    conductstory, decide, flows, journal, questions, retry, simplestory)
+    changeresume, common, conductfail, conductheal, conductor, conductprompt, conductrec,
+    conductstop, conductstory, decide, flows, journal, questions, retry, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
@@ -254,9 +254,9 @@ class SimpleFlow(FailCase):
                          ('settled', 'fixed'))
 
 
-    def test_no_decision_question_of_the_simple_story_has_a_timer(self):
-        """No other story can go on: the driver question has no timer. A stop answer that a
-        timer gave to a model question (an old question) is the limit question, not a stop."""
+    def test_no_timer_stops_the_flow_of_the_simple_story(self):
+        """No other story can go on: the driver question recommends a retry. A stop answer that a
+        timer gave to a question of the model ends the flow with no result: no stop, no question."""
         self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
         asks = []
 
@@ -269,7 +269,7 @@ class SimpleFlow(FailCase):
         [ref] = self.refs(self.run_id, self.SID)
         qid = self.model_gives_up(ref)
         q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
-        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertEqual((q['kind'], q['recommend']['summary']), ('question', conductprompt.RETRY))
         self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
         questions.answer(qid, text='please try once more')  # a free reply is a retry
         self.assertIsNone(handle())
@@ -279,7 +279,22 @@ class SimpleFlow(FailCase):
         self.assertIsNone(handle())
         timer_answer(self.flow, old['qid'])
         self.assertIsNone(handle())  # the timer stops nothing
-        self.assertEqual(asks, [conductfail.WHY])
+        given = self.record()['given_up']
+        self.assertEqual((asks, given['subject'], given['cause']), ([], self.SID, old['qid']))
+
+    def test_the_timer_takes_one_retry_of_the_failed_run_and_then_no_question_comes(self):
+        self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
+        for number, given in ((1, None), (2, self.SID)):
+            self.assertIsNone(self.handle())  # the decision starts
+            ref = self.refs(self.run_id, self.SID)[-1]
+            qid = self.model_gives_up(ref)
+            self.assertEqual((len(self.refs(self.run_id, self.SID)), qid is None),
+                             (number, bool(given)))
+            if qid:
+                timer_answer(self.flow, qid)
+            self.assertIsNone(self.handle())
+            self.assertEqual((self.record()['given_up'] or {}).get('subject'), given)
+        self.assertEqual(list(self.record()['taken']), [self.SID])
 
 
 class StoryBudget(FailCase):

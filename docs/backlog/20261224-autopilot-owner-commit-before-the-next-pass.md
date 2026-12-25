@@ -16,7 +16,3 @@ With a live conductor, the window is one pass (2 seconds). With no live conducto
 ## Fix
 
 Record the tip at the end of the model, for example by the supervisor of the session.
-
-## Related
-
-- `20261224-autopilot-owner-commit-before-a-decision-resume.md`: the same record, after an `AP resume`.

@@ -14,18 +14,31 @@ a model question, the state stays `asking`, and the next `decide.advance` tries 
 
 `drop_lost` ends the questions of a decision whose record is lost (`decidelost`): it needs the ref only.
 `add_lost` adds the driver question of a decision whose recovery gave no result, for a caller with no
-story to block (`decidelost.ask`). It never has a timer.
+story to block (`decidelost.ask`).
 
-Layer: it imports `decidebudget`, `decidecheck`, `decidejob`, `decidelaunch`, `decidestore`,
-`decidetries`, `epicstory`, `flows`, `questions` and `simplestory`. `decide` and `decidelost` import it.
+The recommended option (`option`) of the driver question:
+
+    the story is a story of `steps`      `Stop the story`: a timer blocks that story only
+    no other story can go on, and a      `Try the decision again`: a timer takes it one time for each
+    decision start is left               event and subject (`used`). After that, no question comes,
+                                         and the caller ends that part (`conductgiveup`)
+    no other story, and no start left    none: the reason says what no reply does
+                                         (`decidebudget.no_option`), and `askdeadline` ends it
+
+Note: a question that recommends a new try, or nothing, also takes a free reply.
+
+Layer: it imports `conductrec`, `decidebudget`, `decidecheck`, `decidejob`, `decidelaunch`,
+`decidestore`, `decidetries`, `epicstory`, `flows`, `questions` and `simplestory`. `decide` and
+`decidelost` import it.
 """
 from . import (
-    decidebudget, decidecheck, decidejob, decidelaunch, decidestore, decidetries, epicstory, flows,
-    questions, simplestory)
+    conductrec, decidebudget, decidecheck, decidejob, decidelaunch, decidestore, decidetries,
+    epicstory, flows, questions, simplestory)
 
 DRIVER = 'driver'               # the sender of the driver question
 QUESTION_KEY = decidejob.QUESTION_KEY  # its decision key: a critical question
 OPTIONS = ['Stop the story', 'Try the decision again']
+STOP, AGAIN = 1, 2              # their numbers, for the recommendation
 FAILED = (questions.QuestionError, flows.FlowError, OSError)  # the queue did not take a cancel
 
 
@@ -136,40 +149,64 @@ def log_asked(rec, qid, why):
                     text=f"asked the driver question {qid} for decision {rec['ref']}")
 
 
+def option(rec):
+    """The number of the recommended option of the driver question of the decision, or None (the
+    table at the top)."""
+    if decidebudget.timed(rec):
+        return STOP
+    story = decidebudget.story_of(rec, flows.load_flow(rec['flow']) or {})
+    return AGAIN if decidebudget.starts_left(rec['flow'], story) else None
+
+
+def used(rec):
+    """True when a timer took `Try the decision again` before for the event and the subject of the
+    decision, and no other story can go on: the driver asks no second question."""
+    if decidebudget.timed(rec):
+        return False
+    story = decidebudget.story_of(rec, flows.load_flow(rec['flow']) or {})
+    return conductrec.is_taken(conductrec.read(rec['flow']), story,
+                               conductrec.decision_key(rec.get('event'), rec.get('subject')))
+
+
 def add(rec):
     """The qid of a new driver question of the decision, or None when it gets none."""
     if rec.get('abandoned') or decidejob.draft_review(rec['event'], rec['subject']) \
-            or rec.get('problem') in decidecheck.NO_QUESTION \
+            or rec.get('problem') in decidecheck.NO_QUESTION or used(rec) \
             or rec['event'] == 'review-choice' and not decidebudget.has_start(rec) \
             or flow_quiet(rec['flow']):  # right before: questions.add reopens
         return None
-    timed = decidebudget.timed(rec)  # no timer when no other story can go on (Story 14)
+    number = option(rec)
     return put(rec, question_text(rec), 'the decision model did not settle the event; the flow '
-               'decision log has the reason' + (f'. {decidebudget.BLOCKS_ONLY}' if timed else ''),
-               timed)
+               'decision log has the reason'
+               + (f'. {decidebudget.BLOCKS_ONLY}' if number == STOP else ''), number)
 
 
 def add_lost(rec, session=None):
     """The qid of the driver question of the lost decision rec (its flow, ref, event and story), or
-    None: the flow is quiet, or the queue did not take it. A kill can come before the caller keeps
-    the qid, so the text finds the question again. session: an old model that still runs."""
+    None: the flow is quiet, the queue did not take it, or it is `used`. A kill can come before the
+    caller keeps the qid, so the text finds the question again. session: an old model that still
+    runs."""
     text = lost_text(rec)
     qid = asked_before(rec, text)
-    if qid or flow_quiet(rec['flow']):  # right before: questions.add reopens
+    if qid or used(rec) or flow_quiet(rec['flow']):  # right before: questions.add reopens
         return qid
     qid = put(rec, text, 'the flow decision log has the reason' + (
-        f'. An old model of it still runs. To end it, run AP stop {session}' if session else ''))
+        f'. An old model of it still runs. To end it, run AP stop {session}' if session else ''),
+              option(rec))
     if qid:
         log_asked(rec, qid, 'the recovery of its record gave no result')
     return qid
 
 
-def put(rec, text, reason, timed=False):
-    """Add one driver question of the decision to the queue; its qid, or None for an error."""
+def put(rec, text, reason, number):
+    """Add one driver question of the decision to the queue; its qid, or None for an error. number: its
+    recommended option (`option`). Only a question that recommends the stop answer takes no free
+    text."""
+    reason = reason if number else decidebudget.no_option(reason)
     try:
         return questions.add(rec['flow'], DRIVER, text, reason, QUESTION_KEY, options=OPTIONS,
-                             kind='choice' if timed else 'question',
-                             recommend=1 if timed else None)['qid']
+                             kind='choice' if number == STOP else 'question',
+                             recommend=number)['qid']
     except (questions.QuestionError, flows.FlowError) as exc:
         decidestore.log(rec, kind='note', by='autopilot',
                         text=f"no driver question for decision {rec['ref']}",

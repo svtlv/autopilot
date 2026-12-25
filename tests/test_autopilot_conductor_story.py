@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     changeapply, changes, common, conductrec, conductstory, control, flows, journal, plancmd,
-    procinfo, questions, runcmd, sessions, steps, timing)
+    procinfo, questions, runcmd, sessionlaunch, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -227,7 +227,7 @@ class Restarts(StoryCase):
         for name in ('missing', 'damaged'):
             with self.subTest(name):
                 old, sdir = self.requeue_old_plan(
-                    {'status': 'running'}, created=common.now() - sessions.REGISTER_WAIT_S - 1)
+                    {'status': 'running'}, created=common.now() - sessionlaunch.REGISTER_WAIT_S - 1)
                 (sdir / 'state.json').unlink()
                 if name == 'damaged':
                     (sdir / 'state.json').write_bytes(b'')

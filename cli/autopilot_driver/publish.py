@@ -18,6 +18,7 @@ from .remotes import git_remote, remote_read, remote_sha
 # the result line that record() of push_run logs
 RESULT_RE = re.compile(r'(Opened (draft )?|Updated )pull request|Pushed |Did not publish')
 PUBLISH_STEPS = ('backlog', 'prepare', 'push', 'record-push', 'pull-request', 'record')
+NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 NO_PR = ('pr', 'pr_skipped')  # the story fields that a publish with no request removes
 NO_TOOL = 'no-tool'  # the story field `pr_skipped`: no request tool for the host (no gh or glab)
 
@@ -99,7 +100,8 @@ def publish_run(args):
 
 def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
-    its state. A complex flow and a flow without flow.json record nothing."""
+    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it. A
+    complex flow and a flow without flow.json record nothing."""
     info = load_flow(flow)
     if info is None or info.get('kind') == 'complex':
         return
@@ -241,7 +243,8 @@ def push_run(args, sdir, meta, st, story, ops):
         elif url:
             record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
                           remote=out.get('remote'), session=sdir.name,
-                          done=st.get('status') == 'done' and not replaced())  # a draft of a failed run ends nothing
+                          done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
+                          **({'draft': True} if reasons else {}))
         draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         because = '; '.join(reasons) if draft else ''
         text = (f"Opened {'draft ' if draft else ''}pull request {out['pr']['url']} "
@@ -273,6 +276,9 @@ def push_run(args, sdir, meta, st, story, ops):
 
     def end_flow(complete):
         if ends_flow(complete):
+            if getattr(args, 'conductor', False):  # it ends the flow after the last writes on the request
+                out['flow_done'] = False
+                return
             try:
                 out['flow_done'] = close_run(meta.get('flow'), unless=lambda: replaced(fresh=True))
             except (FlowError, common.LockTimeout) as exc:
@@ -310,13 +316,14 @@ def push_run(args, sdir, meta, st, story, ops):
         return finish(f'the run made no branch {branch}')
     if branch == base:
         return finish(f'the run worked on {base} itself: nothing to compare')
+    at_end = getattr(args, 'at_end', False)  # the conductor ends the flow with a failed run
     decided = [sdir.name, st.get('status'), st.get('ended')]  # the run that decides on a draft
     try:
         j = journal.begin(ops, 'publish', story[1] if story else None,
                           params={'branch': branch, 'mode': mode, 'base': base},
                           steps=PUBLISH_STEPS,
                           data={'tip': tip, 'asked': {'title': args.title, 'draft': args.draft,
-                                                      'body': body}},
+                                                      'body': body, 'at_end': at_end}},
                           reconcile=lambda old: settle_older(sdir, old),
                           resume=lambda old: known_tip(old, folder, branch, tip) and (
                               not (story and old.mark('record'))
@@ -326,6 +333,7 @@ def push_run(args, sdir, meta, st, story, ops):
     # a rerun without these flags (the command of flow recover) keeps those of the first run
     asked = j.data.get('asked') or {}
     body = asked.get('body') if body is None else body
+    at_end = at_end or asked.get('at_end')
     done = j.step('backlog', lambda: {'backlog': publish_backlog(meta, branch, folder),
                                       'tip': branch_tip(folder, branch)},
                   check=lambda: backlog_commit(folder, branch, j.data.get('tip')))
@@ -347,8 +355,9 @@ def push_run(args, sdir, meta, st, story, ops):
                     + (['a newer run of the flow started: its commits are not checked']
                        if replaced(fresh=True) else []),
                     decided=decided)
-        drafted = args.draft or asked.get('draft')
-        reasons = (['--draft was set'] if drafted else []) + j.data['reasons']
+        first = [NOT_ENDED] if at_end else \
+            ['--draft was set'] if args.draft or asked.get('draft') else []
+        reasons = first + j.data['reasons']
         out['draft_reasons'] = reasons
     # a story goes to the remote of its epic, also when another remote was added later
     recorded_remote = (load_flow(story[0])['epic'].get('remote')) if story else None
@@ -441,7 +450,7 @@ def push_run(args, sdir, meta, st, story, ops):
                 f'implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n')
     elif body is None:
         body = f'Implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n'
-    if draft:
+    if draft and not at_end:  # else `finalpr` writes why, and it takes that text away again
         body = body.rstrip('\n') + '\n\nDraft because:\n' + ''.join(f'- {r}\n' for r in reasons)
     host, why = prhost.pr_tool(folder, url)
     no_tool = bool(why)
@@ -478,7 +487,8 @@ def push_run(args, sdir, meta, st, story, ops):
             return {'pr': None, 'skipped': why}
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
-            pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft)
+            pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft,
+                                           normal=at_end)  # the work must be visible
         remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 

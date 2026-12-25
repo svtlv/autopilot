@@ -1,7 +1,8 @@
 """The end of a flow: its state `done`, and the mark that its final report was posted.
 
-    active ──► done     design publish (every story is done and the pull request exists), the
-                        publish of the done run of a simple flow, or `flow done`
+    active ──► done     design publish (every story is done and the pull request exists), the end
+                        of an epic on the conductor (`flowend`), the publish of the done run of a
+                        simple flow, or `flow done`
     done   ──► active   a new question (`reopen`), or a runner launch, a requeue or `AP flow
                         conduct` (`flowreopen`)
 
@@ -9,6 +10,16 @@ A `done` flow needs no chat: `flow next` ends with `FLOW done`, the hooks ask fo
 nothing restarts a session or wakes the chat. No flow becomes done while one of its sessions is
 live. A runner launch opens the flow under the same lock, so the one that comes last wins: a run
 whose launch began while a simple flow was open gets its conductor back.
+
+`close` also writes the field `result` of flow.json: `incomplete` while a problem of the flow is
+open (`retry.problems`), else `complete`. Each problem of a `done` story is solved first, because its
+merge ended it. In the same way, the publish of the done run of a simple flow (`close_run`) solves
+the problems of its story, except a change that the user wanted and never named (`CHANGE`): no run
+has it. A flow that opens again has no result (`reopen`, `flowreopen`). The conductor first writes
+these problems into the final request (`open_problems`, `finalpr`), and then it closes the flow.
+
+A story that did not end is `blocked` first (`block_open`), and each story with no merge has one
+problem (`write_story`).
 
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
@@ -18,16 +29,24 @@ conflict that a conductor still handles (`conflict_open`) is work left too.
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
-Layer: it imports only `common`, `conductrec` and `flows`.
+Layer: it imports only `common`, `conductrec`, `flows`, `retry` and `simplestory`.
 """
-from . import common, conductrec
+import hashlib
+
+from . import common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
     DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
-    run_flow_command, STOP_STATES)
+    requeue_command, run_flow_command, set_step, STOP_STATES)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
+COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
+CHANGE = 'change'  # the class of the problem of a wanted plan change (`simpledecide.no_reply`)
+REQUEST = 'final-'  # the start of the cause of a problem with the draft state of the final request
+STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merge
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
+FINAL = 'final'  # the field of flow.json with the draft state that the driver gave the final request
+DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
 
 
 def conflicted(step):
@@ -77,12 +96,110 @@ def publish_done(saved):
     return status in (None, 'done')
 
 
+# the end of a story with no merge ----------------------------------------------------------------
+
+def block_open(flow, why, still):
+    """The flow ends: each story with work left is `blocked`, in one write. why: the start of the
+    reason. still(record): is this end still wanted? It gets the conductor record under the flow lock,
+    which a requeue holds too. False when it is not, and then nothing changes; else True."""
+    def left(step):
+        return (step.get('state') or 'queued') in WORK_LEFT or conflicted(step)
+    if not any(map(left, ((load_flow(flow) or {}).get('steps') or {}).values())):
+        return True  # no write in each pass
+    with edit_flow(flow) as info:
+        if not still(conductrec.read(flow) or {}):
+            return False
+        steps = info['steps']
+        # a queued story comes last: the block of the story that it waits for blocks it too
+        for sid in sorted(steps, key=lambda sid: (steps[sid].get('state') or 'queued') == 'queued'):
+            if left(steps[sid]):
+                set_step(flow, sid, 'blocked', held=info,
+                         reason=f'{why}; queue it again: {requeue_command(flow, sid)}')
+    return True
+
+
+def changed_at(step, states):
+    """The time of the newest change of the step into one of the states, 0 for none."""
+    return max((h.get('t') or 0 for h in step.get('history') or () if h.get('to') in states),
+               default=0)
+
+
+def cause_of(story, step):
+    """The cause of the problem of a story, from the facts of its block: the question that blocked
+    it, else its open question, its decision, its run or plan session, else a short hash of the
+    time of the block."""
+    found = (step.get('block_cause'), (story['ask'] or {}).get('qid'),
+             (story['decision'] or '').rpartition('.')[2], story['run_session'],
+             story['plan_session'])
+    return next(filter(None, found), None) \
+        or hashlib.sha256(str(changed_at(step, STOPPED)).encode()).hexdigest()[:16]
+
+
+def write_story(flow, sid, story, steps):
+    """The problem of the story sid of steps (flow.json) that is `failed` or `blocked`: the reason,
+    the stories that wait for it and the command that queues it again. story: its record."""
+    step = steps.get(sid) or {}
+    if step.get('state') not in STOPPED or step.get('blocked_by'):
+        return
+    since = changed_at(step, ('queued',))  # the newest requeue: an older problem is of older work
+    if any((note['subject'], note['state']) == (sid, retry.OPEN) and note.get('at', 0) >= since
+           for note in retry.problems(flow).values()):
+        return
+    waiting = [other for other, found in steps.items() if sid in (found.get('blocked_by') or ())]
+    retry.problem(flow, conductrec.STORY, sid, cause_of(story, step),
+                  f"the story is {step['state']}: {step.get('reason') or 'no reason is recorded'}",
+                  names=waiting, skipped=f'story {sid} and the stories that wait for it',
+                  action=requeue_command(flow, sid))
+
+
+def write_stories(flow):
+    """`write_story` for each story of the flow, also for one with no story record."""
+    rec, steps = conductrec.read(flow), (load_flow(flow) or {}).get('steps') or {}
+    for sid in sorted(steps):
+        write_story(flow, sid, conductrec.story(rec, sid), steps)
+
+
+# the end of a flow -------------------------------------------------------------------------------
+
 def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
 
-def close(info, why, by='autopilot'):
-    """Make the flow of `info` done, inside an edit_flow block: None, or why it stays as it is."""
+def about_request(found):
+    """True for a problem with the draft state or the text of the final request (`finalpr`). It says
+    nothing about the work of the flow."""
+    return found['cause'].startswith(REQUEST)
+
+
+def opened_draft(info, pr):
+    """In info (flow.json, the caller writes it): a publish that wanted a draft got the request pr. The
+    field `final` says what the driver opened, so a later look knows a draft that a person marked
+    ready. For a request that was there before, only the end of the flow decides (`finalpr`)."""
+    if (info.get(FINAL) or {}).get('url') != pr['url']:
+        state = (DRAFT if pr.get('draft') else NO_DRAFTS) if pr.get('created') else None
+        info[FINAL] = {'url': pr['url'], 'state': state}
+
+
+def open_problems(info, published=None):
+    """The problems that stay open at the end of the flow of `info`. First, each problem of a `done`
+    story is solved. published: why the story of a simple flow ended (its done run is published), or
+    None."""
+    flow, steps, left = info['flow'], info.get('steps') or {}, []
+    for pid, found in retry.problems(flow).items():
+        if found['state'] != retry.OPEN:
+            continue
+        if (steps.get(found['subject']) or {}).get('state') == 'done':
+            retry.solved(flow, pid, 'the story is merged')
+        elif published and found['subject'] == simplestory.SIMPLE_ID and found['class'] != CHANGE:
+            retry.solved(flow, pid, published)
+        else:
+            left.append(found)
+    return left
+
+
+def close(info, why, by='autopilot', published=None):
+    """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
+    as it is. published: see `open_problems`."""
     if info.get('state') in STOP_STATES:
         return f"it is {info['state']} (flow stop)"
     live = live_sessions(info['flow'])
@@ -90,7 +207,8 @@ def close(info, why, by='autopilot'):
         return f"it has a live session ({', '.join(live)})"
     if info.get('state') != DONE:
         # ends: `questions.sweep` cancels each open question that was asked before this end
-        info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1)
+        info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
+                    result=INCOMPLETE if open_problems(info, published) else COMPLETE)
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -141,7 +259,7 @@ def close_run(flow, why='its run is done and published', unless=None):
     with edit_flow(flow) as info:
         if unless is not None and unless():
             return False
-        return close(info, why) is None
+        return close(info, why, published=why) is None
 
 
 def end_record(flow):
@@ -162,6 +280,7 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
+        info.pop('result', None)  # it was of the end before this question
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
 

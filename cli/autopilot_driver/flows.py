@@ -471,7 +471,7 @@ def status(flow):
             'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
             'steps': {sid: {k: s.get(k) for k in STATUS_STEP_KEYS if s.get(k) not in (None, [])}
                       for sid, s in (info.get('steps') or {}).items()},
-            'ready': ready_steps(info) if info.get('steps') else [],
+            'ready': ready_steps(info) if info.get('steps') else [], 'result': info.get('result'),
             'baseline_files': len(info.get('baseline') or {}), 'questions': queue_summary(flow),
             'sessions': flow_sessions(flow)}
 

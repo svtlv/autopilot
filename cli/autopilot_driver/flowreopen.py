@@ -7,8 +7,9 @@ and a new run use it.
     reopen: flow lock ─► conductor record lock ─► the stopped state and the dependencies again
         1  flow.json       `reopening` holds the story id; the story goes to `queued`;
                            `reopening_run` holds a new run of a SIMPLE flow
-        2  retry.json      the entries of the marked stories and of `epic` go
-        3  conductor.json  new allowances, no refusal, no question of the end; `running`
+        2  retry.json      the entries of the marked stories, of `epic` and of the end pass go
+        3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
+                           timer (`taken`) and no part that was given up; `running`
         4  flow.json       `active`, `reopened`, no mark and no result (the last write)
 
 Note: the last write opens the flow. `reopening` stays in flow.json until then. So the next call does
@@ -60,7 +61,7 @@ def blocker(flow, sid=None):
     if info is None:
         return f'unknown flow {flow}: it has no flow.json'
     why = _refusal(info, conductrec.read(flow), flows.step_id(sid))
-    return why or _final_request(info)
+    return why or final_request(info)
 
 
 def due(flow, info):
@@ -88,13 +89,20 @@ def ended(flow):
 
 
 def drop_mark(flow, why):
-    """End a reopening that must not finish: remove the mark, with one note. No mark, no write."""
+    """End a reopening that must not finish: the record is `done` again (a kill can come after
+    `reopen` wrote it), then the mark goes, with one note. No mark, no write: it can go while this
+    waits for the lock, because the call that made it completes the reopening."""
     if MARK not in (flows.load_flow(flow) or {}):
         return
     with flows.edit_flow(flow) as info:
-        info.pop(RUN, None)
-        if info.pop(MARK, None) is not None:
-            flowdone.note(flow, 'the flow does not open again', why)
+        if MARK not in info:
+            return
+        if conductrec.read(flow) is not None:
+            conductrec.update(flow, state='done', step='done')  # first: a kill keeps the mark
+            common.crash_point('reopen.dropped')
+        for key in (MARK, RUN):
+            info.pop(key, None)
+        flowdone.note(flow, 'the flow does not open again', why)
 
 
 def completed(info, rec, sid=None):
@@ -109,9 +117,9 @@ def completed(info, rec, sid=None):
 def reopen(flow, sid=None, held=None, run=None, **fields):
     """Open the flow again for the story sid (None: no story, as for a resume or a new run). The
     caller calls `blocker` first. held: the path of `flow.lock` that the caller holds
-    (`sessions.launch_lock`). run: the id of the new run session that starts; only a SIMPLE flow
-    records it. fields: `reason`, `plan`, `session` and `pr` of `set_step`. The result has the form
-    of `set_step`. FlowError: a refusal under the locks."""
+    (`sessionlaunch.launch_lock`). run: the id of the new run session that starts; only a SIMPLE
+    flow records it. fields: `reason`, `plan`, `session` and `pr` of `set_step`. The result has the
+    form of `set_step`. FlowError: a refusal under the locks."""
     flows.require_flow(flow)  # no lock file in the folder of an unknown flow
     sid, folder = flows.step_id(sid), common.flow_dir(flow)
     lock = contextlib.nullcontext() if held else common.file_lock(folder / 'flow.lock')
@@ -137,6 +145,7 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
         _write(info)
         common.crash_point('reopen.story')
         retry.drop_subjects(flow, {*marked, epicstory.EPIC_ID})
+        retry.clear_step(flow, conductrec.RESTARTS)  # new tries of the end pass (`endpass`)
         common.crash_point('reopen.retry')
         if rec is not None:
             _write_record(info, rec, marked)
@@ -174,8 +183,9 @@ def _refusal(info, rec, sid):
     return None
 
 
-def _final_request(info):
-    """Why the recorded final request of the flow keeps it closed, or None. One read of the host."""
+def final_request(info):
+    """Why the recorded final request of the flow keeps it closed, or None. One read of the host, and
+    none for a flow with no request. A reason that ends with MERGED is for good."""
     url = (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
     if not url:
         return None
@@ -213,7 +223,10 @@ def _write_record(info, rec, marked):
     if run or any((step.get('state') or 'queued') == 'queued'
                   for step in (info.get('steps') or {}).values()):
         rec.update(state='running', stage='stories', step=None if simple else 'stories')
-    rec.update(refused=None, restarts=0, restart_mark=None, updated=common.now())
+    fresh = {*marked, epicstory.EPIC_ID, *([simplestory.SIMPLE_ID] if run else ())}
+    taken = {name: keys for name, keys in (rec.get('taken') or {}).items() if name not in fresh}
+    rec.update(refused=None, restarts=0, restart_mark=None, taken=taken, given_up=None,
+               updated=common.now())
     common.write_json(conductrec.path(info['flow']), rec)
 
 

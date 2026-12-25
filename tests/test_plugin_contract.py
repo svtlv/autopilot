@@ -300,7 +300,7 @@ CONTRACT = {
     ('flow', 'status'): run(['--flow'], **{'': [
         'flow', 'kind', 'stage', 'state', 'task', 'repo', 'base_branch', 'owner', 'state_root',
         'accepted_design', 'design', 'epic', 'claims', 'active_claims', 'steps', 'run', 'publish',
-        'ready', 'sessions', 'waiting_for_you']}),
+        'ready', 'result', 'sessions', 'waiting_for_you']}),
     ('flow', 'stop'): run(['--after-task', '--flow', '--reason'], **{'': [
         'flow', 'sessions', 'cancelled', 'stopped_claims', 'state']}),
     ('flow', 'wake'): parse('arms or fires the idle wake line of a flow: sends a line to a chat',

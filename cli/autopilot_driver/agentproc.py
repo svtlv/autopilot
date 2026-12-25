@@ -44,6 +44,8 @@ SESSION_NAMES = {
 HOOK_RESULTS = ('hook_success', 'hook_cancelled', 'hook_non_blocking_error',
                 'hook_error_during_execution')
 WINDOWS_EPOCH_S = 11644473600  # from 1601, where the Windows file time begins, to 1970
+# how `lsof` writes a byte that it cannot print, and a backslash
+LSOF_ESCAPE = re.compile(rb'\\(?:x([0-9a-f]{2})|\\)')
 
 # started: epoch seconds, None when it is not known (on Windows `start_of` reads it); token: the
 # start token of the pid, which `look` reads
@@ -75,7 +77,9 @@ def elapsed(text):
 
 def process_table(clock):
     """{pid: Process} of all processes, from one call; None when they cannot be read. A process
-    that ended and only waits for its parent (a zombie) is left out: it does nothing."""
+    that ended and only waits for its parent (a zombie) is left out: it does nothing.
+
+    On macOS, `comm` is the name with which the process was started (`argv[0]`), with its path."""
     if procinfo.ON_WINDOWS:
         argv, env = procinfo.powershell_command(
             'Get-CimInstance Win32_Process | ForEach-Object '
@@ -162,7 +166,15 @@ def folder_of(pid):
         except OSError:
             return None
     _, out = procinfo.read_output(['lsof', '-a', '-p', str(pid), '-d', 'cwd', '-Fn'])
-    return next((line[1:] for line in out.splitlines() if line.startswith('n/')), None)
+    path = next((line[1:] for line in out.splitlines() if line.startswith('n/')), None)
+    return path and lsof_path(path)
+
+
+def lsof_path(text):
+    """The path that `lsof` wrote as `text`. In the C locale, which a job of macOS can have, it
+    writes `\\xc3\\xa9` for `é`."""
+    return LSOF_ESCAPE.sub(lambda found: bytes([int(found[1], 16)]) if found[1] else b'\\',
+                           text.encode('utf-8')).decode('utf-8', 'surrogateescape')
 
 
 # the transcripts ---------------------------------------------------------------------------------
