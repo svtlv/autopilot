@@ -200,12 +200,19 @@ class StoryProblems(Problem):
         self.assertEqual(flowdone.cause_of(story, dict(step, block_cause='q9')), 'q9')
 
     def test_an_open_problem_of_another_path_after_the_requeue_takes_its_place(self):
-        retry.problem(FLOW, 'ci', '1', SHA, 'no proof')
+        retry.problem(FLOW, 'ci', '1', SHA, 'no proof', action='correct the checks')
         self.block('q1')
         self.assertEqual(self.problems(), {})
         self.requeue()  # the old problem stays open, but it is of the older work
         self.block('q2')
         self.assertEqual(list(self.problems()), ['story:1:q2'])
+
+    def test_a_problem_with_no_action_gets_the_command_of_the_story(self):
+        retry.problem(FLOW, 'decision', '1', 'd3', 'the decision model gave no result')
+        self.block('q1')
+        self.assertEqual(self.problems(), {})  # one problem of the story, not two
+        self.assertEqual(self.problems('decision')['decision:1:d3']['action'],
+                         flows.requeue_command(FLOW, '1'))
 
     def test_the_end_records_a_story_with_no_record_and_a_merge_solves_it(self):
         steps = {'1': {'state': 'failed', 'depends_on': [], 'reason': 'it broke'},

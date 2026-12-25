@@ -113,8 +113,10 @@ final pull request.
 
 Only a check with the state `passed` is passed. A choice of a timer is no
 problem: it is in `without_user`. A report with no `problems` field comes from an
-older CLI. Then write "The installed CLI is older: it gives no problem list." in
-"Problems", and do not make a list from other fields.
+older CLI. It has no `owner_actions` either. Then write "The installed CLI is
+older: it gives no problem list." in **Owner actions** and in "Problems". Never
+write "None." there. When the flow has a draft final request with a marked list
+of problems, take the problems and their actions from that list.
 
 The route lines of the report include each side task (`role` `side-<id>`,
 `type` `side`, a fixed `reason`). `side` has one row for each side task of the
@@ -184,7 +186,7 @@ which task stopped and why, at the top.
 ```
 # Autopilot report: <task in a few words>
 
-**Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration>
+**Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration> · `complete` or `incomplete` (`result`; omit when null)
 **Owner actions:** one line for each entry of `owner_actions`, none skipped, with its full command or link; "None." when the list is empty
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
 **Pull request:** <link> into <base> (a draft or ready, with `pull_request.reason`) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)

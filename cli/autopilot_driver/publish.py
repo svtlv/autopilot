@@ -100,7 +100,8 @@ def publish_run(args):
 
 def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
-    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it. A
+    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it.
+    `ready` is there when it wants one and the request is not a draft. A
     complex flow and a flow without flow.json record nothing."""
     info = load_flow(flow)
     if info is None or info.get('kind') == 'complex':
@@ -226,6 +227,7 @@ def push_run(args, sdir, meta, st, story, ops):
         carries op_id and the result: a rerun, also after the journal is gone, logs no second.
         `published` in the line of a done run tells that its publish ended (`ended_publish`)."""
         url = (out['pr'] or {}).get('url')
+        draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         if story and out['pushed']:
             # a fix model keeps a closed request on the story: the check of its fix reads `closed`
             # at once, and the story waits for the user
@@ -244,8 +246,9 @@ def push_run(args, sdir, meta, st, story, ops):
             record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
                           remote=out.get('remote'), session=sdir.name,
                           done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
-                          **({'draft': True} if reasons else {}))
-        draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
+                          **({'draft': True} if reasons else {}),
+                          # wanted, but a reused request stayed ready, or the host has no drafts
+                          **({'ready': True} if reasons and not draft else {}))
         because = '; '.join(reasons) if draft else ''
         text = (f"Opened {'draft ' if draft else ''}pull request {out['pr']['url']} "
                 f"({branch} into {base})" + (f' as a draft because: {because}' if because else '')

@@ -741,6 +741,7 @@ class Proof(EndCase):
         [note] = [note for note in self.problems() if note['subject'] == sid]
         self.assertEqual((note['what'], note['cause']), (what, step['published_sha']))
         self.assertTrue(note['action'].startswith(action), note['action'])
+        self.assertIn(flows.requeue_command(self.flow, sid), note['action'])
         return note
 
     def again(self):

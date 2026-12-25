@@ -579,12 +579,17 @@ class RequestText(Tries):
                 (r'C:\Users\Bob\x and c:/users/bob', '<local path> and <local path>'),
                 (r"open \\server\share\dir or 'C:\\Users\\Bob Smith'",
                  "open <local path> or '<local path>'"),
-                ('file:///opt/x/remote.git error:/var/log/x', 'file://<local path> error:<local path>')):
+                ('file:///opt/x/remote.git error:/var/log/x', 'file://<local path> error:<local path>'),
+                ('run 2>/var/tmp/x.log >/var/y/z {/var/log/x}',
+                 'run 2><local path> ><local path> {<local path>}'),
+                (f'cc -I/opt/inc/a and git -C{spaced} status',
+                 'cc -I<local path> and git -C<local path> status')):
             with self.subTest(text):
                 self.assertEqual(finalpr.private(text, roots), want)
         for text in ('https://github.com/o/r/pull/7', 'https://host/home/u/x ssh://git@host/srv/r.git',
                      'git@github.com:o/r.git', 'docs/plans/x.md ./a/b ../c/d origin/epic/a',
-                     'run /autopilot-setup, and/or a // b'):
+                     'run /autopilot-setup, and/or a // b',
+                     '<plans_dir>/completed/x.md ${HOME}/a/b {flow}/c/d a-I/b/c'):
             with self.subTest(text):
                 self.assertEqual(finalpr.private(text, roots), text)
 

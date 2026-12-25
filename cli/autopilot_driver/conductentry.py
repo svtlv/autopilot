@@ -98,10 +98,13 @@ def conduct(flow, by='user'):
             except common.LockTimeout:
                 return {'flow': flow, 'conductor': 'busy',
                         'reason': 'another conductor runs this flow'}
-            if by == conductlaunch.END and endpass.begin(flow) == endpass.STOPPED:
-                return {'flow': flow, 'conductor': 'idle',  # `begin` stopped it: no conductor runs
-                        'reason': conductrec.read(flow)['stop_reason']}
-            result = conductor.Conductor(flow, by).run()
+            stopped = by == conductlaunch.END and endpass.begin(flow) == endpass.STOPPED
+            if not stopped:
+                result = conductor.Conductor(flow, by).run()
+        if stopped:  # `begin` stopped the flow: no conductor runs
+            endpass.settle_stopped(flow)
+            return {'flow': flow, 'conductor': 'idle',
+                    'reason': conductrec.read(flow)['stop_reason']}
         # the lock is free now: a requeue that came at the end found it held
         if idle_reason(flow, flows.load_flow(flow)) is not None:
             conductrec.solve_restarts(flow)

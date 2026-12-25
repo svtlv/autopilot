@@ -161,7 +161,17 @@ def stop_answer(flow):
     question of a session prompt has `session`: its answer went to that session."""
     return next((f"the user answered the question {q['qid']} with a stop answer"
                  for q in flows.flow_questions(flow)
-                 if not q.get('session') and conductrec.user_stops(q)), None)
+                 if not q.get('session') and stops_flow(q)), None)
+
+
+def stops_flow(q):
+    """`conductrec.user_stops`, but a question of a decision model stops the flow only with the words
+    that the conductor takes for it. Else an answer that the conductor used as normal text stops the
+    flow later."""
+    if not conductrec.user_stops(q):
+        return False
+    model = str(q.get('from') or '').startswith('decision-')
+    return not model or conductrec.summary_of(q).strip().lower() in conductrec.MODEL_STOPS
 
 
 def stop_on_answer(flow):
@@ -178,6 +188,13 @@ def stop_on_answer(flow):
         common.log_decision(common.flow_dir(flow), kind='note', by='autopilot',
                             text='the end pass could not stop the flow', reason=why)
     return why
+
+
+def settle_stopped(flow):
+    """Call it after a stop, with the process lock free. `flow stop` ran under that lock, so a batch of
+    change requests waited for a conductor, and the flow stayed `stopping`. `flow status` settles it."""
+    common.run_quiet([sys.executable, str(common.SCRIPT), 'flow', 'status', '--flow', flow],
+                     timeout=FLOW_STOP_TIMEOUT_S)
 
 
 # the problem and its action ----------------------------------------------------------------------
@@ -229,9 +246,12 @@ def last_end(flow, tries):
     lock = common.flow_dir(flow) / conductrec.PROCESS_LOCK
     try:
         with common.file_lock(lock, wait=0, stale=0):
-            return end_here(flow, tries)
+            found = end_here(flow, tries)
     except common.LockTimeout as exc:
         return LIVE, f'another command works on it: {exc}'
+    if found and found[0] == STOPPED:
+        settle_stopped(flow)
+    return found
 
 
 def end_here(flow, tries):

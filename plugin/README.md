@@ -68,7 +68,7 @@ says that the CLI gives no problem list.
 ```
 result ─► owner actions ─► 1. decided without you ─► 2. problems ─► 3. goal and work ─► 4. open items
 ```
-**Note:** this is the order of the final report. The terminal and the chat use the same order.
+**Note:** this is the order of the final report. The terminal uses the same order for the first three parts. It then gives the waiting backlog items and the limits, not "Open items".
 
 | Part of the report | Before | Now |
 |---|---|---|

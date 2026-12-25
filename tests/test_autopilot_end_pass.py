@@ -405,6 +405,37 @@ class StopAnswer(Epic):
         self.assertEqual(conductrec.read(self.flow)['state'], 'stopped')
         self.assertIn('the end pass could not stop the flow',
                       [entry.get('text') for entry in self.flow_entries()])
+        # also the state after a kill between the record and `flow stop`: a second stop ends it
+        self.assertEqual(self.info().get('state') or 'active', 'active')
+        flowcmd.stop_flow(self.flow)
+        self.assertEqual(self.info()['state'], 'stopped')
+
+    def test_only_the_words_of_the_conductor_stop_for_a_prompt_or_a_model_question(self):
+        def reply(sender, text, **more):
+            qid = questions.add(self.flow, sender, f'{sender}: {text}?', 'why', 'recovery', **more)['qid']
+            questions.answer(qid, text=text)
+            return qid
+        sent = reply('driver', 'Stop')
+        path = common.flow_dir(self.flow) / 'questions' / f"{sent.rpartition('.')[2]}.json"
+        common.write_json(path, {**common.read_json(path), 'session': 's1'})  # its session got it
+        reply('decision-d1', 'Stop')  # the conductor used it as a normal answer
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        self.assertIn(reply('decision-d2', 'Stop the flow'), endpass.stop_answer(self.flow))
+
+    def test_a_stop_settles_the_flow_after_the_process_lock_is_free(self):
+        for index, retries in enumerate((1, 0)):  # the end pass, then the last end
+            if index:
+                self.doCleanups()
+                self.setUp()
+            with self.subTest(retries=retries):
+                self.lose(dies=True, conductor_retries=retries)
+                self.give_up()
+                self.answer()
+                locked = []
+                with mock.patch.object(endpass, 'settle_stopped',
+                                       lambda flow: locked.append(conductrec.locked(flow))):
+                    conductentry.conduct(self.flow, END) if retries else self.check()
+                self.assertEqual(locked, [False])
 
     def test_an_answer_of_the_timer_stops_no_flow(self):
         self.lose(dies=True)

@@ -160,6 +160,7 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
             'given_up')
 DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
+MODEL_STOPS = STOPS[:2]  # the answers to a model question that stop the flow
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')

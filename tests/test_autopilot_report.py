@@ -275,7 +275,12 @@ class Facts(FlowRepo):
         conductrec.update_story(self.flow, epicstory.EPIC_ID,
                                 ci={'url': PR(9), 't': 1, 'sha': 'head'})
         saved('head', 9, 'passed', skipped=[check('docs')])  # the host accepts this skip
+        conductrec.update_story(self.flow, '1', ci={'url': PR(8), 't': 1, 'sha': 'e5'})
+        saved('e5', 8, 'passed', jobs={'k': job(name='win', tries=[1000, 2000])})  # an old request
         data = self.facts()
+        [only] = [r for r in data['ci_retries'] if r['commit'] == 'e5']
+        self.assertEqual(only['story'], '1')  # only the story record names this request
+        data['ci_retries'].remove(only)
         self.assertEqual([(r['story'], r['name'], r['state']) for r in data['required_left']], [
             ('2', 'e2e', 'failed'), ('2', 'mac', 'unavailable'), ('2', 'slow', 'unfinished'),
             ('2', 'build', 'skipped'), ('2', None, 'approval'), ('3', None, 'approval')])
@@ -327,6 +332,7 @@ class FinalRequest(unittest.TestCase):
                 ('a draft of the user', simple(draft=True), {}, True, asked),
                 ('both', simple(draft=True), work, True, f'{held}; {asked}'),
                 ('a simple request', simple(), {}, False, None),
+                ('a reused request stayed ready', simple(draft=True, ready=True), {}, False, None),
                 ('another request', dict(epic(), final={'url': 'x', 'state': 'draft'}), {}, False,
                  None)):
             with self.subTest(name):

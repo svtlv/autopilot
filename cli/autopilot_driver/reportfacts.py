@@ -86,7 +86,8 @@ def asked_draft(info):
     """Why the last publish left the final request a draft, or None. It reads the publish record:
     `publish` of a SIMPLE flow, else `epic`."""
     if simplestory.is_simple(info):
-        return ASKED if (info.get('publish') or {}).get('draft') else None
+        saved = info.get('publish') or {}
+        return ASKED if saved.get('draft') and not saved.get('ready') else None
     epic = info.get('epic') or {}
     if epic.get('published_waiting'):
         return WAITING

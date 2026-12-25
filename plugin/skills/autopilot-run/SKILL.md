@@ -1,6 +1,6 @@
 ---
 name: autopilot-run
-description: 'This skill should be used when the user runs "/autopilot-run" or "$autopilot-run", or asks to "run this plan with autopilot", "execute the plan", "implement docs/plans/x.md autonomously", "start the autopilot run", "resume the autopilot run", "watch the run", "pause after this task", or sends an "autopilot: reattach to run" or "reattach to flow ... run watch-status" wake line. It first checks that the plan file suits the runner (task sections, checkboxes, tests) and offers to redesign an unsuitable one with autopilot-plan, then executes it with the autonomous plan runner, monitors every phase, restarts failed attempts automatically, diagnoses and fixes blocking problems itself, shows errors as they happen, keeps the user posted on what the run is doing right now and ends with a short report: decisions made without the user, then the goal and what was done.'
+description: 'This skill should be used when the user runs "/autopilot-run" or "$autopilot-run", or asks to "run this plan with autopilot", "execute the plan", "implement docs/plans/x.md autonomously", "start the autopilot run", "resume the autopilot run", "watch the run", "pause after this task", or sends an "autopilot: reattach to run" or "reattach to flow ... run watch-status" wake line. It first checks that the plan file suits the runner (task sections, checkboxes, tests) and offers to redesign an unsuitable one with autopilot-plan, then executes it with the autonomous plan runner, monitors every phase, restarts failed attempts automatically, diagnoses and fixes blocking problems itself, shows errors as they happen, keeps the user posted on what the run is doing right now and ends with a short report: the result and the actions of the user, decisions made without the user, problems, then the goal and what was done.'
 argument-hint: "<plan file> [-- extra runner flags such as --tasks-only]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, CronCreate, CronDelete
 metadata:
@@ -218,8 +218,9 @@ a new chat, or after any interruption, reattach with `AP next <session>
 Always, whatever the outcome. Publish first ("Publish" below: push the
 branch, open a pull request against the branch the run started from), then
 follow "Reports for the User" in `report.md` and the parts below it, with
-`AP report --flow <id>`: first every decision
-made without the user (`without_user`), then the goal and what was done.
+`AP report --flow <id>`: first the result and
+`owner_actions`, then every decision made without the user (`without_user`),
+the `problems`, and the goal with what was done.
 Explain and summarize the branch changes, plan tasks and their status.
 End with the open items that need the user. Include a link to the plan
 in `completed/` if the runner moved it there.

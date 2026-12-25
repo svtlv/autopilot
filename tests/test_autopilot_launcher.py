@@ -42,6 +42,7 @@ SCRIPT_USES = {
     ('decidejob', 'command_line'): 'the command line that a decision job names',
     ('docsconfig', 'regenerate_wrapper'): 'the wrapper rewrite runs `set-docs` again',
     ('endpass', 'stop_on_answer'): 'the child `AP flow stop` after a stop answer of the user',
+    ('endpass', 'settle_stopped'): 'the child `AP flow status` after that stop, with no lock held',
     ('endpass', 'stop_session'): 'the child `AP stop` of a session, when the flow ends',
     ('jobs', 'reexec_supervisor'): 'the detached supervisor of a session',
     ('probe', 'start_dummy'): 'the beat command of a probe',

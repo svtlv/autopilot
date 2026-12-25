@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, netwait, prhost, publish, remotes, steps)
+    hostenv, netwait, prhost, publish, remotes, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -401,6 +401,13 @@ class FlowCleanup(EpicRepo):
         out, problem = conductpush.publish_story(flow, None, name, str(wt))
         self.assertEqual((problem, out['pr'], out['request_state']), (None, None, 'closed'))
         self.assertEqual(sum(1 for call in self.gh() if call[:2] == ['pr', 'create']), 1)
+
+    def test_a_reused_ready_request_of_a_simple_flow_is_recorded_as_ready(self):
+        flow, wt = self.published()
+        self.publish(self.flow_json(flow)['publish']['session'], wt, '--draft')
+        saved = self.flow_json(flow)['publish']
+        self.assertEqual((saved['draft'], saved['ready']), (True, True))  # wanted, but not a draft
+        self.assertIsNone(reportfacts.asked_draft(self.flow_json(flow)))
 
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']

@@ -199,6 +199,11 @@ class RecoveryFlows(EndGitCase):
         self.assert_final_request(report, draft=False)
         self.assert_flow_done()
 
+    def creates(self):
+        """The `pr create` calls of the fake host, also the refused ones."""
+        lines = Path(self.env['FAKE_GH_CALLS']).read_text(encoding='utf-8').splitlines()
+        return sum(json.loads(line)[:2] == ['pr', 'create'] for line in lines)
+
     def wait_until(self, test):
         end = time.monotonic() + WAIT_S
         while not test():
@@ -220,9 +225,12 @@ class RecoveryFlows(EndGitCase):
         self.begin({'1': CATALOG, '2': SETUPS}, CHAIN)
         self.assertIsNone(self.passes(lambda: flows.flow_questions(self.flow)))
         [asked] = flows.flow_questions(self.flow)
+        tried = self.creates()
+        self.assertTrue(tried)
         questions.answer(asked['qid'],
                          choice=asked['options'].index(conductasks.STOP_FLOW) + 1)
         self.assertEqual(self.passes()['conductor'], 'stopped')
+        self.assertEqual(self.creates(), tried)  # no try for a request after the answer
         self.assertEqual((self.flow_json(self.flow)['state'], self.record()['state']),
                          ('stopped', 'stopped'))
         self.assertEqual(self.requests(), [])

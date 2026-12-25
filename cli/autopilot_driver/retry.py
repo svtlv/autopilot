@@ -556,19 +556,22 @@ def _record(flow, pid, make):
     return note
 
 
-def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', action=None, **facts):
+def problem(flow, cls, subject, cause, what, names=(), tries=(), skipped='', action=None,
+            dirty_files=None):
     """Record the open problem `<cls>:<subject>:<cause>`. No note when the newest one is open
     with the same tries.
 
     what: a fixed class of what happened; names: the checks or files; tries: the time of each
     try; skipped: the work that did not run; action: the one action of the owner, with its
-    command or link; facts: more fields of the note, such as `dirty_files`.
+    command or link; dirty_files: the number of files of a dirty worktree.
     """
     pid = f'{cls}:{subject}:{cause}'
     fields = {'id': pid, 'state': OPEN, 'class': cls, 'subject': subject, 'cause': cause,
               'what': clean(what), 'names': [clean(n) for n in list(names)[:MAX_NAMES]],
               'tries': list(tries), 'count': len(tries), 'skipped': clean(skipped),
-              'action': clean(action, ACTION_CHARS) if action else None, **facts}
+              'action': clean(action, ACTION_CHARS) if action else None}
+    if dirty_files is not None:
+        fields['dirty_files'] = dirty_files
     return _record(flow, pid, lambda old: None if old and (old['state'], old['tries']) == (
         OPEN, fields['tries']) else fields)
 

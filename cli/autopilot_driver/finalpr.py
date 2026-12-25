@@ -65,13 +65,17 @@ COMMIT = 'commit or remove the files in the epic worktree (the report of the flo
 UNREAD = 'make git status work in the epic worktree (the report of the flow says where it is)'
 # the starts of an absolute path that need no second `/`: `~/`, `C:\` and `\\server`
 ROOTED = r'~[\\/]|[A-Za-z]:[\\/]|\\\\'
+# a path can stick to a one letter option, such as `-I/opt/inc` or `git -C/work`
+OPTION = r'(?<=(?<![\w\-])-[A-Za-z])'
 # a quoted path can hold spaces
 QUOTED_RE = re.compile(rf'([\'"`])(?:/[^/\n\'"`]+/|{ROOTED})[^\n]*?\1')
 FILE_RE = re.compile(r'(?<=file://)[^\s\'"`]+')  # a `file:` URL names a folder of this computer
 # another path ends at a space or a quote. A URL and a relative path have a name before their first
-# `/`, and the `//` of `://` starts no path
+# `/`, and the `//` of `://` starts no path. A `>` after a name ends a placeholder (`<flow>/x`), and
+# a `>` after a number or a space is a redirect
 PATH_RE = re.compile(
-    rf'(?<![\w.\-~/\\<>{{}}\]])(?:(?!(?<=:)//)//?[^\s/\'"`]+/|{ROOTED})[^\s\'"`]*')
+    rf'(?:(?<![\w.\-~/\\<}}\]])(?<![A-Za-z_]>)|{OPTION})'
+    rf'(?:(?!(?<=:)//)//?[^\s/\'"`]+/|{ROOTED})[^\s\'"`]*')
 
 
 # the local data ----------------------------------------------------------------------------------
@@ -85,7 +89,7 @@ def local_roots(info):
              *(step.get('worktree') for step in (info.get('steps') or {}).values())]
     forms = {form.rstrip('\\/') for root in found if root
              for form in (str(root), os.path.realpath(root))}
-    return [re.compile(r'(?<![\w.\-])' + r'[\\/]+'.join(map(re.escape, re.split(r'[\\/]+', form)))
+    return [re.compile(rf'(?:(?<![\w.\-])|{OPTION})' + r'[\\/]+'.join(map(re.escape, re.split(r'[\\/]+', form)))
                        + r'(?![\w\-])[^\s\'"`]*', re.IGNORECASE if common.WINDOWS else 0)
             for form in sorted(forms, key=len, reverse=True)
             if re.search(r'[\\/]', form)]  # never the root of the file system

@@ -106,17 +106,21 @@ def write_problem(flow, sid, given):
     action = given['action'] or \
         f'read the flow decision log, correct the cause, then: {next_command(flow, sid)}'
     since = (flows.load_flow(flow) or {}).get('done_at') or 0  # the last end
-    others = []
+    others = {}
     for pid, found in retry.problems(flow).items():
         if (found['subject'], found['state']) != (subject, retry.OPEN):
             continue
         if found['class'] != PROBLEM:
-            others.append(found)
+            others[pid] = found
         elif (found['what'], found['action']) != (
                 retry.clean(what), retry.clean(action, retry.ACTION_CHARS)):
             retry.solved(flow, pid, 'a later end of the flow replaces it')
-    if not given['action'] and any(
-            found.get('at', 0) >= since and says_why(flow, sid, found) for found in others):
+    why = {pid: found for pid, found in others.items()
+           if found.get('at', 0) >= since and says_why(flow, sid, found)}
+    if not given['action'] and why:
+        for pid, found in why.items():
+            if not found['action']:  # such as a decision with no result: the owner needs a command
+                retry.act(flow, pid, action)
         return
     retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision', what,
                   skipped='the rest of the flow', action=action)
