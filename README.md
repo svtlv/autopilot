@@ -7,15 +7,15 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.1.0 | Tag `v1.1.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.13.0 | No tag. A merged version bump is a release. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.2.0 | Tag `v1.2.0`. Install it with Homebrew or an install script. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.14.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.13.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.14.0 (skills) ──calls─┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.1.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.2.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.13.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.14.0 |
 
 ### [autopilot](./plugin/)
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.1.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.1.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.2.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.2.0`.
 
 ### Install the Plugin
 

@@ -58,6 +58,37 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.14.0
+
+Version 2.14.0 documents the new final report. It shows each problem of a flow and
+each action that you must do. The change is in the CLI, so it needs a CLI that has
+it. The minimum CLI version of the plugin stays 1.1.0. With an older CLI, the report
+says that the CLI gives no problem list.
+
+```
+result ─► owner actions ─► 1. decided without you ─► 2. problems ─► 3. goal and work ─► 4. open items
+```
+**Note:** this is the order of the final report. The terminal and the chat use the same order.
+
+| Part of the report | Before | Now |
+|---|---|---|
+| Your actions | In "Open items" | "Owner actions", directly under the result line, one line for each action with its command or link |
+| Problems | In "Open items" | A table: what happened, the tries, the skipped work, the state and your action |
+| Final pull request | A link | The link, the draft state and its reason |
+| Conflicts and CI retries | No list | Each story with a conflict, and each CI job with more than one try |
+| Checks | Only the checks that did not pass | Each check with its state, also a passed one, and each required item that is still missing |
+
+The CLI also corrects two faults:
+
+- The list of problems in the final pull request holds no local path. For files that
+  are not committed in the epic worktree, it gives only their number. The report of
+  the flow keeps each name.
+- Your stop answer also stops a flow whose conductor the watchdog gave up. Before,
+  such a flow could end `incomplete` with a draft request.
+
+The rules are in [report.md](skills/autopilot/references/report.md) and in
+[driver.md](skills/autopilot/references/driver.md), "The end pass".
+
 ## What Is New in 2.13.0
 
 Version 2.13.0 documents that each flow ends. Before, a question of a simple flow,
@@ -986,7 +1017,7 @@ The entry file of the CLI is a thin file. The code lives in the package
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
-version of the CLI (`data/VERSION`, now `1.1.0`), which is separate from the
+version of the CLI (`data/VERSION`, now `1.2.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
 `autopilot guide decision-model` and `autopilot guide design-format` print them.
 The CLI runs from a copy of `cli/` alone.
@@ -1204,10 +1235,10 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.13.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.14.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
-release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands
+release (tag `v1.2.0`): the Homebrew cask and the install scripts. The commands
 to install the CLI, the plugin and the dependencies are in the
 [README of the repository](../README.md#install).
 

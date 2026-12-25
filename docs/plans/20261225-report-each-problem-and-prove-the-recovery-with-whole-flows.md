@@ -185,13 +185,13 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Create: `docs/releases/v1.2.0.md`
 - Delete: `docs/backlog/20261211-autopilot-requeue-after-the-conductor-ended.md`
 
-- [ ] Set CLI 1.2.0 and plugin 2.14.0 in each place that `AGENTS.md` names. Push no tag.
-- [ ] Write the release notes for a user: the retry rule and `[limits]`, the end of a flow, the draft request and the new report.
-- [ ] Remove the backlog item of the epic and its index line. Correct each link and text that names it.
-- [ ] c3: check `router_log_path` in `cli/autopilot_driver/ini.py`. With the default folder there, correct `report.md` to "no agrouter, or no log file". Without it, do not copy the fix: record the open point as one backlog item.
-- [ ] c8, point 5: check the case of a Codex reset later than `usage_wait`. When the flow does not go on with a Claude review by itself, record one backlog item.
-- [ ] Update the version tests.
-- [ ] Run `test_release_versions`, `test_agents_md`, the backlog tests and `python3 scripts/validate_plugins.py`.
+- [x] Set CLI 1.2.0 and plugin 2.14.0 in each place that `AGENTS.md` names. Push no tag.
+- [x] Write the release notes for a user: the retry rule and `[limits]`, the end of a flow, the draft request and the new report.
+- [x] Remove the backlog item of the epic and its index line. Correct each link and text that names it.
+- [x] c3: check `router_log_path` in `cli/autopilot_driver/ini.py`. With the default folder there, correct `report.md` to "no agrouter, or no log file". Without it, do not copy the fix: record the open point as one backlog item. (This branch has no default folder: one backlog item.)
+- [x] c8, point 5: check the case of a Codex reset later than `usage_wait`. When the flow does not go on with a Claude review by itself, record one backlog item. (It goes on only with `rule: skip-review`: one backlog item.)
+- [x] Update the version tests.
+- [x] Run `test_release_versions`, `test_agents_md`, the backlog tests and `python3 scripts/validate_plugins.py`.
 
 ### Task 8: Set the `[limits]` defaults from the evidence of this flow (c2, c8)
 
