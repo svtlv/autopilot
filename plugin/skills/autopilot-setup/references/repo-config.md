@@ -154,10 +154,14 @@ command, change only what the user picked:
    with its doc lists kept. They never overwrite a hand-written wrapper.
 5. `.autopilot/config` keeps its template defaults. Response times
    (Stage 4b) go there when the user changes them for this repository.
-   `[timeouts]`, `[decision]` and `[limits]` are the three autopilot
+   `[timeouts]`, `[decision]`, `[epic]` and `[limits]` are the four autopilot
    sections. `[limits]` holds the retry limits of the steps. Setup asks no
    question about it ("The Retry Limits" in
    `../../autopilot/references/driver.md`).
+   Offer `[epic] max_active_stories` (the stories of an epic that are active
+   at the same time, default 3) only when the output of `AP config-summary`
+   holds `max_active_stories`. With no field, do not set the key: an older CLI
+   ignores it.
 6. Do not edit the root `.gitignore`. The runner writes
    `.ralphex/.gitignore` (`progress/`, `worktrees/`) and the router writes
    `.agrouter/.gitignore` (`logs/`). Each file ignores itself: do not commit

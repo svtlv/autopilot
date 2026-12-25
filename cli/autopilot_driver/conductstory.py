@@ -18,11 +18,11 @@ Note: each box is one stage of the story record (`conductrec.story`). A pass doe
 each story, so a conductor that starts again continues each story at the stage of its record.
 
 Rules:
-- The start path: `flows.ready_steps` gives the stories to start (at most `MAX_ACTIVE` stories
-  are active). It is the one "next ready story" path, also after a merge (Story 12). A quiet or
+- The start path: `flows.ready_steps` gives the stories to start (up to `flows.max_active` active
+  stories). It is the one "next ready story" path, also after a merge (Story 12). A quiet or
   finished flow starts nothing (`decide.flow_quiet`, `flowdone.flow_finished`). The start and the
-  stage `worktree` are in `conductstart`: a story that is queued again starts there too, with a new
-  plan session or with its done run.
+  stage `worktree` are in `conductstart`: a story that is queued again starts there too, with a
+  new plan session or with its done run.
 - Each step reads the story record and the story of `flow.json` first, and finds its earlier
   work before a start: the worktree of a story in `planning`, the plan session of the story that
   `superseded` does not name, and the run session that the run-step journal marked in

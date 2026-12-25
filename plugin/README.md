@@ -319,9 +319,9 @@ The rules are in [driver.md](skills/autopilot/references/driver.md), "The CI
 Wait" and "The End Stages". The limits are in the `[limits]` section of the
 autopilot config.
 
-## What Is New in 2.5.0
+## What Is New in 2.6.0
 
-Version 2.5.0 documents one retry rule. Its limits are in the `[limits]`
+Version 2.6.0 documents one retry rule. Its limits are in the `[limits]`
 section of the autopilot config (`~/.config/autopilot/config`, then
 `<repo>/.autopilot/config`). The rule is in the CLI, so it needs a CLI that has
 it. An older CLI ignores the section. The minimum CLI version of the plugin stays
@@ -342,6 +342,23 @@ in [driver.md](skills/autopilot/references/driver.md), "The Retry Limits".
 
 **Note:** the old values are those of the CLI 1.1.0. A value in your config
 wins over the default.
+
+## What Is New in 2.5.0
+
+Version 2.5.0 makes the number of active stories of an epic a setting.
+
+| Change | What it does | Details |
+|---|---|---|
+| Limit of active stories | `[epic] max_active_stories` of the autopilot config sets how many stories of an epic plan, run or merge at the same time. The default is 3. The repository file wins over the user file. A change applies at the next pass of the conductor and stops no active story. | [driver.md](skills/autopilot/references/driver.md) |
+| Setup | Setup and reconfigure offer the setting when `AP config-summary` shows `max_active_stories`. | [Setup](#setup) |
+
+**Note:** the CLI 1.1.0 ignores the key and keeps 3. A later CLI reads it.
+The minimum CLI version does not change. More stories at the same time use
+the limit of the account faster.
+
+A later CLI also changes one default. With fixed models, the Claude decision
+model is `opus:medium`, not `sonnet:medium`. A repository that has a value
+keeps it, unless you run setup with `--replace`.
 
 ## What Is New in 2.4.0
 
@@ -488,7 +505,7 @@ or a lost chat loses no work.
 | Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
 | COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
-| Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
+| Stories in parallel | A story starts only after all the stories it depends on are merged. At a time, at most 3 by default (`[epic] max_active_stories`) are active. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
 | A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes. When you get the report, the request is ready to merge, or it is a draft that lists the open problems. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch, resolves the conflict and publishes the new commit. The conductor waits for the checks of this commit and then merges the story. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. With no reply, the story stays `blocked`, and its conflict is saved. The stories that do not need it go on. When you queue the story again, it goes on with its finished run. |
@@ -1126,7 +1143,8 @@ first request and continues with it after the final check.
    .ralphex/scripts/codex-agrouter.sh  Codex through agrouter
    .agrouter/config                    router template: classifier provider, Codex quota prefix,
                                        disabled CLIs, long-context limits (TypeSafe with docs)
-   .autopilot/config                   autopilot template: response times, retry limits and, with no router, the decision model
+   .autopilot/config                   autopilot template: response times, the decision model (no router),
+                                       the limit of active stories of an epic and the retry limits
    ```
    **Note:** on Windows the wrapper is `codex-agrouter.cmd` plus
    `codex-agrouter.py`. With choice 2 (fixed models) there is no wrapper and no
@@ -1172,7 +1190,8 @@ global config, or built in). It lists issues such as doc drift or missing
 long-context keys, and changes only the properties you pick: executor, phase
 models, routing docs, router on/off, external review, limits, long-context
 routing, routable CLIs, classifier and key, response times (also whether to
-ask before each implementation), tool versions and notifications. A missing
+ask before each implementation), the active stories of an epic (when
+`AP config-summary` shows `max_active_stories`), tool versions and notifications. A missing
 `.agrouter/config` or `.autopilot/config` is listed as an issue and offered
 first. An older generated Codex wrapper is an issue too
 (`AP upgrade-wrapper` fixes it). Then it shows the diff and offers to commit

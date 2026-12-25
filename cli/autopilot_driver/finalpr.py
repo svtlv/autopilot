@@ -127,7 +127,7 @@ def subject_name(subject):
 def waiting(info, sid):
     """The ids of the stories that wait for the story sid, directly or through other stories."""
     steps = info.get('steps') or {}
-    return [other for other in flows.dependents(info, sid)
+    return [other for other in flows.dependents(flows.step_list(info), sid)
             if steps[other].get('state') != 'done'] if sid in steps else []
 
 

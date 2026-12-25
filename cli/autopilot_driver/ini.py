@@ -5,7 +5,7 @@ import stat
 import sys
 from pathlib import Path
 
-from . import common
+from . import common, configfile
 from .common import die, emit
 
 # the phase model keys of the runner config, in the order of its help text
@@ -362,6 +362,31 @@ def locked_file(command):
     return run
 
 
+def global_autopilot_config():
+    """The autopilot config of the user."""
+    return Path(os.environ.get('AUTOPILOT_CONFIG') or Path.home() / '.config/autopilot/config')
+
+
+def is_autopilot_config(path):
+    """True for an autopilot config file of the user or of a repository."""
+    path = Path(os.path.abspath(path))
+    return (path.name == 'config' and path.parent.name == '.autopilot') \
+        or os.path.realpath(path) == os.path.realpath(global_autopilot_config())
+
+
+def write_config(path, text, private=False):
+    """Write the new text of config-set and config-unset.
+
+    The conductor reads an autopilot config at any time, and an empty file means the defaults, so
+    that file is replaced atomically. A replacement drops an ACL of the file on macOS and Windows
+    (configfile.copy_access), so each other file, which can hold a secret, is written in place.
+    """
+    if is_autopilot_config(path):
+        configfile.write_atomic(path, text, private=private)
+    else:
+        path.write_text(text, encoding='utf-8')
+
+
 def config_set(args):
     path = Path(args.file).expanduser()
     if args.value_stdin:
@@ -382,8 +407,7 @@ def config_set(args):
     path.parent.mkdir(parents=True, exist_ok=True)
     if args.private and not common.WINDOWS:
         os.chmod(path.parent, 0o700)
-    path.write_text(ini_set(text, args.key, value, args.section, args.comment),
-                    encoding='utf-8')
+    write_config(path, ini_set(text, args.key, value, args.section, args.comment), args.private)
     if args.private and not common.WINDOWS:
         os.chmod(path, 0o600)
     where = f'[{args.section}] ' if args.section else ''
@@ -413,12 +437,19 @@ def router_config_paths(repo):
     return paths
 
 
+ROUTER_LOG_DIR = '.agrouter/logs'  # agrouter's own default, relative to its working directory
+
+
 def router_log_path(repo):
-    """agrouter's console log for a repo (<log_dir>/agrouter.log), or None without log_dir."""
+    """agrouter's console log for a repo (<log_dir>/agrouter.log), or None without a repo.
+
+    None also for an empty log_dir: agrouter refuses that config, so no log gets a line.
+    """
     if not repo:
         return None
     repo = Path(repo)
-    log_dir = merged(router_config_paths(repo)).get('agrouter', {}).get('log_dir')
+    section = merged(router_config_paths(repo)).get('agrouter', {})
+    log_dir = unquote(section.get('log_dir', ROUTER_LOG_DIR))
     if not log_dir:
         return None
     path = Path(log_dir).expanduser()
@@ -454,11 +485,19 @@ def read_config(path, limit=MAX_CONFIG_BYTES):
     return data.decode('utf-8')
 
 
-def merged(paths):
+def read_lines(path):
+    """read_config with each line end as a newline, for the autopilot config.
+
+    agrouter cuts a line only at a newline (config_lines), so its readers keep read_config.
+    """
+    return read_config(path).replace('\r\n', '\n').replace('\r', '\n')
+
+
+def merged(paths, read=read_config):
     data = {}
     for path in paths:
         if path.exists():
-            for section, key, value in ini_active(read_config(path)):
+            for section, key, value in ini_active(read(path)):
                 data.setdefault(section or '', {})[key] = value
     return data
 
@@ -501,7 +540,7 @@ def config_unset(args):
         if km and not km.group(1) and section == args.section:
             lines[i] = '# ' + line
             changed += 1
-    path.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    write_config(path, '\n'.join(lines) + '\n')
     emit({'ok': True, 'file': str(path), 'unset': args.key, 'lines': changed})
 
 

@@ -48,9 +48,39 @@ class ProgressMixin:
         titles = [t for t, _, _ in self.plan_tasks]
         return (titles.index(title) + 1 if title in titles else None), len(titles)
 
+    def phase_event(self, step, how):
+        via = step.get('model_via')
+        # a design session prints the plan headers: its line names the design (noun)
+        design = {'noun': 'design'} if self.meta.get('mode') in DESIGN_MODES else {}
+        self.event('phase-start', section=step['section'], phase=step['phase'],
+                   model=step['model'], how=how, **({'via': via} if via else {}), **design)
+
+    def name_late_model(self, step):
+        """The model of a step that was announced without one: fill its records and say it.
+
+        A task step needs no second line: its task-done line names the models of the task.
+        """
+        record, model = step.pop('unnamed'), step['model']
+        how = model_how(model, self.setup, step['phase'], step['section'], step.get('selected'))
+        via = step.get('model_via')
+        record.update({'model': model_label(model, how), 'how': how,
+                       **({'via': via} if via else {})})
+        entry = step.pop('unnamed_task', None)
+        if entry is not None:
+            models = [m for m in entry['models'] if m != model_label(None)]
+            key = model_label(model)
+            entry['models'] = models if key in models else models + [key]
+        if step['phase'] != 'implementing tasks':
+            self.phase_event(step, how)
+        else:
+            self.save()
+
     def announce_step(self, timed_out=False):
         """One event per step: task-start (task, model, steps) or phase-start (review, ...)."""
         step = self.step
+        if step and step.get('unnamed') and step['model']:
+            self.name_late_model(step)
+            return
         if not step or step.get('announced') or not (step['model'] or timed_out):
             return
         if not step['model'] and self.router_mark and self.use_logged_selection():
@@ -60,15 +90,15 @@ class ProgressMixin:
         how = model_how(model, self.setup, step['phase'], step['section'], step.get('selected'))
         via = step.get('model_via')
         steps = self.state.setdefault('steps', [])
-        steps.append({'t': time.strftime('%H:%M:%S'), 'section': step['section'],
-                      'phase': step['phase'], 'model': model_label(model, how), 'how': how,
-                      **({'via': via} if via else {})})
+        record = {'t': time.strftime('%H:%M:%S'), 'section': step['section'],
+                  'phase': step['phase'], 'model': model_label(model, how), 'how': how,
+                  **({'via': via} if via else {})}
+        steps.append(record)
         self.state['steps'] = steps[-300:]
+        if not model:
+            step['unnamed'] = record  # agrouter may log its choice later
         if step['phase'] != 'implementing tasks':
-            # a design session prints the plan headers: its line names the design (noun)
-            design = {'noun': 'design'} if self.meta.get('mode') in DESIGN_MODES else {}
-            self.event('phase-start', section=step['section'], phase=step['phase'], model=model,
-                       how=how, **({'via': via} if via else {}), **design)
+            self.phase_event(step, how)
             return
         tasks = self.plan_progress() or {}
         self.state['tasks'] = tasks
@@ -88,6 +118,8 @@ class ProgressMixin:
             key = model_label(model)
             if key not in entry['models']:
                 entry['models'].append(key)
+            if not model:
+                step['unnamed_task'] = entry
         m = re.search(r'(\d+)\s*$', step['section'])
         todo = [t for ticked, t in getattr(self, 'plan_items', {}).get(title, []) if not ticked]
         about = steps_summary(todo)
@@ -177,6 +209,8 @@ class ProgressMixin:
         step = self.step
         if step and not step.get('announced') and now() - step['at'] > 20:
             self.announce_step(timed_out=True)
+        elif step and step.get('unnamed'):
+            self.use_logged_selection()  # agrouter logged after the announcement
         # the runner prints little in a review: the agent's own transcript shows it works
         active = self.agent_activity_age()
         idle = now() - self.last_output

@@ -77,7 +77,8 @@ SUPERVISOR_METHODS = {
                 'review_prompt', 'review_plan_file', 'process_inbox', 'take_stop', 'take_switch',
                 'take_answer', 'queue_answer_line', 'deliver', 'set_deadline', 'check_deadline',
                 'extend_pending', 'answer_at_deadline'],
-    'progress': ['plan_progress', 'task_position', 'announce_step', 'agent_activity_age',
+    'progress': ['plan_progress', 'task_position', 'phase_event', 'name_late_model',
+                 'announce_step', 'agent_activity_age',
                  'heartbeat', 'git_here', 'new_commits', 'track_progress', 'flush_done',
                  'commit_changes', 'emit_done', 'end_waits', 'emit_waiting', 'report_stop'],
     'attention': ['needs_chat', 'check_wake', 'left_to_wake_up', 'late_end', 'left_to_idle_wake',
@@ -121,6 +122,12 @@ class DriverLayout(unittest.TestCase):
 
     def test_the_entry_file_stays_thin(self):
         self.assertLessEqual(line_count(ENTRY), MAX_ENTRY_LINES)
+
+    def test_only_timing_and_templates_name_the_default_limit_of_stories(self):
+        # each other module reads the limit in use with flows.max_active, not the default
+        named = {path.relative_to(PACKAGE).as_posix() for path in package_modules()
+                 if re.search(r'\bMAX_ACTIVE\b', path.read_text(encoding='utf-8'))}
+        self.assertEqual(named, {'timing.py', 'templates.py'})
 
     def test_every_module_parses_as_python_3_9(self):
         for path in [ENTRY, FINDER, *package_modules()]:

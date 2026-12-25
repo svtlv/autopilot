@@ -101,7 +101,7 @@ def block(flow, sid, reason, by=None, cause=None, action=None):
     if action and 'blocked' in flows.MOVES[info['steps'][str(sid)].get('state') or 'queued']:
         write_problem(flow, conductrec.STORY, str(sid), cause or 'blocked',
                       f'the story is blocked: {why}',
-                      names=flows.dependents(info, str(sid)), action=action,
+                      names=flows.dependents(flows.step_list(info), str(sid)), action=action,
                       skipped=f'story {sid} and the stories that wait for it')
     try:
         flows.set_step(flow, sid, 'blocked', reason=f'{why}; queue it again: {command(flow, sid)}',

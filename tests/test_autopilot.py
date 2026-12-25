@@ -1345,13 +1345,14 @@ class SupervisorUnits(unittest.TestCase):
         self.assertEqual(draft.read_text(encoding='utf-8'), 'Local edit\n')
         self.assertEqual(approved.read_text(encoding='utf-8'), '# Approved plan\n')
 
-    def run_supervisor(self, ralphex_cfg, cli_args=(), router_cfg='', executor='claude'):
+    def run_supervisor(self, ralphex_cfg, cli_args=(), router_cfg='', executor='claude',
+                       log_dir='log_dir = .agrouter/logs\n'):
         repo = Path(self.tmp.name) / 'repo'
         (repo / '.ralphex/scripts').mkdir(parents=True)
         (repo / '.agrouter').mkdir()
         (repo / '.ralphex/config').write_text(ralphex_cfg)
         (repo / '.ralphex/scripts/codex-agrouter.sh').write_text('exec agrouter exec codex -- "$@"\n')
-        (repo / '.agrouter/config').write_text('[agrouter]\nlog_dir = .agrouter/logs\n' + router_cfg)
+        (repo / '.agrouter/config').write_text('[agrouter]\n' + log_dir + router_cfg)
         sdir = Path(self.tmp.name) / 'run'
         (sdir / 'inbox').mkdir(parents=True)
         common.write_json(sdir / 'session.json', {
@@ -1453,6 +1454,59 @@ class SupervisorUnits(unittest.TestCase):
         self.assertIn('set by --task-model=opus:xhigh on the run', events.event_line(task))
         self.assertEqual([s['how'] for s in sup.state['steps']][:2],
                          ['set by --task-model=opus:xhigh on the run', phases[0]['how']])
+
+    def run_codex(self, **kwargs):
+        return self.run_supervisor('executor = codex\ncodex_command = '
+                                   '.ralphex/scripts/codex-agrouter.sh\n',
+                                   executor='codex', **kwargs)
+
+    def codex_round(self, sup, number, log=None, effort=None):
+        """A later Codex round with no banner; agrouter logs `effort` before the 20 s are over."""
+        sup.scan_line(f'--- codex iteration {number} ---')
+        if effort:
+            self.log_selection(log, effort)
+        sup.step['at'] -= 30
+        sup.track_progress()
+        return [e for e in sup.state['events'] if e['kind'] == 'phase-start'][-1]
+
+    def log_selection(self, log, effort):
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, 'a') as fh:
+            fh.write('2026-11-19T16:30:56Z pid=2 agrouter: selection: {"cli":"codex",'
+                     f'"model":"gpt-6.2-sol","effort":"{effort}"}}\n')
+
+    def test_without_log_dir_the_model_comes_from_the_default_log_of_agrouter(self):
+        sup, repo = self.run_codex(log_dir='')
+        # no log file yet: no error, and the line says that nothing reported the model
+        first = self.codex_round(sup, 2)
+        self.assertEqual((first['model'], first['how']), (None, 'not reported'))
+        event = self.codex_round(sup, 3, repo / '.agrouter/logs/agrouter.log', 'high')
+        self.assertEqual(event['model'], {'cli': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'high'})
+        self.assertEqual((event['how'], event['via']), ('chosen by agrouter', 'agrouter log'))
+
+    def test_a_set_log_dir_wins_over_the_default_log(self):
+        sup, repo = self.run_codex(log_dir='log_dir = "own-logs"\n')
+        self.log_selection(repo / '.agrouter/logs/agrouter.log', 'low')
+        sup.scan_line('--- codex iteration 2 ---')
+        self.log_selection(repo / '.agrouter/logs/agrouter.log', 'low')
+        self.log_selection(repo / 'own-logs/agrouter.log', 'max')
+        sup.step['at'] -= 30
+        sup.track_progress()
+        self.assertEqual(sup.state['model']['effort'], 'max')
+        # agrouter refuses an empty value, so no log belongs to it
+        (repo / '.agrouter/config').write_text('[agrouter]\nlog_dir =\n')
+        self.assertIsNone(sup.router_log())
+
+    def test_a_selection_logged_after_the_announcement_still_names_the_step(self):
+        sup, repo = self.run_codex(log_dir='')
+        self.assertEqual(self.codex_round(sup, 2)['how'], 'not reported')
+        self.log_selection(repo / '.agrouter/logs/agrouter.log', 'high')
+        sup.track_progress()
+        sup.track_progress()
+        phases = [e for e in sup.state['events'] if e['kind'] == 'phase-start']
+        self.assertEqual([p['how'] for p in phases], ['not reported', 'chosen by agrouter'])
+        self.assertEqual([(s['model'], s['how']) for s in sup.state['steps']],
+                         [('gpt-6.2-sol (high)', 'chosen by agrouter')])
 
     def test_limit_restore_reports_the_model_the_work_resumed_on(self):
         # the lines of a real run: a review hits the quota, the router refuses to start the CLI

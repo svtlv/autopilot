@@ -23,8 +23,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeapply, changes, common, conductrec, conductstory, control, flows, journal, plancmd,
-    procinfo, questions, runcmd, sessionlaunch, steps, timing)
+    changeapply, changes, common, conductrec, conductstart, conductstory, control, flows, journal,
+    plancmd, procinfo, questions, runcmd, sessionlaunch, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -386,6 +386,36 @@ class Requeue(StoryCase):
         self.assertEqual(changes.view(self.flow, cid)['state'], 'applied')
         self.advance()
         self.assert_new_plan(before)
+
+
+class Slots(StoryCase):
+    def setUp(self):
+        super().setUp()
+        self.config = Path(self.tmp.name) / 'active.config'  # the fixture reads no config file
+        patcher = mock.patch.object(timing, 'autopilot_config_paths',
+                                    lambda repo=None: [self.config])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def limit(self, value):
+        self.config.write_text(f'[epic]\nmax_active_stories = {value}\n', encoding='utf-8')
+
+    def open_worktree(self, step, ready):
+        return conductstart.worktree(self.flow, '3', step, self.story('3'), ready,
+                                     lambda: self.fail('a full slot is no failed start'))
+
+    def test_a_slot_taken_after_the_ready_list_makes_the_story_wait(self):
+        ready = flows.ready_steps(flows.load_flow(self.flow))
+        self.assertEqual(ready, ['1', '3'])
+        self.limit(1)
+        flows.set_step(self.flow, '1', 'planning')
+        step = flows.load_flow(self.flow)['steps']['3']
+        self.assertIsNone(self.open_worktree(step, ready))
+        self.assertEqual((self.opens, self.states()['3'], self.story_asks()),
+                         (['3'], 'queued', []))
+        self.limit(2)  # a later pass tries again
+        self.assertIsNone(self.open_worktree(step, ready))
+        self.assertEqual((self.states()['3'], self.story('3')['stage']), ('planning', 'plan'))
 
 
 class Questions(StoryCase):

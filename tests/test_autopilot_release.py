@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
-from autopilot_driver import cli, templates  # noqa: E402
+from autopilot_driver import cli, templates, timing  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / 'plugin'
@@ -91,7 +91,8 @@ PUBLISH_HEADING = '## What Is New in 2.10.0'  # the publish retry and the dirty 
 LOST_HEADING = '## What Is New in 2.9.0'  # the lost decision record
 FIX_HEADING = '## What Is New in 2.8.0'  # the conflict resume and the accepted retry
 CI_HEADING = '## What Is New in 2.7.0'  # the CI wait with a proof
-LIMITS_HEADING = '## What Is New in 2.5.0'  # the retry limits
+LIMITS_HEADING = '## What Is New in 2.6.0'  # the retry limits
+ACTIVE_HEADING = '## What Is New in 2.5.0'  # the limit of active stories
 SIDE_HEADING = '## What Is New in 2.4.0'  # the side work and the end of the old chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
@@ -270,14 +271,24 @@ class WhatIsNew(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIn(word, part)
 
-    def test_the_part_of_2_5_0_names_the_retry_limits(self):
+    def test_the_part_of_2_6_0_names_the_retry_limits(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(LIMITS_HEADING + '\n'), 1)
-        self.assertLess(text.index(LIMITS_HEADING), text.index(SIDE_HEADING))
+        self.assertLess(text.index(LIMITS_HEADING), text.index(ACTIVE_HEADING))
         part = whats_new(LIMITS_HEADING)
         for word in ('`[limits]`', 'story_decision_starts', '`AP doctor`', '`AP report`', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
+
+    def test_the_part_of_2_5_0_names_the_limit_of_active_stories(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(ACTIVE_HEADING + '\n'), 1)
+        self.assertLess(text.index(ACTIVE_HEADING), text.index(SIDE_HEADING))
+        part = whats_new(ACTIVE_HEADING)
+        for word in ('max_active_stories', '[epic]', 'AP config-summary', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
 
     def test_the_part_of_the_manifest_version_says_that_agrouter_is_recommended(self):
         part = whats_new(RELEASE_HEADING)
@@ -301,7 +312,8 @@ class WhatIsNew(unittest.TestCase):
 
     def test_every_named_command_exists_in_the_driver(self):
         parser = cli.build_parser()
-        parts = whats_new(RELEASE_HEADING) + whats_new(PATCH_HEADING) + whats_new()
+        parts = (whats_new(CURRENT_HEADING) + whats_new(RELEASE_HEADING) + whats_new(PATCH_HEADING)
+                 + whats_new())
         for span in re.findall(r'`AP ([^`]+)`', parts):
             with self.subTest(command=span):
                 self.assertTrue(command_known(parser, span.split()), span)
@@ -516,10 +528,12 @@ class BacklogAndConfig(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r'^(\d+)\. \[', readme, re.MULTILINE)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
 
-    def test_the_autopilot_template_has_the_timeouts_decision_and_limits_sections(self):
+    def test_the_autopilot_template_has_the_four_sections_that_autopilot_reads(self):
         text = templates.autopilot_template()
         parsed = templates.parse_template(text)
-        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'limits'])
+        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'epic', 'limits'])
+        self.assertEqual(parsed['epic']['keys']['max_active_stories']['value'],
+                         str(timing.MAX_ACTIVE))
 
 
 if __name__ == '__main__':

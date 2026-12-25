@@ -8,10 +8,10 @@ import threading
 import time
 from pathlib import Path
 
-from . import common, layout
+from . import common, layout, timing
 from .common import FLOW_ID_RE, die, emit, now, read_json, session_active, write_json
 from .design import (
-    ACTIVE_STATES, MAX_ACTIVE, blob_hash, check_design, design_problem, ready, step_brief)
+    ACTIVE_STATES, blob_hash, check_design, dependents, design_problem, ready, step_brief)
 from .wake import host_session_id, own_agent, own_tab
 from .worktree import dirty_snapshot
 
@@ -48,6 +48,10 @@ CONFLICT_KEYS = ('conflicts', 'conflict_sha')
 
 class FlowError(ValueError):
     """A flow command that cannot be done; the text says why and what to do."""
+
+
+class SlotsFull(FlowError):
+    """No slot is free for one more active story: the story waits, it did not fail."""
 
 
 def new_flow_id():
@@ -235,8 +239,13 @@ def step_list(info):
             for sid, s in (info.get('steps') or {}).items()]
 
 
+def max_active(info):
+    """The limit of active stories of the flow: the config of its repository decides."""
+    return timing.max_active(info.get('repo'))
+
+
 def ready_steps(info):
-    return ready(step_list(info), info.get('steps') or {})
+    return ready(step_list(info), info.get('steps') or {}, max_active(info))
 
 
 def set_design(flow, path, repo=None):
@@ -256,18 +265,6 @@ def set_design(flow, path, repo=None):
                                        title=s['title'], depends_on=s['depends_on'])
                          for s in result['steps']}
         return info
-
-
-def dependents(info, sid):
-    """Every step that needs sid, directly or through other steps, in design order."""
-    found, todo = set(), [sid]
-    while todo:
-        cur = todo.pop()
-        for other in step_list(info):
-            if cur in other['depends_on'] and other['id'] not in found:
-                found.add(other['id'])
-                todo.append(other['id'])
-    return [s['id'] for s in step_list(info) if s['id'] in found]
 
 
 def add_history(step, old, new, reason=None):
@@ -336,9 +333,9 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
     """Change the state of one design step; returns the change and the ready steps.
 
     A failed or blocked step blocks each step that needs it; a retry (back to queued) frees them.
-    `planning` needs each dependency done and a free slot (at most MAX_ACTIVE steps). extra holds
-    more step fields; a callable value gets the step inside the lock and returns the value. held:
-    flow.json of a caller that holds `flow.lock` and writes it itself.
+    `planning` needs each dependency done and a free slot (at most max_active(info) active steps),
+    else SlotsFull. extra holds more step fields; a callable value gets the step inside the lock
+    and returns the value. held: flow.json of a caller that holds `flow.lock` and writes it itself.
 
     A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In one
     write, a step that becomes failed or blocked saves its conflict, and a queued one gets it back.
@@ -371,9 +368,10 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                 raise FlowError(f"step {sid} waits for step(s) {', '.join(waiting)}: a step "
                                 'starts only after every dependency is merged (done)')
             active = [k for k, s in steps.items() if k != sid and s.get('state') in ACTIVE_STATES]
-            if len(active) >= MAX_ACTIVE:
-                raise FlowError(f"{len(active)} steps are active ({', '.join(active)}): at most "
-                                f'{MAX_ACTIVE} steps plan, run or merge at the same time')
+            limit = max_active(info)
+            if len(active) >= limit:
+                raise SlotsFull(f"{len(active)} steps are active ({', '.join(active)}): the limit "
+                                f'of steps that plan, run or merge at the same time is {limit}')
         step['state'] = state
         if 'conflicts' in (extra or {}):
             step.pop('saved_conflict', None)
@@ -393,7 +391,7 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
         add_history(step, old, state, reason)
         blocked, freed = [], []
         if state in ('failed', 'blocked'):
-            for dep in dependents(info, sid):
+            for dep in dependents(step_list(info), sid):
                 other = steps[dep]
                 if other.get('state') in ('queued', 'blocked'):
                     by = other.setdefault('blocked_by', [])

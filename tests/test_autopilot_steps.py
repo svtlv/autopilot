@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, netwait, prhost, publish, remotes, reportfacts, steps)
+    hostenv, journal, netwait, prhost, publish, remotes, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -310,6 +310,19 @@ class EpicRepo(FlowRepo):
 
     def publish(self, name, wt, *args, ok=True, env=None):
         return self.ap('publish', name, *args, cwd=wt, ok=ok, env=env)
+
+
+class Slots(EpicRepo):
+    def test_a_full_limit_refuses_the_worktree_and_leaves_the_story_queued(self):
+        flow, _ = self.start()
+        self.write('.autopilot/config', '[epic]\nmax_active_stories = 1\n')
+        steps.open_step(flow, '1')
+        with self.assertRaises(flows.SlotsFull):  # the conductor waits on this class only
+            steps.open_step(flow, '2')
+        info = flows.load_flow(flow)
+        self.assertEqual(info['steps']['2']['state'], 'queued')
+        self.assertFalse((journal.ops_dir(flow=flow) / 'design-worktree-2.json').exists())
+        self.assertEqual(git(self.repo, 'branch', '--list', steps.step_names(info, '2')[0]), '')
 
 
 class Merge(EpicRepo):

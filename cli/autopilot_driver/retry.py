@@ -35,7 +35,7 @@ import time
 from pathlib import Path
 
 from . import ciwait, common
-from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_config, scrub
+from .ini import SECRET_ARG, ini_active, is_secret_key, names_secret, read_lines, scrub
 from .retrykeys import (  # noqa: F401  (other modules read each name here)
     ABOUT, DEFAULTS, EFFECTIVE, FIELDS, HOUR, KEYS, RANGES, REASONS, SHIPPED, STEPS, STORY_STARTS,
     TIMES, UNKNOWN, UNREADABLE)
@@ -86,7 +86,7 @@ def entries(path):
     """{key: value} of the [limits] of one file; {} for no file, None for one that cannot be
     read."""
     try:
-        text = read_config(path)
+        text = read_lines(path)
     except FileNotFoundError:
         return {}
     except (OSError, ValueError):

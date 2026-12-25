@@ -18,7 +18,7 @@ The epic [`docs/designs/completed/20261206-autopilot-limit-recovery.md`](https:/
 | Limit | A limit belongs to the account, not to the project. Each session keeps its own limit episode, so project B starts work on an account that project A already found limited. |
 | Quota check | Each flow can run its own quota check at a wake-up, which spends tokens several times for one account. |
 | Account switch | The watchdog reads the profile that Orca selected. With two chats on two profiles, a switch in one chat must not move the runs of the other project. |
-| Active runs | The cap of 3 active stories is per flow. Two projects can run 6 sessions on one Claude Pro account. |
+| Active runs | The cap of active stories is per flow: 3 by default, and `[epic] max_active_stories` sets it. With the default, two projects can run 6 sessions on one Claude Pro account. |
 
 The user did not choose to add this to the epic before the design-review yes, so it is recorded here.
 

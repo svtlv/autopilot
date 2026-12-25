@@ -138,7 +138,7 @@ def check_rules(change, operation, argument, scope, path):
     if operation == 'value':
         private = [key] if is_private(key, argument) else []
     else:
-        spans = setting_spans(userconfig.read_text(path), section or None, key,
+        spans = setting_spans(userconfig.read_as(path, change['tool']), section or None, key,
                               reader(change['tool']))
         private = [name for name in (key, argument)
                    if any(is_private(name, value) for _, _, value in spans)]
@@ -162,7 +162,7 @@ def plan(change, operation, argument, path):
         start, end, _ = setting_spans(new, section, key, reader(tool))[-1]
         lines = [line.rstrip('\r') for line in config_lines(new)[start:end]]
         return old, base, new, shown(tool, new), (key, lines)
-    old = userconfig.read_text(path)
+    old = userconfig.read_as(path, tool)
     mark = '﻿' if old.startswith('﻿') else ''
     base = old[len(mark):]
     spans = setting_spans(base, section, key, reader(tool))

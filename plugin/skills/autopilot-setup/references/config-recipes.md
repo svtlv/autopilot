@@ -34,7 +34,7 @@ repo/
 │   ├── .gitignore                written by ralphex (progress/, worktrees/)
 │   └── scripts/codex-agrouter.sh Codex through the router, committed, executable
 ├── .autopilot/
-│   └── config                    full commented template: [timeouts], [decision] and [limits], committed
+│   └── config                    full commented template: [timeouts], [decision], [epic] and [limits], committed
 ├── .agrouter/
 │   ├── config                    full commented template: provider, quota prefix, CLIs, limits; no key, committed
 │   └── .gitignore                written by agrouter (logs/)
@@ -48,7 +48,7 @@ lives only in the user's global router config or the environment.
 | `~/.config/agrouter/config` (`AGROUTER_CONFIG_DIR`) | user | **API key** and classifier `url` of each provider (and the provider, for repositories without their own config) |
 | `.agrouter/config` | repository | classifier provider, Codex quota prefix, disabled CLIs, limits for this project's docs. **Never a key or a `url`.** |
 | `~/.config/autopilot/config` (`AUTOPILOT_CONFIG`) | user | personal response times and retry limits |
-| `.autopilot/config` | repository | response times (`[timeouts]`), retry limits (`[limits]`) and, with no router, the decision model (`[decision]`) for this project |
+| `.autopilot/config` | repository | response times (`[timeouts]`), retry limits (`[limits]`), with no router the decision model (`[decision]`) and the limit of active stories of an epic (`[epic] max_active_stories`) for this project |
 | `~/.config/ralphex/config` (`RALPHEX_CONFIG_DIR`) | user | personal defaults (often `plan_model` and `design_model`), notifications |
 | `.ralphex/config` | repository | command, executor, models, review tool, limit waiting |
 | `.ralphex/scripts/codex-agrouter.sh` (`.cmd` + `.py` on Windows) | repository | Codex wrapper |
@@ -67,6 +67,12 @@ key by key, and the repository file wins. Then a step key wins, then the
 shipped value of the step, then the common key, then the default. The template
 shows each key with its reason ("The Retry Limits" in
 `../../autopilot/references/driver.md`). `AP doctor` warns for a bad or unknown
+key.
+
+`[epic] max_active_stories` sets how many stories of an epic are active at the
+same time (default 3). Offer this setting only when the output of
+`AP config-summary` holds `max_active_stories`. An older CLI accepts the key in
+`config-set` and then ignores it. With no field, show no row and do not set the
 key.
 
 ## The Config Table

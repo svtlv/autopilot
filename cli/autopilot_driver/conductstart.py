@@ -126,6 +126,8 @@ def worktree(flow, sid, step, story, ready, ask):
     try:
         with contextlib.redirect_stdout(out):
             made = steps.open_step(flow, sid)
+    except flows.SlotsFull:  # the limit became lower after the ready list: not a failed start
+        return None
     except conductheal.FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
         note(flow, f'the conductor could not open the worktree of story {sid}',
