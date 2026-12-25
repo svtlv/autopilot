@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     cli, common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
-    termreport, termwatch)
+    reportfacts, termreport, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_termlease import LeaseCase  # noqa: E402
@@ -115,6 +115,8 @@ EPIC = {
         {'id': '2a', 'title': 'Cache', 'state': 'failed', 'pr': None, 'reason': 'no Redis'},
         {'id': '3', 'title': 'Pages', 'state': None, 'pr': None, 'reason': None}],
     'checks': [
+        {'story': '1', 'pr': f'{PR}7', 'name': 'unit', 'state': 'passed', 'required': True},
+        {'story': '1', 'pr': f'{PR}7', 'name': 'e2e', 'state': 'failed', 'required': False},
         {'story': '1', 'pr': f'{PR}7', 'name': 'build', 'state': 'skipped', 'required': True},
         {'story': '1', 'pr': f'{PR}7', 'name': 'docs', 'state': 'skipped', 'required': False},
         {'story': '2a', 'pr': f'{PR}8', 'name': 'mac', 'state': 'unavailable', 'required': True},
@@ -146,7 +148,9 @@ None. No runner started.
 Epic: {PR}9
 Story 1: {PR}7
 
-4. Checks that did not pass
+4. Checks
+- Story 1: unit · passed · required
+- Story 1: e2e · failed · not required
 - Story 1: build · skipped · required
 - Story 1: docs · skipped · not required
 - Story 2a: mac · did not run (no runner, or it was cancelled) · required
@@ -177,13 +181,13 @@ class TerminalReport(unittest.TestCase):
         self.assertEqual(termreport.render(EPIC, {'task': 'add users', 'state': 'active'}),
                          EPIC_TEXT)
 
-    def test_each_state_of_a_check_has_a_text_and_none_says_passed(self):
-        self.assertEqual(tuple(termreport.CHECKS), report.CHECK_STATES)
-        for state in report.CHECK_STATES:
+    def test_each_state_of_a_check_has_a_text_and_only_the_state_passed_says_passed(self):
+        self.assertEqual(tuple(termreport.CHECKS), reportfacts.CHECK_STATES)
+        for state in reportfacts.CHECK_STATES:
             line = termreport.check_line({'story': '1', 'name': 'a', 'state': state,
                                           'required': True})
             with self.subTest(line):
-                self.assertNotRegex(line, 'pass(ed)?')
+                self.assertEqual('pass' in line, state == 'passed')
 
     def test_the_fixed_text_tells_no_chat_to_do_a_step(self):
         for text in (SIMPLE_TEXT, EPIC_TEXT):

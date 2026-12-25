@@ -125,22 +125,22 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Modify: `cli/autopilot_driver/report.py`, `cli/autopilot_driver/termreport.py`, `plugin/skills/autopilot/references/driver.md` (Code Layout)
 - Modify: `tests/test_autopilot_report.py`, `tests/test_autopilot_termwatch.py`
 
-- [ ] Add `problems`: one row for each problem id with its newest state. Give what happened, the tries with their times and number, the skipped work, the action and `solved_by`.
-- [ ] Add `owner_actions`: one line for each open action with its command or link, with no duplicate. Add a line for a missing approval.
-- [ ] Add `result` and `pull_request`: the URL, the draft state, and the reason (open problems, a run or user draft, a host with no drafts, a person marked it ready).
-- [ ] Take the draft state from `final` of `flow.json` and also from the publish record (`publish` of a SIMPLE flow, `published_waiting` of `epic`). `final` does not show each draft: `finalpr.clear` removes it and keeps a user or run draft, and `finalpr.apply` returns early with no problem.
-- [ ] Add `conflicts`: each story or epic that had a conflict, and if it is resolved. Read them from `progress.conflict` of each story record in `conductor.json`, also of the epic. `epicmerge.finish_merge` removes `conflicts`, `conflict_sha` and `saved_conflict` of the step at the merge.
-- [ ] Mark a story conflict as resolved when its step is `done`. Mark the epic conflict as resolved when `epic/<slug>` holds the base commit of `progress.conflict`.
-- [ ] Add `ci_retries`: each job with more than one try, with its story, commit, name, tries and result.
-- [ ] Extend `checks` with the states `passed` and `failed`. The states `unavailable` and `unfinished` are the runs that the driver stopped waiting for.
-- [ ] In `check_rows`, read the state `failed` from the new list `failures`. `entry['failed']` is a count, and a loop over it raises `TypeError`.
-- [ ] Add the two states to `termreport.CHECKS`, or `check_line` raises `KeyError`. Change the section title "Checks that did not pass" to "Checks".
-- [ ] Update `tests/test_autopilot_termwatch.py`: the new title, and only the state `passed` says "passed".
-- [ ] Add `required_left`: the required checks and approvals that are still missing on a request with no merge.
-- [ ] For a SIMPLE flow, say that the driver did not read the checks.
-- [ ] Keep each timer choice in `without_user` and out of `problems`. Cover the answers of `answer_wait` too.
-- [ ] Write tests: two notes of one id give one row, a solved problem shows as solved, a skipped check is never `passed`, and each new field has a case.
-- [ ] Run `test_autopilot_report`, `test_autopilot_termwatch` and `test_autopilot_layout`.
+- [x] Add `problems`: one row for each problem id with its newest state. Give what happened, the tries with their times and number, the skipped work, the action and `solved_by`.
+- [x] Add `owner_actions`: one line for each open action with its command or link, with no duplicate. Add a line for a missing approval.
+- [x] Add `result` and `pull_request`: the URL, the draft state, and the reason (open problems, a run or user draft, a host with no drafts, a person marked it ready).
+- [x] Take the draft state from `final` of `flow.json` and also from the publish record (`publish` of a SIMPLE flow, `published_waiting` of `epic`). `final` does not show each draft: `finalpr.clear` removes it and keeps a user or run draft, and `finalpr.apply` returns early with no problem.
+- [x] Add `conflicts`: each story or epic that had a conflict, and if it is resolved. Read them from `progress.conflict` of each story record in `conductor.json`, also of the epic. `epicmerge.finish_merge` removes `conflicts`, `conflict_sha` and `saved_conflict` of the step at the merge.
+- [x] Mark a story conflict as resolved when its step is `done`. Mark the epic conflict as resolved when `epic/<slug>` holds the base commit of `progress.conflict`.
+- [x] Add `ci_retries`: each job with more than one try, with its story, commit, name, tries and result.
+- [x] Extend `checks` with the states `passed` and `failed`. The states `unavailable` and `unfinished` are the runs that the driver stopped waiting for.
+- [x] In `check_rows`, read the state `failed` from the new list `failures`. `entry['failed']` is a count, and a loop over it raises `TypeError`.
+- [x] Add the two states to `termreport.CHECKS`, or `check_line` raises `KeyError`. Change the section title "Checks that did not pass" to "Checks".
+- [x] Update `tests/test_autopilot_termwatch.py`: the new title, and only the state `passed` says "passed".
+- [x] Add `required_left`: the required checks and approvals that are still missing on a request with no merge.
+- [x] For a SIMPLE flow, say that the driver did not read the checks.
+- [x] Keep each timer choice in `without_user` and out of `problems`. Cover the answers of `answer_wait` too.
+- [x] Write tests: two notes of one id give one row, a solved problem shows as solved, a skipped check is never `passed`, and each new field has a case.
+- [x] Run `test_autopilot_report`, `test_autopilot_termwatch` and `test_autopilot_layout`.
 
 ### Task 5: Show the new content in the terminal and in the chat
 

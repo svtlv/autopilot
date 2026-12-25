@@ -1581,13 +1581,13 @@ class Repaired(EndCase):
 
 
 class Report(EpicHead):
-    """The final report names the checks that did not pass."""
+    """The final report names each check of the published commits."""
 
     def shown(self):
         """The rows of the report data, and the lines of the terminal report."""
         data = report.report_data(self.flow)
         text = termreport.render(data, flows.load_flow(self.flow))
-        _, _, section = text.partition('4. Checks that did not pass\n')
+        _, _, section = text.partition('4. Checks\n')
         return ([(row['story'], row['name'], row['state'], row['required'])
                  for row in data['checks']], section.split('\n\n', 1)[0].splitlines())
 
@@ -1603,10 +1603,13 @@ class Report(EpicHead):
         ends = (self.conductor.step() for _ in range(5))
         self.assertEqual(next(filter(None, ends)), {'flow': self.flow, 'conductor': 'done'})
         rows, lines = self.shown()
-        self.assertEqual(rows, [('1', 'build', 'skipped', True), ('1', 'docs', 'skipped', False),
+        self.assertEqual(rows, [('1', 'unit', 'passed', True), ('1', 'build', 'skipped', True),
+                                ('1', 'docs', 'skipped', False), ('epic', 'unit', 'passed', True),
                                 ('epic', 'e2e?[31m', 'skipped', False)])
-        self.assertEqual(lines, ['- Story 1: build · skipped · required',
+        self.assertEqual(lines, ['- Story 1: unit · passed · required',
+                                 '- Story 1: build · skipped · required',
                                  '- Story 1: docs · skipped · not required',
+                                 '- Epic: unit · passed · required',
                                  '- Epic: e2e?[31m · skipped · not required'])
 
     def test_a_check_that_blocks_its_story_is_in_the_report(self):
@@ -1615,8 +1618,10 @@ class Report(EpicHead):
         self.checks(run_check(status='IN_PROGRESS', name='mac'), run_check('SUCCESS'))
         self.advance()
         self.assertEqual(self.states()['1'], 'blocked')
-        self.assertEqual(self.shown(), ([('1', 'mac', 'unfinished', True)],
-                                        ['- Story 1: mac · did not end · required']))
+        self.assertEqual(self.shown(), (
+            [('1', 'secret-check-name', 'passed', True), ('1', 'mac', 'unfinished', True)],
+            ['- Story 1: secret-check-name · passed · required',
+             '- Story 1: mac · did not end · required']))
 
 
 class Kills(EpicHead):

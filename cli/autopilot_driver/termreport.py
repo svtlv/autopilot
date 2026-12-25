@@ -5,8 +5,7 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
     1. Decided without you      each decision of `without_user`, one line each
     2. Goal and what was done   the task, the Git summary, the epic, the stories, the sessions
     3. Pull request             the published request, or the one of the epic and of each story
-    4. Checks that did not pass only when a check was skipped, got no runner or did not end, or when it
-                                failed and its project permits that: one line each
+    4. Checks                   only when a CI record has a check: one line each
     5. Backlog items that wait  only when an item is in no branch
     6. Limits                   the values of `[limits]`, one line for each source
 
@@ -33,8 +32,9 @@ TARGET_LIMIT = 80  # characters of the target of a session: its plan file or its
 ARROW = ' → '
 MAKERS = {'agrouter': 'model router', 'ralphex': 'plan runner'}  # other makers keep their name
 LOST = ('failed', 'blocked')  # the states of a story that tell their reason
-# what each state of `report.CHECK_STATES` says to the user
-CHECKS = {'skipped': 'skipped', 'permitted': 'failed, and the project permits it',
+# what each state of `reportfacts.CHECK_STATES` says to the user
+CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
+          'permitted': 'failed, and the project permits it',
           'unavailable': 'did not run (no runner, or it was cancelled)',
           'unfinished': 'did not end'}
 # the start of a reason that the maker of the decision says already
@@ -221,7 +221,7 @@ def request_lines(data):
 
 
 def check_line(row):
-    """One check that did not pass: its request, its name, what happened and if it is required."""
+    """One check: its request, its name, what happened and if it is required."""
     where = 'Epic' if is_epic(row['story']) else f"Story {plain(row['story'])}"
     return f"- {where}: " + joined(brief(row['name']) or 'no name', CHECKS[row['state']],
                                    'required' if row['required'] else 'not required')
@@ -251,7 +251,7 @@ def render(data, info):
              ('Goal and what was done', work_lines(data, info)),
              ('Pull request', request_lines(data))]
     if data.get('checks'):
-        parts.append(('Checks that did not pass', map(check_line, data['checks'])))
+        parts.append(('Checks', map(check_line, data['checks'])))
     if data.get('backlog_pending'):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
     if data.get('limits'):
