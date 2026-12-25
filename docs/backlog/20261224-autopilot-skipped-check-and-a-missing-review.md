@@ -9,7 +9,7 @@ priority: P2
 
 ## Evidence
 
-A code review of the CI wait found this on 2026-12-24. `cihost.github_rules` says that GitHub accepts a skipped required check when `mergeStateStatus` is known and is not `BLOCKED`. The epic `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md` gives this rule ("The host interface of the CI wait").
+A code review of the CI wait found this on 2026-12-24. `cihost.github_rules` says that GitHub accepts a skipped required check when `mergeStateStatus` is known and is not `BLOCKED`. The epic `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md` gives this rule ("The host interface of the CI wait").
 
 GitHub also gives `BLOCKED` for a missing review or an open conversation. So one passed check and one skipped required check, on a branch that needs a review, give `skip-refused`. Two passed checks give `passed` with the same `BLOCKED`. Then a story is `blocked`, or the final request asks `epic-user`. The action text ("run the skipped check, or change the rule of the branch") names the wrong cause. The driver merges nothing by mistake.
 

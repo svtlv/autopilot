@@ -2,7 +2,7 @@
 
 ## Overview
 
-Story 7 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+Story 7 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 - The waits for a usage limit, a login and a lost network end after `usage_wait`, `login_wait` and `network_wait`.
 - The supervisor itself resumes at a known usage reset, with no chat and no model.

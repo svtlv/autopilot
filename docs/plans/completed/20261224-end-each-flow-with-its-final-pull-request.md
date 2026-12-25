@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 8 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. After this story, no question holds a flow with no end. Each flow gets the state `done` and the result `complete` or `incomplete`. Only the stop answer and `flow stop` of the owner stop a flow.
+This plan is Story 8 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. After this story, no question holds a flow with no end. Each flow gets the state `done` and the result `complete` or `incomplete`. Only the stop answer and `flow stop` of the owner stop a flow.
 
 The plan first corrects two faults of Story 6 (change c6).
 

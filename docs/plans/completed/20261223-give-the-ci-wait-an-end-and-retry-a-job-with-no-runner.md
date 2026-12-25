@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 3 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. The driver reads each CI job through one interface for GitHub and GitLab. It starts a job with no runner again. It ends each CI wait after `ci_wait`. It merges a story only with a proof.
+This plan is Story 3 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. The driver reads each CI job through one interface for GitHub and GitLab. It starts a job with no runner again. It ends each CI wait after `ci_wait`. It merges a story only with a proof.
 
 ```
 host read ─► checks ─► runner step ─► result of the commit ─┬─ permits ─► merge

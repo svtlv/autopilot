@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 2 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+This plan is Story 2 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 A decision record (`decisions/<id>/decision.json`) can be missing or damaged. Today `decide.read_record` raises, so one bad read ends the whole conductor. This plan makes each read of a past decision safe.
 

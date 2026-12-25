@@ -24,4 +24,4 @@ The decision model of a change request (`plan-change`) can ask the user a questi
 
 ## Related work
 
-- Story 2 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+- Story 2 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.

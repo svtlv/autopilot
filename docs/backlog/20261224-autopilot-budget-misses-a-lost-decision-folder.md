@@ -21,4 +21,4 @@ A check with one lost folder showed it: `story_starts` gave 0, and `kept_starts`
 
 ## Related work
 
-- Story 2 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the budget of a decision whose record cannot be read.
+- Story 2 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the budget of a decision whose record cannot be read.

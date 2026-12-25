@@ -23,4 +23,4 @@ So an open problem can be absent from the report, and `retry.solved` writes no n
 
 ## Related work
 
-- Story 1 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the problem record.
+- Story 1 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the problem record.

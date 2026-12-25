@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 5 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+This plan is Story 5 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 - A pull request creation that fails with a temporary server error gets new tries (step `publish`).
 - The driver keeps the identity of each request in `flow.json`. It reads this request before it opens one.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is Story 9 of the epic `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+This is Story 9 of the epic `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 - Correct two faults of story 8 first (change c9).
 - Show each problem and each owner action in the final report, in the chat and in the terminal.

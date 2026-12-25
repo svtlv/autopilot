@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is story 4 of the epic `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+This is story 4 of the epic `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 After this story:
 

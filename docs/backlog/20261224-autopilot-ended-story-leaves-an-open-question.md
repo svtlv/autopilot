@@ -20,4 +20,4 @@ A check showed it: a story became `failed` while its `ci-failed` record could no
 
 ## Related work
 
-- Story 2 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+- Story 2 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.

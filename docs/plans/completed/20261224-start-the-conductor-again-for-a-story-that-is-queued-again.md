@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 6 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
+This plan is Story 6 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`.
 
 - One function opens an ended flow again. A requeue, `AP flow conduct`, a resume and a new run use it.
 - A requeue starts a conductor when the old one ended.

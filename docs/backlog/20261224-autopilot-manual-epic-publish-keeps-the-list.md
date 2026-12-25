@@ -21,4 +21,4 @@ The end of an epic with an open problem writes a marked part (`Do not merge yet`
 
 ## Related work
 
-- [Retry and continue until the final pull request is ready](../designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md): the epic of these stories.
+- [Retry and continue until the final pull request is ready](../designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md): the epic of these stories.

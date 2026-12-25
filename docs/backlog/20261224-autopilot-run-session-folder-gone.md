@@ -23,4 +23,4 @@ The commits of the lost run stay in the worktree of the story. A new run of the 
 
 ## Related work
 
-- Story 2 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the same case of a plan session and of a design session.
+- Story 2 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`: the same case of a plan session and of a design session.

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 1 of `docs/designs/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. It adds one module, `cli/autopilot_driver/retry.py`. The module reads `[limits]`, counts tries, keeps times in the flow folder and writes problem records. The limits that are constants today come from this module.
+This plan is Story 1 of `docs/designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md`. It adds one module, `cli/autopilot_driver/retry.py`. The module reads `[limits]`, counts tries, keeps times in the flow folder and writes problem records. The limits that are constants today come from this module.
 
 ```
 step key in config -> shipped step value -> common key in config -> common default
