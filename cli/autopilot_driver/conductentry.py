@@ -27,7 +27,8 @@ Rules:
 - Only a start by a requeue waits for the lock (the default wait of `common.file_lock`). Each
   other start exits at once when a live conductor holds it.
 - The start `--by end-pass` ends a flow whose conductor the watchdog gave up (`endpass`): each pass does
-  the end only. When the refusal is gone, the same process goes on as the conductor.
+  the end only. When the refusal is gone, the same process goes on as the conductor. After a stop answer
+  of the user, `begin` stops the flow: no `Conductor` runs, and the answer is `idle`.
 - A start of the owner takes such a flow back first (`endpass.take_back`). So an end pass that is at work
   goes on as the conductor too, and this start exits (`busy`).
 
@@ -97,8 +98,9 @@ def conduct(flow, by='user'):
             except common.LockTimeout:
                 return {'flow': flow, 'conductor': 'busy',
                         'reason': 'another conductor runs this flow'}
-            if by == conductlaunch.END:
-                endpass.begin(flow)  # with no refusal, this process goes on as the conductor
+            if by == conductlaunch.END and endpass.begin(flow) == endpass.STOPPED:
+                return {'flow': flow, 'conductor': 'idle',  # `begin` stopped it: no conductor runs
+                        'reason': conductrec.read(flow)['stop_reason']}
             result = conductor.Conductor(flow, by).run()
         # the lock is free now: a requeue that came at the end found it held
         if idle_reason(flow, flows.load_flow(flow)) is not None:

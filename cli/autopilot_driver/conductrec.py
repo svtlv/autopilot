@@ -157,6 +157,7 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
             'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits', 'taken',
             'given_up')
 DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
+STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
@@ -245,6 +246,33 @@ def decision_key(event, subject):
     about = json.dumps(subject or {}, sort_keys=True, default=str)
     return f'{event}:{hashlib.sha256(about.encode()).hexdigest()[:12]}'
 
+
+# an answer to a question of the flow ------------------------------------------------------------
+
+def by_of(q):
+    """Who answered the question q: `user`, `agent`, `auto` (the timer), else None (an open,
+    cancelled or stale question, or None)."""
+    return ((q or {}).get('answer') or {}).get('by')
+
+
+def summary_of(q):
+    """The answer summary of an answered question q, else None."""
+    if not q or q.get('state') != 'answered':
+        return None
+    return (q.get('answer') or {}).get('summary')
+
+
+def is_stop(answer):
+    """True when the reply of the user is a stop word."""
+    return (answer or '').strip().lower() in STOPS
+
+
+def user_stops(q):
+    """True when the user answered the question q with a stop word: the flow stops."""
+    return by_of(q) == 'user' and is_stop(summary_of(q))
+
+
+# the marks of a timer -------------------------------------------------------------------------
 
 def is_taken(rec, sid, key):
     """True when a timer took the recommended option of the question key of the story sid (None: the

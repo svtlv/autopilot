@@ -26,6 +26,10 @@ Rules:
 - `AP flow conduct` of the owner continues the flow before its end (`take_back`). A process of the end
   pass that is at work then goes on as the conductor, and so it does after a requeue (`flowreopen`).
 - A stopped flow is never due, so it gets no end and no request.
+- A stop answer of the user wins over the end (`stop_on_answer`): the record `stopped`, then `flow stop`
+  by a subprocess, and no call of the host. `conductor.json` does not name the questions of the
+  decisions, so each question of the flow counts, but not one of a session prompt. A timer answer does
+  not count.
 - `last_end` holds the process lock too. A session that it cannot stop holds the end: no flow is `done`
   while one of its sessions is live. The next look tries again.
 - The texts hold ids and fixed words only.
@@ -45,12 +49,14 @@ from . import (
 ENTRY = (conductrec.RESTARTS, 'flow', 'end')  # step, subject and cause of the tries (`retry`)
 START_S = 60  # a younger start can still be on its way to the process lock
 STOP_TIMEOUT_S = 120  # of one `AP stop`: longer than its own waits
+FLOW_STOP_TIMEOUT_S = 600  # of one `AP flow stop`: it stops the sessions one after another
 WHY = 'nothing restarts its conductor, so its end pass ended it'  # why the flow is done
 BLOCKED = 'the conductor of the flow stopped before this story ended'
 FAILED = 'the end pass of the flow did not end it in {} tries, so the driver wrote its end with no ' \
          'call of the host'
 # what `go_on` found or did
 LIVE, STARTED, WAIT, HELD, ENDED = 'live', 'end pass started', 'wait', 'held', 'flow ended'
+STOPPED = 'flow stopped'  # also the third result of `begin`
 
 
 def due(flow, info):
@@ -115,11 +121,14 @@ def is_lost(given):
 
 def begin(flow):
     """The process of the end pass has the process lock: the record gets `given_up`, so each pass does
-    the end only. True then. False when the flow is not due any more: its conductor goes on. A part that
-    the conductor gave up itself (`conductgiveup.give_up`) keeps its own field."""
+    the end only. True then. False when the flow is not due any more: its conductor goes on. STOPPED
+    after a stop answer of the user: no conductor runs. A part that the conductor gave up itself
+    (`conductgiveup.give_up`) keeps its own field."""
     info = flows.load_flow(flow)
     if not due(flow, info):
         return False
+    if stop_on_answer(flow):
+        return STOPPED
     name_action(flow, info)
     subject = simplestory.SIMPLE_ID if simplestory.is_simple(info) \
         else epicstory.EPIC_ID if info.get('steps') else conductrec.DESIGN
@@ -143,6 +152,32 @@ def take_back(flow, info):
         with conductrec.edit(flow) as rec:
             given = rec.get('given_up')
             rec.update(refused=None, restarts=0, given_up=None if is_lost(given) else given)
+
+
+# the stop answer of the user ----------------------------------------------------------------------
+
+def stop_answer(flow):
+    """The stop reason when the user answered a question of the flow with a stop word, else None. A
+    question of a session prompt has `session`: its answer went to that session."""
+    return next((f"the user answered the question {q['qid']} with a stop answer"
+                 for q in flows.flow_questions(flow)
+                 if not q.get('session') and conductrec.user_stops(q)), None)
+
+
+def stop_on_answer(flow):
+    """Stop the flow for a stop answer of the user, with no `Conductor` and no call of the host. The
+    record is `stopped` first, so nothing restarts it. The stop reason, or None for no stop answer."""
+    why = stop_answer(flow)
+    if why is None:
+        return None
+    conductrec.update(flow, state='stopped', step='stop', stop_reason=why)
+    code, _ = common.run_quiet(
+        [sys.executable, str(common.SCRIPT), 'flow', 'stop', '--flow', flow, '--by', 'autopilot',
+         '--reason', why], timeout=FLOW_STOP_TIMEOUT_S)
+    if code != 0:
+        common.log_decision(common.flow_dir(flow), kind='note', by='autopilot',
+                            text='the end pass could not stop the flow', reason=why)
+    return why
 
 
 # the problem and its action ----------------------------------------------------------------------
@@ -201,9 +236,13 @@ def last_end(flow, tries):
 
 def end_here(flow, tries):
     """`last_end` under the process lock. Each step can run again after a kill. The owner can take the
-    flow back, or queue a story again, while the sessions stop: then this ends nothing."""
+    flow back, or queue a story again, while the sessions stop: then this ends nothing. A stop answer of
+    the user stops the flow and gives (STOPPED, why)."""
     if not due(flow, flows.load_flow(flow)):
         return None  # the owner took it back
+    stopped = stop_on_answer(flow)
+    if stopped:
+        return STOPPED, stopped
     for session in flowdone.live_sessions(flow):
         stop_session(session)
     left = flowdone.live_sessions(flow)
@@ -218,6 +257,9 @@ def end_here(flow, tries):
                   skipped='the last writes on the host for the flow',
                   action=f'correct the cause, then: {next_command(flow, info)}')
     common.crash_point('endpass.problem')
+    stopped = stop_on_answer(flow)  # an answer can come while the sessions stop
+    if stopped:
+        return STOPPED, stopped
     with flows.edit_flow(flow) as info:
         if not is_refused(conductrec.read(flow) or {}):
             return None

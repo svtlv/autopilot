@@ -71,6 +71,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
   A publish of a stopped run writes the names of files that are not committed into the request body.
+- [Stop the flow for a rejected design when the conductor is lost](20261225-autopilot-design-rejection-after-a-lost-conductor.md) (P3).
+  The end pass looks for stop words only, so the flow ends `incomplete` and not `stopped`.
 
 ## Later (`worth: later`)
 

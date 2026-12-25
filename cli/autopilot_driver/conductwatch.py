@@ -13,7 +13,8 @@ Each watchdog check looks at each record:
     retry        the start failed: the next check tries again
     refused      `conductor_retries` starts with no progress (`conductrec.count_restart`): no
                  more starts. From here each check goes on with the end pass (`endpass.go_on`), and
-                 the watchdog stays alive until the flow is `done`
+                 the watchdog stays alive until the flow is `done`, or `stopped` by a stop answer of
+                 the user
 
 A start is detached and returns at once. It is not a timed child (`watchdog.child` cuts a child at
 CHILD_TIMEOUT_S, and a conductor runs for hours). It makes no commit and no fetch, pull or change
@@ -95,7 +96,7 @@ def end_flow(flow):
     if found is None:
         return None
     state, why = found
-    return SKIP if state == endpass.LIVE else state, why, state != endpass.ENDED
+    return SKIP if state == endpass.LIVE else state, why, state not in (endpass.ENDED, endpass.STOPPED)
 
 
 def give_up(flow, info):

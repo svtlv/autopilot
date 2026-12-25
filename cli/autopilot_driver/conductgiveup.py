@@ -26,7 +26,9 @@ and nothing comes twice.
 
 Rules:
 - It keeps each branch, worktree and commit, and it merges nothing.
-- Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`).
+- Only an answer of the owner, or `flow stop`, stops a flow (`conductstop.stop_story`). A stop answer
+  of the user counts before the writes on the host and before the close (`endpass.stop_answer`), also
+  for a question that the dead conductor asked: then `conductor.stop`, and no write on the host.
 - A given action (`resume_action`, `prompt_action`) always gets its problem, also beside an open one:
   only this problem names the command or the prompt that the owner needs.
 - A requeue that comes before the end clears `given_up` (`flowreopen`): the flow stays open. So `end`
@@ -148,7 +150,8 @@ def stop_sessions(flow, sid, why):
 def end(conductor, given, publish=None):
     """One pass of the end of the subject given (the field `given_up`): the result `done`, or None
     while a session cannot be stopped, or when the flow has work again. publish(): the writes on the
-    host for the work that is there, after its sessions stopped; False: a later pass tries them again."""
+    host for the work that is there, after its sessions stopped; False: a later pass tries them again.
+    A stop answer of the user gives the result of `conductor.stop` instead."""
     flow, name = conductor.flow, given['subject']
     sid = None if name == conductrec.DESIGN else name
     lost = endpass.is_lost(given)
@@ -159,9 +162,15 @@ def end(conductor, given, publish=None):
     if not stop_sessions(flow, sid, why):
         return None
     common.crash_point('giveup.stopped')
+    stopped = endpass.stop_answer(flow)  # before the writes on the host
+    if stopped:
+        return conductor.stop(stopped)
     if publish and not publish():
         return None
     common.crash_point('giveup.published')
+    stopped = endpass.stop_answer(flow)  # an answer can come during the writes
+    if stopped:
+        return conductor.stop(stopped)
     with flows.edit_flow(flow) as info:
         if (conductrec.read(flow) or {}).get('given_up') != given:
             return None  # a requeue came first

@@ -24,8 +24,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductentry, conductlaunch, conductor, conductrec, conductwatch, endpass, finalpr,
-    flowcmd, flowdone, flows, flowwatch, prhost, recovertext, retry)
+    common, conductentry, conductlaunch, conductor, conductprompt, conductrec, conductwatch, endpass,
+    finalpr, flowcmd, flowdone, flows, flowwatch, prhost, questions, recovertext, retry)
 import test_autopilot_conductor_simple as simple_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_flow_end as end_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
@@ -339,6 +339,83 @@ class Owner(Epic):
             self.give_up()
         self.assertEqual((self.info()['state'], self.requests.creates), ('stopped', []))
         self.assertNotIn('result', self.info())
+
+
+class StopAnswer(Epic):
+    """The dead conductor left a question that recommends the stop answer."""
+
+    def setUp(self):
+        super().setUp()
+        self.qid = conductprompt.driver_question(
+            self.flow, 'Story 3 stopped. Stop the flow, or try again?',
+            ['Stop the flow', 'Try again'], 'its run failed')
+
+    def answer(self):
+        questions.answer(self.qid, choice=1)
+
+    def answer_at(self, point):
+        """The user answers while the end is at work."""
+        def crash_point(name):
+            if name == point:
+                self.answer()
+        return mock.patch.object(common, 'crash_point', crash_point)
+
+    def assert_stopped(self, requests=0):
+        """Stopped, and no look at the flow goes on with it. requests: the requests of the host."""
+        self.assertEqual((self.info()['state'], self.record()['state'], len(self.requests.rows)),
+                         ('stopped', 'stopped', requests))
+        self.assertIn(self.qid, self.record()['stop_reason'])
+        self.assertIsNone(endpass.go_on(self.flow))
+        self.assertFalse(conductwatch.has_work())
+
+    def test_the_end_pass_stops_the_flow_and_opens_no_request(self):
+        self.lose(dies=True)
+        self.give_up()
+        self.answer()
+        result = conductentry.conduct(self.flow, END)
+        self.assertEqual((result['conductor'], result['reason']),
+                         ('idle', self.record()['stop_reason']))
+        self.assert_stopped()
+
+    def test_the_last_end_stops_the_flow_too(self):
+        self.lose(dies=True, conductor_retries=0)
+        self.give_up()
+        self.answer()
+        self.assertEqual(self.check(), (endpass.STOPPED, endpass.stop_answer(self.flow), False))
+        self.assert_stopped()
+
+    def test_an_answer_during_the_end_stops_the_flow(self):
+        cases = (('giveup.stopped', 1, 0), ('giveup.published', 1, 1),  # after the writes
+                 ('endpass.problem', 0, 0))  # in the last end
+        for index, (point, retries, requests) in enumerate(cases):
+            if index:
+                self.doCleanups()
+                self.setUp()
+            with self.subTest(point):
+                self.lose(dies=not retries, conductor_retries=retries)
+                with self.answer_at(point):
+                    self.give_up()
+                    self.check()
+                self.assert_stopped(requests)
+
+    def test_a_flow_stop_that_fails_is_in_the_flow_log(self):
+        self.answer()
+        with mock.patch.object(common, 'run_quiet', return_value=(1, 'x')):
+            self.assertIn(self.qid, endpass.stop_on_answer(self.flow))
+        self.assertEqual(conductrec.read(self.flow)['state'], 'stopped')
+        self.assertIn('the end pass could not stop the flow',
+                      [entry.get('text') for entry in self.flow_entries()])
+
+    def test_an_answer_of_the_timer_stops_no_flow(self):
+        self.lose(dies=True)
+        self.give_up()
+        questions.shown(self.qid)
+        with mock.patch.object(questions, 'now', return_value=common.now() + 10**6):
+            questions.list_questions(self.flow)
+        self.assertEqual(flows.flow_questions(self.flow)[-1]['answer']['by'], 'auto')
+        self.assertEqual(conductentry.conduct(self.flow, END)['conductor'], 'done')
+        self.assert_over()
+        self.assert_draft()
 
 
 class NoWatchdog(Epic):

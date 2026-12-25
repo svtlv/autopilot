@@ -85,20 +85,20 @@ AP report ──► Result ──► Owner actions ──► 1. Decided without 
 - Modify: `plugin/skills/autopilot/references/driver.md`
 - Modify: `tests/test_autopilot_end_pass.py`
 
-- [ ] Move `STOPS`, `by_of`, `summary_of`, `is_stop` and `user_stops` from `conductanswer.py` to `conductrec.py`. `conductanswer.py` imports them from there. `endpass` cannot import `conductanswer`, because `conductanswer → watch → watchdog → conductwatch → endpass` makes a cycle.
-- [ ] Add one helper in `endpass.py` that scans `flows.flow_questions` for a user stop with no `session` field, as `decidelost.stop_answer` does. `conductor.json` does not name the questions of the decisions.
-- [ ] Call it in `endpass.begin`, in `endpass.end_here`, and in `conductgiveup.end` before the writes on the host and before the close.
-- [ ] In `endpass`, when it finds one: set the conductor record to `stopped` with `conductrec.update`, then run `AP flow stop --by autopilot` as a subprocess (like `stop_session`). Do not import `flowcmd`: `flowcmd` imports `endpass`, and `end_here` has no `Conductor`.
-- [ ] Give `begin` three results: `True` (do the end), `False` (the flow is not due, and the conductor goes on) and a new value `STOPPED`. On `STOPPED`, `conductentry.conduct` runs no `Conductor` and returns the answer `idle` with the reason.
-- [ ] Give `end_here` the result `(STOPPED, why)` for a stop. `last_end` and `go_on` pass it on, and `conductwatch` treats it like `ENDED`.
-- [ ] In `conductgiveup.end`, call `conductor.stop` and return its result.
-- [ ] Write nothing on the host in each stop path.
-- [ ] Count only an answer of the user. A timer answer or a recommended answer does not count.
-- [ ] Write test (a): a refused conductor, the user answers "Stop the flow", then the end pass. The state is `stopped`, and no request is made.
-- [ ] Write test (b): the same with no try of the end pass left (`end_here`).
-- [ ] Write test (c): the timer answers. The flow still ends `done` with the draft request.
-- [ ] Update `driver.md`.
-- [ ] Run `test_autopilot_end_pass`, `test_autopilot_layout` and the tests of each changed module.
+- [x] Move `STOPS`, `by_of`, `summary_of`, `is_stop` and `user_stops` from `conductanswer.py` to `conductrec.py`. `conductanswer.py` imports them from there. `endpass` cannot import `conductanswer`, because `conductanswer → watch → watchdog → conductwatch → endpass` makes a cycle.
+- [x] Add one helper in `endpass.py` that scans `flows.flow_questions` for a user stop with no `session` field, as `decidelost.stop_answer` does. `conductor.json` does not name the questions of the decisions.
+- [x] Call it in `endpass.begin`, in `endpass.end_here`, and in `conductgiveup.end` before the writes on the host and before the close.
+- [x] In `endpass`, when it finds one: set the conductor record to `stopped` with `conductrec.update`, then run `AP flow stop --by autopilot` as a subprocess (like `stop_session`). Do not import `flowcmd`: `flowcmd` imports `endpass`, and `end_here` has no `Conductor`.
+- [x] Give `begin` three results: `True` (do the end), `False` (the flow is not due, and the conductor goes on) and a new value `STOPPED`. On `STOPPED`, `conductentry.conduct` runs no `Conductor` and returns the answer `idle` with the reason.
+- [x] Give `end_here` the result `(STOPPED, why)` for a stop. `last_end` and `go_on` pass it on, and `conductwatch` treats it like `ENDED`.
+- [x] In `conductgiveup.end`, call `conductor.stop` and return its result.
+- [x] Write nothing on the host in each stop path.
+- [x] Count only an answer of the user. A timer answer or a recommended answer does not count.
+- [x] Write test (a): a refused conductor, the user answers "Stop the flow", then the end pass. The state is `stopped`, and no request is made.
+- [x] Write test (b): the same with no try of the end pass left (`end_here`).
+- [x] Write test (c): the timer answers. The flow still ends `done` with the draft request.
+- [x] Update `driver.md`.
+- [x] Run `test_autopilot_end_pass`, `test_autopilot_layout` and the tests of each changed module.
 
 ### Task 3: Record the facts that the report needs
 
