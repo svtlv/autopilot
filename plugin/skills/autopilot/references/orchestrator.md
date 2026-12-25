@@ -417,11 +417,17 @@ The status of the flow names each side task ("The Status of All Stories" in
 
 ## Recover the Flow
 
-`AP flow recover --flow <flow>` reads the state and changes nothing, so it
-is always safe. One exception: a decision model whose job names a gone
-plugin path gets a new `job.md` and starts again. A part of the flow that
-its conductor runs gets no item. A lost conductor gives one item for the
-flow: the command that starts it again.
+`AP flow recover --flow <flow>` reads the state and says what continues the
+flow, so it is always safe. It changes the flow in two cases only:
+
+- A decision model whose job names a gone plugin path gets a new `job.md` and
+  starts again.
+- A flow whose conductor the watchdog gave up goes on to its end ("The end
+  pass" in `driver.md`). To continue such a flow, run
+  `AP flow conduct --flow <flow>` first.
+
+A part of the flow that its conductor runs gets no item. A lost conductor gives
+one item for the flow: the command that starts it again.
 
 ```
 LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>

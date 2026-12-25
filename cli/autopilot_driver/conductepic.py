@@ -126,7 +126,7 @@ def epic(conductor, info):
         return True
     if info.get('state') in flows.STOP_STATES:
         return None  # the next pass ends the conductor
-    conductend.write_stories(flow)  # each story with no merge has its problem before a publish
+    flowdone.write_stories(flow)  # each story with no merge has its problem before a publish
     if not any(step.get('state') == 'done' for step in (info.get('steps') or {}).values()):
         if not conductprompt.logged(flow, kind='note', text=NO_EPIC_PR):
             note(flow, NO_EPIC_PR, NO_MERGE)

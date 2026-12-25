@@ -262,6 +262,43 @@ class Owner(Epic):
         self.assertEqual(self.ended(), flowdone.INCOMPLETE)
         self.assertEqual({found['state'] for found in self.lost_problems().values()}, {retry.SOLVED})
 
+    def test_flow_conduct_during_the_last_end_keeps_the_flow_open(self):
+        """The last end has the process lock, so the new conductor exits. The flow keeps its work."""
+        real = flowdone.block_open
+
+        def blocks(*args):
+            self.assertEqual(conductentry.conduct(self.flow, 'user')['conductor'], 'busy')
+            return real(*args)
+
+        def crash_point(name):
+            if name == 'endpass.problem':
+                conductentry.conduct(self.flow, 'user')
+        self.lose(dies=True, conductor_retries=0)
+        for target, name, value, story in ((flowdone, 'block_open', blocks, 'running'),
+                                           (common, 'crash_point', crash_point, 'blocked')):
+            with self.subTest(name):
+                conductrec.update(self.flow, refused='it made no progress', state='running')
+                retry.failed(self.flow, *endpass.ENTRY, 'try-1')
+                with mock.patch.object(target, name, value):
+                    self.assertIsNone(endpass.go_on(self.flow))
+                self.assertEqual((self.info()['state'], self.states()['3'],
+                                  self.record()['refused']), ('active', story, None))
+
+    def test_the_end_pass_keeps_the_end_that_the_conductor_began(self):
+        self.lose(dies=True)
+        self.give_up()
+        own = {'subject': 'epic', 'reason': 'x', 'cause': 'q1', 'action': None}
+        with conductrec.edit(self.flow) as rec:
+            rec['given_up'] = own
+        self.assertTrue(endpass.begin(self.flow))
+        endpass.take_back(self.flow, self.info())
+        self.assertEqual((self.record()['given_up'], self.record()['refused']), (own, None))
+
+    def test_the_action_of_a_flow_with_each_story_merged_is_the_publish(self):
+        info = {'flow': self.flow, 'kind': 'complex', 'steps': {'1': {'state': 'done'}}}
+        self.assertEqual(endpass.next_command(self.flow, info),
+                         f'AP design publish --flow {self.flow}')
+
     def test_a_requeue_after_the_end_opens_the_flow_and_a_conductor_solves_the_problem(self):
         self.lose()
         self.give_up()
@@ -364,6 +401,22 @@ class Simple(Lost, simple_tests.FailedCase):
         self.assert_ended(True, conductrec.RESTARTS)
         self.assert_draft('**the flow**: `the watchdog started the conductor 1 times')
         self.assertEqual((len(self.creates()), self.story()['published']['pushed']), (1, True))
+
+    def test_a_newer_run_that_nobody_recorded_is_the_one_that_counts(self):
+        self.run_session('failed', choice='pr')
+        self.new_run(self.NEWER, 'done')
+        self.end_session('done', pid=GONE)
+        self.lose()
+        self.give_up()
+        self.assert_over()
+        self.assertEqual((len(self.creates()), self.story()['run_session']), (1, self.NEWER))
+        self.assertIn(f'AP publish {self.NEWER}', self.action())
+
+    def test_a_temporary_error_gets_a_new_try_before_the_end(self):
+        with mock.patch.dict(common.os.environ, {'FAKE_PR_CREATE_ERRORS': '1',
+                                                 'FAKE_PR_CREATE_ERROR': 'HTTP 502: Bad Gateway'}):
+            self.end_flow(choice='pr')
+        self.assertEqual((len(self.creates()), self.request()['draft']), (2, True))
 
     def test_the_choice_push_pushes_only_and_off_does_nothing(self):
         for choice, pushed in (('push', True), ('off', False)):

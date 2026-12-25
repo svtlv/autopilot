@@ -28,7 +28,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     common, conductend, conductgiveup, conductor, conductprompt, conductrec, conductsimple,
     conductstop, conductstory, control, finalpr, flowcmd, flowdone, flowreopen, flows, plancmd,
-    publish, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
+    prhost, publish, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_EXTERNAL, REVIEW_PICK_Q, REVIEW_SAME, REVIEW_SKIP)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
@@ -394,7 +394,7 @@ class FailedRun(FailedCase):
         published = self.story()['published']
         self.assertEqual((published['pr'], published['pushed']), (url, True))
         [line] = [e for e in common.read_jsonl(self.sdir / 'decisions.jsonl') if url in e['text']]
-        self.assertIn(conductsimple.NOT_ENDED, line['text'])
+        self.assertIn(publish.NOT_ENDED, line['text'])
         self.assertIn(f'AP resume {self.RUN}', self.problems()['question']['action'])
         self.assertEqual(flows.load_flow(self.flow)['publish_choice'], {'mode': 'pr', 'draft': False})
         self.assert_draft('**the flow**: `the flow ended with no result', f'AP resume {self.RUN}')
@@ -484,6 +484,18 @@ class FailedRun(FailedCase):
         self.assertIn(f'AP publish {self.RUN}', action)
         self.assertIn(self.BRANCH, action)
 
+    def test_a_problem_that_says_nothing_about_the_end_never_hides_it(self):
+        self.run_session('done')
+        self.new_run(self.NEWER, 'failed')
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, run_session=self.NEWER)
+        for cls, cause in (('publish', self.RUN), (flowdone.CHANGE, 'q1'), ('network', 'publish'),
+                           ('publish', f'{flowdone.REQUEST}0')):
+            retry.problem(self.flow, cls, simplestory.SIMPLE_ID, cause, 'an older problem')
+        conductgiveup.give_up(self.conductor, simplestory.SIMPLE_ID, 'the run failed', 'run-failed')
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(flows.load_flow(self.flow)['result'], 'incomplete')
+        self.assert_draft('**the flow**: `the flow ended with no result', f'AP resume {self.NEWER}')
+
     def test_a_temporary_error_holds_the_end_until_the_next_try(self):
         self.run_session()
         self.fails_again()
@@ -554,6 +566,25 @@ class LaterEnd(FailedCase):
         self.assertNotIn(finalpr.FIELD, flows.load_flow(self.flow))
         self.assertIn('Add the cache', found['body'])
 
+    def test_a_second_failed_run_replaces_the_problem_of_the_first_end(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('failed')
+        conductgiveup.give_up(self.conductor, simplestory.SIMPLE_ID, 'the run failed', 'run-failed')
+        self.assertEqual(self.ends(), 'incomplete')
+        self.assertIn(f'AP resume {self.NEWER}', self.problems()['question']['action'])
+        self.assert_draft(f'AP resume {self.NEWER}')
+        self.assertNotIn(f'AP resume {self.RUN}', self.request()['body'])
+        self.assertEqual(self.request()['body'].count('- **the flow**'), 1)
+
+    def test_a_temporary_error_holds_the_close_until_the_request_is_ready(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        errors, real = ['HTTP 502: Bad Gateway'], prhost.set_draft
+        with mock.patch.object(prhost, 'set_draft', side_effect=lambda *args:
+                               errors.pop() if errors else real(*args)):
+            self.assertEqual(self.ends(), 'complete')
+        self.assertEqual((self.request()['draft'], errors), (False, []))
+
     def test_the_draft_that_the_user_chose_stays_a_draft(self):
         flowcmd.set_publish_choice(self.flow, 'pr', draft=True)
         self.assertEqual(self.ends(), 'incomplete')
@@ -591,6 +622,15 @@ class LaterEnd(FailedCase):
         self.assertEqual(self.ends(), 'complete')
         found = self.request()
         self.assertEqual((found['draft'], finalpr.START in found['body']), (False, False))
+
+    def test_a_publish_by_hand_and_a_host_that_refuses_the_change_end_the_conductor(self):
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')
+        self.publish(self.NEWER, self.repo)
+        with mock.patch.dict(os.environ, {'FAKE_GH_READY_FAILS': '1'}):
+            self.assertEqual(self.ends(), 'complete')
+        self.assertTrue(self.request()['draft'])
+        self.assertTrue(flowdone.about_request(self.problems()['publish']))
 
     def test_a_host_with_no_drafts_gets_a_normal_request_with_the_list(self):
         with mock.patch.dict(os.environ, {'FAKE_NO_DRAFTS': '1'}):

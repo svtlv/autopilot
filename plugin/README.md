@@ -443,7 +443,7 @@ or a lost chat loses no work.
 | Situation | Behavior |
 |---|---|
 | A new task | The flow starts in triage. The first question is "One story or an epic?" with a recommendation: an epic when the task has two or more parts that can ship alone, needs an architecture decision first, or is too large for one plan of about ten tasks. 15 minutes without a reply takes the recommendation. |
-| Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it, so no queued question expires unseen. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
+| Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
 | COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
@@ -491,7 +491,7 @@ and the newer one wins. So `flow watch` takes the flow from a chat, and
 | Setup | Do the [Setup](#setup) of the repository first, with `autopilot setup` or in a chat. `flow start --watch` starts nothing while a required item is open, and it names each fix |
 | One story or an epic | The terminal always recommends one story, because no model judges the task. For an epic, reply `2` or add `--kind complex`. After `Ctrl+C` before this answer, the flow waits for its kind |
 | A typed line | It is only an answer. To change the work or to stop the flow, run `autopilot change add` or `autopilot flow stop` in a second terminal |
-| An epic with a failed story | The terminal prints the report, names the story and ends. Open the flow in a chat to repair it |
+| An epic with a failed story | The flow ends `incomplete`. The terminal prints the report, names each story that is not done and gives the command that queues it again. The exit code is 1, as for each `incomplete` flow |
 | Another account | Autopilot does not see an account change of a flow with no chat. Open the flow in a chat to move its runs |
 
 See "The Terminal Flow" in [driver.md](skills/autopilot/references/driver.md).
@@ -673,11 +673,12 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` only reads the state. One exception: a decision model
-whose job names a gone plugin path gets a new `job.md` and starts again. The
-command finds each lost session, conductor and command, and says what continues
-it. The watchdog starts a lost
-conductor again, and `flow recover` gives one command that starts it too.
+**Note:** `flow recover` only reads the state, with two exceptions. A decision
+model whose job names a gone plugin path gets a new `job.md` and starts again. A
+flow whose conductor the watchdog gave up goes on to its end. The command finds
+each lost session, conductor and command, and says what continues it. The
+watchdog starts a lost conductor again, and `flow recover` gives one command that
+starts it too.
 
 A session is lost when its supervisor is dead but the session did not end.
 `AP resume` then also restores the state of the lost supervisor:
@@ -753,6 +754,7 @@ starts the watchdog when none runs.
 | You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. One exception: it finishes a reopening that a kill stopped. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
+| A conductor makes no progress after 5 starts (`conductor_retries`) | The watchdog starts it no more, and you get one wake line or notification. The driver then ends the flow `incomplete`. To continue the flow before its end, run `AP flow conduct --flow <flow>`. |
 | The CLI is updated | The next session start replaces the older watchdog, also one of the 2.2.1 plugin. The runs continue. |
 | The watchdog does not have a login variable of the run, or has another value | It starts nothing. You get one wake line or notification. |
 
@@ -955,7 +957,7 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`). It changes nothing, except that a decision model whose job names a gone plugin path gets a new `job.md` and starts again |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`). It changes nothing, with two exceptions: a decision model whose job names a gone plugin path gets a new `job.md` and starts again, and a flow whose conductor the watchdog gave up goes on to its end |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |

@@ -38,9 +38,10 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` finds what the kill stopped and changes nothing. One
-exception: a decision model whose job names a gone plugin path gets a new
-`job.md` and starts again.
+**Note:** `flow recover` finds what the kill stopped and changes nothing. Two
+exceptions: a decision model whose job names a gone plugin path gets a new
+`job.md` and starts again, and a flow whose conductor the watchdog gave up goes
+on to its end ("The end pass" in `driver.md`).
 Work outside a flow (`AP flow list` does not show it) needs only one command.
 
 In a new chat, after "Continue where you left off" or after a wake-up, check

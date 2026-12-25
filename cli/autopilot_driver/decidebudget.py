@@ -162,9 +162,8 @@ def session_has_start(flow, sid):
 
 
 def no_option(reason):
-    """reason with the sentence `NO_REPLY` at its end, once: a question that is asked again takes the
-    reason of the old one."""
-    return reason if reason.endswith(NO_REPLY) else f"{reason.rstrip('.')}. {NO_REPLY}"
+    """reason with the sentence `NO_REPLY` at its end."""
+    return f"{reason.rstrip('.')}. {NO_REPLY}"
 
 
 def timed(rec, info=None):

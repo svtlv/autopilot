@@ -10,7 +10,7 @@ A fire does these steps:
    settle the record and print the `flow recover` plan.
 
 A fire of a record that has fired writes nothing and prints the plan again, so a kill before the
-output loses no plan. The one exception is the repair of `recovertext.repaired_plan`.
+output loses no plan. The exceptions are the repair and the end pass of `recovertext.repaired_plan`.
 
 Layer: only `waitcli` imports it. It imports `acctswitch`, `common`, `flows`,
 `flowwatch`, `quota`, `recovertext`, `termlease`, `wake` and `wakeplan`.

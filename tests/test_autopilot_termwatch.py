@@ -947,13 +947,15 @@ class Ends(WatcherCase):
         self.assertIsNone(self.lease()['pid'])
 
     def test_the_end_of_the_flow_gives_the_final_report_while_the_input_blocks(self):
-        for state, code in (('done', 0), ('stopped', 1)):
-            with self.subTest(state):
+        for state, result, code in (('done', 'complete', 0), ('done', 'incomplete', 1),
+                                    ('stopped', None, 1)):
+            with self.subTest(state, result=result):
                 self.screen = Screen()
                 self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
                 self.folder = common.flow_dir(self.flow)
                 self.assertEqual(self.watch(
-                    lambda: self.edit_flow_json(self.flow, state=state), lambda: None), code)
+                    lambda: self.edit_flow_json(self.flow, state=state, result=result),
+                    lambda: None), code)
                 self.assertTrue(self.blocked and self.watcher.reader.daemon)
                 self.assertTrue(flows.load_flow(self.flow)['reported'])
                 report_text = f'Autopilot report: {self.flow}\n\n1. Decided without you\n'

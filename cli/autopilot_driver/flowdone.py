@@ -18,6 +18,9 @@ the problems of its story, except a change that the user wanted and never named 
 has it. A flow that opens again has no result (`reopen`, `flowreopen`). The conductor first writes
 these problems into the final request (`open_problems`, `finalpr`), and then it closes the flow.
 
+A story that did not end is `blocked` first (`block_open`), and each story with no merge has one
+problem (`write_story`).
+
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
 opened the flow again, turns that older rule off: the record is of the work before. A merge
@@ -28,16 +31,19 @@ The end and the record of the conductor (`end_record`) share the flow lock with 
 
 Layer: it imports only `common`, `conductrec`, `flows`, `retry` and `simplestory`.
 """
+import hashlib
+
 from . import common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
     DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
-    run_flow_command, STOP_STATES)
+    requeue_command, run_flow_command, set_step, STOP_STATES)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
 COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
 CHANGE = 'change'  # the class of the problem of a wanted plan change (`simpledecide.no_reply`)
 REQUEST = 'final-'  # the start of the cause of a problem with the draft state of the final request
+STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merge
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 FINAL = 'final'  # the field of flow.json with the draft state that the driver gave the final request
 DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
@@ -89,6 +95,71 @@ def publish_done(saved):
               or {}).get('status')
     return status in (None, 'done')
 
+
+# the end of a story with no merge ----------------------------------------------------------------
+
+def block_open(flow, why, still):
+    """The flow ends: each story with work left is `blocked`, in one write. why: the start of the
+    reason. still(record): is this end still wanted? It gets the conductor record under the flow lock,
+    which a requeue holds too. False when it is not, and then nothing changes; else True."""
+    def left(step):
+        return (step.get('state') or 'queued') in WORK_LEFT or conflicted(step)
+    if not any(map(left, ((load_flow(flow) or {}).get('steps') or {}).values())):
+        return True  # no write in each pass
+    with edit_flow(flow) as info:
+        if not still(conductrec.read(flow) or {}):
+            return False
+        steps = info['steps']
+        # a queued story comes last: the block of the story that it waits for blocks it too
+        for sid in sorted(steps, key=lambda sid: (steps[sid].get('state') or 'queued') == 'queued'):
+            if left(steps[sid]):
+                set_step(flow, sid, 'blocked', held=info,
+                         reason=f'{why}; queue it again: {requeue_command(flow, sid)}')
+    return True
+
+
+def changed_at(step, states):
+    """The time of the newest change of the step into one of the states, 0 for none."""
+    return max((h.get('t') or 0 for h in step.get('history') or () if h.get('to') in states),
+               default=0)
+
+
+def cause_of(story, step):
+    """The cause of the problem of a story, from the facts of its block: the question that blocked
+    it, else its open question, its decision, its run or plan session, else a short hash of the
+    time of the block."""
+    found = (step.get('block_cause'), (story['ask'] or {}).get('qid'),
+             (story['decision'] or '').rpartition('.')[2], story['run_session'],
+             story['plan_session'])
+    return next(filter(None, found), None) \
+        or hashlib.sha256(str(changed_at(step, STOPPED)).encode()).hexdigest()[:16]
+
+
+def write_story(flow, sid, story, steps):
+    """The problem of the story sid of steps (flow.json) that is `failed` or `blocked`: the reason,
+    the stories that wait for it and the command that queues it again. story: its record."""
+    step = steps.get(sid) or {}
+    if step.get('state') not in STOPPED or step.get('blocked_by'):
+        return
+    since = changed_at(step, ('queued',))  # the newest requeue: an older problem is of older work
+    if any((note['subject'], note['state']) == (sid, retry.OPEN) and note.get('at', 0) >= since
+           for note in retry.problems(flow).values()):
+        return
+    waiting = [other for other, found in steps.items() if sid in (found.get('blocked_by') or ())]
+    retry.problem(flow, conductrec.STORY, sid, cause_of(story, step),
+                  f"the story is {step['state']}: {step.get('reason') or 'no reason is recorded'}",
+                  names=waiting, skipped=f'story {sid} and the stories that wait for it',
+                  action=requeue_command(flow, sid))
+
+
+def write_stories(flow):
+    """`write_story` for each story of the flow, also for one with no story record."""
+    rec, steps = conductrec.read(flow), (load_flow(flow) or {}).get('steps') or {}
+    for sid in sorted(steps):
+        write_story(flow, sid, conductrec.story(rec, sid), steps)
+
+
+# the end of a flow -------------------------------------------------------------------------------
 
 def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]

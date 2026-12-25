@@ -66,13 +66,14 @@ def published(flow, sid, step, session):
         and not open_op(flow, 'publish', sid)
 
 
-def publish_story(flow, sid, session, wt, title=None, body_file=None, draft=None):
+def publish_story(flow, sid, session, wt, title=None, body_file=None, at_end=False):
     """`AP publish <session> --step <sid>` in the story worktree: (its JSON result, the problem or
-    None). The run of a SIMPLE flow has no sid (None), and its own title and text. draft: why a new
-    request is a draft in each case; None: only the run decides. `conductor` makes a closed or
-    merged request of the branch count (`prhost.existing_pr`)."""
+    None). The run of a SIMPLE flow has no sid (None), and its own title and text. at_end: the flow
+    ends with a run that did not end, so a new request is a draft (`publish.NOT_ENDED`); else only the
+    run decides. `conductor` makes a closed or merged request of the branch count
+    (`prhost.existing_pr`)."""
     args = argparse.Namespace(session=session, step=sid, base=None, mode=None, title=title,
-                              body_file=body_file, draft=draft, guard_stop=sid is None,
+                              body_file=body_file, draft=False, at_end=at_end, guard_stop=sid is None,
                               conductor=True)
     out, result, problem = io.StringIO(), {}, None
     try:

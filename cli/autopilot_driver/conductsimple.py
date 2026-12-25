@@ -99,7 +99,6 @@ ASKS = {PLAN_FILE: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
 PUBLISHED = 'its run is done and published'  # why the flow is done
 NO_REQUEST = f'{PUBLISHED} with no pull request'
 CLOSE_WAITS = 'the flow is published: it ends when its live sessions end'
-NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 
 note = conductprompt.note
 
@@ -412,7 +411,7 @@ def publish_run(flow, story, info, failed=False):
     out, problem = conductpush.publish_story(
         flow, None, story['run_session'], simplestory.worktree_of(info, SIMPLE_ID),
         title=story['title'], body_file=simpleexplain.pr_body(flow, info),
-        draft=NOT_ENDED if failed else None)
+        at_end=failed)
     # the user must repeat a publish of a done run that did not end the flow
     if problem is None and (unpublished(out) if failed else 'flow_done' not in out):
         problem = common.one_line(out.get('skipped')) or 'the publish did not end'

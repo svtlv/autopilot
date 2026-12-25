@@ -18,6 +18,7 @@ from .remotes import git_remote, remote_read, remote_sha
 # the result line that record() of push_run logs
 RESULT_RE = re.compile(r'(Opened (draft )?|Updated )pull request|Pushed |Did not publish')
 PUBLISH_STEPS = ('backlog', 'prepare', 'push', 'record-push', 'pull-request', 'record')
+NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 NO_PR = ('pr', 'pr_skipped')  # the story fields that a publish with no request removes
 NO_TOOL = 'no-tool'  # the story field `pr_skipped`: no request tool for the host (no gh or glab)
 
@@ -315,13 +316,14 @@ def push_run(args, sdir, meta, st, story, ops):
         return finish(f'the run made no branch {branch}')
     if branch == base:
         return finish(f'the run worked on {base} itself: nothing to compare')
+    at_end = getattr(args, 'at_end', False)  # the conductor ends the flow with a failed run
     decided = [sdir.name, st.get('status'), st.get('ended')]  # the run that decides on a draft
     try:
         j = journal.begin(ops, 'publish', story[1] if story else None,
                           params={'branch': branch, 'mode': mode, 'base': base},
                           steps=PUBLISH_STEPS,
                           data={'tip': tip, 'asked': {'title': args.title, 'draft': args.draft,
-                                                      'body': body}},
+                                                      'body': body, 'at_end': at_end}},
                           reconcile=lambda old: settle_older(sdir, old),
                           resume=lambda old: known_tip(old, folder, branch, tip) and (
                               not (story and old.mark('record'))
@@ -331,6 +333,7 @@ def push_run(args, sdir, meta, st, story, ops):
     # a rerun without these flags (the command of flow recover) keeps those of the first run
     asked = j.data.get('asked') or {}
     body = asked.get('body') if body is None else body
+    at_end = at_end or asked.get('at_end')
     done = j.step('backlog', lambda: {'backlog': publish_backlog(meta, branch, folder),
                                       'tip': branch_tip(folder, branch)},
                   check=lambda: backlog_commit(folder, branch, j.data.get('tip')))
@@ -352,9 +355,8 @@ def push_run(args, sdir, meta, st, story, ops):
                     + (['a newer run of the flow started: its commits are not checked']
                        if replaced(fresh=True) else []),
                     decided=decided)
-        drafted = args.draft or asked.get('draft')
-        # the conductor gives its own reason in place of the flag (`publish_story`)
-        first = [drafted if isinstance(drafted, str) else '--draft was set'] if drafted else []
+        first = [NOT_ENDED] if at_end else \
+            ['--draft was set'] if args.draft or asked.get('draft') else []
         reasons = first + j.data['reasons']
         out['draft_reasons'] = reasons
     # a story goes to the remote of its epic, also when another remote was added later
@@ -448,7 +450,6 @@ def push_run(args, sdir, meta, st, story, ops):
                 f'implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n')
     elif body is None:
         body = f'Implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n'
-    at_end = draft and isinstance(drafted, str)  # the conductor ends the flow with a failed run
     if draft and not at_end:  # else `finalpr` writes why, and it takes that text away again
         body = body.rstrip('\n') + '\n\nDraft because:\n' + ''.join(f'- {r}\n' for r in reasons)
     host, why = prhost.pr_tool(folder, url)
@@ -486,9 +487,8 @@ def push_run(args, sdir, meta, st, story, ops):
             return {'pr': None, 'skipped': why}
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
-            pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft)
-            if not pr and at_end and prhost.no_drafts(skipped):  # the work must be visible
-                pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, False)
+            pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft,
+                                           normal=at_end)  # the work must be visible
         remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 

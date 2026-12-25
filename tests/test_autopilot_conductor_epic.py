@@ -521,7 +521,7 @@ class Requests:
     def __init__(self):
         self.rows, self.creates, self.refusals = [], [], []
         self.no_drafts = None  # the output of each create of a draft
-        self.ready_refusals = []
+        self.ready_refusals, self.text_refusals = [], []
 
     def add(self, url, draft=False, state='open'):
         self.rows.append({'url': url, 'draft': draft, 'state': state, 'base': None, 'body': ''})
@@ -542,7 +542,12 @@ class Requests:
     def run(self, argv):
         """(code, output), or None for a call that is not one of these."""
         github, verb = argv[0] == 'gh', argv[2]
+        if verb == 'merge' or any('/merge' in word and 'merge_requests/' not in word
+                                  or '/statuses/' in word for word in argv[1:3]):
+            raise AssertionError(f'the driver never merges and sets no commit status: {argv}')
         if argv[1] == 'api' and 'PATCH' in argv:
+            if self.text_refusals:
+                return 1, self.text_refusals.pop(0)
             number = argv[argv.index('PATCH') + 1].rsplit('/', 1)[-1]
             self.of(number)['body'] = argv[-1][len('body='):]
             return 0, ''

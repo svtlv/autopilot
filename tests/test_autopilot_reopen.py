@@ -196,8 +196,8 @@ class StoryProblems(Problem):
                 ('plan_session', 'plan-1', 'plan-1'), ('run_session', 'run-1', 'run-1'),
                 ('decision', f'{FLOW}.d3', 'd3'), ('ask', {'qid': 'q4'}, 'q4')):
             story[field] = value
-            self.assertEqual(conductover.cause_of(story, step), cause)
-        self.assertEqual(conductover.cause_of(story, dict(step, block_cause='q9')), 'q9')
+            self.assertEqual(flowdone.cause_of(story, step), cause)
+        self.assertEqual(flowdone.cause_of(story, dict(step, block_cause='q9')), 'q9')
 
     def test_an_open_problem_of_another_path_after_the_requeue_takes_its_place(self):
         retry.problem(FLOW, 'ci', '1', SHA, 'no proof')
@@ -1168,6 +1168,23 @@ class Unstarted(CommandCase):
                 self.assertNotIn(flowreopen.MARK, self.info())
                 self.assertIsNone(conductwatch.work_left(FLOW)[1])
                 self.seen = cihost.Read('open')
+
+    def test_nothing_starts_after_a_published_run_whose_request_is_merged(self):
+        """A kill came at the start of a newer run, before the record named it."""
+        self.seen = cihost.Read('open')
+        self.killed_launch('reopen.flow')
+        old = self.sdir.with_name('old')
+        common.write_json(old / 'session.json', {'kind': 'run', 'flow': FLOW, 'repo': self.repo,
+                                                 'target': 'docs/plans/p.md', 'created': self.now - 9})
+        common.write_json(old / 'state.json', {'status': 'done', 'pid': 99_999_999})
+        self.write_flow(kind='simple', state='active', steps={}, task='x', publish_choice='pr',
+                        reopened=self.now, publish={'pr': PR, 'session': 'old', 'done': True})
+        conductrec.update_story(FLOW, 'simple', stage='publish', run_session='old',
+                                published={'pr': PR})
+        self.seen = cihost.Read('merged')
+        for _ in range(2):
+            self.assertIn(self.conduct()['conductor'], ('done', 'idle'))
+        self.assertEqual((self.jobs, self.asked(), self.info()['state']), ([], [], 'done'))
 
     def test_a_late_supervisor_of_a_merged_flow_finds_the_end_of_its_session(self):
         self.killed_launch('reopen.flow')

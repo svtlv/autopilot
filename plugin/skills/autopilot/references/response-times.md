@@ -92,7 +92,7 @@ To answer a trivial prompt:
 | `plan_check` | Redesign a plan the runner cannot use (or run one with warnings) | 15 min | — | redesign (or run as is, for minor warnings) |
 | `triage` | One story or an epic: the path of a new task | 15 min | — | recommended path |
 | `design` | Design (epic) draft review: the `━━━ Design Draft ━━━` of a design session (`design create`), and the design-review question of a flow | 60 min | 15 min before | accept, or revise with the gaps found |
-| `text` | Free-text prompt without a safe default | never | — | waits |
+| `text` | Free-text prompt without a safe default, of a session with no flow. In a flow, the driver asks it with the key `recovery` | never | — | waits |
 
 Never timed, always waiting for the user: the task description, a required
 item of the setup gate (`preflight.md`), setup (installs, keys, logins) and
@@ -155,8 +155,8 @@ question add ─► queued ─► head (the oldest open question) ─► questio
                      no reply ─► the recommendation (by auto) ◄───┘ at the deadline
 ```
 **Note:** only the head has a running timer, and it starts when the
-orchestrator shows it. While a chat watches the flow, no queued question
-expires before the user saw it.
+orchestrator shows it. The last deadline `answer_wait` (24 h) starts when the
+question is asked, and it also ends a question that nobody saw.
 
 - The response time is the `--decision` key of `question add`: `triage`
   (15 min) for one story or an epic, `design` (60 min, reminder 15 min
@@ -174,7 +174,8 @@ expires before the user saw it.
   recommendation, else the safe fallback, and logs it `by auto` with
   `safety deadline, no question add`. Free text without a recommendation
   gets no answer: the prompt stays open and still needs input.
-- A head that is not shown never expires while a chat watches the flow.
+- The timer of a head that is not shown does not run while a chat watches the
+  flow. Only the last deadline `answer_wait` ends such a head.
   When no chat watches (no live `flow next`, and no watch ended in the last
   3 min), the conductor starts the timer of the head at its next pass and
   sends one driver notification. A `pending` flow has no conductor yet, so

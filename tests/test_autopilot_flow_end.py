@@ -2,7 +2,8 @@
 
 The classes make the passes of the conductor in this process over `PushedCase` of
 test_autopilot_conductor_epic: a real epic worktree with a bare remote, the real `design publish`, a
-fake `gh` that keeps its requests, and fake decision models. No real pull request opens.
+fake `gh` that keeps its requests, and fake decision models. No real pull request opens. The fake
+`gh` fails the test on a merge of a request and on a commit status.
 
 Each test makes real Git repositories, so this file is in INTEGRATION of scripts/run_tests.py.
 """
@@ -144,6 +145,19 @@ class Missing(EndCase):
         self.assertIn('- **story 3**: `', row['body'])
         self.assertEqual(self.open_problems(), [('story', '3')])
 
+    def test_a_requeue_before_the_close_keeps_the_flow_open(self):
+        self.head_checks(run_check('SUCCESS'))
+        real = flowend.settle
+
+        def settle(*args, **kwargs):
+            out = real(*args, **kwargs)
+            self.requeue()
+            return out
+        with mock.patch.object(flowend, 'settle', settle):
+            self.assertFalse(flowend.close(self.flow, 'the work ended'))
+        self.assertEqual((self.info()['state'], self.info()['steps']['3']['state']),
+                         ('active', 'queued'))
+
     def test_a_kill_at_each_step_of_the_end_does_nothing_twice(self):
         self.head_checks(run_check('SUCCESS'))
         for point in ('design-publish.opened', 'finalpr.text', 'finalpr.draft'):
@@ -198,6 +212,9 @@ class Checked(epic_tests.PushedCase):
         row = self.request()
         self.assertEqual((self.requests.creates, row['draft'], row['state']), ([False], True, 'open'))
         self.assertIn('- **the epic**: `no fix attempt is left for the event ci-failed`', row['body'])
+        # the published request has the last state: the end opens nothing from the pushed commits
+        self.assertEqual((self.notes(epicdirty.OPENED), flowdone.epic_published(self.info())),
+                         ([], True))
 
     def test_a_conflict_with_no_attempt_left_opens_the_request_from_the_pushed_commits(self):
         self.git.move_base({'README.md': 'base text\n'})
@@ -222,6 +239,7 @@ class Checked(epic_tests.PushedCase):
         path = self.dirty()
         before = self.repo_state()
         self.go(2)
+        self.assertIn(finalpr.START, self.request()['body'])  # also while the question waits
         self.assertEqual(self.no_reply(), 'epic-publish')
         self.assertEqual(self.ended(), flowdone.INCOMPLETE)
         row = self.request()
@@ -230,6 +248,17 @@ class Checked(epic_tests.PushedCase):
                          ([True], True, before, 'not committed\n'))
         self.assertIn('- **the epic**: `', row['body'])
         self.assertIn('`notes.txt`', row['body'])
+
+    def test_a_late_request_keeps_the_problem_of_the_refused_publish(self):
+        """The last look opens the request from the pushed commits only, so the publish did not end."""
+        self.requests.refusals = ['permission denied']
+        self.go(2)
+        self.assertEqual(self.no_reply(), 'epic-no-pr')
+        self.assertEqual(self.ended(), flowdone.INCOMPLETE)
+        row = self.request()
+        self.assertEqual((self.requests.creates, row['draft'], self.open_problems()),
+                         ([False, True], True, [(publishretry.STEP, epic_tests.EPIC)]))
+        self.assertIn('permission denied', row['body'])
 
     def test_a_request_that_cannot_open_is_a_problem_with_its_branch_and_reason(self):
         self.requests.refusals = ['permission denied'] * 9
@@ -272,6 +301,11 @@ class DraftState(EndCase):
         retry.problem(self.flow, 'fix', epic_tests.EPIC, 'late', 'a late problem')
         self.assertTrue(flowend.settle(self.flow))
         self.assertTrue(self.request()['draft'])
+
+    def test_a_publish_that_can_end_a_problem_is_not_held_by_it(self):
+        for cls in (publishretry.STEP, 'network'):
+            retry.problem(self.flow, cls, epic_tests.EPIC, 'publish', 'an old problem')
+        self.assertEqual(flowend.blocking(self.flow, self.info()), [])
 
     def test_the_publish_by_hand_is_the_decision_of_a_person(self):
         self.publish(close=False, draft=True)
@@ -325,6 +359,27 @@ class GivenUp(EndCase):
             self.assertIn(f'- **{name}**: `', row['body'])
         self.assertIn('Waits for it: story 4', row['body'])
 
+    def test_a_requeue_during_the_end_keeps_the_flow_open_and_the_story_queued(self):
+        for point in ('giveup.stopped', 'giveup.published'):
+            with self.subTest(point):
+                def requeue(name, point=point):
+                    if name == point:
+                        self.requeue()
+                with mock.patch.object(common, 'crash_point', requeue):
+                    self.assertIsNone(self.step())
+                self.assertEqual((self.info()['state'], self.info()['steps']['3']['state'],
+                                  self.record()['given_up']), ('active', 'queued', None))
+            flows.set_step(self.flow, '3', 'blocked', reason='it failed again')
+            conductgiveup.give_up(self.conductor, epic_tests.EPIC, 'no answer', 'q2')
+
+    def test_a_list_that_waits_for_its_next_try_holds_the_end(self):
+        self.requests.text_refusals = [SERVER]
+        self.assertIsNone(self.step())
+        self.assertEqual((self.info()['state'], len(self.requests.rows)), ('active', 1))
+        self.assertEqual(self.ended(), flowdone.INCOMPLETE)
+        self.assertTrue(self.request()['body'].startswith(finalpr.START))
+        self.assertEqual(self.requests.creates, [True])
+
     def test_a_temporary_error_gets_a_new_try_and_a_kill_opens_one_request(self):
         self.requests.refusals = [SERVER]
         self.assertIsNone(self.step())
@@ -344,15 +399,6 @@ class GivenUp(EndCase):
                    if (note['class'], note['state']) == (publishretry.STEP, retry.OPEN)]
         self.assertIn(autopilot_epicgit.BRANCH, found['what'])
         self.assertIn('502', found['what'])
-
-
-class NeverMerges(unittest.TestCase):
-    def test_no_module_of_the_end_has_a_merge_command(self):
-        folder = ROOT / 'cli' / 'autopilot_driver'
-        for name in ('flowend', 'conductepicask', 'conductepic', 'epicdirty', 'finalpr', 'prhost'):
-            text = (folder / f'{name}.py').read_text(encoding='utf-8')
-            for word in ("'pr', 'merge'", "'mr', 'merge'", 'mergePullRequest', 'statuses/'):
-                self.assertNotIn(word, text, name)
 
 
 if __name__ == '__main__':

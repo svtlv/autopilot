@@ -155,10 +155,10 @@ class EachQuestion(question_tests.Queue):
         self.assertEqual(self.expire(DAY), [other])
         self.assertEqual(self.record(damaged)['state'], 'open')
 
-    def test_the_reason_says_one_time_what_no_reply_does(self):
-        once = f'the log has the reason. {decidebudget.NO_REPLY}'
-        for reason in ('the log has the reason', 'the log has the reason.', once):
-            self.assertEqual(decidebudget.no_option(reason), once)
+    def test_the_reason_says_what_no_reply_does(self):
+        for reason in ('the log has the reason', 'the log has the reason.'):
+            self.assertEqual(decidebudget.no_option(reason),
+                             f'the log has the reason. {decidebudget.NO_REPLY}')
 
 
 class Passes(conduct_tests.ConductCase):

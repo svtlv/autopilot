@@ -6,7 +6,7 @@ own cause (`sync_cause`).
        │
        ▼
     call the publish ──► success ──────────────────────────────────────► DONE
-       ├─ a quiet flow, or a lost network: the try counts nothing ─────► WAIT
+       ├─ a quiet flow (`quiet`), or a lost network: no try counted ───► WAIT
        ├─ a temporary server error, and a try is left ─────────────────► WAIT
        ├─ a closed request of a story (`own_closed`): no try counted ──► CLOSED
        └─ else, or no try left ──► problem `publish:<subject>:<cause>` ► SPENT
@@ -27,17 +27,18 @@ Rules:
 - The problem of a publish of the epic names its branch and the reason (`epic_words`). Its action is
   also right after the end of the flow.
 - The draft state of the final request (`finalpr`) also goes through `attempt`. Its problem has its
-  own words (`what`), and its success solves no problem of the publish.
+  own words (`what`), and its success solves no problem of the publish. It can come after the flow is
+  `done` (`quiet`), so its tries count there too: else a refused write would never end.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductprompt`,
-`conductpush`, `conductrec`, `decide`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
+`conductpush`, `conductrec`, `epicstory`, `flows`, `prhost`, `retry` and `simplestory`.
 `conductend`, `conductsimple`, `simpleend`, `conductepic`, `conductepicask`, `epicdirty`, `finalpr` and
 `flowend` import it. It imports none of them.
 """
 from typing import NamedTuple, Optional
 
 from . import (
-    common, conductanswer, conductci, conductprompt, conductpush, conductrec, decide, epicstory,
+    common, conductanswer, conductci, conductprompt, conductpush, conductrec, epicstory,
     flows, prhost, retry, simplestory)
 from .conductasks import TRY_AGAIN, WITH_NO_PROOF
 
@@ -63,7 +64,7 @@ def name_of(subject):
 
 
 def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_only=False,
-            by_hand=None, what=NOT_ENDED, action=CORRECT):
+            by_hand=None, what=NOT_ENDED, action=CORRECT, quiet=flows.QUIET_STATES):
     """One try of a publish.
 
     call() runs the publish and gives (its result, None), or (its result or None, the problem).
@@ -72,7 +73,7 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
     solves the problem of this cause only. by_hand(): the action of the owner in the problem; None:
     the one of `failure`, with action when no request blocks the publish. what: what the problem says
     happened, as a text or as a function of the problem of the call (None: no call ran). what None:
-    the caller writes the problem.
+    the caller writes the problem. quiet: the states of the flow in which a failed try counts nothing.
     """
     key = (flow, STEP, subject, cause)
     view = retry.check(*key)
@@ -95,7 +96,8 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
         else:
             solve(flow, subject)
         return Try(DONE, out)
-    if decide.flow_quiet(flow) or offline(problem):
+    info = flows.load_flow(flow)
+    if info is None or info.get('state') in quiet or offline(problem):
         retry.forget(*key, try_id)
         return Try(WAIT)
     if own_closed and (out or {}).get('request_state') == 'closed':

@@ -86,7 +86,7 @@ from .conductasks import (  # the fixed texts and the problem of a missing proof
     solve_problems, write_problem)
 from .conductover import (  # the end rule; the callers of this module use its names here
     STAGES, SWITCH, all_ended, changes_open, conflicted, drop_ask, enabled, end_stage, ended,
-    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories, write_stories)
+    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note

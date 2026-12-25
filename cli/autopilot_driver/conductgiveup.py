@@ -12,7 +12,7 @@ flow, with the result `incomplete`:
     give_up ──► the field `given_up` of `conductor.json`, one write (or `endpass.begin`, for a flow
           │     whose conductor the watchdog gave up)
           ▼  each pass of the conductor, before each other step
-    end ──► 1  one problem, when the subject has no open one
+    end ──► 1  one problem, when no other open one says why
             2  the live sessions of the flow stop
             3  the last writes on the host: the publish of the failed run of a SIMPLE flow
                (`simpleend.last_writes`), or the final request from the pushed commits when a
@@ -43,6 +43,7 @@ from . import (
     guard, questions, retry, sessionstop, simplestory)
 
 PROBLEM = 'question'  # the class of the problem that `end` writes
+PUBLISH = 'publish'  # the class of a refused publish (`publishretry.STEP`), its cause is the run
 AGAIN = 'a timer took the recommended option one time, and it failed again'
 
 
@@ -55,10 +56,12 @@ def next_command(flow, sid):
         return flows.requeue_command(flow, sid)
     if sid is not None and epicstory.is_epic(sid):
         return f'AP design publish --flow {flow}'
-    run = conductrec.story(conductrec.read(flow), sid)['run_session'] if sid else None
-    if run and conductheal.state_of(run).get('status') != 'done':  # of a SIMPLE flow
-        return f'AP resume {run}'
-    return 'start a new flow for the task'
+    return endpass.run_command(run_of(flow, sid))
+
+
+def run_of(flow, sid):
+    """The recorded run of the SIMPLE story sid, or None."""
+    return conductrec.story(conductrec.read(flow), sid)['run_session'] if sid else None
 
 
 def resume_action(flow, sid, session):
@@ -93,20 +96,39 @@ def give_up(conductor, sid, reason, cause=None, action=None):
 
 
 def write_problem(flow, sid, given):
-    """The one problem of the subject. None is written when it has an open one, unless the owner has
-    an action of its own here. A wanted plan change (`flowdone.CHANGE`), the text of the final request
-    and a lost network, which the last writes can solve, say nothing about this end."""
+    """The one problem of the subject. None is written when another problem says why it ended
+    (`says_why`), unless the owner has an action of its own here. The one of an earlier end of the
+    flow goes: its reason and its command can name an older run."""
     subject = given['subject']
+    what = f'{simplestory.name_of(sid)} ended with no result: {given["reason"]}'
+    action = given['action'] or \
+        f'read the flow decision log, correct the cause, then: {next_command(flow, sid)}'
+    since = (flows.load_flow(flow) or {}).get('done_at') or 0  # the last end
+    others = []
+    for pid, found in retry.problems(flow).items():
+        if (found['subject'], found['state']) != (subject, retry.OPEN):
+            continue
+        if found['class'] != PROBLEM:
+            others.append(found)
+        elif (found['what'], found['action']) != (retry.clean(what), retry.clean(action)):
+            retry.solved(flow, pid, 'a later end of the flow replaces it')
     if not given['action'] and any(
-            (found['subject'], found['state']) == (subject, retry.OPEN)
-            and found['class'] != flowdone.CHANGE and not flowdone.about_request(found)
-            and found['cause'] not in retry.NETWORK_CAUSES
-            for found in retry.problems(flow).values()):
+            found.get('at', 0) >= since and says_why(flow, sid, found) for found in others):
         return
-    retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision',
-                  f'{simplestory.name_of(sid)} ended with no result: {given["reason"]}',
-                  skipped='the rest of the flow', action=given['action'] or
-                  f'read the flow decision log, correct the cause, then: {next_command(flow, sid)}')
+    retry.problem(flow, PROBLEM, subject, given['cause'] or 'decision', what,
+                  skipped='the rest of the flow', action=action)
+
+
+def says_why(flow, sid, found):
+    """True when the open problem found of the subject says why it ends. These say nothing about it: a
+    wanted plan change (`flowdone.CHANGE`), the text of the final request, a lost network, which the
+    last writes can solve, and the publish of an older run of a SIMPLE flow, which the publish of the
+    newest one solves."""
+    if found['class'] == flowdone.CHANGE or flowdone.about_request(found) \
+            or found['cause'] in retry.NETWORK_CAUSES:
+        return False
+    return not (found['class'] == PUBLISH and sid == simplestory.SIMPLE_ID
+                and found['cause'] != run_of(flow, sid))
 
 
 def stop_sessions(flow, sid, why):

@@ -222,8 +222,16 @@ def reuse_pr(existing, branch, base, strict=False):
             **({'draft': True} if existing.get('draft') else {})}
 
 
-def create_pr(folder, host, url, branch, base, title, body, draft):
-    """Open a new pull or merge request of branch into base: (pr, skipped reason)."""
+def create_pr(folder, host, url, branch, base, title, body, draft, normal=False):
+    """Open a new pull or merge request of branch into base: (pr, skipped reason). normal: a host or a
+    tool with no draft requests gets a normal one in place of the draft."""
+    pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
+    if normal and draft and not pr and no_drafts(skipped):
+        return _create(folder, host, url, branch, base, title, body, False)
+    return pr, skipped
+
+
+def _create(folder, host, url, branch, base, title, body, draft):
     if host == 'github':
         argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', title,
                 '--body', body] + (['--draft'] if draft else [])
@@ -283,8 +291,8 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
     that blocks a new one also 'request_state' and 'request_url'.
 
     The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
-    and strict). The request that is used or opened is recorded at once (`remember`). normal: a host
-    or a tool with no draft requests gets a normal one in place of the draft.
+    and strict). The request that is used or opened is recorded at once (`remember`). normal: see
+    `create_pr`.
     """
     host, why = pr_tool(folder, url)
     if why:
@@ -294,9 +302,7 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
         return {'pr': None, **blocked}
     skipped = None
     if not pr:
-        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
-        if normal and draft and not pr and no_drafts(skipped):
-            pr, skipped = create_pr(folder, host, url, branch, base, title, body, False)
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal)
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}

@@ -36,7 +36,7 @@ Rules:
 - The reason of the block names the question, says who ended it, and names the command that queues
   the story again (`AP design step <id> --flow <flow> --state queued`). A block with its own action of
   the owner (a stopped run, a prompt with no safe answer) writes the problem of the story itself,
-  before the step. `conductover.write_story` finds it and writes no second one.
+  before the step. `flowdone.write_story` finds it and writes no second one.
 - `retry` reads the answer to the driver question of a decision that gave up: `Try the decision
   again`, or a free reply of the user. It keeps the mark of a timer.
 - A driver question holds fixed text with ids only. Nothing goes through `wake.deliver`.
@@ -52,7 +52,6 @@ from .retry import problem as write_problem
 
 BLOCKS_ONLY = decidebudget.BLOCKS_ONLY  # the last sentence of the reason of a timed question
 RECOVERY = conductanswer.RECOVERY
-STORY = conductrec.STORY
 NO_ANSWER = 'the question ended with no answer'
 ENDINGS = {'auto': 'the timer took the stop answer',  # who ended it, else NO_ANSWER
            RECOVERY: 'the record of its decision is lost, and the recovery gave no result'}
@@ -100,7 +99,8 @@ def block(flow, sid, reason, by=None, cause=None, action=None):
         return False
     info = flows.load_flow(flow) or {}
     if action and 'blocked' in flows.MOVES[info['steps'][str(sid)].get('state') or 'queued']:
-        write_problem(flow, STORY, str(sid), cause or 'blocked', f'the story is blocked: {why}',
+        write_problem(flow, conductrec.STORY, str(sid), cause or 'blocked',
+                      f'the story is blocked: {why}',
                       names=flows.dependents(info, str(sid)), action=action,
                       skipped=f'story {sid} and the stories that wait for it')
     try:

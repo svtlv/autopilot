@@ -32,8 +32,8 @@ Rules:
   no closed issue of it. `retry.clean` cuts it and removes each secret.
 - A flow that is stopping or stopped writes nothing.
 
-Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`,
-`epicstory`, `flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry` and `simplestory`.
+Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `epicstory`,
+`flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry` and `simplestory`.
 `flowend` and `conductepic` import it.
 """
 import functools
@@ -41,8 +41,8 @@ import re
 import time
 
 from . import (
-    common, conductpr, conductprompt, conductpush, conductrec, conductstop, epicstory, flowdone,
-    flows, gitlock, prhost, publishretry, retry, simplestory)
+    common, conductpr, conductprompt, conductpush, conductrec, epicstory, flowdone, flows,
+    gitlock, prhost, publishretry, retry, simplestory)
 
 START, END = '<!-- autopilot:problems -->', '<!-- /autopilot:problems -->'
 # the part with the empty line after it. A person who edits the text can change the line ends
@@ -79,7 +79,7 @@ def waiting(info, sid):
 def row(info, found):
     """One open problem as a list item of the part."""
     # the names in the problem of a story are the stories that wait for it: they have their own line
-    names = [] if found['class'] == conductstop.STORY else found['names']
+    names = [] if found['class'] == conductrec.STORY else found['names']
     shown = ', '.join(map(code, names[:NAMES]))
     more = f' and {len(names) - NAMES} more' if len(names) > NAMES else ''
     tries = [t for t in found['tries'] if t]
@@ -148,8 +148,10 @@ def clear(flow, folder, host, item, info, keep_draft):
     """No problem is open: the request is ready, then the marked part goes. None, or why not."""
     url, text = item['url'], without_part(item['text'])
     ours = (info.get(FIELD) or {}).get('url') == url or text != item['text']
-    why = prhost.set_draft(folder, host, url, False) \
-        if ours and item['draft'] and not keep_draft else None
+    why = None
+    if ours and item['draft'] and not keep_draft:
+        save(flow, url, None)  # else `mark` of a later end takes this write for the one of a person
+        why = prhost.set_draft(folder, host, url, False)
     common.crash_point('finalpr.ready')
     if why is None and text != item['text']:
         why = prhost.set_text(folder, url, text)
@@ -206,8 +208,8 @@ def apply(flow, url, problems, keep_draft=False):
         lambda problem: conductpush.no_network(
             flow, conductpush.epic_remote(flow), info.get('base_branch'), 'publish', WHAT, problem,
             subject, action),
-        f'the {WHAT}', own_only=True, by_hand=lambda: action,
-        what=f'the driver could not write the {WHAT}')
+        f'the {WHAT}', own_only=True, action=action,
+        what=f'the driver could not write the {WHAT}', quiet=flows.STOP_STATES)
     if got.kind == publishretry.WAIT:
         return False
     if got.kind == publishretry.DONE:

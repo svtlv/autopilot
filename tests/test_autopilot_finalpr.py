@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductpr, conductpush, conductstop, finalpr, flowdone, flows, prhost, retry)
+    common, conductpr, conductpush, conductrec, finalpr, flowdone, flows, prhost, retry)
 from autopilot_fakegh import FakeRequest  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
 
@@ -108,7 +108,7 @@ class Rules:
 
     def test_the_problem_of_a_story_names_the_stories_that_wait_one_time(self):
         self.request()
-        self.problem(cls=conductstop.STORY, names=['2'])
+        self.problem(cls=conductrec.STORY, names=['2'])
         self.assertTrue(self.apply())
         self.assertIn('`the run failed`\n', self.marked())
 
@@ -224,6 +224,30 @@ class Rules:
         self.assertTrue(self.apply())
         self.marked()
         self.assertEqual((self.host.draft, self.final(), len(self.own_problems())), (False, None, 1))
+
+    def test_a_done_flow_counts_its_tries_too(self):
+        """`AP publish` of the owner ended the flow, and the conductor writes the request after it."""
+        self.request().errors['draft'] = 'not allowed'
+        self.problem()
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'done'
+        self.assertTrue(self.apply())
+        self.assertEqual(len(self.own_problems()), 1)
+
+    def test_a_ready_write_of_the_driver_is_no_decision_of_a_person(self):
+        self.request()
+        self.problem()
+        self.assertTrue(self.apply())
+        self.solve()
+        self.host.errors['text'] = 'HTTP 422: Validation Failed'
+        self.assertTrue(self.apply())  # ready, but the part stays
+        self.assertFalse(self.host.draft)
+        self.host.errors.clear()
+        self.end()
+        self.problem('2', 'the plan failed')
+        self.assertTrue(self.apply())
+        self.assertIn('the plan failed', self.marked())
+        self.assertEqual((self.host.draft, self.final()), (True, finalpr.DRAFT))
 
     def test_a_kill_at_each_step_repeats_no_write(self):
         self.request()

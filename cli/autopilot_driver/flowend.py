@@ -24,7 +24,7 @@ Rules:
 - A problem is stale when the work that it names is over (`over`): the design stage after the stories
   began, and the epic step when its request can merge. A live conductor makes this end, so a problem
   that says that no conductor runs is stale too. It stays open in the end pass (`refused`).
-- A story that did not end is blocked first (`block_open`), so the list of problems has it.
+- A story that did not end is blocked first (`end_stories`), so the list of problems has it.
 - Only the open problems decide the draft state. A missing approval is no problem.
 - The driver never merges the final request, and it does not watch it after the end of the flow. It
   sets no commit status and makes no hold branch.
@@ -43,7 +43,7 @@ from . import (
 
 EPIC, DESIGN = epicstory.EPIC_ID, conductrec.DESIGN
 CLOSE_WAITS = 'the work of the epic ended: the flow is done when its live sessions end'
-BLOCKED = 'the flow ended before this story did'  # the reason of `block_open`
+BLOCKED = 'the flow ended before this story did'  # the reason of `end_stories`
 
 
 # the problems ------------------------------------------------------------------------------------
@@ -110,31 +110,30 @@ def close(flow, why, over=(DESIGN,)):
 
 # the end that nobody can go on with --------------------------------------------------------------
 
-def block_open(flow):
-    """Each story that did not end is `blocked`, with its problem. Its sessions stopped before."""
-    steps = flows.require_flow(flow)['steps']
-    # a queued story comes last: the block of the story that it waits for blocks it too
-    for sid in sorted(steps, key=lambda sid: (steps[sid].get('state') or 'queued') == 'queued'):
-        if not conductend.ended(flows.require_flow(flow)['steps'][sid]):
-            flows.set_step(flow, sid, 'blocked', reason=f'{BLOCKED}; queue it again: '
-                                                        f'{flows.requeue_command(flow, sid)}')
+def end_stories(flow, given):
+    """Each story that did not end is `blocked`, with its problem: True. Its sessions stopped before.
+    False when a requeue removed the field `given_up` (given): the flow has work again."""
+    if not flowdone.block_open(flow, BLOCKED, lambda rec: rec.get('given_up') == given):
+        return False
     for sid, step in flows.require_flow(flow)['steps'].items():
         if step['state'] != 'done':
             conductend.mark_ended(flow, sid, conductrec.story(conductrec.read(flow), sid), step)
-    conductend.write_stories(flow)
+    flowdone.write_stories(flow)
+    return True
 
 
-def last_writes(flow, subject):
-    """The writes of an end with no result of the subject. True when they ended; False: a later pass
-    tries again."""
+def last_writes(flow, given):
+    """The writes of an end with no result of the part given (the field `given_up`). True when they
+    ended; False: a later pass tries again, or the flow has work again."""
     if not conductend.enabled():
         return True
-    block_open(flow)
+    if not end_stories(flow, given):
+        return False
     info = flows.load_flow(flow) or {}
     merged = any(step.get('state') == 'done' for step in info['steps'].values())
     if merged and not flowdone.epic_published(info) and not epicdirty.last_request(flow, info):
         return False
-    return settle(flow, over=() if subject == DESIGN else (DESIGN,))
+    return settle(flow, over=() if given['subject'] == DESIGN else (DESIGN,))
 
 
 def end(conductor, given):
@@ -142,5 +141,5 @@ def end(conductor, given):
     its final request when a story is merged. A design stage has no story yet: it writes nothing."""
     flow = conductor.flow
     steps = (flows.load_flow(flow) or {}).get('steps')
-    return conductgiveup.end(conductor, given, functools.partial(last_writes, flow, given['subject'])
+    return conductgiveup.end(conductor, given, functools.partial(last_writes, flow, given)
                              if steps else None)

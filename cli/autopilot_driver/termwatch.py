@@ -348,7 +348,8 @@ class Watcher:
         return 0
 
     def finish(self, state):
-        """Print the final report, and mark the flow as reported."""
+        """Print the final report, and mark the flow as reported. The exit code is 0 only for a flow
+        that is done with no open problem."""
         self.asked = None
         self.say('', termreport.render(report.report_data(self.flow), load_flow(self.flow)))
         left = unfinished(self.flow)
@@ -358,7 +359,8 @@ class Watcher:
                      + '. Correct the cause, then queue a story again: '
                      + requeue_command(self.flow, '<id>'))
         flowdone.mark_flow(self.flow)
-        return 0 if state == DONE and not left else 1
+        whole = (load_flow(self.flow) or {}).get('result') != flowdone.INCOMPLETE
+        return 0 if state == DONE and whole and not left else 1
 
     # --- the screen
 

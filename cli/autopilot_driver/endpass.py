@@ -58,7 +58,12 @@ def due(flow, info):
     gave its conductor up. info: its flow.json."""
     if not info or not conductrec.owns(flow, flowdone.flow_finished(info), info):
         return False
-    return bool(conductrec.read(flow).get('refused'))
+    return is_refused(conductrec.read(flow))
+
+
+def is_refused(rec):
+    """True for the record of a conductor that the watchdog gave up and nobody took back."""
+    return bool(rec.get('refused'))
 
 
 # the tries ---------------------------------------------------------------------------------------
@@ -127,8 +132,13 @@ def begin(flow):
 
 
 def take_back(flow, info):
-    """The owner goes on with a flow that is due: no refusal, no end pass, and new tries of both."""
-    if due(flow, info):
+    """The owner goes on with a flow that is due: no refusal, no end pass, and new tries of both. The
+    flow lock orders this and `end_here`: the one that comes first wins."""
+    if not due(flow, info):
+        return
+    with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
+        if not due(flow, flows.load_flow(flow)):
+            return
         retry.clear_step(flow, ENTRY[0])
         with conductrec.edit(flow) as rec:
             given = rec.get('given_up')
@@ -145,11 +155,26 @@ def next_command(flow, info):
             return flows.requeue_command(flow, sid)
     if steps:
         return f'AP design publish --flow {flow}'
-    run = simplestory.view(info)['session'] if simplestory.is_simple(info) else None
+    return run_command(newest_run(info) if simplestory.is_simple(info) else None)
+
+
+def session_state(session):
+    return common.read_json(common.state_root() / 'sessions' / session / 'state.json', {}) or {}
+
+
+def newest_run(info):
+    """The newest run of a SIMPLE flow, also one that the conductor did not record. A run with no pid
+    never started."""
+    runs = [s['session'] for s in flows.flow_sessions(info['flow'])
+            if s['kind'] == 'run' and session_state(s['session']).get('pid')]
+    return runs[-1] if runs else simplestory.view(info)['session']
+
+
+def run_command(run):
+    """What the owner does with the run of a SIMPLE flow after its end. run: None for no run."""
     if not run:
         return 'start a new flow for the task'
-    state = common.read_json(common.state_root() / 'sessions' / run / 'state.json', {}) or {}
-    return f"AP {'publish' if state.get('status') == 'done' else 'resume'} {run}"
+    return f"AP {'publish' if session_state(run).get('status') == 'done' else 'resume'} {run}"
 
 
 def name_action(flow, info):
@@ -175,7 +200,8 @@ def last_end(flow, tries):
 
 
 def end_here(flow, tries):
-    """`last_end` under the process lock. Each step can run again after a kill."""
+    """`last_end` under the process lock. Each step can run again after a kill. The owner can take the
+    flow back, or queue a story again, while the sessions stop: then this ends nothing."""
     if not due(flow, flows.load_flow(flow)):
         return None  # the owner took it back
     for session in flowdone.live_sessions(flow):
@@ -183,7 +209,9 @@ def end_here(flow, tries):
     left = flowdone.live_sessions(flow)
     if left:
         return HELD, f"its end waits for its live sessions: {', '.join(left)}"
-    block_stories(flow)
+    if not (due(flow, flows.load_flow(flow)) and flowdone.block_open(flow, BLOCKED, is_refused)):
+        return None
+    flowdone.write_stories(flow)
     info = flows.load_flow(flow)
     name_action(flow, info)
     retry.problem(flow, *ENTRY, FAILED.format(len(tries)), tries=tries,
@@ -191,6 +219,8 @@ def end_here(flow, tries):
                   action=f'correct the cause, then: {next_command(flow, info)}')
     common.crash_point('endpass.problem')
     with flows.edit_flow(flow) as info:
+        if not is_refused(conductrec.read(flow) or {}):
+            return None
         why = flowdone.close(info, WHY)
     if why:
         return HELD, f'its end waits: {why}'
@@ -205,24 +235,3 @@ def stop_session(session):
     """`AP stop` of one session of the flow. The caller looks at the sessions after it."""
     common.run_quiet([sys.executable, str(common.SCRIPT), 'stop', session, '--by', 'autopilot',
                       '--reason', 'the flow ends with no conductor'], timeout=STOP_TIMEOUT_S)
-
-
-def block_stories(flow):
-    """Each open story becomes `blocked`, and each story with no merge has its problem."""
-    steps = flows.require_flow(flow).get('steps') or {}
-    # a queued story comes last: the block of the story that it waits for blocks it too
-    for sid in sorted(steps, key=lambda sid: (steps[sid].get('state') or 'queued') == 'queued'):
-        step = flows.require_flow(flow)['steps'][sid]
-        if (step.get('state') or 'queued') in flowdone.WORK_LEFT or flowdone.conflicted(step):
-            flows.set_step(flow, sid, 'blocked', reason=f'{BLOCKED}; queue it again: '
-                                                        f'{flows.requeue_command(flow, sid)}')
-    named = {found['subject'] for found in retry.problems(flow).values()
-             if found['state'] == retry.OPEN}
-    info = flows.require_flow(flow)
-    for sid, step in (info.get('steps') or {}).items():
-        if step['state'] != 'done' and not step.get('blocked_by') and sid not in named:
-            retry.problem(flow, conductrec.STORY, sid, ENTRY[2],
-                          f"the story is {step['state']}: {step.get('reason') or BLOCKED}",
-                          names=flows.dependents(info, sid),
-                          skipped=f'story {sid} and the stories that wait for it',
-                          action=flows.requeue_command(flow, sid))

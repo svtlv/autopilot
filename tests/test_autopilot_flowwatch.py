@@ -96,6 +96,15 @@ class Clocked(FlowState):
 class FlowText(unittest.TestCase):
     """The exact text of a `flow next` report, with every kind of line."""
 
+    def test_a_question_says_if_no_reply_ends_it(self):
+        def line(**fields):
+            return flowtext.question_lines({
+                'qid': 'q1', 'from': 'driver', 'kind': 'question', 'never_expires': True,
+                'decision': 'recovery', 'text': 'x', **fields})[0]
+        self.assertIn('no auto-answer: its reason says what no reply does', line())
+        for held in ({'never': True}, {'decision': 'draft'}, {'recommended': 'yes'}):
+            self.assertIn('no auto-answer: waits for the user', line(**held))
+
     def test_every_line_of_a_full_report(self):
         question = {
             'qid': 'flow-1.q5', 'from': 'plan-1', 'story': 'Story 2: Api', 'kind': 'question',

@@ -14,10 +14,10 @@ callers.
 Note: `flow.json` says if a story ended. The record of the conductor follows it.
 
 Rules:
-- A `failed` or `blocked` story of `steps` has one problem record (`write_story`, class `story`),
-  unless it waits for another story (`blocked_by`) or another path wrote an open problem for it
+- A `failed` or `blocked` story of `steps` has one problem record (`flowdone.write_story`, class
+  `story`), unless it waits for another story (`blocked_by`) or another path wrote an open problem for it
   after its newest requeue. `mark_ended` writes it. The epic gate and `finish` write it for a story
-  that got none (`write_stories`). It is `solved` when the story merges (`solve_stories`).
+  that got none (`flowdone.write_stories`). It is `solved` when the story merges (`solve_stories`).
 - A story ended (`ended`) when it is `done`, `failed`, or `blocked` with no `conflicts`; one with
   `conflicts` waits for its `merge-conflict` decision. A story that a timer blocked has its conflict
   in `saved_conflict`, so it ended. `close` ends the stage of a `done` story that is still in an end
@@ -26,20 +26,17 @@ Rules:
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
   real flow.
 
-Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `conductstop`,
-`flowdone`, `flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
+Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `flowdone`,
+`flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
 """
-import hashlib
 import os
 
 from . import (
-    changeapply, common, conductfix, conductprompt, conductrec, conductstop, flowdone, flows,
-    questions, retry, watchdogjob)
+    changeapply, common, conductfix, conductprompt, conductrec, flowdone, flows, questions,
+    retry, watchdogjob)
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
-STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merge
-STORY = conductstop.STORY  # the class of the problem of such a story
 
 note = conductprompt.note
 conflicted = flowdone.conflicted  # its `merge-conflict` decision can still merge the story
@@ -84,7 +81,7 @@ def mark_ended(flow, sid, story, step):
         if step['state'] == 'done':
             solve_stories(flow, (sid,))
         else:  # before the write that clears `ask`: the question is a cause of the record
-            write_story(flow, sid, story, (flows.load_flow(flow) or {}).get('steps') or {})
+            flowdone.write_story(flow, sid, story, (flows.load_flow(flow) or {}).get('steps') or {})
         drop_ask(flow, story, why)
         if step['state'] == 'done':
             conductfix.solve(flow, sid, story, f'story {sid} is merged')
@@ -100,53 +97,13 @@ def mark_ended(flow, sid, story, step):
              'the state of the story in flow.json')
 
 
-# the problem of a story with no merge ----------------------------------------------------------
-
-def changed_at(step, states):
-    """The time of the newest change of the step into one of the states, 0 for none."""
-    return max((h.get('t') or 0 for h in step.get('history') or () if h.get('to') in states),
-               default=0)
-
-
-def cause_of(story, step):
-    """The cause of the problem of a story, from the facts of its block: the question that blocked
-    it, else its open question, its decision, its run or plan session, else a short hash of the
-    time of the block."""
-    found = (step.get('block_cause'), (story['ask'] or {}).get('qid'),
-             (story['decision'] or '').rpartition('.')[2], story['run_session'],
-             story['plan_session'])
-    return next(filter(None, found), None) \
-        or hashlib.sha256(str(changed_at(step, STOPPED)).encode()).hexdigest()[:16]
-
-
-def write_story(flow, sid, story, steps):
-    """The problem of the story sid of steps (flow.json) that is `failed` or `blocked`: the reason,
-    the stories that wait for it and the command that queues it again. story: its record."""
-    step = steps.get(sid) or {}
-    if step.get('state') not in STOPPED or step.get('blocked_by'):
-        return
-    since = changed_at(step, ('queued',))  # the newest requeue: an older problem is of older work
-    if any((note['subject'], note['state']) == (sid, retry.OPEN) and note.get('at', 0) >= since
-           for note in retry.problems(flow).values()):
-        return
-    waiting = [other for other, found in steps.items() if sid in (found.get('blocked_by') or ())]
-    retry.problem(flow, STORY, sid, cause_of(story, step),
-                  f"the story is {step['state']}: {step.get('reason') or 'no reason is recorded'}",
-                  names=waiting, skipped=f'story {sid} and the stories that wait for it',
-                  action=flows.requeue_command(flow, sid))
-
-
-def write_stories(flow):
-    """`write_story` for each story of the flow, also for one with no story record."""
-    rec, steps = conductrec.read(flow), (flows.load_flow(flow) or {}).get('steps') or {}
-    for sid in sorted(steps):
-        write_story(flow, sid, conductrec.story(rec, sid), steps)
-
+# the end of a flow -----------------------------------------------------------------------------
 
 def solve_stories(flow, merged_ids):
     """Each open problem of these merged stories is solved."""
     for pid, note in retry.problems(flow).items():
-        if (note['class'], note['state']) == (STORY, retry.OPEN) and note['subject'] in merged_ids:
+        if (note['class'], note['state']) == (conductrec.STORY, retry.OPEN) \
+                and note['subject'] in merged_ids:
             retry.solved(flow, pid, 'the story is merged')
 
 
@@ -175,7 +132,7 @@ def finish(conductor, info):
         steps = (flows.load_flow(flow) or {}).get('steps') or {}
         if any((step.get('state') or 'queued') == 'queued' for step in steps.values()):
             return None
-        write_stories(flow)
+        flowdone.write_stories(flow)
         conductrec.update(flow, state='done', step='done')
     conductor.leases.end_all()
     conductor.leases.release()
