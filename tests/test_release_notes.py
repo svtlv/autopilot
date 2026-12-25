@@ -1,4 +1,4 @@
-"""The release notes of the CLI: `docs/releases/v1.0.0.md` (Story 14) and `docs/releases/v1.1.0.md`.
+"""The release notes of the CLI: `docs/releases/v1.0.0.md` (Story 14), `v1.1.0.md` and `v1.2.0.md`.
 
 The job `publish` of `release.yml` passes the file `docs/releases/<tag>.md` as `--notes-file` and adds
 the generated notes. This file checks that:
@@ -31,7 +31,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'cli'))
 import build_release  # noqa: E402
-from autopilot_driver import cli, decidejob  # noqa: E402
+from autopilot_driver import cli, retrykeys  # noqa: E402
 
 RELEASES = ROOT / 'docs/releases'
 UPGRADE = ROOT / 'docs/upgrade-from-2.2.1.md'
@@ -89,8 +89,8 @@ V1_0_0_RANGE = '>=1.0.0,<2.0.0'
 
 
 def notes_files():
-    """The two notes files that the checks of `Notes` run over."""
-    return [RELEASES / 'v1.0.0.md', RELEASES / 'v1.1.0.md']
+    """The notes files that the checks of `Notes` run over."""
+    return [RELEASES / name for name in ('v1.0.0.md', 'v1.1.0.md', 'v1.2.0.md')]
 
 
 class Notes(unittest.TestCase):
@@ -102,7 +102,7 @@ class Notes(unittest.TestCase):
 
     def test_the_file_is_named_by_the_tag_of_the_version_file(self):
         self.assertEqual(build_release.check_tag(self.path.stem), self.version)
-        self.assertEqual(self.version, '1.1.0')
+        self.assertEqual(self.version, '1.2.0')
         self.assertTrue(self.text.startswith(f'# Autopilot CLI {self.version}\n'))
 
     def test_each_notes_file_has_the_name_of_a_tag(self):
@@ -197,6 +197,32 @@ class SideNotes(unittest.TestCase):
     def test_the_notes_name_no_secret(self):
         for word in ('api_key', 'sk-', 'password'):
             self.assertNotIn(word, self.text)
+
+
+class RetryNotes(unittest.TestCase):
+    """The notes of 1.2.0: the retry limits, the end of a flow and the new report."""
+
+    def setUp(self):
+        self.text = (RELEASES / 'v1.2.0.md').read_text(encoding='utf-8')
+
+    def test_the_two_versions_and_the_range(self):
+        for fact in ('`autopilot 1.2.0`', 'the tag `v1.2.0`', '| Plugin | 2.14.0 | No tag.',
+                     '`>=1.1.0,<2.0.0`'):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, self.text)
+
+    def test_each_key_of_the_limit_table_has_an_effect(self):
+        rows = [line.split('|')[4] for line in sections(self.text)['One Retry Rule'].split('\n')
+                if line.startswith('| ') and line.count('|') == 5][1:]
+        keys = [key for cell in rows for key in re.findall(r'`(\w+)`', cell)]
+        self.assertIn('runner_retry_delay', keys)
+        self.assertEqual([key for key in keys if key not in retrykeys.EFFECTIVE], [])
+
+    def test_the_end_of_a_flow_and_the_report(self):
+        for fact in ('`[limits]`', '`Do not merge yet`', '`complete`', '`incomplete`',
+                     'Owner actions', '| Problems |', 'only you merge the final pull request'):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, self.text)
 
 
 class Entries(unittest.TestCase):
@@ -297,7 +323,7 @@ class Content(unittest.TestCase):
 
     def test_the_budget_of_each_story(self):
         part = self.text.partition('### A decision budget for each story')[2].split('\n### ', 1)[0]
-        self.assertIn(f'each story has {decidejob.MAX_STORY_STARTS} starts', part)
+        self.assertIn('each story has 30 starts', part)  # the limit of 1.0.0
         self.assertIn('A timer that ends on a critical question blocks that story only', part)
         self.assertIn('Only your own stop answer stops the whole flow', part)
 

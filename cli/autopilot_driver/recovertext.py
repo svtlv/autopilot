@@ -1,11 +1,12 @@
 """The `flow recover` command and its plain text (`recover_text`): a block of lines for each item
 of `recover.plan`, which finds what to do.
 
-Before the plan, `repaired_plan` makes the one write of `flow recover`: a decision model of 2.2.1
-whose job names a gone plugin path gets a new `job.md` and starts again (`decide.repair_flow`).
+Before the plan, `repaired_plan` makes the two writes of `flow recover`: a decision model of 2.2.1
+whose job names a gone plugin path gets a new `job.md` and starts again (`decide.repair_flow`), and a flow
+whose conductor the watchdog gave up goes on to its end (`endpass.look`).
 `flow wake --fire` prints the same plan (`wakecmd`).
 """
-from . import decide
+from . import decide, endpass
 from .common import die, emit
 from .flows import FlowError
 from .recover import plan
@@ -30,8 +31,10 @@ def recover_text(out):
 
 
 def repaired_plan(flow):
-    """`recover.plan` after the repair of the decisions of 2.2.1: a repaired one needs no item."""
+    """`recover.plan` after the repair of the decisions of 2.2.1 and a look at the end of a flow with no
+    conductor: neither needs an item."""
     decide.repair_flow(flow)
+    endpass.look(flow)
     return plan(flow)
 
 

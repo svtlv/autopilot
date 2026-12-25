@@ -1,0 +1,364 @@
+{
+ "about": "Recorded 2026-12-23: the public merge request 4805 of gitlab-org/cli. The commit of its pipeline is the merge of the target branch and of the head.",
+ "url": "https://gitlab.com/gitlab-org/cli/-/merge_requests/4805",
+ "answers": {
+  "view": {
+   "iid": 4805,
+   "state": "opened",
+   "target_branch": "main",
+   "sha": "e116013a4df4d17a4caf2629b71cc03468e13d5d",
+   "has_conflicts": false,
+   "detailed_merge_status": "discussions_not_resolved",
+   "merge_status": "can_be_merged",
+   "project_id": 34675721,
+   "source_project_id": 34675721,
+   "target_project_id": 34675721,
+   "diff_refs": {
+    "base_sha": "6a1667bb70159cce85385ff8e023889dfc83cf27",
+    "head_sha": "e116013a4df4d17a4caf2629b71cc03468e13d5d",
+    "start_sha": "6a1667bb70159cce85385ff8e023889dfc83cf27"
+   },
+   "head_pipeline": {
+    "id": 3238192036,
+    "project_id": 34675721,
+    "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+    "ref": "refs/merge-requests/4805/merge",
+    "status": "success",
+    "source": "merge_request_event"
+   }
+  },
+  "projects/34675721/pipelines/3238192036/jobs": [
+   {
+    "id": 19251351920,
+    "name": "tests:coverage",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:14:11.181Z",
+    "finished_at": "2026-12-23T10:15:00.858Z",
+    "queued_duration": 0.101831,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351919,
+    "name": "tests:integration",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:07.249Z",
+    "finished_at": "2026-12-23T10:09:59.846Z",
+    "queued_duration": 0.20767,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351918,
+    "name": "tests:unit",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:07.205Z",
+    "finished_at": "2026-12-23T10:14:09.767Z",
+    "queued_duration": 0.21642,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351917,
+    "name": "lint",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:07.192Z",
+    "finished_at": "2026-12-23T10:10:19.573Z",
+    "queued_duration": 0.252613,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351916,
+    "name": "lint:comments",
+    "stage": "test",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:07.054Z",
+    "finished_at": "2026-12-23T10:08:35.403Z",
+    "queued_duration": 0.169683,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351910,
+    "name": "docs hugo_build",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.941Z",
+    "finished_at": "2026-12-23T10:08:29.464Z",
+    "queued_duration": 0.128414,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351909,
+    "name": "check_docs_markdown",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.940Z",
+    "finished_at": "2026-12-23T10:08:25.229Z",
+    "queued_duration": 0.184985,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351908,
+    "name": "check_docs_update",
+    "stage": "documentation",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.889Z",
+    "finished_at": "2026-12-23T10:09:55.233Z",
+    "queued_duration": 0.185498,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351907,
+    "name": "check_args",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.829Z",
+    "finished_at": "2026-12-23T10:08:16.747Z",
+    "queued_duration": 0.206405,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351906,
+    "name": "check_embed",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.867Z",
+    "finished_at": "2026-12-23T10:08:18.512Z",
+    "queued_duration": 0.296331,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351905,
+    "name": "lint_commit",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.717Z",
+    "finished_at": "2026-12-23T10:08:31.009Z",
+    "queued_duration": 0.198851,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351904,
+    "name": "check_go_generated_code",
+    "stage": "checks",
+    "status": "success",
+    "allow_failure": false,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.612Z",
+    "finished_at": "2026-12-23T10:09:08.744Z",
+    "queued_duration": 0.144176,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351903,
+    "name": "dependency-scanning-profile-0",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.561Z",
+    "finished_at": "2026-12-23T10:08:23.091Z",
+    "queued_duration": 0.166537,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351902,
+    "name": "govulncheck",
+    "stage": "application-security-testing",
+    "status": "manual",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": null,
+    "finished_at": null,
+    "queued_duration": null,
+    "runner": null,
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351901,
+    "name": "secret_detection",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.467Z",
+    "finished_at": "2026-12-23T10:08:20.392Z",
+    "queued_duration": 0.155513,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   },
+   {
+    "id": 19251351900,
+    "name": "gitlab-advanced-sast",
+    "stage": "application-security-testing",
+    "status": "success",
+    "allow_failure": true,
+    "failure_reason": null,
+    "started_at": "2026-12-23T10:08:06.545Z",
+    "finished_at": "2026-12-23T10:12:52.544Z",
+    "queued_duration": 0.299822,
+    "runner": {
+     "id": 55314121
+    },
+    "pipeline": {
+     "id": 3238192036,
+     "project_id": 34675721,
+     "sha": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+     "status": "success"
+    }
+   }
+  ],
+  "projects/34675721/repository/commits/0ff9c890636d52863cce9a1a0195b1591c8bb7e9": {
+   "id": "0ff9c890636d52863cce9a1a0195b1591c8bb7e9",
+   "parent_ids": [
+    "6a1667bb70159cce85385ff8e023889dfc83cf27",
+    "e116013a4df4d17a4caf2629b71cc03468e13d5d"
+   ]
+  },
+  "projects/34675721": {
+   "id": 34675721,
+   "path_with_namespace": "gitlab-org/cli",
+   "default_branch": "main",
+   "visibility": "public"
+  }
+ }
+}

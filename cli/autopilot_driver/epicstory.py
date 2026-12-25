@@ -16,6 +16,7 @@ The helpers below give such a path one answer for a story of `steps` and for the
     step_of        the epic in the form of a step of `flow.json`: the worktree, the request (`pr`),
                    the commit that the checks must belong to (`published_sha`: the head of the
                    branch), and no `conflicts` (the host and the worktree hold the conflict)
+    pushed_head    the commit of `epic/<slug>` on the remote
     pr_of          the final pull request, or None
     subject        the subject of a decision of the event: `ci-failed` has the story and the request,
                    `merge-conflict` the story
@@ -23,6 +24,7 @@ The helpers below give such a path one answer for a story of `steps` and for the
                    remote and the base, with the failed checks or the conflict files of the caller
     words          the words of a text for the user: `, the epic`, or `, story <id>`
     fixed          the check of a `merge-conflict` fix of the epic (below)
+    not_pushed     the reason class when the branch on the remote does not have a commit of a fix
 
 The fix of a conflict of the epic is a merge of the base into `epic/<slug>` in the epic worktree
 (never a rebase, never a force push, never a write to the base). `fixed` says it is done when:
@@ -73,6 +75,15 @@ def head_of(info):
     return out.strip() or None if code == 0 else None
 
 
+def pushed_head(info):
+    """The commit of the integration branch on the remote: '' for no such branch, None when the
+    remote gives no answer (or the epic has no worktree)."""
+    epic, wt = (info or {}).get('epic') or {}, worktree_of(info)
+    if not (wt and epic.get('branch') and epic.get('remote') and Path(wt).is_dir()):
+        return None
+    return remotes.remote_sha(wt, epic['remote'], epic['branch'])
+
+
 def step_of(info):
     """The epic of this flow.json in the form of a step ({} fields are None): see the top."""
     epic = (info or {}).get('epic') or {}
@@ -100,6 +111,23 @@ def facts(info, checks=None, conflicts=None):
 def words(sid):
     """The words that name story sid after a comma in a text for the user."""
     return ', the epic' if is_epic(sid) else f', story {sid}'
+
+
+def not_pushed(info, sha):
+    """The reason class of a `ci-failed` fix of the epic whose commit sha the host cannot check:
+    `checks` when the branch on the remote does not have it (the model did not push), `lookup` when
+    the remote cannot be read. None when the remote has it, also below a newer commit, and when the
+    remote has no such branch: then the request says what happened."""
+    epic = (info or {}).get('epic') or {}
+    branch, remote, wt = epic.get('branch'), epic.get('remote'), worktree_of(info)
+    if not (wt and branch and remote and Path(wt).is_dir()):
+        return None
+    tip = remotes.remote_sha(wt, remote, branch)
+    if tip in ('', sha):
+        return None
+    if tip is None or remotes.fetch_pushed(wt, remote, branch)[0] != 0:
+        return 'lookup'
+    return None if git(info, 'merge-base', '--is-ancestor', sha, tip)[0] == 0 else 'checks'
 
 
 def fixed(info):

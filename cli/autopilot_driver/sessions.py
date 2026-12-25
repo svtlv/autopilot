@@ -1,6 +1,6 @@
-"""Sessions: discovery (list), shims, tool checks and the session launch. The plan and
-plan-review commands are in plancmd, the run command is in runcmd."""
-import contextlib
+"""Sessions: discovery (list), shims, tool checks and the session launch. The start of the
+supervisor is in sessionlaunch, the plan and plan-review commands are in plancmd, and the run
+command is in runcmd."""
 import hashlib
 import os
 import secrets
@@ -11,10 +11,9 @@ import time
 from pathlib import Path
 
 from . import (
-    account, common, decidelaunch, gate, guard, hostenv, jobs, launchlog, resumematch,
-    watchdogjob)
+    account, common, decidelaunch, gate, guard, hostenv, launchlog, resumematch, retry)
 from .common import (
-    die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
+    die, emit, now, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
 from .findcli import find_cli
 from .timing import load_policy
@@ -26,9 +25,9 @@ from .ini import redact
 from .worktree import dirty_snapshot
 from .wake import host_session_id, own_tab
 from .layout import ensure_safety_rules, lacks_safety_rules, repo_relative
-from .flowdone import reopen
 from .flows import FlowError, launch_problem, load_flow, session_owner
 from .gitlock import story_launch
+from .sessionlaunch import launch_supervisor, register_lock
 
 
 def in_repo(meta, repo):
@@ -44,6 +43,29 @@ def session_lost(st):
     belongs to another process now). A session that no supervisor registered is not lost."""
     return bool(st.get('pid')) and st.get('status') not in ENDED \
         and common.owner_gone(st['pid'], st.get('pid_token'))
+
+
+def read_state(sdir):
+    """The state.json of the session folder sdir: {} for a session with no record, None when nobody
+    knows the state. `start_session` writes state.json before session.json, so a session.json with no
+    state is no end of the session. A lost file comes back from the state mirror first."""
+    path = sdir / 'state.json'
+    st = read_json(path, {})
+    if not (isinstance(st, dict) and st):
+        common.on_missing(sdir)  # a lost state folder
+        common.on_lost(path)  # or only this file
+        st = read_json(path, {})
+    if isinstance(st, dict) and st:
+        return st
+    return None if path.exists() or (sdir / 'session.json').exists() else {}
+
+
+def prompt_unknown(st):
+    """True when the state st cannot say which prompt waits: its `waiting` is no object, or its
+    status is `waiting` and it names no prompt id. Such a state shows no closed prompt."""
+    waiting = st.get('waiting') or {}
+    return not isinstance(waiting, dict) \
+        or st.get('status') == 'waiting' and waiting.get('id') is None
 
 
 def list_sessions(repo=None, all_repos=False):
@@ -141,134 +163,6 @@ def require_tools(cli_args=()):
     if missing:
         die(f"not installed: {', '.join(missing)}; {common.SETUP_HINT}")
     return cli
-
-
-# how long a launch of a flow session may hold the flow lock until its supervisor registers
-REGISTER_WAIT_S = 60
-# how long a launch with no flow waits for a supervisor that has a pid (popen, job-breakaway)
-PLAIN_WAIT_S = 5
-
-
-def register_lock(sdir):
-    """The lock of a supervisor registration (its pid in state.json). The supervisor registers
-    under it (SupervisorCore.register) and finish_launch reads and writes state.json under it,
-    so a rerun after a kill never starts a second runner beside the orphan supervisor."""
-    return common.file_lock(Path(sdir) / 'register.lock', wait=REGISTER_WAIT_S)
-
-
-def launch_lock(flow):
-    """The flow lock of a flow with flow.json (else nothing), for the launch of one runner.
-
-    flow stop changes the state under this lock: so it either sees the registered session,
-    or the launch sees the stop and starts nothing.
-    """
-    if load_flow(flow) is None:
-        return contextlib.nullcontext()
-    return common.file_lock(common.flow_dir(flow) / 'flow.lock')
-
-
-def wait_for_registration(job, sdir, wait_s):
-    """Wait until the supervisor leaves `starting` in state.json; (exited, state).
-
-    A manager job has no pid yet, so asking the manager costs a process: it is asked about once
-    a second. A job with a pid is polled at every step.
-    """
-    deadline = time.monotonic() + wait_s
-    tick = 0
-    while read_json(sdir / 'state.json', {}).get('status') == 'starting':
-        tick += 1
-        if (job.proc is not None or tick % 10 == 0) and job.poll() is not None:
-            break
-        if time.monotonic() >= deadline:
-            break
-        time.sleep(0.1)
-    exited = job.poll() is not None  # before the read: its last write is then visible
-    return exited, read_json(sdir / 'state.json', {})
-
-
-def launch_env(record, path_rule):
-    """The environment of a supervisor and its runner under the account record.
-
-    start_job uses it, and so does a check that must see what a run gets. path_rule: the PATH
-    has no folder that ends with the chat session (path_mark).
-    """
-    env = account.env_for(record, hostenv.clean_env())
-    if path_rule and 'PATH' in env:
-        # the chat and the account that runs can have different config folders
-        env['PATH'] = hostenv.without_session_folders(env['PATH'], os.environ, env)
-    # the launcher may use the fallback root below .git when the home folder is read-only for
-    # it; the supervisor (no sandbox) must then look at the same folder for flows and questions
-    env['AUTOPILOT_STATE_DIR'] = str(common.state_root())
-    return env
-
-
-def start_job(sdir, repo, force=None):
-    """Start `_supervise` as a user job (see jobs.py); the handle knows how it started."""
-    argv = [sys.executable, str(SCRIPT), '_supervise', str(sdir)]
-    # the supervisor and its runner run under the account that session.json records: it is passed
-    # on purpose and not left to inheritance (a session with no record keeps the environment)
-    meta = read_json(sdir / 'session.json', {}) or {}
-    env = launch_env(meta.get('account'), meta.get('path_rule') is True)
-    return jobs.launch_job(argv, repo, sdir / 'supervisor.log', sdir, env, force=force)
-
-
-def note_launch_attempts(sdir, job):
-    """One decision note for the manager methods that failed before this one worked."""
-    if job.attempts:
-        log_decision(sdir, kind='note', by='autopilot',
-                     text=f'started the supervisor with the {job.method} method',
-                     reason='; '.join(f'{method}: {reason}' for method, reason in job.attempts))
-
-
-def launch_supervisor(sdir, repo, flow):
-    """Start the supervisor of sdir and wait until it has recorded its pid in state.json.
-
-    The supervisor starts as a user job in a clean environment (jobs.py), outside the chat. A
-    supervisor that exits before it has registered fails the launch. A job that died in a
-    manager gets one more start with the plain `popen` method, under the same flow lock. A
-    flow session, and every manager job (it has no pid until it registers), is checked again
-    and registered under the flow lock; one that does not register in time is stopped, because
-    flow stop could not see it. Returns the job handle.
-    """
-    guarded = load_flow(flow) is not None
-    with launch_lock(flow):
-        problem = launch_problem(flow)
-        if problem:
-            moved = (read_json(sdir / 'session.json', {}).get('worktree') or {})
-            common.on_removed(sdir)
-            shutil.rmtree(sdir, ignore_errors=True)  # nothing started: no session to report
-            die(problem + (f"; the files of this run are in {moved['path']}"
-                           if moved.get('moved') else ''))
-        # first: after a kill, the flow of an orphan supervisor is open
-        reopen(flow, run=read_json(sdir / 'session.json', {}))
-        job = start_job(sdir, repo)
-        common.crash_point('proc.supervisor.started')  # the supervisor runs on: an orphan
-        for retry in (True, False):
-            watched = guarded or job.method in jobs.MANAGER_METHODS
-            exited, state = wait_for_registration(
-                job, sdir, REGISTER_WAIT_S if watched else PLAIN_WAIT_S)
-            if not (exited and state.get('status') == 'starting' and retry
-                    and job.method != 'popen'):
-                break
-            # the manager accepted the job and then lost it: no job or env file may stay
-            job.stop()
-            log_decision(sdir, kind='note', by='autopilot',
-                         text=f'the {job.method} job ended before it registered: started the '
-                              'supervisor again with the popen method',
-                         reason=f"see {sdir / 'supervisor.log'}")
-            job = start_job(sdir, repo, force='popen')
-        if state.get('status') == 'starting' and (exited or watched):
-            if exited:
-                problem = 'the supervisor exited before it started the runner'
-            else:
-                job.stop()
-                problem = f'the supervisor did not start in {REGISTER_WAIT_S}s and was stopped'
-            problem += f"; see {sdir / 'supervisor.log'}"
-            write_json(sdir / 'state.json', dict(state, status='failed', last_error=problem))
-            die(problem)
-        note_launch_attempts(sdir, job)
-    watchdogjob.session_start(sdir)
-    return job
 
 
 def start_session(kind, target, cli_args, max_restarts, flow=None, extra=None, prompt=None,
@@ -536,7 +430,10 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
         'kind': kind, 'target': target, 'repo': repo, **command,
         'owner': owner or chat, 'tab': tab or chat_tab, 'account': record,
         'login_vars': hostenv.login_vars(), 'login_marks': hostenv.login_marks(),
-        'max_restarts': max_restarts, 'created': now(),
+        # no `--max-restarts`: the supervisor reads `<retry_step>_retries` at each check
+        **({'retry_step': 'run' if kind == 'run' else 'design' if design else 'plan'}
+           if max_restarts is None else {'max_restarts': max_restarts}),
+        'limits_repo': retry.repo_of(flow, {**(extra or {}), 'repo': repo}), 'created': now(),
         'flow': flow or f'flow-{stamp}-{secrets.token_hex(2)}',
         'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
         'repo_hash': hashlib.sha1(repo.encode()).hexdigest()[:8], 'plan_review': review_native,
@@ -547,7 +444,9 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     # the last file of the folder: from here a rerun of a journal only starts the supervisor
     write_json(sdir / 'session.json', meta)
     job = launch_supervisor(sdir, repo, flow)
-    return session_result(sdir, read_json(sdir / 'session.json'), {'pid': job.pid}, job.method)
+    # no job: the conductor finished this launch first (`conductheal.launched`)
+    st, method = ({'pid': job.pid}, job.method) if job else (read_state(sdir) or {}, None)
+    return session_result(sdir, read_json(sdir / 'session.json'), st, method)
 
 
 def refuse_launch(flow):

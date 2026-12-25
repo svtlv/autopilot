@@ -263,6 +263,7 @@ CONTRACT = {
                                      'steps[].id', 'steps[].title', 'steps[].depends_on',
                                      'steps[].done_when']}),
     ('design', 'create'): parse(f'{LIVE}: starts the design step of the runner'),
+    ('design', 'merge'): parse(f'{LIVE}: merges a story branch and pushes the epic branch'),
     ('design', 'publish'): parse(f'{LIVE}: pushes a branch and opens the pull request of an epic'),
     ('design', 'review'): parse(f'{LIVE}: starts the design review of the runner'),
     ('design', 'step'): parse('sets the state of a story of a flow: the conductor owns it',
@@ -299,7 +300,7 @@ CONTRACT = {
     ('flow', 'status'): run(['--flow'], **{'': [
         'flow', 'kind', 'stage', 'state', 'task', 'repo', 'base_branch', 'owner', 'state_root',
         'accepted_design', 'design', 'epic', 'claims', 'active_claims', 'steps', 'run', 'publish',
-        'ready', 'sessions', 'waiting_for_you']}),
+        'ready', 'result', 'sessions', 'waiting_for_you']}),
     ('flow', 'stop'): run(['--after-task', '--flow', '--reason'], **{'': [
         'flow', 'sessions', 'cancelled', 'stopped_claims', 'state']}),
     ('flow', 'wake'): parse('arms or fires the idle wake line of a flow: sends a line to a chat',

@@ -16,7 +16,7 @@ sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import common, netwait, supervisor, timing  # noqa: E402
-from autopilot_driver.supervisor import network  # noqa: E402
+from autopilot_driver.supervisor import network, waits  # noqa: E402
 
 A, B = '20261209-100000-run-000a', '20261209-100000-run-000b'
 CLOCK = 2_000_000_000.0
@@ -95,6 +95,7 @@ class WaitCase(unittest.TestCase):
                 mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.dir / 'state'),
                                              'AUTOPILOT_BACKOFF': '0', 'AUTOPILOT_WAKE': 'off'}),
                 mock.patch.object(network, 'now', lambda: self.clock),
+                mock.patch.object(waits, 'now', lambda: self.clock),
                 mock.patch.object(netwait, 'online', self.check),
                 mock.patch.object(supervisor.Supervisor, 'attempt',
                                   lambda sup: self.attempt(sup))):

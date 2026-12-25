@@ -18,6 +18,10 @@ resume and of the watchdog do not apply to it:
     orphan_view   the meta that the orphan check of a resume compares with a process: its target
                   is the job file, which the prompt names as one word
 
+    pointer       `replaced.json` of a decision whose record was lost (`decidelost` writes it): its
+                  `state` says which decision counts. It lives here, since `resume_refusal` reads it
+                  first: no session of a replaced decision runs again
+
 The meta of a decide session also holds `decision` (the decision ref `<flow>.d<N>`, which is the
 target too), `job` (the path of `job.md` that the prompt names), `story` (or None) and
 `timeout_s`.
@@ -25,6 +29,8 @@ target too), `job` (the path of `job.md` that the prompt names), `story` (or Non
 Layer: below `sessions`, `control`, `watchdog`, `flowwatch`, `recover` and `supervisor`. It
 imports neither `sessions` nor `watchdog`.
 """
+import contextlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -36,6 +42,12 @@ KIND = 'decide'
 COMMAND_KEYS = ('argv', 'cli_args', 'executor', 'runner_command', 'policy')
 DROPPED = ('command', 'step')  # the extra keys that a decide session never records
 OUT_DIR = 'out'  # the folder of a decision, beside its job.md, that the model may write
+DETAIL_CHARS = 300  # of the error of a failed launch
+POINTER = 'replaced.json'  # beside decision.json: the end of a decision whose record was lost
+# the states of the pointer. PENDING: the recovery goes on. OLD: the record came back and counts
+# again. REPLACED: the decision `ref` counts. The other two are the ends with no new decision
+PENDING, OLD, REPLACED, CLOSED, UNRECOVERED = 'pending', 'old', 'replaced', 'closed', 'unrecovered'
+POINTER_STATES = (PENDING, OLD, REPLACED, CLOSED, UNRECOVERED)
 
 
 def is_decide(meta_or_kind):
@@ -103,6 +115,66 @@ def resume_skips(meta):
     return is_decide(meta)
 
 
+def pointer(flow, did):
+    """The pointer of the decision, {} for none. A lost file comes back from the state mirror first:
+    else the old record would count again. A file that is not valid counts as PENDING: the recovery
+    then finds the new decision by its field `recovery`, and starts no second one."""
+    path = common.flow_dir(flow) / 'decisions' / did / POINTER
+    if not os.path.exists(path):  # it raises nothing, also with no access to the folder
+        common.on_missing(common.flow_dir(flow))
+        common.on_lost(path)
+        if not os.path.exists(path):
+            return {}
+    data = common.read_json(path)
+    if not isinstance(data, dict) or data.get('state') not in POINTER_STATES \
+            or data['state'] == REPLACED and not isinstance(data.get('ref'), str):
+        return {'state': PENDING}
+    return data
+
+
+def inactive(flow, did):
+    """True when the record of the decision counts no more, also when it can be read again."""
+    return pointer(flow, did).get('state') not in (None, OLD)
+
+
+def resume_refusal(session, meta):
+    """Why decide session `session` must not resume, else None. Nobody would read the result of
+    the new model: its decision started a newer model, it ended, or its record is gone (a decision
+    with a new one in its place: `inactive`). Or an old model question is still open, and it would
+    block each question of the new model."""
+    if not is_decide(meta):
+        return None
+    flow, _, did = str(meta.get('decision') or '').rpartition('.')
+    if not flow:
+        return None
+    if inactive(flow, did):
+        return 'the record of its decision was lost, and the driver replaces that decision'
+    path = common.flow_dir(flow) / 'decisions' / did / 'decision.json'
+    if not path.exists():  # a lost state folder or file: the mirror brings it back
+        common.on_missing(common.flow_dir(flow))
+        common.on_lost(path)
+    rec = common.read_json(path)
+    if not isinstance(rec, dict):
+        return 'the record of its decision is gone'
+    starts = rec.get('starts')
+    newest = starts[-1].get('session') if starts else None
+    older, seen = session, set()
+    while older and older not in seen:  # the newest start itself, or a session that resumes it
+        if older == newest:
+            break
+        seen.add(older)
+        path = common.state_root() / 'sessions' / older / 'session.json'
+        older = (common.read_json(path) or {}).get('restore_from')
+    else:
+        if newest:
+            return f'its decision started a new model, session {newest}'
+    if rec.get('abandoned') or rec.get('state') in ('asking', 'settled'):
+        return 'its decision ended'
+    if rec.get('stale_questions'):
+        return 'an old question of its decision is open; resume it after the driver cancels it'
+    return None
+
+
 def orphan_view(meta):
     """The meta that `control.stop_orphan_runner` compares with a process command line.
 
@@ -113,3 +185,11 @@ def orphan_view(meta):
     if not is_decide(meta) or not meta.get('job'):
         return meta
     return dict(meta, target=str(meta['job']))
+
+
+def error_of(out):
+    """The error line that common.die printed at a launch, in one bounded line."""
+    for line in reversed(out.getvalue().splitlines()):
+        with contextlib.suppress(ValueError, TypeError, AttributeError):
+            return common.one_line(json.loads(line).get('error'))[:DETAIL_CHARS]
+    return 'the launch ended with no error line'

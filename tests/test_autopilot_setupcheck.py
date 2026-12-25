@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     capabilities, cli, common, conductlaunch, control, doctor, flows, gate, ini, jobs, routecheck,
-    runcmd, plancmd, sessions, setupcheck, templates, toolcheck, tools)
+    runcmd, plancmd, sessionlaunch, sessions, setupcheck, templates, toolcheck, tools)
 from test_autopilot_gate import EXE, GateCase, KEY  # noqa: E402
 
 FLOW = 'flow-20261207-120000-abcd'
@@ -101,7 +101,7 @@ class PathMark(EnvironmentCase):
         return patch.start()
 
     def launch(self, sdir, repo, flow):
-        sessions.start_job(sdir, repo)
+        sessionlaunch.start_job(sdir, repo)
         return types.SimpleNamespace(pid=4242, method='popen')
 
     def call(self, fn, **args):
@@ -652,7 +652,7 @@ class DecisionSectionIssues(GateCase):
     def test_an_obsolete_section_names_the_sections_that_autopilot_reads(self):
         [issue] = self.issues('[wake]\nmode = on\n')
         self.assertIn('[wake] mode', issue)
-        self.assertIn('[timeouts], [decision] and [epic]', issue)
+        self.assertIn('[timeouts], [decision], [epic] and [limits]', issue)
 
 
 if __name__ == '__main__':

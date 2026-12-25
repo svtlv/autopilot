@@ -21,6 +21,9 @@ SECRET_KEY = re.compile(
 # a secret in an argument line, such as the `--api-key=<key>` of agrouter in claude_args
 SECRET_ARG = re.compile(
     r'''(?i)(--api[-_]?key(?:=|\s+))("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)''')
+# `name=value` or `name: value` inside a line, and the login of a URL (up to its last `@`)
+ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&]+)''')
+LOGIN_RE = re.compile(r'''(\w+://)[^/\s'"]*@''')
 
 HEADER_RE = re.compile(r'^\s*([#;]\s*)?\[([^\]]+)\]\s*$')
 
@@ -269,6 +272,12 @@ def names_secret(line):
 
 def is_secret_key(key):
     return bool(SECRET_KEY.search(key) or SECRET_KEY.search(key_as_read(key)))
+
+
+def scrub(text):
+    """text with no login of a URL and no value of a secret argument or a secret key."""
+    text = LOGIN_RE.sub(r'\1<set>@', SECRET_ARG.sub(r'\1<set>', text))
+    return ASSIGN_RE.sub(lambda m: f'{m[1]}{m[2]}<set>' if is_secret_key(m[1]) else m[0], text)
 
 
 def redact(key, value):

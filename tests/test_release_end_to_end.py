@@ -405,8 +405,9 @@ class TheFlow(InstalledCase):
         watch.chooses(watch.asks(simpleexplain.QUESTION), scenario.WORKTREE)
         self.assertEqual(watch.ended(), 0, watch.text())
         watch.sees(f'Autopilot report: {self.flow}\n')
-        watch.sees(f'Goal: {scenario.TASK}\nResult: done\n')
-        watch.sees(f'3. Pull request\nOpened pull request {PR}')
+        watch.sees('Result: done')
+        watch.sees(f'Goal: {scenario.TASK}\n')
+        watch.sees(f'Pull request:\nOpened pull request {PR}')
         self.assertTrue(self.flow_json(self.flow)['reported'])
         self.assert_published('worktree')  # the request, the branch, the run and no worker
         [plan], [run] = self.runs()

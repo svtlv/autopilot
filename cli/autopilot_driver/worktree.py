@@ -8,14 +8,17 @@ from . import common
 from .common import NO_WINDOW, read_json, state_root
 
 
-def porcelain_paths(repo):
-    """Changed and untracked paths as the runner counts them (git status -uall), unquoted."""
+def porcelain_paths(repo, strict=False):
+    """Changed and untracked paths as the runner counts them (git status -uall), unquoted. A
+    `git status` that fails gives no path; strict: it raises, so it never reads as clean."""
     try:
         out = subprocess.run(['git', 'status', '--porcelain', '-z', '--untracked-files=all'],
                              cwd=repo, capture_output=True, text=True, encoding='utf-8',
                              errors='replace', timeout=15, stdin=subprocess.DEVNULL,
-                             **NO_WINDOW).stdout
+                             check=strict, **NO_WINDOW).stdout
     except (OSError, subprocess.SubprocessError):
+        if strict:
+            raise
         return []
     entries, paths = out.split('\0'), []
     i = 0

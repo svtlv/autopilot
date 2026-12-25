@@ -1,7 +1,8 @@
 """The command of a decision model start: the program, its rights and the flags of its route
 (Story 10).
 
-`decide.new_start` and `decide.first_start` ask `command_for` for the argv of the model.
+`decide.new_start` and `decide.first_start` ask `command_for` for the argv of the model, and
+`folder_of` for the folder that the model runs in (`in_folder` changes to it).
 
 The rights are the ones of a ralphex agent, never wider (open question 17): for Claude only the
 permission flags of the effective `claude_args` (`claude_rights`), for Codex `--sandbox <work>` of
@@ -12,15 +13,53 @@ rights only that folder, so the model cannot write `decision.json` or `job.md`. 
 
 Layer: below `decide`. It imports neither `decide` nor `sessions`.
 """
+import contextlib
+import os
+from pathlib import Path
 import re
 
-from . import capabilities, decidejob, docsconfig, gate, hostenv
+from . import (
+    capabilities, common, decidecheck, decidejob, docsconfig, epicstory, flows, gate, hostenv,
+    simplestory)
 from .routing import find_program
 from .timing import load_policy
 
 SKIP_FLAG = '--dangerously-skip-permissions'
 SKIP_RE = re.compile(r'(?<!\S)--dangerously-skip-permissions(?!\S)')
 MODE_RE = re.compile(r'''(?<!\S)--permission-mode(?:=|\s+)(["']?)([A-Za-z]+)\1(?!\S)''')
+
+
+def git_root_of(path):
+    """path when it is the top folder of a Git checkout, else None."""
+    if not path or not Path(path).is_dir():
+        return None
+    path = str(Path(path).resolve())
+    return path if common.git_root(path) == path else None
+
+
+def folder_of(flow, subject, info=None):
+    """The folder where the model of the event runs, or None: the first Git root of the
+    repository of the subject session, `simplestory.worktree_of` the story and the flow's own."""
+    info = (flows.load_flow(flow) or {}) if info is None else info
+    candidates = []
+    meta = decidecheck.session_files(subject.get('session'))[0]
+    if meta.get('flow') == flow:
+        candidates.append(meta.get('repo'))
+    candidates.append(epicstory.worktree_of(info) if epicstory.is_epic(subject.get('story'))
+                      else simplestory.worktree_of(info, subject.get('story')))
+    candidates.append(info.get('repo'))
+    return next(filter(None, map(git_root_of, candidates)), None)
+
+
+@contextlib.contextmanager
+def in_folder(path):
+    """Change to path for the block, and back after it."""
+    old = os.getcwd()
+    os.chdir(path)
+    try:
+        yield
+    finally:
+        os.chdir(old)
 
 
 def claude_rights(claude_args):

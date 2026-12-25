@@ -1,8 +1,8 @@
 """The versions of the release and the frontmatter of the skills (Story 14).
 
 Two checks that no other test has:
-- The plugin version (2.5.0) is the same in both manifests, in the `metadata` of the five skills and
-  in the table of `README.md`. The CLI version (1.1.0) is in its range and its tag passes.
+- The plugin version (2.14.0) is the same in both manifests, in the `metadata` of the five skills and
+  in the table of `README.md`. The CLI version (1.2.0) is in its range and its tag passes.
   `scripts/validate_plugins.py` already checks that the two manifests agree and that no marketplace
   entry pins a version, so this file does not repeat that.
 - The frontmatter of each `SKILL.md` is strict YAML. A plain value has no colon and a space, and no
@@ -28,9 +28,9 @@ import validate_plugins  # noqa: E402
 from autopilot_driver import watchdogjob  # noqa: E402
 
 PLUGIN = ROOT / 'plugin'
-PLUGIN_VERSION = '2.5.0'
-CLI_VERSION = '1.1.0'
-CLI_TAG = 'v1.1.0'
+PLUGIN_VERSION = '2.14.0'
+CLI_VERSION = '1.2.0'
+CLI_TAG = 'v1.2.0'
 MANIFESTS = (PLUGIN / '.claude-plugin/plugin.json', PLUGIN / '.codex-plugin/plugin.json')
 SKILLS = tuple(sorted(PLUGIN.glob('skills/*/SKILL.md')))
 SKILL_NAMES = ('autopilot', 'autopilot-design', 'autopilot-plan', 'autopilot-run', 'autopilot-setup')
@@ -255,7 +255,7 @@ class Versions(unittest.TestCase):
         manifest = json.loads(MANIFESTS[0].read_text(encoding='utf-8'))['version']
         self.assertEqual(rows[0].strip().strip('|').split('|')[-1].strip(), manifest)
 
-    def test_the_cli_version_is_1_1_0_and_is_in_the_accepted_range(self):
+    def test_the_cli_version_is_1_2_0_and_is_in_the_accepted_range(self):
         version = build_release.read_version()
         self.assertEqual(version, CLI_VERSION)
         accepted = json.loads((PLUGIN / validate_plugins.RANGE_FILE).read_text(encoding='utf-8'))
@@ -267,7 +267,7 @@ class Versions(unittest.TestCase):
 
     def test_the_tag_of_the_cli_passes_and_another_tag_fails(self):
         self.assertEqual(build_release.check_tag(CLI_TAG), CLI_VERSION)
-        for tag in ('v1.0.0', 'v1.1.1', 'v2.3.0', '1.1.0'):
+        for tag in ('v1.1.0', 'v1.2.1', 'v2.3.0', '1.2.0'):
             with self.subTest(tag=tag):
                 with self.assertRaises(build_release.ReleaseError):
                     build_release.check_tag(tag)

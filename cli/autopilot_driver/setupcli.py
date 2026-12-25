@@ -8,7 +8,7 @@ import shutil
 import sys
 
 from . import (account, classifier, common, configchanges, configwrite, findcli, gate, notify,
-               sessions, setupcheck, templates, tools, userconfig)
+               sessionlaunch, setupcheck, templates, tools, userconfig)
 from .ini import cli_config_paths, in_repository, ralphex_items, router_config_paths
 
 ROUTER_FIX = ('install agrouter (`autopilot tools` shows its install command), then run the same '
@@ -139,7 +139,7 @@ def cmd_tools(args):
 def cmd_setup_check(args):
     entries = tool_list(args.repo_tools)
     # the environment of the launch of new work, so a check sees what a run gets
-    env = sessions.launch_env(account.current(), path_rule=True)
+    env = sessionlaunch.launch_env(account.current(), path_rule=True)
     common.emit({'ok': True, **setupcheck.report(common.git_root(), env, entries,
                                                  getattr(args, 'cli_args', ()), args.routing)})
 

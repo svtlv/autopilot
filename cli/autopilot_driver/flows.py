@@ -11,8 +11,7 @@ from pathlib import Path
 from . import common, layout, timing
 from .common import FLOW_ID_RE, die, emit, now, read_json, session_active, write_json
 from .design import (
-    ACTIVE_STATES, blob_hash, check_design, design_problem, ready,
-    step_brief)
+    ACTIVE_STATES, blob_hash, check_design, dependents, design_problem, ready, step_brief)
 from .wake import host_session_id, own_agent, own_tab
 from .worktree import dirty_snapshot
 
@@ -37,10 +36,14 @@ MOVES = {
 }
 SETTABLE = tuple(s for s in MOVES if s not in ('done', 'merging'))  # what `design step` sets
 HISTORY = 50  # state changes kept per step
+# of one block, `set_step` drops them: no proof for the merge (commit, `last_look`), the question
+NO_PROOF = ('no_proof', 'last_look', 'block_cause')
 # the step fields that flow status shows
 STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
                     'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
-                    'worktree_removed')
+                    'saved_conflict', 'worktree_removed')
+# the merge conflict of a step: active in these fields, or `saved_conflict` holds both of them
+CONFLICT_KEYS = ('conflicts', 'conflict_sha')
 
 
 class FlowError(ValueError):
@@ -264,23 +267,33 @@ def set_design(flow, path, repo=None):
         return info
 
 
-def dependents(info, sid):
-    """Every step that needs sid, directly or through other steps, in design order."""
-    found, todo = set(), [sid]
-    while todo:
-        cur = todo.pop()
-        for other in step_list(info):
-            if cur in other['depends_on'] and other['id'] not in found:
-                found.add(other['id'])
-                todo.append(other['id'])
-    return [s['id'] for s in step_list(info) if s['id'] in found]
-
-
 def add_history(step, old, new, reason=None):
     """Append one state change to the history of a step (the last HISTORY changes stay)."""
     step.setdefault('history', []).append(
         {'from': old, 'to': new, 't': now(), **({'reason': reason} if reason else {})})
     step['history'] = step['history'][-HISTORY:]
+
+
+def save_conflict(step):
+    """Move the active merge conflict of a step that stops to `saved_conflict`: it holds no end of
+    the epic, and a requeue finds it again (`restore_conflict`)."""
+    found = {key: step.pop(key) for key in CONFLICT_KEYS if key in step}
+    if found.get('conflicts'):
+        step['saved_conflict'] = found
+
+
+def restore_conflict(step):
+    """Make the saved merge conflict of a step active again. A conflict that is active stays."""
+    saved = step.pop('saved_conflict', None)
+    if saved and not step.get('conflicts'):
+        step.update(saved)
+
+
+def conflict_of(step):
+    """The merge conflict of a step, active or saved: {conflicts, conflict_sha}, or {}."""
+    if step.get('conflicts'):
+        return {key: step.get(key) for key in CONFLICT_KEYS}
+    return step.get('saved_conflict') or {}
 
 
 def free_dependents(steps, sid):
@@ -297,6 +310,7 @@ def free_dependents(steps, sid):
                 other.pop('blocked_by', None)
                 if other.get('state') == 'blocked' and not other.get('manual_block'):
                     other['state'] = 'queued'
+                    restore_conflict(other)
                     freed.append(dep)
     return freed
 
@@ -315,16 +329,18 @@ def record_step(flow, sid, drop=(), unless=None, **fields):
 
 
 def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, extra=None,
-             drop=()):
+             held=None):
     """Change the state of one design step; returns the change and the ready steps.
 
-    A failed or blocked step blocks every step that needs it; a retry (failed or blocked
-    back to queued) frees them again. `planning` needs every dependency done and a free
-    slot (at most max_active(info) active steps), else SlotsFull. extra holds more step fields
-    to record. A value that is callable gets the step and returns the value, so it reads the step
-    inside the lock. drop: step fields to remove in the same write (the conductor blocks a story
-    with no leftover `conflicts`).
-    """
+    A failed or blocked step blocks each step that needs it; a retry (back to queued) frees them.
+    `planning` needs each dependency done and a free slot (at most max_active(info) active steps),
+    else SlotsFull. extra holds more step fields; a callable value gets the step inside the lock
+    and returns the value. held: flow.json of a caller that holds `flow.lock` and writes it itself.
+
+    A merge conflict is active (`conflicts`, `conflict_sha`) or saved (`saved_conflict`). In one
+    write, a step that becomes failed or blocked saves its conflict, and a queued one gets it back.
+    A new conflict in extra (`design merge`) replaces the old one and stays active. The fields of
+    NO_PROOF go away with each call that does not set them in extra."""
     if state == 'done':
         raise FlowError('only design merge sets a step done: it merges the step branch into '
                         'the integration branch first')
@@ -333,7 +349,7 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
     if state not in MOVES:
         raise FlowError(f"bad state {state!r}: use {', '.join(SETTABLE)}")
     sid = step_id(sid)
-    with edit_flow(flow) as info:
+    with (edit_flow(flow) if held is None else contextlib.nullcontext(held)) as info:
         steps = info.get('steps') or {}
         if not steps:
             raise FlowError(f'flow {flow} has no design steps: run design start first')
@@ -357,19 +373,25 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                 raise SlotsFull(f"{len(active)} steps are active ({', '.join(active)}): the limit "
                                 f'of steps that plan, run or merge at the same time is {limit}')
         step['state'] = state
+        if 'conflicts' in (extra or {}):
+            step.pop('saved_conflict', None)
+        elif state in ('failed', 'blocked'):
+            save_conflict(step)
+        elif state == 'queued':
+            restore_conflict(step)
+        for name in NO_PROOF:
+            step.pop(name, None)
         for name, value in (('reason', reason), ('plan', plan), ('session', session), ('pr', pr),
                             *(extra or {}).items()):
             value = value(step) if callable(value) else value
             if value is not None:
                 step[name] = value
-        for name in drop:
-            step.pop(name, None)
         if state == 'blocked':  # set by hand: a retry of a dependency does not free it
             step['manual_block'] = True
         add_history(step, old, state, reason)
         blocked, freed = [], []
         if state in ('failed', 'blocked'):
-            for dep in dependents(info, sid):
+            for dep in dependents(step_list(info), sid):
                 other = steps[dep]
                 if other.get('state') in ('queued', 'blocked'):
                     by = other.setdefault('blocked_by', [])
@@ -377,10 +399,10 @@ def set_step(flow, sid, state, reason=None, plan=None, session=None, pr=None, ex
                         by.append(sid)
                     if other.get('state') == 'queued':
                         other['state'] = 'blocked'
+                        save_conflict(other)
                         blocked.append(dep)
         elif state == 'queued':
-            for key in ('manual_block', 'conflicts', 'conflict_sha'):  # of the old work
-                step.pop(key, None)
+            step.pop('manual_block', None)  # of the old work
             freed = free_dependents(steps, sid)
         return {'flow': flow, 'step': sid, 'state': state, 'from': old, 'blocked': blocked,
                 'unblocked': freed, 'ready': ready_steps(info)}
@@ -405,6 +427,11 @@ def flow_sessions(flow):
         if meta.get('flow') == flow:
             out.append(session_entry(d, meta))
     return out
+
+
+def requeue_command(flow, sid):
+    """The command that queues a story of the flow again: the owner action of a blocked story."""
+    return f'AP design step {sid} --flow {flow} --state queued'
 
 
 def flow_questions(flow):
@@ -442,7 +469,7 @@ def status(flow):
             'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
             'steps': {sid: {k: s.get(k) for k in STATUS_STEP_KEYS if s.get(k) not in (None, [])}
                       for sid, s in (info.get('steps') or {}).items()},
-            'ready': ready_steps(info) if info.get('steps') else [],
+            'ready': ready_steps(info) if info.get('steps') else [], 'result': info.get('result'),
             'baseline_files': len(info.get('baseline') or {}), 'questions': queue_summary(flow),
             'sessions': flow_sessions(flow)}
 
@@ -509,8 +536,7 @@ def worker_lease(flow, worker, command):
 
     The lease is renewed every LEASE_RENEW_S from a thread, so a command that waits long (a
     question wait, a push, a merge) never looks like a lost worker to `flow next`. Without a
-    worker label or a flow.json it does nothing.
-    """
+    worker label or a flow.json it does nothing."""
     worker = (worker or '').strip()
     if not worker or load_flow(flow) is None:
         yield
@@ -534,8 +560,7 @@ def worker_lease(flow, worker, command):
 def lease_time(flow, claim_info):
     """The last sign of life of a claimed worker: its lease, else its claim time."""
     lease = read_json(lease_file(flow, claim_info['worker']), {}) or {}
-    return max(lease.get('t') or 0, claim_info.get('claimed') or 0,
-               claim_info.get('renewed') or 0)
+    return max(lease.get('t') or 0, claim_info.get('claimed') or 0, claim_info.get('renewed') or 0)
 
 
 def lapsed_workers(flow, info=None):
@@ -554,10 +579,8 @@ def lapsed_workers(flow, info=None):
 
 def watcher_state(flow):
     """The flow watcher lease (flows/<flow>/watcher.json): who watches and whether it is live.
-
     `watched`: a `flow next` process holds the lease now. `between_watches`: the last watch
-    ended less than the watch gap ago, so its chat starts the next one in a moment.
-    """
+    ended less than the watch gap ago, so its chat starts the next one in a moment."""
     w = read_json(common.flow_dir(flow) / 'watcher.json', {}) or {}
     # the process token: a pid that another process uses now is not the watch
     watched = bool(w.get('pid')) and not common.owner_gone(w.get('pid'), w.get('proc'))

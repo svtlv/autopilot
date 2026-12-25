@@ -48,8 +48,8 @@ import os
 from pathlib import Path
 import time
 
-from . import (
-    account, capabilities, chataccount, common, control, jobs, journal, sessions, uncommitted)
+from . import (account, capabilities, chataccount, common, control, jobs, journal, sessionlaunch,
+               sessions, uncommitted)
 from .flows import FlowError, QUIET_STATES, step_id
 
 KIND = 'account-switch'
@@ -85,7 +85,7 @@ class Session:
     def starting(self):
         """Its launch runs now: no supervisor has registered yet."""
         return self.status == 'starting' and not self.st.get('pid') \
-            and common.now() - self.created < sessions.REGISTER_WAIT_S
+            and common.now() - self.created < sessionlaunch.REGISTER_WAIT_S
 
     @property
     def at(self):

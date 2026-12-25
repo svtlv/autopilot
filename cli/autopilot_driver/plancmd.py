@@ -22,7 +22,7 @@ def plan_prompt(desc, repo, no_context=False):
                     'backlog': layout['folders']['backlog']['path']}}
 
 
-def start_plan(flow, sid, cli_args=(), max_restarts=2, report=False, desc=None,
+def start_plan(flow, sid, cli_args=(), max_restarts=None, report=False, desc=None,
                no_context=False, block=''):
     """Start the runner's plan creation (--plan) of story sid of flow, or of desc with no story
     (sid None): a session of kind plan. Returns the session id.

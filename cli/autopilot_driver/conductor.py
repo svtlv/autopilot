@@ -1,4 +1,4 @@
-"""The conductor of a flow (Story 4): `AP flow conduct --flow <flow>`.
+"""The conductor of a flow (Story 4): the stages of `AP flow conduct --flow <flow>`.
 
 A detached driver process runs the stages of a flow with no worker and no chat. `flowcmd` starts
 it through `conductlaunch` when a flow gets its kind. A SIMPLE flow goes to `conductsimple`
@@ -25,9 +25,7 @@ Note: each box is one step of the record `conductor.json` (conductrec). A conduc
 again reads the record first and continues at the same step.
 
 Rules:
-- One conductor for each flow: the process holds the lock `conductor.lock` while it runs. A
-  second conductor exits at once with one JSON line (`busy`). A pending or quiet flow, or a record
-  that is `done` or `stopped`: it exits with no work (`idle`).
+- `conductentry` owns the process: its lock `conductor.lock`, and the answers `busy` and `idle`.
 - It holds the claim of the label `driver` (stage `design`, then `design-review`; in the step
   `stories` `plan` or `run`) and its lease, and the `worker.json` watch lease of the design
   session or of each story session (`conductlease`), so `flow next` shows no lost worker.
@@ -44,41 +42,43 @@ Rules:
   file gets one driver question with fixed text and ids only.
 - A flow that no chat watches still ends (Story 14): each pass of an active flow runs
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
-  timer of the head question, and the sweep takes its recommendation at the deadline. A question
-  with no recommendation waits for the user.
-- A design session that handed a long usage limit to the agent (`limit.handled_by = agent`) is
-  not lost: the conductor asks no question and waits for its resume after the reset.
+  timer of the head question, and the sweep takes its recommendation at the deadline.
+- Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
+  timer: each pass runs `askdeadline.expire` first.
 - The stop path writes the record `stopped`, releases the claim and the lease, and only then
   calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
-  a question of the design stage: those questions have no timer (`conductstop`, Story 14).
+  a question of the design stage (`conductstop`, Story 14).
+- A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
+  each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
+- The questions of the design stage recommend the option that goes on. A timer takes it one time for
+  each question (`taken` of the record). When the same thing fails again, `ask` asks no question. The
+  design stage then has no result, and the flow ends `done`, `incomplete` (`conductgiveup`). A text
+  prompt of the design session that nobody answered ends the same way.
 
-Layer: it imports `changeapply`, `common`, `conductanswer`, `conductlaunch`, `conductlease`,
-`conductprompt`, `conductrec`, `conductsimple`, `conductstop`, `conductstory`, `decide`, `design`,
-`designsession`, `designstart`, `epicexplain`, `flowcmd`, `flowdone`, `flows`, `guard`, `jobs`,
-`qnudge`, `questions`, `simplestory`, `watch` and `watchdogjob`. Only `cli` imports it; `flowcmd`
-and the watchdog start it through `conductlaunch`.
+Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
+`conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
+`conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
+`flowdone`, `flowend`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`, `simplestory`,
+`watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
 import os
-from pathlib import Path
 import sys
 import time
 
 from . import (
-    changeapply, common, conductanswer, conductlaunch, conductlease, conductprompt, conductrec,
-    conductsimple, conductstop, conductstory, decide, design, designsession, designstart,
-    epicexplain, flowcmd, flowdone, flows, guard, jobs, qnudge, questions, simplestory,
-    watchdogjob)
+    askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
+    conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
+    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flows, guard, qnudge,
+    questions, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
-LOCK = conductrec.PROCESS_LOCK  # held while the process runs
 POLL_S = float(os.environ.get('AUTOPILOT_CONDUCT_POLL_S', 2))
 # how long a quiet flow waits for the model of a change request that does not stop yet: longer than
-# `sessions.REGISTER_WAIT_S`, the time in which a supervisor may still register
+# `sessionlaunch.REGISTER_WAIT_S`, the time in which a supervisor may still register
 END_WAIT_S = 90
-MAX_RESTARTS = 2                # the default of `design create`
 FORMAT_EVENT = 'design-format'
 RESULT_EVENT = 'design-written'  # the event of the result line of a design session
 ENDED = ('done', 'failed', 'stopped')
@@ -102,6 +102,7 @@ def ask_text(why, flow, sid=None):
             'Stop the flow, or start the design again?')
 
 
+GO_ON = 2  # the number of the option that goes on: each question of ASKS recommends it
 ASKS = {  # why: (options, reason)
     'start': ([STOP_FLOW, TRY_AGAIN],
               'the design session did not start; the flow decision log has the reason'),
@@ -171,18 +172,19 @@ class Conductor:
     def __init__(self, flow, by='user'):
         self.flow, self.by = flow, by
         self.leases = conductlease.Leases(flow, LABEL)  # the claim, its lease, the watch leases
-        self.limited = None       # the design session whose long usage limit has a note
 
     # the process ----------------------------------------------------------------------------
 
     def run(self):
         # the state stays (a restart can wait on a question); a start that is not by the
-        # watchdog ends a refusal
-        fresh = {} if self.by == guard.WATCHDOG else {'refused': None, 'restarts': 0}
+        # watchdog or the end pass ends a refusal
+        fresh = {} if self.by in conductlaunch.KEEPS else {'refused': None, 'restarts': 0}
         conductrec.update(self.flow, pid=os.getpid(), token=common.own_token(), **fresh)
         watchdogjob.session_start(common.flow_dir(self.flow))  # it restarts a lost conductor
         kind = (flows.load_flow(self.flow) or {}).get('kind')
-        note(self.flow, f'the conductor started (by {self.by})', simplestory.DRIVER_RUNS.get(kind))
+        note(self.flow, f'the conductor started (by {self.by})',
+             'it ends the flow and runs no stage' if self.by == conductlaunch.END
+             else simplestory.DRIVER_RUNS.get(kind))
         self.leases.hold('flow conduct')
         try:
             while True:
@@ -199,6 +201,8 @@ class Conductor:
     def step(self):
         """One pass: None to go on, else the result of the process."""
         info = flows.load_flow(self.flow)
+        if info is not None:
+            retry.flush(self.flow)  # a problem note that a kill stopped
         if info is None or info.get('state') in flows.QUIET_STATES:
             rec = (info and conductrec.read(self.flow)) or {}
             if rec.get('design_session'):  # stop --after-task: the session can still wait
@@ -207,12 +211,23 @@ class Conductor:
             self.end_changes()  # a stopping flow refuses its open changes
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
-                if rec and rec.get('state') not in conductrec.FINAL:
-                    flowdone.end_record(self.flow)  # a run can open the flow: the watchdog goes on
+                if info.get(flowdone.FINAL) and rec and rec.get('state') not in conductrec.FINAL:
+                    # its request still has the list of problems
+                    if simplestory.is_simple(info):
+                        return conductsimple.close(self)
+                    if not flowend.settle(self.flow):
+                        return None  # the write on the host waits for its next try
+                if rec and rec.get('state') not in conductrec.FINAL and \
+                        flowdone.end_record(self.flow):  # a run can open the flow: go on then
+                    self.leases.release()  # a kill came after the end of the flow
             return self.result('quiet', reason=f"the flow is {(info or {}).get('state')}")
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
+        if rec.get('given_up'):  # before each start and question: the flow has its end only
+            return simpleend.end(self, rec, info) if simplestory.is_simple(info) \
+                else flowend.end(self, rec['given_up'])
+        askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
         if simplestory.is_simple(info):
             return conductsimple.conduct(self, rec, info)
@@ -248,7 +263,7 @@ class Conductor:
         sdir = session_folder(newest)
         st = common.read_json(sdir / 'state.json', {}) or {}
         self.leases.watch_set([newest])  # a resume replaces the old session
-        status = st.get('status')
+        status = st.get('status') or conductheal.gone(self.flow, newest)
         waiting = st.get('waiting') if status == 'waiting' else None
         conductprompt.catch_up(self.flow, rec, newest, waiting)
         if self.draft_rejected(rec):
@@ -257,8 +272,12 @@ class Conductor:
             return None  # the draft got the change requests of the user, not a queue question
         if waiting and not answer_pending(sdir, st):
             out = conductprompt.handle(self.flow, newest, waiting, rec)
-            if out.get('did') == 'stop':
-                return self.stop(out.get('reason') or DECISION_STOPPED)
+            if out.get('did') == 'stop':  # only the user stops the flow
+                action = conductgiveup.prompt_action(self.flow, None, out['prompt']) \
+                    if out.get('prompt') else None
+                return conductstop.stop_story(self, None, out.get('reason') or DECISION_STOPPED,
+                                              find_question(self.flow, out.get('qid')),
+                                              by=out.get('by'), action=action)
             return None
         if status == 'done':
             rel = st.get('epic_file')
@@ -269,13 +288,7 @@ class Conductor:
             note(self.flow, f'the design session {newest} wrote the epic {rel}',
                  'the result line of the design session')
             return None
-        if status == 'failed' and (st.get('limit') or {}).get('handled_by') == 'agent':
-            if self.limited != newest:  # a long limit: no lost design, so no question
-                self.limited = newest
-                note(self.flow, f'the design session {newest} waits for a long usage limit',
-                     'the chat wakes at the reset and resumes it ("Long Limits")')
-            return None
-        if status in ('failed', 'stopped'):
+        if status in ('failed', 'stopped', conductheal.GONE):
             return self.ask(rec, 'recovery', sid)
         return None
 
@@ -288,7 +301,7 @@ class Conductor:
             with contextlib.redirect_stdout(out):
                 sid = designsession.start_create(self.flow, info.get('task') or '',
                                                  list(info.get('cli_args') or ()),
-                                                 MAX_RESTARTS, False, report=False)
+                                                 None, False, report=False)
         except (SystemExit, flows.FlowError, common.LockTimeout) as exc:
             problem = conductprompt.problem_of(exc, out.getvalue())
             sys.stdout.write(out.getvalue())
@@ -322,7 +335,10 @@ class Conductor:
         ref, answered = chk.get('decision'), None
         if ref:
             view = decide.advance(ref)
-            if view.get('state') != 'settled':
+            if view.get('state') == decide.UNRECOVERED:
+                return conductstop.unrecovered(self, None, ref, view, DECISION_STOPPED,
+                                               lambda found: self.format_gave_up(rec, found))
+            if view.get('state') not in decide.ENDED:
                 return None
             if view.get('outcome') == 'gave-up':
                 return self.format_gave_up(rec, view)
@@ -359,7 +375,7 @@ class Conductor:
         q = find_question(self.flow, view.get('driver_question'))
         if q is not None and flows.unanswered(q):
             return None
-        if not conductstop.retry(self.flow, None, q):  # only the user stops the flow
+        if not conductstop.retry(self.flow, None, q, view):  # only the user stops the flow
             return conductstop.stop_story(self, None, DECISION_STOPPED, q)
         chk, subject = dict(rec['check']), format_subject(rec)
         verdict = design.check_design(self.epic_path(chk['file']))
@@ -459,29 +475,44 @@ class Conductor:
     # the driver questions of the conductor and the stop path -------------------------------
 
     def ask(self, rec, why, sid=None):
-        """Ask the driver question `why` once (an open one with the same text is reused)."""
-        # no other story can go on: the question has no timer, so only the user stops the flow
+        """Ask the driver question `why` once (an open one with the same text is reused). When a timer
+        took its option before, no question comes, and the next pass ends the flow."""
+        if conductrec.is_taken(conductrec.read(self.flow), None, why):
+            return conductgiveup.give_up(self, None, f'{ASKS[why][1]}; {conductgiveup.AGAIN}', why)
         qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why],
-                                            recommend=None)
+                                            recommend=GO_ON)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
-        conductrec.update(self.flow, ask={'qid': qid, 'why': why, 'session': sid},
-                          state='waiting')
+        conductrec.update(self.flow, state='waiting', ask={
+            'qid': qid, 'why': why, 'session': sid, 'newest': sid and guard.newest(sid)})
         return None
 
     def wait_ask(self, rec):
-        """Act on the answer to the driver question of the conductor."""
+        """Act on the answer to the driver question of the conductor. `newest` of the question is
+        the design session that ended: a newer one of its chain clears it. The answer of a timer or
+        a cancel does not count then."""
         ask = rec['ask']
         q = find_question(self.flow, ask.get('qid'))
-        if q is not None and flows.unanswered(q):
+        waits, by = q is not None and flows.unanswered(q), conductanswer.by_of(q)
+        ended = ask.get('newest')
+        newer = ended and guard.newest(ended)
+        if newer != ended and by != 'user':
+            # the user resumed the session (AP resume) and gave no answer: the question is moot
+            why = f'the session {newer} replaced the session {ended}'
+            if waits:
+                questions.cancel(self.flow, why, qid=ask['qid'])
+            conductrec.update(self.flow, ask=None, state='running')
+            note(self.flow, f"the driver question {ask.get('qid')} is cancelled", why,
+                 question=ask.get('qid'))
+            return None
+        if waits:
             return None
         answer = chosen(q)
         if conductanswer.free_text(q, answer):  # a free reply counts as the other option
             answer = DESIGN_AGAIN if ask.get('why') == 'recovery' else TRY_AGAIN
         if answer not in (TRY_AGAIN, DESIGN_AGAIN):  # only the user stops the flow
             return conductstop.stop_story(
-                self, None, f"the driver question {ask.get('qid')}: {answer or 'no answer'}", q,
-                lambda: self.clear_ask(ask))
+                self, None, f"the driver question {ask.get('qid')}: {answer or 'no answer'}", q)
         if answer == DESIGN_AGAIN:
             changeapply.reopen_design(self.flow)  # the new session has to get them too
         with conductrec.edit(self.flow) as saved:
@@ -492,16 +523,9 @@ class Conductor:
                 saved.update(design_session=None, handled={}, check=None, explain=None,
                              review_qid=None, stage='design', step=None)
             saved.update(ask=None, state='running')
+            conductrec.answered(saved, None, ask.get('why'), by)
         note(self.flow, f"the answer to the driver question {ask.get('qid')}: {answer}",
              'the conductor goes on', question=ask.get('qid'))
-        return None
-
-    def clear_ask(self, ask):
-        """The driver question ended with no reply of the user (the timer of an old question, or a
-        cancel): clear it, and the next pass asks again with no timer."""
-        conductrec.update(self.flow, ask=None, state='running')
-        note(self.flow, f"the driver question {ask.get('qid')} has no reply of the user",
-             'the conductor asks again', question=ask.get('qid'))
         return None
 
     def stop(self, reason):
@@ -535,62 +559,3 @@ class Conductor:
             time.sleep(POLL_S)
         if owed:
             flowcmd.settle_stop(self.flow)
-
-
-def idle_reason(flow, info):
-    """Why the flow needs no conductor now, or None."""
-    why = simplestory.idle_reason(info)
-    if why:
-        return why
-    rec = conductrec.read(flow)
-    if rec and rec['state'] in conductrec.FINAL:
-        return f"the conductor record is {rec['state']}"
-    return None
-
-
-def conduct(flow, by='user'):
-    """Run the conductor of the flow until it is done, stopped or quiet; its result."""
-    info = flows.load_flow(flow)
-    repo = (info or {}).get('repo')
-    if repo and Path(repo).is_dir():
-        os.chdir(repo)  # the repository config and the design session start here
-    why = idle_reason(flow, info)
-    if why:
-        return {'flow': flow, 'conductor': 'idle', 'reason': why}
-    with contextlib.ExitStack() as stack:
-        try:  # stale 0: the lock of a conductor that exited is taken over at once
-            stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK, wait=0, stale=0))
-        except common.LockTimeout:
-            return {'flow': flow, 'conductor': 'busy',
-                    'reason': 'another conductor runs this flow'}
-        return Conductor(flow, by).run()
-
-
-def cmd_flow_conduct(args):
-    if args.env_file:  # a service manager start: the clean environment, then a fresh process
-        env = jobs.load_launch_env(args.env_file, args.launch_method, args.launch_label)
-        if not common.WINDOWS:
-            os.execve(sys.executable, [
-                sys.executable, str(common.SCRIPT), 'flow', 'conduct', '--flow', args.flow,
-                '--by', args.by, '--launch-method', args.launch_method,
-                '--launch-label', args.launch_label], env)
-        os.environ.update(env)
-    try:
-        result = conduct(args.flow, args.by)
-    finally:
-        jobs.release_job(args.launch_method, args.launch_label)
-    common.emit(result)
-
-
-def add_parsers(flow):
-    """The sub-parser of `flow conduct`; flow: the `flow` sub-parsers."""
-    s = flow.add_parser('conduct', help='the conductor of a flow, with no worker and no '
-                                        'chat: a complex flow runs the design, the stories with '
-                                        'their publish, CI wait and merge, and the epic pull '
-                                        'request; a simple flow runs its one story')
-    s.add_argument('--flow', required=True)
-    s.add_argument('--by', default='user', choices=conductlaunch.BY, help='who started it')
-    s.add_argument('--env-file', help='the clean environment of a service-manager start')
-    s.add_argument('--launch-method', default='popen', help='how the launcher started this process')
-    s.add_argument('--launch-label', default='', help='the job label in the service manager')
-    s.set_defaults(fn=cmd_flow_conduct)

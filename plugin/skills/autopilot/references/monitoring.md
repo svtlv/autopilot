@@ -212,6 +212,7 @@ each, and commits outside tasks (review fixes) get their own line.
 | `limit`, `limit-cleared` | `⏸`, `▶` | The reset as a clock time, per `limits.md` |
 | `login`, `login-restored` | `⏸`, `▶` | None. The run is paused until the login works. Show the login question (or the prompt) to the user. Never answer it yourself and never log in for the user |
 | `network`, `network-restored` | `⏸`, `▶` | None. The run waits until the network is back, then it goes on by itself ("The Lost Network" in `driver.md`) |
+| `agent-ended` | `⚠` | None. The `claude` or `codex` process hung, and the driver ended it. The run goes on and the finished tasks are kept ("The Hung Agent" in `driver.md`). End no process yourself |
 | `plan-review` | `•`, `⚠` | None. A plan or design review outcome; a warning is an important update |
 | `design-written`, `design-review-done` | `✓` | None. The epic path is in `epic_file` of `next` |
 | `epic-problems` | `⚠` | The accepted epic fails the check, so no story of it can start. Name the problems (`epic_problems` of the state, or `design check`) and the fix |
@@ -230,10 +231,13 @@ Final report: always, whatever the outcome, per `report.md`.
 | Report | Action |
 |---|---|
 | `limit` event / `limit` field set | Not a failure: the runner or the driver is waiting on purpose. Report it per `limits.md`; never stop or restart a quiet limited run. |
-| `failed` with category `limit` | The reset is far away: decide per "Long Limits" in `limits.md`. |
+| `failed` with category `limit` | The wait for the limit ended, or the reset comes after `usage_wait`: see "Long Limits" in `limits.md`. In a flow, the conductor asks the user. |
 | `failed` | Show `last_error` and `recent_errors` in one or two lines, then recover on your own per `recovery.md`: apply the known fix or diagnose, log it, start again with the same `--flow`. Stop only when recovery needs the user or the 3 rounds are used. |
 | `lost` | The supervisor died; nothing failed. Do what the last lines of `AP next` say ("A Lost Supervisor" below). In a flow, run `AP flow recover --flow <flow>` ("After a Kill" in `recovery.md`). |
-| `failed` with category `network` | No network for 24 hours. When the network is on, run `AP resume <session>`. Change no plan and no code. |
+| `failed` with category `network` | No network for `network_wait` (24 h by default). When the network is on, run `AP resume <session>`. Change no plan and no code. |
+| `failed` with category `login` | No login for `login_wait` (24 h by default). The user logs in. Then run `AP resume <session>`. |
+| `agent-ended` event | Not a failure: the run goes on by itself. |
+| `failed` with category `hang` | The agent process hung again and again, and no restart is left. Read the last lines of `log`. A command that needs more than `agent_wait` (4 h by default) needs a larger value in `[limits]`. Then run `AP resume <session>`. |
 | `failed` with category `watchdog` | The watchdog restarted the work 3 times with no progress. Find the cause before the next resume ("The Watchdog" in `recovery.md`). |
 | `stale-answer` event | An answer arrived for an old prompt and was dropped. Run `next` and answer the current prompt. |
 | `needs-input` event | See "Unattended Defaults". |
@@ -295,7 +299,7 @@ above stays the same:
 | — | `Story 3: UserService: planning → running` goes in the block. `FLOW stopping → stopped` stays outside it |
 | — | `• Change ...`, `✓ Change ...`, `✗ Change ...`: post each in the block, with the other update lines ("Change Requests" in `orchestrator.md`) |
 | — | `SIDE s1 started ...`, `SIDE s1 ended ...`: the line stays outside the block. `ended` means `AP side show`, relay, then `AP side done` ("Side Work" in `orchestrator.md`) |
-| — | `LIMIT`, `LONG LIMIT`, `WAKE`: the wake-up at a limit reset ("The Wake Path" in `orchestrator.md`) |
+| — | `LIMIT`, `WAKE`: the wake-up at a limit reset ("The Wake Path" in `orchestrator.md`) |
 
 `flow next` holds routine lines for up to 30 minutes ("Grouped Updates" in
 `driver.md`). Post the tagged lines as they are, with their tag, in one block

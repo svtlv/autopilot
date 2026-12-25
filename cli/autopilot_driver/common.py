@@ -82,10 +82,10 @@ def _no_hook(*_args):
 
 # The hooks of the state mirror: mirror.py puts its functions here when it is imported (cli does
 # that), so common and journal never import it. written(path, bytes) after a state write;
-# appended(path, obj) after a log line, under the log's lock; removed(path) before the driver
-# deletes a journal or a session folder; missing(folder) for a flow or session folder that has no
-# flow.json or session.json; sessions(flow) before the sessions of a flow are listed.
-on_written = on_appended = on_removed = on_missing = on_sessions = _no_hook
+# appended(path, obj) after a log line (under its lock); removed(path) before the driver deletes
+# a journal or a session folder; missing(folder) for a folder with no flow.json or session.json;
+# lost(path) for one lost file of a folder that has it; sessions(flow) before a session list.
+on_written = on_appended = on_removed = on_missing = on_lost = on_sessions = _no_hook
 
 
 def emit(obj):

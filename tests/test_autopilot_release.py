@@ -84,7 +84,16 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
-WORKER_HEADING = '## What Is New in 2.4.0'  # the release that removed the chat-worker path
+END_HEADING = '## What Is New in 2.13.0'  # the end of each flow
+WAIT_HEADING = '## What Is New in 2.12.0'  # the end of each long wait
+RESTART_HEADING = '## What Is New in 2.11.0'  # the conductor restart
+PUBLISH_HEADING = '## What Is New in 2.10.0'  # the publish retry and the dirty epic worktree
+LOST_HEADING = '## What Is New in 2.9.0'  # the lost decision record
+FIX_HEADING = '## What Is New in 2.8.0'  # the conflict resume and the accepted retry
+CI_HEADING = '## What Is New in 2.7.0'  # the CI wait with a proof
+LIMITS_HEADING = '## What Is New in 2.6.0'  # the retry limits
+ACTIVE_HEADING = '## What Is New in 2.5.0'  # the limit of active stories
+SIDE_HEADING = '## What Is New in 2.4.0'  # the side work and the end of the old chat-worker path
 RELEASE_HEADING = '## What Is New in 2.3.0'  # the first release with a separate CLI
 PATCH_HEADING = '## What Is New in 2.2.1'  # the last patch release of the old plugin line
 NEW_HEADING = '## What Is New in 2.2.0'  # the last release with its own epic
@@ -137,16 +146,17 @@ OLD_PHRASES = ('WORKER NEEDED', 'AP route-agent', 'design worker', 'story worker
 
 
 def readme_parts():
-    """The README as five lists of lines: the manifest version part, the 2.4.0, 2.2.0 and 2.1.0 parts and the rest.
+    """The README as five lists of lines: the manifest version part, the 2.4.0 part, the 2.2.0 part, the
+    2.1.0 part and the rest.
 
     A part runs from its `## ` heading to the next `## ` heading, so the `###` notes stay in it.
     """
-    parts = {'current': [], 'workerless': [], 'new': [], 'old': [], 'rest': []}
+    parts = {'current': [], 'side': [], 'new': [], 'old': [], 'rest': []}
     where = 'rest'
     for line in (PLUGIN / 'README.md').read_text(encoding='utf-8').splitlines():
         if line.startswith('## '):
             where = ('current' if line == CURRENT_HEADING else
-                     'workerless' if line == WORKER_HEADING else
+                     'side' if line == SIDE_HEADING else
                      'new' if line == NEW_HEADING else
                      'old' if line == '## What Is New in 2.1.0' else 'rest')
         parts[where].append(line)
@@ -165,23 +175,117 @@ class WhatIsNew(unittest.TestCase):
             with self.subTest(word=word):
                 self.assertIn(word, whats_new(RELEASE_HEADING))
 
-    def test_the_part_of_the_manifest_version_is_the_first_part_and_has_no_worker_flag(self):
+    def test_the_part_of_2_4_0_names_the_side_work_and_has_no_worker_flag(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
-        self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
-        self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(WORKER_HEADING))
-        part = whats_new(CURRENT_HEADING)
-        for word in ('max_active_stories', '[epic]', 'AP config-summary', '1.1.0'):
+        self.assertEqual(text.count(SIDE_HEADING + '\n'), 1)
+        self.assertLess(text.index(SIDE_HEADING), text.index(RELEASE_HEADING))
+        part = whats_new(SIDE_HEADING)
+        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)
 
-    def test_the_part_of_2_4_0_stays_below_the_current_part(self):
+    def test_the_part_of_the_manifest_version_is_the_first_part_and_has_no_worker_flag(self):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
-        self.assertEqual(text.count(WORKER_HEADING + '\n'), 1)
-        self.assertLess(text.index(WORKER_HEADING), text.index(RELEASE_HEADING))
-        part = whats_new(WORKER_HEADING)
-        for word in ('route-agent', 'conductor claim', 'worker flag', '1.1.0', 'side start', 'SIDE s1 ended'):
+        self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
+        self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(END_HEADING))
+        part = whats_new(CURRENT_HEADING)
+        for word in ('final report', '"Owner actions"', 'Problems', 'draft state', 'CI job',
+                     'no local path', 'stop answer', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_13_0_names_the_end_of_each_flow(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(END_HEADING + '\n'), 1)
+        self.assertLess(text.index(END_HEADING), text.index(WAIT_HEADING))
+        part = whats_new(END_HEADING)
+        for word in ('`[limits]`', '`answer_wait`', '`recovery = never`', '`complete`', '`incomplete`',
+                     '`Do not merge yet`', 'publish choice', 'the end pass', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_12_0_names_the_end_of_each_long_wait(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(WAIT_HEADING + '\n'), 1)
+        self.assertLess(text.index(WAIT_HEADING), text.index(RESTART_HEADING))
+        part = whats_new(WAIT_HEADING)
+        for word in ('`[limits]`', '`usage_wait`', '`login_wait`', '`network_wait`',
+                     '`agent_exit_wait`', '`agent_wait`', 'first loss', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_11_0_names_the_conductor_restart(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(RESTART_HEADING + '\n'), 1)
+        self.assertLess(text.index(RESTART_HEADING), text.index(PUBLISH_HEADING))
+        part = whats_new(RESTART_HEADING)
+        for word in ('queue a story again', 'starts a conductor', '`AP flow conduct --flow <flow>`',
+                     'next try', 'exact blocker', '`story_decision_starts`', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_10_0_names_the_publish_retry(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(PUBLISH_HEADING + '\n'), 1)
+        self.assertLess(text.index(PUBLISH_HEADING), text.index(LOST_HEADING))
+        part = whats_new(PUBLISH_HEADING)
+        for word in ('`publish_retries`', '`worktree_retries`', 'server error', 'pushed commits',
+                     'closed', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_9_0_names_the_lost_decision_record(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(LOST_HEADING + '\n'), 1)
+        self.assertLess(text.index(LOST_HEADING), text.index(FIX_HEADING))
+        part = whats_new(LOST_HEADING)
+        for word in ('`[limits]`', '`record_retries`', '`record_retry_delay`', 'state mirror',
+                     'one new decision model', 'question with no timer', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+
+    def test_the_part_of_2_8_0_names_the_conflict_and_the_accepted_retry(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(FIX_HEADING + '\n'), 1)
+        self.assertLess(text.index(FIX_HEADING), text.index(CI_HEADING))
+        part = whats_new(FIX_HEADING)
+        for word in ('queue a story', 'conflict is saved', 'leaves a merge open', 'one more attempt',
+                     '`fix_retry_delay`', '`[limits]`', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+
+    def test_the_part_of_2_7_0_names_the_proof_before_a_merge(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(CI_HEADING + '\n'), 1)
+        self.assertLess(text.index(CI_HEADING), text.index(LIMITS_HEADING))
+        part = whats_new(CI_HEADING)
+        for word in ('`[limits]`', '`ci_wait`', '`runner_retries`', 'proof', 'Nothing merges',
+                     'one more time', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+
+    def test_the_part_of_2_6_0_names_the_retry_limits(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(LIMITS_HEADING + '\n'), 1)
+        self.assertLess(text.index(LIMITS_HEADING), text.index(ACTIVE_HEADING))
+        part = whats_new(LIMITS_HEADING)
+        for word in ('`[limits]`', 'story_decision_starts', '`AP doctor`', '`AP report`', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+
+    def test_the_part_of_2_5_0_names_the_limit_of_active_stories(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(ACTIVE_HEADING + '\n'), 1)
+        self.assertLess(text.index(ACTIVE_HEADING), text.index(SIDE_HEADING))
+        part = whats_new(ACTIVE_HEADING)
+        for word in ('max_active_stories', '[epic]', 'AP config-summary', '1.1.0'):
             with self.subTest(word=word):
                 self.assertIn(word, part)
         self.assertNotIn('--worker', part)
@@ -403,6 +507,12 @@ class BacklogAndConfig(unittest.TestCase):
                 self.assertFalse((folder / name).exists())
                 self.assertNotIn(name, readme)
 
+    def test_the_item_of_the_retry_epic_is_gone_with_its_line(self):
+        """Story 9 of the retry epic did the last work of this item."""
+        name = '20261211-autopilot-requeue-after-the-conductor-ended.md'
+        self.assertFalse((ROOT / 'docs/backlog' / name).exists())
+        self.assertNotIn(name, (ROOT / 'docs/backlog/README.md').read_text(encoding='utf-8'))
+
     def test_the_side_work_item_and_the_readme_item_are_gone_with_their_lines(self):
         """Story 6 built the side work and changed the README lines of the CLI version."""
         folder = ROOT / 'docs/backlog'
@@ -418,10 +528,10 @@ class BacklogAndConfig(unittest.TestCase):
         numbers = [int(n) for n in re.findall(r'^(\d+)\. \[', readme, re.MULTILINE)]
         self.assertEqual(numbers, list(range(1, len(numbers) + 1)))
 
-    def test_the_autopilot_template_has_the_three_sections_that_autopilot_reads(self):
+    def test_the_autopilot_template_has_the_four_sections_that_autopilot_reads(self):
         text = templates.autopilot_template()
         parsed = templates.parse_template(text)
-        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'epic'])
+        self.assertEqual([name for name in parsed if name], ['timeouts', 'decision', 'epic', 'limits'])
         self.assertEqual(parsed['epic']['keys']['max_active_stories']['value'],
                          str(timing.MAX_ACTIVE))
 

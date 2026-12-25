@@ -87,7 +87,9 @@ skips some of them.
    opens a pull request into the branch it started from; the user changes
    that in the chat during a flow. Say what the pull request needs: `gh`
    (GitHub) or `glab` (GitLab) installed and logged in (`gh auth status`);
-   without it, runs push only.
+   without it, runs push only. In an epic, the driver also cancels and starts
+   a CI job that gets no runner, so the login needs the right to do that (a
+   fine-grained GitHub token: Actions, read and write).
 
 ## The Session Resume
 
@@ -152,7 +154,10 @@ command, change only what the user picked:
    with its doc lists kept. They never overwrite a hand-written wrapper.
 5. `.autopilot/config` keeps its template defaults. Response times
    (Stage 4b) go there when the user changes them for this repository.
-   `[timeouts]`, `[decision]` and `[epic]` are the three autopilot sections.
+   `[timeouts]`, `[decision]`, `[epic]` and `[limits]` are the four autopilot
+   sections. `[limits]` holds the retry limits of the steps. Setup asks no
+   question about it ("The Retry Limits" in
+   `../../autopilot/references/driver.md`).
    Offer `[epic] max_active_stories` (the stories of an epic that are active
    at the same time, default 3) only when the output of `AP config-summary`
    holds `max_active_stories`. With no field, do not set the key: an older CLI

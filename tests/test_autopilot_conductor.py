@@ -22,10 +22,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductlaunch, conductor, conductprompt, conductrec, decide, designsession,
-    designstart, flowcmd, flows, gate, questions, wake)
+    common, conductentry, conductlaunch, conductor, conductprompt, conductrec, control, decide,
+    decidebudget, designsession, designstart, flowcmd, flowdone, flows, gate, questions, retry, wake)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
-from test_autopilot_conductor_prompt import SID  # noqa: E402
+from test_autopilot_conductor_prompt import Killed, SID  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 
@@ -53,6 +53,7 @@ class ConductCase(prompt_tests.PromptCase):
                 (designstart, 'start_epic', self.fake_start),
                 (designsession, 'start_create', self.fake_create),
                 (flowcmd, 'stop_session', self.fake_stop_session),
+                (control, 'stop_session', self.fake_stop_session),  # `conductgiveup`
                 (wake, 'deliver', refuse('wake.deliver'))):  # no line for the owner chat
             patcher = mock.patch.object(target, name, value)
             patcher.start()
@@ -79,6 +80,7 @@ class ConductCase(prompt_tests.PromptCase):
         """`designsession.start_create`: the next id of self.creates, a design session folder
         of the flow (a callable raises or prints first)."""
         nxt = self.creates.pop(0)
+        self.restarts = max_restarts
         if callable(nxt):
             return nxt()
         sdir = self.state / 'sessions' / nxt
@@ -92,6 +94,19 @@ class ConductCase(prompt_tests.PromptCase):
 
     def step(self):
         return self.conductor.step()
+
+    def restart(self):
+        self.conductor.leases.close()
+        self.conductor = conductor.Conductor(self.flow, 'test')
+        self.addCleanup(self.conductor.leases.close)
+
+    def problems(self):
+        return [found for found in retry.problems(self.flow).values()
+                if found['state'] == retry.OPEN]
+
+    def flow_end(self):
+        info = flows.load_flow(self.flow)
+        return info['state'], info.get('result'), self.record()['state']
 
     def epic(self, text=COMPLETE, rel=EPIC):
         path = self.repo / rel
@@ -145,6 +160,7 @@ class StartFailure(ConductCase):
         self.creates += [self.fail, SID2]
         with contextlib.redirect_stdout(io.StringIO()):
             self.step()
+        self.assertIsNone(self.restarts)  # `design_retries` of the config, not a fixed number
         [q] = self.driver_asks()
         questions.answer(q['qid'], choice=2)
         self.assertIsNone(self.step())
@@ -153,40 +169,124 @@ class StartFailure(ConductCase):
         self.assertEqual(self.record()['design_session'], SID2)
 
 
-class NoTimer(ConductCase):
-    """The design stage has no other story to go on: its driver questions have no timer, and only
-    an answer of the user stops the flow (Story 14). The fixture of the refused start."""
+class FailedSession(ConductCase):
+    """A design session that failed gets the `recovery` question, also after a usage limit."""
 
-    fail = StartFailure.fail
+    def test_a_design_session_that_ended_on_a_usage_limit_asks(self):
+        self.finish(rel=None, result=False, status='failed')
+        st = common.read_json(self.sdir / 'state.json')
+        common.write_json(self.sdir / 'state.json', dict(st, limit={'handled_by': 'agent'}))
+        self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((q['question'], q['options'], q['recommend']),
+                         (conductor.ask_text('recovery', self.flow, SID),
+                          [conductor.STOP_FLOW, conductor.DESIGN_AGAIN], q['recommend']))
+        self.assertEqual(q['recommend']['summary'], conductor.DESIGN_AGAIN)
+        self.creates.append(SID2)
+        questions.answer(q['qid'], choice=2)
+        self.step()
+        self.step()
+        self.assertEqual(self.record()['design_session'], SID2)
+
+    def resume(self, old, new):
+        """`AP resume` of the design session old: a new session with `restore_from`."""
+        meta = common.read_json(self.state / 'sessions' / old / 'session.json')
+        self.creates.append(new)
+        self.fake_create(self.flow, meta['target'])
+        sdir = self.state / 'sessions' / new
+        meta = common.read_json(sdir / 'session.json')
+        common.write_json(sdir / 'session.json', dict(meta, restore_from=old))
+        return sdir
+
+    def question_state(self, q):
+        return conductprompt.find_question(self.flow, q['qid'])['state']
+
+    def test_a_resume_of_the_user_cancels_the_question_and_the_conductor_follows_it(self):
+        # the owner action of the problem record is `AP resume <session>`
+        self.finish(rel=None, result=False, status='failed')
+        self.step()
+        [q] = self.driver_asks()
+        self.step()
+        self.assertEqual(self.question_state(q), 'open')  # no resume: it waits
+        resumed = self.resume(SID, SID2)
+        for _ in range(3):
+            self.assertIsNone(self.step())
+        self.assertEqual((self.question_state(q), self.record()['ask'], self.record()['state']),
+                         ('cancelled', None, 'running'))
+        self.epic()
+        self.finish(sdir=resumed)
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        self.assertEqual(len(self.reviews()), 1)  # the epic of the resumed session goes on
+
+    def test_a_resume_wins_over_a_timer_that_takes_the_option(self):
+        self.finish(rel=None, result=False, status='failed')
+        self.step()
+        self.resume(SID, SID2)
+        prompt_tests.timer_answer(self.flow, self.driver_asks()[0]['qid'])
+        for _ in range(2):  # no new design session: `creates` is empty
+            self.assertIsNone(self.step())
+        rec = self.record()
+        self.assertEqual((rec['ask'], rec['superseded'], rec['design_session'], rec['taken']),
+                         (None, [], SID, {}))
+
+    def test_a_resume_that_failed_too_gets_one_question_that_stays(self):
+        self.finish(rel=None, result=False, status='failed')
+        self.finish(rel=None, result=False, status='failed', sdir=self.resume(SID, SID2))
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        [q] = self.driver_asks()
+        self.assertEqual((self.question_state(q), self.record()['ask']['qid']), ('open', q['qid']))
+
+
+class Recommended(ConductCase):
+    """The driver questions of the design stage (Story 8 of the retry epic). A timer takes the option
+    that goes on one time. The next failure ends the flow, and only an answer of the user stops it.
+    The fixture of the refused start: the session SID of the fixture is live."""
+
+    refused = StartFailure.fail
 
     def setUp(self):
         super().setUp()
         conductrec.update(self.flow, superseded=[SID])  # no design session to find
 
-    def asked(self):
-        self.creates += [self.fail]
+    def step(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            self.step()
-        [q] = self.driver_asks()
+            return super().step()
+
+    def asked(self):
+        self.creates += [self.refused]
+        self.assertIsNone(self.step())
+        return self.driver_asks()[-1]
+
+    def fails_again(self):
+        """The timer takes `Try again`, and the start fails again: the marks of the end are there."""
+        q = self.asked()
+        self.creates += [self.refused]
+        prompt_tests.timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.step())  # the answer
+        self.assertIsNone(self.step())  # the second start
         return q
 
-    def after_the_old_deadline(self):
-        """The sweep of the queue, a week later: a timer would have answered by now."""
-        with mock.patch.object(questions, 'now', return_value=common.now() + 7 * 86400):
-            return questions.sweep(self.flow)
+    def assert_ended(self, cause='start'):
+        """The flow ended with one problem, one question and no third start."""
+        self.assertEqual(self.flow_end(), ('done', 'incomplete', 'done'))
+        [found] = self.problems()
+        self.assertEqual((found['class'], found['subject'], found['cause']),
+                         ('question', 'design', cause))
+        self.assertIn('start a new flow for the task', found['action'])
+        self.assertEqual((len(self.driver_asks()), self.creates), (1, []))
+        self.assertEqual(flowdone.live_sessions(self.flow), [])  # SID was live
+        self.assertNotEqual(self.claim().get('state'), 'active')
 
-    def test_the_question_has_no_timer_and_waits_after_the_old_deadline(self):
+    def test_the_question_recommends_to_go_on_and_takes_a_free_reply(self):
         q = self.asked()
-        self.assertEqual((q['kind'], q['recommend'], q['options']),
-                         ('question', None, [conductor.STOP_FLOW, conductor.TRY_AGAIN]))
-        self.after_the_old_deadline()
+        self.assertEqual((q['kind'], q['recommend']['summary'], q['options']),
+                         ('question', conductor.TRY_AGAIN,
+                          [conductor.STOP_FLOW, conductor.TRY_AGAIN]))
         self.assertIsNone(self.step())
         self.assertEqual((self.driver_asks()[0]['state'], self.record()['state']),
                          ('open', 'waiting'))
-        self.assertNotEqual(flows.load_flow(self.flow)['state'], 'stopped')
-
-    def test_a_free_reply_counts_as_try_again(self):
-        q = self.asked()
         questions.answer(q['qid'], text='I installed ralphex')
         self.creates.append(SID2)
         self.assertIsNone(self.step())
@@ -197,22 +297,98 @@ class NoTimer(ConductCase):
         q = self.asked()
         questions.answer(q['qid'], choice=1)
         self.assertEqual(self.step()['conductor'], 'stopped')
+        self.assertIsNone(self.record()['given_up'])
 
-    def test_an_old_question_that_the_timer_answered_is_asked_again_with_no_timer(self):
+    def test_the_option_of_the_timer_that_helps_keeps_the_result_complete(self):
+        q = self.asked()
+        self.creates.append(SID2)
+        prompt_tests.timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.step())
+        self.assertEqual(self.record()['taken'], {'design': ['start']})
+        self.assertIsNone(self.step())
+        self.assertEqual(self.record()['design_session'], SID2)
+        for sid in (SID, SID2):
+            self.finish(sdir=self.state / 'sessions' / sid)
+        with flows.edit_flow(self.flow) as info:
+            self.assertIsNone(flowdone.close(info, 'the test ends it'))
+        self.assertEqual((self.flow_end()[1], retry.problems(self.flow)), ('complete', {}))
+
+    def test_a_second_failure_asks_nothing_and_ends_the_flow_with_one_problem(self):
+        self.fails_again()
+        self.assertEqual(self.step(), {'flow': self.flow, 'conductor': 'done'})
+        self.assert_ended()
+        self.assertEqual(self.step()['conductor'], 'quiet')
+
+    def test_a_kill_in_the_end_does_the_rest_in_the_next_pass(self):
+        self.fails_again()
+        for point in ('giveup.problem', 'giveup.stopped', 'giveup.closed'):
+            def kill(name, at=point):
+                if name == at:
+                    raise Killed(name)
+            with mock.patch.object(common, 'crash_point', kill), self.assertRaises(Killed):
+                self.step()
+            self.restart()
+        self.step()
+        self.assert_ended()
+        self.assertEqual(self.problems()[0]['number'], 1)
+
+    def test_a_session_that_cannot_be_stopped_holds_the_end(self):
+        self.fails_again()
+        with mock.patch.object(control, 'stop_session', side_effect=flows.FlowError('busy')):
+            for _ in range(2):
+                self.assertIsNone(self.step())
+        self.assertEqual(self.flow_end()[0], 'active')
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended()
+
+    def test_a_question_that_ends_with_no_option_ends_the_flow(self):
+        """The stop answer that a timer gave to a question of an older version, or a cancel."""
         old = questions.add(self.flow, conductor.LABEL, conductor.ask_text('start', self.flow),
                             'the design session did not start', conductor.ASK_KEY,
                             options=[conductor.STOP_FLOW, conductor.TRY_AGAIN], kind='choice',
-                            recommend=1)  # a question of an older version, with its timer
-        self.creates += [self.fail, self.fail]
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.step()  # it finds the open question with the same text, and waits for it
-            prompt_tests.timer_answer(self.flow, old['qid'])
-            self.assertIsNone(self.step())  # the stop of the timer is no stop of the flow
-            self.assertIsNone(self.step())  # the session fails again: the question comes again
-        [new] = [q for q in self.driver_asks() if flows.unanswered(q)]
-        self.assertNotEqual(new['qid'], old['qid'])
-        self.assertEqual((new['kind'], new['recommend']), ('question', None))
-        self.assertNotEqual(flows.load_flow(self.flow)['state'], 'stopped')
+                            recommend=1)
+        self.assertEqual(self.asked()['qid'], old['qid'])  # the open question with the same text
+        prompt_tests.timer_answer(self.flow, old['qid'])
+        self.assertIsNone(self.step())
+        self.assertEqual(self.step()['conductor'], 'done')
+        self.assert_ended(old['qid'])
+
+    def test_an_answer_of_the_user_gives_the_timer_its_try_back(self):
+        q = self.asked()
+        self.creates.append(SID2)
+        prompt_tests.timer_answer(self.flow, q['qid'])
+        self.assertIsNone(self.step())
+        self.assertIsNone(self.step())
+        self.finish(rel=None, result=False, status='failed', sdir=self.state / 'sessions' / SID2)
+        self.assertIsNone(self.step())
+        questions.answer(self.driver_asks()[-1]['qid'], choice=2)  # `Start the design again`
+        self.assertIsNone(self.step())
+        self.assertEqual(self.record()['taken'], {})
+        new = self.asked()  # the start fails again: the owner was here, so the question comes
+        self.assertEqual((len(self.driver_asks()), flows.unanswered(new)), (3, True))
+
+
+class TextPrompt(ConductCase):
+    """A text prompt of the design session with no decision start: it has no safe answer."""
+
+    def test_no_reply_stops_the_session_and_ends_the_flow(self):
+        self.assertIsNone(self.step())
+        self.ask({'kind': 'text', 'prompt': 'Which owner? password=hunter2'})
+        with mock.patch.object(decidebudget, 'starts_left', return_value=False):
+            self.assertIsNone(self.step())
+            [q] = [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
+            self.assertEqual((q['kind'], q['recommend']), ('text', None))
+            self.assertIsNone(self.step())  # it waits for the owner
+            questions.cancel(self.flow, 'no reply', qid=q['qid'])
+            self.assertIsNone(self.step())
+            self.assertEqual(self.step()['conductor'], 'done')
+        self.assertEqual(self.flow_end(), ('done', 'incomplete', 'done'))
+        self.assertEqual(common.read_json(self.sdir / 'state.json')['status'], 'stopped')
+        [found] = self.problems()
+        self.assertEqual((found['subject'], found['cause']), ('design', q['qid']))
+        self.assertIn('The runner asked: ', found['action'])
+        self.assertIn('Which owner?', found['action'])
+        self.assertNotIn('hunter2', str(found) + str(self.record()))
 
 
 class Format(ConductCase):
@@ -386,12 +562,12 @@ class ManagerStart(unittest.TestCase):
                                      launch_method='systemd', launch_label='ap-conductor')
 
     def test_a_fresh_process_keeps_who_started_it(self):
-        with mock.patch.object(conductor.jobs, 'load_launch_env', return_value={'A': '1'}), \
+        with mock.patch.object(conductentry.jobs, 'load_launch_env', return_value={'A': '1'}), \
                 mock.patch.object(common, 'WINDOWS', False), \
-                mock.patch.object(conductor.os, 'execve',
+                mock.patch.object(conductentry.os, 'execve',
                                   side_effect=SystemExit('exec')) as execve:
             with self.assertRaises(SystemExit):
-                conductor.cmd_flow_conduct(self.args())
+                conductentry.cmd_flow_conduct(self.args())
         exe, argv, env = execve.call_args[0]
         self.assertEqual(argv[2:], ['flow', 'conduct', '--flow', self.FLOW, '--by', 'watchdog',
                                     '--launch-method', 'systemd',

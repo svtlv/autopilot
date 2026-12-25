@@ -1,11 +1,10 @@
-"""Push the run branch and open its pull or merge request (publish); the pull request helpers."""
+"""Push the run branch and open its pull or merge request (publish)."""
 import contextlib
-import json
+import os
 import re
-import shutil
 from pathlib import Path
 
-from . import common, guard, journal, simplestory
+from . import common, guard, hostenv, journal, prhost, simplestory
 from .common import die, emit, log_decision, read_json, session_dir
 from .readiness import branch_tip, draft_reasons
 from .worktree import branch_owner, porcelain_paths, without_runner
@@ -14,59 +13,14 @@ from .backlog import publish_backlog, same_path
 from .flowdone import close_run
 from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
 from .gitlock import git_guard, publish_lock
-from .remotes import git_remote, remote_host, remote_sha, repo_args, safe_url
+from .remotes import git_remote, remote_read, remote_sha
 
-TOOLS = {'github': 'gh', 'gitlab': 'glab'}
 # the result line that record() of push_run logs
 RESULT_RE = re.compile(r'(Opened (draft )?|Updated )pull request|Pushed |Did not publish')
 PUBLISH_STEPS = ('backlog', 'prepare', 'push', 'record-push', 'pull-request', 'record')
+NOT_ENDED = 'the run of the flow did not end'  # why the request of a failed run is a draft
 NO_PR = ('pr', 'pr_skipped')  # the story fields that a publish with no request removes
 NO_TOOL = 'no-tool'  # the story field `pr_skipped`: no request tool for the host (no gh or glab)
-
-
-class BaseMismatch(ValueError):
-    """An open pull request of the head branch goes into another base than the recorded one."""
-
-
-class PrLookupError(RuntimeError):
-    """The lookup of an open pull or merge request failed: whether one exists is not known."""
-
-
-def open_pr_of(folder, host, branch, url):
-    """The open pull or merge request of branch: {'url', 'base', 'draft'}, or None when the
-    lookup worked and found none. PrLookupError when the lookup failed: then it is not known
-    whether one exists, so no new request may be opened.
-
-    Both hosts list the open requests of the head branch (GitLab: `mr view BRANCH` also matches
-    closed and merged requests). A request from a fork with the same branch name does not count.
-    """
-    if host == 'github':
-        argv = ['gh', 'pr', 'list', '--head', branch, '--state', 'open', '--json',
-                'url,state,baseRefName,isDraft,isCrossRepository']
-    else:
-        argv = ['glab', 'mr', 'list', '--source-branch', branch, '--output', 'json']
-    argv += repo_args(url, folder)
-    # a notice of the tool on stderr must not break the JSON
-    code, view = common.run_quiet(argv, cwd=folder, timeout=60, stderr=False)
-    try:
-        found = json.loads(view) if code == 0 else None
-    except ValueError:
-        found = None
-    if not isinstance(found, list):
-        raise PrLookupError(
-            f'cannot look up the open pull request of {branch} ({argv[0]} exit {code}: '
-            f"{((view or '').splitlines() or ['no list'])[-1][:200]}): check the network and "
-            'the login of the tool, then run the same command again')
-    for item in (m for m in found if isinstance(m, dict)):
-        if host == 'github' and item.get('state') == 'OPEN' \
-                and not item.get('isCrossRepository'):
-            return {'url': item.get('url'), 'base': item.get('baseRefName'),
-                    'draft': bool(item.get('isDraft'))}
-        if host == 'gitlab' and item.get('state') == 'opened' \
-                and item.get('source_project_id') == item.get('target_project_id'):
-            return {'url': item.get('web_url'), 'base': item.get('target_branch'),
-                    'draft': bool(item.get('draft') or item.get('work_in_progress'))}
-    return None
 
 
 def ended_publish(sdir):
@@ -76,70 +30,6 @@ def ended_publish(sdir):
     found = [d for d in common.read_jsonl(Path(sdir) / 'decisions.jsonl')
              if d.get('by') == 'autopilot' and RESULT_RE.match(d.get('text') or '')]
     return found[-1].get('published') if found else None
-
-
-def pr_tool(folder, url):
-    """(host, None) when the request tool of the remote's host is installed; else (host, why)."""
-    host = remote_host(url, folder)
-    tool = TOOLS.get(host)
-    if not tool or not shutil.which(tool):
-        return host, (f'pushed only: install and log in to {tool} to open the pull request'
-                      if tool else f'pushed only: no pull request support for {safe_url(url)}')
-    return host, None
-
-
-def reuse_pr(existing, branch, base, strict=False):
-    """The result of an open request that is reused; strict: BaseMismatch for another base."""
-    if strict and existing.get('base') != base:
-        raise BaseMismatch(
-            f"the open pull request {existing.get('url')} of {branch} goes into "
-            f"{existing.get('base')}, not into {base}: change its base to {base} or close it")
-    return {'url': existing['url'], 'created': False, 'base': existing.get('base'),
-            **({'draft': True} if existing.get('draft') else {})}
-
-
-def create_pr(folder, host, url, branch, base, title, body, draft):
-    """Open a new pull or merge request of branch into base: (pr, skipped reason)."""
-    if host == 'github':
-        argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', title,
-                '--body', body] + (['--draft'] if draft else [])
-    else:
-        argv = ['glab', 'mr', 'create', '--source-branch', branch, '--target-branch', base,
-                '--title', title, '--description', body, '--yes'] + (['--draft'] if draft else [])
-    argv += repo_args(url, folder)
-    # a labelled child: a kill leaves it at work, and the rerun of a journal waits for it
-    code, msg = common.run_quiet(argv, cwd=folder, timeout=120, label='pr-create')
-    link = re.findall(r'https?://\S+', msg or '')
-    if code != 0 or not link:
-        return None, 'pull request not created: ' + ((msg or '').splitlines() or ['?'])[-1][:300]
-    return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
-
-
-def open_pr(folder, url, branch, base, title, body, draft, strict=False):
-    """Open (or reuse) the pull request of branch into base: (pr, skipped reason).
-
-    The open request of branch is looked up first on both hosts (PrLookupError when that
-    fails). strict (the PRs of a design) raises BaseMismatch when it goes into another base.
-    """
-    host, why = pr_tool(folder, url)
-    if why:
-        return None, why
-    existing = open_pr_of(folder, host, branch, url)
-    if existing:
-        return reuse_pr(existing, branch, base, strict), None
-    return create_pr(folder, host, url, branch, base, title, body, draft)
-
-
-def mark_ready(folder, host, url):
-    """Take the open request at url out of draft: None, or why it stays a draft."""
-    # the URL names the repository too; glab takes only the number, so the repository is apart
-    argv = ['gh', 'pr', 'ready', url] if host == 'github' else \
-        ['glab', 'mr', 'update', url.rstrip('/').rsplit('/', 1)[-1], '--ready',
-         '--repo', url.split('/-/')[0]]
-    code, msg = common.run_quiet(argv, cwd=folder, timeout=60)
-    if code == 0:
-        return None
-    return 'the pull request stays a draft: ' + ((msg or '').splitlines() or ['?'])[-1][:300]
 
 
 def story_target(meta, args):
@@ -210,7 +100,9 @@ def publish_run(args):
 
 def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
-    its state. A complex flow and a flow without flow.json record nothing."""
+    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it.
+    `ready` is there when it wants one and the request is not a draft. A
+    complex flow and a flow without flow.json record nothing."""
     info = load_flow(flow)
     if info is None or info.get('kind') == 'complex':
         return
@@ -308,6 +200,7 @@ def push_run(args, sdir, meta, st, story, ops):
         out['step'] = story[1]
     j, local, reasons, no_tool = None, None, [], False
     newer = {}  # the cache of `replaced`
+    by_model = bool(os.environ.get(hostenv.DECISION_ENV))  # a fix model is not the user
 
     def ends_flow(complete):
         """True for the publish of a done run with no story: it ends its simple flow (flowdone). A
@@ -334,10 +227,15 @@ def push_run(args, sdir, meta, st, story, ops):
         carries op_id and the result: a rerun, also after the journal is gone, logs no second.
         `published` in the line of a done run tells that its publish ended (`ended_publish`)."""
         url = (out['pr'] or {}).get('url')
+        draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         if story and out['pushed']:
+            # a fix model keeps a closed request on the story: the check of its fix reads `closed`
+            # at once, and the story waits for the user
+            kept = url or (out.get('request_url') if by_model
+                           and out.get('request_state') == 'closed' else None)
             try:  # no request now: an older one must not make the new commit mergeable
-                record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=url,
-                            drop=('pr_skipped',) if url else ('pr',) if no_tool else NO_PR,
+                record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=kept,
+                            drop=('pr_skipped',) if kept else ('pr',) if no_tool else NO_PR,
                             pr_skipped=NO_TOOL if no_tool else None, session=sdir.name,
                             published_session=sdir.name,
                             published_status=st.get('status') or 'unknown',
@@ -347,8 +245,10 @@ def push_run(args, sdir, meta, st, story, ops):
         elif url:
             record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
                           remote=out.get('remote'), session=sdir.name,
-                          done=st.get('status') == 'done' and not replaced())  # a draft of a failed run ends nothing
-        draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
+                          done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
+                          **({'draft': True} if reasons else {}),
+                          # wanted, but a reused request stayed ready, or the host has no drafts
+                          **({'ready': True} if reasons and not draft else {}))
         because = '; '.join(reasons) if draft else ''
         text = (f"Opened {'draft ' if draft else ''}pull request {out['pr']['url']} "
                 f"({branch} into {base})" + (f' as a draft because: {because}' if because else '')
@@ -379,6 +279,9 @@ def push_run(args, sdir, meta, st, story, ops):
 
     def end_flow(complete):
         if ends_flow(complete):
+            if getattr(args, 'conductor', False):  # it ends the flow after the last writes on the request
+                out['flow_done'] = False
+                return
             try:
                 out['flow_done'] = close_run(meta.get('flow'), unless=lambda: replaced(fresh=True))
             except (FlowError, common.LockTimeout) as exc:
@@ -416,13 +319,14 @@ def push_run(args, sdir, meta, st, story, ops):
         return finish(f'the run made no branch {branch}')
     if branch == base:
         return finish(f'the run worked on {base} itself: nothing to compare')
+    at_end = getattr(args, 'at_end', False)  # the conductor ends the flow with a failed run
     decided = [sdir.name, st.get('status'), st.get('ended')]  # the run that decides on a draft
     try:
         j = journal.begin(ops, 'publish', story[1] if story else None,
                           params={'branch': branch, 'mode': mode, 'base': base},
                           steps=PUBLISH_STEPS,
                           data={'tip': tip, 'asked': {'title': args.title, 'draft': args.draft,
-                                                      'body': body}},
+                                                      'body': body, 'at_end': at_end}},
                           reconcile=lambda old: settle_older(sdir, old),
                           resume=lambda old: known_tip(old, folder, branch, tip) and (
                               not (story and old.mark('record'))
@@ -432,6 +336,7 @@ def push_run(args, sdir, meta, st, story, ops):
     # a rerun without these flags (the command of flow recover) keeps those of the first run
     asked = j.data.get('asked') or {}
     body = asked.get('body') if body is None else body
+    at_end = at_end or asked.get('at_end')
     done = j.step('backlog', lambda: {'backlog': publish_backlog(meta, branch, folder),
                                       'tip': branch_tip(folder, branch)},
                   check=lambda: backlog_commit(folder, branch, j.data.get('tip')))
@@ -453,8 +358,9 @@ def push_run(args, sdir, meta, st, story, ops):
                     + (['a newer run of the flow started: its commits are not checked']
                        if replaced(fresh=True) else []),
                     decided=decided)
-        drafted = args.draft or asked.get('draft')
-        reasons = (['--draft was set'] if drafted else []) + j.data['reasons']
+        first = [NOT_ENDED] if at_end else \
+            ['--draft was set'] if args.draft or asked.get('draft') else []
+        reasons = first + j.data['reasons']
         out['draft_reasons'] = reasons
     # a story goes to the remote of its epic, also when another remote was added later
     recorded_remote = (load_flow(story[0])['epic'].get('remote')) if story else None
@@ -462,10 +368,14 @@ def push_run(args, sdir, meta, st, story, ops):
     out['remote'] = remote
     if not remote:
         return finish('the repository has no git remote')
-    base_sha = remote_sha(folder, remote, base) if story else 'unused'
+    def unreadable(why):
+        """The server error line comes first: the conductor keeps only the start of a message."""
+        die(f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: check the '
+            'network and the login, then publish again')
+
+    base_sha, why = remote_read(folder, remote, base) if story else ('unused', '')
     if base_sha is None:
-        die(f'cannot read the branches of {remote}: check the network and the login, then '
-            'publish again')
+        unreadable(why)
     if not base_sha:
         die(f'the integration branch {base} is not on {remote}: a story pull request goes '
             f'only into it; push it (git push -u {remote} {base}) and publish again')
@@ -498,14 +408,13 @@ def push_run(args, sdir, meta, st, story, ops):
             # a labelled child: a kill leaves it at work, and the journal stores its pid
             code, msg = git('push', '-u', remote, refspec, timeout=300, label='git-push')
         if code != 0:
-            raise PushFailed('git push failed (never forced): ' + (msg or '').splitlines()[-1][:300])
+            raise PushFailed('git push failed (never forced): ' + prhost.error_line(msg, 200))
         return {'sha': local}
 
     def on_remote():
-        there = remote_sha(folder, remote, branch)
+        there, why = remote_read(folder, remote, branch)
         if there is None:  # unclear: never push again blindly
-            die(f'cannot read the branches of {remote}: check the network and the login, then '
-                'publish again')
+            unreadable(why)
         return {'sha': local} if there == local else None
 
     try:
@@ -544,20 +453,36 @@ def push_run(args, sdir, meta, st, story, ops):
                 f'implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n')
     elif body is None:
         body = f'Implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n'
-    if draft:
+    if draft and not at_end:  # else `finalpr` writes why, and it takes that text away again
         body = body.rstrip('\n') + '\n\nDraft because:\n' + ''.join(f'- {r}\n' for r in reasons)
-    host, why = pr_tool(folder, url)
+    host, why = prhost.pr_tool(folder, url)
     no_tool = bool(why)
 
+    def remember(pr):
+        """The identity of the request goes into flow.json at once: a later publish reads it."""
+        if pr:
+            try:
+                prhost.remember(meta.get('flow'), branch, base, pr['url'])
+            except (FlowError, common.LockTimeout) as exc:
+                die(f'pushed, but could not record the pull request in flow.json: {exc}')
+
     def find_pr():
-        """The open request of the branch, reused; one that an earlier run of this operation
-        created (the journal holds its intent) counts as created by it."""
-        existing = None if why else open_pr_of(folder, host, branch, url)
-        if not existing:
+        """The request of the branch that this publish respects (`prhost.existing_pr`): the one
+        that it reuses, or the reason of no new one. None when a new one may open. One that an
+        earlier run of this operation created (the journal holds its intent) counts as created
+        by it. By hand only an open request counts; the conductor reads it in each state."""
+        if why:
             return None
-        pr = reuse_pr(existing, branch, base, strict=bool(story))
+        pr, blocked = prhost.existing_pr(
+            meta.get('flow'), folder, host, branch, url, base,
+            local if by_model or getattr(args, 'conductor', False) else None, strict=bool(story))
+        if blocked:
+            return {'pr': None, **blocked}
+        if not pr:
+            return None
         if j.data.get('pr_create'):
-            pr = dict(pr, created=True, draft=bool(existing.get('draft')))
+            pr = dict(pr, created=True)
+        remember(pr)
         return {'pr': pr, 'skipped': None}
 
     def create():
@@ -565,7 +490,9 @@ def push_run(args, sdir, meta, st, story, ops):
             return {'pr': None, 'skipped': why}
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
-            pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft)
+            pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft,
+                                           normal=at_end)  # the work must be visible
+        remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 
     stored = j.mark('pull-request') is not None
@@ -577,16 +504,17 @@ def push_run(args, sdir, meta, st, story, ops):
                                  'skipped': f'{first} is not open any more: publish again'}
             if made['pr'] and made['pr']['url'] != first:
                 made['pr']['created'] = False  # a replacement that this publish did not open
-    except BaseMismatch as exc:  # only a story: an older record must not stay mergeable
+    except prhost.BaseMismatch as exc:  # only a story: an older record must not stay mergeable
         drop_pr()
         die(str(exc))
-    except PrLookupError as exc:
+    except prhost.PrLookupError as exc:
         die(str(exc))
     pr, skipped, note = made['pr'], made['skipped'], None
     # after the step: a draft of an older run, also one that the journal stored, becomes ready
     if story and not draft and pr and pr.get('draft'):
-        skipped = mark_ready(folder, host, pr['url'])
+        skipped = prhost.mark_ready(folder, host, pr['url'])
         pr = dict(pr, draft=bool(skipped))
     if reasons and pr and pr.get('created') and pr.get('draft'):
         note = 'opened as a draft: ' + '; '.join(reasons)
-    return finish(skipped, note=note, complete=bool(pr or why), pr=pr)
+    return finish(skipped, note=note, complete=bool(pr or why), pr=pr,
+                  **{k: made[k] for k in ('request_state', 'request_url') if k in made})

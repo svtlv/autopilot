@@ -54,6 +54,8 @@ FLOW, SESSION = 'flows/<flow>/', 'sessions/<session>/'
 # none, because its flows never came to this point.
 NEW_FILES = {
     FLOW + 'watcher.json': 'the lease of `flow next` (driver.md)',
+    FLOW + 'retry.json': 'the tries of a decision in the retry rule (driver.md)',
+    FLOW + 'decisions/d<N>/starts.json': 'the counted starts of a decision (driver.md)',
     FLOW + 'seen.json': 'the cursor of `flow next` (driver.md)',
     FLOW + 'to-post.json': 'the update lines of `flow next` for the Stop hook (driver.md)',
     SESSION + 'seen.json': 'the cursor of the chat in a session (driver.md)'}
@@ -62,8 +64,30 @@ EVENTS = {  # in events.jsonl, and in the last events of state.json
     'session kept': 'the event `restored`',
     'prompt_id question qid': 'the event `prompt-dropped`: the new runner asked another question'}
 NEW_KEYS = {
+    FLOW + 'decisions/d<N>/decision.json': {
+        '.starts[].timeout_s': 'each start has its own time limit',
+        '.starts[].unlaunched': 'an ended start whose session had no supervisor: a later launch '
+                                'of the same id is followed',
+        '.abandoned': 'nobody needs the result, such as for a closed prompt: no later pass '
+                      'starts its model',
+        '.at_start': 'the facts of the start: a recovery of a lost record compares them',
+        '.grant': 'the question, its author and the starts of an accepted answer (`fixtries`)',
+        '.head': 'the head of the story branch when the model started (`conductprogress`)',
+        '.starts[].head': 'the head of the story branch before this start',
+        '.end_head': 'the tip that a model made: a commit of the owner is no fix (`decide`)'},
+    FLOW + 'conductor.json': {
+        '.commits': 'the CI record of each commit (driver.md)',
+        '.taken': 'the recommended answers that a timer took (`conductrec`)',
+        '.given_up': 'the part that nobody can go on with (`conductgiveup`)',
+        '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
+            'the files that hold the base merge and the publish of the epic (driver.md)',
+        '.stories.simple.resume': 'a queued story whose run is done goes on',
+        '.stories.simple.progress': 'the progress of each stage of a story',
+        '.stories.simple.allowance': 'the fix attempts that a timer answer added'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
+        '.requests': 'the identity of each request, by branch (driver.md)',
+        '.result': 'complete or incomplete, at the end of a flow (`flowdone.close`)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {
@@ -72,7 +96,9 @@ NEW_KEYS = {
         '.kept_answer': 'its time ended while its session was lost',
         '.delivered': 'the answer went to its session'},
     SESSION + 'session.json': {
-        '.restore_from .restart_by': 'the session resumes another one'},
+        '.restore_from .restart_by': 'the session resumes another one',
+        '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)',
+        '.budget_story': 'the story of a model session, for a decision that lost its files'},
     SESSION + 'state.json': {
         '.last_error': 'a lost session ends as `resumed as <session>`',
         '.sent_answer': 'the answer of a question of the queue',

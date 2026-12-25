@@ -64,7 +64,7 @@ ENTRY = textwrap.dedent('''\
     import os, sys, time
     from pathlib import Path
     sys.path.insert(0, {scripts!r})
-    from autopilot_driver import cli, conductrec, publish
+    from autopilot_driver import cli, conductrec, flowdone, publish
     point, update_story = os.environ['FAKE_HOLD_AT'], conductrec.update_story
 
 
@@ -82,7 +82,7 @@ ENTRY = textwrap.dedent('''\
     if point == 'opened':  # the host has the request, and flow.json does not
         publish.record_simple = hold
     elif point == 'recorded':  # flow.json has the request, and the flow is not closed
-        publish.close_run = hold
+        flowdone.close_run = hold
     else:
         conductrec.update_story = update
     cli.main()

@@ -1,42 +1,40 @@
 """Is the final pull request of an epic ready to merge? (Story 14, change c4.)
 
-`read(url, folder, sha, record)` makes at most one lookup of the request (`ciwait.look_up`: the
-checks, the merge state and the head commit, in one call) and gives one verdict:
+`read(flow, url, folder, sha, ci)` makes at most one read of the request (`cicommit.look`, with the
+CI record of the head commit) and gives one verdict:
 
-    ready      the request is open, the host says `clean` (no conflict), and the checks of the head
-               `sha` passed or the repository has no checks the driver can read (`conductci.no_wait`:
-               no request, no support for the host, no `gh` or `glab`), or the request is merged
+    ready      the request is open, the host says `clean` (no conflict), and the result of the head
+               `sha` permits the merge, or the request is merged
     conflict   the host says that the request conflicts with the base
     failed     the checks of the head failed
     wait       not known yet; no failure and no question. `why`: `checks-run`, `merge-unknown`
-               (the host has not computed the merge state), `older-commit` (a new head: the old
-               checks and any `none` read before it do not count; or the host shows another
-               commit) or `offline` (no network)
-    user       only the user can act: `closed`, `manual` (a manual job) or `unknown` (the lookups
-               failed MAX_ERRORS times in a row: a login problem, a missing right)
+               (the host has not computed the merge state), `older-commit` (a new head, or the host
+               shows another commit) or `offline` (no network)
+    user       only the user can act (`ciwait.NO_PROOF`): `closed`, `unavailable`, `unfinished`,
+               `skip-refused` or `unknown`. `conductepic` writes the problem and asks
 
-Note: the host runs no checks for a request that has a conflict, so a `none` proves nothing then.
-A `none` counts as "no checks" only with the merge state `clean` (`ciwait.advance` with `strict`),
-and only NO_CHECKS_S after the start of the record. `ready` needs the state `clean` also for a
-`passed`: a merge state that is still `unknown` is read again one POLL_S later, and each such lookup
-counts as one with no answer: after MAX_ERRORS of them the verdict is `user` (`unknown`).
+Note: a story, the check of a fix and this gate use one record for a commit. So `ci_wait` starts one
+time for each head, and the runner tries count one time. A missing `gh` or `glab` is a failed read,
+as for a story: it ends in `unknown`, never in `ready`.
 
-The record is the CI record of `conductci` ({url, t, checks, sha}); the caller keeps the `ci` of
-the verdict (the whole wait: a conductor that starts again goes on with it). A record of another
-request or another commit is dropped for a new one (`conductci.new`) and the verdict is `wait`: the
-first lookup of a new head comes POLL_S later, as the checks of a push start late. The verdict
-holds no name of a check and no output of the tool: `kind`, `why` fixed words, `detail` (the reason
-of `conductci.no_wait`, with the URL of the request only) and `ci`.
+A result that permits the merge needs the state `clean`. A state that is still `unknown` is a failed
+read (`cicommit.reopen`). With a conflict, the host runs no checks, so `conflict` comes before each
+result that a missing check gives.
 
-Layer: it imports `ciwait`, `common`, `conductci` and `netwait`. Its caller is `conductend`.
+The caller keeps the field `ci` of the verdict ({url, t, sha}). A field of another request or another
+commit is dropped for a new one (`conductci.renew`), and the verdict is `wait`: the first read of a
+new head comes POLL_S later, as the checks of a push start late. `t` says since when the gate waits:
+a conflict or a result with no proof that was read before it does not count.
+
+The verdict holds no output of the tool and no name of a check. `why` is a fixed word, and `entry` is
+the CI record of the commit.
+
+Layer: it imports `cicommit`, `ciwait`, `conductci` and `epicstory`. Its caller is `conductepic`.
 """
-import os
-
-from . import ciwait, common, conductci, netwait
+from . import cicommit, ciwait, conductci, epicstory
 
 READY, CONFLICT, FAILED, WAIT, USER = 'ready', 'conflict', 'failed', 'wait', 'user'
-FINAL_USER = ('closed', 'manual', 'unknown')  # results that only the user can end
-NEEDS_CLEAN = ('passed', 'none')  # results that count only with the merge state `clean`
+WHY = {'none': 'no-checks'}  # the word of a result that is not the result itself
 
 
 def sync_due(synced, head, now):
@@ -47,72 +45,40 @@ def sync_due(synced, head, now):
     return not head or synced.get('head') != head or now - (synced.get('t') or 0) >= ciwait.POLL_S
 
 
-def verdict(kind, why, ci, detail=''):
-    return {'kind': kind, 'why': why, 'ci': ci, 'detail': detail}
+def current(ci, url, sha):
+    """True when the field `ci` is of this request and of the head sha."""
+    return bool(ci) and (ci.get('url'), ci.get('sha')) == (url, sha)
 
 
-def current(record, url, sha):
-    """True when the record belongs to this request and to the head sha (None: any head)."""
-    return bool(record) and record.get('url') == url and not conductci.stale(record, sha)
-
-
-def reopen(record):
-    """The record with no result when its result needs the state `clean` and the state is not known
-    (`unknown`): the next lookup decides. A `conflict` stays: it is the answer."""
-    checks = record.get('checks') or {}
-    if checks.get('result') in NEEDS_CLEAN and checks.get('merge') not in ('clean', 'conflict'):
-        return {**record, 'checks': {**checks, 'result': None}}
-    return record
-
-
-def look(record, url, folder, sha):
-    """(record, why) after the lookup that is due: one call of the host. why: '' or the reason of a
-    lookup with no answer and no error: `offline`, or `older-commit` (the host shows a head that is
-    not sha: it lags, or the branch moved)."""
-    seen = ciwait.look_up(url, folder if folder and os.path.isdir(folder) else None)
-    network, why = seen is not None or netwait.online(url), ''
-    if seen and sha and seen.get('head') and seen['head'] != sha:
-        seen, network, why = None, False, 'older-commit'
-    checks = ciwait.advance(record, seen, common.now(), network, strict=True)
-    if seen and seen.get('merge'):
-        checks['merge'] = seen['merge']  # also while the checks run: a conflict needs no result
-    if checks.get('result') in NEEDS_CLEAN and checks.get('merge') not in ('clean', 'conflict'):
-        # `reopen` drops this result at the next pass, so the lookup counts as one with no answer:
-        # a host that never computes the merge state ends at the user, as for a `none`
-        checks['errors'] = ((record.get('checks') or {}).get('errors') or 0) + bool(network)
-        if checks['errors'] >= ciwait.MAX_ERRORS:
-            checks['result'] = 'unknown'
-    return {**record, 'checks': checks}, why or ('offline' if seen is None and not network else '')
-
-
-def judge(record, why=''):
-    """The verdict of the checks that the record holds."""
-    checks = record.get('checks') or {}
-    result, merge = checks.get('result'), checks.get('merge')
-    if result in FINAL_USER:
-        return verdict(USER, result, record)
+def judge(entry):
+    """(kind, why) of the CI record of the head."""
+    result, cause = entry['result'], entry['cause']
     if result == 'merged':
-        return verdict(READY, 'merged', record)
-    if merge == 'conflict':
-        return verdict(CONFLICT, 'conflict', record)
+        return READY, result
+    if result in ('closed', 'unknown'):
+        return USER, result
+    if result is None and entry['offline']:
+        return WAIT, 'offline'
+    if cause == ciwait.OTHER_HEAD:  # the merge state is of another commit too
+        return WAIT, 'older-commit'
+    if entry['merge'] == 'conflict':
+        return CONFLICT, 'conflict'
     if result == 'failed':
-        return verdict(FAILED, 'failed', record)
-    if result in NEEDS_CLEAN:
-        if merge == 'clean':
-            return verdict(READY, 'passed' if result == 'passed' else 'no-checks', record)
-        return verdict(WAIT, 'merge-unknown', record)
-    return verdict(WAIT, why or 'checks-run', record)
+        return FAILED, result
+    if result in ciwait.NO_PROOF:
+        return USER, result
+    if result:
+        return READY, WHY.get(result, result)
+    return WAIT, cause if cause == ciwait.NO_MERGE_STATE else 'checks-run'
 
 
-def read(url, folder, sha, record=None):
-    """The verdict for the request at url, for the head sha of its branch. folder: the epic
-    worktree, for the tool. record: the CI record of the last pass, or None."""
-    reason = conductci.no_wait(url, folder)
-    if reason:  # the driver cannot read the checks: it knows of none, as for a story
-        return verdict(READY, 'no-checks', record, reason)
-    if not current(record, url, sha):
-        return verdict(WAIT, 'older-commit', conductci.new(url, sha))
-    record, why = reopen(record), ''
-    if ciwait.poll_due(record, common.now()):
-        record, why = look(record, url, folder, sha)
-    return judge(record, why)
+def read(flow, url, folder, sha, ci):
+    """The verdict {kind, why, ci, entry} for the request at url and the head sha of its branch.
+    folder: the epic worktree, for the tool. ci: the field `ci` of the story `epic`, or None."""
+    if not sha or not current(ci, url, sha):
+        ci = conductci.renew(flow, epicstory.EPIC_ID, url, sha, strict=True) if sha else ci
+        return {'kind': WAIT, 'why': 'older-commit', 'ci': ci, 'entry': None}
+    entry = cicommit.look(flow, epicstory.EPIC_ID, url, sha, folder, strict=True, since=ci['t'],
+                          with_state=True)
+    kind, why = judge(entry)
+    return {'kind': kind, 'why': why, 'ci': ci, 'entry': entry}

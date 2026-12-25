@@ -1,8 +1,9 @@
 """`flow recover`: the one action that continues each lost part of a flow after a kill.
 
 It reads flow.json, the sessions, the question queue and the open journals, and changes nothing,
-except that a decision model whose job names a gone plugin path gets a new `job.md` and starts
-again: the command does that first (`decide.repair_flow`), and `plan` then only reads.
+with two exceptions. A decision model whose job names a gone plugin path gets a new `job.md` and starts
+again (`decide.repair_flow`), and a flow whose conductor the watchdog gave up goes on to its end
+(`endpass.look`). The command does both first, and `plan` then only reads.
 The work of a flow has parts: the flow itself (triage, the epic, the only story of a simple flow,
 the final pull request) and each story of an epic. A part gets one item with one action, or
 nothing. The first that fits counts:
@@ -24,9 +25,9 @@ a `blocked` item. Both are fixed text with ids; the plan writes nothing for them
 
 A complex or simple flow that its conductor runs (`conductrec.owns`: `AP flow conduct`, live, lost
 or given up by the watchdog) gets no item for its parts: the claim `driver` is no chat worker. A
-live or given up conductor gives no item at all. A lost conductor (a `running` or `waiting` record,
-no live process: `conductrec.restart_due`) gives one `continue` item for the flow itself: `AP flow
-conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
+live or given up conductor gives no item at all: the end pass ends a flow of the second kind. A lost
+conductor (a `running` or `waiting` record, no live process: `conductrec.restart_due`) gives one
+`continue` item for the flow itself: `AP flow conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
 autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
 gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
@@ -36,6 +37,10 @@ name the stage: `final checks of the epic: <the last news line>`. The item is th
 worker runs the gate.
 
 A session that the user stopped is `blocked`: only the user brings it back.
+
+A flow that is due (`flowreopen.due`: a reopening that a kill stopped, or a queued story of an ended
+flow), also a `done` one, gets one `continue` item for the flow itself: `AP flow conduct --flow
+<flow>`. No story and no other part gets an item then; the items of the chat stay.
 """
 import collections
 import re
@@ -43,15 +48,16 @@ import shlex
 from pathlib import Path
 
 from . import (
-    common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, guard, journal,
-    recoverchat, simplestory, switchreport)
+    common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, flowreopen, guard,
+    journal, recoverchat, simplestory, switchreport)
 from .common import one_line, read_json
 from .flowcmd import answered_kind
 from .flows import (
     DONE, flow_questions, flow_sessions, PENDING, require_flow, step_id, story_label)
 from .flowwatch import worker_quiet
 from .publish import RESULT_RE
-from .sessions import ENDED, REGISTER_WAIT_S
+from .sessionlaunch import REGISTER_WAIT_S
+from .sessions import ENDED
 from .uncommitted import resume_lost, RESUME_LOST
 from .watch import lease_live
 
@@ -100,6 +106,7 @@ class Flow:
     def __init__(self, flow):
         self.flow, self.info = flow, require_flow(flow)
         self.steps = self.info.get('steps') or {}
+        self.due = flowreopen.due(flow, self.info)  # the conductor opens it again first
         self.conducted = conducted(flow, self.info)  # why no item starts a part, or None
         self.lost = lost_conductor(flow, self.info)  # the record of a conductor to start again
         self.no_conductor = None if self.conducted or not simplestory.has_work(
@@ -167,6 +174,14 @@ class Part:
     def recover(self):
         """The item of this part. None: its work goes on. A text: it has no work now, and why
         (empty: nothing to say)."""
+        if self.data.due:  # before the parts: the reopening comes first
+            if self.sid is not None:
+                return ''
+            return self.item(
+                'continue', self.info.get('stage'),
+                'a story is queued again, or a kill stopped the reopening of the flow: run the '
+                'command in the background to open the flow and start its conductor',
+                f'AP flow conduct --flow {self.flow}')
         if self.data.conducted:
             if self.sid is not None:
                 return ''
@@ -350,8 +365,8 @@ def conducted(flow, info):
     rec = conductrec.read(flow) or {}
     if rec.get('refused'):
         log = common.flow_dir(flow) / conductlaunch.FOLDER / conductlaunch.LOG
-        return (f"its conductor stopped ({rec['refused']}): read {log}, then run AP flow "
-                f'conduct --flow {flow}')
+        return (f"its conductor stopped ({rec['refused']}): the driver ends the flow now. To continue "
+                f'it before its end, read {log}, then run AP flow conduct --flow {flow}')
     return ('its conductor runs it (AP flow conduct, claim driver): the watchdog starts a lost '
             'conductor again' + at_stage(flow, info))
 
@@ -390,7 +405,7 @@ def plan(flow):
     info, state = data.info, data.info.get('state') or 'active'
     out = {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'), 'state': state,
            'items': [], 'why': None}
-    if state in ('stopped', DONE):
+    if state in ('stopped', DONE) and not data.due:
         return dict(out, why=f'it is {state}')
     parts = [Part(data)] + [Part(data, sid) for sid in data.steps]
     found = [(part, part.recover()) for part in parts]
