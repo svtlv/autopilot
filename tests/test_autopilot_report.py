@@ -192,12 +192,16 @@ class Facts(FlowRepo):
         self.problem('ci', '2', 'b1', 'the checks failed', action='correct the checks')
         self.problem('network', 'epic', 'publish', 'no network', action='connect the network')
         retry.solved(self.flow, 'network:epic:publish', 'the network is back')
+        # a try from before the driver counted tries has no time; this problem has no action
+        self.problem('ci', '3', 'c1', 'the checks failed', tries=[None])
         data = self.facts()
         self.assertEqual([(row['id'], row['state'], row['count'], row['solved_by'])
                           for row in data['problems']], [
             ('runner:1:a1:x', 'open', 2, None), ('story:1:q1', 'open', 0, None),
             ('ci:2:b1', 'open', 0, None),
-            ('network:epic:publish', 'solved', 0, 'the network is back')])
+            ('network:epic:publish', 'solved', 0, 'the network is back'),
+            ('ci:3:c1', 'open', 1, None)])
+        self.assertEqual(data['problems'][-1]['tries'], [None])
         row = data['problems'][0]
         self.assertEqual(
             (row['class'], row['subject'], row['what'], row['names'], row['skipped'], row['action']),
@@ -240,11 +244,14 @@ class Facts(FlowRepo):
         self.assertEqual(rows(), [('1', True), ('2', False), ('epic', False)])
         git(self.repo, 'branch', '-f', 'epic/x', base)  # the merge of the base is done
         self.assertEqual(rows(), [('1', True), ('2', False), ('epic', True)])
+        gone = {'epic': {'branch': 'epic/x'}, 'repo': str(self.repo / 'gone')}
+        self.assertFalse(reportfacts.epic_has(gone, base))  # no repository folder, no proof
 
     def test_the_ci_records_give_the_retries_and_the_required_checks_and_approvals(self):
         self.steps(s1={'state': 'done', 'pr': PR(1), 'published_sha': 'a1'},
                    s2={'state': 'blocked', 'pr': PR(2), 'published_sha': 'b2'},
-                   s3={'state': 'running', 'pr': PR(3), 'published_sha': 'c3'})
+                   s3={'state': 'running', 'pr': PR(3), 'published_sha': 'c3'},
+                   s4={'state': 'blocked', 'pr': PR(4), 'published_sha': 'd4'})
 
         def check(name, required=True):
             return {'name': name, 'required': required}
@@ -264,6 +271,7 @@ class Facts(FlowRepo):
               unavailable=[check('mac')], unfinished=[check('slow')], skipped=[check('build')],
               review=True)
         saved('c3', 3, None, review=True)  # the wait goes on
+        saved('d4', 4, 'merged', failures=[check('e2e')], review=True)  # a person merged it
         conductrec.update_story(self.flow, epicstory.EPIC_ID,
                                 ci={'url': PR(9), 't': 1, 'sha': 'head'})
         saved('head', 9, 'passed', skipped=[check('docs')])  # the host accepts this skip

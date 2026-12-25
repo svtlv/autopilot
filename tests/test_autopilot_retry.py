@@ -588,6 +588,12 @@ class RequestText(Tries):
             with self.subTest(text):
                 self.assertEqual(finalpr.private(text, roots), text)
 
+    def test_the_root_of_the_file_system_is_no_local_folder(self):
+        # as `HOME=/` in a container: a pattern for it would replace each word of the text
+        roots = finalpr.local_roots({'repo': '/'})
+        text = 'a / b, see docs/plans/x.md'
+        self.assertEqual(finalpr.private(text, roots), text)
+
     def test_a_dirty_worktree_shows_fixed_words_and_the_number_of_files(self):
         wt = str(self.tmp / 'epic one')
         for files, action in ((2, finalpr.COMMIT), (0, finalpr.UNREAD)):

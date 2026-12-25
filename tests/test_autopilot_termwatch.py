@@ -251,6 +251,14 @@ class TerminalReport(unittest.TestCase):
                'tries': [], 'skipped': '', 'action': action, 'solved_by': None}
         self.assertIn(f'    action: {action}', termreport.problem_lines({'problems': [row]}))
 
+    def test_a_problem_of_the_design_shows_a_part_of_a_long_list_of_names(self):
+        row = {'subject': conductrec.DESIGN, 'state': 'open', 'what': 'no review',
+               'names': list('abcdefg'), 'count': 1, 'tries': [None], 'skipped': '',
+               'action': None, 'solved_by': None}  # a try from before the count has no time
+        _header, line = termreport.problem_lines({'problems': [row]})  # and no line below it
+        self.assertIn('Design', line)
+        self.assertIn('no review (a, b, c, d, e and 2 more)', line)
+
     def test_each_command_of_an_action_is_one_of_the_terminal(self):
         for command in ('flow requeue', 'design publish', 'resume', 'publish', 'run'):
             with self.subTest(command):

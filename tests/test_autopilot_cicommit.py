@@ -332,6 +332,12 @@ class Shared:
         self.assertEqual((self.entry['result'], self.tries()), (None, [True]))
         self.assertEqual(self.passes(1), ['retry'])
 
+    def test_a_forced_read_makes_no_record_of_a_job_that_never_waited(self):
+        self.host(mac='passed')
+        self.ci.put('mac', 'lost')
+        self.assertEqual(self.look(1, force=True), [])
+        self.assertEqual(self.entry['jobs'], {})
+
     def test_a_forced_read_with_no_answer_keeps_the_result(self):
         self.host(mac='passed')
         self.passes(1)
