@@ -177,12 +177,30 @@ class Sections(unittest.TestCase):
         for word in ('asks no question', '`no_proof`', '`conductend.last_look`'):
             with self.subTest(blocked=word):
                 self.assertIn(word, blocked)
-        merge = next(rule for rule in rules if 'makes an epic `done` only through its gate' in rule)
-        for word in ('`conductepic`', '`epicready.read`', '`flowdone.close_epic`', '`close=False`',
-                     '`steps.publish_epic`', 'a rebase, a force push, a write to the base branch',
-                     '`epicstory.EPIC_ID`', 'has no timer'):
+        merge = next(rule for rule in rules if 'makes an epic `complete` only through its gate' in rule)
+        for word in ('`conductepic`', '`epicready.read`', '`flowend.close`', '`incomplete` and a draft',
+                     '`close=False`', '`steps.publish_epic`', 'only the manual `design publish`',
+                     'a rebase, a force push, a write to the base branch', '`epicstory.EPIC_ID`'):
             with self.subTest(merge=word):
                 self.assertIn(word, merge)
+
+    def test_the_driver_rules_of_a_question_with_no_reply_and_of_the_end(self):
+        rules = [line for line in self.text.splitlines() if line.startswith('- In `autopilot_driver/`, ')]
+        asked = next(rule for rule in rules if 'no question holds a flow with no end' in rule)
+        for word in ('`conductstop.timer`', 'one time for each subject and question',
+                     '`conductrec.is_taken`', '`conductgiveup.give_up`', '`askdeadline.expire`',
+                     '`answer_wait`', '`askdeadline.held`'):
+            with self.subTest(asked=word):
+                self.assertIn(word, asked)
+        end = next(rule for rule in rules if 'each end that the conductor makes' in rule)
+        for word in ('`flowend.settle`', '`result`', '`finalpr`', 'never merges the final request',
+                     'no commit, no push and no base merge', '`flow stop` open no request'):
+            with self.subTest(end=word):
+                self.assertIn(word, end)
+        self.assertTrue(any('ends through `endpass` only' in rule for rule in rules))
+        limits = next(rule for rule in rules if 'The limits in force are' in rule)
+        self.assertIn('`answer_wait`', limits)
+        self.assertNotIn('NO_TIMER', self.text)
 
     def test_the_rules_of_other_plugins_are_dropped(self):
         for title in ('Marketplace Registry', 'Adding a New Plugin', 'Plugin Naming',
@@ -518,7 +536,7 @@ class OwnerReleaseSteps(unittest.TestCase):
         self.assertTrue((ROOT / 'docs/releases' / f'v{version}.md').is_file())
         self.assertIn('plugin 2.3.0', self.steps['first'])
         manifest = json.loads((ROOT / 'plugin/.claude-plugin/plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(manifest['version'], '2.12.0')
+        self.assertEqual(manifest['version'], '2.13.0')
 
     def test_a_later_cli_release_names_the_version_the_notes_and_the_tag(self):
         text = self.steps['cli']

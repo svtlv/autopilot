@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.12.0"
+  version: "2.13.0"
 ---
 
 # Autopilot
@@ -168,8 +168,10 @@ The setting is the consent to run and to open the pull request.
    has no implement-or-stop question.
 4. When every story is done, the conductor opens one pull request from
    `epic/<slug>` into the base branch. It merges the base into `epic/<slug>`,
-   corrects a conflict and failed checks, and ends the flow `done` only when
-   that request can merge ("The epic step" in `references/driver.md`).
+   corrects a conflict and failed checks. The flow ends `complete` when that
+   request can merge. While a problem is open, such as a blocked story, it ends
+   `incomplete` and the request is a draft ("The epic step" in
+   `references/driver.md`).
 
 ## Step 5 — Watch and Relay
 
@@ -202,10 +204,12 @@ in `question wait` ("Inline Mode" in `references/orchestrator.md`).
 Always report, whatever happened: done, failed after recovery, stopped,
 or ended at triage or at the epic. Follow "Reports for the User" in
 `references/report.md` and the parts below it, with `AP report --flow <flow>`.
-Write the report of an epic only when its final request is ready to merge
-(`FLOW done`). A conflict, a failed check or a push on the epic branch is work
-to do, not an open item and not a question. If one appears between `done` and
-the report, correct it first ("End the Flow" in `references/orchestrator.md`).
+Write the report at each end (`FLOW done`), `complete` or `incomplete`. The
+`result` is in `AP flow status --flow <flow>`. An `incomplete` flow has an open
+problem: name each one with the action of the user, and correct nothing in the
+draft. A `complete` epic is ready to merge. If a conflict or a failed check then appears between `done` and
+the report, it is work to do, not an open item and not a question: correct it
+first ("End the Flow" in `references/orchestrator.md`).
 The report has two main parts: first every
 decision made without the user (`without_user`), then the goal and what
 was done. A COMPLEX flow adds the "Epic" line and the "Stories" table.

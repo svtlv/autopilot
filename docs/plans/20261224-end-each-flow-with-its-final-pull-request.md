@@ -290,16 +290,20 @@ The unit run had one failure: `test_plugin_calls_cli.Hook.test_the_real_cli_answ
 - Modify: `plugin/skills/autopilot/SKILL.md`, `plugin/skills/autopilot-design/SKILL.md`
 - Modify: `README.md`, `plugin/README.md`, both `plugin.json` files, `metadata.version` of each `SKILL.md`
 
-- [ ] Change the rules of Story 8 from "The rules that change": the timer rule with `NO_TIMER`, and the gate rule of a `done` epic.
-- [ ] In the gate rule, name `flowend` as the close of the gate.
-- [ ] In `tests/test_agents_md.py`, change the words of the gate rule, such as `has no timer` and `flowdone.close_epic`.
-- [ ] Add `answer_wait` to the list "The limits in force" in `AGENTS.md`.
-- [ ] In `driver.md`, update "The epic step", "The SIMPLE Stages", "The Expired Login" and "The Done State". Add the end pass.
-- [ ] In `response-times.md`, give the questions of a SIMPLE flow and of the epic step the response time `recovery` and `answer_wait`.
-- [ ] In both skills and in "End the Flow", write the report at each end, `complete` or `incomplete`.
-- [ ] Raise the plugin version from 2.12.0 to 2.13.0 in each place that `AGENTS.md` names. Do not change the CLI version.
-- [ ] Add a `CONTRACT` entry in `tests/test_plugin_contract.py` for each new command use in `plugin/`.
-- [ ] Run `python3 scripts/run_tests.py`. It must pass.
+- [x] Change the rules of Story 8 from "The rules that change": the timer rule with `NO_TIMER`, and the gate rule of a `done` epic.
+- [x] In the gate rule, name `flowend` as the close of the gate.
+- [x] In `tests/test_agents_md.py`, change the words of the gate rule, such as `has no timer` and `flowdone.close_epic`.
+- [x] Add `answer_wait` to the list "The limits in force" in `AGENTS.md`.
+- [x] In `driver.md`, update "The epic step", "The SIMPLE Stages", "The Expired Login" and "The Done State". Add the end pass.
+- [x] In `response-times.md`, give the questions of a SIMPLE flow and of the epic step the response time `recovery` and `answer_wait`.
+- [x] In both skills and in "End the Flow", write the report at each end, `complete` or `incomplete`.
+- [x] Raise the plugin version from 2.12.0 to 2.13.0 in each place that `AGENTS.md` names. Do not change the CLI version.
+- [x] Add a `CONTRACT` entry in `tests/test_plugin_contract.py` for each new command use in `plugin/`. (`plugin/` uses no new command. The entry of `flow status` got its new field `result`)
+- [x] Run `python3 scripts/run_tests.py`. It must pass.
+
+`flow status` now gives `result` (`flows.status`). Before, no command showed the chat if a flow ended `complete` or `incomplete`.
+
+`test_plugin_calls_cli.Hook.test_the_real_cli_answers_through_the_hook` failed at a load between 23 and 50 on 4 CPUs. The committed code before this task failed in the same way. The cause is the 4 s limit of the finder for `--version` (`docs/backlog/20261224-test-time-limits-fail-under-load.md`). The last unit run passed with no failed file.
 
 ## Post-Completion
 

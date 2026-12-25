@@ -426,8 +426,8 @@ changes:
 - The driver checks the real state. `ci-failed` is `fixed` when the checks of
   the pushed head pass. `merge-conflict` is `fixed` when no merge is open, the
   base is in the branch and the remote has the commit of the branch.
-- A question of the epic has no timer. Only a stop answer of the user stops
-  the flow.
+- Recommend an option that lets the flow go on: with no reply, a timer takes
+  it. Only a stop answer of the user stops the flow.
 
 ## Event `plan-change`
 

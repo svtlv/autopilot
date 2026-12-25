@@ -58,7 +58,9 @@ class Result(FlowState):
     def close(self):
         with flows.edit_flow(self.flow) as info:
             self.assertIsNone(flowdone.close(info, 'the test ends it'))
-        return flows.load_flow(self.flow)['result']
+        result = flows.load_flow(self.flow)['result']
+        self.assertEqual(flows.status(self.flow)['result'], result)  # the chat reads it there
+        return result
 
     def states(self):
         return {found['subject']: found['state'] for found in retry.problems(self.flow).values()}

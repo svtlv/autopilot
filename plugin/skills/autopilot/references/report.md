@@ -54,12 +54,13 @@ main parts, in this order:
 
 Keep all other content short. "Reports for the User" above has the style.
 
-An epic gets its final report only when its final pull request is ready to
-merge: the flow is `done` and `AP flow status` shows `epic_stage.ready`. A
-conflict, a failed check or a necessary push on `epic/<slug>` is work to do,
-not an open item of the report and not a question. If one appears between
-`done` and the report, correct it first, then write the report ("End the Flow"
-in `orchestrator.md`).
+A flow gets its final report at `FLOW done`, `complete` or `incomplete` (`result`
+of `AP flow status`). An `incomplete` flow has an open problem: name each one in
+"Open items". The final pull request of a `complete` epic is ready to merge. If a
+conflict, a failed check or a necessary push on `epic/<slug>` then appears between
+`done` and the report, it is work to do, not an open item of the report and not a
+question: correct it first, then write the report ("End the Flow" in
+`orchestrator.md`).
 
 ## Gather
 

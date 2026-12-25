@@ -8,9 +8,24 @@ and how costly a wrong default is.
 
 A timer never stops the flow. A recommendation that stops the work (`Stop the
 flow` of a driver question of a story) blocks that story only: the other stories
-go on. A question that only the whole flow can answer, such as the question of a
-SIMPLE flow or of the epic step, has no recommendation and no timer: it waits
-for the user. Only the answer `Stop the flow` of the user stops the flow.
+go on. A question of a SIMPLE flow, of the design stage or of the epic step has no
+other story to go on, so it never recommends `Stop the flow`. It has the response
+time `recovery` too:
+
+```
+question ─┬─ a reply ───────────────────────► do what the user said
+          └─ no reply ─┬─ recommended option ─► take it one time, go on: no problem
+                       └─ no option, or it was ─► one problem, and the flow ends
+                          taken before            `done`, `incomplete`
+```
+**Note:** the diagram shows a driver question with no other story to go on. Only the
+answer `Stop the flow` of the user stops the flow.
+
+No question holds a flow with no end. `answer_wait` of `[limits]` (24 h) is the last
+deadline of each open question, from the time that it was asked. It needs no chat and
+no shown question, and it also works with `recovery = never`. These questions still
+wait for the user: a login (`login_wait` ends it), a question with `--never`, and a
+question whose own key is `never`, such as `draft = never`.
 
 ## Critical or Trivial
 
@@ -68,7 +83,7 @@ To answer a trivial prompt:
 | `run_start` | Start a standalone run | 30 min | 10 min before | start |
 | `runtime` | Runner prompt during execution (the run is blocked) | 10 min | — | safe answer |
 | `limit` | A session with no flow failed on a long rate limit ("Long Limits" in `limits.md`): switch executor or wait | 30 min | — | recommended |
-| `recovery` | Recovery step that needs a choice. The driver question of a story (`Stop the flow` is recommended): the timer blocks that story only. A question with no other story to go on has no timer | 15 min | — | recommended safe fix; for a stop of a story, the block of that story |
+| `recovery` | Recovery step that needs a choice. The driver question of a story (`Stop the flow` is recommended): the timer blocks that story only. A driver question of a SIMPLE flow, of the design stage or of the epic step: the option that lets the flow go on | 15 min; `never` gives `answer_wait` (24 h) | — | recommended safe fix; for a stop of a story, the block of that story; with no recommendation, a problem and the end of that part |
 | `preflight` | Worktree for a dirty tree, model-spec override, active session; in the setup gate: an optional item, doc drift, a newer tool release (a timeout continues and changes nothing; for a config change of a new version it also records `keep`) | 10 min | — | recommended |
 | `plan_pick` | Which plan to run when several exist | never | — | waits |
 | `plan_review` | "Any changes?" after plan-only planning | 30 min | — | no changes |
@@ -165,13 +180,21 @@ expires before the user saw it.
   sends one driver notification. A `pending` flow has no conductor yet, so
   the triage head has no deadline until the chat shows it. When the notification fails or the system
   has no tool for it, it also sends the wake line to the chat of the flow. A head with no recommendation gets the
-  notification too, but no deadline: it waits for the user. A shown head that
+  notification too. With the key `recovery`, it ends after the response time, and
+  the driver goes on with a problem. A shown head that
   comes back to a new chat (`REPLAY`) keeps its deadline. A shown head with
   no reply comes back once as `REPOST` ("Reminders" below).
 - A recommendation that stops a story is taken as a block of that story, never as
   a stop of the flow. A driver question that no other story can replace (the
-  SIMPLE flow, the epic step, the design stage, a decision with no story) is added
-  with no recommendation, so its head gets the notification and no deadline.
+  SIMPLE flow, the epic step, the design stage, a decision with no story)
+  recommends the option that lets the flow go on, such as `Try again`. The timer
+  takes it one time. When the same thing fails again, the driver asks no second
+  question: it writes a problem and ends the flow `incomplete`.
+- A question that only the user can solve has no recommendation, such as `epic-user`
+  or a run that the user stopped. Its reason says that the driver records a problem
+  and goes on with no reply.
+- Each open question also ends after `answer_wait`, at each place in the queue
+  ("The Retry Limits" in `driver.md`).
 - `question extend <qid> --by 30m` gives more time; `--never` turns the
   auto-answer off.
 
@@ -215,8 +238,9 @@ Reply a number from 1 to 4. Reply wait for 30 more minutes.
 The flow waits for this answer.
 ```
 
-Use the clock time and the duration. A question with no auto-answer says
-that it waits for the user, with no clock time. For runner prompts, read
+Use the clock time and the duration. A question with no recommendation says
+`No default: no answer is taken for you`, with no clock time. Its reason says what
+happens with no reply. For runner prompts, read
 `auto_answer_in_s` from the report; it is null when auto-answer is off.
 A timer that the agent keeps (`ask-timer`) stores the form with `--text`.
 

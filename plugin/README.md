@@ -58,6 +58,41 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.13.0
+
+Version 2.13.0 documents that each flow ends. Before, a question of a simple flow,
+of the design stage or of the final pull request waited for you with no end. The
+change is in the CLI, so it needs a CLI that has it. The minimum CLI version of the
+plugin stays 1.1.0.
+
+```
+no reply ─┬─ recommended option ─► the driver takes it one time and goes on
+          └─ no option, or it was taken before ─► one problem ─► the flow ends
+
+end of the flow ─┬─ no open problem ─► normal pull request ──────────► `complete`
+                 └─ open problem ────► draft with a list of problems ─► `incomplete`
+```
+**Note:** the top part shows a question with no other story to go on. The bottom part
+shows the end of an epic with a merged story. Only you stop a flow, and only you
+merge the final pull request.
+
+| Case | Before | Now |
+|---|---|---|
+| A question of a simple flow, of the design stage or of the final pull request gets no reply | The flow waited with no end | The timer (`recovery`, 15 minutes) takes the recommended option one time, such as `Try again`. When that fails too, the flow ends `incomplete` |
+| A question with `recovery = never`, or with no chat | It waited with no end | It ends after `answer_wait` (24 hours) in `[limits]` |
+| A story of an epic is blocked or failed | The final pull request was a draft with no list of problems | The draft starts with `Do not merge yet` and lists each open problem with your action |
+| The final checks fail, and no fix attempt is left | You got a question with no timer | The final pull request becomes a draft with the list |
+| A run of a simple flow fails, and you do not reply | Nothing was published | The driver follows your publish choice: a draft, a pushed branch or nothing |
+| The watchdog gives up the conductor | The flow stayed open | The driver ends the flow `incomplete` (the end pass) |
+| You queue the last blocked story again, and it merges | The draft was marked ready | The same, and the driver removes the list of problems |
+
+A missing approval is no problem: the pull request stays a normal one. The driver does
+not change a draft that you marked ready.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), "The end of a part
+with no reply", "The epic step", "The end pass" and "The Done State", and in
+[response-times.md](skills/autopilot/references/response-times.md).
+
 ## What Is New in 2.12.0
 
 Version 2.12.0 documents the end of each long wait of a run, a planning session
@@ -412,13 +447,13 @@ or a lost chat loses no work.
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
 | COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At most 3 stories are active at a time. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
-| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes: the request is ready to merge when you get the report. |
+| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes. When you get the report, the request is ready to merge, or it is a draft that lists the open problems. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch, resolves the conflict and publishes the new commit. The conductor waits for the checks of this commit and then merges the story. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. With no reply, the story stays `blocked`, and its conflict is saved. The stories that do not need it go on. When you queue the story again, it goes on with its finished run. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged only when the checks of its commit permit it. A pull request whose host requires no check and shows none after `no_checks_wait` (5 minutes by default) is merged too. A missing `gh` or `glab`, or a pull request that the driver cannot read, merges nothing. The wait ends after `ci_wait` (4 hours). |
 | The checks give no result that permits the merge | A required check got no runner, did not end or was skipped, or the driver could not read the checks. The driver blocks this story only and asks no question. The problem in the flow log names your action. The other stories go on. Before the final pull request, the driver reads the checks one more time and merges the story when they permit it. |
-| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. Then read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
-| The record of a decision is lost | The driver reads it again, then takes the copy of the state mirror, then starts one new decision model. The other stories go on. With no result, that one story becomes `blocked`, and its reason names the command that queues it again. A simple flow, the design stage and the final pull request of an epic have no story to block: there you get a question with no timer. In a simple flow, a change request is refused with no question. When the driver has no access to the folder of the decision, the flow log names the folder: restore the access, and the flow goes on. |
+| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. The driver then ends the flow `incomplete`: it stops the sessions, keeps each branch and opens the final pull request when a story is merged. To continue before this end, read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
+| The record of a decision is lost | The driver reads it again, then takes the copy of the state mirror, then starts one new decision model. The other stories go on. With no result, that one story becomes `blocked`, and its reason names the command that queues it again. A simple flow, the design stage and the final pull request of an epic have no story to block: there you get a question that recommends a new try. With no reply, the driver takes it one time, and then the flow ends `incomplete`. In a simple flow, a change request is refused with no question. When the driver has no access to the folder of the decision, the flow log names the folder: restore the access, and the flow goes on. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
 | The chat is lost | A new chat finds the flow with `AP flow list --active` and continues with `AP flow next`. The open question comes back with its old deadline. |
 | The host has no background command | The chat runs `AP flow next --timeout 60` in short chunks in the foreground and never blocks on a question. The conductor does the work as in every host. |
@@ -487,16 +522,18 @@ branch. A story worktree lives only until its merge.
    ▲                                  │
    └── new work (see the note) ───────┘
 ```
-**Note:** the publish ends the flow. A new run, also after `AP resume`, opens it
+**Note:** the publish ends the flow, or a part that nobody can go on with. A `done`
+flow has the result `complete` or `incomplete`. A new run, also after `AP resume`, opens it
 again. A requeue and `AP flow conduct` open it too. A stopped flow or a merged
 final pull request keeps it closed.
 
 | Situation | Behavior |
 |---|---|
-| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. The conductor then merges the base into `epic/<slug>` and pushes it, and it corrects a conflict and failed checks. The flow is `done` only when the request can merge: no conflict, and its checks permit the merge. A manual `design publish` ends the flow at once. |
+| An epic is published, and every story is merged | `design publish` moves the epic to `docs/designs/completed/` and corrects the links to it. This commit is in the final pull request. The conductor then merges the base into `epic/<slug>` and pushes it, and it corrects a conflict and failed checks. The flow is `complete` only when the request can merge: no conflict, and its checks permit the merge. A manual `design publish` ends the flow at once. |
+| An epic ends with an open problem: a blocked story, a conflict or failed final checks | The flow is `done` and `incomplete`. The final pull request is a draft that starts with `Do not merge yet` and lists each problem with your action. With no merged story, no request opens. The epic stays in `docs/designs/` while a story is not merged. |
 | The run of a SIMPLE flow is done and published | The flow is `done`, also with "push only" and "keep it local". |
-| A run failed or was stopped, a push failed, or a story is not merged | The flow is not `done`, and the epic stays in `docs/designs/`. |
-| The flow is `done` | The chat writes the final report and stops its watcher. The hooks ask for no watcher. Nothing restarts a run or wakes the chat. The report of an epic comes only when its request is ready to merge. A conflict or a failed check is work to do, not an open item: if one appears before the report, the chat corrects it first. |
+| A run failed, a push failed or a question got no reply in a SIMPLE flow | The driver tries again, then it asks you. With no reply, the flow ends `incomplete`. A failed run is published as you chose: a draft, a pushed branch or nothing. |
+| The flow is `done` | The chat writes the final report and stops its watcher. The hooks ask for no watcher. Nothing restarts a run or wakes the chat. The report comes at each end, `complete` or `incomplete`. For `incomplete`, it names the open problems and your actions. For a `complete` epic, a conflict or a failed check that appears before the report is work to do, not an open item: the chat corrects it first. |
 | A flow is finished with no publish | Tell the chat. It runs `AP flow done --flow <flow>`. |
 
 ## Lost State
@@ -853,7 +890,7 @@ refuses any other reply to a choice and prints the form again.
 | No reply by the deadline | The recommended answer is taken and the closed line shows it. |
 | The chat was idle | A typed wake line (or a desktop notice) wakes it at the reminder time and at the deadline. |
 | The chat got a question but did not show it | `flow next` gives it again with the mark `NOT SHOWN`. The chat shows it, and the timer starts then. |
-| No chat watches the flow | The conductor starts the timer of the head question and sends a desktop notice. At the deadline the flow takes the recommended answer. A question with no recommendation waits for you. A chat that comes later shows the question with the time that is left. |
+| No chat watches the flow | The conductor starts the timer of the head question and sends a desktop notice. At the deadline the flow takes the recommended answer. A question of the driver with no recommendation ends too, and the driver goes on with a problem. A chat that comes later shows the question with the time that is left. |
 | A session or the conductor waits for your answer | `waiting for you: <qid>` in the flow line and on its update lines. |
 | An agent answers a critical question you never saw | The driver warns and writes the reason in the decision log. |
 
@@ -1165,7 +1202,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.12.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.13.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.1.0`): the Homebrew cask and the install scripts. The commands

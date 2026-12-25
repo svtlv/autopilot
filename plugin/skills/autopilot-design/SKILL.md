@@ -4,7 +4,7 @@ description: This skill should be used when the user runs "/autopilot-design" or
 argument-hint: "[task description | --convert <design file>]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, Skill
 metadata:
-  version: "2.12.0"
+  version: "2.13.0"
 ---
 
 # Autopilot Design
@@ -128,14 +128,17 @@ edit of the epic file.
 
 ## Step 3 — End the Flow
 
-The flow ends `done` when the epic pull request is ready to merge, or
-`stopped` after a no, a `reject` or a stop of the user. Write the final report
-as "End the Flow" in `orchestrator.md` says ("Reports for the User" in
-`report.md`), and only for a request that is ready to merge. A conflict, a
-failed check or a push on the epic branch is work to do, not an open item and
-not a question. If one appears between `done` and the report, correct it
-first. After a no, name the epic file: it stays in `docs/designs/`, and no
-story starts.
+The flow ends `done`, or `stopped` after a no, a `reject` or a stop of the user.
+Write the final report at each end, as "End the Flow" in `orchestrator.md` says
+("Reports for the User" in `report.md`):
+
+| End | The report |
+|---|---|
+| `done`, `complete` | The epic pull request is ready to merge. If a conflict or a failed check appears between `done` and the report, it is work to do, not an open item and not a question: correct it first |
+| `done`, `incomplete` | A problem is open: a story is blocked, the final checks failed, or the design stage had no result. Name each problem with the action of the user. A draft lists them when a story is merged |
+| `stopped` | After a no, name the epic file: it stays in `docs/designs/`, and no story starts |
+
+**Note:** `AP flow status --flow <flow>` gives `state` and `result`.
 
 ## Convert an svtlv Design
 

@@ -83,8 +83,8 @@ def unwatched(flow):
     watch that ended less than the watch gap ago, nobody does. Then this call runs the sweep (a
     shown head past its deadline takes its recommendation) and starts the timer of the head that
     is not shown (`shown_by: driver`) and sends one driver notification of it, so the user knows.
-    A head with no recommendation gets the mark and the notification too, but no deadline: it
-    waits for the user. A chat that comes later shows the same head with the time that is left.
+    A head with no recommendation gets the mark and the notification too, but no deadline in the
+    queue: `askdeadline` ends it. A chat that comes later shows the same head with the time that is left.
     The notice is marked (`driver_notified`) only when a way went through: the desktop notification
     or the wake line of the chat. When both fail, the next pass sends it again.
     Returns the qid whose timer started now, else None. A busy queue lock: the next pass tries

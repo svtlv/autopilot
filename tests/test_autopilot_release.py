@@ -84,6 +84,7 @@ class Release(unittest.TestCase):
 
 
 CURRENT_HEADING = f"## What Is New in {manifest('claude')['version']}"  # the part of the manifest version
+WAIT_HEADING = '## What Is New in 2.12.0'  # the end of each long wait
 RESTART_HEADING = '## What Is New in 2.11.0'  # the conductor restart
 PUBLISH_HEADING = '## What Is New in 2.10.0'  # the publish retry and the dirty epic worktree
 LOST_HEADING = '## What Is New in 2.9.0'  # the lost decision record
@@ -186,8 +187,19 @@ class WhatIsNew(unittest.TestCase):
         text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
         self.assertEqual(text.count(CURRENT_HEADING + '\n'), 1)
         self.assertLess(text.index('\n## Skills\n'), text.index(CURRENT_HEADING))
-        self.assertLess(text.index(CURRENT_HEADING), text.index(RESTART_HEADING))
+        self.assertLess(text.index(CURRENT_HEADING), text.index(WAIT_HEADING))
         part = whats_new(CURRENT_HEADING)
+        for word in ('`[limits]`', '`answer_wait`', '`recovery = never`', '`complete`', '`incomplete`',
+                     '`Do not merge yet`', 'publish choice', 'the end pass', '1.1.0'):
+            with self.subTest(word=word):
+                self.assertIn(word, part)
+        self.assertNotIn('--worker', part)
+
+    def test_the_part_of_2_12_0_names_the_end_of_each_long_wait(self):
+        text = (PLUGIN / 'README.md').read_text(encoding='utf-8')
+        self.assertEqual(text.count(WAIT_HEADING + '\n'), 1)
+        self.assertLess(text.index(WAIT_HEADING), text.index(RESTART_HEADING))
+        part = whats_new(WAIT_HEADING)
         for word in ('`[limits]`', '`usage_wait`', '`login_wait`', '`network_wait`',
                      '`agent_exit_wait`', '`agent_wait`', 'first loss', '1.1.0'):
             with self.subTest(word=word):
