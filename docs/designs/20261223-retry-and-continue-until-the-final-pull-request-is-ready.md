@@ -19,7 +19,7 @@
 | 6 | Start the conductor again for a story that is queued again | 2, 4 | done | `docs/plans/20261224-start-the-conductor-again-for-a-story-that-is-queued-again.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-6-start-the-conductor-again-for-a-story-th` | [#34](https://github.com/svtlv/autopilot/pull/34) |
 | 7 | Give each long wait of a session an end | 1 | done | `docs/plans/20261224-give-each-long-wait-of-a-session-an-end.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-7-give-each-long-wait-of-a-session-an-end` | [#36](https://github.com/svtlv/autopilot/pull/36) |
 | 8 | End each flow with its final pull request, as a draft while a problem is open | 3, 4, 5, 6, 7 | done | `docs/plans/20261224-end-each-flow-with-its-final-pull-request.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-8-end-each-flow-with-its-final-pull-reques` | [#37](https://github.com/svtlv/autopilot/pull/37) |
-| 9 | Report each problem and prove the recovery with whole flows | 8 | queued | — | — | — |
+| 9 | Report each problem and prove the recovery with whole flows | 8 | done | `docs/plans/20261225-report-each-problem-and-prove-the-recovery-with-whole-flows.md` | `feature/retry-and-continue-until-the-final-pull-request-is-ready-9-report-each-problem-and-prove-the-recove` | [#38](https://github.com/svtlv/autopilot/pull/38) |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
