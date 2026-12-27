@@ -60,8 +60,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 33. [Keep the NoChat epic scenario alive after a restart of its fake runner](20261213-autopilot-epic-scenario-repeated-prompt.md) (P3).
     The fake asks its prompt again after a restart, and the test answers only once.
 34. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
-- [Read `git log` output with no signature lines](20261224-autopilot-git-log-readers-and-show-signature.md) (P3).
-  With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).

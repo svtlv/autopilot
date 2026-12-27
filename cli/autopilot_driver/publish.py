@@ -128,10 +128,12 @@ def backlog_commit(folder, branch, before):
     if len(lines) != 1 or lines[0].split()[1:] != [before]:
         return None
     sha = lines[0].split()[0]
-    _, subject = common.run_quiet(['git', 'log', '-1', '--format=%s', sha], cwd=folder)
+    _, subject = common.run_quiet(['git', 'log', '--no-show-signature', '-1', '--format=%s', sha],
+                                  cwd=folder)
     if not (subject or '').startswith('docs(backlog): '):
         return None
-    _, files = common.run_quiet(['git', 'show', '--name-only', '--format=', sha], cwd=folder)
+    _, files = common.run_quiet(
+        ['git', 'show', '--no-show-signature', '--name-only', '--format=', sha], cwd=folder)
     return {'backlog': {'files': sorted((files or '').split('\n')) if files else [],
                         'commit': sha, 'message': subject}, 'tip': sha}
 

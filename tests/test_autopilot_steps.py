@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, journal, netwait, prhost, publish, remotes, reportfacts, steps)
+    hostenv, journal, netwait, prhost, publish, rebuild, remotes, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -850,6 +850,50 @@ class StoppedMerge(PublishRulesBase):
         step['published_ready'] = {'sha': '0' * 40, 'reasons': []}
         with self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
             self.check(step)
+
+
+class SignedCommits(FlowRepo):
+    """log.showSignature makes Git print lines that no reader of the driver may parse."""
+
+    def sign(self):
+        """Put a false SSH signature on HEAD (no key, no program starts); the new commit."""
+        body = subprocess.run(['git', 'cat-file', 'commit', 'HEAD'], cwd=self.repo, check=True,
+                              capture_output=True).stdout
+        signature = (b'\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n'
+                     b' -----END SSH SIGNATURE-----\n\n')
+        sha = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'],
+                             cwd=self.repo, input=body.replace(b'\n\n', signature, 1), check=True,
+                             capture_output=True).stdout.decode().strip()
+        git(self.repo, 'update-ref', 'HEAD', sha)
+        return sha
+
+    def signed(self, message):
+        git(self.repo, 'commit', '-q', '--allow-empty', '-m', message)
+        return self.sign()
+
+    def test_the_readers_find_signed_commits(self):
+        base = self.branch
+        git(self.repo, 'checkout', '-q', '-b', 'story')
+        story = self.signed('story work')
+        git(self.repo, 'checkout', '-q', '-b', 'epic/x', base)
+        git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge story', 'story')
+        merge = self.sign()
+        table = self.signed(epicmerge.table_message('1'))
+        self.write('docs/backlog/item.md', 'item\n')
+        git(self.repo, 'add', 'docs/backlog/item.md')
+        backlog = self.signed('docs(backlog): add one item')
+        git(self.repo, 'config', 'log.showSignature', 'true')
+        self.assertGreater(len(git(self.repo, 'log', '-1', '--format=%H').splitlines()), 1)
+
+        self.assertEqual(steps.commit_on(self.repo, table, 'docs(backlog): add one item'),
+                         {'commit': backlog})
+        self.assertEqual(epicmerge.merge_point(self.repo, story, 'epic/x'), merge)
+        self.assertEqual(epicmerge.trailer_commit(self.repo, merge, '1'), table)
+        self.assertEqual(publish.backlog_commit(self.repo, 'epic/x', table),
+                         {'backlog': {'files': ['docs/backlog/item.md'], 'commit': backlog,
+                                      'message': 'docs(backlog): add one item'}, 'tip': backlog})
+        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, base, 'epic/x')],
+                         [merge, table, backlog])
 
 
 class ServerErrors(unittest.TestCase):

@@ -268,8 +268,8 @@ def table_message(sid):
 
 def trailer_commit(wt, since, sid):
     """The table commit of sid after the commit since on the first-parent line, or None."""
-    out = git_ok(wt, 'log', '--first-parent', '--format=%H%x1f%B%x1e', f'{since}..HEAD',
-                 what='git log')
+    out = git_ok(wt, 'log', '--no-show-signature', '--first-parent', '--format=%H%x1f%B%x1e',
+                 f'{since}..HEAD', what='git log')
     for part in out.split('\x1e'):
         sha, _, body = part.strip().partition('\x1f')
         if f'{TRAILER}: {sid}' in body.splitlines():
@@ -280,8 +280,8 @@ def trailer_commit(wt, since, sid):
 def merge_point(wt, sha, branch):
     """The merge commit of sha on the first-parent line of branch, or None (it came in another
     way)."""
-    out = git_ok(wt, 'log', '--first-parent', '--format=%H %P', f'{sha}..refs/heads/{branch}',
-                 what='git log')
+    out = git_ok(wt, 'log', '--no-show-signature', '--first-parent', '--format=%H %P',
+                 f'{sha}..refs/heads/{branch}', what='git log')
     return next((line.split()[0] for line in out.splitlines() if sha in line.split()[2:]), None)
 
 

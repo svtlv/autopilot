@@ -106,15 +106,15 @@ Follow the rule for every task in "Development Approach".
 
 Follow the rule for every task in "Development Approach".
 
-- [ ] Add `--no-show-signature` to each `git log` call that the driver parses: `steps.commit_on`, `publish.backlog_commit`, `epicmerge.trailer_commit`, `epicmerge.merge_point`, `rebuild.merge_commits`, `changerun.made_before`, `progress.new_commits` and `report.git_summary`.
-- [ ] Add the same option to the `git reflog show` call of `place.run_work`.
-- [ ] Add the same option to the `git show` calls of a commit: `publish.backlog_commit` and `progress.commit_changes`. Do not change the `git show <ref>:<path>` calls.
-- [ ] Search `cli/autopilot_driver/` again for `'log'`, `'reflog'` and `'show'` to find a missed reader.
-- [ ] Add a test with `log.showSignature=true` and signed commits (false SSH signature). First assert that plain `git log` prints an extra line.
-- [ ] In the test, check `commit_on`, `merge_point`, `trailer_commit`, `backlog_commit` and `rebuild.merge_commits`.
-- [ ] Add one rule to `AGENTS.md`: each new `git log`, `git reflog show` or `git show` of a commit that the driver parses passes `--no-show-signature`.
-- [ ] Remove the backlog item and its line in `docs/backlog/README.md` in the commit of this task.
-- [ ] Run `python3 -m unittest tests.test_autopilot_steps tests.test_autopilot_change_run tests.test_autopilot_conductor_epic tests.test_autopilot` - must pass before task 4
+- [x] Add `--no-show-signature` to each `git log` call that the driver parses: `steps.commit_on`, `publish.backlog_commit`, `epicmerge.trailer_commit`, `epicmerge.merge_point`, `rebuild.merge_commits`, `changerun.made_before`, `progress.new_commits` and `report.git_summary`.
+- [x] Add the same option to the `git reflog show` call of `place.run_work`.
+- [x] Add the same option to the `git show` calls of a commit: `publish.backlog_commit` and `progress.commit_changes`. Do not change the `git show <ref>:<path>` calls.
+- [x] Search `cli/autopilot_driver/` again for `'log'`, `'reflog'` and `'show'` to find a missed reader.
+- [x] Add a test with `log.showSignature=true` and signed commits (false SSH signature). First assert that plain `git log` prints an extra line.
+- [x] In the test, check `commit_on`, `merge_point`, `trailer_commit`, `backlog_commit` and `rebuild.merge_commits`.
+- [x] Add one rule to `AGENTS.md`: each new `git log`, `git reflog show` or `git show` of a commit that the driver parses passes `--no-show-signature`.
+- [x] Remove the backlog item and its line in `docs/backlog/README.md` in the commit of this task.
+- [x] Run `python3 -m unittest tests.test_autopilot_steps tests.test_autopilot_change_run tests.test_autopilot_conductor_epic tests.test_autopilot` - must pass before task 4
 
 ### Task 4: Verify acceptance criteria
 
