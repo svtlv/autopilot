@@ -148,11 +148,13 @@ def recovery_end(rec):
 def ask(rec):
     """Cancel the open questions of the model, add the one driver question of a decision that
     gave up (none for a `review-choice` with no start left, and none for a decision that replaced a
-    lost one: `recovery_end`), then settle it. While the queue keeps a model question, the state stays
-    `asking` and the next pass tries again."""
+    lost one: `recovery_end`), then settle it. While the queue keeps a model question, or the owner
+    holds the flow, the state stays `asking` and a later pass tries again."""
     if not drop_questions(rec, 'the decision model gave up'):
         return None
     qid, end = None, recovery_end(rec)
+    if not end and not rec.get('abandoned') and flow_held(rec['flow']):
+        return None  # the question comes after the resume: a held flow takes none
     if end:  # the problem names the lost decision and its story: its caller knows that id only
         flow, did = decidestore.parse_ref(rec['recovery'])
         story = decidebudget.kept_starts(flow, did, flows.load_flow(flow) or {})[0]

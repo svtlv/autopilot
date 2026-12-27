@@ -269,6 +269,16 @@ class StoppedModel(ResumeCase):
         rec = self.advance(rec)
         self.assertEqual((rec['state'], len(self.launch.calls)), ('running', 2))
 
+    def test_a_failed_check_in_a_pause_asks_its_question_after_it(self):
+        rec = self.begin()
+        self.set_state('paused')
+        self.end(rec, result={'outcome': 'answered', 'summary': 'done'})  # no such session
+        rec = self.advance(rec)
+        self.assertEqual((rec['state'], rec['driver_question']), ('asking', None))
+        self.set_state('active')
+        rec = self.advance(rec)
+        self.assert_gave_up(rec, 'session')
+
     def test_a_launch_in_a_held_flow_waits_for_the_resume(self):
         with mock.patch.object(decideroute, 'announce', lambda *a: self.set_state('paused')):
             rec = self.begin()

@@ -34,7 +34,8 @@ Rules:
   `gave-up` with no launch and no question. The window that stays is the time inside
   `launch_supervisor`; the flow lock of the launch covers it.
 - While the owner holds the flow (`flows.HELD_STATES`), `launch` and `after_end` keep the decision
-  open: no launch and no `gave-up`, and the pass after `flow resume` goes on.
+  open: no launch and no `gave-up`, and the pass after `flow resume` goes on. A failed check of a
+  result then stays `asking` until that pass asks the driver question.
 - The command and its rights, never wider than those of a ralphex agent, are in `decidecommand`. The
   read of the result opens a regular file only (no link, no FIFO) and reads at most
   `RESULT_BYTES + 1`.
