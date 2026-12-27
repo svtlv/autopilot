@@ -134,10 +134,12 @@ Follow the rule for every task in "Development Approach".
 
 Follow the rule for every task in "Development Approach".
 
-- [ ] In the `publish` row of `driver.md`, add `published_ready` to the recorded story fields.
-- [ ] In the `design merge` row, describe the stopped story, the two errors and their steps. Say that this needs CLI 1.3.0; an older CLI refuses each stopped story.
-- [ ] In the same row, tell the reader to run `AP --version` before the `design merge` of a stopped story. For a version older than 1.3.0, give the upgrade step of `plugin/skills/autopilot-setup/references/install.md` and do not merge until the upgrade is done.
-- [ ] Raise the plugin version to the next free number (2.15.0 if no other story merged first) in both manifests, each `SKILL.md` and the table of `README.md`.
-- [ ] Update the section "What Is New" and the status line of `plugin/README.md` for the new version.
-- [ ] Do not change `plugin/scripts/cli-versions.json`, `cli/autopilot_driver/data/VERSION` or `docs/releases/`. Story 7 owns them.
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract` - must pass
+- [x] In the `publish` row of `driver.md`, add `published_ready` to the recorded story fields.
+- [x] In the `design merge` row, describe the stopped story, the two errors and their steps. Say that this needs CLI 1.3.0; an older CLI refuses each stopped story.
+- [x] In the same row, tell the reader to run `AP --version` before the `design merge` of a stopped story. For a version older than 1.3.0, give the upgrade step of `plugin/skills/autopilot-setup/references/install.md` and do not merge until the upgrade is done.
+- [x] Raise the plugin version to the next free number (2.15.0 if no other story merged first) in both manifests, each `SKILL.md` and the table of `README.md`.
+- [x] Update the section "What Is New" and the status line of `plugin/README.md` for the new version.
+- [x] Do not change `plugin/scripts/cli-versions.json`, `cli/autopilot_driver/data/VERSION` or `docs/releases/`. Story 7 owns them.
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract` - must pass
+
+Note: the contract test reported `AP --version` as an unknown command. This task also changes the scanner in `tests/test_plugin_contract.py`.
