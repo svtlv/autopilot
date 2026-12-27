@@ -15,7 +15,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, flowdone, flows, retry, simplestory, wake, wakecmd, wakeplan)
+    common, conductrec, flowdone, flows, retry, simplestory, waiting, wake, wakecmd,
+    wakeplan)
 from autopilot_driver.supervisor import attention  # noqa: E402
 import test_autopilot_wake as wakes  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -59,7 +60,7 @@ class Result(FlowState):
         with flows.edit_flow(self.flow) as info:
             self.assertIsNone(flowdone.close(info, 'the test ends it'))
         result = flows.load_flow(self.flow)['result']
-        self.assertEqual(flows.status(self.flow)['result'], result)  # the chat reads it there
+        self.assertEqual(waiting.status(self.flow)['result'], result)  # the chat reads it there
         return result
 
     def states(self):

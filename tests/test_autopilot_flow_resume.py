@@ -27,7 +27,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
-    decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowreopen,
+    decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowhalt, flowreopen,
     flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
     steps, wakeplan, watchdogjob, worktree)
 from autopilot_driver.answers import prompt_key  # noqa: E402
@@ -925,7 +925,7 @@ class Sessions(SessionCase):
         with flows.edit_flow(self.flow) as info:
             info.pop('halt')
             info['stop']['t'] += DAY  # a second `flow stop` of that version wrote a later time
-        self.assertEqual(flowcmd.halt_sessions(self.info()), ['new'])
+        self.assertEqual(flowhalt.halt_sessions(self.info()), ['new'])
         self.assertEqual(list(self.resumed(self.resume_flow())), ['new'])
 
     def test_each_run_of_an_epic_goes_on_one_time_also_after_a_kill(self):
@@ -1131,6 +1131,45 @@ class Revive(SessionCase):
                           for name in ('changed.sh', 'missing.sh')],
                          ['of the user\n', 'of the repository\n'])
 
+    @unittest.skipIf(os.name == 'nt', 'a symbolic link needs a right on Windows')
+    def test_a_link_of_the_branch_gets_no_config_outside_the_worktree(self):
+        step = self.epic(('1',))['1']
+        folder = Path(step['worktree'])
+        script = self.repo / '.ralphex' / 'scripts' / 'review.sh'  # no Git file
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text('#!/bin/sh\n', encoding='utf-8')
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        (outside / 'scripts').mkdir()
+        for name, target in (('.ralphex', outside),
+                             ('.ralphex/scripts/review.sh', outside / 'new.sh')):
+            with self.subTest(name):
+                link = folder / name
+                if link.is_dir():
+                    shutil.rmtree(link)
+                link.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(target, link)
+                with self.assertRaisesRegex(flows.FlowError, 'symbolic link'):
+                    self.revive(folder, step['branch'])
+                self.assertEqual(sorted(p.name for p in outside.rglob('*')), ['scripts'])
+                link.unlink()
+
+    @unittest.skipIf(os.name == 'nt', 'a symbolic link needs a right on Windows')
+    def test_a_folder_at_the_config_path_gets_no_copy(self):
+        step = self.epic(('1',))['1']
+        folder = Path(step['worktree'])
+        script = self.repo / '.ralphex' / 'scripts' / 'review.sh'  # no Git file
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text('#!/bin/sh\n', encoding='utf-8')
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, ignore_errors=True)
+        there = folder / '.ralphex' / 'scripts' / 'review.sh'
+        there.mkdir(parents=True)
+        os.symlink(outside / 'new.sh', there / 'review.sh')
+        with self.assertRaisesRegex(flows.FlowError, 'is a folder'):
+            self.revive(folder, step['branch'])
+        self.assertEqual(list(outside.iterdir()), [])
+
     def test_a_branch_that_is_not_of_the_flow_gets_no_worktree(self):
         step = self.epic(('1',))['1']
         folder, branch = Path(step['worktree']), step['branch']
@@ -1193,6 +1232,33 @@ class Left(SessionCase):
             self.pass_of_conductor()
         stages.assert_called_once()
         self.assertEqual([source for source, _ in self.launched], ['r1'])
+        self.assertNotIn('resuming', self.info())
+
+    def test_a_session_whose_story_is_not_recorded_stays_until_it_is(self):
+        stories = self.epic(('1',))
+        self.session('s1', repo=stories['1']['worktree'], step=1)
+        self.stop_flow()
+        busy = mock.patch.object(flowresume.control, 'record_step',
+                                 side_effect=common.LockTimeout('the flow is busy'))
+        with busy:
+            [refused] = self.resume_flow()['refused_sessions']
+        self.assertIn('the flow is busy', refused['reason'])
+        self.assertEqual(self.info()['resuming'], ['s1'])
+        out = flowresume.finish(self.flow)
+        self.assertEqual([r['session'] for r in out['resumed']], ['s1'])
+        self.assertEqual([source for source, _ in self.launched], ['s1'])
+        self.assertEqual(self.info()['steps']['1']['session'], refused['new'])
+        self.assertEqual(self.info()['resuming'], [])
+
+    def test_a_story_that_cannot_record_its_new_session_is_reported(self):
+        stories = self.epic(('1',))
+        self.session('s1', repo=stories['1']['worktree'], step=1)
+        self.stop_flow()
+        with mock.patch.object(flowresume.control, 'record_step',
+                               side_effect=flows.FlowError('the flow has no step 1')):
+            [refused] = self.resume_flow()['refused_sessions']
+        self.assertEqual((refused['session'], refused['reason']), ('s1', 'the flow has no step 1'))
+        self.assertIn('new', refused)
         self.assertNotIn('resuming', self.info())
 
     def test_a_refusal_shows_no_secret_of_a_failed_start(self):

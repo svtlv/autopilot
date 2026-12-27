@@ -34,7 +34,7 @@ import re
 
 from . import common, decidejob, ini, routing, sideplace
 from .backlog import same_path
-from .flows import PENDING, QUIET_STATES, FlowError, require_flow
+from .flows import PENDING, QUIET_STATES, STOP_STATES, FlowError, require_flow
 from .worktree import bytes_state, dirty_snapshot, without_runner
 
 RECORD = 'side.json'
@@ -240,7 +240,11 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
         task = tasks[sid]
         task['work'] = dict(work)
         if task['state'] == 'starting':
-            task['state'] = 'running'
+            # `flow stop` can have set the state and not marked the task yet
+            if require_flow(flow).get('state') in STOP_STATES:
+                task.update(state='stopped', ended=common.now())
+            else:
+                task['state'] = 'running'
     if task['state'] != 'running':  # `flow stop` came while the work place was made
         raise FlowError(f'flow {flow} stopped while side task {sid} started: the task is '
                         f"{task['state']}; start no subagent for it")
@@ -485,15 +489,20 @@ def list_tasks(flow):
     return [public(flow, task, now) for task in tasks_of(flow).values()]
 
 
-def mark_stopped(flow):
+def mark_stopped(flow, wanted=None):
     """`flow stop`: each `starting` or `running` task becomes `stopped`. It does not stop the
-    subagent (the chat does that), and a result file stays readable. The ids marked."""
-    if not any(t.get('state') in OPEN for t in tasks_of(flow).values()):
-        return []
-    stopped = []
-    with edit(flow) as tasks:
+    subagent (the chat does that), and a result file stays readable. wanted: asked under
+    `side.lock`, False when a resume overtook the stop; no task changes then. The ids marked."""
+    folder, stopped = common.flow_dir(flow), []
+    # the lock first: a `start` that passed `check_flow` under it has not saved its task yet
+    with common.file_lock(folder / LOCK):
+        if wanted and not wanted():
+            return []
+        tasks = tasks_of(flow)
         for sid, task in tasks.items():
             if task.get('state') in OPEN:
                 task.update(state='stopped', ended=common.now())
                 stopped.append(sid)
+        if stopped:
+            common.write_json(folder / RECORD, {'tasks': tasks})
     return stopped

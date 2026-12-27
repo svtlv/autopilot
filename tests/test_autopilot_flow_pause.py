@@ -9,6 +9,7 @@ import io
 import json
 import os
 import sys
+import threading
 import types
 import unittest
 import unittest.mock as mock
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
-    endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, loginwait, qnudge, questions,
+    delivery, endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, loginwait, qnudge, questions,
     recover, side, termreport, termwatch, watch)
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
@@ -192,14 +193,204 @@ class Settle(PauseCase):
         self.assertTrue(self.inbox(run)[0]['pause'])
         self.assertEqual(self.info()['halt']['sessions'], [RUN])
 
-    def test_a_queued_stop_gets_no_second_request_and_its_session_is_in_the_halt(self):
+    def test_a_queued_pause_gets_no_second_request_and_its_session_is_in_the_halt(self):
         run = self.session(RUN)
         st = common.read_json(run / 'state.json')
-        common.write_json(run / 'state.json', dict(st, stop_after=True))
+        common.write_json(run / 'state.json', dict(st, stop_after='pause'))
         self.edit_flow_json(self.flow, state='pausing', halt={'kind': 'pause', 'sessions': []})
         flowcmd.settle_stop(self.flow)
         self.assertEqual(self.inbox(run), [])
         self.assertEqual(self.info()['halt']['sessions'], [RUN])
+
+    def test_a_stop_after_the_task_that_was_queued_before_gets_the_pause_too(self):
+        run = self.session(RUN)
+        st = common.read_json(run / 'state.json')
+        common.write_json(run / 'state.json', dict(st, stop_after=True))  # of a change batch
+        self.edit_flow_json(self.flow, state='pausing', halt={'kind': 'pause', 'sessions': []})
+        for _ in range(2):  # the second call finds the queued pause
+            flowcmd.settle_stop(self.flow)
+            self.assertEqual([msg.get('pause') for msg in self.inbox(run)], [True])
+
+    def test_a_late_settle_of_a_stop_changes_nothing_after_a_resume_or_a_new_stop(self):
+        stop = {'kind': 'stop', 'sessions': []}
+        for state, t in (('active', 1), ('stopping', 2)):
+            with self.subTest(state):
+                self.edit_flow_json(self.flow, state='stopping', halt=dict(stop, t=1))
+                qid = self.add()
+
+                def other(flow):  # other commands end this stop before the lock
+                    self.edit_flow_json(flow, state=state, halt=dict(stop, t=t))
+                    return False
+                with mock.patch.object(flowcmd, 'refuse_changes', other):
+                    self.assertIsNone(flowcmd.settle_stop(self.flow))
+                self.assertEqual((self.flow_state(), self.question(qid)['state']),
+                                 (state, 'open'))
+
+    def test_the_stop_cancels_its_questions_before_a_resume_can_take_the_queue_lock(self):
+        self.edit_flow_json(self.flow, state='stopping')
+        qid = self.add()
+        real, held = questions.delivery.cancel_one, []
+
+        def check(*args):
+            with self.assertRaises(common.LockTimeout):
+                with watch.queue_lock(self.flow, wait=0):
+                    pass
+            held.append(self.flow_state())
+            real(*args)
+        real_edit = flowcmd.edit_flow
+
+        @contextlib.contextmanager
+        def edit(flow):
+            with real_edit(flow) as info:
+                yield info
+                if info.get('state') == 'stopped':
+                    with self.assertRaises(common.LockTimeout):
+                        with watch.queue_lock(flow, wait=0):
+                            pass
+                    held.append('write')
+        with mock.patch.object(questions.delivery, 'cancel_one', check), \
+                mock.patch.object(flowcmd, 'edit_flow', edit):
+            flowcmd.settle_stop(self.flow)
+        self.assertEqual(held, ['stopping', 'write'])
+        self.assertEqual(self.question(qid)['state'], 'cancelled')
+
+    def test_a_kill_during_the_cancel_of_the_questions_keeps_the_flow_stopping(self):
+        self.edit_flow_json(self.flow, state='stopping')
+        qid = self.add()
+        with mock.patch.object(questions.delivery, 'cancel_one', side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            flowcmd.settle_stop(self.flow)
+        self.assertEqual(self.flow_state(), 'stopping')
+        flowcmd.settle_stop(self.flow)
+        self.assertEqual((self.flow_state(), self.question(qid)['state']), ('stopped', 'cancelled'))
+
+    def test_a_stop_that_a_resume_overtook_ends_no_new_work(self):
+        self.session(RUN)
+        qid = self.add()
+
+        def resumed(flow, wanted):  # other commands end this stop and resume the flow
+            self.edit_flow_json(flow, state='active', reopened=1,
+                                workers={'new': {'state': 'active'}})
+        with mock.patch.object(flowcmd.side, 'mark_stopped', resumed), \
+                mock.patch.object(flowcmd, 'stop_session') as stop:
+            out = flowcmd.stop_flow(self.flow)
+        stop.assert_not_called()
+        self.assertEqual((out['cancelled'], out['stopped_claims']), ([], []))
+        self.assertEqual(self.question(qid)['state'], 'open')
+        self.assertEqual(self.info()['workers']['new']['state'], 'active')
+
+    def test_a_late_stop_cancels_nothing_while_a_resume_or_a_new_stop_is_at_work(self):
+        halted = {'kind': 'stop', 't': 0}
+        for state, halt in (('stopped', None), ('stopping', halted)):  # a resume, then a new stop
+            with self.subTest(state):
+                self.edit_flow_json(self.flow, state='active')
+                asked = []
+
+                def overtaken(flow, wanted):  # `reopened` is not written yet
+                    kept = halt or self.info()['halt']
+                    self.edit_flow_json(flow, state=state, halt=kept,
+                                        workers={'new': {'state': 'active'}})
+                    asked.append(self.add(f'Again in {state}?'))
+                with mock.patch.object(flowcmd.side, 'mark_stopped', overtaken), \
+                        mock.patch.object(flowcmd, 'settle_stop', return_value=None):
+                    out = flowcmd.stop_flow(self.flow)
+                self.assertEqual((out['cancelled'], out['stopped_claims']), ([], []))
+                self.assertEqual(self.question(asked[0])['state'], 'open')
+
+    def test_the_side_tasks_are_stopped_before_the_flow_is_stopped(self):
+        no_router(self)
+        task = side.start(self.flow, 'read the logs', 'claude')['id']
+        # the command that stops the flow has not marked the task yet
+        self.edit_flow_json(self.flow, state='stopping')
+        flowcmd.settle_stop(self.flow)
+        self.assertEqual((self.flow_state(), side.tasks_of(self.flow)[task]['state']),
+                         ('stopped', 'stopped'))
+
+    def test_a_stop_marks_a_side_task_whose_start_has_not_saved_it_yet(self):
+        no_router(self)
+        real_mark, real_new = side.mark_stopped, side._new_task
+        for killed in (False, True):  # a kill of `start`: only the stop can mark the task then
+            with self.subTest(killed=killed):
+                self.edit_flow_json(self.flow, state='active')
+                entered, threads = threading.Event(), []
+
+                def mark(*args):
+                    entered.set()
+                    return real_mark(*args)
+
+                def stop_now(*args):  # `flow stop` comes after the check of `start`
+                    threads.append(threading.Thread(target=flowcmd.stop_flow, args=(self.flow,)))
+                    threads[0].start()
+                    self.assertTrue(entered.wait(30))
+                    threads[0].join(0.5)  # it waits for side.lock, which `start` holds here
+                    return real_new(*args)
+
+                def crash(name):
+                    if killed and name == 'side.placed':
+                        raise Killed
+                with mock.patch.object(flowcmd.side, 'mark_stopped', mark), \
+                        mock.patch.object(side, '_new_task', stop_now), \
+                        mock.patch.object(common, 'crash_point', crash):
+                    with self.assertRaises(Killed if killed else flows.FlowError):
+                        side.start(self.flow, 'read the logs', 'claude')
+                    threads[0].join(30)
+                states = {t['state'] for t in side.tasks_of(self.flow).values()}
+                self.assertEqual(states, {'stopped'})
+
+    def test_a_late_stop_marks_no_side_task_that_started_after_a_resume(self):
+        no_router(self)
+        real, started = side.mark_stopped, []
+
+        def resumed(flow, wanted):  # other commands end this stop, resume and start a side task
+            self.edit_flow_json(flow, state='active', reopened=1)
+            started.append(side.start(flow, 'read the logs', 'claude')['id'])
+            return real(flow, wanted)
+        with mock.patch.object(flowcmd.side, 'mark_stopped', resumed):
+            flowcmd.stop_flow(self.flow)
+        self.assertEqual(side.tasks_of(self.flow)[started[0]]['state'], 'running')
+
+    def test_a_late_pause_sends_nothing_to_the_runners_of_a_resumed_flow(self):
+        run = self.session(RUN)
+
+        def resume():  # other commands end the pause and resume the flow
+            self.edit_flow_json(self.flow, state='active', reopened=1)
+        with mock.patch.object(common, 'crash_point',
+                               lambda name: name == 'pause.written' and resume()):
+            self.assertEqual(flowcmd.pause_flow(self.flow)['sessions'], [])
+        self.assertEqual(self.inbox(run), [])
+
+        real = flowcmd.halt_ids
+        for state, t in (('active', 1), ('pausing', 2)):  # a resume, then also a new pause
+            with self.subTest(state):
+                self.edit_flow_json(self.flow, state='pausing', halt={'kind': 'pause', 't': 1})
+
+                def late(flow):
+                    self.edit_flow_json(flow, state=state, halt={'kind': 'pause', 't': t})
+                    return real(flow)
+                with mock.patch.object(flowcmd, 'halt_ids', late):
+                    self.assertIsNone(flowcmd.settle_stop(self.flow))
+                self.assertEqual((self.inbox(run), self.flow_state()), ([], state))
+
+    def test_no_resume_comes_during_the_refusal_of_the_change_requests(self):
+        flow_lock = common.flow_dir(self.flow) / 'flow.lock'
+        self.edit_flow_json(self.flow, state='stopping', kind='simple')
+        seen = []
+
+        def refuse(flow, *args, **kwargs):
+            seen.append(bool(common.lock_owner(flow_lock)))
+        with mock.patch.object(flowcmd.changes, 'pending', return_value=[{'id': 'c1'}]), \
+                mock.patch.object(flowcmd.changes, 'refuse', refuse), \
+                mock.patch.object(flowcmd, 'open_batch', return_value=False):
+            flowcmd.refuse_changes(self.flow)
+        self.assertEqual(seen, [True])
+
+        def route(conductor, rec, info):
+            seen.append(conductrec.locked(conductor.flow))
+            return False
+        with mock.patch.object(flowcmd, 'open_batch', return_value=True), \
+                mock.patch.object(flowcmd.changeapply, 'route', route):
+            self.assertFalse(flowcmd.refuse_changes(self.flow))
+        self.assertEqual(seen, [True, True])
 
     def test_a_git_command_or_a_child_of_a_killed_publish_keeps_the_flow_pausing(self):
         ops = self.session(RUN, status='done') / 'ops'
@@ -247,6 +438,79 @@ class Timers(PauseCase):
         questions.list_questions(self.flow)
         askdeadline.expire(self.flow)
         self.assertNotIn('open', [self.question(q)['state'] for q in (shown, plain)])
+
+    def test_a_question_that_is_not_asked_stays_open_while_the_flow_is_held_by_a_pause(self):
+        with mock.patch.dict(os.environ, {'AUTOPILOT_TIMEOUTS': 'decide=0'}):
+            for state in flows.PAUSE_STATES:
+                with self.subTest(state):
+                    self.edit_flow_json(self.flow, state=state)
+                    qid = questions.add(self.flow, 'driver', f'Implement in {state}?', 'why',
+                                        'decide', kind='yesno', recommend=1)['qid']
+                    self.assertEqual(self.question(qid)['state'], 'open')
+            self.edit_flow_json(self.flow, state='active')  # the resume takes it
+            questions.list_questions(self.flow)
+            self.assertEqual({q['state'] for q in flows.flow_questions(self.flow)}, {'answered'})
+
+    def test_a_stop_after_a_long_pause_cancels_the_questions_and_answers_none(self):
+        for after_task in (False, True):
+            with self.subTest(after_task=after_task):
+                self.edit_flow_json(self.flow, state='active')
+                shown = self.add(f'Which store, {after_task}?')
+                questions.shown(shown)
+                self.age(shown)
+                self.edit_flow_json(self.flow, state='paused')
+                flowcmd.stop_flow(self.flow, after_task=after_task)
+                q = self.question(shown)
+                self.assertEqual((q['state'], q['answer']), ('cancelled', None))
+
+    def test_only_a_session_question_of_a_stop_after_the_task_takes_its_time(self):
+        session = {'session': 's'}
+        for state in flows.HELD_STATES:
+            with self.subTest(state):
+                info = {'state': state, 'stop': {'after_task': True}}
+                self.assertEqual(flows.takes_auto(info, session), state == 'stopping')
+                self.assertFalse(flows.takes_auto(info, {'session': None}))
+                self.assertFalse(flows.takes_auto(dict(info, stop={}), session))
+        self.assertTrue(flows.takes_auto({'state': 'active'}, {}))
+
+    def test_after_a_stop_after_the_task_a_session_question_passes_a_driver_question(self):
+        run = self.session(RUN)
+        st = common.read_json(run / 'state.json')
+        common.write_json(run / 'state.json', dict(st, status='waiting', waiting={
+            'id': 1, 'kind': 'question', 'question': 'Which?', 'options': ['SQLite', 'Files']}))
+        driver = self.add('Go on?')
+        asked = questions.add(self.flow, 'driver', 'Which store?', 'fewer services', 'choice',
+                              recommend=1, session=RUN, prompt=1)['qid']
+        questions.shown(driver)
+        flowcmd.stop_flow(self.flow, after_task=True)
+        self.age(driver)
+        self.assertEqual(flows.queue_summary(self.flow)['head'], asked)  # status and list
+        listed = questions.list_questions(self.flow)
+        self.assertEqual((listed['head'], [q['position'] for q in listed['questions']]),
+                         (asked, [2, 1]))
+        # no watcher: the conductor stays while the runner waits, and it starts the timer
+        process = conductor.Conductor(self.flow)
+        self.assertIsNone(process.step())
+        self.assertEqual(self.question(asked)['shown_by'], 'driver')
+        self.age(asked)
+        process.step()
+        self.assertEqual([self.question(q)['state'] for q in (driver, asked)],
+                         ['open', 'answered'])
+        self.assertEqual(self.question(asked)['answer']['by'], 'auto')
+        self.assertEqual(process.step()['conductor'], 'quiet')  # no runner waits any more
+
+    def test_a_stop_writes_its_state_under_the_queue_lock(self):
+        real, seen = flowcmd.queue_lock, []
+
+        @contextlib.contextmanager
+        def lock(flow, wait=None):
+            with real(flow, wait=wait):
+                before = self.flow_state()
+                yield
+                seen.append((before, self.flow_state()))
+        with mock.patch.object(flowcmd, 'queue_lock', lock):
+            flowcmd.stop_flow(self.flow, after_task=True)
+        self.assertEqual(seen[0], ('active', 'stopping'))
 
     def test_a_pause_between_the_conductor_pass_and_the_expiry_ends_no_question(self):
         plain = self.add('Go on?', recommend=None)

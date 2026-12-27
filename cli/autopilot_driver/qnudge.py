@@ -20,7 +20,8 @@ import time
 from . import common, qshow, questions, timing
 from .common import now, read_json, write_json
 from .flows import (
-    DONE, FlowError, flow_questions, load_flow, PAUSE_STATES, run_flow_command, watcher_state)
+    DONE, FlowError, flow_questions, load_flow, PAUSE_STATES, run_flow_command, takes_auto,
+    watcher_state)
 from .wake import deliver, notify, own_agent, own_tab, reach_chat, wake_mode
 from .watch import queue_lock
 
@@ -96,11 +97,12 @@ def unwatched(flow):
         return None
     try:
         with queue_lock(flow, wait=0):
-            if (load_flow(flow) or {}).get('state') in PAUSE_STATES:  # read under the lock
+            info = load_flow(flow) or {}  # read under the lock
+            if info.get('state') in PAUSE_STATES:
                 return None
             listed = questions.sweep(flow)
             head = questions.head_of(listed)
-            if head is None:
+            if head is None or not takes_auto(info, head):  # a stopped flow starts no timer
                 return None
             if head.get('shown'):
                 # a mark of an earlier pass that stopped before its notice: send it now

@@ -173,12 +173,19 @@ def refuse_dirty(wt, rule):
 
 def copy_configs(source, target, keep=False):
     """Copy the untracked configs of source into the worktree target (no commit). keep: a file
-    that the target has stays as it is."""
+    that the target has stays as it is. FlowError before a write through a symbolic link of the
+    target, or into a folder at the path of the file (the copy would go into it): the branch can
+    hold a link that leads out of the worktree."""
     copied = []
     for name in untracked_configs(source):
         src, dst = Path(source) / name, Path(target) / name
         if dst.is_file() and (keep or dst.read_bytes() == src.read_bytes()):
             continue
+        parts = Path(name).parts
+        if dst.is_dir() or any(Path(target, *parts[:n]).is_symlink()
+                               for n in range(1, len(parts) + 1)):
+            raise FlowError(f'the config {name} is not copied to {target}: its path there is a '
+                            'folder or has a symbolic link; remove it')
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         copied.append(name)

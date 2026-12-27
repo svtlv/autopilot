@@ -45,6 +45,9 @@ Rules:
   timer of the head question, and the sweep takes its recommendation at the deadline.
 - Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
   timer: each pass runs `askdeadline.expire` first.
+- The process of a quiet flow ends. One exception: after `flow stop --after-task` it stays while a
+  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` starts its
+  timer when no chat watches.
 - The stop path saves the continuation point (`conductrec.save_point`), writes the record `stopped`,
   releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
   active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
@@ -228,6 +231,9 @@ class Conductor:
                 if rec and rec.get('state') not in conductrec.FINAL and \
                         flowdone.end_record(self.flow):  # a run can open the flow: go on then
                     self.leases.release()  # a kill came after the end of the flow
+            if self.runner_waits(info):  # stop --after-task: the queue still needs its timer
+                qnudge.unwatched(self.flow)
+                return None
             return self.result('quiet', reason=f"the flow is {(info or {}).get('state')}")
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
@@ -254,6 +260,16 @@ class Conductor:
         if (rec.get('check') or {}).get('file'):
             return self.check(rec)
         return self.design(rec)
+
+    def runner_waits(self, info):
+        """True after `flow stop --after-task` while a live runner waits on a question of the
+        queue. The queue holds the safety deadline of its prompt, so with no watcher only this
+        process starts the timer of the question."""
+        if (info or {}).get('state') != 'stopping':
+            return False
+        live = {s['session'] for s in flows.flow_sessions(self.flow) if s['alive']}
+        return any(q.get('session') in live and flows.takes_auto(info, q)
+                   for q in flows.queue_of(flows.flow_questions(self.flow)))
 
     def epic_path(self, rel):
         return epicexplain.resolve_epic(self.flow, rel)

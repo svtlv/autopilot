@@ -58,7 +58,7 @@ from .watch import (
 from .wake import host_session_id, own_agent, own_tab, targets_of
 from .flows import (
     DONE, FlowError, QUIET_STATES, STOP_STATES, edit_flow, lapsed_workers, lease_file, load_flow,
-    require_flow, unanswered)
+    queue_of, require_flow, unanswered)
 from .flowcmd import settle_stop
 from .flowtext import flow_text, progress_lines, skipped_line, tag
 from .questions import poll as poll_queue, unmark_reminder
@@ -281,8 +281,7 @@ class FlowWatch:
         With nothing found (the timeout), a session that has routine lines stays as it is."""
         last, cur = self.last, self.cursor
         self.moves, held = [], False
-        workers, waiting_sessions = waiting.waiting_map(
-            self.flow, [q for q in last['questions'] if unanswered(q)])
+        workers, waiting_sessions = waiting.waiting_map(self.flow, queue_of(last['questions']))
         updates = [skipped_line(d) for d in found.get('not_asked') or []]
         updates += [f"♻ {d.get('text')}" for d in found.get('restored') or []]
         updates += found.get('changes') or []

@@ -45,9 +45,9 @@ Rules:
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`, `side`,
-`simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and `conductor`
-import it.
+`flowhalt`, `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`,
+`side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and
+`conductor` import it.
 """
 import contextlib
 import io
@@ -58,11 +58,11 @@ from . import (
     changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
     journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
-from .flowcmd import halt_sessions
+from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
 
-MARK = flowcmd.RESUMING  # of flow.json: the sessions of a resume that is not complete
+MARK = RESUMING  # of flow.json: the sessions of a resume that is not complete
 ENDED_STEPS = ('done', 'failed', 'blocked')  # a story in one of these states takes no runner
 OLD_CONDUCTOR_S = 30  # the longest wait for an old conductor of a held flow: it ends at once
 WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}  # the state that a resume waits for
@@ -156,12 +156,7 @@ def open_flow(flow):
         for key in ('stop', 'result', 'reported'):
             info.pop(key, None)
     common.crash_point('resume.opened')
-    flowcmd.flow_note(flow, flowcmd.RESUMED_NOTE, 'the owner resumed it', by='user')
-
-
-def halt_time(info):
-    """When the newest stop or pause of the flow came; None for one of an older version."""
-    return (info.get('halt') or {}).get('t')
+    flowcmd.flow_note(flow, RESUMED_NOTE, 'the owner resumed it', by='user')
 
 
 def mark(flow):
@@ -247,8 +242,9 @@ def restart_times(flow):
 
 def finish(flow):
     """Continue each session of the mark `resuming` one time: {resumed: [{session, new}],
-    refused: [{session, reason}]}. A session leaves the mark when it is handled; one that another
-    command moves now stays for the next call. A removed epic worktree is made again first. A held
+    refused: [{session, reason}]}. A refused line with `new` has a session that its story does not
+    record. A session leaves the mark when it is handled; one that another command moves now, or
+    with a story to record, stays for the next call. A removed epic worktree is made again first. A held
     flow, or a flow with no mark: nothing. The working folder stays."""
     done = {'resumed': [], 'refused': []}
     revive_epic(flow)
@@ -264,7 +260,7 @@ def finish(flow):
             done['refused' if 'reason' in line else 'resumed'].append(line)
             if not busy:  # the conductor tries a busy one on each pass: no note for each try
                 flowcmd.flow_note(flow, f"flow resume: session {session} did not resume"
-                                  if 'reason' in line else
+                                  if 'new' not in line else
                                   f"flow resume: session {session} goes on as {line['new']}",
                                   common.one_line(line['reason']) if 'reason' in line else None)
         if not busy:
@@ -323,7 +319,8 @@ def story_ended(flow, info, sid):
 
 
 def resume_one(flow, info, sdir, meta):
-    """(line, busy) of the resume of one session: {session, new} or {session, reason}."""
+    """(line, busy) of the resume of one session: {session, new} or {session, reason}; both new and
+    reason when the story does not record the new session."""
     try:
         why = folder_problem(flow, info, sdir, meta)
     except common.LockTimeout as exc:  # a Git command of the flow works
@@ -334,7 +331,12 @@ def resume_one(flow, info, sdir, meta):
     try:  # `resume_session` changes the folder of the process
         with contextlib.redirect_stdout(out), decide.in_folder(os.getcwd()):
             result = control.resume_session(sdir, meta)
-        return {'session': sdir.name, 'new': result.get('session')}, False
+        line = {'session': sdir.name, 'new': result.get('session')}
+        if not result.get('step_error'):
+            return line, False
+        # the story has no record of the new session: an open journal means that a rerun writes it
+        busy = bool(control.reserved_by(journal.ops_dir(sdir=sdir)))
+        return dict(line, reason=common.one_line(result['step_error'])), busy
     except (common.LockTimeout, journal.OrphanRunning) as exc:  # another command works on it
         why, busy = common.one_line(exc), True
     except flows.FlowError as exc:  # `check_work`: the whole text has the way out
