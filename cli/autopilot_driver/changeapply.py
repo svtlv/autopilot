@@ -14,10 +14,11 @@ starts in this pass gets its changes first. `target_of` gives the path of each s
     a run session that runs                              RUN: stop, revise, commit, resume
     each other case                                      WAIT: the next pass looks again
 
-Note: the first line that fits counts. WAIT writes no line, so the change stays `recorded` and the
-user sees no update line twice. It is the case of a failed or blocked story (it gets the change in
-its story text when it is queued again), of an open driver question of the story, of a run at a
-prompt and of a run that failed or that the user stopped.
+Note: the first line that fits counts. One exception to TEXT: a started story of a rebuilt flow
+keeps its changes open in the worktree stage (`to_story_text`). WAIT writes no line, so the change
+stays `recorded` and the user sees no update line twice. It is the case of a failed or blocked story
+(it gets the change in its story text when it is queued again), of an open driver question of the
+story, of a run at a prompt and of a run that failed or that the user stopped.
 
 A simple flow (Story 15) has one story, `simplestory.SIMPLE_ID`. `simple_target` gives its path, and
 `conductsimple` calls `route` before the stage of the flow. These lines differ:
@@ -279,11 +280,16 @@ def to_story_text(conductor, info, sid, left):
 
     A first start adopts a plan session that somebody started before (`conductheal.old_plans`),
     and that session got the old text. Its changes stay open for the path of the plan session.
+    A started story of a rebuilt flow can go to its run with no plan session, so no plan gets the
+    text: its changes stay open until its stage is `run` or `plan`.
     """
     flow = conductor.flow
     story = conductrec.story(conductrec.read(flow), sid)
-    if story['stage'] == 'worktree' and conductheal.plan_sessions(flow, sid, story['superseded']):
-        return
+    if story['stage'] == 'worktree':
+        rebuilt = info.get('rebuilt') \
+            and simplestory.step_of(info, sid).get('state') in ('running', 'planning')
+        if rebuilt or conductheal.plan_sessions(flow, sid, story['superseded']):
+            return
     for view in left:
         changes.mark(flow, view['id'], 'applied', sid)
 

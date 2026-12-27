@@ -355,6 +355,40 @@ class PlanReady(RunCase):
         self.assertEqual((len(self.inbox_of(run)), self.text()), (1, ticked))
 
 
+class Rebuilt(RunCase):
+    """A story of a rebuilt flow: it has no plan session, and its run can come with no plan."""
+
+    def rebuilt(self):
+        self.advance()  # the worktrees
+        with flows.edit_flow(self.flow) as info:
+            info['rebuilt'] = {'text': 'rebuilt', 'reason': 'the state folder was lost'}
+
+    def test_a_change_waits_until_the_stage_after_the_worktree_is_known(self):
+        self.rebuilt()
+        conductrec.update_story(self.flow, '1', stage='worktree')
+        cid = self.add('1')
+        self.passes()
+        self.assertEqual(self.line(cid)[0], 'recorded')
+        self.passes()  # no usable plan: the plan stage, so the plan gets the text
+        self.assertEqual(self.line(cid)[0], 'applied')
+
+    def test_a_change_of_a_running_story_with_no_session_keeps_its_batch(self):
+        self.rebuilt()
+        self.plan.parent.mkdir(parents=True, exist_ok=True)
+        self.write_plan(DONE)
+        git(self.wt, 'add', '-A')
+        git(self.wt, 'commit', '-qm', 'feat: one')
+        flows.set_step(self.flow, '1', 'running')
+        conductrec.update_story(self.flow, '1', stage='run', plan_file=PLAN_REL)
+        cid = self.add('1')
+        self.passes()
+        refs = self.entry()['refs']
+        self.passes(2)
+        self.assertEqual((self.entry()['phase'], self.entry()['refs'], self.line(cid)[0]),
+                         ('revising', refs, 'applying'))
+        self.assertIn(cid, refs)
+
+
 class Parts(RunCase):
     """The small helpers: the task number and the commit that exists already."""
 

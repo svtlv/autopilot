@@ -69,8 +69,9 @@ CHAT_OPS = ('account-switch', 'wake')  # the chat finishes them (switch_item, wa
 STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is the story id
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
 DESIGN_LABELS = {'design': 'design session', 'design-review': 'design review session'}
-NO_CONDUCTOR = ('no conductor runs it and it has work left: tell the user, who runs and publishes '
-                'each story that is not done by hand')
+NO_CONDUCTOR = ('no conductor runs it and it has work left: for a rebuilt flow, run AP flow '
+                'rebuild again; if no conductor starts, tell the user, who runs and publishes each '
+                'story that is not done by hand')
 
 # what a part does next
 Step = collections.namedtuple('Step', 'stage why command folder', defaults=(None, None))

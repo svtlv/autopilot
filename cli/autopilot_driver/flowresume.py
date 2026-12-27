@@ -45,8 +45,8 @@ Rules:
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowhalt`, `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`,
-`side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and
+`flowhalt`, `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `rebuild`, `retry`,
+`sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and
 `conductor` import it.
 """
 import contextlib
@@ -57,7 +57,7 @@ from pathlib import Path
 from . import (
     changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
-    journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
+    journal, qnudge, questions, rebuild, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
@@ -172,6 +172,9 @@ def mark(flow):
 def restore_record(flow):
     """Step 2: the record of the conductor, when the flow has one (or needs one for its stories)."""
     info = flows.require_flow(flow)
+    if info.get('rebuilt'):  # a rebuild can have no record: its started stories need theirs
+        rebuild.write_record(flow, info)
+        info = flows.require_flow(flow)
     if conductrec.read(flow) is None \
             and not (info.get('kind') in flows.KINDS and info.get('steps')):
         return

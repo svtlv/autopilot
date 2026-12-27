@@ -211,8 +211,8 @@ def check(conductor, info, rel, done, why, session=None):
     else the driver question `why` (session: the plan session that it names). A usable plan goes to
     the next stage, and the log gets the line `done`."""
     flow, path = conductor.flow, Path(info['repo']) / rel if rel else None
-    verdict = conductstory.plan_verdict(info['repo'], path)
-    if verdict not in conductstory.USABLE:
+    verdict = conductstart.plan_verdict(info['repo'], path)
+    if verdict not in conductstart.USABLE:
         note(flow, 'the plan of the flow fails plan check', f'plan check: {verdict}')
         return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS})
     title, goal = simpleexplain.head_of(path)

@@ -24,8 +24,8 @@ from test_autopilot_steps import EPIC, FLAT, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
-    common, conductlaunch, conductrec, decidestore, flows, guard, mirror, rebuild, side, steps,
-    supervisor, watch, worktree)
+    common, conductlaunch, conductrec, decidestore, flowresume, flows, guard, mirror, rebuild, side,
+    steps, supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -483,6 +483,25 @@ class Rebuild(EpicRepo):
         self.check_record(flow)
         self.launch.assert_called_once_with(flow, 'flow-rebuild')
 
+    def test_flow_resume_writes_the_record_that_the_rebuild_did_not(self):
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        self.ap('flow', 'stop', '--flow', flow)
+        self.assertIsNone(conductrec.read(flow))
+        flowresume.restore_record(flow)
+        self.check_record(flow)
+
+    def test_the_second_call_changes_nothing_in_a_held_flow(self):
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        for state in ('paused', 'stopped'):
+            with self.subTest(state=state):
+                with flows.edit_flow(flow) as info:
+                    info['state'] = state
+                self.assertNotIn('conductor', self.rebuild(flow))
+                self.assertIsNone(conductrec.read(flow))
+                self.launch.assert_not_called()
+
     def test_the_second_call_finishes_a_flow_of_an_older_cli(self):
         # a CLI older than 1.3.0 wrote no record, and no path for a story with no worktree
         flow = self.states()
@@ -504,6 +523,10 @@ class Rebuild(EpicRepo):
         self.launch.assert_not_called()
         conductrec.update(flow, state='running', pid=os.getpid(), token=common.own_token())
         self.assertNotIn('conductor', self.rebuild(flow))  # it lives
+        self.launch.assert_not_called()
+        conductrec.update(flow, pid=None, token=None)
+        with common.file_lock(common.flow_dir(flow) / conductrec.PROCESS_LOCK):
+            self.assertNotIn('conductor', self.rebuild(flow))  # it holds the process lock
         self.launch.assert_not_called()
 
 

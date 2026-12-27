@@ -124,7 +124,6 @@ FAILED_STARTS = conductheal.FAILED_STARTS
 note, problem_of = conductprompt.note, conductprompt.problem_of
 ask_text = conductasks.stage_text
 state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
-USABLE, plan_verdict = conductstart.USABLE, conductstart.plan_verdict
 
 
 def conduct(conductor, rec, info):
@@ -320,8 +319,8 @@ def plan_done(conductor, sid, wt, newest, st):
     """The plan session is done: its plan file must pass `plan check`, else one driver
     question (`Plan again` supersedes the session)."""
     flow, rel = conductor.flow, conductheal.inside(wt, st.get('plan_file'))
-    verdict = plan_verdict(wt, Path(wt) / rel if rel else None)
-    if verdict in USABLE:
+    verdict = conductstart.plan_verdict(wt, Path(wt) / rel if rel else None)
+    if verdict in conductstart.USABLE:
         conductrec.update_story(flow, sid, stage='run', plan_file=rel)
         note(flow, f'the plan session {newest} of story {sid} wrote the plan {rel}',
              f'plan check: {verdict}')
@@ -464,8 +463,8 @@ def rebuilt_run(flow, sid, step, story, info, wt):
     """The checks of the run of a rebuilt story: (plan path, True when only the reviews are left,
     None), or (None, False, why no run starts). A plan path that the branch gives is saved."""
     rel = conductheal.inside(wt, story['plan_file'])
-    verdict = plan_verdict(wt, Path(wt) / rel if rel else None)
-    if verdict not in USABLE:  # the owner can have committed a plan since the rebuild
+    verdict = conductstart.plan_verdict(wt, Path(wt) / rel if rel else None)
+    if verdict not in conductstart.USABLE:  # the owner can have committed a plan since the rebuild
         try:
             found = rebuild.story_plan(info['repo'], info['epic']['branch'], step['branch'], wt)[0]
         except (flows.FlowError, OSError) as exc:
@@ -474,8 +473,8 @@ def rebuilt_run(flow, sid, step, story, info, wt):
         if rel is None:
             return None, False, f"the branch {step['branch']} has no plan of the story"
         conductrec.update_story(flow, sid, plan_file=rel)
-        verdict = plan_verdict(wt, Path(wt) / rel)
-        if verdict not in USABLE:
+        verdict = conductstart.plan_verdict(wt, Path(wt) / rel)
+        if verdict not in conductstart.USABLE:
             return None, False, f'the plan {rel} is not usable: plan check: {verdict}'
     block = uncommitted.resume_block({'kind': 'run', 'repo': wt, 'target': rel, 'flow': flow})
     if block:  # no session exists, so the text must not name `AP resume`

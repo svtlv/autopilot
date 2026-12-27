@@ -19,7 +19,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductlaunch, conductrec, flows, questions, rebuild, steps)
+    common, conductlaunch, conductrec, conductstory, flows, questions, rebuild, runcmd, sessions,
+    steps)
 from test_autopilot_conductor_end_git import CHAIN, PARALLEL, EndGitCase  # noqa: E402
 from test_autopilot_flows import git  # noqa: E402
 
@@ -71,6 +72,12 @@ class RebuiltFlow(EndGitCase):
 
     def assert_no_plan_session(self):
         self.assertEqual({m['kind'] for m in self.metas()} - {'run'}, set())
+
+    def refusals(self):
+        """The reason of each refused run start of story 1, oldest first."""
+        return [e['reason']
+                for e in common.read_jsonl(common.flow_dir(self.flow) / 'decisions.jsonl')
+                if e.get('text') == 'the conductor could not start the run of story 1']
 
     def open_questions(self):
         return [q for q in flows.flow_questions(self.flow) if flows.unanswered(q)]
@@ -144,13 +151,40 @@ class RebuiltFlow(EndGitCase):
         second = self.asked(first['qid'])
         self.assertEqual(second['question'], first['question'])
         self.assertEqual(self.metas(), [])
+        self.assertIn('has no plan of the story', self.refusals()[-1])
 
-        self.work(wt, {plan_path(1): plan(1, (True, 'src/first.py'),
-                                          (False, 'src/catalog.py'))}, 'the plan again')
+        other = 'docs/plans/20261202-story-1.md'
+        self.work(wt, {other: '# Plan: Story 1\n'}, 'a plan with no task')
         self.try_again(second)
+        third = self.asked(second['qid'])
+        self.assertIn(f'the plan {other} is not usable', self.refusals()[-1])
+
+        self.work(wt, {other: plan(1, (True, 'src/first.py'), (False, 'src/catalog.py'))},
+                  'the plan again')
+        self.try_again(third)
         self.assertIsNone(self.passes(lambda: self.metas() != []))
         self.assert_no_plan_session()
-        self.assertEqual(self.story_record('1')['plan_file'], plan_path(1))
+        self.assertEqual(self.story_record('1')['plan_file'], other)
+
+    def test_a_planning_story_with_no_usable_plan_gets_a_plan_session(self):
+        self.lost_flow({'1': {'src/catalog.py': 'CHANNELS = []\n'}}, CHAIN)
+        self.work(self.story_wt('1'), {plan_path(1): '# Plan: Story 1\n'}, 'a plan with no task')
+        self.assertEqual(self.rebuild()['steps']['1'], 'planning')
+        self.assertIsNone(self.passes(lambda: self.metas() != []))
+        self.assertEqual([m['kind'] for m in self.metas()], ['plan'])
+
+    def test_a_new_start_of_a_rebuilt_run_with_no_open_box_keeps_the_review_flag(self):
+        self.lost_flow({}, CHAIN)
+        self.work(self.story_wt('1'), {'src/first.py': 'FIRST = 1\n',
+                                       plan_path(1): plan(1, (True, 'src/first.py'))}, 'task 1')
+        self.rebuild()
+        story = conductrec.story(conductrec.read(self.flow), '1')
+        with mock.patch.object(runcmd, 'start_run', return_value={'session': 's1'}) as start:
+            conductstory.start_run(self.conductor, '1', self.step_info('1'), story,
+                                   flows.load_flow(self.flow), [sessions.NO_REVIEW])
+        args = start.call_args[0][3]
+        self.assertIn('--review', args)
+        self.assertIn(sessions.NO_REVIEW, args)
 
 
 if __name__ == '__main__':
