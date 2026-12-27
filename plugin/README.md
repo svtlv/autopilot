@@ -75,6 +75,9 @@ design merge (stopped run) ───┼─ same commit, no reason ──► merg
 **Note:** the merge check reads the record of the publish. It does not read the
 draft state of the request.
 
+The table is for a story that is `running` or `merging`. `AP design merge` refuses
+a `blocked` story, unless a merge conflict blocked it.
+
 | Story | Before | Now |
 |---|---|---|
 | Run `done` and published | Merges | Merges, with no change |

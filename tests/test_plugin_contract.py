@@ -59,7 +59,7 @@ SPEC.loader.exec_module(find_cli)
 FENCE_RE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[^\n]*\n(.*?)^\1\2[`~]*[ \t]*$', re.M | re.S)
 INLINE_RE = re.compile(r'`([^`\n]+(?:\n[^`\n]+)*)`')
 AP_RE = re.compile(r'(?<![\w/.$-])AP[ \t]+(?=[a-z-])')
-VERSION_RE = re.compile(r'`(?:AP|autopilot) (--version)`')
+VERSION_RE = re.compile(r'`autopilot (--version)`')
 # the end of a command in a line: a closing bracket, a pipe, a list of commands, a comment or a
 # character of a diagram or of prose (the arrows, the dashes and the dots of the documents)
 CUT_RE = re.compile(r'\)|;|&&|\|\||[ \t]\|[ \t]|[^\x00-\x7f]|\s#\s')

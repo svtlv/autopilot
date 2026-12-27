@@ -75,15 +75,15 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
                         f'(design step {sid} --flow {flow} --state queued)')
     if state not in ('running', 'merging') and not unproven \
             and not (state == 'blocked' and conflict):
-        raise FlowError(f'story {sid} is {state}: design merge takes a story whose run ended '
-                        'done and that was published')
+        raise FlowError(f'story {sid} is {state}: design merge takes a story that is running or '
+                        'merging, or blocked with a merge conflict')
     session, status = last_run(flow, sid)
     if not session:
         raise FlowError(f'story {sid} has no run session: run it in its worktree with run '
                         f'--plan P --flow {flow} --step {sid}')
     if status not in ('done', 'stopped'):
         raise FlowError(f"the last run of story {sid} ({session}) is {status or 'unknown'}, "
-                        'not done: finish or resume it, then publish and merge')
+                        'not done or stopped: finish or resume it, then publish and merge')
     sha = step.get('published_sha')
     if not sha or not (step.get('pr') or no_request(step)):
         raise FlowError(f'story {sid} has no pull request yet: run publish {session} --step '
@@ -119,7 +119,9 @@ def require_ready(flow, sid, step, session, sha):
         raise FlowError(f'the run of story {sid} ({session}) is stopped and not ready: '
                         f"{'; '.join(ready['reasons'])}. Run resume {session}, wait until the run "
                         f'is done, run publish <session> --step {sid} with the session that '
-                        f'resume prints, then run design merge {sid} --flow {flow}')
+                        f'resume prints, then run design merge {sid} --flow {flow}. When no '
+                        'reason needs a new run (such as --draft), run publish '
+                        f'{session} --step {sid} again in place of the resume')
 
 
 def begin_merge(flow, sid, state, sha):

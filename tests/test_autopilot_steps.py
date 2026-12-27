@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, journal, netwait, prhost, publish, rebuild, remotes, reportfacts, steps)
+    hostenv, journal, netwait, prhost, publish, rebuild, remotes, report, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -819,6 +819,26 @@ class StoppedMerge(PublishRulesBase):
         self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
         self.assertEqual(len(self.merges(self.flow)), 1)
 
+    def test_a_newer_stopped_run_with_no_publish_is_refused(self):
+        wt, _ = self.stopped()
+        self.session(self.flow, '1', wt, 'stopped')
+        self.assertIn('is not from the stopped run', self.refused())
+
+    def test_the_retry_of_a_stopped_run_checks_a_newer_run(self):
+        wt, _ = self.stopped()
+        with unittest.mock.patch.object(epicmerge, 'push_branch', side_effect=Interrupted):
+            with self.assertRaises(Interrupted):
+                epicmerge.merge_step(self.flow, '1')
+        self.session(self.flow, '1', wt, 'stopped')
+        with self.assertRaisesRegex(flows.FlowError, 'is not from the stopped run'):
+            epicmerge.merge_step(self.flow, '1')
+
+    def test_a_published_failed_run_is_refused(self):
+        wt, name = self.story(self.flow, '1', {self.PLAN: '# Story\n'}, publish=False,
+                              status='failed')
+        self.publish(name, wt)
+        self.assertIn('is failed, not done', self.refused())
+
     def test_a_stopped_story_with_a_draft_request_is_refused(self):
         _, name = self.stopped(box=' ')
         self.assertTrue(self.requests()[0]['draft'])
@@ -894,6 +914,10 @@ class SignedCommits(FlowRepo):
                                       'message': 'docs(backlog): add one item'}, 'tip': backlog})
         self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, base, 'epic/x')],
                          [merge, table, backlog])
+        self.assertEqual(
+            report.git_summary(self.repo, 'epic/x', base, self.repo, [])['commits'],
+            git(self.repo, 'log', '--no-show-signature', '--format=%h %s',
+                f'{base}..epic/x').splitlines())
 
 
 class ServerErrors(unittest.TestCase):
