@@ -120,6 +120,9 @@ asks no answered prompt again:
 The record is in the state mirror (`mirror.MIRRORED`). Each change reads it again under its own
 lock and writes it with `write_json`.
 
+`flow resume` makes old answers count no more (`superseded` of flow.json, the rule `obsolete`). Each
+reader of an old answer skips these questions. It changes no question, no answer and no log.
+
 The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is left) and
 `restart_due` (work is left and no conductor lives). `simplestory.has_work` is the rule for the
 kind and the state of the flow. The watchdog counts each start with `count_restart`:
@@ -163,6 +166,8 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
 DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 MODEL_STOPS = STOPS[:2]  # the answers to a model question that stop the flow
+REJECT = 'reject'  # the action of a draft that the user rejects
+YES = 'yes'  # the only answer of a design review that approves the epic
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
@@ -289,6 +294,24 @@ def is_stop(answer):
 def user_stops(q):
     """True when the user answered the question q with a stop word: the flow stops."""
     return by_of(q) == 'user' and is_stop(summary_of(q))
+
+
+def obsolete(q):
+    """True when a resume makes the answer of the question q count no more: a cancelled question, and
+    an answered one with a stop word, a rejected draft or a design review that is not `yes`. An open
+    question never: the flow still needs it."""
+    state = q.get('state')
+    if state != 'answered':
+        return state == 'cancelled'
+    summary, answer = summary_of(q), q.get('answer') or {}
+    if is_stop(summary) or q.get('kind') == 'draft' and answer.get('action') == REJECT:
+        return True
+    return bool(q.get('design_review')) and summary != YES
+
+
+def superseded(flow):
+    """The ids of the questions whose answers count no more: `superseded` of flow.json."""
+    return set((flows.load_flow(flow) or {}).get('superseded') or ())
 
 
 # the marks of a timer -------------------------------------------------------------------------

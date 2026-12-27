@@ -408,9 +408,12 @@ def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
 
 
 def find_question(flow, qid):
-    """The question qid of the flow, or None."""
-    return next((q for q in flows.flow_questions(flow) if q.get('qid') == qid), None) \
-        if qid else None
+    """The question qid of the flow, or None. A superseded one (`flow resume`) is cancelled, with no
+    answer: nobody acts on it again."""
+    q = next((q for q in flows.flow_questions(flow) if q.get('qid') == qid), None) if qid else None
+    if q and qid in conductrec.superseded(flow):
+        return dict(q, state='cancelled', answer=None, kept_answer=None)
+    return q
 
 
 def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):

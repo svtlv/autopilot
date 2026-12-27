@@ -120,24 +120,24 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Modify: `cli/autopilot_driver/conductrec.py`, `conductprompt.py`, `conductor.py`, `endpass.py`, `decidelost.py`, `decideask.py`, `decide.py`, `decidejob.py`, `simpledecide.py`, `flowcmd.py`
 - Create: `tests/test_autopilot_flow_resume.py`
 
-- [ ] Add `conductrec.superseded(flow)`: the question ids in `flow.json` field `superseded`.
-- [ ] Add the rule that selects these ids. It selects a question with the state `cancelled`. It also selects a question with the state `answered` and one of these answers: a stop answer (each stop word), a draft `reject`, or a design review answer that is not `yes`.
-- [ ] The rule never selects an open question. An open question of a paused flow, also an open design review, stays valid with the same id.
-- [ ] `conductprompt.find_question` gives a superseded question as cancelled, with no answer.
-- [ ] `endpass.stop_answer`, `decidelost.stop_answer`, `find_review`, `draft_rejected`, `decideask.asked_before` and `simpledecide.asked_before` skip superseded ids.
-- [ ] Add `decideask.reask`: a settled `gave-up` decision of a story that is not ended gets its driver question again when the old one is superseded. Do the same for the question id in the pointer of a lost decision.
-- [ ] `decideask.reask` also covers a settled decision with the outcome `asked` whose model question (`qid`) is superseded. Do this when its story is not ended and the conductor record still names its ref.
-- [ ] For such a decision, add the same question again, with the sender `decision-<ref>` and a new id. Save the new id as `qid` of the decision record. A rerun finds it and adds no second one.
-- [ ] So `simpledecide.asked` reads an open question, and it does not drop the change request.
-- [ ] While the owner holds the flow, `decide.launch` and `decide.after_end` keep the decision open. They do not settle it as `gave-up`.
-- [ ] A conductor can first read a stopped decision session after the resume. So `flow stop` records the ids of the decision sessions that it stops in `halt.models` of `flow.json`.
-- [ ] Write `halt.models` before the stop calls, joined with the old list. `flow pause` and `flow resume` keep it.
-- [ ] `decidelost.stopped` also reads `halt.models`. Such a start with no result gets `decidelost.STOPPED`, not `session-stopped`, so the conductor retries the decision.
-- [ ] `decidejob.flow_rules` skips each log entry whose `qid` is superseded, when it prepares a job. So a new model gets no old stop answer or rejection.
-- [ ] Do not change an old question, its answer or the decision log.
-- [ ] Write tests: each reader skips the old answer, a new stop answer still stops, a new question gets a new id, a decision model that a stop ended starts again. A paused flow with an open question and an open design review: the rule selects neither, and `review_qid` stays.
-- [ ] Write tests: a resume asks a settled `asked` question again, and the change request stays. The conductor first reads a stopped model after the resume and retries it. A new job has no superseded answer.
-- [ ] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_decide tests.test_autopilot_end_pass tests.test_autopilot_conductor_stop` - must pass.
+- [x] Add `conductrec.superseded(flow)`: the question ids in `flow.json` field `superseded`.
+- [x] Add the rule that selects these ids. It selects a question with the state `cancelled`. It also selects a question with the state `answered` and one of these answers: a stop answer (each stop word), a draft `reject`, or a design review answer that is not `yes`.
+- [x] The rule never selects an open question. An open question of a paused flow, also an open design review, stays valid with the same id.
+- [x] `conductprompt.find_question` gives a superseded question as cancelled, with no answer.
+- [x] `endpass.stop_answer`, `decidelost.stop_answer`, `find_review`, `draft_rejected`, `decideask.asked_before` and `simpledecide.asked_before` skip superseded ids.
+- [x] Add `decideask.reask`: a settled `gave-up` decision of a story that is not ended gets its driver question again when the old one is superseded. Do the same for the question id in the pointer of a lost decision.
+- [x] `decideask.reask` also covers a settled decision with the outcome `asked` whose model question (`qid`) is superseded. Do this when its story is not ended and the conductor record still names its ref.
+- [x] For such a decision, add the same question again, with the sender `decision-<ref>` and a new id. Save the new id as `qid` of the decision record. A rerun finds it and adds no second one.
+- [x] So `simpledecide.asked` reads an open question, and it does not drop the change request.
+- [x] While the owner holds the flow, `decide.launch` and `decide.after_end` keep the decision open. They do not settle it as `gave-up`.
+- [x] A conductor can first read a stopped decision session after the resume. So `flow stop` records the ids of the decision sessions that it stops in `halt.models` of `flow.json`.
+- [x] Write `halt.models` before the stop calls, joined with the old list. `flow pause` and `flow resume` keep it.
+- [x] `decidelost.stopped` also reads `halt.models`. Such a start with no result gets `decidelost.STOPPED`, not `session-stopped`, so the conductor retries the decision.
+- [x] `decidejob.flow_rules` skips each log entry whose `qid` is superseded, when it prepares a job. So a new model gets no old stop answer or rejection.
+- [x] Do not change an old question, its answer or the decision log.
+- [x] Write tests: each reader skips the old answer, a new stop answer still stops, a new question gets a new id, a decision model that a stop ended starts again. A paused flow with an open question and an open design review: the rule selects neither, and `review_qid` stays.
+- [x] Write tests: a resume asks a settled `asked` question again, and the change request stays. The conductor first reads a stopped model after the resume and retries it. A new job has no superseded answer.
+- [x] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_decide tests.test_autopilot_end_pass tests.test_autopilot_conductor_stop` - must pass.
 
 ### Task 4: `flow resume` opens the flow
 
@@ -152,6 +152,8 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - [ ] `flow resume` accepts an `active` flow that has this mark. It writes steps 1 to 5 no second time, and it does the remaining work. When a live conductor holds the lock, report that the conductor finishes it.
 - [ ] Hold the conductor process lock during the resume, so no conductor starts in the middle.
 - [ ] Write in this order, so a rerun after a kill repeats each step:
+  - Note from Task 3: `conductrec.obsolete` selects the ids of step 1. `decideask.reask` reads
+    `superseded` and the conductor record, so it runs after the writes of steps 1 and 2.
   1. `flow.json`: `superseded` (joined with the old list) and `resuming` (the sessions of `halt`).
   2. `conductor.json`: restore `halt_point`; set `running`; clear `refused`, `restarts`, `given_up`, `taken` and `stop_reason`; drop each superseded `ask`, `review_qid`, epic question, revision question and `handled` entry.
   3. Decision records (`decideask.reask`) and the restart entries of `retry`.

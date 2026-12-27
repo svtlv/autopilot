@@ -431,10 +431,11 @@ class Conductor:
             blob = design.blob_hash(path.read_bytes())
         except OSError:
             return None
+        old = conductrec.superseded(self.flow)
         for q in flows.flow_questions(self.flow):
             if q.get('from') == epicexplain.SENDER and q.get('question') == epicexplain.QUESTION \
                     and (q.get('design_review') or {}).get('blob') == blob \
-                    and q.get('state') not in ('cancelled', 'stale'):
+                    and q.get('state') not in ('cancelled', 'stale') and q['qid'] not in old:
                 return q['qid']
         return None
 

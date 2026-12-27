@@ -30,9 +30,11 @@ target.
 Rules:
 - A flow in `flows.QUIET_STATES` gets no model. `start` checks it first and makes no record.
   `sessionlaunch.launch_supervisor` and `questions.add` reopen a done flow, so the check runs again
-  right before each `launch_reserved` call and each `questions.add` call: a quiet flow then settles
+  right before each `launch_reserved` call and each `questions.add` call: a done flow then settles
   `gave-up` with no launch and no question. The window that stays is the time inside
   `launch_supervisor`; the flow lock of the launch covers it.
+- While the owner holds the flow (`flows.HELD_STATES`), `launch` and `after_end` keep the decision
+  open: no launch and no `gave-up`, and the pass after `flow resume` goes on.
 - The command and its rights, never wider than those of a ralphex agent, are in `decidecommand`. The
   read of the result opens a regular file only (no link, no FIFO) and reads at most
   `RESULT_BYTES + 1`.
@@ -88,7 +90,7 @@ from . import (
     guard, sessions)
 
 DRIVER, OPTIONS = decideask.DRIVER, decideask.OPTIONS  # the driver question: its sender, its options
-flow_quiet = decideask.flow_quiet
+flow_quiet, flow_held = decideask.flow_quiet, decideask.flow_held
 # the reason classes that end a decision at once: a retry cannot change them, or the user stopped
 # the model (`AP stop`)
 NO_RETRY = ('no-cli', 'secret', 'sandbox', 'no-folder', 'no-skill', 'findings', 'budget',
@@ -257,6 +259,8 @@ def launch(rec):
     start to `after_end`."""
     decidetries.count(rec)  # here: also after a kill that came after the save of the start
     begun = rec['starts'][-1]
+    if flow_held(rec['flow']) and not rec.get('abandoned'):
+        return None  # the start stays open: the pass after the resume launches it
     # read right before the launch: launch_supervisor reopens a done flow
     stop = 'abandoned' if rec.get('abandoned') else 'quiet' if flow_quiet(rec['flow']) else None
     if stop:
@@ -516,6 +520,9 @@ def after_end(rec, problem):
     `control.no_resume` of the start, or the start is one that just failed to launch."""
     begun = rec['starts'][-1]
     begun['problem'] = problem
+    if flow_held(rec['flow']) and not rec.get('abandoned'):
+        save(rec)  # open: the pass after the resume comes here again (`follow`)
+        return None
     if flow_quiet(rec['flow']) or rec.get('abandoned'):
         return settle(rec, 'gave-up', problem)
     if problem in NO_RETRY:

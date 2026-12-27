@@ -98,11 +98,12 @@ def quiet(conductor):
 
 def asked_before(flow, text, details=None):
     """The id of the open or answered question of the driver with this text, or None. details: the
-    details file that it must have (None: any)."""
+    details file that it must have (None: any). A superseded question (`flow resume`) is none."""
     wanted = str(Path(details).resolve()) if details else None
+    old = conductrec.superseded(flow)
     return next((q['qid'] for q in flows.flow_questions(flow)
                  if q.get('from') == epicexplain.SENDER and q.get('question') == text
-                 and q.get('state') in ('open', 'answered')
+                 and q.get('state') in ('open', 'answered') and q['qid'] not in old
                  and wanted in (None, q.get('details_file'))), None)
 
 

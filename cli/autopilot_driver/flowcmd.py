@@ -17,7 +17,7 @@ stop after its current task. The flow becomes `paused` when no runner session an
 it is left. A pause cancels no question and keeps each change request and side task. Only the owner
 goes on with a paused or stopped flow (`flow resume`). Both record in `halt` of flow.json what holds
 the flow: its kind, time, author, reason and the runner sessions that it ends, with no decision
-model.
+model. A stop also records the decision model sessions that it stops (`halt.models`).
 """
 import argparse
 from pathlib import Path
@@ -135,6 +135,11 @@ def halt_ids(flow):
     """The ids of the live runner sessions of the flow, with no decision model: what a stop or a
     pause ends."""
     return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_decide(s['kind'])]
+
+
+def model_ids(flow):
+    """The ids of the live decision model sessions of the flow: what `flow stop` ends too."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_decide(s['kind'])]
 
 
 def set_halt(info, kind, by, reason, sessions):
@@ -313,6 +318,10 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
         if info.get('state') == 'stopped':
             raise FlowError(f'flow {flow} is stopped already')
         set_halt(info, 'stop', by, reason, halt_ids(flow))
+        # before the stop calls: a conductor can first read a stopped model after the resume, and
+        # `decidelost.stopped` then gives it its retry
+        info['halt']['models'] = list(dict.fromkeys(
+            [*(info['halt'].get('models') or []), *model_ids(flow)]))
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
     conductrec.save_point(flow)
