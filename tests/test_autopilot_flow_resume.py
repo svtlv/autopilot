@@ -27,9 +27,10 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductstart, decide, decideask, decidejob, decidelost,
-    decideroute, decidestore, endpass, epicexplain, flowcmd, flowdone, flowreopen, flowresume,
-    flows, guard, questions, sessions, side, simpledecide, simpleexplain, wakeplan, watchdogjob,
-    worktree)
+    decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowreopen,
+    flowresume, flows, guard, questions, sessions, side, simpledecide, simpleexplain, wakeplan,
+    watchdogjob, worktree)
+from autopilot_driver.answers import prompt_key  # noqa: E402
 from autopilot_driver.supervisor import restore  # noqa: E402
 import test_autopilot_decision as decision_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_flows import git as git  # noqa: E402
@@ -1069,6 +1070,30 @@ class Reviewer(CommandCase):
         extra = ['--no-color', PLAN_REL, '--wait=1s']
         self.assertEqual(self.reviewer(list(extra), ['--wait=1s'], False),
                          (['--no-color', PLAN_REL, NO_REVIEW, '--wait=1s'], ['--wait=1s']))
+
+
+class HeldPrompt(ResumeCase):
+    """A stopped session gives a question only the prompt that is its own."""
+
+    def test_the_prompt_of_a_pause_counts_only_for_its_question(self):
+        sdir = self.make_session(self.flow, 'r1', status='stopped')
+        held = {'id': 2, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, held_prompt=held, paused=True))
+        self.set_state('paused')
+
+        def of(**fields):
+            state, _, detail = delivery.open_prompt_of(
+                dict({'flow': self.flow, 'session': 'r1'}, **fields))
+            return state, detail
+        self.assertEqual(of(prompt_id=2), (delivery.PENDING, held))
+        self.assertEqual(of(prompt_id=1)[0], delivery.STALE)
+        other = prompt_key(dict(held, question='Other?'))
+        self.assertEqual(of(prompt_id=None, rebound_from_prompt=1, rebound_prompt=other)[0],
+                         delivery.STALE)
+        self.assertEqual(of(prompt_id=None, rebound_from_prompt=1, rebound_prompt=prompt_key(held)),
+                         (delivery.PENDING, held))
+        self.assertEqual(of(prompt_id=None), (delivery.PENDING, None))
 
 
 class Restored(unittest.TestCase):

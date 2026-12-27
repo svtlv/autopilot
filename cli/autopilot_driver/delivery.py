@@ -57,9 +57,9 @@ def open_prompt_of(q):
     OPEN: the session waits on it (detail: the prompt). PENDING: it can come back, so an answer
     is kept: its session is lost (detail: the prompt), or the session that resumes it has asked
     nothing yet (detail: None), or it stopped and a resume continues it (detail: the prompt that
-    a pause kept, or None). STALE: it is gone (folder: None, detail: why). A resumed session that
-    asks the same prompt gives q the new prompt id; hold the queue lock for such a q. The end of a
-    session closes its question, but flow stop cancels the questions itself.
+    a pause kept for q, or None). STALE: it is gone (folder: None, detail: why). A resumed
+    session that asks the same prompt gives q the new prompt id; hold the queue lock for such a q.
+    The end of a session closes its question, but flow stop cancels the questions itself.
     """
     sdir = find_session(q['session'])
     if sdir is None:
@@ -68,7 +68,7 @@ def open_prompt_of(q):
     w = st.get('waiting') or {}
     if st.get('status') in ENDED:
         if resumable(q.get('flow'), sdir.name):  # flow stop cancels it, flow pause keeps it
-            return PENDING, sdir, st.get('held_prompt')
+            return stopped_prompt_of(q, sdir, st.get('held_prompt'))
         return STALE, None, f"the session ended ({st['status']})"
     if q.get('rebound_from_prompt') is not None:
         if not w:
@@ -86,6 +86,21 @@ def open_prompt_of(q):
     if answer_pending(sdir, st):
         return STALE, None, 'the session prompt was answered outside the queue'
     return OPEN, sdir, w
+
+
+def stopped_prompt_of(q, sdir, held):
+    """open_prompt_of for a stopped session that a resume continues. held: the prompt that a pause
+    kept, or None. It counts only when it is the prompt of q: an answer of one prompt never goes to
+    another."""
+    if held is None:
+        return PENDING, sdir, None
+    if q.get('rebound_from_prompt') is not None:
+        own = prompt_key(held) == q.get('rebound_prompt')
+    elif q.get('prompt_id') is not None:
+        own = held.get('id') == q['prompt_id']
+    else:  # q has no prompt that it can be compared with
+        return PENDING, sdir, None
+    return (PENDING, sdir, held) if own else (STALE, None, 'the session stopped at another prompt')
 
 
 def resumable(flow, session):
