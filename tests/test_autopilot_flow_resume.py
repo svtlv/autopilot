@@ -898,6 +898,18 @@ class Sessions(SessionCase):
         self.assertEqual(flowresume.finish(self.flow), {'resumed': [], 'refused': []})
         self.assertEqual(len(self.launched), 1)
 
+    def test_the_run_of_a_simple_flow_goes_on_one_time_also_after_a_kill(self):
+        self.session('r1')
+        self.halted()
+        self.kill_after = 'r1'
+        with self.assertRaises(Killed):
+            self.resume_flow()
+        self.assertIn('r1', self.info()['resuming'])
+        out = self.resume_flow()
+        self.assertEqual([source for source, _ in self.launched], ['r1'])
+        self.assertIn('r1', self.resumed(out))
+        self.assertNotIn('resuming', self.info())
+
     def test_a_stop_of_the_owner_and_a_finished_session_stay(self):
         guard.mark_owner_stop(self.session('r1'))
         self.session('r2', status='done')
@@ -1016,6 +1028,49 @@ class Sessions(SessionCase):
             out = self.resume_flow()
         self.assertEqual((out['resumed_sessions'], out['refused_sessions'],
                           out['stopped_side_tasks'], self.launched), ([], [], [], []))
+
+
+class Identity(SessionCase):
+    """A stop or a pause, then `flow resume`: the flow stays the same one."""
+
+    def test_a_stopped_flow_keeps_its_work_and_gets_no_new_branch(self):
+        self.keeps(self.stop_flow)
+
+    def test_a_paused_flow_keeps_its_work_and_gets_no_new_branch(self):
+        self.keeps(self.pause)
+
+    def keeps(self, hold):
+        worktree_path = self.epic(('1',))['1']['worktree']
+        self.session('s1', repo=worktree_path, step=1)
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['1'].update(plan=PLAN_REL, session='s1')
+        conductrec.update(self.flow, stage='stories', step='stories', design_session='d1')
+        conductrec.update_story(self.flow, '1', stage='run', run_session='s1', plan_file=PLAN_REL)
+        flowcmd.flow_note(self.flow, 'a decision of the run', 'before the hold')
+        before, log = self.identity(worktree_path), self.log()
+        hold()
+        out = self.resume_flow()
+        self.assertEqual(self.identity(worktree_path), before)
+        self.assertEqual(self.log()[:len(log)], log)  # the log only grows
+        new = self.resumed(out)['s1']
+        self.assertEqual((self.info()['steps']['1']['session'], self.meta(new)['restore_from']),
+                         (new, 's1'))
+
+    def log(self):
+        return common.read_jsonl(common.flow_dir(self.flow) / 'decisions.jsonl')
+
+    def identity(self, folder):
+        """What a resume must not change."""
+        info, rec = self.info(), self.record()
+        steps = {sid: {k: v for k, v in step.items() if k != 'session'}
+                 for sid, step in info['steps'].items()}
+        return {'flow': info['flow'], 'epic': info['epic'], 'steps': steps,
+                'branches': git(self.repo, 'branch', '--format=%(refname:short)'),
+                'worktrees': git(self.repo, 'worktree', 'list', '--porcelain'),
+                'plan': (Path(folder) / PLAN_REL).read_bytes(),
+                'old_session': (self.folder('s1') / 'session.json').read_bytes(),
+                'design_session': rec['design_session'],
+                'story': conductrec.story(rec, '1')['plan_file']}
 
 
 class Folders(SessionCase):

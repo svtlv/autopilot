@@ -271,6 +271,16 @@ class Kept(PauseCase):
         flowcmd.stop_flow(self.flow)
         self.assertEqual(side.tasks_of(self.flow)[sid]['state'], 'stopped')
 
+    def test_a_running_side_task_can_end_in_a_paused_flow(self):
+        no_router(self)
+        sid = side.start(self.flow, 'read the logs', 'claude')['id']
+        flowcmd.pause_flow(self.flow)
+        result = self.state / 'result.md'
+        result.write_text('the logs are clean\n', encoding='utf-8')
+        self.assertFalse(side.done(self.flow, sid, str(result))['already'])
+        self.assertEqual((side.tasks_of(self.flow)[sid]['state'], self.flow_state()),
+                         ('done', 'paused'))
+
     def test_a_stop_after_a_pause_keeps_its_sessions_and_cancels_the_questions(self):
         run = self.session(RUN)
         qid = self.add()

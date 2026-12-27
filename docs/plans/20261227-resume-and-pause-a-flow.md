@@ -218,12 +218,12 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] Check each test of the Story 1 test list of the epic against a test in this plan.
-- [ ] Check that `flow resume` keeps the flow ID, epic, branches, worktrees, plans, sessions and decision log, and makes no second epic or integration branch.
-- [ ] Check that no other path opens a held flow, and that no old answer stops it again.
-- [ ] Run the unit run: `python3 scripts/run_tests.py`.
-- [ ] Run each changed integration test file by itself. Do not run `--all`: CI runs it.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Check each test of the Story 1 test list of the epic against a test in this plan.
+- [x] Check that `flow resume` keeps the flow ID, epic, branches, worktrees, plans, sessions and decision log, and makes no second epic or integration branch.
+- [x] Check that no other path opens a held flow, and that no old answer stops it again.
+- [x] Run the unit run: `python3 scripts/run_tests.py`.
+- [x] Run each changed integration test file by itself. Do not run `--all`: CI runs it.
+- [x] Run `python3 scripts/validate_plugins.py`.
 
 ### Task 8: Update documentation
 

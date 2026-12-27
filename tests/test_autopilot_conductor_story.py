@@ -179,6 +179,36 @@ class StoryCase(conductor_tests.ConductCase):
     def answer(self, q, option):
         questions.answer(q['qid'], choice=q['options'].index(option) + 1)
 
+    def flow_resume(self):
+        """`flow resume`, with no resume of a session (test_autopilot_flow_resume has it)."""
+        done = {'resumed': [], 'refused': []}
+        with mock.patch.object(flowresume, 'finish', return_value=done), \
+                mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flowresume.resume_flow(self.flow)['state'], 'active')
+
+
+class AfterResume(StoryCase):
+    """An epic that `flow stop` held, after `flow resume`."""
+
+    def test_a_queued_story_starts_when_its_dependency_is_done(self):
+        run = self.to_run('1')  # story 3 plans, story 2 needs story 1
+        plan = self.story('3')['plan_session']
+        with mock.patch.object(flowcmd, 'stop_session', self.fake_stop), \
+                contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.stop_flow(self.flow)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'stopped')
+        self.flow_resume()
+        self.resume(run, 'run')  # as `flowresume.finish` does
+        self.resume(plan, 'plan')
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states(), {'1': 'running', '2': 'queued', '3': 'planning'})
+        with flows.edit_flow(self.flow) as info:  # what `design merge` writes
+            info['steps']['1']['state'] = 'done'
+        self.advance()
+        self.assertEqual(self.states()['2'], 'planning')
+        self.assertEqual([self.opens.count(sid) for sid in '123'], [1, 1, 1])
+
 
 class Restarts(StoryCase):
     """A kill between a start and the record write starts nothing twice."""
@@ -500,14 +530,6 @@ class StoppedRun(StoryCase):
     def later(self):
         """The clock of the driver is 30 days later."""
         return mock.patch.object(common, 'now', lambda: time.time() + 30 * DAY)
-
-    def flow_resume(self):
-        """`flow resume`, with no resume of a session (test_autopilot_flow_resume has it)."""
-        done = {'resumed': [], 'refused': []}
-        with mock.patch.object(flowresume, 'finish', return_value=done), \
-                mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(flowresume.resume_flow(self.flow)['state'], 'active')
 
     def assert_new_question(self, old):
         self.assertIsNone(self.advance())
