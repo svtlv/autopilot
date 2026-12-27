@@ -11,13 +11,13 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Resume and pause a flow | none | running | `docs/plans/20261227-resume-and-pause-a-flow.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-1-resume-and-pause-a-flow` | — |
-| 2 | One final pull request per flow | 1 | queued | — | — | — |
-| 3 | Clean up merged work at the end of a flow | 2 | queued | — | — | — |
-| 4 | Rebuilt flow, rejected design and stopped report | 1 | queued | — | — | — |
-| 5 | Publish fixes | 2 | queued | — | — | — |
+| 1 | Resume and pause a flow | none | done | `docs/plans/20261227-resume-and-pause-a-flow.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-1-resume-and-pause-a-flow` | [#44](https://github.com/svtlv/autopilot/pull/44) |
+| 2 | One final pull request per flow | 1 | blocked | — | — | — |
+| 3 | Clean up merged work at the end of a flow | 2 | blocked | — | — | — |
+| 4 | Rebuilt flow, rejected design and stopped report | 1 | blocked | — | — | — |
+| 5 | Publish fixes | 2 | blocked | — | — | — |
 | 6 | Merge check and git log readers | none | done | `docs/plans/20261227-merge-check-and-git-log-readers.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-6-merge-check-and-git-log-readers` | [#43](https://github.com/svtlv/autopilot/pull/43) |
-| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | queued | — | — | — |
+| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | blocked | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
