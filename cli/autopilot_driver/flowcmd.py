@@ -149,8 +149,9 @@ def model_ids(flow):
 
 def batch_runs(info):
     """The stopped runs that a batch of change requests holds and would resume itself. A stop of
-    the flow ends the batch, so `flow resume` continues them. Not a run that the user stopped or
-    that a newer one replaced."""
+    the flow ends the batch, so `flow resume` continues them. A pause keeps the batch, which
+    resumes them: in `halt.sessions` they get the reviewer of now. Not a run that the user stopped
+    or that a newer one replaced."""
     flow, rec, found = info['flow'], conductrec.read(info['flow']), []
     for sid in simplestory.story_ids(info):
         entry = conductrec.change(rec, sid)
@@ -207,7 +208,7 @@ def pause_flow(flow, by='user', reason=None):
         state = info.get('state') or 'active'
         if state != 'active':
             raise FlowError(f'flow {flow} is {state}: only an active flow can pause')
-        set_halt(info, 'pause', by, reason, halt_ids(flow))
+        set_halt(info, 'pause', by, reason, [*halt_ids(flow), *batch_runs(info)])
         # before the new state too: a kill after that write leaves no point of an older halt
         conductrec.save_point(flow)
         info['state'] = 'pausing'

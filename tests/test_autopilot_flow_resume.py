@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    askdeadline, changeapply, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
+    askdeadline, changeapply, changeresume, changerun, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowhalt, flowreopen,
     flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
@@ -1055,6 +1055,25 @@ class Sessions(SessionCase):
         self.stop_flow()
         self.assertIsNone(conductrec.change(self.record(), 'simple')['phase'])
         self.assertEqual(list(self.resumed(self.resume_flow())), ['r1'])
+
+    def test_a_run_that_a_change_batch_stopped_stays_for_its_batch_after_a_pause(self):
+        self.session('r1', status='stopped')  # the batch stopped it after its task
+        conductrec.update(self.flow, stage='run', step='story')
+        conductrec.update_story(self.flow, 'simple', stage='run', run_session='r1')
+        changes.add(self.flow, None, 'use redis')
+        conductrec.update_change(self.flow, 'simple', wanted=['c1'], batch=['c1'],
+                                 phase='revising', session='r1')
+        self.pause()
+        self.assertIn('r1', self.info()['halt']['sessions'])  # its resume takes the new reviewer
+        self.assertEqual((self.resume_flow()['resumed_sessions'], self.launched), ([], []))
+
+    def test_a_change_batch_accepts_the_new_reviewer_flag_of_a_resumed_run(self):
+        self.session('r1', status='stopped')
+        common.write_json(self.folder('r1') / 'session.json',
+                          dict(self.meta('r1'), argv=['ralphex', PLAN_REL, NO_REVIEW]))
+        self.session('r2', status='stopped', restore_from='r1')  # `flow resume` dropped the flag
+        work = changerun.Work(self.flow, 'simple', str(self.repo), PLAN_REL, True)
+        self.assertIsNone(changeresume.changed_inputs('r2', {}, {'run_session': 'r1'}, work))
 
     def test_a_session_that_ended_or_moved_on_after_the_stop_starts_no_runner(self):
         self.session('r1')

@@ -211,7 +211,9 @@ def changed_inputs(session, step, story, work):
         found.append(f"the plan of the run is {meta['target']}, not {work.rel}")
     if not (os.path.isdir(meta['repo']) and os.path.samefile(meta['repo'], work.wt)):
         found.append(f"the folder of the run is {meta['repo']}, not {work.wt}")
-    run = meta_of(story['run_session'] or step.get('session') or session)
+    # the newest one: a `flow resume` can change the reviewer flag, and the record still names the
+    # run before it
+    run = meta_of(guard.newest(story['run_session'] or step.get('session') or session))
     if (run.get('argv') or [])[1:] != meta['argv'][1:]:  # a flag can be a secret: name none
         found.append('the run has other flags than the run of the story')
     changed = resumematch.executor_change(
