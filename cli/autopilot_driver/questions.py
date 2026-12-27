@@ -323,9 +323,10 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
             raise QuestionError(f'unknown session: {session}')
         if (read_json(sdir / 'session.json', {}) or {}).get('flow') != flow:
             raise QuestionError(f'session {sdir.name} is not a session of flow {flow}')
-        state, sdir, w = open_prompt_of({'session': str(sdir), 'prompt_id': prompt})
-        if state == STALE:
-            raise QuestionError(f'session {session} has no open prompt {prompt}: {w}')
+        # `flow`: a model that finishes in a pause asks about the prompt that the pause kept
+        state, sdir, w = open_prompt_of({'flow': flow, 'session': str(sdir), 'prompt_id': prompt})
+        if state == STALE or not w:
+            raise QuestionError(f'session {session} has no open prompt {prompt}: {w or "gone"}')
         if options:
             raise QuestionError('--option is for a question without --session: a session '
                                 'question takes the options of its prompt')
@@ -371,7 +372,7 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
         w = bound[1] if bound else {}
         q = prompt_question(questions, *bound) if bound else None
         if bound and q is None:  # the safety deadline can close the prompt before the lock
-            state, _, why = open_prompt_of({'session': bound[0], 'prompt_id': prompt})
+            state, _, why = open_prompt_of({'flow': flow, 'session': bound[0], 'prompt_id': prompt})
             if state == STALE:
                 raise QuestionError(f'session {session} has no open prompt {prompt}: {why}')
         if q is None:

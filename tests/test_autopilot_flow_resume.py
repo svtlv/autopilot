@@ -1350,6 +1350,71 @@ class Reviewer(CommandCase):
                          (['--no-color', PLAN_REL, NO_REVIEW, '--wait=1s'], ['--wait=1s']))
 
 
+class AskedInPause(ResumeCase):
+    """A decision model asks in a pause. The driver reads its result only after the resume."""
+
+    PROMPT = {'id': 1, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+
+    def paused_prompt(self, draft=False):
+        """A plan session that a pause stopped at its prompt, the decision of it and the question
+        of the model."""
+        review = {'id': 1, 'kind': 'draft', 'question': 'Review the draft'}
+        prompt = review if draft else self.PROMPT
+        sdir = self.make_session(self.flow, 'p1', status='waiting', kind='plan')
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, waiting=prompt))
+        subject = {'session': 'p1', 'prompt': '1', **({'review': 'draft'} if draft else {})}
+        rec = self.begin('plan-prompt', subject)
+        common.write_json(sdir / 'state.json', dict(st, status='stopped', held_prompt=prompt,
+                                                     paused=True))
+        self.set_state('paused')
+        text, key = decidejob.draft_review('plan-prompt', subject) or ('Which?',
+                                                                       decidejob.QUESTION_KEY)
+        qid = questions.add(self.flow, f"decision-{rec['ref']}", text, 'a reason', key,
+                            recommend=1, session='p1', prompt=1)['qid']
+        self.end(rec, result={'outcome': 'asked', 'summary': 'a choice', 'qid': qid})
+        return rec, qid
+
+    def resumed(self):
+        """`flow resume`: the session p2 goes on with p1, and it has asked nothing yet."""
+        self.make_session(self.flow, 'p2', status='running', kind='plan', restore_from='p1')
+        with flows.edit_flow(self.flow) as info:
+            info.update(state='active', resuming=['p1'])
+        questions.rebind(self.flow, 'p1', 'p2')
+
+    def read_late(self, rec):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return decide.advance(rec['ref'], abandon=True)  # as `catch_up` reads it
+
+    def test_the_answer_of_the_pause_stays_for_the_resumed_session(self):
+        rec, qid = self.paused_prompt()
+        self.answer(qid, 2)
+        self.resumed()
+        view = self.read_late(rec)
+        q = self.question(qid)
+        self.assertEqual((view['outcome'], view.get('qid')), ('asked', qid))
+        self.assertEqual((q['state'], q['session']), ('open', 'p2'))
+        self.assertEqual(q['kept_answer']['choice'], 2)
+
+    def test_the_answer_to_a_flow_question_of_the_pause_counts(self):
+        rec = self.begin('plan-change', {'story': 'simple', 'file': PLAN_REL})
+        self.set_state('paused')
+        qid = self.ask('Which place?', ['A', 'B'], f"decision-{rec['ref']}", recommend=1)
+        self.answer(qid, 2)
+        self.end(rec, result={'outcome': 'asked', 'summary': 'a choice', 'qid': qid})
+        self.set_state('active')
+        view = self.advance(rec)
+        self.assertEqual((view['outcome'], view.get('qid')), ('asked', qid))
+        self.assertEqual(self.driver_questions(), [])
+
+    def test_the_open_review_of_a_draft_moves_with_its_session(self):
+        rec, qid = self.paused_prompt(draft=True)
+        self.resumed()
+        view = self.read_late(rec)
+        self.assertEqual((view['outcome'], view['qid']), ('asked', qid))
+        self.assertEqual(self.question(qid)['state'], 'open')
+
+
 class Rebound(ResumeCase):
     """The resumed session asks the prompt of a question that the pause kept."""
 
