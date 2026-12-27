@@ -18,7 +18,7 @@ from .. import account, loginwait, questions
 from ..answers import prompt_key
 from ..common import flow_dir, log_decision, read_json, read_jsonl
 from ..flows import flow_questions, HELD_STATES, load_flow
-from ..guard import WATCHDOG
+from ..guard import owner_stopped, WATCHDOG
 from ..sessions import ENDED, session_lost
 from .pause import PAUSE
 
@@ -67,11 +67,16 @@ class RestoreMixin:
             for key in ENDED_KEYS:
                 self.state.pop(key, None)
 
-    def drop_old_pause(self):
-        """A restored session of a flow that is not held: the pause is over."""
-        flow = self.meta.get('flow')
-        if self.state.get('stop_after') == PAUSE \
-                and (load_flow(flow) or {}).get('state') not in HELD_STATES:
+    def drop_old_stop(self, session):
+        """A restored session of a flow that is not held: the pause is over, and so is the
+        `flow stop --after-task` that session got (`halt.sessions`). A stop of the owner for that
+        session stays."""
+        stop = self.state.get('stop_after')
+        info = (load_flow(self.meta.get('flow')) or {}) if stop else {}
+        if not stop or info.get('state') in HELD_STATES:
+            return
+        halted = session in ((info.get('halt') or {}).get('sessions') or ())
+        if stop == PAUSE or halted and not owner_stopped(self.sdir.parent / session):
             del self.state['stop_after']
 
     def restore_state(self, session, prior):
@@ -81,7 +86,7 @@ class RestoreMixin:
         for key in RESTORED_KEYS:
             if prior.get(key) is not None:
                 self.state[key] = prior[key]
-        self.drop_old_pause()
+        self.drop_old_stop(session)
         if prior.get('of_pause'):
             self.restored_reason = 'its run was paused'
         for key in ('limit', 'login'):  # each one names its tool

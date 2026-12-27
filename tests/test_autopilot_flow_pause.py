@@ -717,6 +717,23 @@ class RestoredPause(restore_case.RestoreCase):
         sup = self.resumed(self.lost(stop_after='pause'), flow=restore_case.FLOW)
         self.assertEqual(sup.state['stop_after'], 'pause')
 
+    def test_a_resumed_flow_drops_the_queued_stop_of_its_flow_stop(self):
+        path = common.make_dirs(common.flow_dir(restore_case.FLOW)) / 'flow.json'
+        flow = {'flow': restore_case.FLOW, 'state': 'stopped',
+                'halt': {'kind': 'stop', 'sessions': [restore_case.OLD]}}
+
+        def restored():
+            return self.resumed(self.lost(stop_after=True), flow=restore_case.FLOW).state
+        common.write_json(path, flow)
+        self.assertIs(restored()['stop_after'], True)  # the flow is still held
+        common.write_json(path, dict(flow, state='active'))
+        self.assertNotIn('stop_after', restored())
+        self.cases += 1  # the owner stopped this session too: its stop stays
+        self.write(restore_case.OLD, self.lost(stop_after=True), flow=restore_case.FLOW)
+        guard.mark_owner_stop(self.folder(restore_case.OLD))
+        self.write(restore_case.NEW, restore_from=restore_case.OLD, flow=restore_case.FLOW)
+        self.assertIs(self.start().state['stop_after'], True)
+
     def test_a_pause_keeps_the_prompt_that_was_not_asked_again(self):
         asked = {'key': {'kind': 'choice', 'question': 'Pick', 'options': ['a']},
                  'prompt_id': 3, 'qid': None}

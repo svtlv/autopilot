@@ -1253,6 +1253,21 @@ class Left(SessionCase):
         self.assertEqual([source for source, _ in self.launched], ['r1'])
         self.assertNotIn('resuming', self.info())
 
+    def test_a_busy_git_lock_keeps_the_session_of_a_removed_worktree(self):
+        stories = self.epic(('1',))
+        wt = stories['1']['worktree']
+        self.session('s1', repo=wt, step=1)
+        self.stop_flow()
+        shutil.rmtree(wt)
+        with mock.patch.object(flowresume.steps, 'revive_worktree',
+                               side_effect=common.LockTimeout('git.lock is busy')):
+            [refused] = self.resume_flow()['refused_sessions']
+        self.assertIn('git.lock is busy', refused['reason'])
+        self.assertEqual(self.info()['resuming'], ['s1'])
+        out = flowresume.finish(self.flow)
+        self.assertEqual([r['session'] for r in out['resumed']], ['s1'])
+        self.assertEqual(guard.current_branch(wt), 'feature/x-1')
+
     def test_a_session_whose_story_is_not_recorded_stays_until_it_is(self):
         stories = self.epic(('1',))
         self.session('s1', repo=stories['1']['worktree'], step=1)

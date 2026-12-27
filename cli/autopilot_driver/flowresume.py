@@ -391,9 +391,12 @@ def folder_problem(flow, info, sdir, meta):
 
 
 def revive(flow, info, folder, branch, owned):
-    """`steps.revive_worktree`: None, or why it did not work."""
+    """`steps.revive_worktree`: None, or why it did not work. LockTimeout when a Git command of
+    the flow works."""
     try:
         steps.revive_worktree(flow, info['repo'], folder, branch, owned)
+    except common.LockTimeout:
+        raise  # it is an OSError too: a refusal would take the session out of the mark
     except (flows.FlowError, OSError) as exc:
         return common.one_line(exc)
     return None

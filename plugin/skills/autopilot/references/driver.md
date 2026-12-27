@@ -1447,7 +1447,7 @@ takes the state of the lost one over.
 | Restored from the old `state.json` | Use |
 |---|---|
 | `restarts`, `attempt` | The counters go on. |
-| `stop_after`, `skip_external` | A queued stop and a review skip stay. |
+| `stop_after`, `skip_external` | A queued stop and a review skip stay. In a flow that is not held, the queued stop of a pause ends. The queued `flow stop --after-task` of a session in `halt.sessions` ends too, except when the user stopped that session. |
 | `limit` | With `handled_by: autopilot`, the supervisor waits until the old `next_retry_at`, then starts the runner; a time in the past starts it at once. That time is never later than 60 s after the end of `usage_wait`. With a known reset after this end, no runner starts and the session is `failed`. With `handled_by: ralphex`, only the record stays. A limit of another account is not restored (the two `session.json` differ for its `tool`, or for each part when it names none). |
 | `review_rounds`, `review_revised`, `review_reviewer` | The plan review continues in its round. |
 | `epic_file` | The epic path of a design session stays (from `design epic written: <path>` or the result line). |
@@ -4836,7 +4836,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `supervisor/attention.py` | why the owner chat is needed (for a flow session no routine event), waking it (the flow's chat and one wake line per flow for a flow session), the line that waits for a pending wake-up (`left_to_wake_up`) or that the idle wake-up sends (`left_to_idle_wake`), the one line of a run that ended after the last wake line (`late_end`), lingering after the end, a later session of the same flow and step |
 | `supervisor/survive.py` | the loss checks of a live run: lost state records (restore, else write them from memory) and a lost worktree (report, stop, no restart); `leave_worktree` |
 | `supervisor/decision.py` | the one attempt of a decision model (`run_decide`): no restart loop and no prompt scan, the real state folder in its environment (`decide_env`), the inbox and the loss checks, the time limit `timeout_s`; `done` for exit code 0, else `failed` with fixed text (`exit code N`, `timeout`, `start failed`); the events `decision-start` and `decision-end` |
-| `supervisor/restore.py` | the state that a new supervisor takes over from a lost one (restart counters, queued stop, limit wait, login pause, network wait, the time of each first loss, open prompt, the mark of the router warning, the epic path of a design session); a session that ended gives nothing; a restored session of a flow that is not held drops the queued stop of a pause (`drop_old_pause`); the event of a watchdog restart; the queue check at the first prompt of the new runner |
+| `supervisor/restore.py` | the state that a new supervisor takes over from a lost one (restart counters, queued stop, limit wait, login pause, network wait, the time of each first loss, open prompt, the mark of the router warning, the epic path of a design session); a session that ended gives nothing; a restored session of a flow that is not held drops the queued stop of a pause or of its `flow stop` (`drop_old_stop`); the event of a watchdog restart; the queue check at the first prompt of the new runner |
 
 `tests/test_autopilot_layout.py` keeps this layout: every package module has
 600 lines or fewer, the entry file has 40 lines or fewer, every module parses

@@ -81,7 +81,7 @@ SUPERVISOR_METHODS = {
     'survive': ['start_watch', 'watch_checkout', 'worktree_gone', 'leave_worktree',
                 'records_lost', 'check_loss', 'restore_records', 'reopen_log', 'rewrite_events',
                 'rewrite_shims', 'give_up_state', 'give_up_worktree'],
-    'restore': ['prior_state', 'drop_ended_state', 'drop_old_pause', 'restore_state',
+    'restore': ['prior_state', 'drop_ended_state', 'drop_old_stop', 'restore_state',
                 'restore_losses',
                 'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
