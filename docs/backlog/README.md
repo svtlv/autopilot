@@ -74,6 +74,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Correct `report.md` after the default log folder of agrouter is in the branch.
 - [Continue a stopped flow, end with one pull request, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P1).
   Critical: a successful flow ends with exactly one pull request into the base of the owner, also after a stop. Today a continued epic needs a second epic and a second final request.
+- [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
+  `design merge` asks for a publish, and the publish records nothing.
 
 ## Later (`worth: later`)
 

@@ -90,10 +90,16 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
                         f'{sid} first')
     # A run after the merge commit that adds nothing has nothing to publish: publish records
     # nothing for a branch without commits ahead of the epic.
-    nothing_new = status == 'done' and retry and is_ancestor(wt, sha, branch) \
+    in_epic = retry and is_ancestor(wt, sha, branch) \
         and is_ancestor(wt, f"refs/heads/{step.get('branch')}", branch)
+    nothing_new = status == 'done' and in_epic
     published = (step.get('published_session'), step.get('published_status'))
     if not nothing_new and published != (session, status):
+        if in_epic:  # a publish records nothing here, so to ask for one would be a dead end
+            raise FlowError(f'the merge of story {sid} stopped after its merge commit, and the '
+                            f'stopped run {session} added no commit, so a publish records '
+                            f'nothing: run resume {session}, wait until the run is done, then '
+                            f'run design merge {sid} --flow {flow}')
         which = 'finished' if status == 'done' else 'stopped'
         raise FlowError(f'the published commit of story {sid} is not from the {which} run '
                         f'{session}: run publish {session} --step {sid} first')
@@ -111,13 +117,16 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
 
 def require_ready(flow, sid, step, session, sha):
     """FlowError unless the publish of the stopped run `session` found the commit sha ready."""
-    ready = step.get('published_ready') or {}
-    if ready.get('sha') != sha:
+    ready = step.get('published_ready')
+    reasons = ready.get('reasons') if isinstance(ready, dict) else None
+    # only a whole record is a proof: no `reasons` list of texts is not an empty one
+    if not isinstance(reasons, list) or not all(isinstance(r, str) for r in reasons) \
+            or ready.get('sha') != sha:
         raise FlowError(f'story {sid} has no readiness check of its published commit '
                         f'{sha[:12]}: run publish {session} --step {sid} again')
-    if ready.get('reasons'):
+    if reasons:
         raise FlowError(f'the run of story {sid} ({session}) is stopped and not ready: '
-                        f"{'; '.join(ready['reasons'])}. Run resume {session}, wait until the run "
+                        f"{'; '.join(reasons)}. Run resume {session}, wait until the run "
                         f'is done, run publish <session> --step {sid} with the session that '
                         f'resume prints, then run design merge {sid} --flow {flow}. When no '
                         'reason needs a new run (such as --draft), run publish '

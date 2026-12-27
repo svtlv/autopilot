@@ -829,9 +829,13 @@ class StoppedMerge(PublishRulesBase):
         with unittest.mock.patch.object(epicmerge, 'push_branch', side_effect=Interrupted):
             with self.assertRaises(Interrupted):
                 epicmerge.merge_step(self.flow, '1')
-        self.session(self.flow, '1', wt, 'stopped')
-        with self.assertRaisesRegex(flows.FlowError, 'is not from the stopped run'):
+        name = self.session(self.flow, '1', wt, 'stopped')
+        # the epic has the commit, so a publish records nothing: the error must not ask for one
+        with self.assertRaisesRegex(flows.FlowError, f'run resume {name}, wait until'):
             epicmerge.merge_step(self.flow, '1')
+        self.session(self.flow, '1', wt, 'done')
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertEqual(len(self.merges(self.flow)), 1)
 
     def test_a_published_failed_run_is_refused(self):
         wt, name = self.story(self.flow, '1', {self.PLAN: '# Story\n'}, publish=False,
@@ -864,12 +868,16 @@ class StoppedMerge(PublishRulesBase):
         self.publish(name, wt)
         self.check(self.step())
 
-    def test_the_readiness_of_another_commit_needs_a_new_publish(self):
+    def test_the_readiness_of_another_commit_or_an_incomplete_one_needs_a_new_publish(self):
         _, name = self.stopped()
         step = self.step()
-        step['published_ready'] = {'sha': '0' * 40, 'reasons': []}
-        with self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
-            self.check(step)
+        sha = step['published_sha']
+        for record in ({'sha': '0' * 40, 'reasons': []}, {'sha': sha},
+                       {'sha': sha, 'reasons': None}, {'sha': sha, 'reasons': [None]}, 'ready'):
+            step['published_ready'] = record
+            with self.subTest(record=record), \
+                    self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
+                self.check(step)
 
 
 class SignedCommits(FlowRepo):
