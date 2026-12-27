@@ -81,20 +81,20 @@ Follow the rule for every task in "Development Approach".
 
 Follow the rule for every task in "Development Approach".
 
-- [ ] In `check_run`, accept the run status `done` or `stopped`. Keep the present error for each other status.
-- [ ] Require that `(published_session, published_status)` equals the newest session and its status.
-- [ ] For a `stopped` run, require that `published_ready['sha']` equals `published_sha`. With no record or another commit, the error tells the user to run `publish <session> --step <sid>` again.
-- [ ] For a `stopped` run with reasons, the error lists them and gives the steps: `resume <session>`, wait for `done`, `publish <the new session> --step <sid>`, then `design merge <sid> --flow <flow>`.
-- [ ] Permit the `nothing_new` exception only for a `done` run. A `stopped` run gets the publish checks and the readiness check, also in the retry of an interrupted merge.
-- [ ] Update the docstring of `check_run`.
-- [ ] Add a test: a stopped story with a ready request merges. The test writes a committed plan with ticked boxes and a finished review line in `output.log`.
-- [ ] Add a test: a stopped story with a draft request is refused, and the error names `resume` and `publish`.
-- [ ] Add a test: a stopped story with a ready request on a host with no drafts is refused. Use `FAKE_NO_DRAFTS` and `conductpush.publish_story(..., at_end=True)`.
-- [ ] Add a test: call `check_run` with an in-memory story record of an older version (no `published_ready`). It is refused. The record of a new `publish` then passes.
-- [ ] Add a test: call `check_run` with an in-memory story record that has empty `reasons` and a `sha` other than `published_sha`. The error of `design merge` requires a new `publish`.
-- [ ] Add one rule to `AGENTS.md`: `design merge` reads the readiness of a stopped story from `published_ready`, never from the draft state of the request.
-- [ ] Remove the backlog item and its line in `docs/backlog/README.md` in the commit of this task.
-- [ ] Run `python3 -m unittest tests.test_autopilot_steps` - must pass before task 3
+- [x] In `check_run`, accept the run status `done` or `stopped`. Keep the present error for each other status.
+- [x] Require that `(published_session, published_status)` equals the newest session and its status.
+- [x] For a `stopped` run, require that `published_ready['sha']` equals `published_sha`. With no record or another commit, the error tells the user to run `publish <session> --step <sid>` again.
+- [x] For a `stopped` run with reasons, the error lists them and gives the steps: `resume <session>`, wait for `done`, `publish <the new session> --step <sid>`, then `design merge <sid> --flow <flow>`.
+- [x] Permit the `nothing_new` exception only for a `done` run. A `stopped` run gets the publish checks and the readiness check, also in the retry of an interrupted merge.
+- [x] Update the docstring of `check_run`.
+- [x] Add a test: a stopped story with a ready request merges. The test writes a committed plan with ticked boxes and a finished review line in `output.log`.
+- [x] Add a test: a stopped story with a draft request is refused, and the error names `resume` and `publish`.
+- [x] Add a test: a stopped story with a ready request on a host with no drafts is refused. Use `FAKE_NO_DRAFTS` and `conductpush.publish_story(..., at_end=True)`.
+- [x] Add a test: call `check_run` with an in-memory story record of an older version (no `published_ready`). It is refused. The record of a new `publish` then passes.
+- [x] Add a test: call `check_run` with an in-memory story record that has empty `reasons` and a `sha` other than `published_sha`. The error of `design merge` requires a new `publish`.
+- [x] Add one rule to `AGENTS.md`: `design merge` reads the readiness of a stopped story from `published_ready`, never from the draft state of the request.
+- [x] Remove the backlog item and its line in `docs/backlog/README.md` in the commit of this task.
+- [x] Run `python3 -m unittest tests.test_autopilot_steps` - must pass before task 3
 
 ### Task 3: Git log readers ignore signature lines
 

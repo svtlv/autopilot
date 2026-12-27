@@ -55,10 +55,13 @@ def no_request(step):
 
 
 def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
-    """FlowError unless the story has a finished, published run that is new to the epic.
+    """FlowError unless the story has a finished or ready, published run that is new to the epic.
 
-    A retry of an interrupted merge takes a commit that the epic already has. `no_request` says
-    which story needs no pull request. expect: the commit whose checks the conductor read. A blocked
+    The newest run is `done`, or it is `stopped` and the publish of this run found the published
+    commit ready (`published_ready`: the same commit and no reason). The draft state of the
+    request does not count. A retry of an interrupted merge of a `done` run takes a commit that
+    the epic already has; a `stopped` run gets each check again. `no_request` says which story
+    needs no pull request. expect: the commit whose checks the conductor read. A blocked
     story needs one of two things. (1) A merge conflict, active or saved (a timer blocked it): a later
     publish can resolve it. The commit that conflicted is refused in each state, because a requeue
     keeps the conflict. (2) No proof (`no_proof`): it merges only with the commit expect, so the
@@ -78,7 +81,7 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
     if not session:
         raise FlowError(f'story {sid} has no run session: run it in its worktree with run '
                         f'--plan P --flow {flow} --step {sid}')
-    if status != 'done':
+    if status not in ('done', 'stopped'):
         raise FlowError(f"the last run of story {sid} ({session}) is {status or 'unknown'}, "
                         'not done: finish or resume it, then publish and merge')
     sha = step.get('published_sha')
@@ -87,12 +90,15 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
                         f'{sid} first')
     # A run after the merge commit that adds nothing has nothing to publish: publish records
     # nothing for a branch without commits ahead of the epic.
-    nothing_new = retry and is_ancestor(wt, sha, branch) \
+    nothing_new = status == 'done' and retry and is_ancestor(wt, sha, branch) \
         and is_ancestor(wt, f"refs/heads/{step.get('branch')}", branch)
     published = (step.get('published_session'), step.get('published_status'))
-    if not nothing_new and published != (session, 'done'):
-        raise FlowError(f'the published commit of story {sid} is not from the finished run '
+    if not nothing_new and published != (session, status):
+        which = 'finished' if status == 'done' else 'stopped'
+        raise FlowError(f'the published commit of story {sid} is not from the {which} run '
                         f'{session}: run publish {session} --step {sid} first')
+    if status == 'stopped':
+        require_ready(flow, sid, step, session, sha)
     if git(wt, 'cat-file', '-e', f'{sha}^{{commit}}')[0] != 0:
         raise FlowError(f'the published commit {sha[:12]} of story {sid} is not in the '
                         'repository: publish the story again')
@@ -101,6 +107,19 @@ def check_run(flow, sid, step, state, wt, branch, retry=False, expect=None):
     if conflict.get('conflict_sha') == sha and not retry and not is_ancestor(wt, sha, branch):
         raise FlowError(f'story {sid} still has the commit that conflicted ({sha[:12]}): merge '
                         f'{branch} into the story branch, resolve the conflicts, publish again')
+
+
+def require_ready(flow, sid, step, session, sha):
+    """FlowError unless the publish of the stopped run `session` found the commit sha ready."""
+    ready = step.get('published_ready') or {}
+    if ready.get('sha') != sha:
+        raise FlowError(f'story {sid} has no readiness check of its published commit '
+                        f'{sha[:12]}: run publish {session} --step {sid} again')
+    if ready.get('reasons'):
+        raise FlowError(f'the run of story {sid} ({session}) is stopped and not ready: '
+                        f"{'; '.join(ready['reasons'])}. Run resume {session}, wait until the run "
+                        f'is done, run publish <session> --step {sid} with the session that '
+                        f'resume prints, then run design merge {sid} --flow {flow}')
 
 
 def begin_merge(flow, sid, state, sha):

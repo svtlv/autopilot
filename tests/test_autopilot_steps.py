@@ -588,8 +588,8 @@ class Killed(BaseException):
     """A kill between the creation of a request and its record."""
 
 
-class PublishRules(EpicRepo):
-    """The request rules of the conductor mode, and the manual publish that keeps its behavior."""
+class PublishRulesBase(EpicRepo):
+    """A started epic on a fake host that keeps its requests."""
 
     def setUp(self):
         super().setUp()
@@ -615,6 +615,11 @@ class PublishRules(EpicRepo):
 
     def recorded(self, branch):
         return (self.flow_json(self.flow).get('requests') or {}).get(branch, {}).get('url')
+
+
+
+class PublishRules(PublishRulesBase):
+    """The request rules of the conductor mode, and the manual publish that keeps its behavior."""
 
     def published(self):
         """One published story: (its step, its run session, the URL of its request)."""
@@ -775,6 +780,76 @@ class PublishRules(EpicRepo):
         out = steps.publish_epic(self.flow)  # `design publish` by hand
         self.assertTrue(out['pr']['created'])
         self.assertEqual((self.recorded(branch), self.creates()), (out['pr']['url'], 2))
+
+
+class StoppedMerge(PublishRulesBase):
+    """design merge of a story whose run is stopped: the readiness of the publish decides."""
+
+    PLAN = 'docs/plans/20261201-story.md'
+
+    def stopped(self, box='x', publish=True):
+        """Story 1 with a stopped run that finished its reviews: (worktree, session)."""
+        plan = f'# Story\n\n### Task 1: one\n\n- [{box}] one\n'
+        wt, name = self.story(self.flow, '1', {self.PLAN: plan}, publish=False, status='stopped')
+        (self.state / 'sessions' / name / 'output.log').write_text(
+            'all phases completed successfully\n', encoding='utf-8')
+        if publish:
+            self.publish(name, wt)
+        return wt, name
+
+    def step(self):
+        return self.flow_json(self.flow)['steps']['1']
+
+    def check(self, step):
+        epic = self.flow_json(self.flow)['epic']
+        epicmerge.check_run(self.flow, '1', step, step['state'], epic['worktree'], epic['branch'])
+
+    def refused(self):
+        with self.assertRaises(flows.FlowError) as caught:
+            epicmerge.merge_step(self.flow, '1')
+        self.assertEqual(self.merges(self.flow), [])
+        return str(caught.exception)
+
+    def test_a_stopped_story_with_a_ready_request_merges(self):
+        self.stopped()
+        self.assertEqual(self.step()['published_ready']['reasons'], [])
+        with unittest.mock.patch.object(epicmerge, 'push_branch', side_effect=Interrupted):
+            with self.assertRaises(Interrupted):  # a kill: the retry runs the checks again
+                epicmerge.merge_step(self.flow, '1')
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertEqual(len(self.merges(self.flow)), 1)
+
+    def test_a_stopped_story_with_a_draft_request_is_refused(self):
+        _, name = self.stopped(box=' ')
+        self.assertTrue(self.requests()[0]['draft'])
+        error = self.refused()
+        for part in ('1 open boxes', f'resume {name}', 'publish <session> --step 1',
+                     f'design merge 1 --flow {self.flow}'):
+            self.assertIn(part, error)
+
+    def test_a_ready_request_of_a_host_with_no_drafts_does_not_merge_a_stopped_story(self):
+        wt, name = self.stopped(publish=False)
+        with unittest.mock.patch.dict(os.environ, {'FAKE_NO_DRAFTS': '1'}):
+            _, problem = conductpush.publish_story(self.flow, '1', name, str(wt), at_end=True)
+        self.assertIsNone(problem)
+        self.assertFalse(self.requests()[0]['draft'])
+        self.assertIn(publish.NOT_ENDED, self.refused())
+
+    def test_a_record_of_an_older_version_needs_a_new_publish(self):
+        wt, name = self.stopped()
+        older = self.step()
+        del older['published_ready']
+        with self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
+            self.check(older)
+        self.publish(name, wt)
+        self.check(self.step())
+
+    def test_the_readiness_of_another_commit_needs_a_new_publish(self):
+        _, name = self.stopped()
+        step = self.step()
+        step['published_ready'] = {'sha': '0' * 40, 'reasons': []}
+        with self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
+            self.check(step)
 
 
 class ServerErrors(unittest.TestCase):
