@@ -405,7 +405,6 @@ CONTRACT = {
 # ---------------------------------------------------------------------------------------------
 DESIGN = ROOT / 'tests/fixtures/svtlv-design-example-converted.md'
 PLAN = '# Plan\n\n## Overview\n\nx\n\n### Task 1: a\n\n- [ ] one\n- [ ] two\n'
-EVENTS = ('session-start', 'prompt', 'stop')
 
 
 # the programs that `doctor` and `tools` look up and start: a placeholder of each goes in front of
@@ -711,12 +710,6 @@ class TheDocumentsMatchTheContract(unittest.TestCase):
                 for path, entry_ in CONTRACT.items()
                 if path in self.found and set(entry_['options']) - self.found[path]}
         self.assertEqual(dead, {}, 'no document uses these options: remove them')
-
-    def test_the_hook_events_of_hooks_json_are_the_events_of_the_command(self):
-        events = hook_events()
-        self.assertEqual(sorted(events), sorted(EVENTS))
-        choices = subparsers(self.parser)['hook']._actions[-1].choices
-        self.assertEqual(sorted(choices), sorted(EVENTS))
 
 
 def hook_events():

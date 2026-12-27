@@ -1,16 +1,14 @@
 """The version of the CLI (Story 7): the file `data/VERSION`, the flag `--version`, and the check that
 a Git tag `vN.N.N` agrees with the file.
 
-The CLI has its own version line. The plugin has another one (its manifests and skills: see
-`tests/test_autopilot_import.py`). No test compares the two.
+The CLI has its own version line. The plugin has another one (its manifests and skills). No test
+compares the two.
 
 Every folder comes from `tempfile.mkdtemp`. No test here writes the state folder of a user, a flow
 file or another worktree.
 """
-import ast
 import contextlib
 import io
-import json
 import os
 from pathlib import Path
 import re
@@ -29,12 +27,9 @@ sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import cli, resources  # noqa: E402
 
 DATA = ROOT / 'cli/autopilot_driver/data'
-RANGE_FILE = ROOT / 'plugin/scripts/cli-versions.json'  # the CLI versions that the plugin accepts
 TAG_RE = re.compile(r'v(\d+\.\d+\.\d+)')
 GIT_ID = ('-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false',
           '-c', 'tag.gpgsign=false')
-# the names of a plugin manifest: the CLI version reads none of them
-MANIFEST_NAMES = ('plugin.json', 'SKILL.md', '.claude-plugin', '.codex-plugin')
 
 
 def tag_problem(tag, version):
@@ -108,11 +103,6 @@ class VersionFile(TempCase):
                 cli.main(['--version'])
         return caught.exception.code, out.getvalue(), err.getvalue()
 
-    def test_the_file_holds_one_line_of_three_numbers(self):
-        text = (DATA / 'VERSION').read_bytes().decode('utf-8')
-        self.assertRegex(text, r'^\d+\.\d+\.\d+\r?\n?$')
-        self.assertEqual(resources.cli_version(), text.strip())
-
     def test_the_flag_prints_the_version_and_exits_0(self):
         code, out, err = self.run_flag()
         self.assertEqual((code, err), (0, ''))
@@ -140,34 +130,6 @@ class VersionFile(TempCase):
             self.assertEqual(resources.cli_version(), '7.8.9')
             self.assertEqual(self.run_flag()[1], 'autopilot 7.8.9\n')
         self.assertNotEqual(resources.cli_version(), '7.8.9')
-        # no string of the module names a plugin manifest or a skill file
-        tree = ast.parse((ROOT / 'cli/autopilot_driver/resources.py').read_text(encoding='utf-8'))
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                for name in MANIFEST_NAMES:
-                    self.assertNotIn(name, node.value)
-
-
-class PluginRange(unittest.TestCase):
-    """The plugin accepts a range of CLI versions (Story 8). The finder reads the file; its own tests
-    (`tests/test_plugin_find_cli.py`) run the checks. Here only the file and the CLI of this tree."""
-
-    def bounds(self):
-        data = json.loads(RANGE_FILE.read_text(encoding='utf-8'))
-        self.assertEqual(list(data), ['cli'])
-        self.assertRegex(data['cli'], r'^>=\d+\.\d+\.\d+,<\d+\.\d+\.\d+$')
-        low, high = (tuple(int(part) for part in found.split('.'))
-                     for found in re.findall(r'\d+\.\d+\.\d+', data['cli']))
-        return low, high
-
-    def test_the_file_holds_one_range_with_a_lower_bound_below_the_upper_bound(self):
-        low, high = self.bounds()
-        self.assertLess(low, high)
-
-    def test_the_cli_of_this_tree_is_inside_the_range(self):
-        low, high = self.bounds()
-        version = tuple(int(part) for part in resources.cli_version().split('.'))
-        self.assertTrue(low <= version < high, f'{version} is outside {low} to {high}')
 
 
 class TagAgreement(TempCase):

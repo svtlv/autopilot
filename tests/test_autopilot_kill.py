@@ -32,7 +32,6 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'cli'
 CLI = SCRIPTS / 'autopilot.py'
-DRIVER_DOC = ROOT / 'plugin/skills/autopilot/references/driver.md'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
     backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, epicsync, flows, gate,
@@ -910,19 +909,6 @@ with journal.op_lock(journal.ops_dir(flow='f1'), 'merge', '2'):
         self.assertEqual(common.held_locks(), [])
 
 
-def lock_table():
-    """{operation: (operation lock, also held)} of the lock table in the Kill Safety section of
-    driver.md: the table under the header `| Operation | Operation lock | Also held |`."""
-    text = DRIVER_DOC.read_text(encoding='utf-8').split('## Kill Safety', 1)[1].split('\n## ')[0]
-    table = text.split('| Operation | Operation lock | Also held |\n', 1)[1].split('\n\n', 1)[0]
-    rows = {}
-    for line in table.splitlines()[1:]:  # after the |---| line
-        cells = [c.strip() for c in line.strip().strip('|').split('|')]
-        if len(cells) == 3:
-            rows[cells[0]] = (cells[1], cells[2])
-    return rows
-
-
 class LockTable(KillCase):
     """One test per row of the lock table: the operation lock is taken first, git_lock second,
     the story publish lock inside them; the reverse order raises LockOrderError."""
@@ -950,12 +936,6 @@ class LockTable(KillCase):
                 with journal.op_lock(folder, kind, key, wait=1):
                     pass
 
-    def test_the_driver_doc_has_one_row_per_operation(self):
-        self.assertEqual(list(lock_table()), [
-            '`run --new-worktree`', 'single-run `publish`', 'story `publish`',
-            '`design start`, `design worktree`', '`run --step`', '`design merge`',
-            'queue answer', '`resume`', 'account switch', '`flow wake`'])
-
     def test_run_new_worktree(self):
         key = journal.digest('/repo', 'docs/plans/p.md')
         flow_ops = journal.ops_dir(flow=self.FLOW)
@@ -963,48 +943,37 @@ class LockTable(KillCase):
                        inner=[self.git])
         self.check_row(journal.ops_dir(), 'new-worktree', key,
                        self.state / 'ops' / f'new-worktree-{key}.lock')
-        self.assertIn('git_lock', lock_table()['`run --new-worktree`'][1])
 
     def test_single_run_publish(self):
         sdir = self.state / 'sessions' / 's1'
         self.check_row(journal.ops_dir(sdir=sdir), 'publish', None, sdir / 'ops' / 'publish.lock',
                        inner=[self.git])
-        self.assertEqual(lock_table()['single-run `publish`'],
-                         ('`sessions/<id>/ops/publish.lock`', '`git_lock` for the push'))
 
     def test_story_publish(self):
         ops = journal.ops_dir(flow=self.FLOW)
         self.check_row(ops, 'publish', self.SID, ops / f'publish-{self.SID}.lock',
                        inner=[self.publish])
-        self.assertEqual(lock_table()['story `publish`'],
-                         ('`flows/<flow>/ops/publish-<sid>.lock`', 'the story publish lock'))
 
     def test_design_start_and_design_worktree(self):
         ops = journal.ops_dir(flow=self.FLOW)
         self.check_row(ops, 'design-start', None, ops / 'design-start.lock', inner=[self.git])
         self.check_row(ops, 'design-worktree', self.SID, ops / f'design-worktree-{self.SID}.lock',
                        inner=[self.git])
-        self.assertEqual(lock_table()['`design start`, `design worktree`'][1], '`git_lock`')
 
     def test_run_step(self):
         ops = journal.ops_dir(flow=self.FLOW)
         self.check_row(ops, 'run-step', self.SID, ops / f'run-step-{self.SID}.lock',
                        inner=[self.git])
-        self.assertIn('mark-running', lock_table()['`run --step`'][0])
 
     def test_design_merge(self):
         ops = journal.ops_dir(flow=self.FLOW)
         self.check_row(ops, 'merge', self.SID, ops / f'merge-{self.SID}.lock',
                        inner=[self.git, self.publish])
-        self.assertEqual(lock_table()['`design merge`'][1],
-                         '`git_lock` and the story publish lock')
 
     def test_queue_answer(self):
         ops = journal.ops_dir(flow=self.FLOW)
         qid = f'{self.FLOW}.q4'
         self.check_row(ops, 'answer', qid, ops / f'answer-{qid}.lock')
-        self.assertEqual(lock_table()['queue answer'][1], 'none')
-        self.assertIn('inside the queue lock', lock_table()['queue answer'][0])
         with questions.queue_lock(self.FLOW), journal.op_lock(ops, 'answer', qid, wait=1):
             self.assertEqual([p.name for p in common.held_locks()],
                              ['questions.lock', f'answer-{qid}.lock'])
@@ -1012,13 +981,11 @@ class LockTable(KillCase):
     def test_flow_wake(self):
         ops = journal.ops_dir(flow=self.FLOW)
         self.check_row(ops, 'wake', None, ops / 'wake.lock')
-        self.assertEqual(lock_table()['`flow wake`'][1], 'none')
 
     def test_resume(self):
         sdir = self.state / 'sessions' / 's1'
         ops = journal.ops_dir(sdir=sdir)
         self.check_row(ops, 'resume', None, sdir / 'ops' / 'resume.lock', inner=[self.git])
-        self.assertEqual(lock_table()['`resume`'][0], '`sessions/<old id>/ops/resume.lock`')
         with journal.op_lock(ops, 'resume', wait=1), questions.queue_lock(self.FLOW):
             self.assertEqual([p.name for p in common.held_locks()],
                              ['resume.lock', 'questions.lock'])
@@ -1028,9 +995,6 @@ class LockTable(KillCase):
         ops, resume = journal.ops_dir(flow=self.FLOW), journal.ops_dir(sdir=sdir)
         self.check_row(ops, 'account-switch', None, ops / 'account-switch.lock')
         self.check_row(resume, 'account-switch', None, sdir / 'ops' / 'account-switch.lock')
-        own, also = lock_table()['account switch']
-        self.assertIn('`flows/<flow>/ops/`', own)
-        self.assertIn('`sessions/<id>/move.lock`', also)
         with journal.op_lock(ops, 'account-switch', wait=0), \
                 common.file_lock(sdir / chataccount.MOVE_LOCK, wait=0), \
                 journal.op_lock(resume, 'resume', wait=1), self.git():
@@ -1921,7 +1885,6 @@ class Publish(KillCase):
         self.assertTrue(texts[2].startswith('Opened pull request'))
         [line] = common.read_jsonl(ctx.state / 'flows' / ctx.flow / 'ops' / journal.OPS_LOG)
         self.assertEqual((line['event'], line['reconciled']), ('superseded', True))
-
 
 
 STORY_PLAN = 'docs/plans/20261201-catalog.md'

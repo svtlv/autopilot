@@ -21,7 +21,7 @@ import make_legacy_fixture as maker  # noqa: E402
 
 FIXTURE, STATE = legacy_state.FIXTURE, legacy_state.FIXTURE / legacy_state.STATE
 ADD = 'add the fixture with `git add -f`: .gitignore ignores its logs'
-SOURCE = 'cc' + '-stuff'  # in two parts: test_autopilot_import.py scans this file for the name
+SOURCE = 'cc' + '-stuff'
 HOME_PATH = re.compile(r'/(Users|home|root|private|var/folders)/|[A-Za-z]:\\+Users', re.I)
 
 

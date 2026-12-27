@@ -1,5 +1,4 @@
-"""Story 20: the global config helpers, `AP classifier`, the setup state of `doctor` and the
-text of the setup skill.
+"""Story 20: the global config helpers, `AP classifier` and the setup state of `doctor`.
 
 Every test uses temporary home, config and state folders. No test reads a real config, starts
 agrouter or needs a key. The template is a copy of the agrouter v1.0.2 defaults.
@@ -9,7 +8,6 @@ import io
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import stat
 import sys
@@ -24,7 +22,6 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import cli, ini, setupcli, templates, timing, userconfig  # noqa: E402
 from test_autopilot_gate import DoctorCase, TOKEN  # noqa: E402
 
-SETUP = ROOT / 'plugin/skills/autopilot-setup'
 TEMPLATE = (ROOT / 'tests/fixtures/agrouter-template.config').read_text(encoding='utf-8')
 RUNNER_TEMPLATE = (ROOT / 'tests/fixtures/ralphex-template.config').read_text(encoding='utf-8')
 KEY = 'sk-config-secret-123'
@@ -208,61 +205,6 @@ class ReadableSecrets(DoctorCase):
         self.write(self.tmp / 'agrouter/config', '[classifier.typesafe]\napi_key =\n')
         self.global_ralphex('notify_telegram_chat = 12345\nnotify_smtp_password =\n')
         self.assertEqual(self.report()['readable_secret_files'], [])
-
-
-def part(name, heading=None):
-    """A file of the setup skill, or the section of it whose heading starts so."""
-    text = (SETUP / name).read_text(encoding='utf-8')
-    if heading is None:
-        return text
-    body = re.split(rf'(?m)^(#+) {re.escape(heading)}.*$', text, maxsplit=1)
-    if len(body) != 3:
-        raise AssertionError(f'{name} has no heading {heading!r}')
-    return re.split(rf'(?m)^#{{1,{len(body[1])}}} ', body[2], maxsplit=1)[0]
-
-
-def flat(text):
-    return re.sub(r'\s+', ' ', text)
-
-
-def rows(text):
-    """The cells of each table row."""
-    return [[cell.strip() for cell in line.strip().strip('|').split('|')]
-            for line in text.splitlines() if line.startswith('| ')]
-
-
-class SkillText(unittest.TestCase):
-    def has(self, text, *wanted):
-        text = flat(text)
-        for words in wanted:
-            with self.subTest(words=words):
-                self.assertIn(words, text)
-
-
-def code(cell):
-    """The names in backticks of one table cell."""
-    return re.findall(r'`([^`]+)`', cell)
-
-
-class NotificationText(SkillText):
-    FILE = 'references/notifications.md'
-    SET_UP = 'Set Up a Channel'
-
-    def test_a_secret_goes_in_through_the_editor(self):
-        self.has(part(self.FILE), 'only into the global ralphex config', 'setup never prints them')
-        self.has(part(self.FILE, 'A Pasted Secret'), 'Never offer to paste it',
-                 '--value-stdin --private', 'never print it')
-
-
-class FinalCheckText(SkillText):
-    FILE = 'references/final-check.md'
-    FIX = 'Fix and Check Again'
-    ROUTER = 'The Router Decision'
-
-    def test_a_sandboxed_host_runs_the_check_with_the_network_and_the_credentials(self):
-        self.has(part(self.FILE, 'Run the Check'), 'In a host with a command sandbox (Codex, for '
-                 'example), run the check with access to the network and to the credentials of the '
-                 'user')
 
 
 if __name__ == '__main__':

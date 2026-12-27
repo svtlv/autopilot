@@ -5,7 +5,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 ## Actionable (`worth: yes`)
 
 1. [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md) (P1).
-   Resolve conflicts, retry missing CI runners, and recover unfinished flows.
+   Resolve conflicts, retry missing CI runners, and recover unfinished flows. [Implementation PR #39](https://github.com/svtlv/autopilot/pull/39) is open; story merges into its epic branch are not default-branch completion.
 
 2. [Use a partner as a flow expert](20261201-autopilot-partner-flow-expert.md) (P2).
    Feature step 2 needs background partner mode. Keep the optional dependency and response-time limit.
@@ -40,8 +40,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 19. [Wait for an orphan pull request create in `design publish`](20261206-autopilot-design-publish-orphan-create.md) (P3).
 20. [Let `design merge` take a stopped story that has a ready pull request](20261206-autopilot-design-merge-stopped-story.md) (P3).
     `publish` records `published_status` as `stopped`, but `check_run` needs `done`. This is not the later-commit requirement above.
-21. [Add a prompt-free `agrouter quota` command](20261206-agrouter-prompt-free-quota-command.md) (P3).
-    The new command needs the separate agrouter usage-reply fix. Then add the caller step in autopilot.
+21. [Add the caller step for prompt-free agrouter quota data](20261206-agrouter-prompt-free-quota-command.md) (P3).
+    The Max usage-reply fix is merged. The separate agrouter quota interface and this caller step remain open.
 22. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
 23. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
 24. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
