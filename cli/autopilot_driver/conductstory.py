@@ -47,6 +47,10 @@ Rules:
   field `ask` of the story (`end_prompt`), before the session stops: so a kill in between goes on
   with the same end, and the stopped run gets no question of its own. The problem of the story then
   holds the prompt. The problem of a run that the user stopped names `AP resume`.
+- A rebuilt story (no `plan_session`) has no plan stage that proved its plan. `start_run` checks
+  it first (`rebuilt_run`): a usable plan in the worktree, else the branch is read again, and no
+  ticked work without a commit. A refusal asks `run-start`, so `Try again` checks again. A plan
+  with no open box runs with `--review`.
 - A failed or stopped run that no newer run of the story replaced (`conductfail.newer_run`) goes to
   `conductfail`; a newer run (a resume, or a run of the limit rule) is followed.
 - After each pass `conduct` sets the claim `driver` (`plan` while a story plans and no story runs,
@@ -61,7 +65,7 @@ Rules:
 Layer: it imports `changeapply` (a story that a change request owns waits), `conductanswer`,
 `conductasks`, `conductend`, `conductepic`, `conductfail`, `conductgiveup`, `conductheal`,
 `conductprompt`, `conductrec`, `conductstart`, `conductstop`, `decide`, `flowdone`, `flows`,
-`guard`, `plancheck`, `plancmd`, `questions`, `runcmd`, `simplestory` and `watch`. Only
+`guard`, `plancmd`, `questions`, `rebuild`, `runcmd`, `simplestory`, `uncommitted` and `watch`. Only
 `conductor`, `conductsimple`, `simpledecide` and `simpleend` import it.
 """
 import contextlib
@@ -73,7 +77,7 @@ import sys
 from . import (
     changeapply, conductanswer, conductasks, conductend, conductepic, conductfail, conductgiveup,
     conductheal, conductprompt, conductrec, conductstart, conductstop, decide, flowdone, flows,
-    guard, plancheck, plancmd, questions, runcmd, simplestory)
+    guard, plancmd, questions, rebuild, runcmd, simplestory, uncommitted)
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -85,8 +89,8 @@ RESUMED = 'I resumed the run'   # the user resumed a stopped or failed run (AP r
 KEEP_PAUSED = conductrec.KEEP_PAUSED  # the owner pauses the whole flow
 GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED, KEEP_PAUSED)  # the answers that do not stop the flow
 ON = 2  # the number of `Try again` and `Plan again` in ASKS: the SIMPLE story recommends this option
-USABLE = ('ready', 'warnings')  # the verdicts of `plan check` that the runner can run
 RUN_STOPPED = 'run-stopped'     # the driver question of a run that the user stopped
+REVIEW = '--review'             # the runner flag that skips the tasks and keeps the plan in place
 ASKS = {  # why: (options, reason, the option that the SIMPLE story recommends or None)
     'worktree': ([STOP_FLOW, TRY_AGAIN],
                  'the worktree of the story did not open, or the work of an open merge in it is '
@@ -120,6 +124,7 @@ FAILED_STARTS = conductheal.FAILED_STARTS
 note, problem_of = conductprompt.note, conductprompt.problem_of
 ask_text = conductasks.stage_text
 state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
+USABLE, plan_verdict = conductstart.USABLE, conductstart.plan_verdict
 
 
 def conduct(conductor, rec, info):
@@ -311,17 +316,6 @@ def start_plan(conductor, sid, wt, info, desc=None, block=''):
     return first
 
 
-def plan_verdict(wt, path):
-    """The verdict of `plan check` for the plan file path in the folder wt, or why there is none."""
-    try:
-        if path is not None and path.is_file():
-            with decide.in_folder(wt):  # plan check reads the folder of the plans from Git
-                return plancheck.check_plan(path)['verdict']
-    except OSError:  # a plan that nobody can read (a right): the same driver question
-        return 'the plan file cannot be read'
-    return 'no plan file'
-
-
 def plan_done(conductor, sid, wt, newest, st):
     """The plan session is done: its plan file must pass `plan check`, else one driver
     question (`Plan again` supersedes the session)."""
@@ -435,14 +429,20 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None):
     """`run --step` of the story in its worktree (the run-step journal makes it idempotent);
     the session id, or None when it did not start (one driver question then). extra: more
     runner flags (the limit rule: no external review). plan: the plan of an open run-step journal
-    (a recovery): the run goes on with it, though the saved path may have changed since."""
+    (a recovery): the run goes on with it, though the saved path may have changed since. A rebuilt
+    story with no such plan is checked first (`rebuilt_run`)."""
     flow, out = conductor.flow, io.StringIO()
     cli_args = runcmd.with_flags(list(info.get('cli_args') or ()), extra)
     wt = step.get('worktree') or '.'
-    plan_file = plan or conductheal.inside(wt, story['plan_file'])  # the saved path may change
-    if plan_file is None:
-        note(flow, f'the conductor could not start the run of story {sid}',
-             f"the plan {story['plan_file']} is not inside the worktree")
+    if plan is None and not story['plan_session']:
+        plan_file, review, why = rebuilt_run(flow, sid, step, story, info, wt)
+        if review and REVIEW not in cli_args:  # a flag with no value: `with_flags` drops one
+            cli_args.append(REVIEW)
+    else:
+        plan_file = plan or conductheal.inside(wt, story['plan_file'])  # the saved path may change
+        why = None if plan_file else f"the plan {story['plan_file']} is not inside the worktree"
+    if why:
+        note(flow, f'the conductor could not start the run of story {sid}', why)
         ask(conductor, sid, 'run-start')
         return None
     try:
@@ -458,6 +458,32 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None):
     note(flow, f"the conductor started the run {started['session']} of story {sid}",
          f'the plan {plan_file}' + (' (resumed)' if started.get('resumed') else ''))
     return started['session']
+
+
+def rebuilt_run(flow, sid, step, story, info, wt):
+    """The checks of the run of a rebuilt story: (plan path, True when only the reviews are left,
+    None), or (None, False, why no run starts). A plan path that the branch gives is saved."""
+    rel = conductheal.inside(wt, story['plan_file'])
+    verdict = plan_verdict(wt, Path(wt) / rel if rel else None)
+    if verdict not in USABLE:  # the owner can have committed a plan since the rebuild
+        try:
+            found = rebuild.story_plan(info['repo'], info['epic']['branch'], step['branch'], wt)[0]
+        except (flows.FlowError, OSError) as exc:
+            return None, False, f'the plans of the branch cannot be read: {common.one_line(exc)}'
+        rel = conductheal.inside(wt, found)
+        if rel is None:
+            return None, False, f"the branch {step['branch']} has no plan of the story"
+        conductrec.update_story(flow, sid, plan_file=rel)
+        verdict = plan_verdict(wt, Path(wt) / rel)
+        if verdict not in USABLE:
+            return None, False, f'the plan {rel} is not usable: plan check: {verdict}'
+    block = uncommitted.resume_block({'kind': 'run', 'repo': wt, 'target': rel, 'flow': flow})
+    if block:  # no session exists, so the text must not name `AP resume`
+        lines = block.removeprefix(uncommitted.RESUME_LOST).split('\n')
+        lines = [line for line in lines if line != uncommitted.RESUME_AGAIN]
+        return None, False, '\n'.join([*lines, f'Then answer {TRY_AGAIN}.'])
+    text = (Path(wt) / rel).read_text(encoding='utf-8', errors='replace')
+    return rel, not uncommitted.open_boxes(text), None
 
 
 # the driver questions of a story ---------------------------------------------------------------

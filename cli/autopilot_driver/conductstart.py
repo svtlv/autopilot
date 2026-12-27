@@ -26,15 +26,18 @@ Rules:
   integration branch: the story gets its conflict and the stage `merge`, so a `merge-conflict`
   attempt finishes it and nothing is published before. Each other merge, and each merge before a new
   plan, is saved and aborted (`openmerge`). A failed save asks the question `worktree`.
+- A rebuilt story is a story of `steps` with no `plan_session`: `flow rebuild` wrote its record.
+  It gets the stage `run` with no plan session when it is `running`, or when its plan is usable
+  (`continues`). `conductstory.start_run` checks its plan before the run.
 - The record comes after `flow.json`, so a kill between two writes repeats the step: the open
   worktree is used again, and the state `running` is set again.
 - A removed worktree comes from its branch (`steps.revive_worktree`), at the same path. A branch
   that is gone gives one driver question `branch-gone`.
 
 Layer: it imports `changes`, `common`, `conductend`, `conductfail`, `conductheal`, `conductover`,
-`conductprompt`, `conductrec`, `flows`, `guard`, `openmerge`, `readiness`, `simplestory` and
-`steps`. `conductstory` and `conductsimple` import it, and they give the question function
-(`ask`).
+`conductprompt`, `conductrec`, `decide`, `flows`, `guard`, `openmerge`, `plancheck`, `readiness`,
+`simplestory` and `steps`. `conductstory` and `conductsimple` import it, and they give the question
+function (`ask`).
 """
 import contextlib
 import io
@@ -44,11 +47,12 @@ import sys
 
 from . import (
     changes, common, conductend, conductfail, conductheal, conductover, conductprompt,
-    conductrec, flows, guard, openmerge, readiness, steps)
+    conductrec, decide, flows, guard, openmerge, plancheck, readiness, steps)
 from .simplestory import name_of
 
 # the stages of a story that left `queued` in flow.json
 AFTER_WORKTREE = ('plan', 'run', 'ran', 'ci', 'merge')
+USABLE = ('ready', 'warnings')  # the verdicts of `plan check` that the runner can run
 
 note, problem_of = conductprompt.note, conductprompt.problem_of
 
@@ -169,9 +173,32 @@ def worktree(flow, sid, step, story, ready, ask):
     return ready_worktree(flow, sid, made.get('worktree'), story, ask)
 
 
+def plan_verdict(wt, path):
+    """The verdict of `plan check` for the plan file path in the folder wt, or why there is none."""
+    try:
+        if path is not None and path.is_file():
+            with decide.in_folder(wt):  # plan check reads the folder of the plans from Git
+                return plancheck.check_plan(path)['verdict']
+    except OSError:  # a plan that nobody can read (a right): the same driver question
+        return 'the plan file cannot be read'
+    return 'no plan file'
+
+
+def continues(flow, sid, wt, story):
+    """True for a rebuilt story that goes to its run with no plan stage: it is `running`, or its
+    plan is usable. A new story has no plan file, so it never is one."""
+    if story['plan_session']:
+        return False
+    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    if step.get('state') == 'running':
+        return True
+    rel = conductheal.inside(wt, story['plan_file'])
+    return rel is not None and plan_verdict(wt, Path(wt) / rel) in USABLE
+
+
 def ready_worktree(flow, sid, wt, story, ask):
-    """The step after the worktree opened: the rule of an open merge in it, then the stage `plan`.
-    A story that goes on with its done run gets the state `running` and the stage `ran`, or `merge`
+    """The step after the worktree opened: the rule of an open merge in it, then the stage `plan`,
+    or `run` for a rebuilt story that goes on (`continues`). A story that goes on with its done run gets the state `running` and the stage `ran`, or `merge`
     with the conflict of a merge that stays. The record comes last, so a kill repeats the step. A
     run that somebody started meanwhile works in the worktree: `conductend.follow_run` takes it."""
     run = story['run_session'] if story['resume'] else None
@@ -185,8 +212,14 @@ def ready_worktree(flow, sid, wt, story, ask):
         note(flow, f'the conductor could not prepare the worktree of story {sid}',
              problem_of(exc, ''))
         return ask()
-    conductrec.update_story(flow, sid, resume=False,
-                            stage='plan' if not run else 'merge' if kept else 'ran')
+    if run:
+        stage = 'merge' if kept else 'ran'
+    else:
+        stage = 'run' if continues(flow, sid, wt, story) else 'plan'
+    conductrec.update_story(flow, sid, resume=False, stage=stage)
+    if stage == 'run':
+        note(flow, f'story {sid} is rebuilt: it goes to its run with no new plan',
+             'its record has no plan session, and it is running or its plan is usable')
     if run:
         note(flow, f'story {sid} goes on with its done run {run}: no new plan and no new run',
              'a merge of the epic branch is open in its worktree: a fix attempt finishes it first'

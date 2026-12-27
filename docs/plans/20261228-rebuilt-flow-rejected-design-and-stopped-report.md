@@ -136,21 +136,21 @@ flow rebuild ─► flow.json ─► conductor.json ─► conductor
 - Create: `tests/test_autopilot_rebuild_flow.py`
 - Modify: `scripts/run_tests.py` (add the file to `INTEGRATION` with its reason)
 
-- [ ] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
-- [ ] A rebuilt story is a story of `steps` with no `plan_session`. Change nothing for other stories or for a SIMPLE flow.
-- [ ] In `ready_worktree` (after `settle_worktree`), set the stage `run` for a rebuilt story that is `running`, or has a usable plan. Else keep the stage `plan`.
-- [ ] In `start_run`, check a rebuilt story first. Skip the checks when an open run-step journal gives the plan.
-- [ ] Check 1: the plan is in the worktree and `plan_verdict` is in `USABLE`. Else write a note and ask `run-start`.
-- [ ] When `plan_file` is null or its plan is not usable, check 1 first reads the branch again with `rebuild.story_plan` and saves the found path as `plan_file`. So `Try again` finds a plan that the owner committed. Add `rebuild` to the imports in the layer text of `conductstory`.
-- [ ] Check 2: `uncommitted.resume_block` gives no text. No session exists, so build its meta: `kind` `run`, `repo` the story worktree, `target` the plan path, `flow` the flow id.
-- [ ] If check 2 gives a text, remove the `uncommitted.RESUME_LOST` prefix and the `uncommitted.RESUME_AGAIN` line. Add `Then answer Try again.` Put this text in the flow log note and ask `run-start`.
-- [ ] When `uncommitted.open_boxes` is empty, add `--review` to the runner flags.
-- [ ] Add whole tests on the `EndGitCase` harness: open tasks, a completed plan in `docs/plans/completed/` and a missing worktree each reach the merge of the story.
-- [ ] Assert in them: no plan session and no design session; `--review` only for the completed plan.
-- [ ] Add tests: ticked work with no commit starts no run, and the note names `Try again` and not `AP resume`; a missing plan asks one question; a `planning` story with a usable plan starts no plan session.
-- [ ] Test `Try again` for a story with no plan: with no new plan, the same question comes again; after a committed plan, the run starts with it.
-- [ ] Run `python3 -m unittest tests.test_autopilot_rebuild_flow tests.test_autopilot_conductor_story tests.test_autopilot_conductor_resume`.
-- [ ] Commit.
+- [x] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
+- [x] A rebuilt story is a story of `steps` with no `plan_session`. Change nothing for other stories or for a SIMPLE flow.
+- [x] In `ready_worktree` (after `settle_worktree`), set the stage `run` for a rebuilt story that is `running`, or has a usable plan. Else keep the stage `plan`.
+- [x] In `start_run`, check a rebuilt story first. Skip the checks when an open run-step journal gives the plan.
+- [x] Check 1: the plan is in the worktree and `plan_verdict` is in `USABLE`. Else write a note and ask `run-start`.
+- [x] When `plan_file` is null or its plan is not usable, check 1 first reads the branch again with `rebuild.story_plan` and saves the found path as `plan_file`. So `Try again` finds a plan that the owner committed. Add `rebuild` to the imports in the layer text of `conductstory`.
+- [x] Check 2: `uncommitted.resume_block` gives no text. No session exists, so build its meta: `kind` `run`, `repo` the story worktree, `target` the plan path, `flow` the flow id.
+- [x] If check 2 gives a text, remove the `uncommitted.RESUME_LOST` prefix and the `uncommitted.RESUME_AGAIN` line. Add `Then answer Try again.` Put this text in the flow log note and ask `run-start`.
+- [x] When `uncommitted.open_boxes` is empty, add `--review` to the runner flags.
+- [x] Add whole tests on the `EndGitCase` harness: open tasks, a completed plan in `docs/plans/completed/` and a missing worktree each reach the merge of the story.
+- [x] Assert in them: no plan session and no design session; `--review` only for the completed plan.
+- [x] Add tests: ticked work with no commit starts no run, and the note names `Try again` and not `AP resume`; a missing plan asks one question; a `planning` story with a usable plan starts no plan session.
+- [x] Test `Try again` for a story with no plan: with no new plan, the same question comes again; after a committed plan, the run starts with it.
+- [x] Run `python3 -m unittest tests.test_autopilot_rebuild_flow tests.test_autopilot_conductor_story tests.test_autopilot_conductor_resume`.
+- [x] Commit.
 
 ### Task 5: Documents, plugin version and the rebuild item
 
