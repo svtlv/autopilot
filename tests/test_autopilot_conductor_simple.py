@@ -242,6 +242,18 @@ class NoReply(SimpleCase):
         self.assertEqual(len(self.asks()), 1)  # no second question
         self.assert_incomplete('plan', 'start a new flow for the task')
 
+    def test_the_owner_pauses_the_flow_from_the_question_of_a_stopped_run(self):
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, stage='run', run_session='r1')
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID,
+                                           conductstory.RUN_STOPPED, asks=self.ALL))
+        [q] = self.asks()
+        self.assertEqual((q['recommend'], q['never']), (None, True))
+        self.assertIn(f'AP flow resume --flow {self.flow}.', q['question'])
+        self.answer(q, conductstory.KEEP_PAUSED)
+        self.assertEqual(self.step()['conductor'], 'quiet')
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.story()['ask']),
+                         ('paused', None))
+
     def assert_incomplete(self, cause, action):
         """The flow is `done` with no result, and one problem says what the owner does."""
         info = flows.load_flow(self.flow)

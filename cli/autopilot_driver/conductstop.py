@@ -18,6 +18,9 @@ story: `conductstory.recommended`). A timer takes that option one time for each 
 (`taken` of the record). After a new failure the driver asks no second question and ends the part.
 An answer of the user clears the mark.
 
+The question of a stopped run (`conductstory.RUN_STOPPED`) is the one exception: it has no
+recommended option and no timer, and it waits for an answer.
+
 A decision whose record is lost and whose recovery gave no result (`unrecovered`) has no question yet.
 `unrecovered` sends it on: a story of `steps` is blocked with the words of `RECOVERY`, and each other
 one gets its driver question first (`decidelost.asked`), then the path of a decision that gave up. A

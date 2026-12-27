@@ -49,6 +49,8 @@ Rules:
   releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
   active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
   Story 14).
+- The answer `Keep the flow paused` of the owner, to the question of a stopped run, runs `flow
+  pause` (`pause`).
 - A `pausing` flow (`flow pause`) ends the process too, with the record as it is.
   `flowcmd.settle_stop` makes it `paused` when no runner is left.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
@@ -548,6 +550,15 @@ class Conductor:
             note(self.flow, 'the conductor could not stop the flow', common.one_line(exc))
         self.end_changes()
         return self.result('stopped', reason=reason)
+
+    def pause(self, reason):
+        """`flow pause` for an answer of the owner. The result of the process: the pass of a flow
+        that is held. None when the pause was refused: the next pass asks again."""
+        try:
+            flowcmd.pause_flow(self.flow, reason=reason)
+        except (flows.FlowError, common.LockTimeout) as exc:
+            note(self.flow, 'the conductor could not pause the flow', common.one_line(exc))
+        return self.step() if decide.flow_quiet(self.flow) else None
 
     def end_changes(self):
         """End the batches of change requests of a quiet flow: no later pass does it. A model that

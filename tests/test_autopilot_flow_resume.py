@@ -135,6 +135,9 @@ class Rule(unittest.TestCase):
                 self.assertTrue(conductrec.obsolete(
                     self.answered(word, answer={'by': 'auto'})))
 
+    def test_an_answer_that_paused_the_flow_counts_no_more(self):
+        self.assertTrue(conductrec.obsolete(self.answered(conductrec.KEEP_PAUSED)))
+
     def test_a_rejected_draft_and_a_review_that_is_not_yes_count_no_more(self):
         draft = {'kind': 'draft'}
         self.assertTrue(conductrec.obsolete(

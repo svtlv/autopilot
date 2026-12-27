@@ -205,16 +205,16 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Modify: `cli/autopilot_driver/conductstory.py`, `conductprompt.py`, `simplestory.py`, `questions.py`
 - Modify: `tests/test_autopilot_conductor_story.py`, `tests/test_autopilot_conductor_simple.py`, `tests/test_autopilot_conductor_stop.py`, `tests/test_autopilot_answer_wait.py`
 
-- [ ] Give the `run-stopped` question of a story and of a SIMPLE flow a third option: `Keep the flow paused`.
-- [ ] The question has no recommended option and no timer. `askdeadline.held` keeps a question with `never`.
-- [ ] Give `questions.add` a `never` argument, and save `never=True` when it creates this question. A later write is too late: a kill before it lets `askdeadline.expire` cancel the question.
-- [ ] Say in the question text that a stopped flow can continue later with `flow resume`. Keep the option text `Stop the flow`.
-- [ ] Only an answer of the owner pauses: clear the saved question, then run `flow pause` for the whole flow. With another sender, ask again.
-- [ ] Write tests: the question beside an active story after its time (no block, no pause, the other story goes on); the owner answer pauses all runners; after a resume the driver asks a new question for the run that `AP stop` ended.
-- [ ] Write a test: a kill right after `questions.add`, then the time passes. `askdeadline.expire` keeps the question.
-- [ ] Update `test_autopilot_conductor_stop.test_a_stopped_run_names_the_resume`. It expects a timer to block the story. Now the question stays open and the story is not blocked.
-- [ ] In `test_autopilot_answer_wait`, update the `NoReply.NONE` cases: `run-stopped` stays open. The other case (`run-budget`) still ends.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_story tests.test_autopilot_conductor_simple tests.test_autopilot_conductor_stop tests.test_autopilot_answer_wait` - must pass.
+- [x] Give the `run-stopped` question of a story and of a SIMPLE flow a third option: `Keep the flow paused`.
+- [x] The question has no recommended option and no timer. `askdeadline.held` keeps a question with `never`.
+- [x] Give `questions.add` a `never` argument, and save `never=True` when it creates this question. A later write is too late: a kill before it lets `askdeadline.expire` cancel the question.
+- [x] Say in the question text that a stopped flow can continue later with `flow resume`. Keep the option text `Stop the flow`.
+- [x] Only an answer of the owner pauses: clear the saved question, then run `flow pause` for the whole flow. With another sender, ask again.
+- [x] Write tests: the question beside an active story after its time (no block, no pause, the other story goes on); the owner answer pauses all runners; after a resume the driver asks a new question for the run that `AP stop` ended.
+- [x] Write a test: a kill right after `questions.add`, then the time passes. `askdeadline.expire` keeps the question.
+- [x] Update `test_autopilot_conductor_stop.test_a_stopped_run_names_the_resume`. It expects a timer to block the story. Now the question stays open and the story is not blocked.
+- [x] In `test_autopilot_answer_wait`, update the `NoReply.NONE` cases: `run-stopped` stays open. The other case (`run-budget`) still ends.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_story tests.test_autopilot_conductor_simple tests.test_autopilot_conductor_stop tests.test_autopilot_answer_wait` - must pass.
 
 ### Task 7: Verify acceptance criteria
 
@@ -230,6 +230,9 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 **Files:**
 - Modify: `AGENTS.md`, `plugin/skills/autopilot/references/driver.md`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `README.md`, `plugin/README.md`
 
+- Note from Task 6: `conductrec.obsolete` also selects the answer `Keep the flow paused`, and
+  `questions.add(never=True)` saves `no_end`, so `question extend` gives the question no end. The
+  texts of the story questions are now `conductasks.stage_text`.
 - [ ] `AGENTS.md`: held states; only `flow resume` opens them; the `run-stopped` question has no recommended option and no timer; a new saved question id gets its drop rule in `flowresume`; a new reader of a stop answer skips superseded ids.
 - [ ] `driver.md`: add `flowresume.py` to the Code Layout diagram and table, and update the row of the `run-stopped` question. Story 7 writes the command documents.
 - [ ] Raise the plugin version to the next free number (now 2.15.0) in both manifests, each `SKILL.md`, the table of `README.md` and the status line of `plugin/README.md`.

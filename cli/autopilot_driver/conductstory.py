@@ -33,10 +33,12 @@ Rules:
   `conductprompt`; a prompt of a run session gets one queue question (`ask_run`, the safe answer).
 - A failed start, a plan that `plan check` refuses or a lost plan session gets one driver
   question with fixed text and ids only (`ask`); only that story waits for its answer. A run
-  that was stopped (`AP stop`) gets one too (`Stop the flow`, `I resumed the run`): the
-  conductor never resumes it. A resume of the user while such a question is open (a newer
-  session of the plan or the run) cancels it, and the conductor follows the new session: a stop
-  never stops a resumed run (also a question that the timer answered or that a kill left cancelled).
+  that was stopped (`AP stop`) gets one too (`Stop the flow`, `I resumed the run`, `Keep the
+  flow paused`): the conductor never resumes it. It has no recommended option and no timer. Only
+  the owner pauses the flow with its answer (`Conductor.pause`); with another sender the question
+  comes again. A resume of the user while such a question is open (a newer session of the plan or
+  the run) cancels it, and the conductor follows the new session: a stop never stops a resumed run
+  (also a question that the timer answered or that a kill left cancelled).
 - `Stop the flow` by the user stops the flow. The timer, or a cancel, blocks that story only
   (`conductstop.stop_story`). A question of the SIMPLE story takes free text and recommends the option
   that goes on (`recommended`), so the timer takes that one. `ask` asks no question whose option a
@@ -57,10 +59,10 @@ Rules:
   virtual story of a SIMPLE flow (`simplestory.SIMPLE_ID`): its texts name the flow (`name_of`).
 
 Layer: it imports `changeapply` (a story that a change request owns waits), `conductanswer`,
-`conductend`, `conductepic`, `conductfail`, `conductgiveup`, `conductheal`, `conductprompt`,
-`conductrec`, `conductstart`, `conductstop`, `decide`, `flowdone`, `flows`, `guard`, `plancheck`,
-`plancmd`, `questions`, `runcmd`, `simplestory` and `watch`. Only `conductor`, `conductsimple`,
-`simpledecide` and `simpleend` import it.
+`conductasks`, `conductend`, `conductepic`, `conductfail`, `conductgiveup`, `conductheal`,
+`conductprompt`, `conductrec`, `conductstart`, `conductstop`, `decide`, `flowdone`, `flows`,
+`guard`, `plancheck`, `plancmd`, `questions`, `runcmd`, `simplestory` and `watch`. Only
+`conductor`, `conductsimple`, `simpledecide` and `simpleend` import it.
 """
 import contextlib
 import functools
@@ -69,9 +71,9 @@ from pathlib import Path
 import sys
 
 from . import (
-    changeapply, conductanswer, conductend, conductepic, conductfail, conductgiveup, conductheal,
-    conductprompt, conductrec, conductstart, conductstop, decide, flowdone, flows, guard, plancheck,
-    plancmd, questions, runcmd, simplestory)
+    changeapply, conductanswer, conductasks, conductend, conductepic, conductfail, conductgiveup,
+    conductheal, conductprompt, conductrec, conductstart, conductstop, decide, flowdone, flows,
+    guard, plancheck, plancmd, questions, runcmd, simplestory)
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -80,7 +82,8 @@ ASK_KEY = conductprompt.DRIVER_KEY  # its decision key, as the driver questions 
 PLAN = conductprompt.PLAN
 STOP_FLOW, TRY_AGAIN, PLAN_AGAIN = 'Stop the flow', 'Try again', 'Plan again'
 RESUMED = 'I resumed the run'   # the user resumed a stopped or failed run (AP resume)
-GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED)  # the answers that do not stop the flow
+KEEP_PAUSED = conductrec.KEEP_PAUSED  # the owner pauses the whole flow
+GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED, KEEP_PAUSED)  # the answers that do not stop the flow
 ON = 2  # the number of `Try again` and `Plan again` in ASKS: the SIMPLE story recommends this option
 USABLE = ('ready', 'warnings')  # the verdicts of `plan check` that the runner can run
 RUN_STOPPED = 'run-stopped'     # the driver question of a run that the user stopped
@@ -105,44 +108,17 @@ ASKS = {  # why: (options, reason, the option that the SIMPLE story recommends o
     conductfail.BUDGET: ([STOP_FLOW, RESUMED],
                          'the budget of decision starts of the story is spent, so no model '
                          'can resume the failed run; AP resume resumes it', None),
-    RUN_STOPPED: ([STOP_FLOW, RESUMED],
-                    'the conductor never resumes a run that was stopped; AP resume resumes it', None),
+    RUN_STOPPED: ([STOP_FLOW, RESUMED, KEEP_PAUSED],
+                  'the conductor never resumes a run that was stopped; AP resume resumes it. This '
+                  'question has no time limit', None),
 }
 RUN_PROMPT, PLAN_PROMPT = 'run-prompt', 'plan-prompt'  # the `why` of a prompt that got no reply
 OF_PLAN = ('plan', PLAN_PROMPT)  # the questions about a plan session: no newer run replaces it
 FAILED_STARTS = conductheal.FAILED_STARTS
 
 
-def ask_text(why, flow, sid, session=None):
-    """The fixed text of a driver question of a story: ids only, no repository text."""
-    if sid == simplestory.SIMPLE_ID:
-        return simplestory.ask_text(why, flow, session)
-    if why == 'worktree':
-        return (f'The conductor of flow {flow} could not open the worktree of story {sid}. '
-                'Stop the flow, or try again?')
-    if why == 'branch-gone':
-        return (f'The worktree of story {sid} of flow {flow} is gone, and so is its branch. '
-                'Restore the branch and try again, or stop the flow?')
-    if why == 'plan-start':
-        return (f'The conductor of flow {flow} could not start the plan session of story {sid}. '
-                'Stop the flow, or try again?')
-    if why == 'run-start':
-        return (f'The conductor of flow {flow} could not start the run of story {sid}. '
-                'Stop the flow, or try again?')
-    if why == conductfail.WHY:
-        return (f'The run {session} of story {sid} of flow {flow} failed, and no decision start '
-                'is left for it. Stop the flow, or try again?')
-    if why == conductfail.BUDGET:
-        return (f'The run {session} of story {sid} of flow {flow} failed, and the story has no '
-                f'decision start left. Resume it with AP resume {session}, or stop the flow?')
-    if why == RUN_STOPPED:
-        return (f'The run {session} of story {sid} of flow {flow} was stopped. Resume it with '
-                f'AP resume {session}, or stop the flow?')
-    return (f'The plan session {session} of story {sid} of flow {flow} ended with no plan that '
-            'the runner can use. Stop the flow, or plan again?')
-
-
 note, problem_of = conductprompt.note, conductprompt.problem_of
+ask_text = conductasks.stage_text
 state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
 
 
@@ -503,9 +479,11 @@ def ask(conductor, sid, why, session=None, asks=ASKS):
     flow, (options, reason, on) = conductor.flow, asks[why]
     if conductrec.is_taken(conductrec.read(flow), sid, why):
         return conductgiveup.give_up(conductor, sid, f'{reason}; {conductgiveup.AGAIN}', why)
+    held = why == RUN_STOPPED  # no recommended option and no timer: it waits for an answer
     qid = conductprompt.driver_question(
-        flow, ask_text(why, flow, sid, session), options, conductstop.reason_of(flow, sid, reason),
-        about=f' of {name_of(sid)}', recommend=recommended(flow, sid, options, on))
+        flow, ask_text(why, flow, sid, session), options,
+        reason if held else conductstop.reason_of(flow, sid, reason), about=f' of {name_of(sid)}',
+        recommend=None if held else recommended(flow, sid, options, on), never=held)
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': session})
@@ -554,9 +532,10 @@ def drop_ask(flow, sid, asked, newer):
 
 def wait_ask(conductor, sid, story, replaces=()):
     """Act on the answer to the driver question of the story: `Try again` and `I resumed the
-    run` clear it, `Plan again` supersedes the plan session, each other answer runs the stop
-    path. A newer session of the question (`replaced`) clears it with no stop. replaces: what
-    `Plan again` supersedes beside the plan session."""
+    run` clear it, `Plan again` supersedes the plan session, `Keep the flow paused` of the owner
+    pauses the flow, and each other answer runs the stop path. A newer session of the question
+    (`replaced`) clears it with no stop. replaces: what `Plan again` supersedes beside the plan
+    session."""
     flow, asked = conductor.flow, story['ask']
     q = conductprompt.find_question(flow, asked.get('qid'))
     if q is not None and flows.unanswered(q):
@@ -588,6 +567,8 @@ def wait_ask(conductor, sid, story, replaces=()):
         fields.update(stage='plan', plan_session=None, plan_file=None,
                       superseded=story['superseded'] + sorted(set(old)))
     conductrec.update_story(flow, sid, taken=(asked.get('why'), conductanswer.by_of(q)), **fields)
+    pauses = answer == KEEP_PAUSED and conductanswer.by_of(q) == 'user'  # else it asks again
     note(flow, f"the answer to the driver question {asked.get('qid')} of {name_of(sid)}: "
-               f'{answer}', 'the conductor goes on', question=asked.get('qid'))
-    return None
+               f'{answer}', 'the owner pauses the flow' if pauses else 'the conductor goes on',
+         question=asked.get('qid'))
+    return conductor.pause(f"the driver question {asked.get('qid')}: {answer}") if pauses else None

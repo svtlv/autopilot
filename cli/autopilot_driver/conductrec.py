@@ -167,6 +167,7 @@ DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: 
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 MODEL_STOPS = STOPS[:2]  # the answers to a model question that stop the flow
 REJECT = 'reject'  # the action of a draft that the user rejects
+KEEP_PAUSED = 'Keep the flow paused'  # the answer that pauses the flow (a stopped run)
 YES = 'yes'  # the only answer of a design review that approves the epic
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
@@ -298,13 +299,14 @@ def user_stops(q):
 
 def obsolete(q):
     """True when a resume makes the answer of the question q count no more: a cancelled question, and
-    an answered one with a stop word, a rejected draft or a design review that is not `yes`. An open
-    question never: the flow still needs it."""
+    an answered one with a stop word, `Keep the flow paused`, a rejected draft or a design review
+    that is not `yes`. An open question never: the flow still needs it."""
     state = q.get('state')
     if state != 'answered':
         return state == 'cancelled'
     summary, answer = summary_of(q), q.get('answer') or {}
-    if is_stop(summary) or q.get('kind') == 'draft' and answer.get('action') == REJECT:
+    if is_stop(summary) or summary == KEEP_PAUSED \
+            or q.get('kind') == 'draft' and answer.get('action') == REJECT:
         return True
     return bool(q.get('design_review')) and summary != YES
 

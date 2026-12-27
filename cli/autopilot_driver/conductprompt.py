@@ -137,11 +137,12 @@ def problem_of(exc, output):
         else common.one_line(exc)[:ERROR_CHARS] or type(exc).__name__
 
 
-def driver_question(flow, text, options, reason, about='', recommend=1):
+def driver_question(flow, text, options, reason, about='', recommend=1, never=False):
     """The qid of the open driver question of the conductor with this text, else of a new one
     (with a note; about ends its text). recommend: the number of the recommended option, or None: then
     its reason says what no reply does. Only a question that recommends its first option (a stop
-    answer) takes no free text. None in a quiet flow: questions.add reopens a done flow."""
+    answer) takes no free text. never: the question has no end, so its reason says nothing about no
+    reply. None in a quiet flow: questions.add reopens a done flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -149,10 +150,10 @@ def driver_question(flow, text, options, reason, about='', recommend=1):
         return found[0]['qid']
     if decide.flow_quiet(flow):
         return None
-    reason = reason if recommend else decidebudget.no_option(reason)
+    reason = reason if recommend or never else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
                         kind='choice' if recommend == 1 else 'question',
-                        recommend=recommend)['qid']
+                        recommend=recommend, never=never)['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
 

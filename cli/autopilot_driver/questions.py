@@ -287,10 +287,11 @@ def question_story(info, session_dir):
 
 
 def add(flow, sender, question, reason, decision, options=None, kind=None, recommend=None,
-        recommend_text=None, details_file=None, session=None, prompt=None, approve_design=None):
+        recommend_text=None, details_file=None, session=None, prompt=None, approve_design=None,
+        never=False):
     """Add a question at the end of the flow's queue; returns its view (already answered when
     it is not asked: skip_asking). A session prompt has one question: when it has one already
-    (of a lost session or worker), this is the view of it.
+    (of a lost session or worker), this is the view of it. never: the new question has no end.
 
     With approve_design (an epic file) it is the design-review question: a yes records the
     file's revision as accepted (design start takes only that revision).
@@ -383,7 +384,7 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
                  'draft_file': w.get('draft_file'), 'edited_file': w.get('edited_file'),
                  'state': 'open', 'created': now(), 'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
                  'shown': None, 'deadline': None, 'remind_at': None, 'reminded': False,
-                 'never': False, 'extended_s': None, 'answer': None,
+                 'never': never, 'no_end': never, 'extended_s': None, 'answer': None,
                  'story': question_story(info, find_session(bound[0]) if bound else None),
                  'design_review': review, 'flow_ends': info.get('ends') or 0}  # see `sweep`
             questions.append(q)
@@ -495,6 +496,7 @@ def extend(qid, by='30m', never=False):
         questions = sweep(flow)
         q = pick(questions, qid)
         require_unanswered(q)
+        seconds = None if q.get('no_end') else seconds  # more time never gives it an end
         if seconds is None:
             q.update(never=True, deadline=None, remind_at=None, reminded=False)
         else:

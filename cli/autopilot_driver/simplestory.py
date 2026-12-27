@@ -70,7 +70,8 @@ ASK_TEXTS = {
     'run-budget': 'The run {session} of flow {flow} failed, and its story has no decision start '
                   'left. Resume it with AP resume {session}, or stop the flow?',
     'run-stopped': 'The run {session} of flow {flow} was stopped. Resume it with AP resume '
-                   '{session}, or stop the flow?',
+                   '{session}, keep the flow paused, or stop the flow? A stopped flow can '
+                   'continue later with AP flow resume --flow {flow}.',
     'publish': 'The conductor could not publish the run {session} of flow {flow}. Stop the flow, '
                'or try again?',
 }

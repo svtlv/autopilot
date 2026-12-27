@@ -1,17 +1,19 @@
-"""The fixed texts of the driver questions of the end stages (Story 12): the reasons, the options
-and the question text. `WITH_NO_PROOF` has the texts of a story with no proof for its merge, which asks
-no question: `proof_key` gives its key, and `write_problem` and `solve_problems` write the problem of
-the commit, also for the final request. The texts hold ids and fixed words only, never repository text.
+"""The fixed texts of the driver questions of the stories: the reasons, the options and the question
+text. `stage_text` has the texts of the story stages (`conductstory`). `WITH_NO_PROOF` has the texts
+of a story with no proof for its merge, which asks no question: `proof_key` gives its key, and
+`write_problem` and `solve_problems` write the problem of the commit, also for the final request.
+The texts hold ids and fixed words only, never repository text.
 
 `conductend` uses them for a story (`ASKS`, `ask_text`), and `conductepicask` for the epic step
 (`EPIC_ASKS`, `epic_text`). `conductend` keeps the same names for its callers and tests. Each question
 of the epic step recommends the option that lets the flow go on, and a timer takes it one time. Only
 `epic-user` has no such option.
 
-Layer: it imports `ciwait`, `conductfix`, `conductpush`, `epicstory`, `flows` and `retry`. Only `conductend`,
-`conductepicask`, `conductepic` and `publishretry` import it.
+Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `epicstory`, `flows`,
+`retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`, `conductepic` and
+`publishretry` import it.
 """
-from . import ciwait, conductfix, conductpush, epicstory, flows, retry
+from . import ciwait, conductfail, conductfix, conductpush, epicstory, flows, retry, simplestory
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -67,6 +69,36 @@ EPIC_ASKS = {  # why: (options, reason, the number of the recommended option or 
     EPIC_USER: ([STOP_FLOW, TRY_AGAIN], 'only you can act on the final pull request (a login, a '
                 f'lost network, a check that cannot run or a closed request); {LOG}', None),
 }
+
+
+def stage_text(why, flow, sid, session=None):
+    """The fixed text of a driver question of the story stages: ids only, no repository text."""
+    if sid == simplestory.SIMPLE_ID:
+        return simplestory.ask_text(why, flow, session)
+    if why == 'worktree':
+        return (f'The conductor of flow {flow} could not open the worktree of story {sid}. '
+                'Stop the flow, or try again?')
+    if why == 'branch-gone':
+        return (f'The worktree of story {sid} of flow {flow} is gone, and so is its branch. '
+                'Restore the branch and try again, or stop the flow?')
+    if why == 'plan-start':
+        return (f'The conductor of flow {flow} could not start the plan session of story {sid}. '
+                'Stop the flow, or try again?')
+    if why == 'run-start':
+        return (f'The conductor of flow {flow} could not start the run of story {sid}. '
+                'Stop the flow, or try again?')
+    if why == conductfail.WHY:
+        return (f'The run {session} of story {sid} of flow {flow} failed, and no decision start '
+                'is left for it. Stop the flow, or try again?')
+    if why == conductfail.BUDGET:
+        return (f'The run {session} of story {sid} of flow {flow} failed, and the story has no '
+                f'decision start left. Resume it with AP resume {session}, or stop the flow?')
+    if why == 'run-stopped':
+        return (f'The run {session} of story {sid} of flow {flow} was stopped. Resume it with '
+                f'AP resume {session}, keep the flow paused, or stop the flow? A stopped flow can '
+                f'continue later with AP flow resume --flow {flow}.')
+    return (f'The plan session {session} of story {sid} of flow {flow} ended with no plan that '
+            'the runner can use. Stop the flow, or plan again?')
 
 
 def epic_fix_text(why, flow):

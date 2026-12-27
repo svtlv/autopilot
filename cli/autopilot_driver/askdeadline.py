@@ -17,6 +17,8 @@ the queue. The start is in the record of the question, so a restart of the condu
 These questions wait for the owner, with no last deadline (`held`):
 - the login question of the supervisor: the pause of the session ends it after `login_wait`
 - a question that the owner holds with `question extend --never`
+- the question of a stopped run (`run-stopped`): the driver gives it no end, and more time of the
+  owner gives it none
 - a question whose response time is `never`, such as `draft = never`: the owner set it. The key
   `recovery` is the exception, since the driver asks its own questions with it
 
