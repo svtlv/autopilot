@@ -3,9 +3,11 @@ worth: yes
 added: 2026-12-27
 where: cli/autopilot_driver/flows.py:173
 finding_key: autopilot-resume-a-stopped-flow
-priority: P2
+priority: P1
 ---
-# Continue a stopped flow in its own worktrees, and clean up after the merge
+# Continue a stopped flow, end with one pull request, and clean up after the merge
+
+**Critical:** a successful flow ends with exactly one pull request into the base branch that the owner chose. It holds the complete work, also after a stop and a resume.
 
 The worktrees of a flow have one life: a stop keeps them, a resume uses them again, and the merge of the final pull request removes them.
 
@@ -33,6 +35,16 @@ The owner expected the same flow, the same epic branch and the same worktrees, a
 
 A pause of a whole flow has no command of its own. The question after a paused run offers only `Stop the flow` and `I resumed the run`, and the first option reads like a pause.
 
+### One epic ended with two final pull requests
+
+The epic had 14 stories and one base branch, `epic/multi-user-digest`. The owner expected one pull request into that branch. The result was a chain:
+
+```
+part two (11 stories) ─► PR #253 ─► epic/<slug> (3 stories) ─► PR #254 ─► epic/multi-user-digest
+```
+
+The flow of part two ended `done` with `ready to merge` for PR #253, but that request did not go into the base branch of the owner. The second request did not exist yet. The owner had to ask what the extra branches and worktrees were, and then had to ask the chat to bring everything into the base branch.
+
 ### The clean-up stops before the end
 
 The driver removes the worktree of a story after its merge ("Clean-up of Merged Work" in `driver.md`). Nothing removes the worktrees of the epic. After the merge of the final pull request, the owner had to ask the chat for the clean-up on December 27, 2026. The chat did these steps by hand:
@@ -59,6 +71,16 @@ Four story clean-ups of this flow (Stories 6, 6b, 9 and 10) also kept the worktr
 - [ ] A change of the settings, such as another reviewer, applies to the runs that start after the resume.
 - [ ] Tests cover a stop during a task, a stop during a review, a stop with an open merge, uncommitted changes, a removed worktree and an epic with queued stories.
 
+### One final pull request (critical)
+
+- [ ] A successful flow ends with exactly one open pull request into the base branch that the owner chose at the start. It holds every story of the epic, also the stories from before a stop.
+- [ ] A stop, a resume, a restart of the conductor or a new chat never adds a second final pull request. The driver looks for the request of the flow and uses it again.
+- [ ] The pull request of a story goes only into the integration branch of its flow. The driver merges it, and the owner has no work with it.
+- [ ] The flow is not `done` while finished work is outside the final request, or while the request has a different base branch.
+- [ ] When work must continue in a new flow, for example after a lost state, the new flow takes over the integration branch and the base branch of the old one. It makes no chain of integration branches.
+- [ ] The final report names one pull request as the only step for the owner.
+- [ ] Tests cover an epic with a stop and a resume, a flow that takes over an old integration branch, and a repeated publish. Each one ends with one final request that holds all stories.
+
 ### Clean-up
 
 - [ ] When the final pull request of a flow is merged, the driver removes its worktrees and local branches without a request: the epic, the stories, the run of a SIMPLE flow and the side tasks. It also deletes the remote branches that the host kept.
@@ -75,10 +97,10 @@ Four story clean-ups of this flow (Stories 6, 6b, 9 and 10) also kept the worktr
 
 ### Documents
 
-- [ ] `control.md`, `orchestrator.md`, `driver.md` and `report.md` describe the resume and the clean-up. The final report gives no clean-up command that the driver refuses.
+- [ ] `control.md`, `orchestrator.md`, `driver.md` and `report.md` describe the resume, the one final pull request and the clean-up. The final report gives no clean-up command that the driver refuses.
 
 ## Related work
 
-- [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md): it keeps the rule that a stopped flow stays stopped, and that a requeue does not start it. This item adds the explicit resume by the owner.
+- [Retry and continue until the final pull request is ready](20261211-autopilot-requeue-after-the-conductor-ended.md): it works until the final request is ready, keeps the rule that a stopped flow stays stopped, and does not start it on a requeue. This item adds the explicit resume by the owner and the rule of one final request.
 - [Check the worktree of a requeued story for an open merge](20261210-autopilot-requeue-open-merge.md): a resumed story can have the same open merge
 - [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md)
