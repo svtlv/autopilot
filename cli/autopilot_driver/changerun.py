@@ -579,8 +579,8 @@ def made_before(work, cid):
     if not work.commits:
         return None
     message = message_of(work, cid)
-    code, out = designmove.git(work.wt, 'log', '--format=%H%x09%s', '--fixed-strings',
-                               f'--grep={message}', 'HEAD', '--', work.rel)
+    code, out = designmove.git(work.wt, 'log', '--no-show-signature', '--format=%H%x09%s',
+                               '--fixed-strings', f'--grep={message}', 'HEAD', '--', work.rel)
     found = [line.partition('\t') for line in out.splitlines()] if code == 0 else []
     return next((sha for sha, _, subject in found if subject == message), None)
 

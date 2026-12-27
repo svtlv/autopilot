@@ -97,8 +97,8 @@ def find_design(repo, base, branch):
 def merge_commits(repo, base, branch):
     """The first-parent commits of the epic that its base does not have, oldest first, as
     (sha, parents, time, subject). A merge of an earlier epic is in the base, so not here."""
-    out = git_ok(repo, 'log', '--first-parent', '--reverse', '--format=%H%x1f%P%x1f%ct%x1f%s',
-                 f'refs/heads/{base}..refs/heads/{branch}')
+    out = git_ok(repo, 'log', '--no-show-signature', '--first-parent', '--reverse',
+                 '--format=%H%x1f%P%x1f%ct%x1f%s', f'refs/heads/{base}..refs/heads/{branch}')
     return [(sha, parents.split(), int(t), subject)
             for sha, parents, t, subject in (line.split('\x1f', 3) for line in out.splitlines())]
 

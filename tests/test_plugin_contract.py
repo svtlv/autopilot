@@ -59,7 +59,7 @@ SPEC.loader.exec_module(find_cli)
 FENCE_RE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[^\n]*\n(.*?)^\1\2[`~]*[ \t]*$', re.M | re.S)
 INLINE_RE = re.compile(r'`([^`\n]+(?:\n[^`\n]+)*)`')
 AP_RE = re.compile(r'(?<![\w/.$-])AP[ \t]+(?=[a-z-])')
-VERSION_RE = re.compile(r'`(?:AP|autopilot) (--version)`')
+VERSION_RE = re.compile(r'`autopilot (--version)`')
 # the end of a command in a line: a closing bracket, a pipe, a list of commands, a comment or a
 # character of a diagram or of prose (the arrows, the dashes and the dots of the documents)
 CUT_RE = re.compile(r'\)|;|&&|\|\||[ \t]\|[ \t]|[^\x00-\x7f]|\s#\s')
@@ -142,6 +142,9 @@ def scan_text(text, parser):
     for code in code_texts(text):
         for command in command_texts(code):
             words, options = split_command(command)
+            if not words and options == {'--version'}:  # an option of `AP`, with no command
+                found.setdefault(('--version',), set())
+                continue
             path = command_path(words, parser)
             if path and not subparsers(leaf(parser, path)):
                 found.setdefault(path, set()).update(options)
@@ -661,7 +664,8 @@ class ScannerRules(unittest.TestCase):
         self.assertEqual(unknown, ['flow', 'commands', 'flow nextt'])
 
     def test_the_version_option_of_the_command(self):
-        self.assertEqual(self.scan('`autopilot --version` prints it'), {('--version',): set()})
+        for form in ('`autopilot --version` prints it', 'run `AP --version` first'):
+            self.assertEqual(scan_text(form, self.parser), ({('--version',): set()}, []))
 
     def test_text_outside_code_is_not_read(self):
         self.assertEqual(self.scan('The AP flow next command and AP log are plain words.'), {})

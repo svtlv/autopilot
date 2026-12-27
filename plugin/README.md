@@ -72,6 +72,39 @@ flow. A session that you stopped with `AP stop` stays stopped after `flow resume
 The change is in the CLI, so it needs a CLI that has it. The minimum CLI version of
 the plugin stays 1.1.0.
 
+## What Is New in 2.15.0
+
+Version 2.15.0 documents a new merge check for a stopped story. `AP design merge`
+now takes a stopped story when its publish found the pushed commit ready. The change
+is in the CLI, so it needs CLI 1.3.0. The minimum CLI version of the plugin stays
+1.1.0. An older CLI refuses each stopped story.
+
+```
+publish ─► story record: published_ready = {sha, reasons}
+                              │
+design merge (stopped run) ───┼─ same commit, no reason ──► merge
+                              ├─ reasons ──► resume, publish, then merge
+                              └─ no record or other commit ──► publish again
+```
+**Note:** the merge check reads the record of the publish. It does not read the
+draft state of the request.
+
+The table is for a story that is `running` or `merging`. `AP design merge` refuses
+a `blocked` story, unless a merge conflict blocked it.
+
+| Story | Before | Now |
+|---|---|---|
+| Run `done` and published | Merges | Merges, with no change |
+| Run `stopped`, the publish found no reason for a draft | Refused | Merges |
+| Run `stopped`, the publish found reasons | Refused | Refused. The error gives the reasons and the steps |
+| Run `stopped`, published by an older CLI | Refused | Refused. Publish the story again |
+
+The CLI also corrects one fault. With `log.showSignature` in your Git config, the
+driver read the signature lines of Git as data. It now tells Git to leave them out.
+
+The rules are in [driver.md](skills/autopilot/references/driver.md), in the
+`publish` and `design merge` rows.
+
 ## What Is New in 2.14.0
 
 Version 2.14.0 documents the new final report. It shows each problem of a flow and

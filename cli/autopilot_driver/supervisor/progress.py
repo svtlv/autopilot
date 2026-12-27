@@ -175,7 +175,8 @@ class ProgressMixin:
             # first look, nothing new, or progress moved into a worktree: new baseline
             self.head, self.head_where = head, where
             return []
-        code, out = self.git_here('log', '--reverse', '--format=%h%x09%s', f'{self.head}..HEAD')
+        code, out = self.git_here('log', '--no-show-signature', '--reverse', '--format=%h%x09%s',
+                                  f'{self.head}..HEAD')
         self.head = head
         return [tuple(l.split('\t', 1)) for l in out.splitlines() if '\t' in l] if code == 0 else []
 
@@ -262,7 +263,7 @@ class ProgressMixin:
 
         The plan file is left out: the runner commits its ticked boxes with the code.
         """
-        code, out = self.git_here('show', '--numstat', '--format=', commit)
+        code, out = self.git_here('show', '--no-show-signature', '--numstat', '--format=', commit)
         if code != 0:
             return None
         plan = self.plan_path.name if self.plan_path else None
