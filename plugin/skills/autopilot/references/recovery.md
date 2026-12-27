@@ -313,7 +313,12 @@ The line then says when the flow record is lost.
 ## A Lost State Folder and Mirror
 
 When the state folder and the mirror are both gone, the Git branches still
-hold the flow. Run this in the repository:
+hold the flow. Run `AP --version` first.
+
+| CLI version | Do |
+|---|---|
+| 1.3.0 or newer | Run `flow rebuild` in the repository. Then watch with `AP flow next --flow ID`. |
+| older | Give the user the upgrade step of [install.md](../../autopilot-setup/references/install.md), "Autopilot CLI". After the upgrade, run the finder again and use the row above. With no upgrade, see "A CLI Older Than 1.3.0". |
 
 ```
 AP flow rebuild --flow ID [--epic epic/<slug>] [--base B]
@@ -323,10 +328,10 @@ AP flow rebuild --flow ID [--epic epic/<slug>] [--base B]
 mirror ──yes──► restore it, stop
    │ no
    ▼
-epic/<slug> ──► design ──► flow.json ──► one state for each story
+epic/<slug> ──► design ──► flow.json ──► conductor record ──► conductor
 ```
 **Note:** the command uses the mirror when it can. Else it reads the epic
-branch, its design and the story branches.
+branch, its design and the story branches, and starts the conductor.
 
 When you do not know the flow ID, read the owner mark of the epic branch:
 `git config branch.epic/<slug>.autopilotflow`.
@@ -346,15 +351,43 @@ When you do not know the flow ID, read the owner mark of the epic branch:
 - The accepted design is now the committed one. It holds the story table, so
   it differs from the first approved revision.
 - It logs one `recovery` decision. `flow next` posts it as one update line.
-- Claims, questions, runner sessions and the record of the conductor do not
-  come back, so no conductor runs the rebuilt flow (backlog item
-  `20261211-autopilot-rebuild-has-no-conductor.md`). Before `design merge`,
-  run and publish each story that is not done again: the runner skips the
-  ticked tasks.
-- A `running` story takes no `design worktree`. Start `AP run --plan <plan>
-  --flow <flow> --step <id>` in the story worktree. With no worktree, first run `design step <id> --state failed`,
-  then `--state queued`, then `design worktree <id>`.
+- Claims, questions and runner sessions do not come back. The command writes
+  a new conductor record and starts the conductor (result key `conductor`).
 - A SIMPLE flow has no epic branch. Start a new flow for it.
+
+The conductor continues each story. It makes a removed story worktree again
+from its branch.
+
+| Story of the rebuilt flow | The conductor |
+|---|---|
+| `done` | does nothing |
+| `running`, the plan has open tasks | starts a new run. The run skips the ticked tasks |
+| `running`, the plan has no open task | starts a new run with `--review`: only the reviews run |
+| `running`, no usable plan, or ticked work with no commit | starts no run and asks one question. `Try again` checks the branch again |
+| `planning`, a usable plan | runs that plan. It makes no second plan |
+| `planning`, no usable plan | starts the normal plan session |
+| `queued` | starts the story when its dependencies are done |
+
+**Note:** a usable plan is a plan in the story worktree that `plan check`
+accepts.
+
+After a stop or a kill, run the same `flow rebuild` again. It writes a missing
+conductor record and starts a conductor when none runs. Do this also for a
+flow that an older CLI rebuilt. First let each run that was started by hand
+end.
+
+### A CLI Older Than 1.3.0
+
+`flow rebuild` of an older CLI writes no conductor record, so no conductor runs
+the rebuilt flow. The upgrade step is in
+[install.md](../../autopilot-setup/references/install.md). With no upgrade:
+
+- Before `design merge`, run and publish each story that is not done again:
+  the runner skips the ticked tasks.
+- A `running` story takes no `design worktree`. Start `AP run --plan <plan>
+  --flow <flow> --step <id>` in the story worktree. With no worktree, first run
+  `design step <id> --state failed`, then `--state queued`, then `design
+  worktree <id>`.
 
 ## Known Problems
 

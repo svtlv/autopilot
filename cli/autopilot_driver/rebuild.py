@@ -17,7 +17,8 @@ from .design import blob_hash, check_design
 from .designstart import ACCEPTED, parsed
 from .epicmerge import committed_bytes, trailer_commit
 from .flows import (
-    FlowError, flow_file, load_flow, ready_steps, require_flow, run_flow_command, start_flow)
+    FlowError, edit_flow, flow_file, load_flow, ready_steps, require_flow, run_flow_command,
+    start_flow)
 from .layout import DESIGNS_DIR, plans_dir
 from .place import sibling_path
 from .plancheck import parse_plan
@@ -183,11 +184,24 @@ def log_rebuild(flow, info):
                         text=done['text'], reason=done['reason'])
 
 
+def place_worktrees(flow):
+    """Give a started story with no worktree path its path, where the conductor makes it again.
+    A CLI older than 1.3.0 rebuilt a flow with no such path."""
+    with edit_flow(flow) as info:
+        for sid, step in info['steps'].items():
+            branch = step.get('branch')
+            if step['state'] in ('running', 'planning') and branch and not step.get('worktree'):
+                step['worktree'] = (live_worktree(info['repo'], branch)
+                                    or str(step_names(info, sid)[1]))
+
+
 def write_record(flow, info):
     """The conductor record of the rebuilt flow, when it has none yet: the stage `stories` and
     all story records in one atomic write. A story that runs with no record is one that the
     conductor skips, so the flow would never end. A queued story gets no record: it starts when
     it is ready."""
+    if (conductrec.read(flow) or {}).get('stage') is None:
+        place_worktrees(flow)
     with conductrec.edit(flow) as rec:
         if rec['stage'] is not None:
             return

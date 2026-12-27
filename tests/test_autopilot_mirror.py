@@ -483,6 +483,16 @@ class Rebuild(EpicRepo):
         self.check_record(flow)
         self.launch.assert_called_once_with(flow, 'flow-rebuild')
 
+    def test_the_second_call_finishes_a_flow_of_an_older_cli(self):
+        # a CLI older than 1.3.0 wrote no record, and no path for a story with no worktree
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        with flows.edit_flow(flow) as info:
+            path = info['steps']['3'].pop('worktree')
+        self.rebuild(flow)
+        self.assertEqual(flows.require_flow(flow)['steps']['3']['worktree'], path)
+        self.check_record(flow)
+
     def test_a_kill_after_the_record_leaves_the_conductor_to_the_second_call(self):
         flow = self.states()
         self.killed(flow, 'rebuild.conductor')

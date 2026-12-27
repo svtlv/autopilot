@@ -163,17 +163,19 @@ flow rebuild ─► flow.json ─► conductor.json ─► conductor
 - Delete: `docs/backlog/20261211-autopilot-rebuild-has-no-conductor.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
-- [ ] In `recovery.md`, check `AP --version` first. For 1.3.0 or newer: run `flow rebuild`, then watch with `AP flow next`. Give no manual step.
-- [ ] In `recovery.md`, keep the manual steps for an older CLI, with the upgrade step of `install.md`.
-- [ ] Update the two rebuild texts of `orchestrator.md`, the `flow rebuild` and `flow recover` rows of `driver.md`, `plugin/README.md` and the `recover.py` docstring.
-- [ ] Add one `AGENTS.md` rule: a story of `steps` with no `plan_session` is rebuilt, and `start_run` checks its plan.
-- [ ] Raise the plugin version to the next free number (now 2.17.0) in both manifests, each `SKILL.md` and `README.md`.
-- [ ] In `plugin/README.md`, add the section `## What Is New in 2.17.0` and update the version in the `Status` line.
-- [ ] In `README.md`, update the version in the diagram too, not only in the tables.
-- [ ] Remove the fixed item and its index line.
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract`.
-- [ ] Commit.
+- [x] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
+- [x] In `recovery.md`, check `AP --version` first. For 1.3.0 or newer: run `flow rebuild`, then watch with `AP flow next`. Give no manual step.
+- [x] In `recovery.md`, keep the manual steps for an older CLI, with the upgrade step of `install.md`.
+- [x] Update the two rebuild texts of `orchestrator.md`, the `flow rebuild` and `flow recover` rows of `driver.md`, `plugin/README.md` and the `recover.py` docstring.
+- [x] Add one `AGENTS.md` rule: a story of `steps` with no `plan_session` is rebuilt, and `start_run` checks its plan.
+- [x] Raise the plugin version to the next free number (now 2.17.0) in both manifests, each `SKILL.md` and `README.md`.
+- [x] In `plugin/README.md`, add the section `## What Is New in 2.17.0` and update the version in the `Status` line.
+- [x] In `README.md`, update the version in the diagram too, not only in the tables.
+- [x] Remove the fixed item and its index line.
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract`.
+- [x] Commit.
+  - Note: `rebuild.py` also gives a story with no worktree its path on a second call. CLI 1.2.0 wrote no such path. One test in `tests/test_autopilot_mirror.py`.
+  - Note: `tests/test_plugin_contract.py` got the missing entry `flow resume` (the command use of Task 2).
 
 ### Task 6: Verify acceptance criteria
 

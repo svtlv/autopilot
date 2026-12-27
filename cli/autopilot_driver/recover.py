@@ -29,8 +29,8 @@ live or given up conductor gives no item at all: the end pass ends a flow of the
 conductor (a `running` or `waiting` record, no live process: `conductrec.restart_due`) gives one
 `continue` item for the flow itself: `AP flow conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
-autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
-gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
+autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or a CLI older than 1.3.0
+rebuilt it) gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
 While the epic gate runs (`epicstage`), the text of that item and the reason of a live conductor
 name the stage: `final checks of the epic: <the last news line>`. The item is the same: no chat

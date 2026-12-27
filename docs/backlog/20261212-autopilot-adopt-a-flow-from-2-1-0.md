@@ -28,5 +28,5 @@ Found in the second review pass of Story 14 (plan [`20261211-autopilot-story-14-
 
 ## Related work
 
-- [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md): the same record from the flow state
+- `flow rebuild` writes the same record from the flow state (`write_record` in `cli/autopilot_driver/rebuild.py`)
 - [Remove the worker-path code of the driver and the value `off` of `driver_steps`](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/backlog/20261211-autopilot-remove-the-worker-path-code.md): the worker items that such a flow still gets
