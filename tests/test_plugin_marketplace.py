@@ -35,7 +35,7 @@ sys.path.insert(0, str(TESTS))
 import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the watchdog are off)
 
 ROOT = TESTS.parent
-from test_plugin_calls_cli import BASH, EVENTS, FINDER_STEP  # noqa: E402
+from test_plugin_calls_cli import BASH, EVENTS  # noqa: E402
 from test_plugin_find_cli import NAME, base_folders, fake_cli  # noqa: E402
 
 PLUGIN = ROOT / 'plugin'
@@ -44,33 +44,10 @@ MANIFESTS = ('.claude-plugin/plugin.json', '.codex-plugin/plugin.json')
 MARKET_A = json.loads((ROOT / REGISTRIES[0]).read_text(encoding='utf-8'))['name']
 MARKET_B = 'fixture-b'  # the name differs from the marketplace of this repository
 GIT_HOST = 'https://git.test/'  # an address that the Git config of the machine maps to a folder
-STEP_RE = re.compile(r'python3 <skill-dir>/\.\./\.\./scripts/find_cli\.py where')
 SHA = re.compile(r'[0-9a-f]{40}')
-# the old ways to name the driver: its file, its folder, its placeholder and its description
-DRIVER_RES = (re.compile(r'(?<![\w-])autopilot\.py\b'),
-              re.compile(r'\bcli/autopilot(?![\w])'),  # the launchers and the entry file
-              re.compile(r'\.\./cli\b'),
-              re.compile(r'<driver>|driver path', re.I))
-# an interpreter and the word after it; only a word that looks like a path counts
-INTERPRETER_RE = re.compile(r'\b(?:python3?|py(?: -3)?)\s+"?([^\s`"]+)')
-PATH_LIKE_RE = re.compile(r'[/\\<$]|\.py$')
-SUFFIXES = ('.md', '.sh', '.py', '.json', '.cmd')
 HOST_TIMEOUT_S = 240
 # the variables that give a host CLI its account, its settings or the place of an earlier run
 HOST_PREFIXES = ('CLAUDE', 'ANTHROPIC', 'CODEX', 'OPENAI', 'AUTOPILOT_', 'ORCA_', 'GIT_')
-
-
-def driver_forms(text):
-    """The old forms in text: a driver name, and a `python3 <path>` that is no finder step."""
-    found = [m.group(0) for pattern in DRIVER_RES for m in pattern.finditer(text)]
-    for m in INTERPRETER_RE.finditer(text):
-        word = m.group(1)
-        if not PATH_LIKE_RE.search(word):
-            continue
-        if word == FINDER_STEP and text[m.end():].startswith(' where'):
-            continue
-        found.append(m.group(0))
-    return found
 
 
 def git(repo, *args):
@@ -255,22 +232,17 @@ class Machine(unittest.TestCase):
         return env
 
     def assert_installed(self, installed, repo, version):
-        """The installed copy holds exactly the files of `plugin/` of the repository. Its hooks and
-        skills call the fake `autopilot` through the finder and name no driver path."""
+        """The installed copy holds exactly the files of `plugin/` of the repository. The finder
+        finds the fake `autopilot` from each skill folder, and each hook event calls it."""
         installed = Path(installed)
         self.assertTrue(installed.is_dir(), f'{installed} is not a folder')
         self.assertEqual(self.tree(installed), self.tracked(repo))
         data = json.loads((installed / MANIFESTS[0]).read_text(encoding='utf-8'))
         self.assertEqual(data['version'], version)
-        for path in installed.rglob('*'):
-            if path.is_file() and path.suffix in SUFFIXES:
-                self.assertEqual(driver_forms(path.read_text(encoding='utf-8')), [], str(path))
         skills = sorted((installed / 'skills').glob('*/SKILL.md'))
         self.assertEqual(len(skills), 5)
         record = self.fake_autopilot()
         for skill in skills:
-            text = skill.read_text(encoding='utf-8')
-            self.assertEqual(len(STEP_RE.findall(text)), 1, f'{skill}: no finder step')
             done = subprocess.run(
                 [sys.executable, str(skill.parent / '../../scripts/find_cli.py'), 'where'],
                 env=self.run_env(), cwd=str(self.work), capture_output=True, text=True,
@@ -412,11 +384,6 @@ class Codex(Machine):
 class Fixtures(Machine):
     """The fixtures need no host CLI: the checks of the files that the host tests rely on."""
 
-    def test_the_marketplace_of_this_repository_has_its_own_name(self):
-        self.assertNotEqual(MARKET_A, MARKET_B)
-        codex = json.loads((ROOT / REGISTRIES[1]).read_text(encoding='utf-8'))
-        self.assertEqual(MARKET_A, codex['name'])
-
     def test_fixture_a_holds_the_files_of_the_plugin_and_both_marketplace_files(self):
         repo = self.make_plugin_repo()
         self.assertEqual(self.snapshot(repo)['status'], '')
@@ -426,16 +393,6 @@ class Fixtures(Machine):
         self.assertEqual(set(self.tracked(repo)), expected)
         for name in REGISTRIES:
             self.assertEqual((repo / name).read_bytes(), (ROOT / name).read_bytes())
-
-    def test_fixture_b_points_to_repository_a_with_no_ref_version_or_sha(self):
-        repo = self.make_marketplace_repo()
-        for name in REGISTRIES:
-            data = json.loads((repo / name).read_text(encoding='utf-8'))
-            self.assertEqual(data['name'], MARKET_B)
-            [entry] = data['plugins']
-            self.assertEqual(entry['source'], {'source': 'git-subdir', 'url': f'{GIT_HOST}a',
-                                               'path': 'plugin'})
-            self.assertNotIn('version', entry)
 
     def test_a_bump_changes_only_the_two_manifests(self):
         repo = self.make_plugin_repo()

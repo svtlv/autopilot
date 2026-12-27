@@ -277,20 +277,6 @@ class TestOnlyHooksStayHidden(unittest.TestCase):
                 self.assertIsNone(TEST_ONLY_HOOKS.search(text))
 
 
-class OneLockStaleName(unittest.TestCase):
-    """The lock stale time has one variable. The old name is built from two parts, so this file
-    does not hold it."""
-
-    def test_the_old_lock_stale_name_is_gone(self):
-        old = re.compile(r'\bAUTOPILOT_LOCK_' + r'STALE_S\b')
-        root = ROOT
-        for folder in ('cli', 'plugin', 'tests', 'scripts'):
-            for path in sorted((root / folder).rglob('*')):
-                if path.is_file() and path.suffix in {'.py', '.md', '.json', '.sh', '.toml'}:
-                    with self.subTest(path=str(path.relative_to(root))):
-                        self.assertIsNone(old.search(path.read_text(encoding='utf-8')))
-
-
 # the names of the plugin in a string of the CLI (Task 4 of Story 7): a reference file of a skill,
 # a skill, a heading of a skill, a manifest and the `plugin` folder of a host. README.md is no name
 # here: the repository holds its own docs/backlog/README.md

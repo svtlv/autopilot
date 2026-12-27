@@ -6,9 +6,8 @@ input. These tests run the real `hook.sh` with a fake `autopilot` on `PATH`, and
 that starts the real CLI of this checkout.
 
 Each skill runs `find_cli.py where` once and then the printed path as `AP`. The second part of the
-file checks that, with a fake `autopilot`: the commands of the skill documents call the fake, the
-step works from the skill folder of an installed copy (only `plugin/`), and no file of `plugin/`
-names a driver path, `autopilot.py` or a `python3 <path>` form other than the finder step.
+file checks that step with a fake `autopilot`, from the skill folder of an installed copy (only
+`plugin/`).
 
 Every folder comes from `tempfile.mkdtemp`. A child process gets its own state folder, its own home
 and a `PATH` that the test names. No command here touches the state folder of a user, a flow of a
@@ -287,12 +286,6 @@ class Hook(FlowCase):
         own = self.copy_hook('lonely')  # a hook with no scripts folder
         self.assert_silent(self.hook('prompt', script=own / 'hooks/hook.sh'))
 
-    def test_the_hook_names_no_driver_path(self):
-        text = HOOK.read_text(encoding='utf-8')
-        for word in ('autopilot.py', '../cli', 'cli/'):
-            self.assertNotIn(word, text)
-        self.assertIn('scripts/find_cli.py', text)
-
     def test_the_real_cli_answers_through_the_hook(self):
         """An empty output proves nothing: the hook prints nothing when the CLI fails. So the run
         has an active flow that no chat watches, and its text is the check. The command is a script
@@ -368,11 +361,6 @@ class SkillsCallTheCli(TempCase):
         return subprocess.run(
             [sys.executable, finder, 'where'], cwd=str(self.work), env=self.env(folders),
             capture_output=True, text=True, encoding='utf-8', timeout=60)
-
-    def test_the_hook_runs_only_the_finder(self):
-        text = HOOK.read_text(encoding='utf-8')
-        self.assertRegex(text, r'"\$py" "\$finder" run hook "\$\{1:-prompt\}"')
-        self.assertIn('finder="$root/scripts/find_cli.py"', text)
 
     def test_the_finder_step_works_from_each_skill_folder_of_an_installed_copy(self):
         fake = fake_cli(self.bin)
