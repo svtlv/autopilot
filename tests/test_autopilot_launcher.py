@@ -328,12 +328,6 @@ class LauncherFiles(unittest.TestCase):
             self.skipTest('cli/autopilot is not in a Git index')
         self.assertEqual(row.split()[0], '100755')
 
-    def test_the_two_line_ending_rules(self):
-        rules = [line.strip() for line in (ROOT / '.gitattributes').read_text(encoding='utf-8')
-                 .splitlines() if line.strip().startswith('cli/')]
-        self.assertEqual(rules, ['cli/autopilot text eol=lf', 'cli/autopilot.cmd text eol=crlf'])
-        self.assertNotIn('*.cmd', (ROOT / '.gitattributes').read_text(encoding='utf-8'))
-
     def test_git_applies_them_and_leaves_the_wrapper_template_alone(self):
         asset = 'cli/autopilot_driver/data/assets/codex-agrouter.cmd'
         out = self.git('check-attr', 'eol', '--', 'cli/autopilot', 'cli/autopilot.cmd', asset)

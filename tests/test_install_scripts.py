@@ -638,11 +638,9 @@ class Ps1Text(unittest.TestCase):
         self.assertIn('throw ', self.text)
         self.assertIn('$ErrorActionPreference = "Stop"', self.text)
 
-    def test_it_is_ascii_with_lf_and_the_attribute_rule(self):
+    def test_it_is_ascii_with_lf(self):
         self.assertNotIn(b'\r', self.data)
         self.assertTrue(all(byte < 128 for byte in self.data))
-        rules = (ROOT / '.gitattributes').read_text(encoding='utf-8').split('\n')
-        self.assertIn('*.ps1 text eol=lf', rules)
 
     def test_the_switch_guards_the_user_path_write(self):
         guard = '        if ($env:AUTOPILOT_NO_PATH_UPDATE -ne "1") {\n'

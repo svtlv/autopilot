@@ -33,8 +33,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 16. [Wait for an orphan pull request create in `design publish`](20261206-autopilot-design-publish-orphan-create.md) (P3).
 17. [Let `design merge` take a stopped story that has a ready pull request](20261206-autopilot-design-merge-stopped-story.md) (P3).
     `publish` records `published_status` as `stopped`, but `check_run` needs `done`. This is not the later-commit requirement above.
-18. [Add a prompt-free `agrouter quota` command](20261206-agrouter-prompt-free-quota-command.md) (P3).
-    The new command needs the separate agrouter usage-reply fix. Then add the caller step in autopilot.
+18. [Add the caller step for prompt-free agrouter quota data](20261206-agrouter-prompt-free-quota-command.md) (P3).
+    The Max usage-reply fix is merged. The separate agrouter quota interface and this caller step remain open.
 19. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
 20. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
 21. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
@@ -76,6 +76,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Without the rule `skip-review`, a weekly Codex limit stops a run with a question.
 - [Name no `log_dir` as a cause of an agrouter log that is not found](20261225-autopilot-report-reference-names-log-dir.md) (P3).
   Correct `report.md` after the default log folder of agrouter is in the branch.
+- [Continue a stopped flow, end with one pull request, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P1).
+  Critical: a successful flow ends with exactly one pull request into the base of the owner, also after a stop. Today a continued epic needs a second epic and a second final request.
 
 ## Later (`worth: later`)
 

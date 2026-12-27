@@ -15,7 +15,7 @@ PLUGIN_SOURCE = './plugin'
 REPOSITORY = 'https://github.com/svtlv/autopilot'
 # The hook events that the plugin needs: hook.sh handles all three, for both hosts.
 HOOK_EVENTS = ('UserPromptSubmit', 'Stop', 'SessionStart')
-# The word of the old marketplace, in two parts: the import test scans this file for it.
+# The word of the old marketplace.
 OLD_MARKETPLACE = 'cc' + '-stuff'
 # The fields of a marketplace entry that would pin a version of the plugin: the host reads `master`.
 PINNING_FIELDS = ('version', 'sha', 'ref')

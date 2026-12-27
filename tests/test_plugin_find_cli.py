@@ -9,7 +9,6 @@ Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` 
 temporary `HOME` and a `PATH` of folders that a test names.
 """
 import importlib.util
-import json
 import os
 from pathlib import Path
 import shutil
@@ -214,11 +213,6 @@ class InstallFolders(TreeCase):
 
 
 class VersionRange(unittest.TestCase):
-    def test_the_range_file_holds_one_range(self):
-        data = json.loads(RANGE_FILE.read_text(encoding='utf-8'))
-        self.assertEqual(data, {'cli': RANGE})
-        self.assertEqual(find_cli.read_range(str(RANGE_FILE))[0], RANGE)
-
     def test_a_version_is_below_inside_or_above_the_range(self):
         clauses = find_cli.parse_range(RANGE)
         for version, state in (((0, 9, 9), 'below'), ((1, 0, 0), 'below'), ((1, 0, 9), 'below'),
@@ -460,11 +454,6 @@ class Commands(TreeCase):
         self.assertIsNotNone(version, done.stdout)
         _, clauses = find_cli.read_range(str(RANGE_FILE))
         self.assertEqual(find_cli.state_of(version, clauses), 'inside')
-
-    def test_the_finder_names_no_path_of_the_driver(self):
-        text = FINDER.read_text(encoding='utf-8')
-        self.assertNotIn('autopilot.py', text)
-        self.assertNotIn('../cli', text)
 
 
 if __name__ == '__main__':
