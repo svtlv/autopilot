@@ -79,6 +79,7 @@ NEW_KEYS = {
         '.commits': 'the CI record of each commit (driver.md)',
         '.taken': 'the recommended answers that a timer took (`conductrec`)',
         '.given_up': 'the part that nobody can go on with (`conductgiveup`)',
+        '.halt_point': 'where the flow was before a stop or a pause, for `flow resume`',
         '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
             'the files that hold the base merge and the publish of the epic (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',

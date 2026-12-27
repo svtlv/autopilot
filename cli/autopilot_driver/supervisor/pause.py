@@ -11,7 +11,6 @@ stop after a task. It keeps `held_prompt`, the record of the prompt that was ope
 question stays open (`loginwait.waiters`).
 """
 from ..common import now
-from ..flows import HELD_STATES, load_flow
 
 PAUSE = 'pause'  # the value of `stop_after` for the queued stop of a pause
 PAUSE_WAIT = 'the pause'  # `stopped_after` of a session that a pause ended while it waited
@@ -25,13 +24,6 @@ class PauseMixin:
         stop after the task does not let the runner wait."""
         queued = self.state.get('stop_after')
         self.state['stop_after'] = stop and (PAUSE if pause or queued == PAUSE else True)
-
-    def drop_old_pause(self):
-        """A restored session of a flow that is not held: the pause is over."""
-        flow = self.meta.get('flow')
-        if self.state.get('stop_after') == PAUSE \
-                and (load_flow(flow) or {}).get('state') not in HELD_STATES:
-            del self.state['stop_after']
 
     def runner_waits(self):
         """True while the runner does no work: it has an open prompt, or it waits in place for a

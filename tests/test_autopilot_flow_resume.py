@@ -1,12 +1,15 @@
-"""`flow resume`: the answers and question ids that count no more (`superseded` of flow.json), and the
-questions that a resume asks again (`decideask.reask`).
+"""`flow resume`: the answers and question ids that count no more (`superseded` of flow.json), the
+questions that a resume asks again (`decideask.reask`) and the command that opens a held flow
+(`flowresume`).
 
-The tests write `superseded` and the state `active` by hand, as `flow resume` does. They start no
+The tests of the readers write `superseded` and the state `active` by hand, as `flow resume` does.
+The tests of the command run it in this process with a fake start of the conductor. They start no
 process: the decision model is the fake launch of test_autopilot_decision, and a session stop is a
 write of its state.
 """
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -19,15 +22,21 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductor, conductprompt, conductrec, decide, decideask, decidejob, decidelost,
-    decideroute, decidestore, endpass, epicexplain, flowcmd, flows, questions, simpledecide,
-    simpleexplain)
+    askdeadline, cihost, cli, common, conductentry, conductlaunch, conductor, conductprompt,
+    conductrec, decide, decideask, decidejob, decidelost, decideroute, decidestore, endpass,
+    epicexplain, flowcmd, flowdone, flowreopen, flowresume, flows, questions, side, simpledecide,
+    simpleexplain, wakeplan, watchdogjob)
 import test_autopilot_decision as decision_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_flows import git as git  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
 PLAN_REL = 'docs/plans/x.md'
 EPIC_REL = 'docs/designs/x.md'
 STOP_OPTIONS = ['Stop the flow', 'Try again']
+DAY = 24 * 3600
+# the crash points of `flow resume`, in their order
+POINTS = ('resume.marked', 'resume.record', 'resume.decisions', 'resume.times', 'resume.watchdog',
+          'resume.opened', 'resume.started')
 
 
 class Killed(BaseException):
@@ -88,6 +97,18 @@ class ResumeCase(decision_tests.DecisionCase):
 
     def record(self):
         return conductrec.read(self.flow)
+
+    def gave_up_decision(self, **check):
+        """A `design-format` decision that gave up, with its driver question."""
+        rec = self.begin('design-format', {'file': PLAN_REL}, decision_tests.SECRET_TEXT)
+        qid = rec['driver_question']
+        conductrec.update(self.flow, check={'file': PLAN_REL, 'verdict': 'format',
+                                            'decision': rec['ref'], **check})
+        return rec, qid
+
+    def open_from(self, sender):
+        return [q for q in flows.flow_questions(self.flow)
+                if q['from'] == sender and flows.unanswered(q)]
 
 
 class Rule(unittest.TestCase):
@@ -328,20 +349,8 @@ class Reask(ResumeCase):
             'text': 'use a file', 'ask': None, 'ref': rec['ref'], 'after': None, 'answer': None})
         return rec, qid
 
-    def gave_up_decision(self, **check):
-        """A `design-format` decision that gave up, with its driver question."""
-        rec = self.begin('design-format', {'file': PLAN_REL}, decision_tests.SECRET_TEXT)
-        qid = rec['driver_question']
-        conductrec.update(self.flow, check={'file': PLAN_REL, 'verdict': 'format',
-                                            'decision': rec['ref'], **check})
-        return rec, qid
-
     def saved(self, rec):
         return decidestore.read_record(self.flow, rec['id'])
-
-    def open_from(self, sender):
-        return [q for q in flows.flow_questions(self.flow)
-                if q['from'] == sender and flows.unanswered(q)]
 
     def test_a_model_question_comes_again_and_the_change_request_stays(self):
         rec, old = self.asked_decision()
@@ -436,6 +445,365 @@ class Reask(ResumeCase):
             info['steps'] = {'1': {'state': 'running'}}
         self.stop_flow()
         self.assertEqual(self.resume(), [])
+
+
+class CommandCase(ResumeCase):
+    """`flow resume` in this process, with a fake start of the conductor and of the watchdog."""
+
+    def setUp(self):
+        super().setUp()
+        self.starts, self.watchdogs = [], []
+        for target, name, fake in ((conductlaunch, 'start', self.fake_start),
+                                   (watchdogjob, 'session_start', self.fake_watchdog)):
+            patcher = mock.patch.object(target, name, fake)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def fake_start(self, flow, by):
+        self.starts.append(by)
+        return {'flow': flow, 'by': by, 'method': 'popen', 'pid': 1}
+
+    def fake_watchdog(self, folder):
+        self.watchdogs.append(flows.load_flow(Path(folder).name)['state'])
+
+    def resume_flow(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return flowresume.resume_flow(self.flow)
+
+    def pause(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.pause_flow(self.flow)
+
+    def halted(self):
+        """A simple flow whose conductor ran in the stage `run`, and that `flow stop` stopped as
+        the stop path of its conductor does."""
+        conductrec.update(self.flow, stage='run', step='story')
+        conductrec.update_story(self.flow, 'simple', stage='run', run_session='r1')
+        self.stop_flow()
+        conductrec.update(self.flow, state='stopped', step='stop', stop_reason='flow stop')
+
+    def info(self):
+        return flows.load_flow(self.flow)
+
+    def files(self):
+        """The bytes of each record of the flow folder."""
+        folder = common.flow_dir(self.flow)
+        return {p.relative_to(folder).as_posix(): p.read_bytes()
+                for p in sorted(folder.rglob('*.json*'))}
+
+    def refused(self, pattern):
+        before = self.files()
+        with self.assertRaisesRegex(flows.FlowError, pattern):
+            self.resume_flow()
+        self.assertEqual(self.files(), before)  # a refusal writes nothing
+        self.assertEqual(self.starts, [])
+
+
+class Open(CommandCase):
+    """What `flow resume` writes."""
+
+    def test_a_stopped_flow_opens_and_keeps_its_work(self):
+        conductrec.update(self.flow, stage='run', step='story', design_session='d1')
+        old = self.ask()
+        conductrec.update_story(self.flow, 'simple', stage='run', run_session='r1',
+                                ask={'qid': old, 'why': 'run-failed', 'session': None})
+        conductrec.update(self.flow, ask={'qid': old, 'why': 'plan', 'session': None},
+                          review_qid=old, epic={'pr': None, 'ask': {'qid': old, 'why': 'ci'}},
+                          handled={'s:1': old, 's:2': 'default'})
+        self.stop_flow()
+        conductrec.update(self.flow, state='stopped', step='stop', stop_reason='x', refused='y',
+                          restarts=3, restart_mark='m', taken={'simple': ['run-failed']},
+                          given_up={'subject': 'simple', 'reason': 'r'})
+        with flows.edit_flow(self.flow) as info:
+            info.update(result='incomplete', reported=1)
+        out = self.resume_flow()
+        self.assertEqual((out['state'], out['conductor']), ('active', 'started'))
+        info, rec = self.info(), self.record()
+        self.assertEqual((info['state'], info['superseded']), ('active', [old]))
+        self.assertIn('reopened', info)
+        self.assertEqual([k for k in ('stop', 'result', 'reported', 'resuming') if k in info], [])
+        self.assertEqual((rec['state'], rec['step'], rec['stage'], rec['design_session']),
+                         ('running', 'story', 'run', 'd1'))
+        self.assertEqual((rec['refused'], rec['restarts'], rec['restart_mark'], rec['given_up'],
+                          rec['taken'], rec['stop_reason']), (None, 0, None, None, {}, None))
+        self.assertEqual((rec['ask'], rec['review_qid'], rec['epic']['ask']), (None, None, None))
+        self.assertEqual(rec['stories']['simple']['ask'], None)
+        self.assertEqual(rec['handled'], {'s:2': 'default'})
+        self.assertEqual((self.starts, self.watchdogs[0]), (['flow-resume'], 'stopped'))
+
+    def test_a_question_of_the_revision_is_forgotten_only_when_it_counts_no_more(self):
+        kept, cancelled = self.ask(), self.ask('Revise?')
+        rec = {'stories': {'simple': {'revise': {'ask': cancelled}}, '2': {'revise': {'ask': kept}}},
+               'ask': {'qid': kept}, 'handled': {'s': kept}}
+        flowresume.drop_questions(rec, {cancelled})
+        self.assertIsNone(rec['stories']['simple']['revise']['ask'])
+        self.assertEqual(rec['stories']['2']['revise']['ask'], kept)
+        self.assertEqual((rec['ask'], rec['handled']), ({'qid': kept}, {'s': kept}))
+
+    def test_a_story_that_went_on_after_the_point_stays_there(self):
+        rec = {'stories': {'1': {'stage': 'ci'}, '2': {'stage': 'plan'}}, 'halt_point': {
+            'stage': 'stories', 'step': 'stories', 'state': 'waiting',
+            'stories': {'1': 'run', '2': 'run'}}}
+        flowresume.restore_point(rec, {'steps': {'1': {}, '2': {}}})
+        self.assertEqual((rec['stories']['1']['stage'], rec['stories']['2']['stage']),
+                         ('ci', 'run'))
+        self.assertEqual((rec['stage'], rec['step']), ('stories', 'stories'))
+
+    def test_a_record_of_an_older_version_gets_its_step_from_the_flow(self):
+        for steps, step, expected in (({'1': {}}, 'stop', ('stories', 'stories')),
+                                      ({}, 'stop', ('design', None)),
+                                      ({'1': {}}, None, ('stories', 'stories')),
+                                      ({}, 'review', ('design', 'review'))):
+            with self.subTest(steps=steps, step=step):
+                rec = {'stage': 'design', 'step': step, 'halt_point': None}
+                flowresume.restore_point(rec, {'steps': steps})
+                self.assertEqual((rec['stage'], rec['step']), expected)
+
+    def test_after_a_stop_answer_a_lost_conductor_does_not_stop_the_flow_again(self):
+        conductrec.update(self.flow, stage='run', step='story')
+        self.answer(self.ask(), 1)  # `Stop the flow`
+        self.stop_flow()
+        conductrec.update(self.flow, state='stopped', step='stop')
+        self.resume_flow()
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        self.assertIsNone(endpass.stop_on_answer(self.flow))
+        self.assertTrue(conductrec.restart_due(self.flow, flowdone.flow_finished))  # it is lost
+        self.assertEqual(self.state_of_flow(), 'active')
+
+    def test_a_rejected_design_review_is_asked_again(self):
+        with flows.edit_flow(self.flow) as info:
+            info['kind'] = 'complex'
+        epic = self.repo / EPIC_REL
+        epic.parent.mkdir(parents=True, exist_ok=True)
+        epic.write_text('# Epic\n', encoding='utf-8')
+        details = self.state / 'explain.md'
+        details.write_text('the epic\n', encoding='utf-8')
+
+        def add():
+            return questions.add(**epicexplain.design_question(self.flow, EPIC_REL, details))['qid']
+        old = add()
+        conductrec.update(self.flow, stage='design-review', step='review', review_qid=old,
+                          check={'file': EPIC_REL, 'verdict': 'ready', 'decision': None})
+        self.answer(old, 2)  # `no`
+        self.stop_flow()
+        conductrec.update(self.flow, state='stopped', step='stop')
+        self.resume_flow()
+        rec = self.record()
+        self.assertEqual((rec['step'], rec['review_qid']), ('review', None))
+        finder = types.SimpleNamespace(flow=self.flow)
+        self.assertIsNone(conductor.Conductor.find_review(finder, epic))
+        self.assertNotEqual(add(), old)
+
+    def test_a_paused_flow_keeps_its_open_question_and_its_id(self):
+        conductrec.update(self.flow, stage='run', step='story')
+        qid = self.ask()
+        conductrec.update(self.flow, ask={'qid': qid, 'why': 'plan', 'session': None},
+                          handled={'s:1': qid})
+        self.pause()
+        self.assertEqual(self.state_of_flow(), 'paused')
+        self.resume_flow()
+        self.assertEqual(self.info()['superseded'], [])
+        self.assertEqual((self.record()['ask']['qid'], self.record()['handled']), (qid, {'s:1': qid}))
+        self.assertEqual(self.question(qid)['state'], 'open')
+
+    def test_each_open_question_counts_its_times_from_now(self):
+        self.pause()
+        shown, other = self.ask(), self.ask('Another?')
+        questions.shown(shown)
+        for qid in (shown, other):
+            path = common.flow_dir(self.flow) / 'questions' / f"q{qid.rsplit('.q', 1)[1]}.json"
+            q = common.read_json(path)
+            q['created'] -= 30 * DAY
+            q['shown'] = q['shown'] and q['shown'] - 30 * DAY
+            q['deadline'] = q['deadline'] and q['deadline'] - 30 * DAY
+            common.write_json(path, q)
+        before = common.now()
+        self.resume_flow()
+        for qid in (shown, other):
+            q = self.question(qid)
+            self.assertGreaterEqual(q['resumed'], before)
+            self.assertGreaterEqual(askdeadline.ends_at(q, DAY), before + DAY)
+        q = self.question(shown)
+        self.assertGreaterEqual(q['shown'], before)
+        self.assertGreater(q['deadline'], before)
+        self.assertIsNone(self.question(other)['shown'])
+        self.assertEqual(askdeadline.expire(self.flow), [])
+        self.assertEqual([q['state'] for q in flows.flow_questions(self.flow)], ['open', 'open'])
+
+    def test_the_output_names_what_stays_stopped(self):
+        self.halted()
+        side_task = {'id': 's1', 'state': 'stopped'}
+        with mock.patch.object(side, 'tasks_of', return_value={'s1': side_task}), \
+                mock.patch.object(flowresume.changes, 'views', return_value=[
+                    {'change': 'f.c1', 'story': None, 'state': 'refused', 'reason': 'flow-stopping'},
+                    {'change': 'f.c2', 'story': None, 'state': 'recorded', 'reason': None}]):
+            out = self.resume_flow()
+        self.assertEqual(out['refused_changes'],
+                         [{'change': 'f.c1', 'story': None, 'reason': 'flow-stopping'}])
+        self.assertEqual(out['stopped_side_tasks'], ['s1'])
+
+    def test_a_record_that_was_done_before_the_stop_stays_done(self):
+        conductrec.update(self.flow, stage='done', step='done', state='done')
+        self.stop_flow()
+        self.resume_flow()
+        self.assertEqual((self.record()['state'], self.record()['step']), ('done', 'done'))
+
+    def test_a_stop_during_a_resume_wins(self):
+        self.pause()
+
+        def stop(flow):
+            self.stop_flow()
+        with mock.patch.object(flowresume, 'restart_times', stop), \
+                self.assertRaisesRegex(flows.FlowError, 'stays held'):
+            self.resume_flow()
+        self.assertEqual((self.state_of_flow(), self.starts), ('stopped', []))
+
+    def test_a_pending_flow_gets_no_conductor(self):
+        self.flow = flows.start_flow(None, 'add caching', str(self.repo))['flow']
+        self.stop_flow()
+        args = cli.build_parser().parse_args(['flow', 'resume', '--flow', self.flow])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            args.fn(args)
+        self.assertEqual((json.loads(out.getvalue())['conductor'], self.starts), ('none', []))
+        self.assertEqual(self.state_of_flow(), 'active')
+        self.assertNotIn('resuming', self.info())
+        self.assertIsNone(self.record())
+
+
+class Refusals(CommandCase):
+    """A refused resume writes nothing."""
+
+    def test_a_flow_that_is_not_held_is_refused(self):
+        self.refused('only a paused or stopped flow')
+
+    def test_a_done_flow_refuses_a_stop_and_a_resume(self):
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'done'
+        before = self.files()
+        with self.assertRaisesRegex(flows.FlowError, 'is done'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.stop_flow(self.flow)
+        self.assertEqual(self.files(), before)
+        self.refused('is done')
+
+    def test_a_flow_that_is_still_pausing_or_stopping_is_refused(self):
+        run = self.make_session(self.flow, '20261201-100000-run-0001')  # its runner still works
+        st = common.read_json(run / 'state.json')
+        common.write_json(run / 'state.json', dict(st, stop_after='pause'))  # no second stop
+        for state, target in (('pausing', 'paused'), ('stopping', 'stopped')):
+            with self.subTest(state=state):
+                self.set_state(state)
+                with self.assertRaisesRegex(flows.FlowError, f'it is {target}'):
+                    self.resume_flow()
+                info = self.info()
+                self.assertEqual((info['state'], 'resuming' in info, self.starts), (state, False, []))
+
+    def test_a_merged_final_request_is_refused(self):
+        self.halted()
+        with flows.edit_flow(self.flow) as info:
+            info['publish'] = {'pr': 'https://example.test/pull/1'}
+        with mock.patch.object(cihost, 'read', return_value=types.SimpleNamespace(state='merged')):
+            self.refused('is merged')
+
+    def test_a_lost_integration_branch_is_refused_and_named(self):
+        self.halted()
+        with flows.edit_flow(self.flow) as info:
+            info['epic'] = {'branch': 'epic/gone'}
+        self.refused('epic/gone of flow .* is gone')
+        git(self.repo, 'branch', 'epic/gone')
+        self.assertEqual(self.resume_flow()['state'], 'active')
+
+
+class Kills(CommandCase):
+    """A kill at each write of `flow resume`, then a second `flow resume`."""
+
+    def test_a_second_resume_completes_each_kill(self):
+        for point in POINTS:
+            with self.subTest(point=point):
+                self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+                self.gave_up_decision()
+                self.halted()
+                self.starts.clear()
+
+                def kill(name, point=point):
+                    if name == point:
+                        raise Killed
+                with mock.patch.object(common, 'crash_point', kill), self.assertRaises(Killed):
+                    self.resume_flow()
+                self.assertIn('resuming', self.info())
+                self.assertEqual(self.resume_flow()['state'], 'active')
+                self.assertEqual((self.state_of_flow(), 'resuming' in self.info()), ('active', False))
+                self.assertEqual(self.record()['state'], 'running')
+                self.assertEqual(len(self.open_from('driver')), 1)  # the question comes once
+                self.assertEqual(self.starts[-1], 'flow-resume')
+
+    def test_after_a_kill_past_the_last_write_a_second_resume_starts_the_conductor(self):
+        self.halted()
+
+        def kill(name):
+            if name == 'resume.opened':
+                raise Killed
+        with mock.patch.object(common, 'crash_point', kill), self.assertRaises(Killed):
+            self.resume_flow()
+        self.assertEqual((self.state_of_flow(), self.starts), ('active', []))
+        with mock.patch.object(flowresume, 'open_flow') as again:
+            self.assertEqual(self.resume_flow()['conductor'], 'started')
+        again.assert_not_called()
+        self.assertEqual(self.starts, ['flow-resume'])
+
+    def test_a_live_conductor_finishes_the_resume(self):
+        self.halted()
+        with flows.edit_flow(self.flow) as info:
+            info.update(state='active', resuming=[])
+        with common.file_lock(common.flow_dir(self.flow) / conductrec.PROCESS_LOCK):
+            out = self.resume_flow()
+        self.assertEqual((out['conductor'], self.starts), ('running', []))
+        self.assertIn('resuming', self.info())
+        self.assertIn('finishes', out['next'])
+
+    def test_a_conductor_that_runs_drops_the_mark(self):
+        self.halted()
+        with flows.edit_flow(self.flow) as info:
+            info.update(state='active', resuming=[])
+        fake = mock.Mock()
+        fake.return_value.run.side_effect = lambda: self.info()
+        with mock.patch.object(conductor, 'Conductor', fake), \
+                mock.patch.object(conductentry, 'idle_reason', side_effect=[None, 'over']):
+            seen = conductentry.conduct(self.flow, 'watchdog')
+        self.assertNotIn('resuming', seen)
+
+    def test_a_held_flow_keeps_the_mark_and_a_stop_keeps_its_sessions(self):
+        self.halted()
+        with flows.edit_flow(self.flow) as info:
+            info['resuming'] = ['s-old']
+        flowresume.drop_mark(self.flow)
+        self.assertIn('resuming', self.info())
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'active'
+        self.stop_flow()
+        self.assertEqual(self.info()['halt']['sessions'], ['s-old'])
+
+
+class Held(CommandCase):
+    """Only `flow resume` opens a held flow."""
+
+    def test_no_other_path_starts_or_opens_a_held_flow(self):
+        for hold in (self.stop_flow, self.pause):
+            with self.subTest(hold=hold.__name__):
+                self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+                conductrec.update(self.flow, stage='run', step='story')
+                hold()
+                info = self.info()
+                self.assertFalse(conductrec.restart_due(self.flow, flowdone.flow_finished))
+                self.assertFalse(flowreopen.due(self.flow, info))
+                self.assertIn('AP flow resume', flowreopen.blocker(self.flow))
+                with self.assertRaisesRegex(flows.FlowError, 'arms no wake-up'):
+                    wakeplan.arm(self.flow, common.now() + 60, 'a limit')
+                self.assertEqual(conductentry.conduct(self.flow, 'watchdog')['conductor'], 'idle')
+                self.assertEqual(askdeadline.expire(self.flow), [])
+                self.assertEqual(self.state_of_flow(), info['state'])
+                self.assertEqual(self.starts, [])
 
 
 class Followed(unittest.TestCase):

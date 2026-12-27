@@ -22,7 +22,8 @@ watchdog for the mark only). `ended` says when a runner launch must open the flo
 is finished, or its record is `done`.
 
 Rules:
-- A stopped flow (state `stopping` or `stopped`, or a record `stopped`) never opens.
+- A held flow (`flows.HELD_STATES`, or a record `stopped`) never opens here: only `flow resume`
+  (`flowresume`) opens it.
 - A requeue refuses a story that cannot go to `queued`, and a story with a dependency that is
   `failed` or `blocked`: the conductor would wait for it with no end.
 - A flow whose final request is `merged`, or cannot be read, does not open. Only `blocker` reads the
@@ -165,7 +166,8 @@ def _refusal(info, rec, sid):
     flow = info['flow']
     if info.get('state') in flows.HELD_STATES:
         by = 'flow pause' if info['state'] in flows.PAUSE_STATES else 'flow stop'
-        return f"flow {flow} is {info['state']} ({by}): it does not open again"
+        return (f"flow {flow} is {info['state']} ({by}): it does not open again until AP flow "
+                f'resume --flow {flow}')
     if (rec or {}).get('state') == 'stopped':
         return f'the conductor of flow {flow} is stopped: the flow does not open again'
     if sid is None:

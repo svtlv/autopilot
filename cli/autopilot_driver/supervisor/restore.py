@@ -15,9 +15,10 @@ import contextlib
 from .. import account, loginwait, questions
 from ..answers import prompt_key
 from ..common import flow_dir, log_decision, read_json, read_jsonl
-from ..flows import flow_questions, load_flow
+from ..flows import flow_questions, HELD_STATES, load_flow
 from ..guard import WATCHDOG
 from ..sessions import ENDED, session_lost
+from .pause import PAUSE
 
 # the keys of state.json that a new supervisor takes over
 RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_rounds',
@@ -52,6 +53,13 @@ class RestoreMixin:
         if self.state.get('status') in ENDED:
             for key in ENDED_KEYS:
                 self.state.pop(key, None)
+
+    def drop_old_pause(self):
+        """A restored session of a flow that is not held: the pause is over."""
+        flow = self.meta.get('flow')
+        if self.state.get('stop_after') == PAUSE \
+                and (load_flow(flow) or {}).get('state') not in HELD_STATES:
+            del self.state['stop_after']
 
     def restore_state(self, session, prior):
         """Take the state over, in memory only: register() saves it with the new pid, so a kill

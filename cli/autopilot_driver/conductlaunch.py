@@ -10,8 +10,9 @@ a manager start, the env file of `jobs.write_env_file` (mode 0600), which the co
 deletes. A second start of the same flow is harmless: the new process finds the lock of the live
 one and exits at once (`conductentry.conduct`). A start by a requeue waits for that lock.
 
-`flowcmd` (`flow kind` and `flow start` with the kind `simple` or `complex`, and a requeue), the
-watchdog (a lost conductor) and `endpass` (the end of a flow with no conductor) call `start`. They must
+`flowcmd` (`flow kind` and `flow start` with the kind `simple` or `complex`, a requeue and a
+resume), the watchdog (a lost conductor) and `endpass` (the end of a flow with no conductor) call
+`start`. They must
 not import `conductor`, which imports `flowcmd` for the stop path: this module keeps that import cycle
 away.
 
@@ -30,7 +31,8 @@ FOLDER = 'conductor'
 LOG = 'conductor.log'
 REQUEUE = 'requeue'  # this start waits for the process lock of an old conductor
 END = 'end-pass'  # this start only ends the flow, and it runs no stage (`endpass`)
-BY = ('flow-kind', 'flow-start', 'watchdog', 'user', REQUEUE, END)  # who starts a conductor
+RESUME = 'flow-resume'  # `flow resume` of the owner (`flowresume`)
+BY = ('flow-kind', 'flow-start', 'watchdog', 'user', REQUEUE, END, RESUME)  # who starts one
 KEEPS = ('watchdog', END)  # these starts do not end a refusal of the watchdog
 
 

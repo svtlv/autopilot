@@ -146,12 +146,12 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Modify: `flowcmd.py`, `cli.py`, `conductlaunch.py`, `flowreopen.py`
 - Modify: `tests/test_autopilot_flow_resume.py`, `tests/test_autopilot_upgrade.py` (new record fields)
 
-- [ ] Add `flow resume --flow F`. It settles first. It refuses a flow that is `done`, `pausing`, `stopping` or not held (see the `resuming` mark below), a merged final request and a lost integration branch (the text names the branch). A refusal writes nothing.
-- [ ] `flow stop` refuses a `done` flow and writes nothing (`flowcmd.stop_flow`). So `flow resume` cannot open completed work.
-- [ ] The `resuming` mark is the unfinished resume record. Remove it last, after the conductor start.
-- [ ] `flow resume` accepts an `active` flow that has this mark. It writes steps 1 to 5 no second time, and it does the remaining work. When a live conductor holds the lock, report that the conductor finishes it.
-- [ ] Hold the conductor process lock during the resume, so no conductor starts in the middle.
-- [ ] Write in this order, so a rerun after a kill repeats each step:
+- [x] Add `flow resume --flow F`. It settles first. It refuses a flow that is `done`, `pausing`, `stopping` or not held (see the `resuming` mark below), a merged final request and a lost integration branch (the text names the branch). A refusal writes nothing.
+- [x] `flow stop` refuses a `done` flow and writes nothing (`flowcmd.stop_flow`). So `flow resume` cannot open completed work.
+- [x] The `resuming` mark is the unfinished resume record. Remove it last, after the conductor start.
+- [x] `flow resume` accepts an `active` flow that has this mark. It writes steps 1 to 5 no second time, and it does the remaining work. When a live conductor holds the lock, report that the conductor finishes it.
+- [x] Hold the conductor process lock during the resume, so no conductor starts in the middle.
+- [x] Write in this order, so a rerun after a kill repeats each step:
   - Note from Task 3: `conductrec.obsolete` selects the ids of step 1. `decideask.reask` reads
     `superseded` and the conductor record, so it runs after the writes of steps 1 and 2.
   1. `flow.json`: `superseded` (joined with the old list) and `resuming` (the sessions of `halt`).
@@ -159,13 +159,13 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
   3. Decision records (`decideask.reask`) and the restart entries of `retry`.
   4. Each open question gets a new time: the last deadline and a shown timer count from now.
   5. Start the watchdog (`watchdogjob.session_start`). Then write `flow.json`: `active`, `reopened`; remove `stop` and `result`. The watchdog can end during a long pause, and it then restarts no conductor.
-- [ ] A record that an older version stopped has no `halt_point`: derive the step from the record and the steps of the flow.
-- [ ] Report each refused change request and each `stopped` side task. Start none of them again.
-- [ ] Start the conductor (`--by flow-resume`) after the lock is free. A pending flow gets no conductor.
-- [ ] Keep `flowreopen` closed for held flows: only `flowresume` opens them.
-- [ ] Write tests: a stop answer, a resume and then a lost conductor (the flow stays active); a resume after a rejected design review asks a new question; a kill after each write; new question times; the watchdog, a wake-up, a requeue and a timer do not start a held flow.
-- [ ] Write tests: a kill after the `active` write, then a second `flow resume` starts the conductor. The watchdog starts before the `active` write. On a `done` flow, `flow stop` and then `flow resume` both refuse.
-- [ ] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_conductor_record tests.test_autopilot_upgrade` - must pass.
+- [x] A record that an older version stopped has no `halt_point`: derive the step from the record and the steps of the flow.
+- [x] Report each refused change request and each `stopped` side task. Start none of them again.
+- [x] Start the conductor (`--by flow-resume`) after the lock is free. A pending flow gets no conductor.
+- [x] Keep `flowreopen` closed for held flows: only `flowresume` opens them.
+- [x] Write tests: a stop answer, a resume and then a lost conductor (the flow stays active); a resume after a rejected design review asks a new question; a kill after each write; new question times; the watchdog, a wake-up, a requeue and a timer do not start a held flow.
+- [x] Write tests: a kill after the `active` write, then a second `flow resume` starts the conductor. The watchdog starts before the `active` write. On a `done` flow, `flow stop` and then `flow resume` both refuse.
+- [x] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_conductor_record tests.test_autopilot_upgrade` - must pass.
 
 ### Task 5: Resume continues sessions and worktrees
 
@@ -173,6 +173,10 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Modify: `cli/autopilot_driver/flowresume.py`, `flowcmd.py`, `steps.py`, `conductentry.py`, `conductstart.py`, `conductstory.py`, `delivery.py`, `simplestory.py`, `sessions.py`, `supervisor/restore.py`
 - Modify: `tests/test_autopilot_flow_resume.py`, `tests/test_autopilot_flow_resume_proc.py`
 
+- Note from Task 4: `flowresume.mark` writes `halt.sessions` into `resuming`: use `halt_sessions`
+  there. `resume_flow` calls `open_flow` under the conductor process lock. Call `finish` there, for
+  each resume with the mark. `conductentry.conduct` calls `flowresume.drop_mark` under the same
+  lock: call `finish` before it.
 - [ ] Add `flowresume.halt_sessions`. It returns `halt.sessions`. A flow that an older version stopped has no such list, so derive it from saved records. Take each non-decision session of the flow that is `stopped` with an end time (`ended` of `state.json`) at or after the stop time. Do not take a session that ended before the stop or has no end time.
 - [ ] The stop time is `stop.t` of `flow.json`. A second `flow stop` overwrites it, so an earlier `flow stop` note of the flow log wins. Use `halt_sessions` in step 1 of the reopen (Task 4) and in `flow stop`, so a second stop keeps the derived list.
 - [ ] Add `flowresume.finish`: it handles each session of the `resuming` mark one time. `flow resume` calls it. A starting conductor calls it too when a kill left the mark. The mark goes after the conductor start (Task 4).

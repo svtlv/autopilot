@@ -17,7 +17,10 @@ stop after its current task. The flow becomes `paused` when no runner session an
 it is left. A pause cancels no question and keeps each change request and side task. Only the owner
 goes on with a paused or stopped flow (`flow resume`). Both record in `halt` of flow.json what holds
 the flow: its kind, time, author, reason and the runner sessions that it ends, with no decision
-model. A stop also records the decision model sessions that it stops (`halt.models`).
+model. A stop also records the decision model sessions that it stops (`halt.models`). `flow stop`
+refuses a `done` flow, so `flow resume` cannot open completed work. `flow resume` is in
+`flowresume`, and it writes the mark `resuming`: a stop or a pause keeps the sessions of a resume
+that is not complete.
 """
 import argparse
 from pathlib import Path
@@ -36,6 +39,8 @@ from .flows import (
     new_flow_id, PENDING, require_flow, run_flow_command, set_step, start_flow, step_id)
 from .gitlock import idle_git_lock
 from .watch import queue_lock
+
+RESUMING = 'resuming'  # of flow.json: the sessions of a `flow resume` that is not complete
 
 
 def flow_note(flow, text, reason=None, by='autopilot'):
@@ -144,11 +149,12 @@ def model_ids(flow):
 
 def set_halt(info, kind, by, reason, sessions):
     """`halt` of flow.json, under the flow lock and before the new state: what holds the flow. A
-    flow that is held already keeps the sessions of before, so a stop after a pause keeps them."""
+    flow that is held already keeps the sessions of before, so a stop after a pause keeps them. The
+    sessions of a resume that is not complete stay too."""
     halt = dict(info.get('halt') or {})
     before = (halt.get('sessions') or []) if info.get('state') in HELD_STATES else []
     halt.update(kind=kind, t=now(), by=by, reason=reason,
-                sessions=list(dict.fromkeys([*before, *sessions])))
+                sessions=list(dict.fromkeys([*before, *(info.get(RESUMING) or []), *sessions])))
     halt.pop('paused', None)
     info['halt'] = halt
 
@@ -317,6 +323,8 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
     with edit_flow(flow) as info:
         if info.get('state') == 'stopped':
             raise FlowError(f'flow {flow} is stopped already')
+        if info.get('state') == DONE:
+            raise FlowError(f'flow {flow} is done: its work is finished')
         set_halt(info, 'stop', by, reason, halt_ids(flow))
         # before the stop calls: a conductor can first read a stopped model after the resume, and
         # `decidelost.stopped` then gives it its retry
