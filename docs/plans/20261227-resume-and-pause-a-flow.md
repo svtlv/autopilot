@@ -233,11 +233,12 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Note from Task 6: `conductrec.obsolete` also selects the answer `Keep the flow paused`, and
   `questions.add(never=True)` saves `no_end`, so `question extend` gives the question no end. The
   texts of the story questions are now `conductasks.stage_text`.
-- [ ] `AGENTS.md`: held states; only `flow resume` opens them; the `run-stopped` question has no recommended option and no timer; a new saved question id gets its drop rule in `flowresume`; a new reader of a stop answer skips superseded ids.
-- [ ] `driver.md`: add `flowresume.py` to the Code Layout diagram and table, and update the row of the `run-stopped` question. Story 7 writes the command documents.
-- [ ] Raise the plugin version to the next free number (now 2.15.0) in both manifests, each `SKILL.md`, the table of `README.md` and the status line of `plugin/README.md`.
-- [ ] Keep the CLI `VERSION` and `cli-versions.json`: Story 7 sets 1.3.0. Remove no backlog item: Story 7 removes the P1 item.
-- [ ] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout` - must pass.
+- [x] `AGENTS.md`: held states; only `flow resume` opens them; the `run-stopped` question has no recommended option and no timer; a new saved question id gets its drop rule in `flowresume`; a new reader of a stop answer skips superseded ids.
+- [x] `driver.md`: add `flowresume.py` to the Code Layout diagram and table, and update the row of the `run-stopped` question. Story 7 writes the command documents.
+- [x] Raise the plugin version to the next free number (now 2.15.0) in both manifests, each `SKILL.md`, the table of `README.md` and the status line of `plugin/README.md`.
+  - Note: the plugin is 2.16.0. Story 6 took 2.15.0 on the epic branch after this plan was written.
+- [x] Keep the CLI `VERSION` and `cli-versions.json`: Story 7 sets 1.3.0. Remove no backlog item: Story 7 removes the P1 item.
+- [x] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout` - must pass.
 
 ## Post-Completion
 
