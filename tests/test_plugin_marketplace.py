@@ -35,7 +35,7 @@ sys.path.insert(0, str(TESTS))
 import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the watchdog are off)
 
 ROOT = TESTS.parent
-from test_plugin_calls_cli import BASH, EVENTS, SUFFIXES, driver_forms  # noqa: E402
+from test_plugin_calls_cli import BASH, EVENTS, FINDER_STEP  # noqa: E402
 from test_plugin_find_cli import NAME, base_folders, fake_cli  # noqa: E402
 
 PLUGIN = ROOT / 'plugin'
@@ -46,9 +46,31 @@ MARKET_B = 'fixture-b'  # the name differs from the marketplace of this reposito
 GIT_HOST = 'https://git.test/'  # an address that the Git config of the machine maps to a folder
 STEP_RE = re.compile(r'python3 <skill-dir>/\.\./\.\./scripts/find_cli\.py where')
 SHA = re.compile(r'[0-9a-f]{40}')
+# the old ways to name the driver: its file, its folder, its placeholder and its description
+DRIVER_RES = (re.compile(r'(?<![\w-])autopilot\.py\b'),
+              re.compile(r'\bcli/autopilot(?![\w])'),  # the launchers and the entry file
+              re.compile(r'\.\./cli\b'),
+              re.compile(r'<driver>|driver path', re.I))
+# an interpreter and the word after it; only a word that looks like a path counts
+INTERPRETER_RE = re.compile(r'\b(?:python3?|py(?: -3)?)\s+"?([^\s`"]+)')
+PATH_LIKE_RE = re.compile(r'[/\\<$]|\.py$')
+SUFFIXES = ('.md', '.sh', '.py', '.json', '.cmd')
 HOST_TIMEOUT_S = 240
 # the variables that give a host CLI its account, its settings or the place of an earlier run
 HOST_PREFIXES = ('CLAUDE', 'ANTHROPIC', 'CODEX', 'OPENAI', 'AUTOPILOT_', 'ORCA_', 'GIT_')
+
+
+def driver_forms(text):
+    """The old forms in text: a driver name, and a `python3 <path>` that is no finder step."""
+    found = [m.group(0) for pattern in DRIVER_RES for m in pattern.finditer(text)]
+    for m in INTERPRETER_RE.finditer(text):
+        word = m.group(1)
+        if not PATH_LIKE_RE.search(word):
+            continue
+        if word == FINDER_STEP and text[m.end():].startswith(' where'):
+            continue
+        found.append(m.group(0))
+    return found
 
 
 def git(repo, *args):
