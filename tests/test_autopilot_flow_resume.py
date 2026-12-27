@@ -1407,6 +1407,20 @@ class AskedInPause(ResumeCase):
         self.assertEqual((view['outcome'], view.get('qid')), ('asked', qid))
         self.assertEqual(self.driver_questions(), [])
 
+    def test_a_stop_of_the_paused_flow_asks_the_model_question_again(self):
+        rec = self.begin('plan-change', {'story': 'simple', 'file': PLAN_REL})
+        self.set_state('paused')
+        qid = self.ask('Which place?', ['A', 'B'], f"decision-{rec['ref']}", recommend=1)
+        self.end(rec, result={'outcome': 'asked', 'summary': 'a choice', 'qid': qid})
+        self.stop_flow()
+        self.resume()
+        view = self.advance(rec)
+        self.assertEqual(view['outcome'], 'asked')
+        self.assertNotEqual(view['qid'], qid)
+        self.assertEqual(self.question(view['qid'])['question'], 'Which place?')
+        self.assertEqual(self.question(view['qid'])['state'], 'open')
+        self.assertEqual(self.driver_questions(), [])
+
     def test_the_open_review_of_a_draft_moves_with_its_session(self):
         rec, qid = self.paused_prompt(draft=True)
         self.resumed()

@@ -3844,6 +3844,8 @@ The events, their subject keys and the checks of the outcomes (`decidecheck.py`)
 `asked` is allowed for each event. Its check: the question of `qid` is in the
 queue of the flow, open or answered, has a recommendation and is newer than the
 start. The answer can come before the driver reads the result (a paused flow). A
+stop can also cancel the question before that read. Then `flow resume` lets a
+question of no session pass, and the driver asks it again with a new id. A
 draft review is on its session, or on the session that resumes it. An
 outcome that the event does not allow, a failed check, a wrong result and
 `gave-up` all count as `gave-up`. The record and the flow log keep the reason
@@ -4210,7 +4212,7 @@ merge.
 | Reason class | Why |
 |---|---|
 | `story-merged` | The story is merged, or each story of the flow is merged. A simple flow is `done` |
-| `flow-stopping` | The flow is stopping, stopped or done |
+| `flow-stopping` | The flow is stopping, stopped or done. A new change in a `pausing` or `paused` flow gets this class too |
 | `run-finished` | The run ended, or the story merges now |
 | `unknown-story` | `--step` names no story of the flow. `change add` gives an error and records nothing |
 | `no-decision` | The decision model gave up, its question got no answer, or the user dropped the change |

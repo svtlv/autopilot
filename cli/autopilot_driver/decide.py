@@ -511,6 +511,7 @@ def ended(rec, begun, sid, st):
     if not ok:
         return settle(rec, 'gave-up', why)
     rec['qid'] = result['qid']
+    decideask.ask_again(rec)  # before the settle: a kill in between comes here again
     return settle(rec, result['outcome'])
 
 

@@ -82,6 +82,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A conductor that read the flow as `active` can push after the flow became `paused`.
 - [Keep the timers of the other questions when the first one has no end](20261227-autopilot-question-with-no-end-holds-the-queue.md) (P2).
   An unanswered `run-stopped` question holds the response times of the questions behind it.
+- [Record a change request that comes while a flow is paused](20261227-autopilot-change-add-in-a-paused-flow.md) (P2).
+  `change add` refuses it for good, and the owner must add it again after `flow resume`.
 
 ## Later (`worth: later`)
 

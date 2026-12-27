@@ -117,8 +117,9 @@ def started(rec):
 def question_open(rec, result):
     """`asked`: the question of qid is in the queue of the flow, open or answered, with a
     recommendation, and the model added it after its start. The answer can come first: the
-    conductor of a paused flow reads the result only after the resume. A draft review is on the
-    prompt of its session, or on the session that resumes it now."""
+    conductor of a paused flow reads the result only after the resume. A flow question that a stop
+    cancelled before this read counts too: `decideask.ask_again` asks it again. A draft review is
+    on the prompt of its session, or on the session that resumes it now."""
     qid = result.get('qid')
     q = next((q for q in flows.flow_questions(rec['flow']) if q.get('qid') == qid), None)
     if q is None or q.get('flow') != rec['flow']:
@@ -132,7 +133,9 @@ def question_open(rec, result):
         newest = guard.newest(subject['session'])  # a resume moved the question, with a new prompt
         if not own and not (newest != subject['session'] and q.get('session') == newest):
             return False, 'question'
-    if q.get('state') not in ('open', 'answered'):  # cancelled or stale
+    stopped = q.get('state') == 'cancelled' and qid in conductrec.superseded(rec['flow']) \
+        and not (q.get('session') or q.get('design_review'))
+    if q.get('state') not in ('open', 'answered') and not stopped:  # cancelled or stale
         return False, 'question-closed'
     if not q.get('recommend'):
         return False, 'no-recommendation'

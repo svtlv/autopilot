@@ -349,6 +349,14 @@ def reask_record(rec, old):
     return qid
 
 
+def ask_again(rec):
+    """The question of a result that is read only now, after a stop cancelled it and `flow resume`
+    went on: the same question with a new id (`reask_model`)."""
+    old = conductrec.superseded(rec['flow'])
+    if rec.get('qid') in old and not rec.get('abandoned'):
+        reask_model(rec, old)
+
+
 def reask_model(rec, old):
     """The question of the model again: the same text and options, from the same sender, with a new
     id, which becomes `qid` of the decision. A question of a session prompt gets none."""
