@@ -323,6 +323,22 @@ class Point(PauseCase):
                           stories={'simple': {'stage': 'run'}})
         return {'stage': 'run', 'step': 'stories', 'state': 'running', 'stories': {'simple': 'run'}}
 
+    def test_a_kill_after_the_new_state_leaves_no_point_of_an_older_halt(self):
+        real = conductrec.save_point
+
+        def save(flow):
+            if self.flow_state() != 'active':
+                raise Killed  # the call after the write of the new state
+            real(flow)
+        for halt in (flowcmd.pause_flow, flowcmd.stop_flow):
+            with self.subTest(halt=halt.__name__):
+                point = self.record()
+                conductrec.update(self.flow, halt_point={'step': 'design', 'stage': 'design'})
+                self.edit_flow_json(self.flow, state='active')
+                with mock.patch.object(conductrec, 'save_point', save), self.assertRaises(Killed):
+                    halt(self.flow)
+                self.assertEqual(self.point(), point)
+
     def test_a_pause_saves_the_point_and_a_later_stop_keeps_it(self):
         point = self.record()
         flowcmd.pause_flow(self.flow)

@@ -232,6 +232,8 @@ def pause_flow(flow, by='user', reason=None):
         if state != 'active':
             raise FlowError(f'flow {flow} is {state}: only an active flow can pause')
         set_halt(info, 'pause', by, reason, halt_ids(flow))
+        # before the new state too: a kill after that write leaves no point of an older halt
+        conductrec.save_point(flow)
         info['state'] = 'pausing'
     common.crash_point('pause.written')
     conductrec.save_point(flow)
@@ -371,6 +373,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
         # `decidelost.stopped` then gives it its retry
         info['halt']['models'] = list(dict.fromkeys(
             [*(info['halt'].get('models') or []), *model_ids(flow)]))
+        conductrec.save_point(flow)  # before the new state too, as in `pause_flow`
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
     conductrec.save_point(flow)
