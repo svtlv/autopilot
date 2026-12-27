@@ -4179,7 +4179,7 @@ owns the story: the story stages do not act on it.
 
 | Phase | The conductor |
 |---|---|
-| `stopping` | Sends `stop --after-task` and waits for the state `stopped`, with no model. A run that ends first refuses its changes (`run-finished`). A stop of the user (`AP stop`, also `--after-task`) ends the batch: the changes stay open, and the story gets the `I resumed the run` question |
+| `stopping` | Sends `stop --after-task` and waits for the state `stopped`, with no model. A pause that stops the run at a wait cuts its task: `flow resume` continues the run, and the conductor sends the stop to the new session. If the run does not continue, the batch ends. A run that ends first refuses its changes (`run-finished`). A stop of the user (`AP stop`, also `--after-task`) ends the batch: the changes stay open, and the story gets the `I resumed the run` question |
 | `revising` | For each change, in the order of the ids: copies the plan, starts one decision model (the event `plan-change`), checks the new plan against the copy, and commits the plan path only. A question of the model waits for its answer. One follow-up decision then applies it |
 | `committed` | Each change is settled. A newer run of the story means that the user resumed or started the run already (`AP resume` or `AP run --step`): the batch ends |
 | `resuming` | Compares the plan, the folder, the flags and the executor of the stopped run with the story. Then it runs `AP resume` of that run once and writes `applied` with the task number for each change of the plan. After `AP stop` of that run, it resumes nothing (`resume-failed`). `AP stop` of the old session stops the resumed run |
@@ -4196,6 +4196,10 @@ A batch can hold a run that is stopped: it would resume that run itself. `flow
 stop` ends the batch, so it adds such a run to `halt.sessions`
 (`flowcmd.batch_runs`), and `flow resume` continues it. It does not add a run that
 the user stopped or that a newer run replaced.
+
+`flow resume` also continues the run of a batch that waits for its stop, when a
+pause stopped that run at a wait. Its task is not complete, so the batch must not
+change the plan yet.
 
 The full reason of a refusal goes to the flow log. It can name a heading of the
 plan or show an error of Git, so a reason that can hold a secret is replaced by a

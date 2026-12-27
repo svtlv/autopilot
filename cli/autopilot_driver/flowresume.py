@@ -22,6 +22,8 @@ The sessions of step 6 (`halt_sessions` gives them):
 - A session goes on when it is in the mark, is `stopped` or lost, is the newest one of its resume
   chain or has an open resume journal, has no owner stop mark, is no decision model, its story is not
   done, failed or blocked, and no batch of change requests owns its story (the batch resumes it).
+  One run of a batch goes on here: a pause stopped it at a wait, so its task is not complete. The
+  batch then sends its stop after the task to the new session.
 - Before it: the folder of the session is a worktree of the flow repository and it is on the branch
   that the flow records for it (story, epic or run), else on the branch of its guard record. A removed
   worktree of the flow is made again from its branch (`steps.revive_worktree`).
@@ -44,7 +46,8 @@ Rules:
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
 `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`, `side`,
-`simplestory`, `steps`, `watch` and `watchdogjob`. `cli` and `conductor` import it.
+`simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and `conductor`
+import it.
 """
 import contextlib
 import io
@@ -56,6 +59,7 @@ from . import (
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
     journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowcmd import halt_sessions
+from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
 
 MARK = flowcmd.RESUMING  # of flow.json: the sessions of a resume that is not complete
@@ -297,7 +301,16 @@ def continues(flow, info, session, sdir, meta):
             and not control.reserved_by(journal.ops_dir(sdir=sdir)):
         return False
     sid = simplestory.story_of(info, meta)
-    return sid is None or not (story_ended(flow, info, sid) or changeapply.owns(flow, sid))
+    if sid is None:
+        return True
+    return not story_ended(flow, info, sid) \
+        and (not changeapply.owns(flow, sid) or cut_in_task(flow, sid, st))
+
+
+def cut_in_task(flow, sid, st):
+    """True when a pause stopped the run of a batch at a wait, before the stop after its task."""
+    phase = conductrec.change(conductrec.read(flow), sid)['phase']
+    return phase == 'stopping' and st.get('stopped_after') == PAUSE_WAIT
 
 
 def story_ended(flow, info, sid):

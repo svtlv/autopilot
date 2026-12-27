@@ -62,10 +62,9 @@ Rules:
 
 Layer: it imports `changecheck`, `changeresume`, `changes`, `common`, `conductanswer`, `conductfail`,
 `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `control`, `decide`, `decidejob`,
-`decidelost`, `designmove`, `flows`, `guard`, `simplestory`, `uncommitted`, `watch`, `watchdog` and
-`worktree`. `changeapply` imports it,
-`simpledecide` for the decision of a revision and the start of a batch (`find_decision`, `start`,
-`begin`, `run_started`), and `conductsimple` for its end (`release`).
+`decidelost`, `designmove`, `flows`, `guard`, `simplestory`, `supervisor.pause`, `uncommitted`,
+`watch`, `watchdog` and `worktree`. `changeapply` imports it, `simpledecide` for a revision and a
+batch start (`find_decision`, `start`, `begin`, `run_started`), `conductsimple` for `release`.
 """
 from pathlib import Path
 from typing import NamedTuple
@@ -76,6 +75,7 @@ from . import (
     guard, simplestory, uncommitted, watchdog, worktree)
 from .changeresume import end_decisions, release
 from .simplestory import name_of, SIMPLE_ID
+from .supervisor.pause import PAUSE_WAIT
 from .watch import answer_pending
 
 EVENT = 'plan-change'
@@ -308,7 +308,9 @@ def wait_stop(flow, sid, left, entry, rec):
         conductrec.update_change(flow, sid, session=session)
     st = conductheal.state_of(session)
     status = st.get('status')
-    if status == 'stopped' and st.get('stopped_after') and not changeresume.user_stopped(session):
+    # a task that a pause cut gets no plan change
+    if status == 'stopped' and st.get('stopped_after') not in (None, PAUSE_WAIT) \
+            and not changeresume.user_stopped(session):
         conductrec.update_change(flow, sid, phase='revising')
         note(flow, f'the run {session} of {name_of(sid)} stopped after its task',
              'its plan gets the change requests now')

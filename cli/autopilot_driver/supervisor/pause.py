@@ -5,8 +5,9 @@ stops after its current task, like a queued stop (`core.safe_point`), and at onc
 for an answer of a prompt, for a usage limit, a login or the network, or for a restart. A runner
 that waits does no work.
 
-A session that a pause ends has `paused` and `stopped_after`, so a batch of change requests sees a
-stop after a task. It keeps `held_prompt`, the record of the prompt that was open (its prompt key),
+A session that a pause ends has `paused` and `stopped_after`. A batch of change requests sees a
+stop after a task, but not when `stopped_after` is `PAUSE_WAIT`: that task is not complete, so
+`flow resume` continues the run first. It keeps `held_prompt`, the record of the prompt that was open (its prompt key),
 `restored_prompt`, when the runner did not ask it again, and `login`, the login pause, whose
 question stays open (`loginwait.waiters`).
 """
