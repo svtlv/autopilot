@@ -267,13 +267,16 @@ class Rules:
             self.solve()
         self.assertEqual((self.host.draft, self.host.text, self.final()), (False, TEXT, 'none'))
 
-    def test_a_stopping_flow_and_a_lost_network_write_nothing(self):
+    def test_a_held_flow_and_a_lost_network_write_nothing(self):
         self.request()
         self.problem()
-        with flows.edit_flow(self.flow) as info:
-            info['state'] = 'stopping'
-        self.assertFalse(self.apply())
-        self.assertEqual((self.host.reads, self.host.writes), (0, []))
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state):
+                with flows.edit_flow(self.flow) as info:
+                    info['state'] = state
+                self.assertEqual({self.apply() for _ in range(3)}, {False})  # no try counts
+                self.assertEqual((self.host.reads, self.host.writes, self.own_problems()),
+                                 (0, [], []))
         with flows.edit_flow(self.flow) as info:
             info['state'] = 'active'
         self.host.errors['read'] = 'dial tcp: no route to host'

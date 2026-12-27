@@ -87,7 +87,7 @@ from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
 from .supervisor.prompts import fallback_answer
-from .watch import answer_lock
+from .watch import answer_lock, queue_lock
 
 SENDER = decide.DRIVER          # the sender of the draft question: the conductor is the driver
 STOP, RETRY = decide.OPTIONS    # the answers of the driver question of a decision that gave up
@@ -367,6 +367,12 @@ def decision(flow, sid, waiting, rec, key, ref, kind=DESIGN):
     start left for the story, none starts: `ask_no_start`."""
     if ref is None:
         ref = find_decision(flow, sid, waiting, kind=kind)
+        if ref is None:
+            with queue_lock(flow):  # the sweep binds the question of a session that resumed
+                q = questions.prompt_question(questions.sweep(flow), sid, waiting)
+            if q:  # a pause kept it: no second model for this prompt
+                remember(flow, rec, key, q['qid'])
+                return {'did': 'asked', 'key': key, 'qid': q['qid']}
         if ref is None and not decidebudget.session_has_start(flow, sid):
             return ask_no_start(flow, sid, waiting, rec, key, kind)
         ref = ref or start(flow, sid, waiting, kind)

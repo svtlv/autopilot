@@ -28,10 +28,11 @@ from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductstart, decide, decideask, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowreopen,
-    flowresume, flows, guard, questions, sessions, side, simpledecide, simpleexplain, wakeplan,
-    watchdogjob, worktree)
+    flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
+    steps, wakeplan, watchdogjob, worktree)
 from autopilot_driver.answers import prompt_key  # noqa: E402
 from autopilot_driver.supervisor import restore  # noqa: E402
+from autopilot_route import no_router  # noqa: E402
 import test_autopilot_decision as decision_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_flows import git as git  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -726,6 +727,13 @@ class Refusals(CommandCase):
         self.assertEqual(self.resume_flow()['state'], 'active')
 
 
+    def test_a_held_flow_is_refused_while_its_old_conductor_still_works(self):
+        self.halted()
+        with common.file_lock(common.flow_dir(self.flow) / conductrec.PROCESS_LOCK), \
+                mock.patch.object(flowresume, 'OLD_CONDUCTOR_S', 0.1):
+            self.refused('the conductor of flow .* still works')
+
+
 class Kills(CommandCase):
     """A kill at each write of `flow resume`, then a second `flow resume`."""
 
@@ -772,17 +780,6 @@ class Kills(CommandCase):
         self.assertEqual((out['conductor'], self.starts), ('running', []))
         self.assertIn('resuming', self.info())
         self.assertIn('finishes', out['next'])
-
-    def test_a_conductor_that_runs_drops_the_mark(self):
-        self.halted()
-        with flows.edit_flow(self.flow) as info:
-            info.update(state='active', resuming=[])
-        fake = mock.Mock()
-        fake.return_value.run.side_effect = lambda: self.info()
-        with mock.patch.object(conductor, 'Conductor', fake), \
-                mock.patch.object(conductentry, 'idle_reason', side_effect=[None, 'over']):
-            seen = conductentry.conduct(self.flow, 'watchdog')
-        self.assertNotIn('resuming', seen)
 
     def test_a_held_flow_keeps_the_mark_and_a_stop_keeps_its_sessions(self):
         self.halted()
@@ -1020,14 +1017,204 @@ class Sessions(SessionCase):
         self.assertTrue((self.repo / 'src.py').is_file())
 
     def test_a_pause_in_a_plan_change_or_side_work_resumes_no_story_of_a_batch(self):
+        no_router(self)
         self.session('r1')
+        side.start(self.flow, 'read the logs', 'claude')
+        record = common.flow_dir(self.flow) / side.RECORD
+        before = record.read_bytes()
         self.pause()
-        side_task = {'id': 's1', 'state': 'running'}
-        with mock.patch.object(changeapply, 'owns', return_value=True), \
-                mock.patch.object(side, 'tasks_of', return_value={'s1': side_task}):
+        with mock.patch.object(changeapply, 'owns', return_value=True):
             out = self.resume_flow()
         self.assertEqual((out['resumed_sessions'], out['refused_sessions'],
                           out['stopped_side_tasks'], self.launched), ([], [], [], []))
+        self.assertEqual(record.read_bytes(), before)  # the side task still runs
+
+    def test_a_session_that_ended_or_moved_on_after_the_stop_starts_no_runner(self):
+        self.session('r1')
+        self.session('r2')
+        self.halted()
+        common.write_json(self.folder('r1') / 'state.json',
+                          dict(self.state_file('r1'), status='done'))
+        self.session('r3', status='done', restore_from='r2')  # `AP resume` went on with it
+        self.assertEqual(sorted(self.info()['halt']['sessions']), ['r1', 'r2'])
+        out = self.resume_flow()
+        self.assertEqual((out['resumed_sessions'], out['refused_sessions'], self.launched),
+                         ([], [], []))
+
+    def test_a_session_of_an_ended_story_starts_no_runner(self):
+        stories = self.epic(('1', '2', '3', '4'))
+        for sid, step in stories.items():
+            self.session(f's{sid}', repo=step['worktree'], step=int(sid))
+        self.stop_flow()
+        with flows.edit_flow(self.flow) as info:
+            for sid, state in (('1', 'done'), ('2', 'failed'), ('3', 'blocked')):
+                info['steps'][sid]['state'] = state
+        conductrec.update_story(self.flow, '4', stage='ended')  # only the record says it
+        out = self.resume_flow()
+        self.assertEqual((out['resumed_sessions'], out['refused_sessions'], self.launched),
+                         ([], [], []))
+
+    def test_a_folder_of_another_repository_starts_no_session(self):
+        holder = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, holder, ignore_errors=True)
+        other = holder / 'other'
+        shutil.copytree(self.repo, other)  # the same branch and files in another repository
+        self.session('r1', repo=other)
+        self.stop_flow()
+        [refused] = self.resume_flow()['refused_sessions']
+        self.assertIn('is not a worktree of the repository of the flow', refused['reason'])
+        self.assertEqual(self.launched, [])
+
+    def test_a_new_pause_during_a_resume_keeps_the_sessions_that_are_left(self):
+        stories = self.epic()
+        self.session('s1', repo=stories['1']['worktree'], step=1)
+        self.session('s2', repo=stories['2']['worktree'], step=2)
+        self.stop_flow()
+
+        def pause_after_the_first(*args, **kwargs):
+            out = self.fake_resume(*args, **kwargs)
+            self.pause()
+            return out
+        with mock.patch.object(sessions, 'launch_reserved', pause_after_the_first):
+            out = self.resume_flow()
+        self.assertIn(self.state_of_flow(), flows.PAUSE_STATES)
+        self.assertEqual((len(self.launched), out['refused_sessions']), (1, []))
+        self.assertEqual((self.starts, out['conductor']), ([], 'none'))
+        left = {'s1', 's2'} - {source for source, _ in self.launched}
+        self.assertEqual(self.info()['resuming'], list(left))
+
+
+class Revive(SessionCase):
+    """`steps.revive_worktree`: what it keeps and which branch it takes."""
+
+    def revive(self, folder, branch, owned=False):
+        steps.revive_worktree(self.flow, str(self.repo), str(folder), branch, owned)
+
+    def test_a_config_that_the_user_changed_stays_and_a_missing_one_comes(self):
+        step = self.epic(('1',))['1']
+        for name in ('changed.sh', 'missing.sh'):
+            path = self.repo / '.ralphex' / 'scripts' / name  # no Git file
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text('of the repository\n', encoding='utf-8')
+        scripts = Path(step['worktree']) / '.ralphex' / 'scripts'
+        scripts.mkdir(parents=True)
+        (scripts / 'changed.sh').write_text('of the user\n', encoding='utf-8')
+        self.revive(step['worktree'], step['branch'])
+        self.assertEqual([(scripts / name).read_text(encoding='utf-8')
+                          for name in ('changed.sh', 'missing.sh')],
+                         ['of the user\n', 'of the repository\n'])
+
+    def test_a_branch_that_is_not_of_the_flow_gets_no_worktree(self):
+        step = self.epic(('1',))['1']
+        folder, branch = Path(step['worktree']), step['branch']
+        shutil.rmtree(folder)
+        git(self.repo, 'worktree', 'prune')
+        git(self.repo, 'config', worktree.owner_key(branch), 'flow-20260101-000000-ffff')
+        for name, owned in ((branch, False), (branch, True), ('epic/x', True)):  # no mark on epic/x
+            with self.subTest(branch=name, owned=owned), \
+                    self.assertRaisesRegex(flows.FlowError, 'is not the one of flow'):
+                self.revive(folder, name, owned)
+            self.assertFalse(folder.exists())
+        self.revive(folder, 'epic/x')  # a story branch with no mark counts
+        self.assertEqual(guard.current_branch(folder), 'epic/x')
+
+    def test_a_resume_makes_no_epic_worktree_of_a_branch_with_no_mark(self):
+        self.epic(('1',))
+        holder = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, holder, ignore_errors=True)
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['worktree'] = str(holder / 'epic')
+        self.stop_flow()
+        self.resume_flow()
+        self.assertFalse((holder / 'epic').exists())
+
+
+class Left(SessionCase):
+    """A session that `flow resume` does not finish: the conductor does, before each stage."""
+
+    def pass_of_conductor(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return conductor.Conductor(self.flow).step()
+
+    def test_a_conductor_resumes_the_session_that_a_kill_left(self):
+        self.session('r1')
+        self.halted()
+
+        def kill(name):
+            if name == 'resume.opened':
+                raise Killed
+        with mock.patch.object(common, 'crash_point', kill), self.assertRaises(Killed):
+            self.resume_flow()
+        self.assertEqual(self.launched, [])
+        with mock.patch.object(conductor.conductsimple, 'conduct', return_value=None):
+            self.pass_of_conductor()
+        self.assertEqual([source for source, _ in self.launched], ['r1'])
+        self.assertNotIn('resuming', self.info())
+
+    def test_a_busy_session_stays_and_no_stage_runs_until_it_resumes(self):
+        self.session('r1')
+        self.halted()
+        busy = mock.patch.object(flowresume.control, 'resume_session',
+                                 side_effect=common.LockTimeout('the session is busy'))
+        with busy, mock.patch.object(conductor.conductsimple, 'conduct') as stages:
+            out = self.resume_flow()
+            self.assertEqual([r['session'] for r in out['refused_sessions']], ['r1'])
+            self.assertIsNone(self.pass_of_conductor())
+            self.assertEqual(self.info()['resuming'], ['r1'])
+        stages.assert_not_called()
+        with mock.patch.object(conductor.conductsimple, 'conduct', return_value=None) as stages:
+            self.pass_of_conductor()
+        stages.assert_called_once()
+        self.assertEqual([source for source, _ in self.launched], ['r1'])
+        self.assertNotIn('resuming', self.info())
+
+    def test_a_refusal_shows_no_secret_of_a_failed_start(self):
+        self.session('r1')
+        self.halted()
+        failed = flows.FlowError(decision_tests.SECRET_TEXT)
+        with mock.patch.object(flowresume.control, 'resume_session', side_effect=failed):
+            [refused] = self.resume_flow()['refused_sessions']
+        self.assertEqual(refused['reason'], 'AP resume r1 shows the error')
+        log = (common.flow_dir(self.flow) / 'decisions.jsonl').read_text(encoding='utf-8')
+        self.assertNotIn('sk-live', log)
+
+    def test_the_removed_epic_worktree_comes_back(self):
+        self.epic(('1',))
+        holder = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, holder, ignore_errors=True)
+        folder = holder / 'epic'
+        git(self.repo, 'worktree', 'add', '-q', str(folder), 'epic/x')
+        git(self.repo, 'config', worktree.owner_key('epic/x'), self.flow)
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['worktree'] = str(folder)
+        self.stop_flow()
+        shutil.rmtree(folder)
+        self.resume_flow()
+        self.assertEqual(guard.current_branch(folder), 'epic/x')
+
+    def test_a_folder_on_another_branch_gets_no_config(self):
+        stories = self.epic(('1',))
+        wt = Path(stories['1']['worktree'])
+        script = self.repo / '.ralphex' / 'scripts' / 'review.sh'  # no Git file
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text('#!/bin/sh\n', encoding='utf-8')
+        self.session('s1', repo=wt, step=1)
+        self.stop_flow()
+        git(wt, 'checkout', '-q', '-b', 'other')
+        [refused] = self.resume_flow()['refused_sessions']
+        self.assertIn('is on other, not on', refused['reason'])
+        self.assertFalse((wt / script.relative_to(self.repo)).exists())
+
+    def test_a_shown_question_gets_its_reminder_again(self):
+        qid = self.ask()
+        questions.show(self.question(qid))
+        nudge = qnudge.nudge_file(self.flow, qid)
+        nudge.parent.mkdir(parents=True, exist_ok=True)
+        common.write_json(nudge, {'pid': None, 'shown': None})
+        self.pause()
+        with mock.patch.object(qnudge, 'launch') as launch:
+            self.resume_flow()
+        launch.assert_called_once_with(self.flow, qid)
 
 
 class Identity(SessionCase):
@@ -1124,10 +1311,48 @@ class Reviewer(CommandCase):
         rest = ['--no-color', PLAN_REL, NO_REVIEW]
         self.assertEqual(self.reviewer(list(rest), [NO_REVIEW], True, repo_args=[NO_REVIEW]),
                          (rest, [NO_REVIEW]))
+        with flows.edit_flow(self.flow) as info:
+            info.update(halt={'sessions': ['r1']}, cli_args=[NO_REVIEW])
+        with mock.patch.object(sessions.gate, 'effective_config', return_value={}), \
+                mock.patch.object(sessions, 'review_capability'):
+            said = sessions.reviewer_of_now('r1', {'flow': self.flow, 'kind': 'run'}, list(rest),
+                                            [NO_REVIEW], str(self.repo))[2]
+        self.assertEqual(said, [])  # the flag of the user stays: nothing was dropped
         self.assertEqual(self.reviewer(list(rest), [], True, source='r9'), (rest, []))
         extra = ['--no-color', PLAN_REL, '--wait=1s']
         self.assertEqual(self.reviewer(list(extra), ['--wait=1s'], False),
                          (['--no-color', PLAN_REL, NO_REVIEW, '--wait=1s'], ['--wait=1s']))
+
+
+class Rebound(ResumeCase):
+    """The resumed session asks the prompt of a question that the pause kept."""
+
+    def test_the_kept_question_starts_no_second_decision_model(self):
+        prompt = {'id': 1, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+        sdir = self.make_session(self.flow, 'p2', status='waiting', kind='plan')
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, waiting=prompt))
+        qid = self.ask(options=['A', 'B'], sender='decision-x')
+        q = self.question(qid)
+        q.update(session='p2', prompt_id=None, rebound_from_prompt=1,
+                 rebound_prompt=prompt_key(prompt))
+        questions.save(q)
+        conductrec.update(self.flow)
+        out = conductprompt.decision(self.flow, 'p2', prompt, self.record(), 'p2:1', None,
+                                     conductprompt.PLAN)
+        self.assertEqual((out['did'], out['qid']), ('asked', qid))
+        self.assertEqual((self.launch.calls, self.record()['handled']), ([], {'p2:1': qid}))
+
+    def test_a_batch_keeps_the_prompt_of_the_run_that_it_resumes_later(self):
+        sdir = self.make_session(self.flow, 'r1', status='stopped')
+        held = {'id': 2, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, held_prompt=held, paused=True))
+        q = {'flow': self.flow, 'session': 'r1', 'prompt_id': 2}
+        conductrec.update(self.flow)
+        self.assertEqual(delivery.open_prompt_of(q)[0], delivery.STALE)
+        conductrec.update_change(self.flow, 'simple', phase='committed', session='r1')
+        self.assertEqual(delivery.open_prompt_of(q)[0], delivery.PENDING)
 
 
 class HeldPrompt(ResumeCase):
@@ -1152,6 +1377,66 @@ class HeldPrompt(ResumeCase):
         self.assertEqual(of(prompt_id=None, rebound_from_prompt=1, rebound_prompt=prompt_key(held)),
                          (delivery.PENDING, held))
         self.assertEqual(of(prompt_id=None), (delivery.PENDING, None))
+
+
+class Moved(ResumeCase):
+    """The question of a session that a pause stopped, moved to the session that resumes it."""
+
+    PROMPT = {'id': 1, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+
+    def runner(self, sid, status, restore_from=None, **state):
+        more = {'restore_from': restore_from} if restore_from else {}
+        sdir = self.make_session(self.flow, sid, kind='plan', status=status, **more)
+        self.write_state(sdir, **state)
+        return sdir
+
+    @staticmethod
+    def write_state(sdir, **fields):
+        st = common.read_json(sdir / 'state.json')
+        common.write_json(sdir / 'state.json', dict(st, **fields))
+
+    def test_an_answer_that_the_runner_never_read_goes_out_one_time_more(self):
+        old = self.runner('p1', 'waiting', waiting=self.PROMPT)
+        qid = questions.add(self.flow, 'worker-1', 'Which?', 'a reason', decidejob.QUESTION_KEY,
+                            recommend=1, session='p1', prompt=1)['qid']
+        self.answer(qid, 2)  # it is in the inbox, and the runner does not read it
+        self.write_state(old, status='stopped', waiting=None)
+        self.assertFalse(delivery.unsent(self.question(qid)))  # the runner took its prompt
+        self.write_state(old, held_prompt=dict(self.PROMPT, id=9), paused=True)
+        self.assertFalse(delivery.unsent(self.question(qid)))  # a pause at another prompt
+        self.write_state(old, held_prompt=self.PROMPT)
+        with flows.edit_flow(self.flow) as info:
+            info['resuming'] = ['p1']
+        new = self.runner('p2', 'running', restore_from='p1')
+        questions.rebind(self.flow, 'p1', 'p2')
+        q = self.question(qid)
+        self.assertEqual((q['state'], q['session'], q['kept_answer']['choice']), ('open', 'p2', 2))
+        self.write_state(new, status='waiting', waiting=dict(self.PROMPT, id=7))
+        for _ in range(2):
+            questions.list_questions(self.flow)
+        self.assertEqual([p.name for p in (new / 'inbox').glob('*.json')], [f'answer-{qid}.json'])
+        q = self.question(qid)
+        self.assertEqual((q['state'], q['delivered']['session'], q['delivered']['prompt_id']),
+                         ('answered', 'p2', 7))
+
+    def test_a_pause_before_the_new_runner_asked_keeps_the_link_to_its_prompt(self):
+        # p1 started again in its own folder, and a pause came before it asked its prompt
+        asked = {'key': prompt_key(self.PROMPT), 'prompt_id': 1, 'qid': None}
+        self.runner('p1', 'stopped', paused=True, restored_prompt=asked)
+        qid = self.ask(options=['A', 'B'], sender='decision-x')
+        questions.save(dict(self.question(qid), session='p1', prompt_id=1))
+        self.set_state('paused')
+        self.runner('p2', 'stopped', restore_from='p1', paused=True, restored_prompt=asked)
+        new = self.runner('p3', 'running', restore_from='p2')
+        for source, target in (('p1', 'p2'), ('p2', 'p3')):  # the second pause, then resume
+            questions.rebind(self.flow, source, target)
+            q = self.question(qid)
+            self.assertEqual((q['state'], q['session'], q['prompt_id'], q['rebound_from_prompt'],
+                              q['rebound_prompt']), ('open', target, None, 1, asked['key']))
+        self.write_state(new, status='waiting', waiting=dict(self.PROMPT, id=5))
+        questions.list_questions(self.flow)
+        q = self.question(qid)
+        self.assertEqual((q['state'], q['prompt_id']), ('open', 5))
 
 
 class Restored(unittest.TestCase):

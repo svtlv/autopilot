@@ -353,7 +353,8 @@ def reviewer_of_now(source, old, rest, cli_args, repo):
                          executor, cli_args)
     if not why:
         return rest, cli_args, [('dropped the flag that skipped the external code review',
-                                 'the settings of now apply to the resumed run')] if had else []
+                                 'the settings of now apply to the resumed run')] \
+            if had and NO_REVIEW not in rest else []
     at = len(rest) - len(cli_args) if cli_args and rest[-len(cli_args):] == cli_args else len(rest)
     return [*rest[:at], NO_REVIEW, *rest[at:]], cli_args, [] if had else [(SKIPPED_REVIEW, why)]
 

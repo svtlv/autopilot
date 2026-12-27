@@ -160,8 +160,7 @@ def visit(conductor, story, rec, info):
             and not os.path.isdir(run_made['path']):
         there, out = conductstart.folder_again(
             flow, SIMPLE_ID, run_made['path'], run_made['branch'],
-            functools.partial(conductstory.ask, conductor, SIMPLE_ID,
-                              asks={**conductstory.ASKS, **ASKS}))
+            functools.partial(conductstory.ask, conductor, SIMPLE_ID, asks=ASKS))
         if not there:
             return out
     if story['stage'] == 'plan':

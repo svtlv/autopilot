@@ -58,6 +58,20 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.16.0
+
+Version 2.16.0 adds a pause and a resume of a flow. `flow pause` holds a flow: each
+runner finishes its current task, and the questions, change requests and side tasks
+stay. `flow resume` continues a paused or stopped flow with the same epic, branches,
+worktrees, plans and sessions. Only you can do this.
+
+The question about a run that you stopped has a new option, `Keep the flow paused`.
+It has no recommended answer and no time limit. `flow stop` now refuses a `done`
+flow. A session that you stopped with `AP stop` stays stopped after `flow resume`.
+
+The change is in the CLI, so it needs a CLI that has it. The minimum CLI version of
+the plugin stays 1.1.0.
+
 ## What Is New in 2.14.0
 
 Version 2.14.0 documents the new final report. It shows each problem of a flow and
@@ -502,7 +516,7 @@ or a lost chat loses no work.
 | Situation | Behavior |
 |---|---|
 | A new task | The flow starts in triage. The first question is "One story or an epic?" with a recommendation: an epic when the task has two or more parts that can ship alone, needs an architecture decision first, or is too large for one plan of about ten tasks. 15 minutes without a reply takes the recommendation. |
-| Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
+| Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. Two exceptions: the question about a run that you stopped waits for you, and no question ends in a paused or stopped flow. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
 | COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At a time, at most 3 by default (`[epic] max_active_stories`) are active. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
@@ -511,12 +525,14 @@ or a lost chat loses no work.
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch, resolves the conflict and publishes the new commit. The conductor waits for the checks of this commit and then merges the story. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. With no reply, the story stays `blocked`, and its conflict is saved. The stories that do not need it go on. When you queue the story again, it goes on with its finished run. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged only when the checks of its commit permit it. A pull request whose host requires no check and shows none after `no_checks_wait` (5 minutes by default) is merged too. A missing `gh` or `glab`, or a pull request that the driver cannot read, merges nothing. The wait ends after `ci_wait` (4 hours). |
 | The checks give no result that permits the merge | A required check got no runner, did not end or was skipped, or the driver could not read the checks. The driver blocks this story only and asks no question. The problem in the flow log names your action. The other stories go on. Before the final pull request, the driver reads the checks one more time and merges the story when they permit it. |
-| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, and you run `AP resume`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. The driver then ends the flow `incomplete`: it stops the sessions, keeps each branch and opens the final pull request when a story is merged. To continue before this end, read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
+| The conductor is lost | The watchdog starts it again, and it continues at the step of `conductor.json`. If the watchdog is off or late, `AP flow recover` gives one `continue` item, `AP flow conduct --flow <flow>`: run it in the background. A live runner session continues, a lost one resumes, and a finished stage is not repeated. A run that you stopped with `AP stop` stays stopped: the conductor asks you, with no time limit. The options are `Stop the flow`, `I resumed the run` (after `AP resume`) and `Keep the flow paused`. After `conductor_retries` starts (5 by default) with no progress, the watchdog gives up and the chat tells you. The driver then ends the flow `incomplete`: it stops the sessions, keeps each branch and opens the final pull request when a story is merged. To continue before this end, read `conductor.log`, fix the cause and run `AP flow conduct --flow <flow>`. |
 | The record of a decision is lost | The driver reads it again, then takes the copy of the state mirror, then starts one new decision model. The other stories go on. With no result, that one story becomes `blocked`, and its reason names the command that queues it again. A simple flow, the design stage and the final pull request of an epic have no story to block: there you get a question that recommends a new try. With no reply, the driver takes it one time, and then the flow ends `incomplete`. In a simple flow, a change request is refused with no question. When the driver has no access to the folder of the decision, the flow log names the folder: restore the access, and the flow goes on. |
 | A session is lost | `flow next` reports it. The chat runs `AP flow recover`, which gives one action for each part that the chat must run, such as `AP resume <session>` for a lost decision model. A part that its conductor runs gets no item, except that a lost conductor gives one `continue` item. A side task with a result that no chat told the user gives a `side` item, and a stale `running` side task gives a `blocked` item. |
 | The chat is lost | A new chat finds the flow with `AP flow list --active` and continues with `AP flow next`. The open question comes back with its old deadline. |
 | The host has no background command | The chat runs `AP flow next --timeout 60` in short chunks in the foreground and never blocks on a question. The conductor does the work as in every host. |
-| "Stop" | `AP flow stop` cancels the open questions, stops every runner of the flow and refuses new launches. "Stop after the current task" lets each runner reach its task boundary first: the commit of the task. |
+| "Stop" | `AP flow stop` cancels the open questions, stops every runner of the flow and refuses new launches. "Stop after the current task" lets each runner reach its task boundary first: the commit of the task. A `done` flow refuses a stop. |
+| "Pause" | `flow pause` starts no new runner, story or side task. Each runner finishes its current task, or stops at once when it waits. The questions, change requests and side tasks stay, and no time of a question runs. |
+| "Continue" | `flow resume` continues a paused or stopped flow with the same epic, branches, worktrees, plans and sessions. It makes a removed worktree again and gives each open question a new time. It names each refused change request and stopped side task, and starts none of them again. |
 
 ```
  base ──► epic/<slug> ──┬── feature/<slug>-2-<story> ── PR into epic/<slug> ──┐ driver merges
@@ -583,8 +599,8 @@ branch. A story worktree lives only until its merge.
 ```
 **Note:** the publish ends the flow, or a part that nobody can go on with. A `done`
 flow has the result `complete` or `incomplete`. A new run, also after `AP resume`, opens it
-again. A requeue and `AP flow conduct` open it too. A stopped flow or a merged
-final pull request keeps it closed.
+again. A requeue and `AP flow conduct` open it too. A merged final pull request
+keeps it closed. A paused or stopped flow opens only with `flow resume`.
 
 | Situation | Behavior |
 |---|---|
@@ -1007,6 +1023,7 @@ every flag.
 | Command | Purpose |
 |---|---|
 | `flow start`, `flow kind`, `flow status`, `flow list`, `flow stop` | Start a flow (in triage without `--kind`), record the triage result, show the state for a new chat, find the flows of a repository, stop a whole flow. `flow stop` also marks each open side task `stopped`; it does not stop the subagent |
+| `flow pause`, `flow resume` | Hold a whole flow after the current task of each runner, and continue a paused or stopped flow with its branches, worktrees and sessions. Only the user resumes a flow |
 | `flow publish-choice` | Record that the user wants a push only, no push or a draft pull request; `publish` applies it, also after a kill |
 | `flow conduct` | The conductor of a flow: it runs each step of an epic and of a SIMPLE flow, and holds its own claim `driver`. `flow kind` and `flow start --kind` start it in the background, and the watchdog starts it again after a kill. Run it by hand only when `flow recover` says so |
 | `flow next` | The chat's watch call for the whole flow |

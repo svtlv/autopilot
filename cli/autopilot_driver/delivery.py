@@ -17,13 +17,14 @@ receipt (supervisor/prompts.py).
 A prompt of a lost session is pending until the session that resumes it asks the same prompt
 again (open_prompt_of). An answer in this gap is not sent: the question record keeps it
 (kept_answer), and the sweep sends it through the journal when the prompt is open again. The same
-is true for a session that stopped in a held flow, or that the mark `resuming` of `flow resume`
-names: its `held_prompt` (a pause) is the prompt of a lost session.
+is true for a session that stopped in a held flow, that the mark `resuming` of `flow resume`
+names, or that a batch of change requests resumes later: its `held_prompt` (a pause) is the prompt
+of a lost session.
 """
 import contextlib
 from pathlib import Path
 
-from . import common, journal
+from . import common, conductrec, journal
 from .common import log_decision, now, read_json, read_jsonl, write_json
 from .answers import post_answer, prompt_key, to_runner
 from .flows import accept_design, FlowError, HELD_STATES, load_flow
@@ -104,10 +105,14 @@ def stopped_prompt_of(q, sdir, held):
 
 
 def resumable(flow, session):
-    """True when a `flow resume` can continue the session: its flow is held, or the mark of a
-    resume that is not complete names it."""
+    """True when a `flow resume` can continue the session: its flow is held, the mark of a resume
+    that is not complete names it, or a batch of change requests stopped it and resumes it later."""
     info = load_flow(flow) or {}
-    return info.get('state') in HELD_STATES or session in (info.get('resuming') or ())
+    if info.get('state') in HELD_STATES or session in (info.get('resuming') or ()):
+        return True
+    batches = (conductrec.read(flow) or {}).get('changes') if flow else None
+    return any(entry.get('phase') and entry.get('session') == session
+               for entry in (batches or {}).values())
 
 
 def edited_draft(q):

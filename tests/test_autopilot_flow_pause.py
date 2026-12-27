@@ -21,8 +21,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
-    endpass, flowcmd, flowlist, flowreopen, flows, guard, loginwait, qnudge, questions, recover,
-    side, termreport, termwatch, watch)
+    endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, loginwait, qnudge, questions,
+    recover, side, termreport, termwatch, watch)
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -110,7 +110,6 @@ class Pause(PauseCase):
         self.assertEqual(out['state'], 'paused')
         info = self.info()
         self.assertEqual((info['state'], info['workers']['driver']['state']), ('paused', 'stopped'))
-        self.assertIn('paused', info['halt'])
         self.assertEqual(self.question(qid)['state'], 'open')
         self.assertIn('the flow is paused', self.notes())
 
@@ -201,6 +200,20 @@ class Settle(PauseCase):
         flowcmd.settle_stop(self.flow)
         self.assertEqual(self.inbox(run), [])
         self.assertEqual(self.info()['halt']['sessions'], [RUN])
+
+    def test_a_git_command_or_a_child_of_a_killed_publish_keeps_the_flow_pausing(self):
+        ops = self.session(RUN, status='done') / 'ops'
+        with gitlock.git_lock(self.flow):
+            self.assertEqual(flowcmd.pause_flow(self.flow)['state'], 'pausing')
+        self.assertEqual(self.status(), 'paused')
+        self.edit_flow_json(self.flow, state='active')
+        journal = common.make_dirs(ops) / 'publish-1.json'
+        common.write_json(journal, {'kind': 'publish', 'children': [
+            {'label': 'gh pr create', 'pid': os.getpid(), 'token': common.own_token()}]})
+        self.assertEqual(flowcmd.pause_flow(self.flow)['state'], 'pausing')
+        self.assertEqual(self.status(), 'pausing')
+        journal.unlink()  # the publish ended
+        self.assertEqual(self.status(), 'paused')
 
     def test_the_conductor_makes_a_pausing_flow_paused(self):
         conductrec.update(self.flow)

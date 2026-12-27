@@ -597,11 +597,13 @@ class RestoredInPlace(UsageCase):
 class InPlace(UsageCase):
     """A runner that waits on the limit itself: it tries again each 15 minutes."""
 
-    def run_it(self, reset=None, free=None, sleeps=None, **meta):
+    def run_it(self, reset=None, free=None, sleeps=None, message=None, **meta):
         """Run a session whose runner gets a refusal at each try, until the time `free`. reset:
         the time that a refusal names; sleeps: {time: how long the machine sleeps then}. All
-        times are seconds after the start. The supervisor."""
+        times are seconds after the start. message: a message in the inbox. The supervisor."""
         sup = self.usage(**meta)
+        if message:
+            common.write_json(sup.sdir / 'inbox' / '1.json', message)
         case, sleeps, self.tries, self.stops = self, dict(sleeps or {}), [], []
 
         class Runner(test_autopilot.FakeProc):
@@ -641,6 +643,13 @@ class InPlace(UsageCase):
         sup = self.run_it(reset=5 * HOUR, free=5 * HOUR)
         self.assertEqual((sup.state['status'], self.stops), ('done', []))
         self.assertEqual(self.kinds(sup).count('limit-cleared'), 1)
+
+    def test_a_pause_stops_a_runner_that_waits_on_a_limit_at_once(self):
+        sup = self.run_it(reset=5 * HOUR, free=5 * HOUR, message={
+            'stop_after_task': True, 'pause': True, 'by': 'autopilot', 'reason': 'flow pause'})
+        self.assertEqual((sup.state['status'], sup.state.get('paused'), len(self.tries)),
+                         ('stopped', True, 1))
+        self.assertEqual(self.stops, [0])
 
     def test_a_reset_after_the_end_stops_the_runner_at_once(self):
         sup = self.run_it(reset=25 * HOUR)

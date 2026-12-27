@@ -274,7 +274,9 @@ def followed(info, rec):
                 refs.append(newest)
         refs.append((story['revise'] or {}).get('ref'))
     for sid in rec.get('changes') or {}:
-        change = conductrec.change({} if ended(sid) else rec, sid)
+        if ended(sid):
+            continue
+        change = conductrec.change(rec, sid)
         refs += [change['refs'].get(cid) for cid in change['batch'] if cid not in change['done']]
     return [ref for ref in dict.fromkeys(refs) if ref]
 
@@ -360,7 +362,7 @@ def reask_model(rec, old):
     if not qid:
         advice = q.get('recommend') or {}
         number = advice.get('choice')
-        text = None if number else advice.get('text') or advice.get('summary')
+        text = None if number else advice.get('text')
         details = q.get('details_file')
         try:
             qid = questions.add(

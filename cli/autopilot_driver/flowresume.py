@@ -27,7 +27,9 @@ The sessions of step 6 (`halt_sessions` gives them):
   worktree of the flow is made again from its branch (`steps.revive_worktree`).
 - Each check of `control.check_work` stays. A refusal is reported, and it changes no file of the run
   folder. A session leaves the mark when it is handled; a busy one stays for the next call.
-- A conductor that starts calls `finish` too, for a resume that a kill stopped (`conductentry`).
+- The conductor calls `settle` on each pass while the flow has the mark: for a resume that a kill
+  stopped and for a busy session. While a session is left, it runs no stage.
+- The removed epic worktree is made again too (`revive_epic`).
 - The output lists each worktree with uncommitted or untracked changes. Nothing is discarded.
 
 Rules:
@@ -35,13 +37,14 @@ Rules:
 - A refusal writes nothing: a flow that is done, still pausing or stopping or not held, one with a
   merged final request and one with a lost integration branch. Only the check before the process
   lock reads the host and Git.
-- A stop or a pause that comes during a resume wins: the flow stays held, and the resume fails.
+- A stop or a pause that comes during a resume wins: the flow stays held. Before the flow opens,
+  the resume fails. Later, it ends with no conductor.
 - No refused change request and no stopped side task starts again: the output names them.
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowreopen`, `flows`, `guard`, `journal`, `questions`, `retry`, `sessions`, `side`, `simplestory`,
-`steps`, `watch` and `watchdogjob`. `cli` and `conductentry` import it.
+`flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`, `side`,
+`simplestory`, `steps`, `watch` and `watchdogjob`. `cli` and `conductor` import it.
 """
 import contextlib
 import io
@@ -51,7 +54,7 @@ from pathlib import Path
 from . import (
     changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
-    journal, questions, retry, sessions, side, simplestory, steps, watchdogjob)
+    journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowcmd import halt_sessions
 from .watch import queue_lock
 
@@ -115,6 +118,10 @@ def resume_flow(flow):
         if info.get('state') in flows.HELD_STATES:
             open_flow(flow)
         done = finish(flow)
+    if flows.load_flow(flow)['state'] in flows.HELD_STATES:  # it came while the sessions resumed
+        return report(flow, {'conductor': 'none'}, 'a new stop or pause holds the flow: run AP '
+                      f'flow resume --flow {flow} again to go on', done)
+    restart_nudges(flow)
     started = start(flow)
     common.crash_point('resume.started')
     drop_mark(flow)
@@ -185,10 +192,10 @@ def restore_point(rec, info):
     point: its step comes from the steps of the flow."""
     point = rec.get('halt_point')
     if not point:
-        stories = bool(info.get('steps'))
-        if rec.get('step') == 'stop' or rec.get('step') is None and stories:
-            rec.update(step='stories' if stories else None,
-                       stage='stories' if stories else rec.get('stage'))
+        if info.get('steps') and rec.get('step') in ('stop', None):
+            rec.update(step='stories', stage='stories')
+        elif rec.get('step') == 'stop':
+            rec['step'] = None
         return
     rec.update(stage=point.get('stage'), step=point.get('step'))
     order = conductrec.STORY_STAGES
@@ -237,9 +244,10 @@ def restart_times(flow):
 def finish(flow):
     """Continue each session of the mark `resuming` one time: {resumed: [{session, new}],
     refused: [{session, reason}]}. A session leaves the mark when it is handled; one that another
-    command moves now stays for the next call. A held flow, or a flow with no mark: nothing. The
-    working folder stays."""
+    command moves now stays for the next call. A removed epic worktree is made again first. A held
+    flow, or a flow with no mark: nothing. The working folder stays."""
     done = {'resumed': [], 'refused': []}
+    revive_epic(flow)
     for session in list((flows.load_flow(flow) or {}).get(MARK) or ()):
         info = flows.load_flow(flow) or {}
         if info.get('state') in flows.HELD_STATES:  # a new stop or pause: it keeps the rest
@@ -250,15 +258,32 @@ def finish(flow):
         if continues(flow, info, session, sdir, meta):
             line, busy = resume_one(flow, info, sdir, meta)
             done['refused' if 'reason' in line else 'resumed'].append(line)
-            flowcmd.flow_note(flow, f"flow resume: session {session} did not resume"
-                              if 'reason' in line else
-                              f"flow resume: session {session} goes on as {line['new']}",
-                              common.one_line(line['reason']) if 'reason' in line else None)
+            if not busy:  # the conductor tries a busy one on each pass: no note for each try
+                flowcmd.flow_note(flow, f"flow resume: session {session} did not resume"
+                                  if 'reason' in line else
+                                  f"flow resume: session {session} goes on as {line['new']}",
+                                  common.one_line(line['reason']) if 'reason' in line else None)
         if not busy:
             with flows.edit_flow(flow) as info:
                 if session in (info.get(MARK) or ()):
                     info[MARK] = [s for s in info[MARK] if s != session]
     return done
+
+
+def revive_epic(flow):
+    """Make the removed epic worktree of an open flow with the mark again: no session resumes in
+    it, but the merges and the epic gate need it."""
+    info = flows.load_flow(flow) or {}
+    epic = info.get('epic') or {}
+    folder, branch = epic.get('worktree'), epic.get('branch')
+    if MARK not in info or info.get('state') in flows.HELD_STATES \
+            or not folder or not branch or os.path.isdir(folder):
+        return
+    try:
+        steps.revive_worktree(flow, info['repo'], folder, branch, owned=True)
+    except (flows.FlowError, common.LockTimeout, OSError) as exc:
+        flowcmd.flow_note(flow, f'flow resume: the epic worktree {folder} is not made again',
+                          common.one_line(exc))
 
 
 def continues(flow, info, session, sdir, meta):
@@ -280,13 +305,16 @@ def story_ended(flow, info, sid):
     rec = conductrec.read(flow) or {}
     if sid in (rec.get('stories') or {}) and conductrec.story(rec, sid)['stage'] == 'ended':
         return True
-    step = (info.get('steps') or {}).get(sid) or {}
-    return not simplestory.is_virtual(info, sid) and step.get('state') in ENDED_STEPS
+    step = (info.get('steps') or {}).get(sid) or {}  # none for a virtual story
+    return step.get('state') in ENDED_STEPS
 
 
 def resume_one(flow, info, sdir, meta):
     """(line, busy) of the resume of one session: {session, new} or {session, reason}."""
-    why = folder_problem(flow, info, sdir, meta)
+    try:
+        why = folder_problem(flow, info, sdir, meta)
+    except common.LockTimeout as exc:  # a Git command of the flow works
+        return {'session': sdir.name, 'reason': common.one_line(exc)}, True
     if why:
         return {'session': sdir.name, 'reason': why}, False
     out, busy = io.StringIO(), False
@@ -321,15 +349,16 @@ def recorded(info, folder):
 
 def folder_problem(flow, info, sdir, meta):
     """Why the session must not start in its folder, or None. A removed worktree of the flow is
-    made again first. A folder that is gone and is no worktree of the flow is left to
-    `control.check_work`."""
+    made again first. A folder that is there gets no file before it passes each check. A folder
+    that is gone and is no worktree of the flow is left to `control.check_work`. LockTimeout when
+    a Git command of the flow works."""
     folder = meta.get('repo') or ''
     branch, owned = recorded(info, folder) if folder else (None, False)
-    if branch and Path(folder).resolve() != Path(info['repo']).resolve():
-        try:
-            steps.revive_worktree(flow, info['repo'], folder, branch, owned)
-        except (flows.FlowError, common.LockTimeout, OSError) as exc:
-            return common.one_line(exc)
+    managed = branch and Path(folder).resolve() != Path(info['repo']).resolve()
+    if managed and not os.path.isdir(folder):
+        why = revive(flow, info, folder, branch, owned)
+        if why:
+            return why
     if not os.path.isdir(folder):
         return None
     if common.git_common_dir(folder) != common.git_common_dir(info['repo']):
@@ -338,9 +367,21 @@ def folder_problem(flow, info, sdir, meta):
         found = guard.current_branch(folder)
         if found != branch:
             return f"its folder {folder} is on {found or 'no branch'}, not on {branch}"
-        if guard.run_folder(meta) == Path(folder):
-            return None
-    return guard.folder_problem(meta, guard.read(sdir) or guard.new_record(sdir, meta))
+    if not (branch and guard.run_folder(meta) == Path(folder)):
+        why = guard.folder_problem(meta, guard.read(sdir) or guard.new_record(sdir, meta))
+        if why:
+            return why
+    # last: it checks the owner of the branch and adds a config that a killed revive did not copy
+    return revive(flow, info, folder, branch, owned) if managed else None
+
+
+def revive(flow, info, folder, branch, owned):
+    """`steps.revive_worktree`: None, or why it did not work."""
+    try:
+        steps.revive_worktree(flow, info['repo'], folder, branch, owned)
+    except (flows.FlowError, OSError) as exc:
+        return common.one_line(exc)
+    return None
 
 
 def changed_worktrees(info):
@@ -377,13 +418,30 @@ def start(flow):
 
 
 def drop_mark(flow):
-    """The resume of an open flow is complete: its mark goes. A held flow keeps it."""
+    """The resume of an open flow is complete: its mark goes. A held flow keeps it, and so does a
+    flow with a session that is left (a busy one)."""
     info = flows.load_flow(flow) or {}
-    if MARK not in info or info.get('state') in flows.HELD_STATES:
+    if MARK not in info or info[MARK] or info.get('state') in flows.HELD_STATES:
         return
     with flows.edit_flow(flow) as info:
-        if info.get('state') not in flows.HELD_STATES:
+        if not info.get(MARK) and info.get('state') not in flows.HELD_STATES:
             info.pop(MARK, None)
+
+
+def settle(flow):
+    """One pass of a conductor over the mark: `finish`, then `drop_mark`. True when a busy session
+    is left: the conductor waits for it, so no stage takes it as a stopped run."""
+    finish(flow)  # before the drop: it reads the mark
+    drop_mark(flow)
+    info = flows.load_flow(flow) or {}
+    return bool(info.get(MARK)) and info.get('state') not in flows.HELD_STATES
+
+
+def restart_nudges(flow):
+    """The reminder process of a shown question ends in a pause: start it again."""
+    for q in flows.flow_questions(flow):
+        if flows.unanswered(q) and q.get('shown') and qnudge.nudge_file(flow, q['qid']).is_file():
+            qnudge.launch(flow, q['qid'])
 
 
 def report(flow, conductor, next_text, done=None):

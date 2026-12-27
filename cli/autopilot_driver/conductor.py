@@ -63,7 +63,8 @@ Rules:
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
 `conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
 `conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
-`flowdone`, `flowend`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`, `simplestory`,
+`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`,
+`simplestory`,
 `watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
@@ -75,8 +76,8 @@ import time
 from . import (
     askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
     conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
-    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flows, guard, qnudge,
-    questions, retry, simpleend, simplestory, watchdogjob)
+    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard,
+    qnudge, questions, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -236,6 +237,9 @@ class Conductor:
                 else flowend.end(self, rec['given_up'])
         askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
+        # a resume that a kill stopped, or a session that another command moved now
+        if flowresume.MARK in info and flowresume.settle(self.flow):
+            return None
         if simplestory.is_simple(info):
             return conductsimple.conduct(self, rec, info)
         if rec.get('ask'):

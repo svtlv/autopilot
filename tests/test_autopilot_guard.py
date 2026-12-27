@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import common, control, guard, watchdog  # noqa: E402
+from autopilot_driver import common, control, flows, guard, watchdog  # noqa: E402
 
 T = 1_800_000_000.0  # the time of the check
 GONE = 99_999_999  # no system gives a process this pid
@@ -129,6 +129,13 @@ class RuleStop(GuardCase):
             with self.subTest(messages=messages):
                 self.post(self.session(), *messages)
                 self.assert_skip('its inbox holds a stop request')
+
+    def test_a_lost_session_of_a_held_flow(self):
+        self.session()
+        for state in flows.HELD_STATES:  # of `flow stop` and `flow pause`
+            with self.subTest(state=state):
+                self.flow(state=state)
+                self.assert_skip(f'its flow is {state}')
 
 
 class GuardRecord(GuardCase):

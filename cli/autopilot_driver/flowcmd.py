@@ -198,7 +198,6 @@ def set_halt(info, kind, by, reason, sessions):
     before = halt_sessions(info) if info.get('state') in HELD_STATES else []
     halt.update(kind=kind, t=now(), by=by, reason=reason,
                 sessions=list(dict.fromkeys([*before, *(info.get(RESUMING) or []), *sessions])))
-    halt.pop('paused', None)
     info['halt'] = halt
 
 
@@ -266,7 +265,6 @@ def settle_pause(flow):
                         w.update(state='stopped', ended=now())
                         ended.append(label)
                 info['state'] = 'paused'
-                halt['paused'] = now()
     if not busy:
         flow_note(flow, 'the flow is paused', 'flow pause: no runner session is left')
     return {'sent': sent, 'ended_claims': ended, 'state': 'pausing' if busy else 'paused'}

@@ -92,11 +92,13 @@ class Result(FlowState):
         self.problem('epic')
         self.assertEqual(self.close(), flowdone.COMPLETE)
 
-    def test_a_stopped_flow_gets_no_result(self):
-        with flows.edit_flow(self.flow) as info:
-            info['state'] = 'stopping'
-            self.assertIn('flow stop', flowdone.close(info, 'the test ends it'))
-            self.assertNotIn('result', info)
+    def test_a_held_flow_does_not_become_done_and_gets_no_result(self):
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state), flows.edit_flow(self.flow) as info:
+                info['state'] = state
+                by = 'flow pause' if state in flows.PAUSE_STATES else 'flow stop'
+                self.assertIn(by, flowdone.close(info, 'the test ends it'))
+                self.assertEqual((info['state'], info.get('result')), (state, None))
 
 
 class Question(FlowState):
