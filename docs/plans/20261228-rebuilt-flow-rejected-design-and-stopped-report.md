@@ -113,20 +113,20 @@ flow rebuild ─► flow.json ─► conductor.json ─► conductor
 - Modify: `plugin/skills/autopilot/references/driver.md`
 - Modify: `tests/test_autopilot_mirror.py` (class `Rebuild`)
 
-- [ ] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
-- [ ] In `story_record`, give a `running` or `planning` story with no worktree the path of `step_names`. The conductor then makes the worktree from the branch.
-- [ ] After `start_flow`, write the record: `state` `running`, `stage` and `step` `stories`.
-- [ ] Write these fields and all story records in one `conductrec.edit` (one atomic write of `conductor.json`). Never write one story at a time: `conductstory.advance` skips a `running` or `planning` story with no record, so the flow never ends.
-- [ ] Story records: `done` gets `stage` `ended`. `running` and `planning` get `stage` `worktree` and `plan_file`. `queued` gets no record.
-- [ ] Start the conductor with `flowcmd.start_conductor(flow, 'complex', 'flow-rebuild')`, after the epic lock is free. Add `flow-rebuild` to `conductlaunch.BY`. Return the result as `conductor`.
-- [ ] Finish a stopped rebuild: when the flow is `active` and has `rebuilt`, a second call writes the record if there is none.
-- [ ] The second call also starts the conductor when the record is not final (`conductrec.FINAL`) and no conductor is live (`conductrec.alive`, `conductrec.locked`). A second start is harmless.
-- [ ] In `driver.md`, move `rebuild` in the Code Layout diagram to its new import level above `flowcmd`, which it now imports. Add `flow-rebuild` to the `--by` list in the `flow conduct` row.
-- [ ] Change the subprocess call of the existing test so that it starts no real conductor.
-- [ ] Add tests with a fake `conductlaunch.start` and no mirror: the record matches the story states; one start; `flow recover` gives no worker item.
-- [ ] Add kill tests: a kill between `flow.json` and the record; a kill at the record write (no record stays, and the second call writes it with all stories); a kill after the record write and before `flowcmd.start_conductor` (the second call starts the conductor).
-- [ ] Run `python3 -m unittest tests.test_autopilot_mirror`.
-- [ ] Commit.
+- [x] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
+- [x] In `story_record`, give a `running` or `planning` story with no worktree the path of `step_names`. The conductor then makes the worktree from the branch.
+- [x] After `start_flow`, write the record: `state` `running`, `stage` and `step` `stories`.
+- [x] Write these fields and all story records in one `conductrec.edit` (one atomic write of `conductor.json`). Never write one story at a time: `conductstory.advance` skips a `running` or `planning` story with no record, so the flow never ends.
+- [x] Story records: `done` gets `stage` `ended`. `running` and `planning` get `stage` `worktree` and `plan_file`. `queued` gets no record.
+- [x] Start the conductor with `flowcmd.start_conductor(flow, 'complex', 'flow-rebuild')`, after the epic lock is free. Add `flow-rebuild` to `conductlaunch.BY`. Return the result as `conductor`.
+- [x] Finish a stopped rebuild: when the flow is `active` and has `rebuilt`, a second call writes the record if there is none.
+- [x] The second call also starts the conductor when the record is not final (`conductrec.FINAL`) and no conductor is live (`conductrec.alive`, `conductrec.locked`). A second start is harmless.
+- [x] In `driver.md`, move `rebuild` in the Code Layout diagram to its new import level above `flowcmd`, which it now imports. Add `flow-rebuild` to the `--by` list in the `flow conduct` row.
+- [x] Change the subprocess call of the existing test so that it starts no real conductor.
+- [x] Add tests with a fake `conductlaunch.start` and no mirror: the record matches the story states; one start; `flow recover` gives no worker item.
+- [x] Add kill tests: a kill between `flow.json` and the record; a kill at the record write (no record stays, and the second call writes it with all stories); a kill after the record write and before `flowcmd.start_conductor` (the second call starts the conductor).
+- [x] Run `python3 -m unittest tests.test_autopilot_mirror`.
+- [x] Commit.
 
 ### Task 4: Continue a rebuilt story in the conductor
 

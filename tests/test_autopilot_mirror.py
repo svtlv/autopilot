@@ -20,11 +20,12 @@ import autopilot_ready  # noqa: E402
 
 import test_autopilot  # noqa: E402  (the fake runner; a name import would run its tests)
 from test_autopilot_flows import DRIVER, FlowRepo, git  # noqa: E402
-from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
+from test_autopilot_steps import EPIC, FLAT, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
-    common, decidestore, flows, guard, mirror, rebuild, side, supervisor, watch, worktree)
+    common, conductlaunch, conductrec, decidestore, flows, guard, mirror, rebuild, side, steps,
+    supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -396,7 +397,11 @@ class Rebuild(EpicRepo):
         shutil.rmtree(self.state)
 
     def rebuild(self, flow, **kwargs):
-        return rebuild.rebuild_flow(flow, cwd=str(self.repo), **kwargs)
+        """`flow rebuild` in this process, with a fake start: no real conductor runs. The fake is
+        `self.launch`."""
+        with unittest.mock.patch.object(conductlaunch, 'start',
+                                        return_value={'method': 'popen'}) as self.launch:
+            return rebuild.rebuild_flow(flow, cwd=str(self.repo), **kwargs)
 
     def recoveries(self, flow):
         path = self.state / 'flows' / flow / 'decisions.jsonl'
@@ -414,9 +419,82 @@ class Rebuild(EpicRepo):
         with self.assertRaisesRegex(flows.FlowError, '--base'):
             self.rebuild(flow, epic=EPIC)
         self.assertIsNone(worktree.branch_owner(self.repo, EPIC))
-        out = self.ap('flow', 'rebuild', '--flow', flow, '--epic', EPIC, '--base', self.branch)
+        out = self.rebuild(flow, epic=EPIC, base=self.branch)
         self.assertEqual((out['source'], out['base']), ('branches', self.branch))
         self.assertEqual(worktree.branch_owner(self.repo, EPIC), flow)
+
+    def states(self):
+        """A lost flow with a done, a running and a planning story, and the others queued; the
+        planning story has no worktree. The flow id."""
+        flow, _ = self.start(FLAT)
+        self.story(flow, '1', {'one.txt': 'one\n'})
+        self.ap('design', 'merge', '1', '--flow', flow)
+        wt = Path(steps.open_step(flow, '2')['worktree'])
+        self.work(wt, {'docs/plans/20261201-two.md': self.TICKED}, 'plan two')
+        plain = Path(steps.open_step(flow, '3')['worktree'])
+        self.work(plain, {'docs/plans/20261201-three.md': PLAN}, 'plan three')
+        git(self.repo, 'worktree', 'remove', str(plain))
+        self.lose_state()
+        return flow
+
+    def check_record(self, flow):
+        record = conductrec.read(flow)
+        self.assertEqual((record['state'], record['stage'], record['step']),
+                         ('running', 'stories', 'stories'))
+        self.assertEqual({sid: (s['stage'], s['plan_file'], s['plan_session'])
+                          for sid, s in record['stories'].items()},
+                         {'1': ('ended', None, None),
+                          '2': ('worktree', 'docs/plans/20261201-two.md', None),
+                          '3': ('worktree', 'docs/plans/20261201-three.md', None)})
+
+    def test_the_record_matches_the_stories_and_the_conductor_starts_once(self):
+        flow = self.states()
+        out = self.rebuild(flow)
+        self.assertEqual({s: out['steps'][s] for s in '1234'},
+                         {'1': 'done', '2': 'running', '3': 'planning', '4': 'queued'})
+        self.check_record(flow)
+        self.launch.assert_called_once_with(flow, 'flow-rebuild')
+        self.assertEqual(out['conductor'], {'method': 'popen'})
+        # a story with no worktree gets the path where the conductor makes it
+        step = flows.require_flow(flow)['steps']['3']
+        self.assertEqual(step['worktree'],
+                         str(steps.step_names(flows.require_flow(flow), '3')[1]))
+        self.assertFalse(Path(step['worktree']).exists())
+        items = self.ap('flow', 'recover', '--flow', flow, '--json')['items']
+        self.assertEqual([(i['action'], i['step'], i['command']) for i in items
+                          if i['action'] != 'watch'],
+                         [('continue', None, f'AP flow conduct --flow {flow}')])
+
+    def killed(self, flow, point):
+        """A real `flow rebuild` that a kill stops at point, before it can start a conductor."""
+        code, _ = self.ap('flow', 'rebuild', '--flow', flow, ok=False,
+                          env=dict(self.env, AUTOPILOT_CRASH_AT=point))
+        self.assertEqual(code, 137)
+
+    def test_a_kill_before_the_record_is_finished_by_the_second_call(self):
+        flow = self.states()
+        for point in ('rebuild.flow', 'rebuild.record'):
+            with self.subTest(point=point):
+                self.killed(flow, point)
+                self.assertIsNotNone(flows.load_flow(flow))
+                self.assertIsNone(conductrec.read(flow))
+        out = self.rebuild(flow)
+        self.assertEqual((out['source'], out['rebuilt']), ('state', False))
+        self.check_record(flow)
+        self.launch.assert_called_once_with(flow, 'flow-rebuild')
+
+    def test_a_kill_after_the_record_leaves_the_conductor_to_the_second_call(self):
+        flow = self.states()
+        self.killed(flow, 'rebuild.conductor')
+        self.check_record(flow)
+        self.assertIn('conductor', self.rebuild(flow))
+        self.launch.assert_called_once_with(flow, 'flow-rebuild')
+        conductrec.update(flow, state='done')  # a record that is final starts nothing
+        self.assertNotIn('conductor', self.rebuild(flow))
+        self.launch.assert_not_called()
+        conductrec.update(flow, state='running', pid=os.getpid(), token=common.own_token())
+        self.assertNotIn('conductor', self.rebuild(flow))  # it lives
+        self.launch.assert_not_called()
 
 
 if __name__ == '__main__':

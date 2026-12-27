@@ -2,14 +2,16 @@
 
 The Git branches hold what a new record needs: the epic branch has the accepted design and the
 merge commit of each finished story, and a story branch has its plan. Every check and every read
-comes first, then the owner marks and the epic worktree, then one write of flow.json. So a run
-that a kill stops changes nothing that the next run cannot do again.
+comes first, then the owner marks and the epic worktree, then one write of flow.json, one write of
+conductor.json and the start of the conductor. So a run that a kill stops changes nothing that the
+next run cannot do again: a second call writes a missing conductor record and starts a conductor
+that nothing runs.
 """
 import re
 import time
 from pathlib import Path
 
-from . import common
+from . import common, conductlaunch, conductrec, flowcmd
 from .common import now
 from .design import blob_hash, check_design
 from .designstart import ACCEPTED, parsed
@@ -161,10 +163,11 @@ def story_record(flow, repo, stub, sid, commits, notes):
         notes.append(f'story {sid} stays queued: the branch {branch} is not of this epic')
         return step
     plan, started = story_plan(repo, epic, branch, wt)
+    # with no worktree, the conductor makes it from the branch at this path
     step.update(state='running' if started else 'planning', branch=branch, base=epic,
                 forked_from=git_ok(repo, 'merge-base', f'refs/heads/{epic}',
                                    f'refs/heads/{branch}'),
-                **({'plan': plan} if plan else {}), **({'worktree': wt} if wt else {}))
+                worktree=wt or str(step_names(stub, sid)[1]), **({'plan': plan} if plan else {}))
     if not wt:
         notes.append(f'story {sid} has no worktree of {branch}')
     return step
@@ -180,6 +183,44 @@ def log_rebuild(flow, info):
                         text=done['text'], reason=done['reason'])
 
 
+def write_record(flow, info):
+    """The conductor record of the rebuilt flow, when it has none yet: the stage `stories` and
+    all story records in one atomic write. A story that runs with no record is one that the
+    conductor skips, so the flow would never end. A queued story gets no record: it starts when
+    it is ready."""
+    with conductrec.edit(flow) as rec:
+        if rec['stage'] is not None:
+            return
+        stories = {}
+        for sid, step in info['steps'].items():
+            if step['state'] == 'done':
+                stories[sid] = dict(conductrec.story(None, sid), stage='ended')
+            elif step['state'] in ('running', 'planning'):
+                stories[sid] = dict(conductrec.story(None, sid), stage='worktree',
+                                    plan_file=step.get('plan'))
+        rec.update(state='running', stage='stories', step='stories', stories=stories)
+        common.crash_point('rebuild.record')
+
+
+def start_conductor(flow):
+    """Start the conductor of the rebuilt flow; its start result."""
+    common.crash_point('rebuild.conductor')
+    return flowcmd.start_conductor(flow, 'complex', conductlaunch.REBUILD)
+
+
+def finish_rebuild(flow, info):
+    """What a second call does for a rebuild that a kill stopped: the conductor record when the
+    flow has none, then the conductor when the record is not final and no conductor lives. The
+    result keys to add."""
+    if info.get('state') != 'active' or not info.get('rebuilt'):
+        return {}
+    write_record(flow, info)
+    rec = conductrec.read(flow)
+    if rec['state'] in conductrec.FINAL or conductrec.alive(rec) or conductrec.locked(flow):
+        return {}
+    return {'conductor': start_conductor(flow)}
+
+
 def rebuild_flow(flow, epic=None, base=None, cwd=None):
     """`flow rebuild`: restore the flow from the mirror, else write it again from its branches."""
     if not common.FLOW_ID_RE.fullmatch(flow or ''):
@@ -189,12 +230,14 @@ def rebuild_flow(flow, epic=None, base=None, cwd=None):
     info = load_flow(flow)  # a lost record comes back from the mirror here
     if info:
         log_rebuild(flow, info)
-        return {'flow': flow, 'source': 'state' if had else 'mirror', 'rebuilt': False}
+        return {'flow': flow, 'source': 'state' if had else 'mirror', 'rebuilt': False,
+                **finish_rebuild(flow, info)}
     if had:
         raise FlowError(f'{path} cannot be read: move it away, then run flow rebuild again')
     repo = main_checkout(cwd)
     with epic_lock(repo):
-        return from_branches(flow, repo, epic, base)
+        out = from_branches(flow, repo, epic, base)
+    return dict(out, conductor=start_conductor(flow))  # the conductor takes the epic lock too
 
 
 def from_branches(flow, repo, epic, base):
@@ -243,8 +286,10 @@ def from_branches(flow, repo, epic, base):
         'accepted_design': {'path': rel, 'blob': blob, 'by': 'rebuild', 'qid': None, 't': now(),
                             't_iso': time.strftime('%Y-%m-%dT%H:%M:%S')},
         'rebuilt': rebuilt})
+    common.crash_point('rebuild.flow')
     info = require_flow(flow)
     log_rebuild(flow, info)
+    write_record(flow, info)
     return {'flow': flow, 'source': 'branches', 'rebuilt': True, 'epic': branch, 'base': base,
             'worktree': wt, 'design': rel,
             'steps': {sid: step['state'] for sid, step in info['steps'].items()},
