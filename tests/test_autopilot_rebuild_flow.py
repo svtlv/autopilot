@@ -54,13 +54,13 @@ class RebuiltFlow(EndGitCase):
     def story_wt(self, sid):
         return Path(steps.open_step(self.flow, sid)['worktree'])
 
-    def rebuild(self):
+    def rebuild(self, base=None):
         """Lose the state folder of this test, `flow rebuild` with a fake start, then the
         conductor of this process."""
         self.assertIn(Path(self.tmp.name).resolve(), self.state.resolve().parents)
         shutil.rmtree(self.state)
         with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}):
-            out = rebuild.rebuild_flow(self.flow, cwd=str(self.repo))
+            out = rebuild.rebuild_flow(self.flow, base=base, cwd=str(self.repo))
         self.epic = self.epic_wt(self.flow)
         conductrec.update(self.flow, pid=os.getpid(), token=common.own_token())
         self.new_conductor()
@@ -172,6 +172,57 @@ class RebuiltFlow(EndGitCase):
         self.assertEqual(self.rebuild()['steps']['1'], 'planning')
         self.assertIsNone(self.passes(lambda: self.metas() != []))
         self.assertEqual([m['kind'] for m in self.metas()], ['plan'])
+
+    def test_a_resume_of_a_review_run_does_the_tasks_that_the_plan_got(self):
+        self.lost_flow({}, CHAIN)
+        wt = self.story_wt('1')
+        done = plan(1, (True, 'src/first.py'))
+        self.work(wt, {'src/first.py': 'FIRST = 1\n', plan_path(1): done}, 'task 1')
+        self.rebuild()
+        story = conductrec.story(conductrec.read(self.flow), '1')
+        with mock.patch.object(runcmd, 'start_run', return_value={'session': 's1'}):
+            conductstory.start_run(self.conductor, '1', self.step_info('1'), story,
+                                   flows.load_flow(self.flow))
+        old = {'kind': 'run', 'flow': self.flow, 'step': '1', 'target': plan_path(1)}
+        argv, flags = ['--review', '--wait=1'], ['--review']
+        self.assertEqual(sessions.tasks_again(old, argv, flags, str(wt))[:2], (argv, flags))
+        (wt / plan_path(1)).write_text(plan(1, (True, 'src/first.py'), (False, 'src/more.py')),
+                                       encoding='utf-8')
+        self.assertEqual(sessions.tasks_again(old, argv, flags, str(wt))[:2], (['--wait=1'], []))
+        conductrec.update_story(self.flow, '1', review_only=False)  # a flag of the user stays
+        self.assertEqual(sessions.tasks_again(old, argv, flags, str(wt))[:2], (argv, flags))
+
+    def test_a_story_branch_in_the_main_checkout_refuses_the_rebuild(self):
+        self.lost_flow({}, CHAIN)
+        wt = self.story_wt('1')
+        branch = self.step_info('1')['branch']
+        git(self.repo, 'worktree', 'remove', str(wt))
+        base = git(self.repo, 'branch', '--show-current')
+        git(self.repo, 'switch', '-qf', branch)  # over the untracked design file
+        with self.assertRaisesRegex(flows.FlowError, 'checked out in the main checkout'):
+            self.rebuild(base)
+        self.assertFalse(flows.flow_file(self.flow).exists())
+        git(self.repo, 'switch', '-q', base)
+
+    def test_a_story_with_no_worktree_takes_no_folder_that_is_in_use(self):
+        self.lost_flow({}, CHAIN)
+        wt = self.story_wt('1')
+        self.work(wt, {plan_path(1): plan(1, (False, 'src/catalog.py'))}, 'plan')
+        git(wt, 'switch', '-q', '-c', 'other-work')
+        self.rebuild()
+        self.assertEqual(self.step_info('1')['worktree'], f'{wt}-2')
+
+    def test_a_merge_by_hand_that_did_not_end_gets_the_merge_stage(self):
+        self.lost_flow({}, CHAIN)
+        self.rebuild()
+        for state, fields in (('merging', {}), ('blocked', {'conflicts': ['a.py']})):
+            with self.subTest(state):
+                conductrec.path(self.flow).unlink()
+                info = flows.load_flow(self.flow)
+                info['steps']['1'].update(state=state, session='r1', **fields)
+                rebuild.write_record(self.flow, info)
+                story = conductrec.story(conductrec.read(self.flow), '1')
+                self.assertEqual((story['stage'], story['run_session']), ('merge', 'r1'))
 
     def test_a_new_start_of_a_rebuilt_run_with_no_open_box_keeps_the_review_flag(self):
         self.lost_flow({}, CHAIN)

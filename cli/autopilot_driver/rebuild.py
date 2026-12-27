@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 
-from . import common, conductlaunch, conductrec, flowcmd
+from . import common, conductlaunch, conductover, conductrec, flowcmd
 from .common import now
 from .design import blob_hash, check_design
 from .designstart import ACCEPTED, parsed
@@ -49,6 +49,26 @@ def live_owner(repo, branch, flow):
         return None
     info = load_flow(owner)
     return owner if info and info.get('state') != 'stopped' else None
+
+
+def in_main(folder, repo):
+    """True when folder is the main checkout repo. No story runs there."""
+    return Path(folder).resolve() == Path(repo).resolve()
+
+
+def main_busy(branch, repo, base):
+    return FlowError(f'{branch} is checked out in the main checkout {repo}: switch it to '
+                     f'{base}, then run flow rebuild again')
+
+
+def free_folder(info, sid):
+    """The folder where the conductor can make the worktree of a story that has none: the one of
+    `step_names`, else the first free one with a number. Another branch can be in a used one."""
+    target = str(step_names(info, sid)[1])
+    path, n = Path(target), 2
+    while path.exists():
+        path, n = Path(f'{target}-{n}'), n + 1
+    return str(path)
 
 
 def has_branch(repo, branch):
@@ -168,7 +188,7 @@ def story_record(flow, repo, stub, sid, commits, notes):
     step.update(state='running' if started else 'planning', branch=branch, base=epic,
                 forked_from=git_ok(repo, 'merge-base', f'refs/heads/{epic}',
                                    f'refs/heads/{branch}'),
-                worktree=wt or str(step_names(stub, sid)[1]), **({'plan': plan} if plan else {}))
+                worktree=wt or free_folder(stub, sid), **({'plan': plan} if plan else {}))
     if not wt:
         notes.append(f'story {sid} has no worktree of {branch}')
     return step
@@ -186,20 +206,26 @@ def log_rebuild(flow, info):
 
 def place_worktrees(flow):
     """Give a started story with no worktree path its path, where the conductor makes it again.
-    A CLI older than 1.3.0 rebuilt a flow with no such path."""
+    A CLI older than 1.3.0 rebuilt a flow with no such path, or with the main checkout."""
     with edit_flow(flow) as info:
+        repo = info['repo']
         for sid, step in info['steps'].items():
-            branch = step.get('branch')
-            if step['state'] in ('running', 'planning') and branch and not step.get('worktree'):
-                step['worktree'] = (live_worktree(info['repo'], branch)
-                                    or str(step_names(info, sid)[1]))
+            branch, wt = step.get('branch'), step.get('worktree')
+            if not branch or step['state'] == 'queued' or conductover.ended(step) \
+                    or wt and not in_main(wt, repo):
+                continue
+            wt = live_worktree(repo, branch)
+            if wt and in_main(wt, repo):
+                raise main_busy(branch, repo, info['epic']['base'])
+            step['worktree'] = wt or free_folder(info, sid)
 
 
 def write_record(flow, info):
     """The conductor record of the rebuilt flow, when it has none yet: the stage `stories` and
-    all story records in one atomic write. A story that runs with no record is one that the
-    conductor skips, so the flow would never end. A queued story gets no record: it starts when
-    it is ready."""
+    all story records in one atomic write. A started story with no record is one that the
+    conductor skips, so the flow would never end. A story whose `design merge` by hand did not
+    end, or stopped on a conflict, gets the stage `merge`. A queued story gets no record: it
+    starts when it is ready."""
     if (conductrec.read(flow) or {}).get('stage') is None:
         place_worktrees(flow)
     with conductrec.edit(flow) as rec:
@@ -212,6 +238,9 @@ def write_record(flow, info):
             elif step['state'] in ('running', 'planning'):
                 stories[sid] = dict(conductrec.story(None, sid), stage='worktree',
                                     plan_file=step.get('plan'))
+            elif step['state'] != 'queued' and not conductover.ended(step):
+                stories[sid] = dict(conductrec.story(None, sid), stage='merge',
+                                    plan_file=step.get('plan'), run_session=step.get('session'))
         rec.update(state='running', stage='stories', step='stories', stories=stories)
         common.crash_point('rebuild.record')
 
@@ -267,18 +296,21 @@ def from_branches(flow, repo, epic, base):
     slug = branch[len(EPIC_PREFIX):]
     title = check['title'] or slug
     wt = live_worktree(repo, branch)
-    if wt and Path(wt).resolve() == Path(repo).resolve():
-        raise FlowError(f'{branch} is checked out in the main checkout {repo}: switch it to '
-                        f'{base}, then run flow rebuild again')
+    if wt and in_main(wt, repo):
+        raise main_busy(branch, repo, base)
+    planned = {s['id']: {'title': s['title'], 'depends_on': s['depends_on']}
+               for s in check['steps']}
+    named = {'repo': repo, 'epic': {'slug': slug, 'title': title}, 'steps': planned}
+    here = git(repo, 'branch', '--show-current')[1].strip()
+    if here in [step_names(named, sid)[0] for sid in planned]:
+        raise main_busy(here, repo, base)
     new = not wt
     wt = own_worktree(flow, repo, branch, sibling_path(repo, branch, {'summary': title}), base)[0]
     if new:
         copy_configs(repo, wt)
     record = {'branch': branch, 'slug': slug, 'worktree': wt, 'base': base, 'path': rel,
               'remote': access['remote'], 'host': access['host'], 'title': title}
-    stub = {'repo': repo, 'epic': record,
-            'steps': {s['id']: {'title': s['title'], 'depends_on': s['depends_on']}
-                      for s in check['steps']}}
+    stub = {'repo': repo, 'epic': record, 'steps': planned}
     commits = merge_commits(repo, base, branch)
     notes = []
     found = {sid: story_record(flow, repo, stub, sid, commits, notes) for sid in stub['steps']}

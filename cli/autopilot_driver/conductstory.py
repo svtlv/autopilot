@@ -65,8 +65,8 @@ Rules:
 Layer: it imports `changeapply` (a story that a change request owns waits), `conductanswer`,
 `conductasks`, `conductend`, `conductepic`, `conductfail`, `conductgiveup`, `conductheal`,
 `conductprompt`, `conductrec`, `conductstart`, `conductstop`, `decide`, `flowdone`, `flows`,
-`guard`, `plancmd`, `questions`, `rebuild`, `runcmd`, `simplestory`, `uncommitted` and `watch`. Only
-`conductor`, `conductsimple`, `simpledecide` and `simpleend` import it.
+`guard`, `plancmd`, `questions`, `rebuild`, `runcmd`, `sessions`, `simplestory`, `uncommitted` and
+`watch`. Only `conductor`, `conductsimple`, `simpledecide` and `simpleend` import it.
 """
 import contextlib
 import functools
@@ -78,6 +78,7 @@ from . import (
     changeapply, conductanswer, conductasks, conductend, conductepic, conductfail, conductgiveup,
     conductheal, conductprompt, conductrec, conductstart, conductstop, decide, flowdone, flows,
     guard, plancmd, questions, rebuild, runcmd, simplestory, uncommitted)
+from .sessions import REVIEW_ONLY
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -90,7 +91,6 @@ KEEP_PAUSED = conductrec.KEEP_PAUSED  # the owner pauses the whole flow
 GO_ON = (TRY_AGAIN, PLAN_AGAIN, RESUMED, KEEP_PAUSED)  # the answers that do not stop the flow
 ON = 2  # the number of `Try again` and `Plan again` in ASKS: the SIMPLE story recommends this option
 RUN_STOPPED = 'run-stopped'     # the driver question of a run that the user stopped
-REVIEW = '--review'             # the runner flag that skips the tasks and keeps the plan in place
 ASKS = {  # why: (options, reason, the option that the SIMPLE story recommends or None)
     'worktree': ([STOP_FLOW, TRY_AGAIN],
                  'the worktree of the story did not open, or the work of an open merge in it is '
@@ -435,8 +435,9 @@ def start_run(conductor, sid, step, story, info, extra=(), plan=None):
     wt = step.get('worktree') or '.'
     if plan is None and not story['plan_session']:
         plan_file, review, why = rebuilt_run(flow, sid, step, story, info, wt)
-        if review and REVIEW not in cli_args:  # a flag with no value: `with_flags` drops one
-            cli_args.append(REVIEW)
+        if review and REVIEW_ONLY not in cli_args:  # a flag with no value: `with_flags` drops one
+            cli_args.append(REVIEW_ONLY)
+            conductrec.update_story(flow, sid, review_only=True)  # before the start
     else:
         plan_file = plan or conductheal.inside(wt, story['plan_file'])  # the saved path may change
         why = None if plan_file else f"the plan {story['plan_file']} is not inside the worktree"

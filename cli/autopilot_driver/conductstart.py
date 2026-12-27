@@ -112,7 +112,8 @@ def begin(flow, sid, step, story, again, ready=True):
         'plan_session': None, 'plan_file': None, 'run_session': None,
         'superseded': story['superseded'] + [s for s in olds if s not in story['superseded']]}
     story = conductrec.update_story(flow, sid, stage='worktree', resume=bool(run), ask=None,
-                                    decision=None, limit_rule=None, allowance={}, **work,
+                                    decision=None, limit_rule=None, review_only=False,
+                                    allowance={}, **work,
                                     **conductend.renewed(story))
     note(flow, f'the conductor starts story {sid}' + (' again' if again else ''),
          ('the story is ready: its dependencies are done and a slot is free' if ready

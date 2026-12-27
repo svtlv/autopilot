@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import (
     account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
-    retry)
+    retry, uncommitted)
 from .common import (
     die, emit, now, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
@@ -38,6 +38,7 @@ def in_repo(meta, repo):
 
 ENDED = ('done', 'failed', 'stopped')  # the statuses of a session that ended
 NO_REVIEW = '--external-review-tool=none'  # the runner flag that skips the external code review
+REVIEW_ONLY = '--review'  # the runner flag that skips the tasks and keeps the plan in place
 SKIPPED_REVIEW = 'skipped the external code review for this run'
 
 
@@ -359,6 +360,27 @@ def reviewer_of_now(source, old, rest, cli_args, repo):
     return [*rest[:at], NO_REVIEW, *rest[at:]], cli_args, [] if had else [(SKIPPED_REVIEW, why)]
 
 
+def tasks_again(old, rest, cli_args, repo):
+    """(runner arguments, flags, decisions) of a resume of the run session with the meta old. The
+    `REVIEW_ONLY` that the conductor added to the run of a rebuilt story goes when the plan has
+    open tasks again (a change request): with the flag, no runner does them."""
+    same = rest, cli_args, []
+    if old.get('kind') != 'run' or not old.get('flow') or old.get('step') is None \
+            or REVIEW_ONLY not in rest:
+        return same
+    if not conductrec.story(conductrec.read(old['flow']), str(old['step']))['review_only']:
+        return same
+    try:
+        text = (Path(repo) / old['target']).read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return same
+    if not uncommitted.open_boxes(text):
+        return same
+    return ([a for a in rest if a != REVIEW_ONLY], [a for a in cli_args if a != REVIEW_ONLY],
+            [(f'dropped the flag {REVIEW_ONLY}',
+              'the plan has open tasks now, so the resumed run does them')])
+
+
 def runner_of(repo, argv):
     """(executor, file name of its command) that this runner argv starts with the configs of
     now. session.json records both, and a later start compares them."""
@@ -386,6 +408,8 @@ def resumed_command(source, cli, repo):
     reason = old.get('executor_fallback_reason')
     rest, cli_args, changed = reviewer_of_now(source, old, rest,
                                               list(old.get('cli_args') or []), repo)
+    decisions += changed
+    rest, cli_args, changed = tasks_again(old, rest, cli_args, repo)
     decisions += changed
     return {'argv': [runner, *rest], 'cli_args': cli_args,
             'policy': old.get('policy') or load_policy(),
