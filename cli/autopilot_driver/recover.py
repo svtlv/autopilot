@@ -405,14 +405,14 @@ def plan(flow):
     info, state = data.info, data.info.get('state') or 'active'
     out = {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'), 'state': state,
            'items': [], 'why': None}
-    if state in ('stopped', DONE) and not data.due:
+    if state in ('stopped', 'paused', DONE) and not data.due:
         return dict(out, why=f'it is {state}')
     parts = [Part(data)] + [Part(data, sid) for sid in data.steps]
     found = [(part, part.recover()) for part in parts]
     items = recoverchat.items(data, Part(data)) + [x for _, x in found if isinstance(x, dict)]
-    if state == 'stopping':  # it starts nothing, but a runner that ends its task can still ask
+    if state in ('stopping', 'pausing'):  # it starts nothing, but an ending runner can still ask
         items = [i for i in items if i['action'] == 'watch']
-        return dict(out, items=items, why=None if items else 'it is stopping')
+        return dict(out, items=items, why=None if items else f'it is {state}')
     out['items'] = items
     if not items:
         out['why'] = '; '.join(text for _, text in found if isinstance(text, str) and text) or \

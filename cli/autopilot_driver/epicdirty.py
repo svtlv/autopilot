@@ -162,8 +162,9 @@ def pushed_request(flow, info):
     title, body = epic.get('title') or branch, conductpr.body(flow, info, sha)
     try:
         with gitlock.git_lock(flow):  # `flow stop` ends only when no command holds it
-            if (flows.load_flow(flow) or {}).get('state') in flows.STOP_STATES:
-                return {}, 'the flow is stopping or stopped: no remote write'
+            state = (flows.load_flow(flow) or {}).get('state')
+            if state in flows.HELD_STATES:
+                return {}, f'the flow is {state}: no remote write'
             made = prhost.open_pr(wt, url, branch, base, title, body, True, strict=True, flow=flow,
                                   commit=sha, normal=True)
             if not made['pr']:

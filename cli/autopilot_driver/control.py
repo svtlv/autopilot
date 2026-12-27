@@ -38,6 +38,7 @@ SHOWN_GAP = r'(?:\\[0-7]{3}|\\[nrt]|M-(?:\^.|[^^])|\^[A-Z]|[^A-Za-z0-9_./-])+?'
 
 def stop_session(sdir, after_task=False, cancel=False, by='user', reason=None):
     """The stop of one session: at once, or queued after the current task (or cancelled).
+    after_task `pause` queues it with the mark of `flow pause`.
 
     Returns the result that `stop` prints; a queued stop of a session that does not run
     raises FlowError. It holds the move lock of the session, so neither the watchdog nor an account
@@ -104,7 +105,8 @@ def stop_here(sdir, moved, after_task, cancel, by, reason):
         if not session_active(st):
             raise FlowError('the session is not running')
         common.atomic_write(sdir / 'inbox' / f'{time.time_ns()}.json', json.dumps(
-            {'stop_after_task': bool(after_task), 'by': by, 'reason': reason}))
+            {'stop_after_task': bool(after_task), 'by': by, 'reason': reason,
+             **({'pause': True} if after_task == 'pause' else {})}))
         return {'ok': True, 'session': sdir.name,
                 'status': 'stop queued' if after_task else 'stop cancelled'}
     if by == 'user' and st.get('stopped_after'):

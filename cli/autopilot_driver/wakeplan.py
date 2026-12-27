@@ -405,7 +405,7 @@ def to_arm(record, sessions, t):
 
 def cancel_reason(info, record, finished):
     """Why a pending wake-up wakes nobody any more, or None."""
-    if info.get('state') in flows.STOP_STATES:
+    if info.get('state') in flows.HELD_STATES:
         return f"its flow is {info['state']}"
     if finished(info):
         return 'its flow is finished'
@@ -477,7 +477,7 @@ def pass_flow(flow, sessions, finished, t):
     info = flows.load_flow(flow)
     if info is None:
         return None
-    if info.get('state') not in flows.STOP_STATES and not finished(info):
+    if info.get('state') not in flows.HELD_STATES and not finished(info):
         auto_arm(flow, info, sessions, t)
     if not sends_left(read(flow)):
         return None
@@ -533,7 +533,7 @@ def has_work(t, sessions, finished, skip=()):
             record = read(flow)
             if sends_left(record) and not cancel_reason(info, record, finished):
                 return True
-            if not sends_left(record) and info.get('state') not in flows.STOP_STATES \
+            if not sends_left(record) and info.get('state') not in flows.HELD_STATES \
                     and not finished(info) and next_wake(record, mine, t):
                 return True
     return False

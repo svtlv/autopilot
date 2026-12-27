@@ -24,7 +24,7 @@ from pathlib import Path
 from . import common, journal
 from .common import log_decision, now, read_json, read_jsonl, write_json
 from .answers import post_answer, prompt_key, to_runner
-from .flows import accept_design, FlowError, load_flow, STOP_STATES
+from .flows import accept_design, FlowError, HELD_STATES, load_flow
 from .sessions import ENDED, session_lost
 from .watch import answer_lock, answer_pending
 
@@ -64,8 +64,8 @@ def open_prompt_of(q):
     st = read_json(sdir / 'state.json', {}) or {}
     w = st.get('waiting') or {}
     if st.get('status') in ENDED:
-        if (load_flow(q.get('flow')) or {}).get('state') in STOP_STATES:
-            return PENDING, sdir, None  # flow stop cancels it
+        if (load_flow(q.get('flow')) or {}).get('state') in HELD_STATES:
+            return PENDING, sdir, None  # flow stop cancels it, flow pause keeps it
         return STALE, None, f"the session ended ({st['status']})"
     if q.get('rebound_from_prompt') is not None:
         if not w:

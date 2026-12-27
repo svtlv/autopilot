@@ -45,9 +45,12 @@ Rules:
   timer of the head question, and the sweep takes its recommendation at the deadline.
 - Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
   timer: each pass runs `askdeadline.expire` first.
-- The stop path writes the record `stopped`, releases the claim and the lease, and only then
-  calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
-  a question of the design stage (`conductstop`, Story 14).
+- The stop path saves the continuation point (`conductrec.save_point`), writes the record `stopped`,
+  releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
+  active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
+  Story 14).
+- A `pausing` flow (`flow pause`) ends the process too, with the record as it is.
+  `flowcmd.settle_stop` makes it `paused` when no runner is left.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
   each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
@@ -209,6 +212,8 @@ class Conductor:
                 conductprompt.unhold(self.flow, guard.newest(rec['design_session']), rec)
             conductstory.unhold(self.flow, rec)
             self.end_changes()  # a stopping flow refuses its open changes
+            if (info or {}).get('state') == 'pausing':
+                flowcmd.settle_stop(self.flow)  # `paused` when no runner of it is left
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
                 if info.get(flowdone.FINAL) and rec and rec.get('state') not in conductrec.FINAL:
@@ -532,6 +537,7 @@ class Conductor:
         """The stop path: the record `stopped`, the claim and the lease released, then `flow
         stop`. A kill before `flow stop` leaves a `stopped` record: nothing restarts it, and
         `flow recover` or a second `flow stop` ends the flow."""
+        conductrec.save_point(self.flow)
         conductrec.update(self.flow, state='stopped', step='stop', stop_reason=reason)
         self.leases.end_all()
         self.leases.release()

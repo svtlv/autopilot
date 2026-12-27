@@ -26,7 +26,7 @@ from . import conductrec, epicstage, reportfacts, retry, simplestory
 from .decidelaunch import is_decide
 from .epicexplain import short
 from .epicstory import is_epic
-from .flows import QUIET_STATES
+from .flows import PAUSE_STATES, QUIET_STATES
 from .report import COMMITS_SHOWN
 from .timing import NOT_ASKED
 
@@ -158,10 +158,11 @@ def decision_lines(data):
 
 def result_lines(data, info):
     """The result of a flow that ended: its state, `complete` or `incomplete`, and why a stopped
-    one stopped. No line for other flows."""
+    or paused one stopped. No line for other flows."""
     if info.get('state') not in QUIET_STATES:
         return []
-    reason = brief((info.get('stop') or {}).get('reason'))
+    held = info.get('halt' if info['state'] in PAUSE_STATES else 'stop') or {}
+    reason = brief(held.get('reason'))
     found = joined(f"Result: {info['state']}", plain(data.get('result')))
     return [found + (f' ({reason})' if reason else '')]
 

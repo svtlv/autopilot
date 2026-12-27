@@ -198,8 +198,8 @@ def route(conductor, rec, info):
     end it."""
     flow, state, again = conductor.flow, (info or {}).get('state'), False
     simple = simplestory.is_simple(info)
-    if not info or state == flows.DONE and not simple:
-        return again
+    if not info or state == flows.DONE and not simple or state in flows.PAUSE_STATES:
+        return again  # a pause keeps each change request and each batch at its phase
     found = {view['id']: view for view in changes.views(flow)}
     if not found:
         return again  # no change request: no write and no read of a session

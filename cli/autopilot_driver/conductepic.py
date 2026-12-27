@@ -124,7 +124,7 @@ def epic(conductor, info):
     info = flows.load_flow(flow) or info
     if info.get('state') == flows.DONE:
         return True
-    if info.get('state') in flows.STOP_STATES:
+    if info.get('state') in flows.HELD_STATES:
         return None  # the next pass ends the conductor
     flowdone.write_stories(flow)  # each story with no merge has its problem before a publish
     if not any(step.get('state') == 'done' for step in (info.get('steps') or {}).values()):

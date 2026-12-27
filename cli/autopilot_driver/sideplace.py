@@ -22,7 +22,7 @@ import re
 
 from . import common
 from .backlog import same_path
-from .flows import QUIET_STATES, FlowError, abs_state_root, require_flow
+from .flows import DONE, STOP_STATES, FlowError, abs_state_root, require_flow
 from .layout import inside
 from .steps import git, git_ok, tail
 
@@ -36,11 +36,11 @@ def _dict(value):
 
 def active_flows(skip=None):
     """(flow id, flow.json) of each flow in the state root that is not done, stopping or stopped,
-    but the flow `skip`."""
+    but the flow `skip`. A paused flow counts: `flow resume` goes on in its worktrees."""
     for path in sorted((common.state_root() / 'flows').glob('*/flow.json')):
         info = common.read_json(path)
         if path.parent.name != skip and isinstance(info, dict) \
-                and (info.get('state') or 'active') not in QUIET_STATES:
+                and (info.get('state') or 'active') not in (*STOP_STATES, DONE):
             yield path.parent.name, info
 
 

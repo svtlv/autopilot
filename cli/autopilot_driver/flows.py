@@ -18,8 +18,10 @@ from .worktree import dirty_snapshot
 KINDS = ('simple', 'complex')
 PENDING = 'pending'  # a flow in triage: its kind comes with flow kind
 STOP_STATES = ('stopping', 'stopped')
+PAUSE_STATES = ('pausing', 'paused')  # of `flow pause`
+HELD_STATES = (*STOP_STATES, *PAUSE_STATES)  # the owner holds the flow: nothing starts in it
 DONE = 'done'  # its work is finished (flowdone)
-QUIET_STATES = (*STOP_STATES, DONE)  # a flow that nothing restarts, moves or wakes
+QUIET_STATES = (*HELD_STATES, DONE)  # a flow that nothing restarts, moves or wakes
 STAGES = ('triage', 'design', 'design-review', 'plan', 'explain', 'decide', 'run', 'publish',
           'merge', 'report')
 FIRST_STAGE = {'simple': 'plan', 'complex': 'design', PENDING: 'triage'}
@@ -173,8 +175,9 @@ def launch_problem(flow, info=None):
     if info.get('kind') == PENDING:
         return (f'flow {flow} waits for triage: record the result first with flow kind --flow '
                 f'{flow} --kind simple|complex')
-    if info.get('state') in STOP_STATES:
-        return f"flow {flow} is {info['state']} (flow stop): it starts no new runner"
+    if info.get('state') in HELD_STATES:
+        by = 'flow pause' if info['state'] in PAUSE_STATES else 'flow stop'
+        return f"flow {flow} is {info['state']} ({by}): it starts no new runner"
     return None
 
 
@@ -222,8 +225,7 @@ def claim(flow, worker, stage):
 
 
 def release(flow, worker):
-    """End the claim of worker (the conductor ends its claim `driver`); a second call changes
-    nothing."""
+    """End the claim of worker (the conductor: `driver`); a second call changes nothing."""
     with edit_flow(flow) as info:
         mine = (info.get('workers') or {}).get(worker)
         if not mine:

@@ -180,6 +180,7 @@ def stop_on_answer(flow):
     why = stop_answer(flow)
     if why is None:
         return None
+    conductrec.save_point(flow)
     conductrec.update(flow, state='stopped', step='stop', stop_reason=why)
     code, _ = common.run_quiet(
         [sys.executable, str(common.SCRIPT), 'flow', 'stop', '--flow', flow, '--by', 'autopilot',

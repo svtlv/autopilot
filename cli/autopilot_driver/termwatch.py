@@ -21,8 +21,8 @@ terminal waits for a reply.
   still the own one.
 
 The end of a watch is its exit code: 0 for a done flow, for `Ctrl+C` and for a takeover; 1 for a
-stopped flow, for an epic that cannot start and for an epic that ended with a story that is not
-done.
+stopped or paused flow, for an epic that cannot start and for an epic that ended with a story that is
+not done.
 
 Layer: it imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`,
 `questions`, `report`, `termlease` and `termreport`.
@@ -51,7 +51,7 @@ from .flowtext import news_lines, place_parts, wake_lines
 TERM_POLL_S = float(os.environ.get('AUTOPILOT_TERM_POLL_S', 30))  # the longest `flow_next` call
 EVENT_WAIT_S = 0.5  # one wait of the main loop: Windows gives a Ctrl+C only between two waits
 CLOSE_S = 3  # a poll that needs longer to end (a busy lock) gets a line on the screen
-ENDS = (DONE, 'stopped')  # the states that end the watch with the final report
+ENDS = (DONE, 'stopped', 'paused')  # the states that end the watch with the final report
 PROMPT = '> '
 # the events of the main loop
 REPORT, LINE, NO_INPUT, INTERRUPT, TAKEOVER, FAILED = (

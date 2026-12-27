@@ -5,7 +5,8 @@
 Note: `flow list` reads each flow folder. The hooks run on every prompt, so they give a limit.
 
 A flow is active (`flow_activity`) while it has an active claim, an open question, a live session or a
-story with work left. A `done` flow has no activity.
+story with work left. A `done` flow has no activity. A `paused` flow has none too: its questions wait,
+and only the owner goes on with it.
 
 Layer: it imports `common`, `flowdone` and `flows`. `hooks` and `cli` import it.
 """
@@ -15,8 +16,8 @@ from . import common
 from .common import read_json
 from .flowdone import WORK_LEFT
 from .flows import (
-    DONE, FlowError, flow_sessions, load_flow, queue_summary, run_flow_command, session_entry,
-    watcher_state)
+    DONE, FlowError, flow_sessions, HELD_STATES, load_flow, queue_summary, run_flow_command,
+    session_entry, watcher_state)
 
 
 def sessions_by_flow(limit=200):
@@ -33,7 +34,7 @@ def sessions_by_flow(limit=200):
 def flow_activity(flow, info, sessions=None):
     """Why the flow still runs (empty: it ended or was left): claims, questions, sessions, steps."""
     why = []
-    if info.get('state') == DONE:
+    if info.get('state') in (DONE, 'paused'):
         return why
     sessions = flow_sessions(flow) if sessions is None else sessions
     active = sorted(k for k, w in (info.get('workers') or {}).items() if w.get('state') == 'active')
@@ -46,7 +47,7 @@ def flow_activity(flow, info, sessions=None):
     if live:
         why.append(f'{len(live)} live session(s)')
     left = [sid for sid, s in (info.get('steps') or {}).items() if s.get('state') in WORK_LEFT]
-    if left and info.get('state') not in ('stopping', 'stopped'):  # a stop leaves stories as they are
+    if left and info.get('state') not in HELD_STATES:  # a stop or a pause leaves stories as they are
         why.append(f"stories left: {', '.join(left)}")
     return why
 

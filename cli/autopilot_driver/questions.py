@@ -26,8 +26,8 @@ from .delivery import (
 from .qshow import never_expires, prompt_shape
 from .flowdone import reopen
 from .flows import (
-    DONE, FlowError, flow_questions, load_flow, renew_lease, require_flow, run_flow_command,
-    story_label, unanswered)
+    DONE, FlowError, flow_questions, load_flow, PAUSE_STATES, renew_lease, require_flow,
+    run_flow_command, story_label, unanswered)
 
 KINDS = ('question', 'choice', 'yesno', 'draft')  # `text` comes only from a session prompt
 NEEDS_RECOMMENDATION = ('choice', 'yesno', 'draft')
@@ -179,7 +179,8 @@ def sweep(flow):
     First every answer that a kill stopped is delivered (its journal); then an open session
     question whose prompt is gone becomes stale, the kept answer of one whose prompt is there
     again is sent, a question that is not asked takes its recommendation (skip_asking), and so
-    does a shown head past its deadline. A head that is not shown never expires.
+    does a shown head past its deadline. A head that is not shown never expires. A paused flow
+    takes no recommendation: no time of a question runs in it.
     """
     questions = flow_questions(flow)
     info = load_flow(flow) or {}
@@ -198,6 +199,8 @@ def sweep(flow):
                 mark_stale(q, why)
             elif state == OPEN and kept:
                 settle(q, kept, kept['by'], kept['reason'], kept.get('waited_min'))
+    if info.get('state') in PAUSE_STATES:
+        return questions
     skip_asking(questions, stuck)
     head = head_of(questions)
     if head and head['qid'] not in stuck and head.get('deadline') \

@@ -232,8 +232,8 @@ def write(flow, url, problems, keep_draft):
     try:
         with gitlock.git_lock(flow):  # `flow stop` ends only when no command holds it
             info = flows.require_flow(flow)
-            if info.get('state') in flows.STOP_STATES:
-                return None, 'the flow is stopping or stopped: no remote write'
+            if info.get('state') in flows.HELD_STATES:
+                return None, f"the flow is {info['state']}: no remote write"
             if problems and (info.get(FIELD) or {}).get('url') != url:
                 save(flow, url, None)  # before the read: a later end then cleans up after a failure
             host, why = prhost.pr_tool(info['repo'], url)
@@ -274,7 +274,7 @@ def apply(flow, url, problems, keep_draft=False):
             flow, conductpush.epic_remote(flow), info.get('base_branch'), 'publish', WHAT, problem,
             subject, action),
         f'the {WHAT}', own_only=True, action=action,
-        what=f'the driver could not write the {WHAT}', quiet=flows.STOP_STATES)
+        what=f'the driver could not write the {WHAT}', quiet=flows.HELD_STATES)
     if got.kind == publishretry.WAIT:
         return False
     if got.kind == publishretry.DONE:

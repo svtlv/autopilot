@@ -68,7 +68,7 @@ def due(flow, info):
     """True when a conductor must open the flow before it goes on: a reopening that a kill stopped,
     or a queued story of a flow or a record that is `done`. info: its flow.json. False for a stopped
     flow or record, and for a flow with no record."""
-    if not info or info.get('state') in flows.STOP_STATES:
+    if not info or info.get('state') in flows.HELD_STATES:
         return False
     rec = conductrec.read(flow)
     if rec is None or rec.get('state') == 'stopped':
@@ -163,8 +163,9 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
 def _refusal(info, rec, sid):
     """The refusals that the records give: they are checked again under the locks."""
     flow = info['flow']
-    if info.get('state') in flows.STOP_STATES:
-        return f"flow {flow} is {info['state']} (flow stop): it does not open again"
+    if info.get('state') in flows.HELD_STATES:
+        by = 'flow pause' if info['state'] in flows.PAUSE_STATES else 'flow stop'
+        return f"flow {flow} is {info['state']} ({by}): it does not open again"
     if (rec or {}).get('state') == 'stopped':
         return f'the conductor of flow {flow} is stopped: the flow does not open again'
     if sid is None:

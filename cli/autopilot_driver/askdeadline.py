@@ -25,6 +25,10 @@ from the time when the question is shown. The question does not end before it, a
 
 A question whose answer journal cannot be read is left alone, as in the sweep of the queue.
 
+Nothing ends in a held flow (`flows.HELD_STATES`). `expire` reads the flow state again under the
+queue lock, and `flow pause` writes `pausing` while it holds that lock: so a conductor pass that
+read `active` before the pause ends nothing.
+
 Layer: it imports `common`, `delivery`, `flows`, `loginwait`, `questions`, `retry` and `watch`. Only
 `conductor` imports it.
 """
@@ -86,6 +90,8 @@ def expire(flow):
     ended = []
     try:
         with queue_lock(flow, wait=0):
+            if (flows.load_flow(flow) or {}).get('state') in flows.HELD_STATES:
+                return []
             listed = questions.sweep(flow)
             stuck = delivery.resume_answers(flow, listed, common.now())
             for q in listed:
