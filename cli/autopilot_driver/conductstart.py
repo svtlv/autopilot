@@ -1,7 +1,8 @@
 """The start of a story in the conductor: its first record, its worktree and its requeue (Story 4).
 
 `conductstory` calls `begin` for each story that is ready or that the user queued again, and then
-`worktree` in each pass until the story leaves this stage:
+`worktree` in each pass until the story leaves this stage. A story or a SIMPLE flow that has work
+and no worktree folder gets it again (`folder_again`):
 
     ready, or queued again ──► begin ──► stage `worktree` ──► open_step ──► ready_worktree
                                  │                                               │
@@ -27,19 +28,24 @@ Rules:
   plan, is saved and aborted (`openmerge`). A failed save asks the question `worktree`.
 - The record comes after `flow.json`, so a kill between two writes repeats the step: the open
   worktree is used again, and the state `running` is set again.
+- A removed worktree comes from its branch (`steps.revive_worktree`), at the same path. A branch
+  that is gone gives one driver question `branch-gone`.
 
-Layer: it imports `changes`, `conductend`, `conductfail`, `conductheal`, `conductprompt`,
-`conductrec`, `flows`, `guard`, `openmerge`, `readiness` and `steps`. Only `conductstory` imports it,
-and it gives the question function (`ask`).
+Layer: it imports `changes`, `common`, `conductend`, `conductfail`, `conductheal`, `conductover`,
+`conductprompt`, `conductrec`, `flows`, `guard`, `openmerge`, `readiness`, `simplestory` and
+`steps`. `conductstory` and `conductsimple` import it, and they give the question function
+(`ask`).
 """
 import contextlib
 import io
+import os
 from pathlib import Path
 import sys
 
 from . import (
-    changes, conductend, conductfail, conductheal, conductprompt, conductrec, flows, guard,
-    openmerge, readiness, steps)
+    changes, common, conductend, conductfail, conductheal, conductover, conductprompt,
+    conductrec, flows, guard, openmerge, readiness, steps)
+from .simplestory import name_of
 
 # the stages of a story that left `queued` in flow.json
 AFTER_WORKTREE = ('plan', 'run', 'ran', 'ci', 'merge')
@@ -112,6 +118,30 @@ def begin(flow, sid, step, story, again, ready=True):
 
 
 # the worktree ----------------------------------------------------------------------------------
+
+def folder_gone(step, story):
+    """True for a story that has work, no open driver question and no end in flow.json, and whose
+    worktree folder is gone."""
+    wt = step.get('worktree')
+    return bool(not story['ask'] and (step.get('state') or 'queued') != 'queued'
+                and not conductover.ended(step) and wt and step.get('branch')
+                and not os.path.isdir(wt))
+
+
+def folder_again(flow, sid, folder, branch, ask):
+    """Make the removed worktree folder of the story sid again from its branch: (True, None) when
+    it is there, else (False, what ask gives). ask(why): the driver question of the story,
+    `branch-gone` when the branch is gone, else `worktree`."""
+    repo = (flows.load_flow(flow) or {}).get('repo')
+    try:
+        steps.revive_worktree(flow, repo, folder, branch)
+    except (flows.FlowError, common.LockTimeout, OSError) as exc:
+        note(flow, f'the conductor could not make the worktree {folder} again',
+             common.one_line(exc))
+        return False, ask('branch-gone' if isinstance(exc, steps.BranchGone) else 'worktree')
+    note(flow, f'the conductor made the worktree {folder} of {name_of(sid)} again',
+         f'from the branch {branch}')
+    return True, None
 
 def worktree(flow, sid, step, story, ready, ask):
     """`design worktree` of the story (journaled: a second call reuses the open worktree), then

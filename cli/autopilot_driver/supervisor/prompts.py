@@ -379,7 +379,8 @@ class PromptMixin:
                 self.take_switch(msg['switch'])
                 continue
             if 'stop_after_task' in msg:
-                self.queue_stop(bool(msg['stop_after_task']), msg.get('pause'))
+                if not self.queue_stop(bool(msg['stop_after_task']), msg.get('pause')):
+                    continue
                 tasks = self.state.get('tasks') or {}
                 title = tasks.get('current_task') if self.state.get('phase') == \
                     'implementing tasks' else None

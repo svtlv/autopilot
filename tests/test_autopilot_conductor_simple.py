@@ -183,8 +183,8 @@ class NoReply(SimpleCase):
     a timer takes it one time. Then the flow ends. Only the user stops it."""
 
     ALL = {**conductstory.ASKS, **conductsimple.ASKS}
-    GOES_ON = {**dict.fromkeys(('plan-start', 'run-start', 'no-place', 'publish', 'run-failed'),
-                               conductstory.TRY_AGAIN),
+    GOES_ON = {**dict.fromkeys(('plan-start', 'run-start', 'no-place', 'publish', 'run-failed',
+                                'worktree', 'branch-gone'), conductstory.TRY_AGAIN),
                **dict.fromkeys(('plan', 'plan-file', 'plan-revise'), conductstory.PLAN_AGAIN)}
     NONE = ('run-budget', 'run-stopped')  # only the owner resumes such a run
 
@@ -205,7 +205,7 @@ class NoReply(SimpleCase):
         return q['recommend'] and q['recommend']['summary']
 
     def test_each_question_recommends_the_option_that_goes_on(self):
-        self.assertEqual({*self.GOES_ON, *self.NONE}, {*self.ALL} - {'worktree'})  # an epic only
+        self.assertEqual({*self.GOES_ON, *self.NONE}, {*self.ALL})
         for why in self.GOES_ON:
             with self.subTest(why=why):
                 self.assertEqual(self.recommended(why), self.GOES_ON[why])

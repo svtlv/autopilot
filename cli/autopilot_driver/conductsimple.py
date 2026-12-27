@@ -30,6 +30,8 @@ Rules of the plan:
   the pull request text needs them.
 
 Rules of the run:
+- A removed worktree of the run is made again from its branch before the stages `run` and `publish`
+  (`conductstart.folder_again`). A gone branch gives the driver question `branch-gone`.
 - `run` starts `AP run` in this process (`runcmd.start_simple_run`) with the place that the user,
   the timer or `decide = 0` chose and the runner flags of `flow start`. It looks for earlier work
   first: an open new-worktree journal (the same start goes on), the run of the record, and a run
@@ -71,18 +73,21 @@ The end of a flow that nobody can go on with is in `simpleend`.
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
 Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
-`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `control`, `decide`,
+`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstart`, `conductstory`,
+`control`, `decide`,
 `flowdone`, `flowend`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`,
 `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. `conductor` and
 `simpleend` import it.
 """
 import functools
+import os
 from pathlib import Path
 
 from . import (
     changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstory, control, decide, flowdone, flowend, flowreopen, flows, guard,
-    layout, publish, publishretry, questions, remotes, runcmd, simpledecide, simpleexplain, simplestory)
+    conductpush, conductrec, conductstart, conductstory, control, decide, flowdone, flowend,
+    flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
+    simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
 
@@ -95,6 +100,10 @@ ASKS = {PLAN_FILE: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
         PUBLISH: ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
                   'the publish of the run did not end; the flow decision log has the reason',
                   conductstory.ON),
+        'worktree': ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
+                     'the worktree of the run did not open; the flow decision log has the reason',
+                     conductstory.ON),
+        'branch-gone': (*conductstory.ASKS['branch-gone'][:2], conductstory.ON),
         **simpledecide.ASKS}
 PUBLISHED = 'its run is done and published'  # why the flow is done
 NO_REQUEST = f'{PUBLISHED} with no pull request'
@@ -146,6 +155,15 @@ def visit(conductor, story, rec, info):
         if story['ask'].get('why') == PUBLISH:  # `Try again`: before the question clears
             publishretry.renew_on_retry(flow, story['ask'], SIMPLE_ID, story['run_session'])
         return conductstory.wait_ask(conductor, SIMPLE_ID, story, (info.get('plan'),))
+    run_made = info.get('run') or {}
+    if story['stage'] in ('run', 'publish') and run_made.get('path') and run_made.get('branch') \
+            and not os.path.isdir(run_made['path']):
+        there, out = conductstart.folder_again(
+            flow, SIMPLE_ID, run_made['path'], run_made['branch'],
+            functools.partial(conductstory.ask, conductor, SIMPLE_ID,
+                              asks={**conductstory.ASKS, **ASKS}))
+        if not there:
+            return out
     if story['stage'] == 'plan':
         return plan(conductor, story, rec, info)
     if story['stage'] == 'explain':

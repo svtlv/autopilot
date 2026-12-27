@@ -12,7 +12,10 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
+import tempfile
 import types
 import unittest
 from unittest import mock
@@ -22,10 +25,12 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    askdeadline, cihost, cli, common, conductentry, conductlaunch, conductor, conductprompt,
-    conductrec, decide, decideask, decidejob, decidelost, decideroute, decidestore, endpass,
-    epicexplain, flowcmd, flowdone, flowreopen, flowresume, flows, questions, side, simpledecide,
-    simpleexplain, wakeplan, watchdogjob)
+    askdeadline, changeapply, cihost, cli, common, conductentry, conductlaunch, conductor,
+    conductprompt, conductrec, conductstart, decide, decideask, decidejob, decidelost,
+    decideroute, decidestore, endpass, epicexplain, flowcmd, flowdone, flowreopen, flowresume,
+    flows, guard, questions, sessions, side, simpledecide, simpleexplain, wakeplan, watchdogjob,
+    worktree)
+from autopilot_driver.supervisor import restore  # noqa: E402
 import test_autopilot_decision as decision_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_flows import git as git  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -34,6 +39,8 @@ PLAN_REL = 'docs/plans/x.md'
 EPIC_REL = 'docs/designs/x.md'
 STOP_OPTIONS = ['Stop the flow', 'Try again']
 DAY = 24 * 3600
+PLAN_TEXT = '# Plan\n\n### Task 1: add\n\n- [ ] do it\n'
+NO_REVIEW = sessions.NO_REVIEW
 # the crash points of `flow resume`, in their order
 POINTS = ('resume.marked', 'resume.record', 'resume.decisions', 'resume.times', 'resume.watchdog',
           'resume.opened', 'resume.started')
@@ -804,6 +811,294 @@ class Held(CommandCase):
                 self.assertEqual(askdeadline.expire(self.flow), [])
                 self.assertEqual(self.state_of_flow(), info['state'])
                 self.assertEqual(self.starts, [])
+
+
+class SessionCase(CommandCase):
+    """Runner sessions that a stop or a pause ends, with a fake launch of each resume: it writes
+    the new session with the pid of this process."""
+
+    def setUp(self):
+        super().setUp()
+        self.launched, self.kill_after = [], None
+        patcher = mock.patch.object(sessions, 'launch_reserved', self.fake_resume)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        plan = self.repo / PLAN_REL
+        plan.parent.mkdir(parents=True, exist_ok=True)
+        plan.write_text(PLAN_TEXT, encoding='utf-8')
+        git(self.repo, 'add', '-A')
+        git(self.repo, 'commit', '-q', '-m', 'plan')
+
+    def fake_resume(self, sid, kind, target, cli_args, max_restarts, flow=None, extra=None,
+                    prompt=None):
+        source = extra['restore_from']
+        self.launched.append((source, os.path.realpath(os.getcwd())))
+        self.make_session(flow, sid, kind=kind, target=target, repo=os.getcwd(),
+                          argv=['ralphex', target], cli_args=cli_args, created=common.now(),
+                          **extra)
+        if source == self.kill_after:
+            self.kill_after = None
+            raise Killed
+        return {'session': sid}
+
+    def session(self, sid, repo=None, step=None, **more):
+        """A live run session of the plan in repo, on the branch of that folder."""
+        repo = repo or self.repo
+        return self.make_session(
+            self.flow, sid, step=step, repo=str(repo), argv=['ralphex', '--no-color', PLAN_REL],
+            cli_args=[], created=common.now(), target=PLAN_REL,
+            start_branch=guard.current_branch(repo), **more)
+
+    def state_file(self, sid):
+        return common.read_json(self.folder(sid) / 'state.json')
+
+    def ended(self, sid, t):
+        common.write_json(self.folder(sid) / 'state.json',
+                          dict(self.state_file(sid), status='stopped', ended=t))
+
+    def epic(self, stories=('1', '2')):
+        """A complex flow with a worktree of each story, on a branch with the owner mark."""
+        folder = Path(os.path.realpath(tempfile.mkdtemp()))
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        git(self.repo, 'branch', 'epic/x')
+        steps = {}
+        for sid in stories:
+            branch, path = f'feature/x-{sid}', folder / f's{sid}'
+            git(self.repo, 'worktree', 'add', '-q', '-b', branch, str(path))
+            git(self.repo, 'config', worktree.owner_key(branch), self.flow)
+            steps[sid] = {'state': 'running', 'branch': branch, 'worktree': str(path)}
+        with flows.edit_flow(self.flow) as info:
+            info.update(kind='complex', steps=steps, epic={'branch': 'epic/x'})
+        return steps
+
+    @staticmethod
+    def resumed(out):
+        return {r['session']: r['new'] for r in out['resumed_sessions']}
+
+
+class Sessions(SessionCase):
+    """`flow resume` continues each session that a stop or a pause ended, one time."""
+
+    def test_the_session_of_flow_stop_goes_on_one_time_and_the_folder_stays(self):
+        self.session('r1')
+        self.halted()
+        os.chdir(self.state)
+        here = os.getcwd()
+        out = self.resume_flow()
+        self.assertEqual(os.getcwd(), here)
+        self.assertEqual(out['refused_sessions'], [])
+        self.assertEqual(self.launched, [('r1', os.path.realpath(self.repo))])
+        new = self.resumed(out)['r1']
+        self.assertEqual(self.meta(new)['restore_from'], 'r1')
+        self.assertNotIn('resuming', self.info())
+        self.assertEqual(flowresume.finish(self.flow), {'resumed': [], 'refused': []})
+        self.assertEqual(len(self.launched), 1)
+
+    def test_a_stop_of_the_owner_and_a_finished_session_stay(self):
+        guard.mark_owner_stop(self.session('r1'))
+        self.session('r2', status='done')
+        self.stop_flow()
+        out = self.resume_flow()
+        self.assertEqual((out['resumed_sessions'], out['refused_sessions'], self.launched),
+                         ([], [], []))
+
+    def test_a_flow_that_an_older_version_stopped_finds_its_sessions(self):
+        self.session('old')
+        self.ended('old', common.now() - DAY)
+        self.session('noend', status='stopped')
+        self.session('new')
+        self.stop_flow()
+        with flows.edit_flow(self.flow) as info:
+            info.pop('halt')
+            info['stop']['t'] += DAY  # a second `flow stop` of that version wrote a later time
+        self.assertEqual(flowcmd.halt_sessions(self.info()), ['new'])
+        self.assertEqual(list(self.resumed(self.resume_flow())), ['new'])
+
+    def test_each_run_of_an_epic_goes_on_one_time_also_after_a_kill(self):
+        stories = self.epic()
+        self.session('s1', repo=stories['1']['worktree'], step=1)
+        self.session('s2', repo=stories['2']['worktree'], step=2)
+        with flows.edit_flow(self.flow) as info:
+            info['steps']['3'] = {'state': 'queued'}
+        self.stop_flow()
+        self.kill_after = 's2'
+        with self.assertRaises(Killed):
+            self.resume_flow()
+        self.assertEqual(self.state_of_flow(), 'active')
+        self.assertIn('s2', self.info()['resuming'])
+        out = self.resume_flow()
+        self.assertEqual(sorted(source for source, _ in self.launched), ['s1', 's2'])
+        self.assertIn('s2', self.resumed(out))
+        self.assertNotIn('resuming', self.info())
+        for step, source in (('1', 's1'), ('2', 's2')):
+            new = self.info()['steps'][step]['session']
+            self.assertEqual(self.meta(new)['restore_from'], source)
+        self.assertNotIn('worktree', self.info()['steps']['3'])
+
+    def test_an_open_merge_and_uncommitted_changes_stay(self):
+        stories = self.epic(('1',))
+        wt = Path(stories['1']['worktree'])
+        git(wt, 'checkout', '-q', '-b', 'other')
+        (wt / 'a.txt').write_text('theirs\n', encoding='utf-8')
+        git(wt, 'add', 'a.txt')
+        git(wt, 'commit', '-q', '-m', 'theirs')
+        git(wt, 'checkout', '-q', 'feature/x-1')
+        (wt / 'a.txt').write_text('mine\n', encoding='utf-8')
+        git(wt, 'add', 'a.txt')
+        git(wt, 'commit', '-q', '-m', 'mine')
+        self.assertNotEqual(subprocess.run(['git', '-C', str(wt), 'merge', 'other'],
+                                           capture_output=True).returncode, 0)
+        (wt / 'new.txt').write_text('mine\n', encoding='utf-8')
+        conflict = (wt / 'a.txt').read_bytes()
+        self.session('s1', repo=wt, step=1)
+        self.stop_flow()
+        out = self.resume_flow()
+        self.assertEqual(list(self.resumed(out)), ['s1'])
+        self.assertEqual(out['changed_worktrees'], [{'worktree': str(wt), 'files': 2}])
+        self.assertEqual((wt / 'a.txt').read_bytes(), conflict)
+        git(wt, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')
+        self.assertEqual((wt / 'new.txt').read_text(encoding='utf-8'), 'mine\n')
+
+    def test_a_removed_worktree_comes_back_and_a_lost_branch_is_reported(self):
+        stories = self.epic()
+        one, two = (Path(stories[sid]['worktree']) for sid in '12')
+        self.session('s1', repo=one, step=1)
+        self.session('s2', repo=two, step=2)
+        self.stop_flow()
+        shutil.rmtree(one)
+        shutil.rmtree(two)
+        git(self.repo, 'worktree', 'prune')
+        git(self.repo, 'branch', '-q', '-D', 'feature/x-2')
+        before = self.state_file('s2')
+        out = self.resume_flow()
+        self.assertEqual(guard.current_branch(one), 'feature/x-1')
+        self.assertTrue((one / PLAN_REL).is_file())
+        self.assertEqual(list(self.resumed(out)), ['s1'])
+        [refused] = out['refused_sessions']
+        self.assertEqual(refused['session'], 's2')
+        self.assertIn('is gone', refused['reason'])
+        self.assertFalse(two.exists())
+        self.assertEqual(self.state_file('s2'), before)
+
+    def test_a_checkout_on_another_branch_starts_no_session(self):
+        self.session('r1')
+        self.halted()
+        git(self.repo, 'checkout', '-q', '-b', 'other')
+        before = self.state_file('r1')
+        out = self.resume_flow()
+        [refused] = out['refused_sessions']
+        self.assertIn('is on other, not on', refused['reason'])
+        self.assertEqual((self.launched, self.state_file('r1')), ([], before))
+
+    def test_ticked_work_with_no_commit_is_refused_and_changes_nothing(self):
+        self.session('r1')
+        self.halted()
+        plan = self.repo / PLAN_REL
+        plan.write_text(PLAN_TEXT.replace('[ ]', '[x]'), encoding='utf-8')
+        (self.repo / 'src.py').write_text('done = True\n', encoding='utf-8')
+        out = self.resume_flow()
+        [refused] = out['refused_sessions']
+        self.assertIn('src.py', refused['reason'])
+        self.assertEqual(self.launched, [])
+        self.assertIn('[x]', plan.read_text(encoding='utf-8'))
+        self.assertTrue((self.repo / 'src.py').is_file())
+
+    def test_a_pause_in_a_plan_change_or_side_work_resumes_no_story_of_a_batch(self):
+        self.session('r1')
+        self.pause()
+        side_task = {'id': 's1', 'state': 'running'}
+        with mock.patch.object(changeapply, 'owns', return_value=True), \
+                mock.patch.object(side, 'tasks_of', return_value={'s1': side_task}):
+            out = self.resume_flow()
+        self.assertEqual((out['resumed_sessions'], out['refused_sessions'],
+                          out['stopped_side_tasks'], self.launched), ([], [], [], []))
+
+
+class Folders(SessionCase):
+    """The conductor makes the removed worktree of a story again."""
+
+    def test_a_story_with_work_gets_its_folder_again_or_one_question(self):
+        step = self.epic()['1']
+        one = Path(step['worktree'])
+        self.assertFalse(conductstart.folder_gone(step, {'ask': None}))
+        shutil.rmtree(one)
+        self.assertTrue(conductstart.folder_gone(step, {'ask': None}))
+        for state in ('queued', 'done', 'failed', 'blocked'):
+            self.assertFalse(conductstart.folder_gone(dict(step, state=state), {'ask': None}))
+        conflict = dict(step, state='blocked', conflicts=['a'])
+        self.assertTrue(conductstart.folder_gone(conflict, {'ask': None}))
+        self.assertFalse(conductstart.folder_gone(step, {'ask': {'qid': 'f.q1'}}))
+
+        def again():
+            return conductstart.folder_again(self.flow, '1', str(one), step['branch'],
+                                             lambda why: {'asked': why})
+        self.assertEqual(again(), (True, None))
+        self.assertTrue((one / PLAN_REL).is_file())
+        shutil.rmtree(one)
+        git(self.repo, 'worktree', 'prune')
+        git(self.repo, 'branch', '-q', '-D', step['branch'])
+        self.assertEqual(again(), (False, {'asked': 'branch-gone'}))
+        self.assertFalse(one.exists())
+
+
+class Reviewer(CommandCase):
+    """A run that a stop or a pause ended takes the reviewer setting of now."""
+
+    def reviewer(self, rest, cli_args, usable, source='r1', repo_args=()):
+        with flows.edit_flow(self.flow) as info:
+            info.update(halt={'sessions': ['r1']}, cli_args=list(repo_args))
+        review = {'code_review': {'tool': 'codex', 'usable': usable, 'reason': 'no login'}}
+        with mock.patch.object(sessions, 'review_capability', return_value=review), \
+                mock.patch.object(sessions.gate, 'effective_config', return_value={}):
+            return sessions.reviewer_of_now(source, {'flow': self.flow, 'kind': 'run'}, rest,
+                                            cli_args, str(self.repo))[:2]
+
+    def test_the_flag_that_the_driver_added_goes_with_the_new_setting(self):
+        rest = ['--no-color', PLAN_REL, NO_REVIEW]
+        self.assertEqual(self.reviewer(list(rest), [], True), (rest[:2], []))
+        self.assertEqual(self.reviewer(list(rest), [], False), (rest, []))
+        # the rule that skipped the review after a limit added it to the flags of the run
+        conductrec.update_story(self.flow, 'simple', limit_rule='r1')
+        self.assertEqual(self.reviewer(list(rest), [NO_REVIEW], True), (rest[:2], []))
+
+    def test_a_flag_of_the_user_and_a_session_that_no_stop_ended_stay(self):
+        rest = ['--no-color', PLAN_REL, NO_REVIEW]
+        self.assertEqual(self.reviewer(list(rest), [NO_REVIEW], True, repo_args=[NO_REVIEW]),
+                         (rest, [NO_REVIEW]))
+        self.assertEqual(self.reviewer(list(rest), [], True, source='r9'), (rest, []))
+        extra = ['--no-color', PLAN_REL, '--wait=1s']
+        self.assertEqual(self.reviewer(list(extra), ['--wait=1s'], False),
+                         (['--no-color', PLAN_REL, NO_REVIEW, '--wait=1s'], ['--wait=1s']))
+
+
+class Restored(unittest.TestCase):
+    """What a new supervisor takes over from a session that a pause ended."""
+
+    class Sup(restore.RestoreMixin):
+        def __init__(self, sdir, meta):
+            self.sdir, self.meta, self.state = sdir, meta, {}
+            self.restored = self.dropped_login = None
+
+    def test_a_paused_source_gives_its_prompt_and_its_login_pause_only(self):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        prompt = {'id': 3, 'kind': 'choice', 'question': 'Which?', 'options': ['A', 'B']}
+        login = {'tool': 'claude', 'qid': 'f.q1', 'since': 1}
+        old = {'status': 'stopped', 'paused': True, 'held_prompt': prompt, 'login': login,
+               'restarts': [1], 'limit': {'since': 1}, 'network': {'since': 1}}
+        (root / 'old').mkdir()
+        common.write_json(root / 'old' / 'state.json', old)
+        sup = self.Sup(root / 'new', {'restore_from': 'old'})
+        source, prior = sup.prior_state()
+        self.assertEqual((source, prior),
+                         ('old', {'held_prompt': prompt, 'login': login, 'of_pause': True}))
+        sup.restore_state(source, prior)
+        self.assertEqual(sup.state['login'], login)
+        self.assertEqual(sup.state['restored_prompt']['prompt_id'], 3)
+        self.assertEqual([k for k in ('restarts', 'limit', 'network', 'lost') if k in sup.state],
+                         [])
+        common.write_json(root / 'old' / 'state.json', dict(old, paused=False))
+        self.assertIsNone(self.Sup(root / 'new', {'restore_from': 'old'}).prior_state())
 
 
 class Followed(unittest.TestCase):

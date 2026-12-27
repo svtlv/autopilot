@@ -88,6 +88,9 @@ ASKS = {  # why: (options, reason, the option that the SIMPLE story recommends o
     'worktree': ([STOP_FLOW, TRY_AGAIN],
                  'the worktree of the story did not open, or the work of an open merge in it is '
                  'not saved; the flow decision log has the reason', None),  # an epic only
+    'branch-gone': ([STOP_FLOW, TRY_AGAIN],
+                    'the branch of the removed worktree is gone; restore the branch, then try '
+                    'again', None),
     'plan-start': ([STOP_FLOW, TRY_AGAIN],
                    'the plan session of the story did not start; the flow decision log has the '
                    'reason', ON),
@@ -117,6 +120,9 @@ def ask_text(why, flow, sid, session=None):
     if why == 'worktree':
         return (f'The conductor of flow {flow} could not open the worktree of story {sid}. '
                 'Stop the flow, or try again?')
+    if why == 'branch-gone':
+        return (f'The worktree of story {sid} of flow {flow} is gone, and so is its branch. '
+                'Restore the branch and try again, or stop the flow?')
     if why == 'plan-start':
         return (f'The conductor of flow {flow} could not start the plan session of story {sid}. '
                 'Stop the flow, or try again?')
@@ -228,7 +234,14 @@ def advance(conductor, rec, info):
 def visit(conductor, sid, step, story, rec, info, ready):
     """One step of the story sid; None, or the result of the stop path."""
     flow = conductor.flow
-    if conductend.end_stage(flow, sid, story, step) or changeapply.owns(flow, sid):
+    if conductend.end_stage(flow, sid, story, step):
+        return None
+    if conductstart.folder_gone(step, story):
+        there, out = conductstart.folder_again(flow, sid, step['worktree'], step['branch'],
+                                               functools.partial(ask, conductor, sid))
+        if not there:
+            return out
+    if changeapply.owns(flow, sid):
         return None
     if conductend.owns(story):
         return conductend.visit(conductor, sid, step, story, rec, info)

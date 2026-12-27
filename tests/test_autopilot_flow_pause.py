@@ -419,8 +419,11 @@ class RestoredPause(restore_case.RestoreCase):
                  'prompt_id': 3, 'qid': None}
         sup = self.resumed(self.lost(restored_prompt=asked))
         self.send(sup, 1, stop_after_task=True, pause=True)
-        self.send(sup, 2, stop_after_task=True, by='user')  # a later stop: the pause stays
+        self.send(sup, 2, stop_after_task=True, pause=True)  # sent again: no second line
+        self.send(sup, 3, stop_after_task=True, by='user')  # a later stop: the pause stays
         sup.process_inbox()
+        self.assertEqual([d['text'] for d in common.read_jsonl(sup.sdir / 'decisions.jsonl')
+                          if d['text'].startswith('pause after')], ['pause after the current step'])
         self.assertEqual(sup.state['stop_after'], 'pause')
         self.assertTrue(sup.pause_stop())
         self.assertEqual((sup.state['restored_prompt'], sup.state['paused']), (asked, True))

@@ -4,7 +4,9 @@ A session is lost when its supervisor died before the session ended. The supervi
 again for it continues with the restart counters, the queued stop, an open wait (for a limit, a
 login or the network) with the time of its first loss, and the open prompt. A session that ended
 (done, failed, stopped) gives nothing: its queued stop would stop the new run at once, and its
-spent restart counter would fail it at once.
+spent restart counter would fail it at once. One exception: a session that a pause ended (`paused`)
+gives its `held_prompt`, its `restored_prompt` and its `login` pause, so the new runner asks the
+same prompt and the question keeps its id and pending answer (`flow resume`).
 
 A switch of the chat account ends a supervisor with no end status, so its session reads as lost and
 gives the same state. Only its limit and its login pause do not count any more, with their times:
@@ -28,17 +30,22 @@ RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_r
 # what a new start in the folder of an ended session must not keep
 ENDED_KEYS = ('stop_after', 'stopped_after', 'limit', 'restored_prompt', 'router_warned',
               'login', 'network', 'lost', 'lost_at', 'paused', 'held_prompt')
+# what a new session takes over from a source that a pause ended
+PAUSE_KEPT = ('held_prompt', 'restored_prompt', 'login')
 QUEUE_WAIT_S = 10  # how long the runner may wait for the queue lock
 
 
 class RestoreMixin:
     """Find the state of the lost supervisor, take it over, and say so once."""
 
+    restored_reason = 'its supervisor was lost'  # why the state is taken over
+
     def prior_state(self):
         """(session id, state) of the lost supervisor that this one continues, or None.
 
         A supervisor that ran in this folder before is newer than the session it was resumed
-        from (`restore_from`): when it is lost its state counts, when it ended nothing does.
+        from (`restore_from`): when it is lost its state counts, when it ended nothing does. A
+        source that a pause ended gives its prompt and login pause only (`of_pause` in the state).
         """
         if self.state.get('pid'):
             return (self.sdir.name, dict(self.state)) if session_lost(self.state) else None
@@ -46,7 +53,13 @@ class RestoreMixin:
         if not source:
             return None
         old = read_json(self.sdir.parent / source / 'state.json', {}) or {}
-        return (source, old) if session_lost(old) else None
+        if session_lost(old):
+            return source, old
+        if old.get('status') == 'stopped' and old.get('paused'):
+            kept = {key: old[key] for key in PAUSE_KEPT if old.get(key)}
+            if kept:
+                return source, dict(kept, of_pause=True)
+        return None
 
     def drop_ended_state(self):
         """A session that ended starts again in its own folder: no stop and no wait of its past."""
@@ -69,13 +82,16 @@ class RestoreMixin:
             if prior.get(key) is not None:
                 self.state[key] = prior[key]
         self.drop_old_pause()
+        if prior.get('of_pause'):
+            self.restored_reason = 'its run was paused'
         for key in ('limit', 'login'):  # each one names its tool
             if self.other_account(session, prior.get(key)):
                 dropped = self.state.pop(key, None)
                 if key == 'login':  # report_restored takes its question back
                     self.dropped_login = dropped
-        self.restore_losses(session, prior)
-        waiting = prior.get('waiting')
+        if not prior.get('of_pause'):  # a wait after a pause starts again
+            self.restore_losses(session, prior)
+        waiting = prior.get('waiting') or prior.get('held_prompt')
         if (waiting or {}).get('login'):
             waiting = None  # the prompt of a login pause: the pause asks again (login.py)
         prompt = prior.get('restored_prompt')  # not asked again yet when that one was lost too
@@ -163,7 +179,7 @@ class RestoreMixin:
             kept.append('the network wait')
         log_decision(self.sdir, kind='recovery', by='autopilot',
                      text=f'restored state of {self.restored}',
-                     reason='its supervisor was lost'
+                     reason=self.restored_reason
                             + (f"; kept: {', '.join(kept)}" if kept else ''))
         self.event('restored', session=self.restored, attempt=self.state['attempt'], kept=kept)
 

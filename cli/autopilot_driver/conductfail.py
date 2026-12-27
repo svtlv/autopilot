@@ -45,17 +45,17 @@ Rules:
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
-`decidebudget`, `decidetries`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
+`decidebudget`, `decidetries`, `flows`, `guard`, `questions`, `sessions` and `simplestory`. `changerun`,
 `changeresume`, `conductstart`, `conductstory`, `conductsimple` and `simpleend` import it.
 """
 from . import (
     common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget,
     decidetries, flows, guard, questions, simplestory)
+from .sessions import NO_REVIEW
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
 BUDGET = 'run-budget'          # the driver question of a story when its budget is spent
-NO_REVIEW = '--external-review-tool=none'
 REVIEW_PHASE = 'external review'
 STOP_REASON = 'run-failed decision stopped'
 ENTRY = {'refs': [], 'answered': False, 'answer': None, 'retried': 0, 'grant': False}

@@ -21,9 +21,13 @@ class PauseMixin:
 
     def queue_stop(self, stop, pause):
         """The new `stop_after` of a `stop_after_task` message. A pause stays a pause: a later
-        stop after the task does not let the runner wait."""
+        stop after the task does not let the runner wait. False for a pause that is queued
+        already: `settle_pause` can send it again before the state is saved."""
         queued = self.state.get('stop_after')
+        if stop and pause and queued == PAUSE:
+            return False
         self.state['stop_after'] = stop and (PAUSE if pause or queued == PAUSE else True)
+        return True
 
     def runner_waits(self):
         """True while the runner does no work: it has an open prompt, or it waits in place for a

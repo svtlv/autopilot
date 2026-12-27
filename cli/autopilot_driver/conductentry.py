@@ -31,8 +31,9 @@ Rules:
   of the user, `begin` stops the flow: no `Conductor` runs, and the answer is `idle`.
 - A start of the owner takes such a flow back first (`endpass.take_back`). So an end pass that is at work
   goes on as the conductor too, and this start exits (`busy`).
-- A conductor that runs drops the mark `resuming` of a `flow resume` that a kill stopped after it
-  opened the flow (`flowresume.drop_mark`).
+- A conductor that runs completes a `flow resume` that a kill stopped after it opened the flow: it
+  continues the sessions of the mark `resuming` (`flowresume.finish`), then drops the mark
+  (`flowresume.drop_mark`).
 
 Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `endpass`, `flowcmd`,
 `flowreopen`, `flowresume`, `flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd`,
@@ -102,6 +103,7 @@ def conduct(flow, by='user'):
                         'reason': 'another conductor runs this flow'}
             stopped = by == conductlaunch.END and endpass.begin(flow) == endpass.STOPPED
             if not stopped:
+                flowresume.finish(flow)  # before the drop: it reads the mark
                 flowresume.drop_mark(flow)
                 result = conductor.Conductor(flow, by).run()
         if stopped:  # `begin` stopped the flow: no conductor runs

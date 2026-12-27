@@ -177,27 +177,27 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
   there. `resume_flow` calls `open_flow` under the conductor process lock. Call `finish` there, for
   each resume with the mark. `conductentry.conduct` calls `flowresume.drop_mark` under the same
   lock: call `finish` before it.
-- [ ] Add `flowresume.halt_sessions`. It returns `halt.sessions`. A flow that an older version stopped has no such list, so derive it from saved records. Take each non-decision session of the flow that is `stopped` with an end time (`ended` of `state.json`) at or after the stop time. Do not take a session that ended before the stop or has no end time.
-- [ ] The stop time is `stop.t` of `flow.json`. A second `flow stop` overwrites it, so an earlier `flow stop` note of the flow log wins. Use `halt_sessions` in step 1 of the reopen (Task 4) and in `flow stop`, so a second stop keeps the derived list.
-- [ ] Add `flowresume.finish`: it handles each session of the `resuming` mark one time. `flow resume` calls it. A starting conductor calls it too when a kill left the mark. The mark goes after the conductor start (Task 4).
-- [ ] A session is eligible when all of these are true: it is in the list, it is `stopped` or lost, it is the newest of its resume chain (or has an open resume journal), it has no owner stop mark, it is not a decision model, its story is not ended and no change batch owns it.
-- [ ] Resume with `control.resume_session`, so each check of `control.check_work` stays. Report a refusal and change no file of the run folder.
-- [ ] `control.resume_session` changes the working folder of the process. Run each call inside `decide.in_folder(os.getcwd())`, as `changeresume.start` does. So the conductor does not continue in a story worktree.
-- [ ] `control.check_work` accepts a worktree on another branch. So check each existing worktree before its session starts. It must belong to the repository of the flow and be on the recorded branch (story, epic or run record). Else report it, skip the session and change nothing.
-- [ ] While the mark names a session, `open_prompt_of` keeps its question pending, not stale.
-- [ ] A stopped session with `held_prompt` keeps the identity of its question. `delivery` (`open_prompt_of`, `unsent`, `move`) reads `held_prompt` as the prompt of a lost session. So `move` saves `rebound_prompt`.
-- [ ] `supervisor.restore.prior_state` skips a stopped source. For a source with `held_prompt` or a kept `login`, take only these two values. So the new runner asks the same prompt, and the question keeps its id and pending answer.
+- [x] Add `flowresume.halt_sessions`. It returns `halt.sessions`. A flow that an older version stopped has no such list, so derive it from saved records. Take each non-decision session of the flow that is `stopped` with an end time (`ended` of `state.json`) at or after the stop time. Do not take a session that ended before the stop or has no end time.
+- [x] The stop time is `stop.t` of `flow.json`. A second `flow stop` overwrites it, so an earlier `flow stop` note of the flow log wins. Use `halt_sessions` in step 1 of the reopen (Task 4) and in `flow stop`, so a second stop keeps the derived list.
+- [x] Add `flowresume.finish`: it handles each session of the `resuming` mark one time. `flow resume` calls it. A starting conductor calls it too when a kill left the mark. The mark goes after the conductor start (Task 4).
+- [x] A session is eligible when all of these are true: it is in the list, it is `stopped` or lost, it is the newest of its resume chain (or has an open resume journal), it has no owner stop mark, it is not a decision model, its story is not ended and no change batch owns it.
+- [x] Resume with `control.resume_session`, so each check of `control.check_work` stays. Report a refusal and change no file of the run folder.
+- [x] `control.resume_session` changes the working folder of the process. Run each call inside `decide.in_folder(os.getcwd())`, as `changeresume.start` does. So the conductor does not continue in a story worktree.
+- [x] `control.check_work` accepts a worktree on another branch. So check each existing worktree before its session starts. It must belong to the repository of the flow and be on the recorded branch (story, epic or run record). Else report it, skip the session and change nothing.
+- [x] While the mark names a session, `open_prompt_of` keeps its question pending, not stale.
+- [x] A stopped session with `held_prompt` keeps the identity of its question. `delivery` (`open_prompt_of`, `unsent`, `move`) reads `held_prompt` as the prompt of a lost session. So `move` saves `rebound_prompt`.
+- [x] `supervisor.restore.prior_state` skips a stopped source. For a source with `held_prompt` or a kept `login`, take only these two values. So the new runner asks the same prompt, and the question keeps its id and pending answer.
   - Note from Task 2: a pause before the new runner asked leaves `restored_prompt` and no `held_prompt`. Take `restored_prompt` from such a source too. A session that a pause ended has `paused` in `state.json`.
-- [ ] A changed setting applies after the resume. `sessions.resumed_command` reuses the old arguments. For a source in `halt.sessions`, drop each `--external-review-tool=none` that the driver added.
-- [ ] The driver added the flag when it is in `argv` but not in `cli_args`. It also added it for the run that `limit_rule` of the story record names. Then apply the reviewer rule of `new_command` with the configs of now. A flag of the user stays.
-- [ ] Before a session resumes, make its removed worktree again from its branch, at the same path, with the repository configs (story, epic and SIMPLE run worktrees). Check the owner mark of the branch.
-- [ ] In the conductor, a story that is not ended and has no worktree folder gets it again. When the branch is gone, ask one question `branch-gone` (`Stop the flow`, `Try again`) that names the story. Skip its session.
-- [ ] List in the output each worktree with uncommitted or untracked changes. Discard and overwrite nothing.
-- [ ] Write tests: a SIMPLE flow and an epic with two runs (each run continues one time, also after a kill in the resume); a stop during a task, during a review and with an open merge; uncommitted changes; a removed worktree; a lost branch; queued stories; ticked work with no commit (refused and reported); `AP stop` sessions stay; a pause during a plan change and during side work.
-- [ ] Write tests: after `flow stop`, `flow resume` continues the sessions that `flow stop` ended. A stopped flow record of an older version (no `halt`): its sessions resume, and a session that ended before the stop does not.
-- [ ] Write tests: a pause at a prompt, an answer during the pause, then `flow resume`. The question keeps its id and the runner gets the answer. A login question survives too.
-- [ ] Write tests: the working folder is the same after `finish`. A checkout that changed branches during the pause is reported and starts no session. A new reviewer setting gives a new run with no old `none` flag.
-- [ ] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_flow_resume_proc tests.test_autopilot_conductor_story tests.test_autopilot_resume` - must pass.
+- [x] A changed setting applies after the resume. `sessions.resumed_command` reuses the old arguments. For a source in `halt.sessions`, drop each `--external-review-tool=none` that the driver added.
+- [x] The driver added the flag when it is in `argv` but not in `cli_args`. It also added it for the run that `limit_rule` of the story record names. Then apply the reviewer rule of `new_command` with the configs of now. A flag of the user stays.
+- [x] Before a session resumes, make its removed worktree again from its branch, at the same path, with the repository configs (story, epic and SIMPLE run worktrees). Check the owner mark of the branch.
+- [x] In the conductor, a story that is not ended and has no worktree folder gets it again. When the branch is gone, ask one question `branch-gone` (`Stop the flow`, `Try again`) that names the story. Skip its session.
+- [x] List in the output each worktree with uncommitted or untracked changes. Discard and overwrite nothing.
+- [x] Write tests: a SIMPLE flow and an epic with two runs (each run continues one time, also after a kill in the resume); a stop during a task, during a review and with an open merge; uncommitted changes; a removed worktree; a lost branch; queued stories; ticked work with no commit (refused and reported); `AP stop` sessions stay; a pause during a plan change and during side work.
+- [x] Write tests: after `flow stop`, `flow resume` continues the sessions that `flow stop` ended. A stopped flow record of an older version (no `halt`): its sessions resume, and a session that ended before the stop does not.
+- [x] Write tests: a pause at a prompt, an answer during the pause, then `flow resume`. The question keeps its id and the runner gets the answer. A login question survives too.
+- [x] Write tests: the working folder is the same after `finish`. A checkout that changed branches during the pause is reported and starts no session. A new reviewer setting gives a new run with no old `none` flag.
+- [x] Run `python3 -m unittest tests.test_autopilot_flow_resume tests.test_autopilot_flow_resume_proc tests.test_autopilot_conductor_story tests.test_autopilot_resume` - must pass.
 
 ### Task 6: `Keep the flow paused` after a paused run
 
