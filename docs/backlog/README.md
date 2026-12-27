@@ -62,7 +62,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
   A publish of a stopped run writes the names of files that are not committed into the request body.
-  After a stop, the report can still ask for `Try again` or a requeue, and the driver refuses both.
 - [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md) (P2).
   Without the rule `skip-review`, a weekly Codex limit stops a run with a question.
 - [Name no `log_dir` as a cause of an agrouter log that is not found](20261225-autopilot-report-reference-names-log-dir.md) (P3).
@@ -77,6 +76,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
+- [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
+  The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 
 ## Later (`worth: later`)
 
@@ -166,5 +167,3 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 [Autopilot 2.2.0](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/designs/completed/20261209-autopilot-ralphex-design-step.md) is implemented in [PR #41](https://github.com/svtlv/cc-stuff/pull/41). Its residual records are in the lists above.
 
 Persistent ralphex session resume belongs to the ralphex repository. Its worktree restart and progress-preservation gaps remain separate outcomes.
-- [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
-  The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.

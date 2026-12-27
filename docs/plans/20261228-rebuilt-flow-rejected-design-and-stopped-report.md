@@ -179,8 +179,10 @@ flow rebuild ─► flow.json ─► conductor.json ─► conductor
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
-- [ ] Confirm that each criterion of the three items has a passing test or its document text.
-- [ ] Confirm that the three items and their index lines are gone.
-- [ ] Run `python3 scripts/run_tests.py`.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
+- [x] Confirm that each criterion of the three items has a passing test or its document text.
+- [x] Confirm that the three items and their index lines are gone.
+- [x] Run `python3 scripts/run_tests.py`.
+- [x] Run `python3 scripts/validate_plugins.py`.
+  - Note: the unit run had 2230 tests, 2 skipped (Windows only) and no failure.
+  - Note: `docs/backlog/README.md` kept one description line of a removed item, and the new item was at the end of the file. Both are corrected.
