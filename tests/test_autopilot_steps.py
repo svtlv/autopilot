@@ -17,8 +17,8 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, journal, netwait, prhost, publish, rebuild, remotes, report, reportfacts, steps)
+    cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
+    flows, hostenv, journal, netwait, prhost, publish, rebuild, remotes, report, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -116,6 +116,8 @@ def created(calls, url_of, head, base, body):
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
     if '--draft' in args:
         no_drafts()
+    while any(p['url'] == url_of(10 + n) for p in prs):  # a test can clear the call log
+        n += 1
     url = url_of(10 + n)
     prs.append({'url': url, 'head': head, 'base': base, 'draft': '--draft' in args, 'body': body,
                 'state': 'open', 'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
@@ -421,6 +423,68 @@ class FlowCleanup(EpicRepo):
         saved = self.flow_json(flow)['publish']
         self.assertEqual((saved['draft'], saved['ready']), (True, True))  # wanted, but not a draft
         self.assertIsNone(reportfacts.asked_draft(self.flow_json(flow)))
+
+    def requests(self):
+        return json.loads(self.prs.read_text(encoding='utf-8'))
+
+    def set_requests(self, *requests):
+        self.prs.write_text(json.dumps(list(requests)), encoding='utf-8')
+
+    def creates(self):
+        return sum(1 for call in self.gh() if call[:2] == ['pr', 'create'])
+
+    def test_a_publish_by_hand_after_a_closed_request_opens_no_new_one(self):
+        flow, wt = self.published()
+        name = self.flow_json(flow)['publish']['session']
+        [request] = self.requests()
+        self.set_requests({**request, 'state': 'closed'})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
+                         (None, 'closed', request['url'], 1))
+        self.assertEqual(out['skipped'], f"no new pull request: {request['url']} of {self.BRANCH} "
+                                         f'is closed: {prhost.REOPEN}')
+        self.set_requests(request)  # the owner opens it again
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], out['skipped'], self.creates()),
+                         (request['url'], None, 1))
+
+    def test_a_merged_final_request_gives_the_step_of_the_owner(self):
+        flow, wt = self.published()
+        name = self.flow_json(flow)['publish']['session']
+        [request] = self.requests()
+        old, tip = git(self.repo, 'rev-parse', self.branch), git(wt, 'rev-parse', 'HEAD')
+        step = (f'open a new request of {self.BRANCH} into {self.branch} on the host, then run '
+                'the publish command again')
+        for oid, base, what in (
+                (old, self.branch, f'is merged without the commit {tip[:12]}'),
+                (tip, 'release', f'is merged into release, not into {self.branch}')):
+            with self.subTest(what=what):
+                self.set_requests({**request, 'state': 'merged', 'oid': oid, 'base': base})
+                out = self.publish(name, wt)
+                self.assertEqual((out['pr'], out['request_step'], self.creates()), (None, step, 1))
+                self.assertEqual(out['skipped'], f"no new pull request: {request['url']} of "
+                                                 f'{self.BRANCH} {what}: {step}')
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.set_requests(*self.requests(), {**request, 'url': opened})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], self.creates()), (opened, 1))
+        self.assertEqual(self.flow_json(flow)['publish']['pr'], opened)
+
+    def test_a_run_on_the_branch_of_the_flow_start_publishes_into_its_source(self):
+        git(self.repo, 'branch', 'release', self.branch)
+        git(self.repo, 'push', '-q', str(self.remote), 'release')
+        git(self.repo, 'checkout', '-qb', self.BRANCH, 'release')
+        flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
+        self.assertEqual(self.flow_json(flow)['base_branch'], self.BRANCH)
+        self.work(self.repo, {'cache.txt': 'c\n'}, 'the cache')
+        name = self.session(flow, None, self.repo)
+        sdir = self.state / 'sessions' / name
+        meta = json.loads((sdir / 'session.json').read_text(encoding='utf-8'))
+        meta.update(step=None, design=None)
+        (sdir / 'session.json').write_text(json.dumps(meta), encoding='utf-8')
+        out = self.publish(name, self.repo)
+        self.assertEqual((out['base'], out['pr']['base'], self.requests()[0]['base']),
+                         ('release', 'release', 'release'))
 
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
@@ -777,9 +841,40 @@ class PublishRules(PublishRulesBase):
         out = steps.publish_epic(self.flow, close=False)
         self.assertEqual((out['pr']['url'], self.creates()), (url, 1))
         self.change(state='closed')
-        out = steps.publish_epic(self.flow)  # `design publish` by hand
-        self.assertTrue(out['pr']['created'])
-        self.assertEqual((self.recorded(branch), self.creates()), (out['pr']['url'], 2))
+        out = steps.publish_epic(self.flow)  # `design publish` by hand: the same rules
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], out['flow_done']),
+                         (None, 'closed', url, False))
+        self.assertEqual(out['skipped'], f'no new pull request: {url} of {branch} is closed: '
+                                         f'{prhost.REOPEN}')
+        self.assertEqual((self.recorded(branch), self.creates()), (url, 1))
+
+    def test_a_merged_epic_request_gives_the_step_of_the_owner(self):
+        first = steps.publish_epic(self.flow)
+        url, branch = first['pr']['url'], first['epic']
+        old, tip = git(self.repo, 'rev-parse', self.branch), git(self.repo, 'rev-parse', branch)
+        step = (f'open a new request of {branch} into {self.branch} on the host, then run the '
+                'publish command again')
+        for oid, base in ((old, self.branch), (tip, 'release')):
+            with self.subTest(base=base):
+                self.change(state='merged', oid=oid, base=base)
+                out = steps.publish_epic(self.flow)
+                self.assertEqual((out['pr'], out['request_step'], self.creates()), (None, step, 1))
+                self.assertIn(f'{url} of {branch} is merged', out['skipped'])
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.prs.write_text(json.dumps(self.requests() + [
+            {**self.requests()[0], 'url': opened, 'state': 'open', 'base': self.branch}]),
+            encoding='utf-8')
+        out = steps.publish_epic(self.flow)
+        self.assertEqual((out['pr']['url'], self.recorded(branch), self.creates()),
+                         (opened, opened, 1))
+
+    def test_the_request_from_the_pushed_commits_opens_none_after_a_closed_one(self):
+        url = steps.publish_epic(self.flow, close=False)['pr']['url']
+        self.change(state='closed')
+        out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
+                         (None, 'closed', url, 1))
+        self.assertTrue(problem.endswith(prhost.REOPEN), problem)
 
 
 class StoppedMerge(PublishRulesBase):

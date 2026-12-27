@@ -166,7 +166,7 @@ def pushed_request(flow, info):
             if state in flows.HELD_STATES:
                 return {}, f'the flow is {state}: no remote write'
             made = prhost.open_pr(wt, url, branch, base, title, body, True, strict=True, flow=flow,
-                                  commit=sha, normal=True)
+                                  commit=sha, normal=True, final=True)
             if not made['pr']:
                 return made, made['skipped']
             with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later

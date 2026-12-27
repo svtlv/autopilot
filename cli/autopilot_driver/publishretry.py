@@ -25,6 +25,9 @@ Rules:
 - The action of the owner is also right when no question is left to answer: a timer blocked the
   story, or the flow ended. The action of a story names its requeue command (`story_action`). The
   run of a SIMPLE flow gives its own action (`by_hand`): it names the run branch.
+- A closed or merged final request (the epic and SIMPLE) gives its own action (`request_step` of
+  the result, from `prhost.existing_pr`), also in place of `by_hand`: a publish by hand opens no
+  new request.
 - The problem of a publish of the epic names its branch and the reason (`epic_words`). Its action is
   also right after the end of the flow.
 - The draft state of the final request (`finalpr`) also goes through `attempt`. Its problem has its
@@ -72,9 +75,10 @@ def attempt(flow, subject, cause, call, offline, skipped, own_closed=False, own_
     offline(problem): True for a lost network. skipped: the work that does not run when no try is
     left. own_closed: the caller writes its own problem for a closed request. own_only: a success
     solves the problem of this cause only. by_hand(): the action of the owner in the problem; None:
-    the one of `failure`, with action when no request blocks the publish. what: what the problem says
-    happened, as a text or as a function of the problem of the call (None: no call ran). what None:
-    the caller writes the problem. quiet: the states of the flow in which a failed try counts nothing.
+    the one of `failure`, with action when no request blocks the publish. The `request_step` of a
+    final request comes before both. what: what the problem says happened, as a text or as a
+    function of the problem of the call (None: no call ran). what None: the caller writes the
+    problem. quiet: the states of the flow in which a failed try counts nothing.
     """
     key = (flow, STEP, subject, cause)
     view = retry.check(*key)
@@ -129,7 +133,8 @@ def failure(flow, subject, cause, view, skipped, out=None, by_hand=None, what=NO
     elif state == 'merged':
         what = 'the pull request was merged without the published commit'
         action = 'run the publish command by hand'
-    action = by_hand() if by_hand else action
+    # the final request (`request_step`): the owner acts on the host, not with a publish by hand
+    action = (out or {}).get('request_step') or (by_hand() if by_hand else action)
     retry.problem(flow, STEP, subject, cause, what, tries=view['tries'], skipped=skipped,
                   action=': '.join(filter(None, (action, url))))
 

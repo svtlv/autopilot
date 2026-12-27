@@ -27,6 +27,8 @@ TEMPORARY_RE = re.compile(
 # the error of a host with no draft requests (gh), and of an old gh or glab with no such option
 NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft',
              'unknown flag: --undo')
+# the step of the owner for a closed final request: a publish by hand opens no new one
+REOPEN = 'open the pull request again on the host'
 # the state words of gh and glab; a `locked` merge request is one that GitLab merges now
 STATES = {'open': 'open', 'opened': 'open', 'locked': 'open', 'merged': 'merged',
           'closed': 'closed'}
@@ -253,17 +255,22 @@ def has_commit(folder, head, commit):
         ['git', 'merge-base', '--is-ancestor', commit, head], cwd=folder)[0] == 0)
 
 
-def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False):
+def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False,
+                final=False):
     """The request of branch that a publish has to respect: (pr, None) to use it, (None, None)
     when a new one may open, (None, blocked) when no new one may open. PrLookupError when the
     host cannot be read.
 
-    By hand (commit None) only an open request counts. The conductor gives the commit that it
-    pushed, and the request of `find` counts in each state: an open one is used, a merged one is
-    used when its head has the commit, and a closed one or a merged one without it blocks.
-    strict (the requests of a design): BaseMismatch for an open request into another base, and a
-    merged request into another base blocks, because base does not have its work.
-    blocked: {'skipped' (the reason), 'request_state', 'request_url'}.
+    With no commit (a story or a run with no flow, published by hand) only an open request
+    counts. With the pushed commit (the conductor, and each publish of a final request), the
+    request of `find` counts in each state: an open one is used, a merged one is used when its
+    head has the commit, and a closed one or a merged one without it blocks. strict (the requests
+    of a design): BaseMismatch for an open request into another base.
+    final (the one final request of a flow): the owner acts on the host, not with a publish by
+    hand. A merged request into another base blocks when strict or final: base does not have its
+    work.
+    blocked: {'skipped' (the reason), 'request_state', 'request_url'}, and for a final request
+    'request_step' (the step of the owner).
     """
     found = open_pr_of(folder, host, branch, url) if commit is None \
         else find(flow, folder, host, branch, url)
@@ -272,32 +279,37 @@ def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False
     state = found.get('state', 'open')  # `open_pr_of` gives only open requests
     if state == 'open':
         return reuse_pr(found, branch, base, strict), None
-    what = f'is {state}: open it again, or run the publish command by hand'
+    what = f'is {state}'
+    step = REOPEN if final else 'open it again, or run the publish command by hand'
     if state == 'merged':
         if not has_commit(folder, found['head'], commit):
-            what = f'is merged without the commit {commit[:12]}: run the publish command by hand'
-        elif strict and found['base'] != base:
-            what = f"is merged into {found['base']}, not into {base}: run the publish command by hand"
+            what = f'is merged without the commit {commit[:12]}'
+        elif (strict or final) and found['base'] != base:
+            what = f"is merged into {found['base']}, not into {base}"
         else:
             return reuse_pr(found, branch, base), None
+        # a merged request cannot open again: `find` takes the new open one in its place
+        step = f'open a new request of {branch} into {base} on the host, then run the publish ' \
+            'command again' if final else 'run the publish command by hand'
     # the URL comes first: the conductor keeps only the start of a long message
-    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}",
-                  'request_state': state, 'request_url': found['url']}
+    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}: {step}",
+                  'request_state': state, 'request_url': found['url'],
+                  **({'request_step': step} if final else {})}
 
 
 def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None,
-            normal=False):
+            normal=False, final=False):
     """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
-    that blocks a new one also 'request_state' and 'request_url'.
+    that blocks a new one also 'request_state' and 'request_url' (and 'request_step').
 
-    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
-    and strict). The request that is used or opened is recorded at once (`remember`). normal: see
-    `create_pr`.
+    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit,
+    strict and final). The request that is used or opened is recorded at once (`remember`). normal:
+    see `create_pr`.
     """
     host, why = pr_tool(folder, url)
     if why:
         return {'pr': None, 'skipped': why}
-    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict)
+    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict, final)
     if blocked:
         return {'pr': None, **blocked}
     skipped = None

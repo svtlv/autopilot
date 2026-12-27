@@ -474,12 +474,14 @@ def push_run(args, sdir, meta, st, story, ops):
         """The request of the branch that this publish respects (`prhost.existing_pr`): the one
         that it reuses, or the reason of no new one. None when a new one may open. One that an
         earlier run of this operation created (the journal holds its intent) counts as created
-        by it. By hand only an open request counts; the conductor reads it in each state."""
+        by it. A story publish by hand, and a run with no flow, see only an open request. The
+        conductor and the final request of a flow (a run with no story) read it in each state."""
         if why:
             return None
+        every = by_model or getattr(args, 'conductor', False) or (not story and meta.get('flow'))
         pr, blocked = prhost.existing_pr(
-            meta.get('flow'), folder, host, branch, url, base,
-            local if by_model or getattr(args, 'conductor', False) else None, strict=bool(story))
+            meta.get('flow'), folder, host, branch, url, base, local if every else None,
+            strict=bool(story), final=not story)
         if blocked:
             return {'pr': None, **blocked}
         if not pr:
@@ -521,4 +523,5 @@ def push_run(args, sdir, meta, st, story, ops):
     if reasons and pr and pr.get('created') and pr.get('draft'):
         note = 'opened as a draft: ' + '; '.join(reasons)
     return finish(skipped, note=note, complete=bool(pr or why), pr=pr,
-                  **{k: made[k] for k in ('request_state', 'request_url') if k in made})
+                  **{k: made[k] for k in ('request_state', 'request_url', 'request_step')
+                     if k in made})

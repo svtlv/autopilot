@@ -1141,6 +1141,9 @@ class Checks(GateCase):
         why, q = self.epic_ask()
         self.assertEqual(why, 'epic-user')
         self.assertEqual(self.decisions(CI), [])  # no model starts
+        [problem] = [found for found in retry.problems(self.flow).values()
+                     if found['class'] == conductasks.PROOF]
+        self.assertEqual(problem['action'], f'{prhost.REOPEN}: {EPIC_PR}')
         self.assertEqual(q['question'], conductasks.epic_text('epic-user', self.flow))
         self.assertIsNone(self.step())
         self.head_checks(run_check('SUCCESS'))

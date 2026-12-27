@@ -568,6 +568,27 @@ class LaterEnd(FailedCase):
         self.assertIsNone(flowreopen.blocker(self.flow))
         flowreopen.reopen(self.flow, run=self.NEWER)
 
+    def refused_publish(self, **fields):
+        """The request of the failed run changes on the host, then the publish of a done run: the
+        URL of the request and the action in the problem."""
+        self.assertEqual(self.ends(), 'incomplete')
+        self.runs_again('done')  # first: a merged final request lets no flow open again
+        found = self.request()
+        self.prs.write_text(json.dumps([{**found, **fields}]), encoding='utf-8')
+        for _ in range(3):
+            self.assertIsNone(self.step())  # the question of the publish waits
+        self.assertEqual(len(self.creates()), 1)
+        return found['url'], self.problems()['publish']['action']
+
+    def test_a_closed_request_gives_the_step_of_the_owner(self):
+        url, action = self.refused_publish(state='closed')
+        self.assertEqual(action, f'{prhost.REOPEN}: {url}')  # no publish by hand
+
+    def test_a_merged_request_gives_the_step_of_the_owner(self):
+        url, action = self.refused_publish(state='merged')
+        self.assertEqual(action, f'open a new request of {self.BRANCH} into {self.branch} on the '
+                                 f'host, then run the publish command again: {url}')
+
     def test_a_done_run_removes_the_list_and_makes_the_request_ready(self):
         self.assertEqual(self.ends(), 'incomplete')
         self.runs_again('done')

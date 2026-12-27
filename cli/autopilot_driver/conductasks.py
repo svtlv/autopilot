@@ -10,10 +10,11 @@ of the epic step recommends the option that lets the flow go on, and a timer tak
 `epic-user` has no such option.
 
 Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `epicstory`, `flows`,
-`retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`, `conductepic` and
-`publishretry` import it.
+`prhost`, `retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`,
+`conductepic` and `publishretry` import it.
 """
-from . import ciwait, conductfail, conductfix, conductpush, epicstory, flows, retry, simplestory
+from . import (
+    ciwait, conductfail, conductfix, conductpush, epicstory, flows, prhost, retry, simplestory)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -153,6 +154,8 @@ def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
     """The problem of the commit sha that has no proof, also for the story `epic`. pr: its request;
     skipped: the work that does not run. For the other parameters, see `conductend.no_proof`."""
     what, action, names = WITH_NO_PROOF[key]
+    if key == 'closed' and sid == epicstory.EPIC_ID:  # a publish by hand opens no new one
+        action = prhost.REOPEN
     entry = entry or {}
     action = ': '.join(filter(None, (action, pr)))
     if sid in ((flows.load_flow(flow) or {}).get('steps') or {}):  # the story is blocked
