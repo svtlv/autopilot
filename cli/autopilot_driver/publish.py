@@ -236,6 +236,8 @@ def push_run(args, sdir, meta, st, story, ops):
             try:  # no request now: an older one must not make the new commit mergeable
                 record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=kept,
                             drop=('pr_skipped',) if kept else ('pr',) if no_tool else NO_PR,
+                            # what `design merge` reads for a stopped story
+                            published_ready={'sha': out.get('published_sha'), 'reasons': reasons},
                             pr_skipped=NO_TOOL if no_tool else None, session=sdir.name,
                             published_session=sdir.name,
                             published_status=st.get('status') or 'unknown',

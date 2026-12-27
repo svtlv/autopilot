@@ -627,6 +627,19 @@ class PublishRules(EpicRepo):
         self.assertIsNone(problem)
         return out
 
+    def test_a_publish_records_the_readiness_of_the_pushed_commit(self):
+        self.published()
+        step = self.flow_json(self.flow)['steps']['1']
+        tip = git(step['worktree'], 'rev-parse', 'HEAD')
+        self.assertEqual(step['published_ready'], {'sha': tip, 'reasons': []})
+
+    def test_a_publish_of_a_stopped_story_records_why_it_is_not_ready(self):
+        plan = {'docs/plans/20261201-story.md': '# Story\n\n### Task 1: one\n\n- [ ] one\n'}
+        wt, _ = self.story(self.flow, '1', plan, status='stopped')
+        ready = self.flow_json(self.flow)['steps']['1']['published_ready']
+        self.assertEqual(ready['sha'], git(wt, 'rev-parse', 'HEAD'))
+        self.assertTrue([r for r in ready['reasons'] if r.startswith('1 open boxes')], ready)
+
     def test_each_publish_records_its_request(self):
         step, name, url = self.published()
         self.assertEqual(self.recorded(step['branch']), url)
