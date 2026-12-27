@@ -15,14 +15,17 @@ Rules:
 - A record of another request does not count, as in `conductci.merge_ci`.
 - The driver has no CI wait for a SIMPLE flow (`checks_unread`), and it does not watch the final
   request after the end of the flow. So an approval or a merge that came later is not here.
+- A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
+  problem is that command. The fact of the problem and each missing approval stay.
 
-Layer: it imports `common`, `conductrec`, `epicstory`, `flowdone`, `retry` and `simplestory`.
+Layer: it imports `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
+`simplestory`.
 `report` imports it.
 """
 import os
 import time
 
-from . import common, conductrec, epicstory, flowdone, retry, simplestory
+from . import common, conductrec, epicstory, flowdone, flows, retry, simplestory
 
 # the states of a check in the report, in this order. Each one is a list of a CI record
 CHECK_STATES = ('passed', 'failed', 'skipped', 'permitted', 'unavailable', 'unfinished')
@@ -30,6 +33,8 @@ LISTS = {'failed': 'failures'}  # the list with another name: `failed` of a reco
 MISSING = ('failed', 'unavailable', 'unfinished')  # a required check in one of them holds the merge
 APPROVAL = 'approval'  # the state of `required_left` for a missing approval
 APPROVE = 'get the missing approval of the pull request: {}'
+# the action of each open problem of a stopped flow. `flow resume` refuses a `stopping` flow
+RESUME = 'when the flow is stopped, continue it: AP flow resume --flow {}'
 # why the final request is a draft, or why it is not one
 READY_BY_PERSON = 'a person marked the draft ready'
 NO_HOST_DRAFTS = 'the host has no draft requests'
@@ -53,6 +58,10 @@ def facts(flow, info):
     notes = retry.problems(flow) if info else {}
     info = info or {}
     problems, left = problem_rows(notes), required_left(rec, info)
+    if info.get('state') in flows.STOP_STATES:
+        for row in problems:
+            if row['state'] == retry.OPEN:
+                row['action'] = RESUME.format(flow)
     return {'result': info.get('result'), 'pull_request': pull_request(info, notes),
             'problems': problems, 'owner_actions': owner_actions(problems, left),
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),

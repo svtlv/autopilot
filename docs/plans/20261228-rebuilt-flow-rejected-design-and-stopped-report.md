@@ -95,15 +95,15 @@ flow rebuild ─► flow.json ─► conductor.json ─► conductor
 - Delete: `docs/backlog/20261225-autopilot-stopped-flow-actions-need-a-live-flow.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
-- [ ] In `facts`, when the flow state is in `flows.STOP_STATES`, set the action of each open problem row to `when the flow is stopped, continue it: AP flow resume --flow <flow>`. The text says when, because `flow resume` refuses a `stopping` flow (`flowresume.WAIT_STATES`).
-- [ ] Keep the problem facts and the approval lines. `owner_actions` then shows the resume line one time.
-- [ ] Add tests: a `stopping` flow gets the same action line, with the words `when the flow is stopped`.
-- [ ] Add tests: a stopped flow has no `Try again` and no `design step` command; a `done` `incomplete` flow keeps its requeue command.
-- [ ] Describe the rule in `report.md` and in the `report` row of `driver.md`.
-- [ ] Remove the fixed item and its index line.
-- [ ] Run `python3 -m unittest tests.test_autopilot_report tests.test_autopilot_recovery_flows`.
-- [ ] Commit.
+- [x] Rule for this task: each test uses its own new folder from `mktemp -d`. It never deletes or writes the autopilot state folder, a flow file or another worktree.
+- [x] In `facts`, when the flow state is in `flows.STOP_STATES`, set the action of each open problem row to `when the flow is stopped, continue it: AP flow resume --flow <flow>`. The text says when, because `flow resume` refuses a `stopping` flow (`flowresume.WAIT_STATES`).
+- [x] Keep the problem facts and the approval lines. `owner_actions` then shows the resume line one time.
+- [x] Add tests: a `stopping` flow gets the same action line, with the words `when the flow is stopped`.
+- [x] Add tests: a stopped flow has no `Try again` and no `design step` command; a `done` `incomplete` flow keeps its requeue command.
+- [x] Describe the rule in `report.md` and in the `report` row of `driver.md`.
+- [x] Remove the fixed item and its index line.
+- [x] Run `python3 -m unittest tests.test_autopilot_report tests.test_autopilot_recovery_flows`.
+- [x] Commit.
 
 ### Task 3: Write the conductor record in `flow rebuild` and start the conductor
 
