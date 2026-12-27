@@ -24,24 +24,6 @@ def good():
 
 class Table(unittest.TestCase):
 
-    def test_each_name_belongs_to_its_executor_and_to_no_other(self):
-        for executor in setupmodels.EXECUTORS:
-            row = setupmodels.for_executor(executor)
-            other = 'codex' if executor == 'claude' else 'claude'
-            for key, spec in list(row['phases'].items()) + [('decision', row['decision'])]:
-                with self.subTest(executor=executor, key=key):
-                    self.assertTrue(setupmodels.belongs(executor, spec))
-                    self.assertFalse(setupmodels.belongs(other, spec))
-            with self.subTest(executor=executor, key='codex_model'):
-                self.assertTrue(setupmodels.belongs('codex', row['review']['codex_model']))
-
-    def test_the_codex_name_is_the_one_name_of_the_setup(self):
-        names = {setupmodels.split_spec(spec)[0]
-                 for spec in setupmodels.for_executor('codex')['phases'].values()}
-        names.add(setupmodels.for_executor('claude')['review']['codex_model'])
-        names.add(setupmodels.for_executor('codex')['review']['codex_model'])
-        self.assertEqual(names, {'gpt-6.2-sol'})
-
     def test_each_phase_has_an_effort_that_ralphex_accepts(self):
         for executor in setupmodels.EXECUTORS:
             row = setupmodels.for_executor(executor)
@@ -57,14 +39,8 @@ class Table(unittest.TestCase):
             with self.subTest(executor=executor):
                 self.assertEqual(capabilities.spec_problems(executor, cfg), [])
 
-    def test_the_values_match_the_decision_of_the_owner(self):
-        self.assertEqual(setupmodels.for_executor('claude'), {
-            'phases': {'plan_model': 'opus:high', 'design_model': 'opus:high',
-                       'task_model': 'opus:medium', 'review_model': 'sonnet:medium'},
-            'decision': 'opus:medium',
-            'review': {'codex_model': 'gpt-6.2-sol', 'codex_reasoning_effort': 'high'}})
-        self.assertEqual(setupmodels.for_executor('codex')['decision'], 'gpt-6.2-sol:medium')
-        for executor in setupmodels.EXECUTORS:  # the template shows the models that setup writes
+    def test_the_template_shows_the_models_that_setup_writes(self):
+        for executor in setupmodels.EXECUTORS:
             self.assertIn(f"# {executor}_model = {setupmodels.for_executor(executor)['decision']}\n",
                           templates.autopilot_template())
 

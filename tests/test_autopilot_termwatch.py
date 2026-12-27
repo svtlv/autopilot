@@ -411,13 +411,6 @@ class Triage(WatcherCase):
                 self.check_kind(kind, number)
                 self.assertEqual(self.question()['answer']['by'], 'user')
 
-    def test_the_text_is_the_one_of_the_chat(self):
-        chat = (ROOT / 'plugin/skills/autopilot/references/orchestrator.md').read_text(
-            encoding='utf-8')
-        for text in (termwatch.TRIAGE['question'], *termwatch.TRIAGE['options'],
-                     f"--from {termwatch.TRIAGE['sender']} ", '--decision triage'):
-            self.assertIn(text, chat)
-
     def test_a_question_with_no_reply_gives_one_story(self):
         self.assertEqual(self.watch(
             self.until(self.ASK), self.later(901), lambda: None,

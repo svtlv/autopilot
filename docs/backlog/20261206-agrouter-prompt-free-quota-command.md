@@ -5,7 +5,7 @@ where: cli/autopilot_driver/quota.py
 finding_key: agrouter-prompt-free-quota-command
 priority: P3
 ---
-# Add a prompt-free `agrouter quota` command and `readiness` in the decision JSON
+# Add the Autopilot caller step for prompt-free agrouter quota data
 
 ## Evidence
 
@@ -21,13 +21,13 @@ So the probe has three steps: the limit episode, the CLI's own record on disk, a
 
 ## Dependency (svtlv/agrouter)
 
-The `agrouter quota` command is an item of `svtlv/agrouter` that does not exist yet. This item stays open here until that command ships. The new step of Autopilot needs only the command and the `readiness` object. The agrouter item holds these three points (no checkbox here: the work is in the other repository):
+The [agrouter source record](https://github.com/svtlv/agrouter/blob/27055ff315ecd91e8ce625dd9359862d7ae054b4/docs/backlog/20261206-prompt-free-quota-command.md) is proposed in [PR #27](https://github.com/svtlv/agrouter/pull/27). The command has not shipped. Keep this P3 caller item open and blocked on that interface. The source contract below is context, not a second Autopilot deliverable:
 
 - `agrouter quota --cli claude --json` (and `--cli codex`) prints the availability of the account without any model call or classifier call: `status` (`available`, `limited`, `unknown`), the reset time of a limited window, and the reason of an unknown answer.
 - The plain decision JSON of `agrouter` carries the same `readiness` object, so a caller that already runs the router reads it with no second process.
 - The command honors `CLAUDE_CONFIG_DIR` and `CODEX_HOME` of its environment, so it answers for the account of the caller.
 
-The place of the new agrouter item is [the agrouter backlog](https://github.com/svtlv/agrouter/tree/master/docs/backlog).
+The source implementation belongs in [the agrouter backlog](https://github.com/svtlv/agrouter/tree/master/docs/backlog). This item covers only the Autopilot caller step and its fallback behavior.
 
 ## Acceptance criteria
 
@@ -36,5 +36,5 @@ The place of the new agrouter item is [the agrouter backlog](https://github.com/
 
 ## Related work
 
-- [agrouter item `claude-usage-probe-not-reported-on-some-plans.md`](https://github.com/svtlv/agrouter/blob/master/docs/backlog/claude-usage-probe-not-reported-on-some-plans.md): the existing agrouter item for the `not_reported` answer on some plans (for example Claude Ultra). This item does not repeat that problem. It asks only for a prompt-free command and the `readiness` field. The new command needs the fix of that item to give a useful answer on those plans.
+- [Agrouter PR #25](https://github.com/svtlv/agrouter/pull/25) brought the measured Max usage-reply fix into `master` before this review. It removed the former broad usage-probe item. That completed parser work does not provide a quota command. The separate [Ultra evidence record](https://github.com/svtlv/agrouter/blob/27055ff315ecd91e8ce625dd9359862d7ae054b4/docs/backlog/capture-the-ultra-usage-reply.md), proposed in PR #27, keeps that reply unverified. Do not treat every subscription plan as verified or an unknown reply as available.
 - [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md): a shared quota check per account.
