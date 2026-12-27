@@ -163,8 +163,8 @@ def git_summary(repo, branch, base, folder, decisions):
     if published:
         git['published'] = published[-1]['text']
     if base and branch and branch != base.split('/')[-1]:
-        code, commits = common.run_quiet(['git', 'log', '--oneline', '--no-decorate',
-                                          f'{base}..{branch}'], cwd=folder)
+        code, commits = common.run_quiet(['git', 'log', '--no-show-signature', '--oneline',
+                                          '--no-decorate', f'{base}..{branch}'], cwd=folder)
         if code != 0:  # flow cleanup deleted the branch: no error text as commits
             return git
         _, stat = common.run_quiet(['git', 'diff', '--stat', f'{base}...{branch}'], cwd=folder)

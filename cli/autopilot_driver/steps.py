@@ -232,7 +232,7 @@ def commit_on(folder, before, message):
     None: the check of a journal commit step (a kill after the commit, before its marker)."""
     if not before:
         return None
-    code, out = git(folder, 'log', '-1', '--format=%H %P%n%s', 'HEAD')
+    code, out = git(folder, 'log', '--no-show-signature', '-1', '--format=%H %P%n%s', 'HEAD')
     lines = out.splitlines() if code == 0 else []
     if len(lines) == 2 and lines[0].split()[1:] == [before] and lines[1] == message:
         return {'commit': lines[0].split()[0]}

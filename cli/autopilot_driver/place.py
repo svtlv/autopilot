@@ -45,7 +45,8 @@ def run_work(meta):
         return wt['branch'], wt['path'], wt['base'], f"the worktree was created from {wt['base']}"
     if start and not on_default_branch(repo, start):
         branch, base, why = start, None, None
-        _, log = common.run_quiet(['git', 'reflog', 'show', '--format=%gs', f'refs/heads/{start}'], cwd=repo)
+        _, log = common.run_quiet(['git', 'reflog', 'show', '--no-show-signature', '--format=%gs',
+                                   f'refs/heads/{start}'], cwd=repo)
         created = re.findall(r'branch: Created from (\S+)', log or '')
         source = created[-1] if created else None
         if source and source not in ('HEAD', start) and \

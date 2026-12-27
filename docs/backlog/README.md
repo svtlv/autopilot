@@ -31,39 +31,35 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Apply safe recommendations immediately, including in preflight and during implementation.
 15. [Send a desktop notification on Windows](20261206-autopilot-windows-desktop-notification.md) (P3).
 16. [Wait for an orphan pull request create in `design publish`](20261206-autopilot-design-publish-orphan-create.md) (P3).
-17. [Let `design merge` take a stopped story that has a ready pull request](20261206-autopilot-design-merge-stopped-story.md) (P3).
-    `publish` records `published_status` as `stopped`, but `check_run` needs `done`. This is not the later-commit requirement above.
-18. [Add the caller step for prompt-free agrouter quota data](20261206-agrouter-prompt-free-quota-command.md) (P3).
+17. [Add the caller step for prompt-free agrouter quota data](20261206-agrouter-prompt-free-quota-command.md) (P3).
     The Max usage-reply fix is merged. The separate agrouter quota interface and this caller step remain open.
-19. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
-20. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
-21. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
-22. [Do not start a program of the repository folder on Windows](20261207-autopilot-windows-current-folder-lookup.md) (P3).
-23. [Take the URL of a new pull request only from its own line](20261209-autopilot-request-url-of-a-notice.md) (P3).
-24. [Show a notification when the iTerm session of the chat is gone](20261209-autopilot-iterm-missing-session.md) (P3).
-25. [Do not read an unwrapped agent line that starts with `ERROR:` as a runner failure](20261209-autopilot-agent-error-line-false-update.md) (P3).
+18. [Do not read `CLAUDE_CONFIG_DIR=~/.claude` as the default Claude folder](20261207-autopilot-claude-config-dir-default.md) (P3).
+19. [Let `AP stop` stop a session whose supervisor has not registered yet](20261207-autopilot-stop-during-start.md) (P3).
+20. [Keep the owner chat when a process with no chat id resumes a session](20261207-autopilot-resume-loses-owner.md) (P3).
+21. [Do not start a program of the repository folder on Windows](20261207-autopilot-windows-current-folder-lookup.md) (P3).
+22. [Take the URL of a new pull request only from its own line](20261209-autopilot-request-url-of-a-notice.md) (P3).
+23. [Show a notification when the iTerm session of the chat is gone](20261209-autopilot-iterm-missing-session.md) (P3).
+24. [Do not read an unwrapped agent line that starts with `ERROR:` as a runner failure](20261209-autopilot-agent-error-line-false-update.md) (P3).
     Unittest output gives a false `⚠` update. A marker on runner lines in ralphex could fix it.
-26. [Keep an answer that comes before the driver checks the outcome `asked`](20261211-autopilot-answer-before-asked-check.md) (P3).
+25. [Keep an answer that comes before the driver checks the outcome `asked`](20261211-autopilot-answer-before-asked-check.md) (P3).
     A fast answer to the question of a decision model settles `gave-up`, and the answer is lost.
-27. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
+26. [Give the recommend test time before its auto answer](20261210-autopilot-recommend-test-deadline-race.md) (P3).
     Its 2 s question deadline passes before the `recommend` process starts, also when the test runs alone.
-28. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
+27. [Let `design start` start an epic with no `gh` or `glab` when the driver runs it](20261210-autopilot-design-start-needs-gh.md) (P3).
     A story then has no request and no readable checks, so it also needs another proof for its merge.
-29. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
+28. [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md) (P3).
     A rebuild with no mirror writes no conductor record, so `flow recover` gives worker items again.
-30. [Let the conductor continue a flow that autopilot 2.1.0 started](20261212-autopilot-adopt-a-flow-from-2-1-0.md) (P3).
+29. [Let the conductor continue a flow that autopilot 2.1.0 started](20261212-autopilot-adopt-a-flow-from-2-1-0.md) (P3).
     A flow from before the upgrade has no conductor record, so the chat runs its stories by hand.
-31. [Let a flow start from an existing epic file, such as a converted svtlv design](20261211-autopilot-converted-epic-has-no-flow.md) (P3).
+30. [Let a flow start from an existing epic file, such as a converted svtlv design](20261211-autopilot-converted-epic-has-no-flow.md) (P3).
     The conductor starts an epic only from a task, so `autopilot-design --convert` ends with a ready file and no flow.
-32. [Check the headers of a real design session against a real ralphex log](20261209-autopilot-design-session-headers.md) (P3).
+31. [Check the headers of a real design session against a real ralphex log](20261209-autopilot-design-session-headers.md) (P3).
     The model line of a design session assumes `plan iteration N` and `plan review round N`.
-33. [Do not report a stall while the agent waits for a long command](20261213-autopilot-false-stall-in-a-long-command.md) (P3).
+32. [Do not report a stall while the agent waits for a long command](20261213-autopilot-false-stall-in-a-long-command.md) (P3).
     A test suite of more than 20 min gives a false `No output` line.
-34. [Keep the NoChat epic scenario alive after a restart of its fake runner](20261213-autopilot-epic-scenario-repeated-prompt.md) (P3).
+33. [Keep the NoChat epic scenario alive after a restart of its fake runner](20261213-autopilot-epic-scenario-repeated-prompt.md) (P3).
     The fake asks its prompt again after a restart, and the test answers only once.
-35. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
-- [Read `git log` output with no signature lines](20261224-autopilot-git-log-readers-and-show-signature.md) (P3).
-  With `log.showSignature`, older readers do not find a signed commit, and `flow rebuild` can fail.
+34. [Keep the expandable entries of the user PATH in the Windows install script](20261216-install-windows-path-entry-type.md) (P3).
 - [Accept a skipped required check on GitHub when only a review is missing](20261224-autopilot-skipped-check-and-a-missing-review.md) (P2).
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
@@ -78,6 +74,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Correct `report.md` after the default log folder of agrouter is in the branch.
 - [Continue a stopped flow, end with one pull request, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P1).
   Critical: a successful flow ends with exactly one pull request into the base of the owner, also after a stop. Today a continued epic needs a second epic and a second final request.
+- [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
+  `design merge` asks for a publish, and the publish records nothing.
 
 ## Later (`worth: later`)
 

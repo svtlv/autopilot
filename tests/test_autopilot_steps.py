@@ -18,7 +18,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, journal, netwait, prhost, publish, remotes, reportfacts, steps)
+    hostenv, journal, netwait, prhost, publish, rebuild, remotes, report, reportfacts, steps)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -588,8 +588,8 @@ class Killed(BaseException):
     """A kill between the creation of a request and its record."""
 
 
-class PublishRules(EpicRepo):
-    """The request rules of the conductor mode, and the manual publish that keeps its behavior."""
+class PublishRulesBase(EpicRepo):
+    """A started epic on a fake host that keeps its requests."""
 
     def setUp(self):
         super().setUp()
@@ -616,6 +616,11 @@ class PublishRules(EpicRepo):
     def recorded(self, branch):
         return (self.flow_json(self.flow).get('requests') or {}).get(branch, {}).get('url')
 
+
+
+class PublishRules(PublishRulesBase):
+    """The request rules of the conductor mode, and the manual publish that keeps its behavior."""
+
     def published(self):
         """One published story: (its step, its run session, the URL of its request)."""
         wt, name = self.story(self.flow, '1', {'one.txt': 'one\n'})
@@ -626,6 +631,19 @@ class PublishRules(EpicRepo):
         out, problem = conductpush.publish_story(self.flow, '1', name, step['worktree'])
         self.assertIsNone(problem)
         return out
+
+    def test_a_publish_records_the_readiness_of_the_pushed_commit(self):
+        self.published()
+        step = self.flow_json(self.flow)['steps']['1']
+        tip = git(step['worktree'], 'rev-parse', 'HEAD')
+        self.assertEqual(step['published_ready'], {'sha': tip, 'reasons': []})
+
+    def test_a_publish_of_a_stopped_story_records_why_it_is_not_ready(self):
+        plan = {'docs/plans/20261201-story.md': '# Story\n\n### Task 1: one\n\n- [ ] one\n'}
+        wt, _ = self.story(self.flow, '1', plan, status='stopped')
+        ready = self.flow_json(self.flow)['steps']['1']['published_ready']
+        self.assertEqual(ready['sha'], git(wt, 'rev-parse', 'HEAD'))
+        self.assertTrue([r for r in ready['reasons'] if r.startswith('1 open boxes')], ready)
 
     def test_each_publish_records_its_request(self):
         step, name, url = self.published()
@@ -762,6 +780,152 @@ class PublishRules(EpicRepo):
         out = steps.publish_epic(self.flow)  # `design publish` by hand
         self.assertTrue(out['pr']['created'])
         self.assertEqual((self.recorded(branch), self.creates()), (out['pr']['url'], 2))
+
+
+class StoppedMerge(PublishRulesBase):
+    """design merge of a story whose run is stopped: the readiness of the publish decides."""
+
+    PLAN = 'docs/plans/20261201-story.md'
+
+    def stopped(self, box='x', publish=True):
+        """Story 1 with a stopped run that finished its reviews: (worktree, session)."""
+        plan = f'# Story\n\n### Task 1: one\n\n- [{box}] one\n'
+        wt, name = self.story(self.flow, '1', {self.PLAN: plan}, publish=False, status='stopped')
+        (self.state / 'sessions' / name / 'output.log').write_text(
+            'all phases completed successfully\n', encoding='utf-8')
+        if publish:
+            self.publish(name, wt)
+        return wt, name
+
+    def step(self):
+        return self.flow_json(self.flow)['steps']['1']
+
+    def check(self, step):
+        epic = self.flow_json(self.flow)['epic']
+        epicmerge.check_run(self.flow, '1', step, step['state'], epic['worktree'], epic['branch'])
+
+    def refused(self):
+        with self.assertRaises(flows.FlowError) as caught:
+            epicmerge.merge_step(self.flow, '1')
+        self.assertEqual(self.merges(self.flow), [])
+        return str(caught.exception)
+
+    def test_a_stopped_story_with_a_ready_request_merges(self):
+        self.stopped()
+        self.assertEqual(self.step()['published_ready']['reasons'], [])
+        with unittest.mock.patch.object(epicmerge, 'push_branch', side_effect=Interrupted):
+            with self.assertRaises(Interrupted):  # a kill: the retry runs the checks again
+                epicmerge.merge_step(self.flow, '1')
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertEqual(len(self.merges(self.flow)), 1)
+
+    def test_a_newer_stopped_run_with_no_publish_is_refused(self):
+        wt, _ = self.stopped()
+        self.session(self.flow, '1', wt, 'stopped')
+        self.assertIn('is not from the stopped run', self.refused())
+
+    def test_the_retry_of_a_stopped_run_checks_a_newer_run(self):
+        wt, _ = self.stopped()
+        with unittest.mock.patch.object(epicmerge, 'push_branch', side_effect=Interrupted):
+            with self.assertRaises(Interrupted):
+                epicmerge.merge_step(self.flow, '1')
+        name = self.session(self.flow, '1', wt, 'stopped')
+        # the epic has the commit, so a publish records nothing: the error must not ask for one
+        with self.assertRaisesRegex(flows.FlowError, f'run resume {name}, wait until'):
+            epicmerge.merge_step(self.flow, '1')
+        self.session(self.flow, '1', wt, 'done')
+        self.assertEqual(epicmerge.merge_step(self.flow, '1')['state'], 'done')
+        self.assertEqual(len(self.merges(self.flow)), 1)
+
+    def test_a_published_failed_run_is_refused(self):
+        wt, name = self.story(self.flow, '1', {self.PLAN: '# Story\n'}, publish=False,
+                              status='failed')
+        self.publish(name, wt)
+        self.assertIn('is failed, not done', self.refused())
+
+    def test_a_stopped_story_with_a_draft_request_is_refused(self):
+        _, name = self.stopped(box=' ')
+        self.assertTrue(self.requests()[0]['draft'])
+        error = self.refused()
+        for part in ('1 open boxes', f'resume {name}', 'publish <session> --step 1',
+                     f'design merge 1 --flow {self.flow}'):
+            self.assertIn(part, error)
+
+    def test_a_ready_request_of_a_host_with_no_drafts_does_not_merge_a_stopped_story(self):
+        wt, name = self.stopped(publish=False)
+        with unittest.mock.patch.dict(os.environ, {'FAKE_NO_DRAFTS': '1'}):
+            _, problem = conductpush.publish_story(self.flow, '1', name, str(wt), at_end=True)
+        self.assertIsNone(problem)
+        self.assertFalse(self.requests()[0]['draft'])
+        self.assertIn(publish.NOT_ENDED, self.refused())
+
+    def test_a_record_of_an_older_version_needs_a_new_publish(self):
+        wt, name = self.stopped()
+        older = self.step()
+        del older['published_ready']
+        with self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
+            self.check(older)
+        self.publish(name, wt)
+        self.check(self.step())
+
+    def test_the_readiness_of_another_commit_or_an_incomplete_one_needs_a_new_publish(self):
+        _, name = self.stopped()
+        step = self.step()
+        sha = step['published_sha']
+        for record in ({'sha': '0' * 40, 'reasons': []}, {'sha': sha},
+                       {'sha': sha, 'reasons': None}, {'sha': sha, 'reasons': [None]}, 'ready'):
+            step['published_ready'] = record
+            with self.subTest(record=record), \
+                    self.assertRaisesRegex(flows.FlowError, f'publish {name} --step 1 again'):
+                self.check(step)
+
+
+class SignedCommits(FlowRepo):
+    """log.showSignature makes Git print lines that no reader of the driver may parse."""
+
+    def sign(self):
+        """Put a false SSH signature on HEAD (no key, no program starts); the new commit."""
+        body = subprocess.run(['git', 'cat-file', 'commit', 'HEAD'], cwd=self.repo, check=True,
+                              capture_output=True).stdout
+        signature = (b'\ngpgsig -----BEGIN SSH SIGNATURE-----\n AAAA\n'
+                     b' -----END SSH SIGNATURE-----\n\n')
+        sha = subprocess.run(['git', 'hash-object', '-t', 'commit', '-w', '--stdin'],
+                             cwd=self.repo, input=body.replace(b'\n\n', signature, 1), check=True,
+                             capture_output=True).stdout.decode().strip()
+        git(self.repo, 'update-ref', 'HEAD', sha)
+        return sha
+
+    def signed(self, message):
+        git(self.repo, 'commit', '-q', '--allow-empty', '-m', message)
+        return self.sign()
+
+    def test_the_readers_find_signed_commits(self):
+        base = self.branch
+        git(self.repo, 'checkout', '-q', '-b', 'story')
+        story = self.signed('story work')
+        git(self.repo, 'checkout', '-q', '-b', 'epic/x', base)
+        git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge story', 'story')
+        merge = self.sign()
+        table = self.signed(epicmerge.table_message('1'))
+        self.write('docs/backlog/item.md', 'item\n')
+        git(self.repo, 'add', 'docs/backlog/item.md')
+        backlog = self.signed('docs(backlog): add one item')
+        git(self.repo, 'config', 'log.showSignature', 'true')
+        self.assertGreater(len(git(self.repo, 'log', '-1', '--format=%H').splitlines()), 1)
+
+        self.assertEqual(steps.commit_on(self.repo, table, 'docs(backlog): add one item'),
+                         {'commit': backlog})
+        self.assertEqual(epicmerge.merge_point(self.repo, story, 'epic/x'), merge)
+        self.assertEqual(epicmerge.trailer_commit(self.repo, merge, '1'), table)
+        self.assertEqual(publish.backlog_commit(self.repo, 'epic/x', table),
+                         {'backlog': {'files': ['docs/backlog/item.md'], 'commit': backlog,
+                                      'message': 'docs(backlog): add one item'}, 'tip': backlog})
+        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, base, 'epic/x')],
+                         [merge, table, backlog])
+        self.assertEqual(
+            report.git_summary(self.repo, 'epic/x', base, self.repo, [])['commits'],
+            git(self.repo, 'log', '--no-show-signature', '--format=%h %s',
+                f'{base}..epic/x').splitlines())
 
 
 class ServerErrors(unittest.TestCase):
