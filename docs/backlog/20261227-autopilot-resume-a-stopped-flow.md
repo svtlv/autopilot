@@ -5,9 +5,13 @@ where: cli/autopilot_driver/flows.py:173
 finding_key: autopilot-resume-a-stopped-flow
 priority: P2
 ---
-# Continue a stopped flow in its own worktrees
+# Continue a stopped flow in its own worktrees, and clean up after the merge
+
+The worktrees of a flow have one life: a stop keeps them, a resume uses them again, and the merge of the final pull request removes them.
 
 ## Evidence
+
+### A stop is final
 
 A stop is final today. `flow stop` and the answer `Stop the flow` set the flow to `stopped`, and nothing starts it again:
 
@@ -29,7 +33,20 @@ The owner expected the same flow, the same epic branch and the same worktrees, a
 
 A pause of a whole flow has no command of its own. The question after a paused run offers only `Stop the flow` and `I resumed the run`, and the first option reads like a pause.
 
+### The clean-up stops before the end
+
+The driver removes the worktree of a story after its merge ("Clean-up of Merged Work" in `driver.md`). Nothing removes the worktrees of the epic. After the merge of the final pull request, the owner had to ask the chat for the clean-up on December 27, 2026. The chat did these steps by hand:
+
+- It removed the two epic worktrees and their local branches. `flow cleanup` refuses the run part of a complex flow (`cleanup.clean_run`: `design merge removes the worktree of each story`).
+- It removed two side worktrees with 4.2 GB, mostly build output. They stayed after their tasks were `done`, because `side clean` runs only on a command.
+- It removed one side branch with Git. `side clean` kept it, because its three commits were on no other branch. Their cherry-picked copies were in the merged code (`git cherry` showed `-` for each one).
+- It removed six empty story folders of three epics. Each held only an empty `.remember/logs/` folder.
+
+Four story clean-ups of this flow (Stories 6, 6b, 9 and 10) also kept the worktree at first, because the decision model of the merge still worked in it.
+
 ## Acceptance criteria
+
+### Resume
 
 - [ ] One command continues a stopped flow, for example `AP flow resume --flow <flow>`. The request "continue" in a chat uses it. A new flow starts only when the owner asks for one.
 - [ ] The flow keeps its ID, epic file, `epic/<slug>` branch, story branches, worktrees, plans, sessions and decision log. It makes no second epic and no second integration branch.
@@ -41,7 +58,24 @@ A pause of a whole flow has no command of its own. The question after a paused r
 - [ ] The owner can pause a whole flow with one command. The question after a paused run offers `Keep the flow paused`, and `Stop the flow` says that the flow can be continued later.
 - [ ] A change of the settings, such as another reviewer, applies to the runs that start after the resume.
 - [ ] Tests cover a stop during a task, a stop during a review, a stop with an open merge, uncommitted changes, a removed worktree and an epic with queued stories.
-- [ ] `control.md`, `orchestrator.md` and `driver.md` describe the resume.
+
+### Clean-up
+
+- [ ] When the final pull request of a flow is merged, the driver removes its worktrees and local branches without a request: the epic, the stories, the run of a SIMPLE flow and the side tasks. It also deletes the remote branches that the host kept.
+- [ ] The driver finds a merge that the owner makes later on the host, also when no chat watches the flow and the flow is `done`.
+- [ ] A squash merge counts as merged when the branch tip is the head commit of the merged request, as `clean_run` does it today.
+- [ ] `flow cleanup` does the same for a complex flow, so the owner can also start it by hand.
+- [ ] A commit counts as merged when the merged branch has the same change (the patch ID), so a cherry-picked side branch does not stay.
+- [ ] When a live session blocks the clean-up of a story, the driver tries again after that session ends.
+- [ ] A folder that is left after `git worktree remove` goes when it holds no file.
+- [ ] The current safety checks stay. Uncommitted changes, untracked files, a live session or a commit that is not merged keep the worktree, and the driver names the reason once.
+- [ ] A stopped or failed flow and a flow with an open or closed pull request keep all worktrees, so that a resume can use them.
+- [ ] The driver removes only worktrees and branches that the flow made. It never touches the main checkout, another flow or a `--dir` folder.
+- [ ] Tests cover a merge commit, a squash merge, a merge with no chat, a cherry-picked side branch, a worktree with changes and a stopped flow.
+
+### Documents
+
+- [ ] `control.md`, `orchestrator.md`, `driver.md` and `report.md` describe the resume and the clean-up. The final report gives no clean-up command that the driver refuses.
 
 ## Related work
 

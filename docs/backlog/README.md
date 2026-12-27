@@ -74,8 +74,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Try the publish of a story again after a server error of the host](20261217-autopilot-publish-retry-after-a-server-error.md) (P2).
 - [Restart the conductor when a blocked story is queued again](20261217-autopilot-conductor-ends-with-queued-stories.md) (P2).
 - [Act on the answer of a fix question that used the last attempt](20261217-autopilot-fix-answer-after-last-attempt.md) (P2).
-- [Continue a stopped flow in its own worktrees](20261227-autopilot-resume-a-stopped-flow.md) (P2).
-  A stop is final today, so a continued epic needs a second epic, branch and worktree.
+- [Continue a stopped flow in its own worktrees, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P2).
+  A stop is final today, so a continued epic needs a second epic, branch and worktree. After the final merge, the owner removes the worktrees by hand.
 
 ## Later (`worth: later`)
 
