@@ -27,9 +27,9 @@ Rules:
   pass that is at work then goes on as the conductor, and so it does after a requeue (`flowreopen`).
 - A stopped flow is never due, so it gets no end and no request.
 - A stop answer of the user wins over the end (`stop_on_answer`): the record `stopped`, then `flow stop`
-  by a subprocess, and no call of the host. `conductor.json` does not name the questions of the
-  decisions, so each question of the flow counts, but not one of a session prompt. A timer answer does
-  not count.
+  by a subprocess, and no call of the host. A design review that the user did not approve is a stop
+  answer too. `conductor.json` does not name the questions of the decisions, so each question of the
+  flow counts, but not one of a session prompt. A timer answer does not count.
 - `last_end` holds the process lock too. A session that it cannot stop holds the end: no flow is `done`
   while one of its sessions is live. The next look tries again.
 - The texts hold ids and fixed words only.
@@ -167,9 +167,12 @@ def stop_answer(flow):
 
 
 def stops_flow(q):
-    """`conductrec.user_stops`, but a question of a decision model stops the flow only with the words
-    that the conductor takes for it. Else an answer that the conductor used as normal text stops the
-    flow later."""
+    """True for a design-review question that the user did not answer with yes: the conductor stops
+    the flow for it. Else `conductrec.user_stops`, but a question of a decision model stops the flow
+    only with the words that the conductor takes for it. Else an answer that the conductor used as
+    normal text stops the flow later."""
+    if q.get('design_review') and conductrec.by_of(q) == 'user':
+        return conductrec.summary_of(q) not in (None, conductrec.YES)
     if not conductrec.user_stops(q):
         return False
     model = str(q.get('from') or '').startswith('decision-')

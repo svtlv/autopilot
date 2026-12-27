@@ -64,8 +64,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
   A publish of a stopped run writes the names of files that are not committed into the request body.
-- [Stop the flow for a rejected design when the conductor is lost](20261225-autopilot-design-rejection-after-a-lost-conductor.md) (P3).
-  The end pass looks for stop words only, so the flow ends `incomplete` and not `stopped`.
 - [Give a stopped flow no owner action that needs a live flow](20261225-autopilot-stopped-flow-actions-need-a-live-flow.md) (P3).
   After a stop, the report can still ask for `Try again` or a requeue, and the driver refuses both.
 - [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md) (P2).
@@ -171,3 +169,5 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 [Autopilot 2.2.0](https://github.com/svtlv/cc-stuff/blob/05cea8310581043dd118ad640e8fe4732211f13c/docs/designs/completed/20261209-autopilot-ralphex-design-step.md) is implemented in [PR #41](https://github.com/svtlv/cc-stuff/pull/41). Its residual records are in the lists above.
 
 Persistent ralphex session resume belongs to the ralphex repository. Its worktree restart and progress-preservation gaps remain separate outcomes.
+- [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
+  The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
