@@ -120,11 +120,11 @@ Follow the rule for every task in "Development Approach".
 
 Follow the rule for every task in "Development Approach".
 
-- [ ] Verify that the two backlog files and their index lines are gone.
-- [ ] Verify that each of the four merge cases has a passing test.
-- [ ] Run `python3 scripts/run_tests.py` one time (the unit run).
-- [ ] Run `python3 -m unittest tests.test_autopilot_steps` (the integration file of the merge check).
-- [ ] Do not run `--all` or `--integration`. CI runs the full suite on the pull request.
+- [x] Verify that the two backlog files and their index lines are gone.
+- [x] Verify that each of the four merge cases has a passing test.
+- [x] Run `python3 scripts/run_tests.py` one time (the unit run).
+- [x] Run `python3 -m unittest tests.test_autopilot_steps` (the integration file of the merge check).
+- [x] Do not run `--all` or `--integration`. CI runs the full suite on the pull request.
 
 ### Task 5: Update documentation
 
