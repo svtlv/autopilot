@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, cihost, cli, common, conductentry, conductlaunch, conductor,
-    conductprompt, conductrec, conductstart, decide, decideask, decidejob, decidelost,
+    conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowreopen,
     flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
     steps, wakeplan, watchdogjob, worktree)
@@ -1285,6 +1285,32 @@ class Folders(SessionCase):
         git(self.repo, 'branch', '-q', '-D', step['branch'])
         self.assertEqual(again(), (False, {'asked': 'branch-gone'}))
         self.assertFalse(one.exists())
+
+
+    def test_a_conductor_pass_makes_the_folder_of_a_run_again(self):
+        step = self.epic(('1',))['1']
+        folder = Path(step['worktree'])
+        conductrec.update(self.flow, stage='stories', step='stories')
+        conductrec.update_story(self.flow, '1', stage='run')
+        conductrec.update_story(self.flow, 'simple', stage='run')
+        runner = conductor.Conductor(self.flow)
+        for kind in ('epic', 'simple'):
+            with self.subTest(kind=kind), contextlib.redirect_stdout(io.StringIO()):
+                if kind == 'simple':
+                    with flows.edit_flow(self.flow) as info:
+                        info.update(kind='simple', steps={}, epic=None,
+                                    run={'path': str(folder), 'branch': step['branch']})
+                shutil.rmtree(folder)
+                info, rec = self.info(), self.record()
+                if kind == 'epic':
+                    with mock.patch.object(conductstory, 'run', return_value=None) as stage:
+                        conductstory.visit(runner, '1', step, conductrec.story(rec, '1'), rec,
+                                           info, ())
+                else:
+                    with mock.patch.object(conductsimple, 'run', return_value=None) as stage:
+                        conductsimple.visit(runner, conductrec.story(rec, 'simple'), rec, info)
+                stage.assert_called_once()
+                self.assertEqual(guard.current_branch(folder), step['branch'])
 
 
 class Reviewer(CommandCase):
