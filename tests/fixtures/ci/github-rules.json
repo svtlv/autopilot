@@ -1,0 +1,400 @@
+{
+ "about": "Recorded 2026-12-23: a public pull request of grafana/loki, cut to some of its checks. Branch protection names four checks, and three rules require a workflow of another repository.",
+ "url": "https://github.com/grafana/loki/pull/27307",
+ "answers": {
+  "view": {
+   "baseRefName": "main",
+   "headRefOid": "cfc9a01ed05650e7d0666735d2ef220383356494",
+   "mergeStateStatus": "BLOCKED",
+   "mergeable": "MERGEABLE",
+   "state": "OPEN",
+   "statusCheckRollup": [
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:15:52Z",
+     "conclusion": "SKIPPED",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391956360/job/158788617629",
+     "name": "Assistant requires two approvals",
+     "startedAt": "2026-12-23T17:15:52Z",
+     "status": "COMPLETED",
+     "workflowName": "Assistant approvals"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:16:15Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391957265/job/158788616768",
+     "name": "TruffleHog Secret Scan / trufflehog-scan",
+     "startedAt": "2026-12-23T17:15:59Z",
+     "status": "COMPLETED",
+     "workflowName": "TruffleHog Secret Scanning"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:16:00Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391956545/job/158788612357",
+     "name": "check-title",
+     "startedAt": "2026-12-23T17:15:53Z",
+     "status": "COMPLETED",
+     "workflowName": "enforce conventional commits"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:16:10Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391957346/job/158788616955",
+     "name": "Check whether there are things to scan",
+     "startedAt": "2026-12-23T17:15:59Z",
+     "status": "COMPLETED",
+     "workflowName": "zizmor GitHub Actions static analysis"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:27:05Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391957194/job/158796718415",
+     "name": "check / check",
+     "startedAt": "2026-12-23T17:27:00Z",
+     "status": "COMPLETED",
+     "workflowName": "check"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:26:59Z",
+     "conclusion": "SKIPPED",
+     "detailsUrl": "https://github.com/grafana/loki/actions/runs/51391957194/job/158796722069",
+     "name": "check / failCheck",
+     "startedAt": "2026-12-23T17:26:59Z",
+     "status": "COMPLETED",
+     "workflowName": "check"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:16:45Z",
+     "conclusion": "NEUTRAL",
+     "detailsUrl": "https://github.com/grafana/loki/runs/158789220113",
+     "name": "zizmor",
+     "startedAt": "2026-12-23T17:16:42Z",
+     "status": "COMPLETED",
+     "workflowName": ""
+    },
+    {
+     "__typename": "StatusContext",
+     "context": "license/cla",
+     "startedAt": "2026-12-23T17:15:51Z",
+     "state": "SUCCESS",
+     "targetUrl": "https://cla-assistant.io/grafana/loki?pullRequest=27307"
+    }
+   ],
+   "url": "https://github.com/grafana/loki/pull/27307"
+  },
+  "graphql": {
+   "data": {
+    "repository": {
+     "pullRequest": {
+      "baseRef": {
+       "refUpdateRule": {
+        "requiredStatusCheckContexts": [
+         "license/cla",
+         "check / check",
+         "check-title",
+         "check / failCheck"
+        ]
+       }
+      },
+      "commits": {
+       "nodes": [
+        {
+         "commit": {
+          "oid": "cfc9a01ed05650e7d0666735d2ef220383356494",
+          "statusCheckRollup": {
+           "contexts": {
+            "pageInfo": {
+             "hasNextPage": false,
+             "endCursor": "NTk"
+            },
+            "nodes": [
+             {
+              "__typename": "CheckRun",
+              "name": "Assistant requires two approvals",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "TruffleHog Secret Scan / trufflehog-scan",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "check-title",
+              "isRequired": true,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "Check whether there are things to scan",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "check / check",
+              "isRequired": true,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "check / failCheck",
+              "isRequired": true,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "zizmor",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 57789
+               }
+              }
+             },
+             {
+              "__typename": "StatusContext",
+              "context": "license/cla",
+              "isRequired": true
+             }
+            ]
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "repos/grafana/loki/rules/branches/main": [
+   {
+    "type": "deletion"
+   },
+   {
+    "type": "non_fast_forward"
+   },
+   {
+    "type": "pull_request",
+    "parameters": {
+     "required_approving_review_count": 1,
+     "dismiss_stale_reviews_on_push": true,
+     "require_code_owner_review": false,
+     "require_last_push_approval": true,
+     "required_review_thread_resolution": false,
+     "require_extra_approval_for_unattributed_changes": true,
+     "allowed_merge_methods": [
+      "merge",
+      "squash",
+      "rebase"
+     ]
+    }
+   },
+   {
+    "type": "workflows",
+    "parameters": {
+     "do_not_enforce_on_create": true,
+     "workflows": [
+      {
+       "repository_id": 499279390,
+       "path": ".github/workflows/org-required-trufflehog.yml",
+       "ref": "refs/heads/main"
+      }
+     ]
+    }
+   },
+   {
+    "type": "workflows",
+    "parameters": {
+     "do_not_enforce_on_create": true,
+     "workflows": [
+      {
+       "repository_id": 499279390,
+       "path": ".github/workflows/self-zizmor.yaml",
+       "ref": "refs/heads/main"
+      }
+     ]
+    }
+   },
+   {
+    "type": "workflows",
+    "parameters": {
+     "do_not_enforce_on_create": true,
+     "workflows": [
+      {
+       "repository_id": 499279390,
+       "path": ".github/workflows/org-required-assistant-approvals.yml",
+       "ref": "refs/heads/main"
+      }
+     ]
+    }
+   },
+   {
+    "type": "repository_visibility",
+    "parameters": {
+     "public": false,
+     "internal": true,
+     "private": true
+    }
+   },
+   {
+    "type": "repository_transfer"
+   },
+   {
+    "type": "repository_delete"
+   },
+   {
+    "type": "required_signatures"
+   }
+  ],
+  "repos/grafana/loki/actions/runs": {
+   "total_count": 11,
+   "workflow_runs": [
+    {
+     "id": 51391957346,
+     "path": ".github/workflows/self-zizmor.yaml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/required_workflows/159224815",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956289,
+     "path": ".github/workflows/secret-scanning.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/73982720",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956275,
+     "path": ".github/workflows/helm-diff-ci.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/138025003",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956360,
+     "path": ".github/workflows/org-required-assistant-approvals.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/required_workflows/420284257",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956545,
+     "path": ".github/workflows/conventional-commits.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/86227367",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956405,
+     "path": ".github/workflows/labeler.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/25343318",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391957265,
+     "path": ".github/workflows/org-required-trufflehog.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/required_workflows/235745075",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956461,
+     "path": ".github/workflows/verify-release-workflow.yaml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/93555536",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956339,
+     "path": ".github/workflows/build-loki-binary.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/225284777",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391957194,
+     "path": ".github/workflows/check.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/86227368",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    },
+    {
+     "id": 51391956501,
+     "path": ".github/workflows/helm-ci.yml",
+     "workflow_url": "https://api.github.com/repos/grafana/loki/actions/workflows/33376707",
+     "head_sha": "cfc9a01ed05650e7d0666735d2ef220383356494",
+     "run_attempt": 1,
+     "repository": {
+      "id": 129717717
+     }
+    }
+   ]
+  }
+ }
+}

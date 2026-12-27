@@ -142,6 +142,10 @@ def is_host_var(name):
                for var in session_vars())
 
 
+# set by the supervisor of a decision model: its `AP publish` is not a publish of the user
+DECISION_ENV = 'AUTOPILOT_DECISION'
+
+
 def clean_env(environ=None):
     """A copy of `environ` (default `os.environ`) without the session variables."""
     source = os.environ if environ is None else environ

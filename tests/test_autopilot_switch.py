@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     acctswitch, capabilities, chataccount, cli, common, control, flows, flowwatch, jobs,
-    journal, questions, sessions, uncommitted, watch)
+    journal, questions, sessionlaunch, sessions, uncommitted, watch)
 import test_autopilot_account as accounts  # noqa: E402  (modules: their tests do not run twice)
 import test_autopilot_resume as resumes  # noqa: E402
 from test_autopilot_flows import HOST_VARS  # noqa: E402
@@ -168,7 +168,7 @@ class LateLaunch(SwitchCase):
         self.set_state('s1', status='starting', pid=None)
         self.poll(flow)
         self.assertFalse(self.settled(flow))
-        self.poll(flow, after=sessions.REGISTER_WAIT_S + 1)
+        self.poll(flow, after=sessionlaunch.REGISTER_WAIT_S + 1)
         self.assertTrue(self.settled(flow))
 
 
@@ -280,7 +280,7 @@ class UserStop(SwitchCase):
         self.switched('A', 'B')
         self.poll(self.FLOW)
         self.set_state('s1-1', status='starting', pid=None)
-        with mock.patch.object(sessions, 'REGISTER_WAIT_S', 0.2):
+        with mock.patch.object(sessionlaunch, 'REGISTER_WAIT_S', 0.2):
             out = control.stop_session(self.sdir)
         self.assertEqual((out['session'], out['status']), ('s1-1', 'stop queued'))
         message, = (self.folder('s1-1') / 'inbox').glob('*.json')

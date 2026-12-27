@@ -9,8 +9,6 @@ from .common import one_line
 from .flows import DONE, story_label
 from .timing import clock, NOT_ASKED
 
-ASK_LONG = ('more than 6 h away: ask the user first, and offer the limit response times: wait for '
-            'the reset, or switch to another account or to Codex')
 FLOW_DONE = 'FLOW done · write the final report, if it is not written · start no new watcher'
 
 
@@ -51,7 +49,9 @@ def question_lines(q):
     """The facts and the commands of a head question; the form comes last (form_lines)."""
     ap, qid = 'AP', q['qid']
     left = q.get('auto_answer_in_s')
-    when = ('no auto-answer: waits for the user' if q.get('never_expires')
+    ends = q.get('decision') == 'recovery' and not q.get('recommended') and not q.get('never')
+    when = ('no auto-answer: its reason says what no reply does' if ends  # `askdeadline`
+            else 'no auto-answer: waits for the user' if q.get('never_expires')
             else f'auto-answer at {clock(left)}' if left is not None
             else 'not shown yet: its timer starts at question shown')
     mark = ' · REPLAY (shown to an earlier chat)' if q.get('replay') else ''
@@ -91,9 +91,7 @@ def wake_lines(out):
     if limit:
         head = f"({limit.get('tool') or 'model'}): resets at {limit['reset_iso']}"
         command = f"{ap} flow wake --flow {flow} --at {limit['at_iso']}"
-        lines.append(f'LONG LIMIT {head}, {ASK_LONG} · to wait for the reset, run {command}'
-                     if limit['long'] else
-                     f'LIMIT {head} · before you go idle, run {command}, then set the wake tool '
+        lines.append(f'LIMIT {head} · before you go idle, run {command}, then set the wake tool '
                      'of your host for that time')
     return lines
 
@@ -154,7 +152,7 @@ def news_lines(out, block=False):
     ap, flow, lines = 'AP', out['flow'], []
     done, change = out.get('state') == DONE, out.get('flow_state')
     if change and not done:  # a done flow has its own last line
-        lines.append('FLOW opened again: a new runner started in it' if change['from'] == DONE
+        lines.append('FLOW opened again: it has new work' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
     shown = progress_lines(out)[0]
     lines += updateblock.block_lines(shown) if block else shown

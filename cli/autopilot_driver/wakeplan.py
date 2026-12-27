@@ -53,7 +53,6 @@ RESEND_S = 30 * 60  # from one wake line to the next
 RESENDS = 3  # the wake lines after the first one, while no chat takes the record
 OLD_S = 24 * 3600  # the pass arms no reset that passed longer ago: an old flow that was left
 STEPS = ('record', 'log')  # of the journaled operation `wake`
-LONG_S = 6 * 3600  # a reset farther away than this: the chat asks the user first
 RETRY_S = 15 * 60  # the next wake-up of a limit that names no reset time
 # before `at`, only these events of a run (and a waiting question) are worth a line to the chat
 REAL_EVENTS = ('done', 'failed', 'stopped', 'stalled')
@@ -380,7 +379,8 @@ def next_wake(record, sessions, t):
 def to_arm(record, sessions, t):
     """The limit with a known reset for which the chat of a flow has armed no wake-up yet, or
     None: {at, at_iso, reset, reset_iso, tool, long}. Of more than one, the first to come. While
-    the chat has a wake-up that waits, only a limit that is over before it counts.
+    the chat has a wake-up that waits, only a limit that is over before it counts. `long` is always
+    false: a released plugin can read it, and the chat asks nothing for a far reset.
 
     sessions: (folder, session.json, state.json) of each session of the flow. No record of a CLI
     is read: a reset that only the disk has comes with the record of the watchdog."""
@@ -400,7 +400,7 @@ def to_arm(record, sessions, t):
     reset, tool = min(found, key=lambda x: x[0])
     at = int(reset) + MARGIN_S
     return {'at': at, 'at_iso': local_iso(at), 'reset': reset, 'reset_iso': local_iso(reset),
-            'tool': tool, 'long': reset - t > LONG_S}
+            'tool': tool, 'long': False}
 
 
 def cancel_reason(info, record, finished):

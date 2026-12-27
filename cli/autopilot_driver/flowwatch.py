@@ -1,5 +1,4 @@
-"""The flow watcher: `flow next` gives the orchestrator chat what needs it in one flow; `flow
-list` finds the flows of a repository.
+"""The flow watcher: `flow next` gives the orchestrator chat what needs it in one flow.
 
 It holds the flow watcher lease (flows/<flow>/watcher.json) and blocks until the head of the
 question queue is new (or is replayed to a new chat, or was reported but never shown), the
@@ -24,6 +23,9 @@ that was limited can be older than that time, so it reports the wake-up and take
 The account of the chat: the start of the call records it; the wait records only a new login in
 the same folders. Each poll runs the stored switch (acctswitch), also one that a hook recorded.
 
+Each call first goes on with the end of a flow whose conductor the watchdog gave up (`endpass.look`), so
+a computer with no watchdog gets this end too.
+
 The cursors move only after the report is printed.
 
 A terminal watcher (`termlease`) calls `flow_next` again and again with its own owner id. Only its
@@ -46,7 +48,7 @@ import threading
 import time
 
 from . import (
-    acctswitch, changes, chataccount, common, conductrec, epicstage, grouped, qshow, side,
+    acctswitch, changes, chataccount, common, conductrec, endpass, epicstage, grouped, qshow, side,
     switchreport, termlease, waiting, wakeplan, watchdogjob)
 from .common import die, emit, now, read_json, session_active, write_json
 from .timing import NOT_ASKED
@@ -54,14 +56,10 @@ from .events import event_line
 from .watch import (
     WAIT_QUIET, before_unsaved_prompt, events_since, lease_live, note_to_post, superseded)
 from .wake import host_session_id, own_agent, own_tab, targets_of
-from pathlib import Path
-
 from .flows import (
-    DONE, FlowError, QUIET_STATES, edit_flow, flow_sessions, lapsed_workers, lease_file, load_flow,
-    queue_summary, require_flow, run_flow_command, session_entry, unanswered,
-    watcher_state)
+    DONE, FlowError, QUIET_STATES, edit_flow, lapsed_workers, lease_file, load_flow, require_flow,
+    unanswered)
 from .flowcmd import settle_stop
-from .flowdone import WORK_LEFT
 from .flowtext import flow_text, progress_lines, skipped_line, tag
 from .questions import poll as poll_queue, unmark_reminder
 
@@ -419,6 +417,7 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
     stop: a threading.Event that another thread sets to end the call. The call then returns None,
     and writes no lease, no report and no cursor."""
     require_flow(flow)
+    endpass.look(flow)
     folder, stop = common.flow_dir(flow), stop or threading.Event()
     owner, tab, agent = (owner, None, None) if owner else (
         host_session_id(), own_tab(), own_agent())
@@ -475,105 +474,6 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
             with contextlib.suppress(common.LockTimeout):
                 wakeplan.take(flow, me['started'])
         return out
-
-
-def sessions_by_flow(limit=200):
-    """{flow: its sessions, oldest first} over the newest limit sessions: one scan for many flows."""
-    root = common.state_root() / 'sessions'
-    out = {}
-    for d in sorted(root.iterdir(), reverse=True)[:limit] if root.exists() else []:
-        meta = read_json(d / 'session.json', {}) or {}
-        if meta.get('flow'):
-            out.setdefault(meta['flow'], []).insert(0, session_entry(d, meta))
-    return out
-
-
-def flow_activity(flow, info, sessions=None):
-    """Why the flow still runs (empty: it ended or was left): claims, questions, sessions, steps."""
-    why = []
-    if info.get('state') == DONE:
-        return why
-    sessions = flow_sessions(flow) if sessions is None else sessions
-    active = sorted(k for k, w in (info.get('workers') or {}).items() if w.get('state') == 'active')
-    if active:
-        why.append(f"active worker(s) {', '.join(active)}")
-    queue = queue_summary(flow)
-    if queue['open']:
-        why.append(f"{queue['open']} open question(s)")
-    live = [s['session'] for s in sessions if s['alive']]
-    if live:
-        why.append(f'{len(live)} live session(s)')
-    left = [sid for sid, s in (info.get('steps') or {}).items() if s.get('state') in WORK_LEFT]
-    if left and info.get('state') not in ('stopping', 'stopped'):  # a stop leaves stories as they are
-        why.append(f"stories left: {', '.join(left)}")
-    return why
-
-
-def same_checkout(info, common_dir, cache):
-    """True when the flow was started in the repository whose common Git folder is common_dir."""
-    if info.get('git_dir'):
-        return Path(info['git_dir']) == common_dir
-    repo = info.get('repo')
-    if repo not in cache:
-        cache[repo] = common.git_common_dir(repo) if repo and Path(repo).is_dir() else None
-    return cache[repo] == common_dir
-
-
-def recent_folders(root, limit):
-    """The flow folders of root, the last changed first (all of them without a limit)."""
-    def changed(folder):
-        try:
-            return folder.stat().st_mtime
-        except OSError:
-            return 0
-    folders = sorted(root.iterdir(), key=changed, reverse=True) if root.is_dir() else []
-    return folders[:limit] if limit else folders
-
-
-def flow_list(repo=None, active_only=False, limit=None):
-    """The flows of a repository (the main checkout or any linked worktree), newest first.
-
-    repo is a folder of the repository (default: the current folder); outside a repository
-    every flow is listed. With active_only, only flows that still run. With limit, only the
-    limit flow folders changed last are read (the hooks run on every prompt).
-    """
-    root = common.state_root() / 'flows'
-    common_dir = common.git_common_dir(repo) if repo or common.git_root() else None
-    if repo and common_dir is None:
-        raise FlowError(f'not a git repository: {repo}')
-    found, cache, index = [], {}, None
-    for folder in recent_folders(root, limit):
-        info = load_flow(folder.name)
-        if info is None or (common_dir and not same_checkout(info, common_dir, cache)):
-            continue
-        index = sessions_by_flow() if index is None else index
-        sessions = index.get(folder.name, [])
-        why = flow_activity(folder.name, info, sessions)
-        if active_only and not why:
-            continue
-        steps = info.get('steps') or {}
-        queue = queue_summary(folder.name)
-        found.append({
-            'flow': folder.name, 'kind': info.get('kind'), 'stage': info.get('stage'),
-            'state': info.get('state') or 'active', 'task': info.get('task'),
-            'repo': info.get('repo'), 'owner': info.get('owner'),
-            'created': info.get('created'), 'created_iso': info.get('created_iso'),
-            'active': bool(why), 'why_active': why, **watcher_state(folder.name),
-            'open_questions': queue['open'], 'head': queue['head'],
-            'stories': {'done': sum(s.get('state') == 'done' for s in steps.values()),
-                        'total': len(steps)} if steps else None,
-            'sessions': [x['session'] for x in sessions],
-            'next': f'flow next --flow {folder.name}'})
-    found.sort(key=lambda f: f.get('created') or 0, reverse=True)
-    return found
-
-
-def cmd_flow_list(args):
-    def listed():
-        flows = flow_list(args.repo, args.active)
-        return {'repo': args.repo or common.git_root(), 'active_only': bool(args.active),
-                'count': len(flows), 'flows': flows}
-    run_flow_command(listed)
 
 
 def cmd_flow_next(args):

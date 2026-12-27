@@ -118,7 +118,7 @@ a flow that no chat watches. It is also automation, not a user instruction:
 |---|---|
 | `autopilot: reattach to flow <flow> (no chat watches it): run flow recover --flow <flow>, then flow next --flow <flow>` | Run both commands in this order ("Sleep and Network Loss" in `recovery.md`) |
 | `autopilot: reattach to flow <flow> (a lost run needs you): run flow recover --flow <flow>, then flow next --flow <flow>` | Run both commands in this order |
-| `autopilot: reattach to flow <flow> (its conductor stopped): run flow next --flow <flow>, then post the missed updates` | The watchdog started the conductor 3 times with no progress ("The Conductor" in `driver.md`). Run `flow next`, then show the user the `recovery` line of the flow log. Start no subagent for the label `driver`: the conductor runs the design stage and the story stages |
+| `autopilot: reattach to flow <flow> (its conductor stopped): run flow next --flow <flow>, then post the missed updates` | The watchdog started the conductor `conductor_retries` times (5 by default) with no progress ("The Conductor" in `driver.md`). Run `flow next`, then show the user the `recovery` line of the flow log. The driver ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. Start no subagent for the label `driver`: the conductor runs the design stage and the story stages |
 | `autopilot: reattach to flow <flow> (a lost run needs you): run watch-status` | A run with no `flow.json`: run `AP watch-status` and follow "Reattach" |
 
 **Note:** the line holds fixed text and the flow id only. The reason is in the
@@ -147,7 +147,7 @@ nothing and prints the plan again.
 |---|---|
 | `autopilot: wake flow <flow> (the reset time of its usage limit passed): ...` | A line of the watchdog, and no user instruction. Run `AP flow wake --flow <flow> --fire`, then `AP flow next --flow <flow>` |
 | `WAKE` of `flow next` | Run the fire command of the line |
-| `LIMIT`, `LONG LIMIT` of `flow next` | Arm the wake-up ("Wake the Chat at the Reset" in `limits.md`) |
+| `LIMIT` of `flow next` | Arm the wake-up ("Wake the Chat at the Reset" in `limits.md`) |
 
 While a wake-up is pending, the supervisor holds its own line back: before the
 wake time it sends one only for a waiting question, an end of the run or a
@@ -262,10 +262,10 @@ After a limit, a restart of the chat, or a new chat taking charge:
 4. A run that ended meanwhile: post the missed lines, write the final report
    (`report.md`), then mark it: `AP mark-reported --flow <flow>` when the report
    covers all work of the flow, else `AP mark-reported <session>`. A `stopped` run waits for
-   "resume"; a `failed` one goes through `recovery.md`. The report of an epic
-   waits for `FLOW done`: its final request is ready to merge then. A conflict
-   or a failed check on that request is work to do, not an open item; correct
-   it first ("End the Flow" in `orchestrator.md`).
+   "resume"; a `failed` one goes through `recovery.md`. The report of a
+   flow waits for `FLOW done`, `complete` or `incomplete`. For an epic that is
+   `complete`, a new conflict or a failed check on the final request is work to do,
+   not an open item; correct it first ("End the Flow" in `orchestrator.md`).
 5. A `lost` session (a run or a plan; its supervisor died) has not ended.
    Do what the last lines of `AP next` say: run `AP resume <session>` for
    `resume:`, or in a flow `AP flow recover --flow <flow>`

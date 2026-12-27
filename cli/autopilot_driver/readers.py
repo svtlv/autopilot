@@ -20,7 +20,7 @@ def read_json(path, default=None):
         except FileNotFoundError:
             return default
         except (OSError, ValueError):
-            if attempt == 24 or not path.exists():
+            if attempt == 24 or not os.path.exists(path):  # it never raises
                 return default
             time.sleep(0.02)
     return default

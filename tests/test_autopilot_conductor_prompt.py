@@ -17,8 +17,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductprompt, conductrec, decide, decidejob, flows, flowtext,
-    flowwatch, questions, supervisor, timing)
+    common, conductanswer, conductprompt, conductrec, decide, decidebudget, decidejob, flows,
+    flowtext, flowwatch, questions, retry, supervisor, timing)
 from autopilot_driver.patterns import (  # noqa: E402
     DESIGN_REVIEW_PICK_Q, REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q,
     REVIEW_SAME, REVIEW_SKIP)
@@ -120,7 +120,7 @@ class PromptCase(decisions.DecisionCase):
     def model_gives_up(self, ref):
         """Each start of the decision ends with `gave-up`: decide retries once, then it settles
         with the driver question."""
-        for _ in range(decide.decidejob.MAX_STARTS):
+        for _ in range(1 + retry.SHIPPED['decision']['retries']):
             view = self.decision(ref)
             if view['state'] == 'settled':
                 break
@@ -170,30 +170,81 @@ class GaveUp(PromptCase):
         self.assertEqual((q['from'], q['options']), ('driver', decide.OPTIONS))
         return w, ref, qid
 
-    def test_a_decision_with_no_story_has_no_timer_and_only_the_user_stops_the_flow(self):
-        """The design stage has no other story to go on: the driver question has no timer."""
+    def test_a_decision_with_no_story_recommends_a_retry_and_only_the_user_stops_the_flow(self):
+        """The design stage has no other story to go on, so the recommendation is no stop answer."""
         w, ref, qid = self.gave_up()
         q = next(q for q in flows.flow_questions(self.flow) if q['qid'] == qid)
-        self.assertEqual((q['kind'], q['recommend'], q['options']), ('question', None,
-                                                                    decide.OPTIONS))
-        self.assertEqual(self.handle()['did'], 'gave-up')  # it waits for the user
+        self.assertEqual((q['kind'], q['recommend']['summary'], q['options']),
+                         ('question', conductprompt.RETRY, decide.OPTIONS))
+        self.assertNotIn(decidebudget.BLOCKS_ONLY, q['reason'])
+        self.assertEqual(self.handle()['did'], 'gave-up')  # it waits for the answer
         questions.answer(qid, choice=1)  # `Stop the story`, by the user
         out = self.handle()
         self.assertEqual((out['did'], out['by']), ('stop', 'user'))
 
-    def retried(self, reply):
-        """The user (or a cancel) answers the driver question of a decision that gave up with
-        reply(qid): the result is a retry of the same decision."""
+    def taken(self):
+        return [key.partition(':')[0] for key in self.record().get('taken', {}).get('design', ())]
+
+    def test_the_timer_takes_the_retry_one_time_for_each_prompt(self):
         w, ref, qid = self.gave_up()
-        reply(qid)
+        timer_answer(self.flow, qid)
         out = self.handle()
-        self.assertEqual((out['did'], out['old']), ('retry', ref))
+        self.assertEqual((out['did'], out['old'], self.taken()), ('retry', ref, ['design-prompt']))
+        self.assertIsNone(self.model_gives_up(out['ref']))  # no second question
+        out = self.handle()
+        self.assertEqual((out['did'], out['by'], out['qid']), ('stop', None, None))
+        self.assertEqual(len(flows.flow_questions(self.flow)), 1)
+        # another prompt has a question of its own
+        self.sup.state.update(waiting=None)
+        self.ask({'kind': 'choice', 'question': 'Which port?', 'options': ['1', '2']})
+        self.assertIsNotNone(self.model_gives_up(self.handle()['ref']))
 
-    def test_a_free_reply_of_the_user_is_a_retry(self):
-        self.retried(lambda qid: questions.answer(qid, text='I fixed the file, go on'))
+    def test_a_kill_after_the_answer_of_the_timer_gives_no_second_try(self):
+        w, ref, qid = self.gave_up()
+        timer_answer(self.flow, qid)
+        with mock.patch.object(decide, 'start', side_effect=Killed('start')), \
+                self.assertRaises(Killed):
+            self.handle()
+        self.assertEqual(self.taken(), ['design-prompt'])
+        out = self.handle()
+        self.assertEqual(out['did'], 'retry')
+        self.assertIsNone(self.model_gives_up(out['ref']))
 
-    def test_a_cancelled_question_with_no_timer_is_a_retry(self):
-        self.retried(lambda qid: questions.cancel(self.flow, 'the user cancelled it', qid=qid))
+    def test_a_free_reply_of_the_user_is_a_retry_and_clears_the_mark(self):
+        w, ref, qid = self.gave_up()
+        conductrec.note_answer(self.flow, None, 'start', 'auto')
+        questions.answer(qid, text='I fixed the file, go on')
+        out = self.handle()
+        self.assertEqual((out['did'], out['old'], self.record()['taken']), ('retry', ref, {}))
+
+    def test_a_cancelled_question_is_no_retry(self):
+        w, ref, qid = self.gave_up()
+        questions.cancel(self.flow, 'no reply', qid=qid)
+        out = self.handle()
+        self.assertEqual((out['did'], out['by'], out['qid']), ('stop', None, qid))
+        self.assertEqual(self.decision_refs(), ['d1'])
+
+    def test_with_no_start_left_no_option_is_recommended(self):
+        w = self.ask()
+        ref = self.handle()['ref']
+        with mock.patch.object(decidebudget, 'starts_left', return_value=False):
+            qid = self.model_gives_up(ref)
+        q = conductprompt.find_question(self.flow, qid)
+        self.assertEqual((q['kind'], q['recommend']), ('question', None))
+        self.assertTrue(q['reason'].endswith(decidebudget.NO_REPLY))
+
+    def test_a_prompt_that_closed_during_the_delay_gets_no_new_start(self):
+        decisions.autopilot_fence.limits(self, decision_retry_delay='5m')
+        w = self.ask()
+        ref = self.handle()['ref']
+        self.end(self.decision(ref), result={'outcome': 'gave-up', 'summary': 'no answer found'})
+        self.assertEqual(self.handle()['state'], 'waiting')
+        common.atomic_write(self.sdir / 'inbox' / '1.json', json.dumps(
+            {'send': '1\n', 'summary': 'SQLite', 'by': 'user', 'prompt_id': w['id']}))
+        self.sup.process_inbox()
+        with mock.patch.object(common, 'now', return_value=common.now() + 600):
+            conductprompt.catch_up(self.flow, self.record(), kind=self.KIND)
+        self.assertEqual((self.decision(ref)['state'], len(self.launch.calls)), ('settled', 1))
 
     def test_a_kill_after_the_new_start_starts_no_third_decision(self):
         w, ref, qid = self.gave_up()
@@ -232,12 +283,18 @@ class NoStartCase(Drafts):
 
     META = {'executor': 'claude', 'step': 2}
     KIND = conductprompt.PLAN
-    MAX = decidejob.MAX_STORY_STARTS
+    MAX = retry.DEFAULTS[retry.STORY_STARTS]
     WHY = 'no decision start is left for story 2'
     PICK = {'kind': 'choice', 'question': REVIEW_PICK_Q,
             'options': [REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP], 'free_text': False}
     APPLY = {'kind': 'question', 'question': REVIEW_APPLY_Q, 'options': [REVIEW_ALL, REVIEW_NONE],
              'free_text': False}
+    FINDINGS = [{'n': 1, 'severity': 'MAJOR', 'text': 'Task 1 - no test of the lock'},
+                {'n': 2, 'severity': 'MINOR', 'text': 'Task 2 - a wrong file name'}]
+
+    def setUp(self):
+        super().setUp()
+        self.sup.state['review_findings'] = self.FINDINGS  # as the supervisor reads them
 
     def spend(self, count, story='2'):
         """A settled decision of the story that used count starts: the model never ran."""
@@ -272,6 +329,57 @@ class NoStartCase(Drafts):
                          {conductprompt.handled_key(SID, w): conductprompt.NO_START})
         self.assertEqual((len(self.launch.calls), self.queue()), (models, []))
         self.assertEqual(conductprompt.catch_up(self.flow, self.record(), kind=self.KIND), [])
+
+
+class Findings(NoStartCase):
+    """The decision of the findings question of a plan review gets each finding in full."""
+
+    TITLE = '## Review Findings'
+
+    def job_of(self, prompt):
+        """The job text of the one decision that the prompt starts."""
+        view = self.decision(self.handle(self.ask(prompt))['ref'])
+        self.assertEqual((view['state'], len(self.launch.calls)), ('running', 1))
+        return Path(view['job']).read_text(encoding='utf-8')
+
+    def test_a_long_list_is_in_the_job_with_each_id_and_its_full_text(self):
+        found = [dict(self.FINDINGS[0], n=n, text=f'Task {n} - ' + 'word ' * 1200 + f'end {n}')
+                 for n in range(1, 5)]
+        self.sup.state['review_findings'] = found
+        text = self.job_of(self.APPLY)
+        self.assertGreater(sum(len(f['text']) for f in found), 2 * decidejob.TEXT_LIMIT - 1000)
+        for one in found:
+            self.assertIn(f"\n{one['n']} MAJOR: {one['text']}\n", text)
+
+    def test_a_prompt_with_no_findings_takes_the_ones_of_the_session(self):
+        w = self.ask(self.APPLY)
+        self.assertEqual(w['review'].pop('findings'), self.FINDINGS)
+        view = self.decision(self.handle(w)['ref'])
+        self.assertIn('\n1 MAJOR: Task 1 - no test of the lock\n2 MINOR: Task 2 - a wrong file name\n',
+                      Path(view['job']).read_text(encoding='utf-8'))
+
+    def test_the_reviewer_pick_starts_with_no_findings_section(self):
+        self.assertNotIn(self.TITLE, self.job_of(self.PICK))
+
+    def test_a_clarifying_question_starts_with_no_findings_section(self):
+        self.assertNotIn(self.TITLE, self.job_of(CHOICE))
+
+    def test_findings_that_are_not_available_start_no_model_and_give_one_problem(self):
+        long = [dict(self.FINDINGS[0], text='x' * decidejob.FINDINGS_LIMIT)]
+        for number, found in enumerate(([], long), start=1):
+            with self.subTest(findings=len(found)):
+                self.sup.state['review_findings'] = found
+                w = self.ask(dict(self.APPLY, options=[REVIEW_ALL, f'None {number}']))
+                view = self.decision(self.handle(w)['ref'])
+                self.assertEqual((view['state'], view['outcome'], view['problem']),
+                                 ('settled', 'gave-up', 'findings'))
+                self.assertFalse(Path(view['job']).exists())
+                self.assertEqual(self.handle(w)['did'], 'gave-up')  # the next pass adds nothing
+                [note] = [note for note in retry.problems(self.flow).values()
+                          if note['cause'] == view['id']]
+                self.assertEqual((note['state'], note['subject'], note['what']), (
+                    'open', '2', 'the decision model gave no result: findings'))
+        self.assertEqual((len(self.launch.calls), len(retry.problems(self.flow))), (0, 2))
 
 
 class NoStart(NoStartCase):
@@ -468,7 +576,7 @@ class NoStartDesign(PromptCase):
     def test_a_prompt_of_the_design_session_gets_the_queue_question(self):
         rec = decide.new_record(self.flow, 'design-prompt', {'session': 'x', 'prompt': 'p0'}, 60)
         decide.save(dict(rec, starts=[{'session': None, 'time': 1, 'end': 1, 'problem': 'x'}]
-                         * decidejob.MAX_STORY_STARTS, state='settled', outcome='gave-up'))
+                         * retry.DEFAULTS[retry.STORY_STARTS], state='settled', outcome='gave-up'))
         w = self.ask()
         out = self.handle(w)
         self.assertEqual(out['did'], 'asked')

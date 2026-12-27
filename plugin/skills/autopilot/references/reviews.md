@@ -128,7 +128,7 @@ finished tasks are kept either way.
 |---|---|---|
 | Codex not installed, too old, logged out, disabled for routing, or its review sandbox fails | `run` adds `--external-review-tool=none` and logs the reason | driver, automatically |
 | Codex fails during the review | The run restarts with the review skipped (`restart`, category `review-skipped`) | driver, automatically |
-| Codex hits a long rate limit during the review | Decide per "Long Limits" in `limits.md`; skipping is one option | agent, with `limit` response time |
+| Codex hits a rate limit during the review | The run waits up to `usage_wait` (24 h by default) and goes on at the reset. A reset after that end fails the run at once: see "Long Limits" in `limits.md`; skipping is one option | driver; after a failure the conductor (`rule: skip-review` skips the review), or with no flow the agent, with the `limit` response time |
 | User: "skip the external review" before the run | Start with `-- --external-review-tool=none` | agent |
 | User asks the same during the run | `AP skip-review <session>`: now if the review runs, else when it starts (`review-skip-queued` event) | agent |
 | For good | Reconfigure: `external_review_tool = none` (setup, property 6) | setup |

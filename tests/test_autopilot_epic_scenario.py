@@ -47,12 +47,15 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, decide, decidebudget, decidejob, epicexplain, flows)
+    common, conductrec, decide, decidebudget, epicexplain, finalpr, flowdone, flows, retry)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, git  # noqa: E402
 import test_autopilot_simple_scenario as simple  # noqa: E402  (a module import: no test twice)
 from test_autopilot_steps import EPIC, request_tool  # noqa: E402
+
+STARTS = 1 + retry.SHIPPED['decision']['retries']  # the starts of one decision by default
+STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 
 TASK = 'build the digest platform'
 FLOW_S = 600  # for the whole flow: three stories with their sessions, decisions and merges
@@ -346,6 +349,33 @@ class NoChat(EpicCase):
         self.assert_no_worker()
 
 
+class NoReply(EpicCase):
+    """Story 8 of the retry epic: nobody answers the run prompt of story 3, which has no safe answer. The
+    story ends `blocked`, and the other two are merged. The flow ends with the final request as a draft
+    that lists the story."""
+
+    def test_a_story_with_no_answer_gives_a_draft_that_lists_it(self):
+        timer = simple.TIMER_S
+        self.env.update(AUTOPILOT_TIMEOUTS=','.join(
+            f'{key}={timer}s' for key in ('design', 'draft', 'recovery')),
+            FAKE_REPLY=str(Path(self.tmp.name) / 'reply.txt'), FAKE_REPLY_STORY='3')
+        self.begin()
+        self.assertEqual(self.ended(), {'flow': self.flow, 'conductor': 'done'})
+        info = self.flow_json(self.flow)
+        self.assertEqual((info['state'], info['result']), (flows.DONE, flowdone.INCOMPLETE))
+        self.assertEqual({sid: step['state'] for sid, step in info['steps'].items()},
+                         {'1': 'done', '2': 'done', '3': 'blocked'})
+        self.assertEqual([(c['--head'], c['--base']) for c in self.creates()][2:],
+                         [(EPIC, self.branch)])
+        rows = common.read_json(Path(self.env['FAKE_PR_STATE']))
+        [final] = [row for row in rows if row['url'] == info['epic']['pr']]
+        self.assertEqual((final['draft'], final['state']), (True, 'open'))
+        self.assertTrue(final['body'].startswith(f'{finalpr.START}\n**{finalpr.WARNING}.**'))
+        self.assertIn('- **story 3**: `', final['body'])
+        self.assertIn('The runner asked', final['body'])
+        self.assertFalse([q for q in flows.flow_questions(self.flow) if flows.unanswered(q)])
+
+
 class DecisionBudget(EpicCase):
     """Story 14: the decision starts are counted for each story, not for the whole flow. The fake
     runner runs the plan review of the runner (FAKE_PLAN_REVIEW): the reviewer pick, then the
@@ -415,9 +445,9 @@ class LargerThanTheOldLimit(DecisionBudget):
                                  or rec['qid'] else 'answered')
         story_starts = sum(len(r['starts']) for r in recs if r['event'] != 'design-prompt')
         self.assertEqual(story_starts, 3 * MANY)
-        self.assertGreater(story_starts, decidejob.MAX_STORY_STARTS)  # the old limit of the flow
+        self.assertGreater(story_starts, STORY_STARTS)  # the old limit of the flow
         for sid in MANY_IDS:
-            self.assertEqual(self.starts_of(sid), 3, sid)  # far below `MAX_STORY_STARTS`
+            self.assertEqual(self.starts_of(sid), 3, sid)  # far below `story_decision_starts`
         self.assertEqual(self.starts_of(None), 2)  # the design decisions: a group of their own
         self.assertEqual(len(lines(self.model_calls)), len(recs))
         self.assertFalse([e for e in self.log() if 'no decision start' in (e.get('reason') or '')])
@@ -426,8 +456,8 @@ class LargerThanTheOldLimit(DecisionBudget):
 
 
 class OneStorySpendsItsStarts(DecisionBudget):
-    """One story of three has spent its `MAX_STORY_STARTS` starts (old records in the flow, so no
-    30 models start). Its prompts get no model: the planner question goes to the queue with its
+    """One story of three has spent its `story_decision_starts` starts (old records in the flow, so no
+    40 models start). Its prompts get no model: the planner question goes to the queue with its
     safe answer, the draft keeps `accept`, the reviewer pick takes its default and the findings
     question takes "All findings". The other two stories change nothing: they use their own
     starts, and the flow ends `done`. (Task 3 of Story 14: a prompt with no start left starts no
@@ -439,10 +469,10 @@ class OneStorySpendsItsStarts(DecisionBudget):
     def spend(self, story):
         """The old records of the story: its starts are used up. Their refs."""
         refs = []
-        for _ in range(decidejob.MAX_STORY_STARTS // decidejob.MAX_STARTS):
+        for _ in range(STORY_STARTS // STARTS):
             rec = decide.new_record(self.flow, 'run-failed', {'story': story, 'session': 'old'}, 60)
             rec.update(state='settled', outcome='fixed',
-                       starts=[{'source': 'rule', 'problem': None}] * decidejob.MAX_STARTS)
+                       starts=[{'session': None, 'source': 'rule', 'problem': 'launch'}] * STARTS)
             decide.save(rec)
             refs.append(rec['ref'])
         return refs
@@ -451,7 +481,7 @@ class OneStorySpendsItsStarts(DecisionBudget):
         self.begin()
         draft = self.question('Accept the epic draft?')  # the user holds the stories back
         old = self.spend(self.SPENT)
-        self.assertEqual(self.starts_of(self.SPENT), decidejob.MAX_STORY_STARTS)
+        self.assertEqual(self.starts_of(self.SPENT), STORY_STARTS)
         self.assertFalse(decidebudget.starts_left(self.flow, self.SPENT))
         self.answer(draft, '--action', 'accept')
         self.answer(self.question(epicexplain.QUESTION), '--choice', '1')
@@ -461,7 +491,7 @@ class OneStorySpendsItsStarts(DecisionBudget):
         recs = self.records()
         self.assertEqual([r['ref'] for r in recs if decidebudget.story_of(r, info) == self.SPENT],
                          old)
-        self.assertEqual(self.starts_of(self.SPENT), decidejob.MAX_STORY_STARTS)
+        self.assertEqual(self.starts_of(self.SPENT), STORY_STARTS)
         # the other stories: the planner question, the draft and the two review prompts, each with
         # one start
         for sid in ('2', '3'):

@@ -212,6 +212,18 @@ def ready(steps, states, limit):
     return out[:max(0, limit - active)]
 
 
+def dependents(steps, sid):
+    """Every step that needs sid, directly or through other steps, in file order."""
+    found, todo = set(), [sid]
+    while todo:
+        cur = todo.pop()
+        for other in steps:
+            if cur in other['depends_on'] and other['id'] not in found:
+                found.add(other['id'])
+                todo.append(other['id'])
+    return [s['id'] for s in steps if s['id'] in found]
+
+
 def section_problems(lines):
     """The missing required sections, with a fix hint each."""
     problems, heads = [], headings(lines)

@@ -18,8 +18,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    account, common, conductlaunch, conductrec, decide, flows, idlewake, quota, recovertext,
-    wake, wakecmd, wakeplan, watchdog)
+    account, common, conductlaunch, conductrec, decide, flows, flowwatch, idlewake, quota,
+    recovertext, wake, wakecmd, wakeplan, watchdog)
 from test_autopilot_flowwatch import dead_pid, FlowState  # noqa: E402
 
 
@@ -168,6 +168,38 @@ class FireLimited(FireCase):
         before = self.files()
         wakecmd.fire(self.flow)
         self.assertEqual(self.files(), before)
+
+
+class FarReset(FireCase):
+    """The supervisor waits for a reset that is 10 hours away: the chat asks and resumes nothing."""
+
+    def waiting(self, reset):
+        return self.limited('s1', reset, status='restarting', handled_by='autopilot',
+                            account=account.current())
+
+    def test_flow_next_names_the_limit_and_no_long_limit(self):
+        self.waiting(self.reset + 9 * 3600)
+        out = flowwatch.flow_next(self.flow, 0)
+        self.assertIs(out['wake_to_arm']['long'], False)
+        text = flowwatch.flow_text(out)
+        self.assertIn('\nLIMIT (claude): resets at ', text)
+        self.assertNotIn('LONG LIMIT', text)
+
+    def test_a_fire_that_is_still_limited_asks_nothing(self):
+        self.waiting(self.reset)
+        self.due()
+        self.probe(status='limited', resets_at=self.reset + 9 * 3600)
+        out = wakecmd.fire(self.flow)
+        self.assertIs(out['limited']['long'], False)
+        self.assertNotIn('LONG LIMIT', wakecmd.fire_text(out))
+
+    def test_the_plan_of_the_fire_resumes_nothing(self):
+        self.waiting(int(time.time()) - 60)
+        self.due()
+        self.probe()
+        out = wakecmd.fire(self.flow)
+        self.assertTrue(out['fired'])
+        self.assertNotIn('AP resume', wakecmd.fire_text(out))
 
 
 class FireLostConductor(FireCase):

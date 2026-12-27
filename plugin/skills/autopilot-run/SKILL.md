@@ -1,10 +1,10 @@
 ---
 name: autopilot-run
-description: 'This skill should be used when the user runs "/autopilot-run" or "$autopilot-run", or asks to "run this plan with autopilot", "execute the plan", "implement docs/plans/x.md autonomously", "start the autopilot run", "resume the autopilot run", "watch the run", "pause after this task", or sends an "autopilot: reattach to run" or "reattach to flow ... run watch-status" wake line. It first checks that the plan file suits the runner (task sections, checkboxes, tests) and offers to redesign an unsuitable one with autopilot-plan, then executes it with the autonomous plan runner, monitors every phase, restarts failed attempts automatically, diagnoses and fixes blocking problems itself, shows errors as they happen, keeps the user posted on what the run is doing right now and ends with a short report: decisions made without the user, then the goal and what was done.'
+description: 'This skill should be used when the user runs "/autopilot-run" or "$autopilot-run", or asks to "run this plan with autopilot", "execute the plan", "implement docs/plans/x.md autonomously", "start the autopilot run", "resume the autopilot run", "watch the run", "pause after this task", or sends an "autopilot: reattach to run" or "reattach to flow ... run watch-status" wake line. It first checks that the plan file suits the runner (task sections, checkboxes, tests) and offers to redesign an unsuitable one with autopilot-plan, then executes it with the autonomous plan runner, monitors every phase, restarts failed attempts automatically, diagnoses and fixes blocking problems itself, shows errors as they happen, keeps the user posted on what the run is doing right now and ends with a short report: the result and the actions of the user, decisions made without the user, problems, then the goal and what was done.'
 argument-hint: "<plan file> [-- extra runner flags such as --tasks-only]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.5.0"
+  version: "2.14.0"
 ---
 
 # Autopilot Run
@@ -181,7 +181,7 @@ the effort and the `Plan:` line. The table says what to add or do on top.
 | Report | Response |
 |---|---|
 | `NO NEWS` | Post nothing; run `next` again. |
-| `task-start`, `task-waiting`, `task-done`, `all-tasks-done`, `phase-start`, `commit`, `error`, `restart` | The line only. |
+| `task-start`, `task-waiting`, `task-done`, `all-tasks-done`, `phase-start`, `commit`, `error`, `restart`, `agent-ended` | The line only. |
 | `stalled` | The line, plus one sentence from the log's last lines on what it is stuck on. |
 | `PROMPT` | The runner needs input. Register a recommendation and triage it ("Critical or Trivial" in `response-times.md`): answer a trivial one at once with `--by agent`; show a critical one in plain text as the last part of the message, verbatim with its auto-answer time (`runtime`, 10 min: the run is blocked meanwhile), with a push notification and nothing after it ("Showing a Question" in `hosts.md`); answer with the user's reply ("Unattended Defaults"). |
 | `reminder` | The prompt got no reply at its reminder time. Show the whole form again as the last part, run `AP notify` and end the turn. |
@@ -189,8 +189,8 @@ the effort and the `Plan:` line. The table says what to add or do on top.
 | `limit` / `limit-cleared` | The line, with the reset as a clock time. See `limits.md`. |
 | `login` / `login-restored` | The line. The user logs in, not the agent. Show the login question or `PROMPT` as it is, with no recommendation. Answer it only after the user says so. |
 | `network` / `network-restored` | The line. The driver waits for the network: do nothing. |
-| `failed`, category `limit` | Reset is hours away: pick and recommend an option per "Long Limits" in `limits.md`; `ask-timer` with `--decision limit` (30 min), shown in plain text with a push notification. |
-| `failed`, category `network` | No network for 24 hours. When the network is on, run `AP resume <session>`. Change no plan and no code. |
+| `failed`, category `limit` | The wait for the limit ended, or the reset comes after `usage_wait` (24 h by default). Pick and recommend an option per "Long Limits" in `limits.md`; `ask-timer` with `--decision limit` (30 min), shown in plain text with a push notification. |
+| `failed`, category `network` or `login` | No network or no login for `network_wait` or `login_wait` (24 h by default). When it works again, run `AP resume <session>`. Change no plan and no code. |
 | `lost` | The supervisor died. Do what the last lines of `AP next` say: `RESUMED as <id>`: watch that session. `resume:`: run that command. `no resume yet`: ask the user first. `no resume needed`: resume nothing ("After a Kill" in `recovery.md`). |
 | `ACCOUNT CHANGED` | The lines. Then run the command of the `next:` line and watch the new id. Do not run `AP resume` for a session that the driver moves ("After an Account Change" in `control.md`). |
 | `failed` | Show the error in one or two lines, then recover on your own per `recovery.md`: known fix or diagnosis (a read-only subagent may help), log every step, start again with the same `--flow`. Stop only when recovery needs the user or 3 rounds are used. |
@@ -218,8 +218,9 @@ a new chat, or after any interruption, reattach with `AP next <session>
 Always, whatever the outcome. Publish first ("Publish" below: push the
 branch, open a pull request against the branch the run started from), then
 follow "Reports for the User" in `report.md` and the parts below it, with
-`AP report --flow <id>`: first every decision
-made without the user (`without_user`), then the goal and what was done.
+`AP report --flow <id>`: first the result and
+`owner_actions`, then every decision made without the user (`without_user`),
+the `problems`, and the goal with what was done.
 Explain and summarize the branch changes, plan tasks and their status.
 End with the open items that need the user. Include a link to the plan
 in `completed/` if the runner moved it there.

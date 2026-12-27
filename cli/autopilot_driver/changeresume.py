@@ -39,8 +39,8 @@ Rules:
 
 Layer: it imports `changecheck`, `changes`, `common`, `conductfail`, `conductheal`, `conductprompt`,
 `conductrec`, `control`, `decide`, `flows`, `guard`, `journal`, `questions`, `resumematch`,
-`sessions`, `simplestory` and `uncommitted`. `changerun` imports it, and `simpledecide` for
-`cancel_question`.
+`sessions`, `simplestory` and `uncommitted`. `changerun` imports it, `simpledecide` for
+`cancel_question` and `simpleend` for `user_stopped`.
 """
 import contextlib
 import io
@@ -112,10 +112,15 @@ def end_decisions(flow, sid, refs):
     nobody follows it any more. False when a model may still run: the caller tries again."""
     why = f'the change requests of {name_of(sid)} left its plan'
     for ref in refs:
-        rec = decide.view(decide.read_record(*decide.parse_ref(ref)))
+        # first: from here no other caller (`decide wait`) starts a retry of the model
+        rec = decide.advance(ref, abandon=True)
         if not conductheal.stop_old(flow, sid, rec['session'], why):
             return False
-        questions.cancel(flow, why, sender=f'decision-{ref}')  # a question of the model
+        rec = decide.advance(ref)  # settle it now that its model stopped
+        if rec['state'] not in decide.ENDED:  # an `AP resume` runs: its model can still start
+            return False
+        # a question of the model; a new decision can have the place of the lost one of ref
+        questions.cancel(flow, why, sender=f"decision-{rec['ref']}")
         cancel_question(flow, rec['driver_question'], why)
     return True
 

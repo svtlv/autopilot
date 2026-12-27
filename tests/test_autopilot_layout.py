@@ -42,10 +42,10 @@ STANDARD_MODULES = frozenset((
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
 SUPERVISOR_METHODS = {
-    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'worktree_mode',
-             'run_branch', 'launch', 'runner_env', 'remove_runner_folder', 'spawn',
-             'break_external_review', 'kill_child',
-             'safe_point', 'attempt', 'classify', 'run', 'sleep_interruptible'],
+    'core': ['__init__', 'register', 'save', 'replay_events', 'event', 'runner_env',
+             'remove_runner_folder', 'spawn', 'break_external_review', 'kill_child',
+             'safe_point', 'attempt', 'classify', 'run', 'tries_used', 'sleep_interruptible'],
+    'launch': ['worktree_mode', 'run_branch', 'launch'],
     'scan': ['reader', 'take_output', 'read_line', 'scan_line', 'hold_or_join_warning', 'flush_warning',
              'post_warning',
              'scan_review', 'scan_design', 'take_epic_file', 'scan_epic_problems',
@@ -54,12 +54,19 @@ SUPERVISOR_METHODS = {
              'router_log_mark', 'take_selection', 'use_logged_selection', 'selection_from_log',
              'use_selection', 'count_model', 'record_router_pids'],
     'limits': ['new_limit', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
-               'restored_wait', 'wait_restored_limit'],
+               'restored_limit', 'late_reset', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
+               'give_up_limit',
+               'end_waiting_runner'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',
               'login_answered', 'login_pause', 'login_question_over', 'login_renewed',
-              'end_login', 'leave_login'],
+              'end_login', 'give_up_login', 'leave_login'],
     'network': ['wait_out_network', 'wait_restored_network', 'network_pause', 'give_up_network',
                 'note_progress', 'end_network'],
+    'waits': ['note_loss', 'forget_loss', 'note_work', 'sections', 'past_loss', 'wait_limit',
+              'wait_end', 'wait_over', 'no_return', 'end_wait', 'wait_subject', 'write_problem',
+              'solve_waits'],
+    'hang': ['watch_agent', 'slept', 'hang_wait', 'check_agent', 'end_agent', 'exit_after_hang',
+             'go_on_after_hang'],
     'prompts': ['send', 'detect_prompt', 'extract_draft', 'publish_draft', 'clean_draft', 'own_answer', 'handle_prompt',
                 'review_prompt', 'review_plan_file', 'process_inbox', 'take_stop', 'take_switch',
                 'take_answer', 'queue_answer_line', 'deliver', 'set_deadline', 'check_deadline',
@@ -73,7 +80,8 @@ SUPERVISOR_METHODS = {
     'survive': ['start_watch', 'watch_checkout', 'worktree_gone', 'leave_worktree',
                 'records_lost', 'check_loss', 'restore_records', 'reopen_log', 'rewrite_events',
                 'rewrite_shims', 'give_up_state', 'give_up_worktree'],
-    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'report_restart',
+    'restore': ['prior_state', 'drop_ended_state', 'restore_state', 'restore_losses',
+                'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
     'decision': ['decide_env', 'start_decision', 'run_decide', 'end_decision'],
@@ -141,7 +149,7 @@ class DriverLayout(unittest.TestCase):
                     for alias in node.names} | \
             {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
         self.assertNotIn('epicmerge', imported)  # epicmerge imports steps: no cycle
-        moved = ('last_run', 'check_run', 'begin_merge', 'abort_leftover', 'merge_commit',
+        moved = ('last_run', 'check_run', 'begin_merge', 'merge_commit',
                  'update_epic_files', 'finish_merge', 'merge_step', 'merge_locked',
                  'cmd_design_merge')
         for name in moved:
@@ -262,8 +270,8 @@ class NoWorkerFlag(unittest.TestCase):
 
 
 TEST_ONLY_HOOKS = re.compile(
-    r'\b(AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|'
-    r'AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
+    r'\b(AUTOPILOT_AGENT_EXIT_WAIT_S|AUTOPILOT_AGENT_WAIT_S|AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|'
+    r'AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
 
 
 class TestOnlyHooksStayHidden(unittest.TestCase):

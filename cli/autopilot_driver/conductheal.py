@@ -1,6 +1,6 @@
 """What the conductor repairs of a story after a kill (Story 11): the helpers of `conductstory`.
 
-`conductstory` adopts the work that an earlier pass or a killed conductor left. Five facts of that
+`conductstory` adopts the work that an earlier pass or a killed conductor left. Six facts of that
 work need a repair before the conductor goes on with it:
 
 - a session with a `session.json` and no registered supervisor (`finish_launch`);
@@ -8,7 +8,10 @@ work need a repair before the conductor goes on with it:
 - an open run-step journal of a run that is marked `running` (`open_run_journal`);
 - an old session of a story that is queued again, which still runs (`stop_old`, `old_plans`, `old_runs`);
 - an open run-step journal of a story that is queued again: its run is old work, so it ends
-  with the run (`old_runs`, `drop_run_journal`).
+  with the run (`old_runs`, `drop_run_journal`);
+- a plan session, or the design session, that lost its records: nobody can wait for its end (`gone`).
+
+`completed_run` finds the done run that a story queued again goes on with.
 
 Each helper takes plain values: no flow lock, no conductor object. It writes only notes. The
 finders also take the id of the virtual story of a SIMPLE flow: its sessions have no `step`
@@ -17,20 +20,25 @@ kill left with `last_run` and `open_worktree_journal`.
 """
 import contextlib
 import io
-import json
 from pathlib import Path
 import sys
-import time
 
 from . import (
-    common, conductprompt, control, decide, decidelaunch, flows, guard, journal, sessions,
+    common, conductprompt, decide, flows, guard, journal, sessionlaunch, sessions, sessionstop,
     simplestory)
 
-FAILED_STARTS = (SystemExit, flows.FlowError, common.LockTimeout, OSError)
+FAILED_STARTS = sessionstop.FAILED
+state_of, may_hold = sessionstop.state_of, sessionstop.may_hold
+GONE = 'gone'  # the status of a session with no record
 
 
-def state_of(sid):
-    return common.read_json(conductprompt.session_folder(sid) / 'state.json', {}) or {}
+def gone(flow, session):
+    """GONE for a session that lost its `session.json` and its `state.json`, also in the state mirror,
+    else None. Nobody can say what it did, so its caller takes it as ended with no result. An
+    empty folder is no session: a stop makes one."""
+    flows.flow_sessions(flow)  # first: it restores the session files that are missing
+    folder = sessionstop.folder_of(session)
+    return None if any((folder / name).exists() for name in ('session.json', 'state.json')) else GONE
 
 
 def finish_launch(flow, wt, session, cli_args, kind='plan'):
@@ -45,7 +53,8 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
     meta = common.read_json(conductprompt.session_folder(session) / 'session.json', {}) or {}
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(wt):
-            sessions.launch_reserved(session, kind, meta.get('target'), list(cli_args), 2, flow)
+            sessions.launch_reserved(session, kind, meta.get('target'), list(cli_args),
+                                     meta.get('max_restarts'), flow)
     except FAILED_STARTS as exc:
         sys.stdout.write(out.getvalue())
         return conductprompt.problem_of(exc, out.getvalue())
@@ -58,10 +67,13 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
 def launched(flow, session):
     """True when the supervisor of the run session runs or has ended, or its launch is finished
     now. A kill between `session.json` and the supervisor leaves a session that no watchdog
-    restarts, and the limit rule makes its replacement with no journal."""
+    restarts: the limit rule makes its replacement with no journal, and `flowreopen` records a new
+    run of a SIMPLE flow before its supervisor starts. The command of the user can still start it:
+    `sessionlaunch.launch_supervisor` waits for that launch and starts no second supervisor."""
     folder = conductprompt.session_folder(session)
     meta = common.read_json(folder / 'session.json', {}) or {}
-    with sessions.register_lock(folder):  # a supervisor of a concurrent retry registers under it
+    # a supervisor of a concurrent retry registers under this lock
+    with sessionlaunch.register_lock(folder):
         st = state_of(session)
         if st.get('status') == 'failed' and not st.get('pid'):
             # the launch failed before its supervisor registered: no runner ran, so it is open again
@@ -119,108 +131,51 @@ def last_run(flow, sid):
     return max(found, key=lambda name: guard.age_key(name, metas[name]), default=None)
 
 
-def unfinished(st):
-    """True when a session state may still hold work: its status is not an end, or its runner
-    child lives (a runner can survive a supervisor that was killed)."""
-    child = st.get('child_pid')
-    return st.get('status') not in sessions.ENDED \
-        or bool(child) and not common.owner_gone(child, st.get('child_token'))
+def completed_run(flow, sid, story):
+    """The newest run session of story sid when it ended `done` and holds the newest work of the
+    story, else None. A plan session that is newer than the run, or a record that names no session
+    (a requeue started new work already), shows that other work replaced the run."""
+    plans = old_plans(flow, sid, story, True)  # first: it restores the session files that are missing
+    if not (story['plan_session'] or story['run_session']):
+        return None
+    metas = guard.session_metas()
 
-
-def unrecorded(st):
-    """True when the supervisor of a session died as it started the runner (`spawning`, no live
-    supervisor): the runner may live with no recorded pid, also when a stop ended the session."""
-    return bool(st.get('spawning')) and common.owner_gone(st.get('pid'), st.get('pid_token'))
-
-
-def refuse_live_child(folder, st):
-    """FlowError while the runner child that state st records lives. The supervisor can save the
-    pid of a new runner after a stop read the state: that stop did not kill this one."""
-    child = st.get('child_pid')
-    if child and not common.owner_gone(child, st.get('child_token')):
-        raise control.FlowError(f'the runner of the session {folder.name} still runs '
-                                f'(process {child})')
-
-
-def may_hold(st):
-    """True when a session state may hold a runner: `unfinished`, or a runner of no recorded pid."""
-    return unfinished(st) or unrecorded(st)
-
-
-def refuse_orphan(folder, st):
-    """FlowError while the supervisor of a session died as it started the runner (`spawning`, no
-    live supervisor): no pid is recorded, so a stop reports success with that runner alive.
-    The orphan check refuses while a process runs the command of the session."""
-    if unrecorded(st):
-        meta = common.read_json(folder / 'session.json', {}) or {}
-        control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
-
-
-def registering(newest, st):
-    """True when the supervisor of the session may still register: it has no pid and is younger
-    than `REGISTER_WAIT_S` (the rule of `recover`). It would start a runner after a stop."""
-    if st.get('status') != 'starting' or st.get('pid'):
-        return False
-    meta = common.read_json(conductprompt.session_folder(newest) / 'session.json', {}) or {}
-    return common.now() - (meta.get('created') or 0) < sessions.REGISTER_WAIT_S
+    def age(name):
+        return guard.age_key(name, metas.get(name))
+    run = max((name for name, meta in metas.items()
+               if meta.get('flow') == flow and meta.get('kind') == 'run'
+               and simplestory.of_story(meta, sid)), key=age, default=None)
+    if run is None or state_of(run).get('status') != 'done' or any(age(p) > age(run) for p in plans):
+        return None
+    return run
 
 
 def stop_old(flow, sid, session, why=None):
     """True when the old session of a story no longer runs: it ended with no runner, or it is
-    stopped now (the newest of its resume chain). why: the reason; default: the story is queued
-    again. False when the stop failed,
-    or a supervisor may still register: the caller keeps the session id and tries again, since
-    the launcher refuses a new plan session for the same story text while the old one is active.
-    A missing or dead supervisor is no proof: its runner can live, or a late supervisor can start
-    one, so the stop also covers them (`control.stop_here`). why: the reason of another caller."""
+    stopped now (the newest of its resume chain, `sessionstop.stop`). why: the reason; default: the
+    story is queued again. False when the stop failed, or a supervisor may still register: the
+    caller keeps the session id and tries again, since the launcher refuses a new plan session for
+    the same story text while the old one is active."""
     if not session:
         return True
-    newest = guard.newest(session)
-    st = state_of(newest)
-    folder, name = conductprompt.session_folder(newest), simplestory.name_of(sid)
+    newest, name = guard.newest(session), simplestory.name_of(sid)
 
-    def refused(exc):
-        text = f'the conductor could not stop the session {newest} of {name}'
+    def refused(text, reason):
         if not conductprompt.logged(flow, kind='note', text=text, session=newest):  # once
-            conductprompt.note(flow, text, common.one_line(exc)[:300], session=newest)
+            conductprompt.note(flow, text, reason, session=newest)
         return False
 
-    if not unfinished(st):
-        # an earlier stop marks a session `stopped` and keeps `spawning`: its runner can live
-        try:
-            refuse_orphan(folder, st)
-        except FAILED_STARTS as exc:
-            return refused(exc)
-        return True
-    if registering(newest, st):
-        text = f'the supervisor of the session {newest} of {name} may still register'
-        if not conductprompt.logged(flow, kind='note', text=text, session=newest):  # once
-            conductprompt.note(flow, text, 'the conductor waits before it stops the session',
-                               session=newest)
-        return False
-    if st.get('status') == 'starting' and not st.get('pid'):
-        # no supervisor now, and a late one starts nothing: it finds the stop first (`stop_here`
-        # writes this only for a restart)
-        common.atomic_write(folder / 'inbox' / f'{time.time_ns()}.json',
-                            json.dumps({'stop': True}))
     try:
-        refuse_orphan(folder, st)
-        done = control.stop_session(folder, by='conductor',
-                                    reason=why or f'{name} is queued again: its old work is '
-                                                  'superseded')
-        # the supervisor can die while the stop runs, after the state above was read: it can
-        # also save the pid of a runner that the stop did not see. An account switch can replace
-        # the session during the stop: the stop then follows it, so check that one too
-        after = guard.newest(newest)
-        for one in dict.fromkeys([newest, after, (done or {}).get('session') or newest]):
-            where = conductprompt.session_folder(one)
-            latest = state_of(one)
-            refuse_orphan(where, latest)
-            refuse_live_child(where, latest)
+        done = sessionstop.stop(newest, why or f'{name} is queued again: its old work is superseded')
     except FAILED_STARTS as exc:
-        return refused(exc)
-    conductprompt.note(flow, f'the conductor stopped the session {newest} of {name}',
-                       why or 'the story is queued again: the new plan session replaces it')
+        return refused(f'the conductor could not stop the session {newest} of {name}',
+                       common.one_line(exc)[:300])
+    if done == sessionstop.REGISTERING:
+        return refused(f'the supervisor of the session {newest} of {name} may still register',
+                       'the conductor waits before it stops the session')
+    if done == sessionstop.STOPPED:
+        conductprompt.note(flow, f'the conductor stopped the session {newest} of {name}',
+                           why or 'the story is queued again: the new plan session replaces it')
     return True
 
 

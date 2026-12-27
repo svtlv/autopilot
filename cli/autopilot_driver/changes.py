@@ -342,6 +342,15 @@ def take_open(flow, sid):
             mark(flow, found['id'], 'applied', sid)
 
 
+def missed(flow, sid, since):
+    """True when the story sid has a change that its run from the time since does not have: an open
+    one, or one that went into the story text for a later plan (applied with no task)."""
+    newest = {line['id']: line for line in lines(flow) if line.get('story') == sid}
+    return bool(pending(flow, sid)) or any(
+        line['state'] == 'applied' and line.get('task') is None and (line.get('t') or 0) > since
+        for line in newest.values())
+
+
 def story_block(flow, sid):
     """The block for the text of a new plan of the story sid, or '' with no change.
 

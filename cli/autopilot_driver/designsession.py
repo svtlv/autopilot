@@ -18,7 +18,7 @@ def add_parsers(design):
     s = design.add_parser('create', help='start the runner design creation (--design) of a task')
     s.add_argument('--desc', required=True, help='the task to design')
     s.add_argument('--flow', required=True, help='the flow that the design belongs to')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--no-context', action='store_true',
                    help='do not add the context files and the side-finding rule to the task')
     s.set_defaults(fn=cmd_design_create)
@@ -27,11 +27,11 @@ def add_parsers(design):
     s.add_argument('file')
     s.add_argument('--flow', help='the flow that the design belongs to (none: a standalone review, '
                                   'watched with `next` as a plan review is)')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.set_defaults(fn=cmd_design_review)
 
 
-def start_create(flow, desc, cli_args=(), max_restarts=2, no_context=False, report=False):
+def start_create(flow, desc, cli_args=(), max_restarts=None, no_context=False, report=False):
     """Start the runner's design creation (--design) of desc: a session of kind plan, mode design.
 
     Returns the session id. With report=False (the conductor) it prints nothing; a refusal still

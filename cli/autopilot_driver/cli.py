@@ -4,7 +4,7 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductor, decidecli, designsession, flowdone, guide, resources, runcmd,
+    changecli, common, conductentry, decidecli, designsession, flowdone, guide, resources, runcmd,
     setupcli, setupcmd, sidecli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
@@ -28,7 +28,8 @@ from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
     cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
     cmd_flow_status, cmd_flow_stop)
-from .flowwatch import cmd_flow_list, cmd_flow_next
+from .flowlist import cmd_flow_list
+from .flowwatch import cmd_flow_next
 from .termcmd import cmd_flow_start, cmd_flow_watch
 from .recovertext import cmd_flow_recover
 from .switchreport import cmd_watchdog_move, SessionSwitch
@@ -89,7 +90,7 @@ def build_parser(description=None):
     sidecli.add_parsers(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--flow', help='flow id shared by the sessions of one full run')
     s.add_argument('--step', help='a story of the flow\'s design: without --desc the '
                                   'description comes from the design')
@@ -98,7 +99,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_plan)
     s = sub.add_parser('plan-review')
     s.add_argument('plan')
-    s.add_argument('--max-restarts', type=int, default=2)
+    s.add_argument('--max-restarts', type=int)
     s.add_argument('--flow', help='flow id shared by the sessions of one full run')
     s.set_defaults(fn=cmd_plan_review)
     runcmd.add_parser(sub)
@@ -324,7 +325,8 @@ def build_parser(description=None):
     s.add_argument('--flow', help='the flow of the check (no effect)')
     s.set_defaults(fn=cmd_design_check)
     designsession.add_parsers(design)
-    s = design.add_parser('step', help='set the state of one design step (story) of a flow')
+    s = design.add_parser('step', help='set the state of one design step (story) of a flow; '
+                                      'queued can open the flow and start its conductor')
     s.add_argument('step', help='the step id, for example 3 or 6a')
     s.add_argument('--flow', required=True)
     s.add_argument('--state', required=True, choices=STEP_STATES,
@@ -412,7 +414,8 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_next)
     s = flow.add_parser('recover', help='after a kill: one action for each lost session, unfinished '
                                         'operation and lost conductor (it changes nothing, except a '
-                                        'new job for a decision whose old plugin is gone)')
+                                        'new job for a decision whose old plugin is gone, and the '
+                                        'end of a flow whose conductor the watchdog gave up)')
     s.add_argument('--flow', required=True)
     s.add_argument('--json', action='store_true', help='the full result instead of text')
     s.set_defaults(fn=cmd_flow_recover)
@@ -422,7 +425,7 @@ def build_parser(description=None):
     s.set_defaults(fn=cmd_flow_list)
     waitcli.add_parsers(flow)
     flowdone.add_parsers(sub, flow)
-    conductor.add_parsers(flow)
+    conductentry.add_parsers(flow)
     s = sub.add_parser('question')
     question = s.add_subparsers(dest='question_cmd', required=True)
     s = question.add_parser('add', help='add a critical question of a worker to the flow\'s queue')

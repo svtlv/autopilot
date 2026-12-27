@@ -42,7 +42,7 @@ class Tokens(decide_tests.DecideCase):
         return {k: v for k, v in vars(args).items() if k not in ('cmd', 'fn')}
 
     def test_each_token_gives_a_namespace_with_every_default(self):
-        defaults = {'plan': PLAN_REL, 'flow': self.flow, 'max_restarts': 5, 'force': False,
+        defaults = {'plan': PLAN_REL, 'flow': self.flow, 'max_restarts': None, 'force': False,
                     'new_worktree': False, 'worktree_path': None, 'branch': None, 'step': None}
         self.assertEqual(self.parsed([]), defaults)
         place = implementation_place(self.repo, plan=self.repo / PLAN_REL, branch_name='my/cache')

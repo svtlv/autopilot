@@ -9,7 +9,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import common, configfile, resources, toolcheck
+from . import common, configfile, resources, retry, toolcheck
 from .common import CLI_NAMES, command_kwargs, die, emit, ROUTER, state_root
 from .ini import (config_lines, HEADER_RE, LINE_BREAK, LOCK_HELD_ENV, config_lock, in_repository,
                   ini_set, is_private, key_as_read, lock_repo, ralphex_items, read_config, redact)
@@ -191,8 +191,8 @@ def autopilot_template():
     lines = ['# autopilot repository config: committed, shared by everyone who runs autopilot here.',
              '# Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)',
              '# < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.',
-             '# Autopilot reads three sections: [timeouts], [decision] and [epic]. Names, updates',
-             '# and wake are fixed.',
+             '# Autopilot reads four sections: [timeouts], [decision], [epic] and [limits]. Names,',
+             '# updates and wake are fixed.',
              '', '[timeouts]',
              '# Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the',
              '# recommended answer is taken and logged. <key>.remind sets a reminder before it.']
@@ -212,7 +212,26 @@ def autopilot_template():
               '# The number of stories of one epic that plan, run or merge at the same time: a',
               '# whole number of 1 or more. More stories use the limit of the account faster.',
               f'# max_active_stories = {MAX_ACTIVE}']
+    lines += ['', *limits_template()]
     return '\n'.join(lines) + '\n'
+
+
+def limits_template():
+    """The lines of [limits] in the autopilot template: each key of `retry.ABOUT`, commented
+    out, with its reason and its value with no config."""
+    lines = ['[limits]',
+             '# How often autopilot tries a step again, and how long one try can take.',
+             '# A step can have its own <step>_retries, <step>_retry_delay and <step>_wait.',
+             '# Order: the step key, the shipped value of the step, the common key, the default.',
+             '# The repository file wins over the user file. Times: 90s, 10m, 1h or 1h30m.',
+             '# The steps:',
+             *(f"#   {', '.join(retry.STEPS[i:i + 8])}" for i in range(0, len(retry.STEPS), 8)),
+             '']
+    for key, about in retry.ABOUT.items():
+        later = '' if key in retry.EFFECTIVE else ' (no effect yet)'
+        number, _source = retry.value_of({}, key)
+        lines += [f'# {key}: {about}{later}', f'# {key} = {retry.show(key, number)}']
+    return lines
 
 
 # a key line of a template, active or commented out. A prose line is not one: its first word is
@@ -269,8 +288,8 @@ def parse_template(text):
             for title, found in sections.items()}
 
 
-# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts], [decision]
-# and [epic] are read
+# sections autopilot no longer reads: the pipeline hardcodes them; only [timeouts], [decision],
+# [epic] and [limits] are read
 OBSOLETE_SECTIONS = ('review', 'publish', 'updates', 'wake', 'compact', 'worktree')
 
 

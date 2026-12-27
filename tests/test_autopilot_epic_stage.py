@@ -213,8 +213,9 @@ class TerminalReport(unittest.TestCase):
             {'t': f'2026-12-01 10:0{n}', 'session': None, 'kind': 'note', 'by': 'autopilot',
              'text': epicstage.text(key), 'reason': reason, 'epic_stage': key}
             for n, (key, reason) in enumerate(lines)]
+        data['pull_request'] = None  # the draft line is a test of `test_autopilot_termwatch`
         text = termreport.render(data, {'task': 'add users', 'state': 'active'})
-        return text.split('3. Pull request\n', 1)[1].split('\n\n', 1)[0].splitlines()
+        return text.split('\nPull request:\n', 1)[1].split('\n\n', 1)[0].splitlines()
 
     def test_a_ready_epic_says_so(self):
         self.assertEqual(self.render((FINAL, 'epic/users'), (READY, f'{PR}9: passed'))[0],

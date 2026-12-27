@@ -223,6 +223,26 @@ class SetupGate(DoctorCase):
                       report['setup_gate']['required'][0]['fix'])
 
 
+class Limits(DoctorCase):
+    def setUp(self):
+        super().setUp()
+        self.direct()
+
+    def test_a_bad_key_is_a_warning_and_a_key_of_a_later_step_is_a_note(self):
+        before = self.report()
+        self.write(self.tmp / 'autopilot.config', '[limits]\nusage_retries = 2\nrun_retries = 7\n')
+        self.repo_config('.autopilot/config', '[limits]\nretries = -1\nnot_a_key = 3\n')
+        report = self.report()
+        self.assertEqual([line for line in report['warnings'] if line.startswith('limits:')], [
+            'limits: retries in the repository file: not a whole number from 0 to 50; the '
+            'driver does not use it',
+            'limits: not_a_key in the repository file: unknown key; the driver does not use it'])
+        self.assertEqual([line for line in report['notes'] if line.startswith('limits:')],
+                         ['limits: usage_retries in the user file has no effect yet'])
+        self.assertEqual((self.required(report), report['setup_gate']['ready']),
+                         (self.required(before), True))
+
+
 class SetupFixes(GateCase):
     """A fix names a command of the CLI, never a skill (the CLI runs with no plugin)."""
 

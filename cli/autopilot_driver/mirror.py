@@ -4,25 +4,29 @@ and the restore of the records that the state folder lost.
 The mirror has the layout of the state folder: flows/<flow>/ and sessions/<id>/, with the files
 of MIRRORED and NUMBERED only (no lease, no lock), and the subfolders of the NESTED folders (the
 decisions/<id>/ folders of the decision models, with one more level: decisions/<id>/out/; the
-changes/<id>/ folders with the plans before a change request).
+changes/<id>/ folders with the plans before a change request; the merges/<id>/ folders with the
+saved work of an open merge, with one more level: merges/<id>/files/).
 Importing this module puts its functions into the hooks of common (on_written, on_appended,
-on_removed, on_missing, on_sessions). A mirror problem never fails the state write or read that
+on_removed, on_missing, on_lost,
+on_sessions). A mirror problem never fails the state write or read that
 led to it.
 
 A log line is appended to the mirror log, never copied over it, so a log that starts again after
 a loss does not replace the long mirror log. A restore adds only the missing files, and a log
-that is shorter than its mirror.
+that is shorter than its mirror. `restore_record` is the one restore that replaces a file: the
+damaged `decision.json` of a decision, which stays beside the new one.
 
 AUTOPILOT_MIRROR_FENCE (test only) limits the mirror to the Git folders below that folder.
 """
 import contextlib
+import json
 import os
 import re
 import shutil
 import threading
 from pathlib import Path
 
-from . import common
+from . import common, decidestore
 
 MIRROR_DIR = 'autopilot-mirror'
 FENCE = 'AUTOPILOT_MIRROR_FENCE'
@@ -31,17 +35,19 @@ FENCE = 'AUTOPILOT_MIRROR_FENCE'
 MIRRORED = {
     'flows': ('flow.json', ('flow.json', 'decisions.jsonl', 'backlog.json', 'seen.json',
                             'accepted-design.md', 'wake.json', 'conductor.json',
-                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json'),
+                            'changes.jsonl', 'epic-explain.md', 'pr-body.md', 'side.json',
+                            'retry.json'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
                                   'switch.json', 'chat-account.json', 'draft.md'), ('ops',)),
 }
 # kind: the folders whose subfolders hold plain files, each one mirrored (decisions/<id>/job.md,
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
-# (decisions/<id>/out/result.json)
-NESTED = {'flows': ('decisions', 'changes')}
+# (decisions/<id>/out/result.json, merges/<id>/files/<hash>-app.py.staged)
+NESTED = {'flows': ('decisions', 'changes', 'merges')}
 # kind: the mirrored files with a number in the name: the plan explanation of each round
 NUMBERED = {'flows': re.compile(r'plan-explain-[0-9]+\.md')}
+DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision.json.damaged
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder
 _checkouts = {}  # current folder: the common Git folder of its repository
@@ -304,6 +310,8 @@ def restore(kind, folder):
 
 
 def missing(folder):
+    if getattr(_busy, 'on', False):  # a restore reads: its lock is not reentrant
+        return False
     with contextlib.suppress(Exception):  # no restore: the caller reports the unknown record
         folder = Path(os.path.abspath(folder))
         kind = folder.parent.name
@@ -313,6 +321,91 @@ def missing(folder):
             return False
         return restore(kind, folder)
     return False
+
+
+def lost(path):
+    """Restore one lost mirrored file of a flow or session folder that has its identity file
+    (`restore` does nothing for such a folder); True when the file is there now."""
+    with contextlib.suppress(Exception):  # no restore: the caller reads no file
+        path = Path(os.path.abspath(path))
+        found = _locate(path)
+        if found is None:
+            return False
+        kind, folder, rel = found
+        source = _source(kind, folder)
+        if source is None or not (source / rel).is_file():
+            return False
+        with common.file_lock(source.parents[1] / 'restore.lock'):
+            if path.exists():  # another process restored it meanwhile
+                return True
+            _busy.on = True
+            try:
+                common.atomic_write(path, (source / rel).read_bytes())
+            finally:
+                _busy.on = False
+        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                            text=f'restored {rel} from the state mirror',
+                            reason=f'{rel} was missing in the state folder')
+        return True
+    return False
+
+
+def _record_copy(path, flow, did):
+    """The bytes of the mirrored record at path, or None when they are no valid record of this
+    decision."""
+    try:
+        raw = path.read_bytes()
+        return raw if decidestore.valid(json.loads(raw), flow, did) else None
+    except (OSError, ValueError):
+        return None
+
+
+def restore_record(flow, did):
+    """Restore `decision.json` of one decision while `flow.json` exists (`missing` does nothing
+    then); True when the record can be read now.
+
+    It replaces a missing or a damaged record only. After an access error the file can be a good
+    record, so it stays. The caller holds no record lock: the locks are not reentrant. A busy lock
+    raises LockTimeout, as each step of `decide.advance` does: it does not mean "no copy"."""
+    try:
+        folder = Path(os.path.abspath(common.flow_dir(flow)))
+        source = _source('flows', folder)
+        rel = f'decisions/{did}/{decidestore.RECORD}'
+        if source is None or _record_copy(source / rel, flow, did) is None:
+            return False  # before the lock: it would make the folder of an unknown decision
+        # the read asks `missing` for a lost flow, which takes restore.lock: so it comes before it
+        with decidestore.record_lock(flow, did):
+            rec, why = decidestore.read_safe(flow, did)
+            if rec or why == decidestore.DENIED:
+                return bool(rec)
+            with common.file_lock(source.parents[1] / 'restore.lock'):
+                why = _put_record(source / rel, folder / rel, flow, did)
+            if why:
+                common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                                    text=f'restored {rel} from the state mirror',
+                                    reason=f'{rel} was {why} in the state folder')
+            return decidestore.read_safe(flow, did)[0] is not None
+    except common.LockTimeout:
+        raise
+    except Exception:  # a mirror problem never fails the read that led to it
+        return False
+
+
+def _put_record(copy, path, flow, did):
+    """Put the mirrored record at copy in the place of the record at path; the reason class of
+    the old one, or None when nothing was written. The caller holds both locks."""
+    raw = _record_copy(copy, flow, did)
+    _busy.on = True  # no news for the mirror, and no second restore under restore.lock
+    try:
+        why = decidestore.read_safe(flow, did)[1]
+        if raw is None or why not in (decidestore.MISSING, decidestore.DAMAGED):
+            return None
+        if why == decidestore.DAMAGED:
+            common.atomic_write(path.with_name(path.name + DAMAGED_SUFFIX), path.read_bytes())
+        common.atomic_write(path, raw)
+        return why
+    finally:
+        _busy.on = False
 
 
 def sessions(flow):
@@ -336,4 +429,5 @@ common.on_written = written
 common.on_appended = appended
 common.on_removed = removed
 common.on_missing = missing
+common.on_lost = lost
 common.on_sessions = sessions

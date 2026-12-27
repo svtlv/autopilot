@@ -1,10 +1,11 @@
-"""The final report of a flow: sessions, steps, router selections, limit waits and Git."""
+"""The final report of a flow: sessions, steps, router selections, limit waits, Git, and the facts
+of `reportfacts` (problems, owner actions, the final pull request and the checks)."""
 import json
 import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, side, switchreport
+from . import chataccount, common, decideroute, reportfacts, retry, side, switchreport
 from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
@@ -15,6 +16,7 @@ from .timing import NOT_ASKED
 from .backlog import load_record, pending_path
 from .layout import inside
 from .publish import RESULT_RE
+from .reportfacts import clock
 from .quotadisk import epoch
 from .routerlog import KEPT_LOG, SELECTION_LINE_RE as ROUTER_LOG_LINE_RE, line_filter
 
@@ -111,11 +113,6 @@ def read_decisions(path, session):
     runner (its `answer` line is the record), so it is left out."""
     return [{'session': session, **entry} for entry in common.read_jsonl(path)
             if entry.get('kind') != 'sending']
-
-
-def clock(t):
-    """A time in epoch seconds in the form of the decision log; None stays None."""
-    return None if t is None else time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(t))
 
 
 def limit_waits(decisions):
@@ -316,7 +313,8 @@ def report_data(flow, session=None):
     linked = [{'session': d.name, 'step': m.get('step')} for d, m in zip(dirs, metas)]
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
             'without_user': without_user, 'switches': switches, 'subagents': subagents,
-            'side': side_rows(flow),
+            'side': side_rows(flow), **reportfacts.facts(flow, info),
+            'limits': retry.rows(retry.repo_of(flow, metas[-1] if metas else None)),
             'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}
 

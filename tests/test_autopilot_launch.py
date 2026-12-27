@@ -27,7 +27,7 @@ sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import temp_home  # noqa: E402,F401  (before the driver: no test reads the real home)
 from autopilot_driver import (  # noqa: E402
-    common, hostenv, jobs, probe, procinfo, sessions, sleepguard, supervisor, wake)
+    common, hostenv, jobs, probe, procinfo, sessionlaunch, sleepguard, supervisor, wake)
 
 # the session variables that an Orca chat, Claude Code and Codex set
 SESSION_VARS = {
@@ -254,15 +254,15 @@ class LaunchSupervisor(unittest.TestCase):
             return queue.pop(0)
 
         patches = [unittest.mock.patch.object(jobs, 'launch_job', launch_job),
-                   unittest.mock.patch.object(sessions, 'die', side_effect=SystemExit),
-                   unittest.mock.patch.object(sessions, 'REGISTER_WAIT_S',
+                   unittest.mock.patch.object(sessionlaunch, 'die', side_effect=SystemExit),
+                   unittest.mock.patch.object(sessionlaunch, 'REGISTER_WAIT_S',
                                               60 if wait_s is None else wait_s),
-                   unittest.mock.patch.object(sessions, 'PLAIN_WAIT_S',
+                   unittest.mock.patch.object(sessionlaunch, 'PLAIN_WAIT_S',
                                               5 if plain_s is None else plain_s)]
         with contextlib.ExitStack() as stack:
             mocks = [stack.enter_context(p) for p in patches]
             self.die = mocks[1]
-            return sessions.launch_supervisor(self.sdir, self.tmp.name, flow)
+            return sessionlaunch.launch_supervisor(self.sdir, self.tmp.name, flow)
 
     def error(self):
         return self.die.call_args[0][0]

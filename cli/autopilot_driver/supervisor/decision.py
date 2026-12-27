@@ -20,17 +20,18 @@ import subprocess
 import sys
 import time
 
-from .. import common, decidejob, hostenv
+from .. import common, hostenv, retry
 from ..common import command_kwargs, now
 
 
 def decision_timeout(meta):
-    """The time limit of one start, in seconds: `timeout_s` of the meta, else the default."""
+    """The time limit of one start, in seconds: `timeout_s` of the meta, else the shipped
+    `decision_wait`."""
     try:
         value = float(meta.get('timeout_s') or 0)
     except (TypeError, ValueError):
         value = 0
-    return value if value > 0 else float(decidejob.START_TIMEOUT_S)
+    return value if value > 0 else float(retry.SHIPPED['decision']['wait'])
 
 
 class DecisionMixin:
@@ -43,6 +44,7 @@ class DecisionMixin:
         env['AUTOPILOT_STATE_DIR'] = str(common.state_root())
         env.pop('AUTOPILOT_SESSION', None)
         env.update(NO_COLOR='1', PYTHONUTF8='1', AUTOPILOT_PYTHON=sys.executable)
+        env[hostenv.DECISION_ENV] = '1'
         return env
 
     def start_decision(self):

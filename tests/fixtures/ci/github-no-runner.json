@@ -1,0 +1,169 @@
+{
+ "about": "Recorded 2026-12-23: pull request 28 and run 51386773494 of svtlv/autopilot, attempt 3. The macOS job ended with no runner; the other two jobs are copies that the rerun made.",
+ "url": "https://github.com/svtlv/autopilot/pull/28",
+ "answers": {
+  "view": {
+   "baseRefName": "master",
+   "headRefOid": "9825fbd3eef25733921eae030dedb5a2a8458261",
+   "mergeStateStatus": "BLOCKED",
+   "mergeable": "MERGEABLE",
+   "state": "OPEN",
+   "statusCheckRollup": [
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T16:56:08Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/svtlv/autopilot/actions/runs/51386773494/job/158841488149",
+     "name": "ubuntu-latest",
+     "startedAt": "2026-12-23T16:51:35Z",
+     "status": "COMPLETED",
+     "workflowName": "Tests"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T17:08:07Z",
+     "conclusion": "SUCCESS",
+     "detailsUrl": "https://github.com/svtlv/autopilot/actions/runs/51386773494/job/158841487229",
+     "name": "windows-latest",
+     "startedAt": "2026-12-23T16:51:32Z",
+     "status": "COMPLETED",
+     "workflowName": "Tests"
+    },
+    {
+     "__typename": "CheckRun",
+     "completedAt": "2026-12-23T18:44:32Z",
+     "conclusion": "CANCELLED",
+     "detailsUrl": "https://github.com/svtlv/autopilot/actions/runs/51386773494/job/158841484622",
+     "name": "macos-latest",
+     "startedAt": "2026-12-23T18:29:31Z",
+     "status": "COMPLETED",
+     "workflowName": "Tests"
+    }
+   ],
+   "url": "https://github.com/svtlv/autopilot/pull/28"
+  },
+  "repos/svtlv/autopilot/actions/runs/51386773494/jobs": {
+   "total_count": 3,
+   "jobs": [
+    {
+     "id": 158841484622,
+     "run_id": 51386773494,
+     "run_url": "https://api.github.com/repos/svtlv/autopilot/actions/runs/51386773494",
+     "run_attempt": 3,
+     "head_sha": "9825fbd3eef25733921eae030dedb5a2a8458261",
+     "name": "macos-latest",
+     "status": "completed",
+     "conclusion": "cancelled",
+     "created_at": "2026-12-23T18:29:31Z",
+     "started_at": "2026-12-23T18:29:31Z",
+     "completed_at": "2026-12-23T18:44:32Z",
+     "runner_id": 0,
+     "steps": []
+    },
+    {
+     "id": 158841487229,
+     "run_id": 51386773494,
+     "run_url": "https://api.github.com/repos/svtlv/autopilot/actions/runs/51386773494",
+     "run_attempt": 3,
+     "head_sha": "9825fbd3eef25733921eae030dedb5a2a8458261",
+     "name": "windows-latest",
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-23T18:29:31Z",
+     "started_at": "2026-12-23T16:51:32Z",
+     "completed_at": "2026-12-23T17:08:07Z",
+     "runner_id": 1000006865,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    },
+    {
+     "id": 158841488149,
+     "run_id": 51386773494,
+     "run_url": "https://api.github.com/repos/svtlv/autopilot/actions/runs/51386773494",
+     "run_attempt": 3,
+     "head_sha": "9825fbd3eef25733921eae030dedb5a2a8458261",
+     "name": "ubuntu-latest",
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-23T18:29:31Z",
+     "started_at": "2026-12-23T16:51:35Z",
+     "completed_at": "2026-12-23T16:56:08Z",
+     "runner_id": 1000006864,
+     "steps": [
+      {
+       "name": "Set up job",
+       "conclusion": "success"
+      }
+     ]
+    }
+   ]
+  },
+  "graphql": {
+   "data": {
+    "repository": {
+     "pullRequest": {
+      "baseRef": {
+       "refUpdateRule": {
+        "requiredStatusCheckContexts": []
+       }
+      },
+      "commits": {
+       "nodes": [
+        {
+         "commit": {
+          "oid": "9825fbd3eef25733921eae030dedb5a2a8458261",
+          "statusCheckRollup": {
+           "contexts": {
+            "pageInfo": {
+             "hasNextPage": false,
+             "endCursor": "Mw"
+            },
+            "nodes": [
+             {
+              "__typename": "CheckRun",
+              "name": "ubuntu-latest",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "windows-latest",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             },
+             {
+              "__typename": "CheckRun",
+              "name": "macos-latest",
+              "isRequired": false,
+              "checkSuite": {
+               "app": {
+                "databaseId": 15368
+               }
+              }
+             }
+            ]
+           }
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   }
+  },
+  "repos/svtlv/autopilot/rules/branches/master": []
+ }
+}

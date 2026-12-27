@@ -38,9 +38,10 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` finds what the kill stopped and changes nothing. One
-exception: a decision model whose job names a gone plugin path gets a new
-`job.md` and starts again.
+**Note:** `flow recover` finds what the kill stopped and changes nothing. Two
+exceptions: a decision model whose job names a gone plugin path gets a new
+`job.md` and starts again, and a flow whose conductor the watchdog gave up goes
+on to its end ("The end pass" in `driver.md`).
 Work outside a flow (`AP flow list` does not show it) needs only one command.
 
 In a new chat, after "Continue where you left off" or after a wake-up, check
@@ -50,7 +51,7 @@ the account first, then the quota ("Check the Account First" in `limits.md`).
 |---|---|
 | `finish-op` | Run the given command: the one that the kill stopped, with the same arguments. It reads its journal and continues at the first open step. It does not repeat a push, a pull request, a merge or an answer that is already done (`resumed: true` in its output). |
 | `watch` | The session still runs. Watch it with the given `AP next` command. |
-| `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). |
+| `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, find and fix the cause first ("Known Problems"). The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. |
 | `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow, or `AP flow conduct --flow <flow>` for a dead conductor (run it in the background). |
 | `side` | A side task has a result that no chat told the user. Run the given `AP side show --flow <flow> --id <id>`, tell the user the result, then run `AP side done --flow <flow> --id <id>`. A `running` side task with no sign of life gives a `blocked` item: check the subagent with the host, then ask the user ("Side Work" in `driver.md`). |
 | `blocked` | The user must do a step first ("Exact Resume Lost"). A session that the user stopped waits for "resume". So does a lost session whose inbox holds a stop request: run `AP resume` only when the user wants the work to go on. |
@@ -64,6 +65,16 @@ gives `nothing to recover` with the reason. A dead conductor gives one
 background. The watchdog may start it first, and a second start is harmless
 (the process lock). See "Recover the Flow" in `orchestrator.md`. A kill loses
 no step: the conductor continues at the step of its record.
+
+A requeue starts the conductor again. When `AP design step <id> --flow <flow>
+--state queued` runs after the conductor ended, the driver opens the flow and
+starts a new conductor. It refuses a stopped flow, a final request that is
+merged or cannot be read, and a story that waits for a `failed` or `blocked`
+story. For a request that cannot be read, check the network and the `gh` or
+`glab` login, then run the command again. When a kill stops this, or a
+story is left `queued` in an ended flow, `flow recover` gives one `continue`
+item: `AP flow conduct --flow <flow>` ("How an ended flow opens again" in
+`driver.md`).
 
 Do not remove an `ops/` file by hand. The file is the journal of a command:
 it records the steps that are done. Without it, the next run cannot tell
@@ -85,7 +96,7 @@ restores this state:
 
 | State | After the resume |
 |---|---|
-| Limit wait | The old retry time stays, and the supervisor waits only the rest. When that time has passed, the runner starts at once. When ralphex handles the limit, only the record is restored and ralphex keeps its own wait. |
+| Limit wait | The old retry time stays, and the supervisor waits only the rest. When that time has passed, the runner starts at once. When ralphex handles the limit, only the record is restored and ralphex keeps its own wait. In both cases, the end of the wait (`usage_wait`) stays. |
 | Queued stop | A `stop --after-task` still stops the run at the next task end or review round end. |
 | Open prompt | In a flow, its queue question keeps its `qid`, its timer and its shown state. An answer in between is kept. It goes to the runner once, when the runner asks the same prompt again. Outside a flow, the new runner asks with a new id and a new timer: answer the new session. |
 | Network wait | The start time of the wait stays. The runner starts at once when the network is on. Else the wait goes on. |
@@ -200,7 +211,7 @@ server (ENOTFOUND)`. Autopilot waits for the network and goes on by itself.
 
 ```
 network off ─┬─► the run ────────► the supervisor waits ─────► same step, no restart used
-             ├─► the CI wait ────► flow next waits ──────────► next lookup
+             ├─► the CI wait ────► the conductor waits ──────► next read
              ├─► the conductor ──► its next pass tries again ► the same step
              └─► the chat ───────► the watchdog waits 10 min ► one line ─► flow recover, flow next
 ```
@@ -209,9 +220,9 @@ it goes on.
 
 | What happens | Who continues it | What the user must do |
 |---|---|---|
-| A run cannot reach its API | The supervisor. It waits up to 24 hours and starts the same step again ("The Lost Network" in `driver.md`) | Nothing. After 24 hours, the run is `failed` with the category `network`: the chat runs `AP resume <session>` when the network is on |
-| The CI checks cannot be read | `flow next`. A lookup with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
-| The conductor cannot reach the network | The conductor. A later pass tries the step again. The watchdog starts a dead conductor again ("The Conductor" in `driver.md`) | Nothing |
+| A run cannot reach its API | The supervisor. It waits up to `network_wait` (24 hours by default) and starts the same step again ("The Lost Network" in `driver.md`) | Nothing. After that time, the run is `failed` with the category `network`: the chat runs `AP resume <session>` when the network is on |
+| The CI checks cannot be read | The conductor. A read with no network does not count as an error ("The CI Wait" in `driver.md`) | Nothing |
+| The conductor cannot reach the network | The conductor. A later pass tries the step again, also after a new start by the watchdog ("The Conductor" in `driver.md`) | Nothing. A publish or a merge that has no network for `network_wait` gives a problem and a question. With no reply, the driver goes on as for each other question |
 | The chat ends or stops, and a session still runs | The supervisor wakes the chat when the run needs it ("Waking the Chat" in `control.md`) | Nothing. With a notification only: open the chat. For a flow that only a terminal watched, run `autopilot flow watch --flow <flow>` |
 | The chat ends or stops, and nothing of the flow runs | The watchdog. 10 minutes after the machine is awake, with the network on, it sends one line, then 3 more, 30 minutes apart ("The Idle Wake-up" in `driver.md`) | Nothing. With a notification only: open the chat, or run `autopilot flow watch --flow <flow>` for a flow of a terminal. On Windows in a terminal that cannot be typed into: write "continue" |
 | No chat came after the 4 lines, or the flow had no activity for 24 hours | Nobody | Write "continue" in the chat, or run `AP flow recover --flow <flow>` in a new one |
@@ -370,10 +381,13 @@ When you do not know the flow ID, read the owner mark of the epic branch:
 | The runner's plan review fails, times out or trips its read-only guard (`⚠ Plan review:`) | Ralphex ends the review and keeps the plan; planning goes on. Post the line. After a guard warning, check `git status` for files the reviewer changed and tell the user. Offer `AP plan-review <plan>` for one more try. | yes |
 | `login` event: a login stopped working | The run is paused and no restart is used. Show the login question or prompt. The user runs the login command and replies. The driver also goes on when the login status gets good ("The Expired Login" in `driver.md`). | pause automatic; login needs user |
 | `network` event: a CLI cannot reach its API | Nothing to do. The run waits, uses no restart and goes on by itself when the network is back ("The Lost Network" in `driver.md`). | yes (automatic) |
-| Category `network` (no network for 24 hours) | When the network is on, run `AP resume <session>`. Change no plan and no code. | yes |
+| Category `network` (no network for `network_wait`, 24 hours by default) | When the network is on, run `AP resume <session>`. Change no plan and no code. | yes |
+| Category `login` (no login for `login_wait`, 24 hours by default) | Show the login command of the error. After the user logged in, run `AP resume <session>`. | login needs user |
+| `agent-ended` event: the agent process hung | Nothing to do. The driver ended the process, used one restart, and the run goes on ("The Hung Agent" in `driver.md`). | yes (automatic) |
+| Category `hang` (the agent process hung, and no restart is left) | Read the last lines of the `log`: which command or step gives no sign of work? For a good command that needs more than `agent_wait` (4 hours by default), recommend a larger `agent_wait` in `[limits]`. Then run `AP resume <session>`. | resume yes; a config change needs the user |
 | `the worktree ... is gone` | Something removed the worktree of the run. Find out what did it. Committed work is on the branch: make the worktree again (`git worktree prune`, `git worktree add <path> <branch>`), then start the same `run` with the same `--flow`. Uncommitted work of the removed folder is lost: say so. | yes |
 | `the state folder of the session cannot be written again` | Check the disk space and the rights of the state folder. Then run `AP resume <session>`. | no |
-| Category `limit` (reset far away) | Check the account first. After `ACCOUNT CHANGED`, run `AP resume <session>`. Else decide per "Long Limits" in `limits.md`: continue on the other executor, skip the limited external review, or wait for the reset. In a flow, a wait needs an armed wake-up ("Wake the Chat at the Reset" in `limits.md`). | yes, with the `limit` response time |
+| Category `limit` (the wait for the reset ended, or the reset comes after `usage_wait`) | Check the account first. After `ACCOUNT CHANGED`, run `AP resume <session>`. Else follow "Long Limits" in `limits.md`. In a flow, the conductor asks the user: relay its question. With no flow, choose: continue on the other executor, skip the limited external review, or wait for the reset. In a flow, a known reset needs an armed wake-up ("Wake the Chat at the Reset" in `limits.md`). | yes, with the `limit` response time |
 | `lost` (supervisor died) | Run `AP flow recover --flow <flow>` and do its action, or outside a flow `AP resume <session>`: for a run and for a plan session ("After a Kill"). A worktree run continues in its worktree, as above. | yes, but not after `exact resume lost:` |
 | `the watchdog restarted this work 3 times with no progress` | The supervisor or its runner dies again and again at one point. Read the `output.log` that the error names, then "Diagnosing Unknown Failures". After the fix, run `AP resume <session>`. | per fix |
 | `exact resume lost: session not on the new account (<reason>)` | No step: the resume runs. Keep the line for the report ("The Session Files After an Account Change"). | yes (nothing to do) |
@@ -491,12 +505,14 @@ and the items that `flow recover` gives it:
 | The chat ends while the flow runs | A new chat runs `AP flow recover --flow <flow>` and does the action of each item ("Recover the Flow" in `orchestrator.md`). Write no command by hand. |
 | `flow next` reports `LOST session` | The supervisor exited. Run `AP flow recover --flow <flow>`. The watchdog resumes the session, for a run and for a plan session (the story stays on the session), and the conductor follows it. |
 | `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it gives one `continue` item, `AP flow conduct --flow <flow>`. Run it in the background. The watchdog may start the conductor first, and a second start is harmless. |
-| `flow recover` says `its conductor stopped` | The watchdog gave up after 3 starts with no progress. Read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
+| `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. To continue it before its end, read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. After the end, write the final report. A requeue opens the flow again. |
+| A flow ended `done` with the result `incomplete` | At least one problem is open. Write the final report, and name each open problem with its action. After the user did the action, queue the blocked story again (`design step <id> --state queued`), or run the command of the problem. When no problem is open at the next end, the driver marks the draft ready. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
-| `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. Then the conductor runs `design merge` again ("The End Stages" in `driver.md`). |
+| `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. The conductor waits for the checks of the new commit. Then it runs `design merge` again ("The End Stages" in `driver.md`). |
+| A story is `blocked`, and its reason names its checks | No result of its checks permits the merge. The driver wrote a problem with the action of the user, and it asks no question. The user does this action. Before the epic step, the driver reads the checks one more time and merges the story when they permit it. To do the story again, run `design step <id> --state queued` ("The End Stages" in `driver.md`). |
 | A conflict the model cannot resolve safely | The model gives up, and the user gets one question. Never take one side of a conflict without a check. |
-| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. |
+| A failed story | Its dependents are `blocked`. A retry queues it again (`design step <id> --state queued`), which also frees them. A blocked story with a finished run goes on at its publish, checks or merge, with no new plan ("The requeue" in `driver.md`). The requeue also starts the conductor again when it ended. The output says `conductor: started`, `running` or `not started` (with `error`: the watchdog starts it). |
 
-The 3 recovery rounds count per session. The watchdog gives up after 3
-starts of the conductor with no progress, and the flow log has one
-`recovery` line for it.
+The 3 recovery rounds count per session. The watchdog gives up after
+`conductor_retries` (default 5) starts of the conductor with no progress, and
+the flow log has one `recovery` line for it. Then the end pass ends the flow.

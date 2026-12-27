@@ -516,7 +516,7 @@ class EndKill(StoryCase):
     """The end stages are on in the conductors of this class. The run of story A is published
     already, so no conductor runs the real publish."""
 
-    PR = 'https://github.com/o/r/pull/11'
+    PR, SHA = 'https://github.com/o/r/pull/11', 'a1' * 20
     POLL_S = 0.3
 
     def setUp(self):
@@ -536,17 +536,18 @@ class EndKill(StoryCase):
     def checks(self, conclusion='', status='COMPLETED'):
         """What the fake `gh` prints from now on. The replace is atomic: a lookup of the live
         conductor reads the old or the new answer, never a part."""
-        common.atomic_write(self.answer_file, json.dumps(
-            {'state': 'OPEN', 'statusCheckRollup': [run_check(conclusion, status)]}))
+        common.atomic_write(self.answer_file,
+                            host_answer(run_check(conclusion, status), head=self.SHA))
 
     def lookups(self):
-        """The lookups so far: the fake `gh` appends one line for each."""
-        return len(self.calls_file.read_text().splitlines()) if self.calls_file.exists() else 0
+        """The lookups so far: the fake `gh` appends one line for each call."""
+        calls = self.calls_file.read_text().splitlines() if self.calls_file.exists() else []
+        return sum('"view"' in line for line in calls)
 
     def checked(self):
-        """The CI record of story A after a lookup, else None."""
-        ci = self.story('1')['ci'] or {}
-        return ci if ci.get('checks') else None
+        """The CI record of the commit of story A after a lookup, else None."""
+        entry = conductrec.commit(self.record(), self.SHA)
+        return entry if entry and entry['polled'] else None
 
     def notes(self, text):
         entries = common.read_jsonl(common.flow_dir(self.flow) / 'decisions.jsonl')
@@ -559,7 +560,7 @@ class EndKill(StoryCase):
         self.wait_for(lambda: self.stories_at('plan', '1'), 'plan session of A')
         self.end_plan('1')
         [run] = self.wait_for(lambda: self.stories_at('run', '1'), 'run of A')
-        flows.record_step(self.flow, '1', pr=self.PR, published_sha='sha-1',
+        flows.record_step(self.flow, '1', pr=self.PR, published_sha=self.SHA,
                           published_session=run, published_status='done')
         self.end(run)
         return run
@@ -573,28 +574,26 @@ class EndKill(StoryCase):
             before = self.checked()
             self.kill()
         self.assertEqual((self.story('1')['stage'], before['url']), ('ci', self.PR))
-        self.assertEqual((before['checks']['result'], before['checks']['errors']), (None, 0))
+        self.assertEqual((before['result'], before['errors']), (None, 0))
         count = self.lookups()
         self.assertGreaterEqual(count, 1)
         self.restart()
         # a lookup that the kill stopped can still write its line: so two lines more, not one
         self.wait_for(lambda: self.lookups() >= count + 2, 'lookup after the restart')
         after = self.wait_for(
-            lambda: self.checked()['checks']['polled'] > before['checks']['polled']
-            and self.checked(), 'record of a lookup after the restart')
-        self.assertEqual((after['t'], after['url'], after['checks']['result']),
+            lambda: self.checked()['polled'] > before['polled'] and self.checked(),
+            'record of a lookup after the restart')
+        self.assertEqual((after['t'], after['url'], after['result']),
                          (before['t'], self.PR, None))
         # the first lookup of the new conductor came when the next one of the old wait was due
-        self.assertGreaterEqual(after['checks']['polled'] - before['checks']['polled'],
-                                self.POLL_S)
+        self.assertGreaterEqual(after['polled'] - before['polled'], self.POLL_S)
         self.assertEqual(self.story('1')['stage'], 'ci')
         # the checks pass: the same wait ends, and the dependent story starts
         self.checks('SUCCESS')
         self.wait_for(lambda: self.story('1')['stage'] == 'ended', 'end of A')
         self.wait_for(lambda: self.stories_at('plan', '2'), 'plan session of B')
         story = self.story('1')
-        self.assertEqual((story['ci']['t'], story['ci']['checks']['result']),
-                         (before['t'], 'passed'))
+        self.assertEqual((self.checked()['t'], self.checked()['result']), (before['t'], 'passed'))
         self.assertEqual((self.sessions('run', '1'), story['run_session']), ([run], run))
         for text, times in (('the conductor waits for the checks of story 1', 1),
                             ('the conductor published story 1', 0),
@@ -618,9 +617,9 @@ class EndKill(StoryCase):
         self.to_ci()
         self.wait_for(self.checked, 'first lookup')
         flows.set_step(self.flow, '1', 'blocked', reason='merge conflict',
-                       extra={'conflicts': ['src/app.py'], 'conflict_sha': 'sha-0'})
-        common.atomic_write(self.answer_file, host_answer(merge='unknown'))
-        errors = lambda: (self.story('1')['ci'].get('checks') or {}).get('errors') or 0  # noqa: E731
+                       extra={'conflicts': ['src/app.py'], 'conflict_sha': 'b2' * 20})
+        common.atomic_write(self.answer_file, host_answer(merge='unknown', head=self.SHA))
+        errors = lambda: (self.checked() or {}).get('errors') or 0  # noqa: E731
         self.wait_for(lambda: errors() >= 2, 'two lookups with no merge state')
         with common.file_lock(common.flow_dir(self.flow) / conductrec.LOCK):
             before = errors()
@@ -629,16 +628,19 @@ class EndKill(StoryCase):
         self.restart()
         self.wait_for(lambda: errors() > before, 'a lookup after the restart')
         self.assertEqual((self.story('1')['stage'], merges.exists()), ('ci', False))
-        common.atomic_write(self.answer_file, host_answer(merge='clean'))
+        common.atomic_write(self.answer_file, host_answer(merge='clean', head=self.SHA))
         self.wait_for(lambda: self.story('1')['stage'] == 'ended', 'end of A')
-        self.assertEqual(merges.read_text().splitlines(), ['1 sha-1'])  # the checked commit, once
-        self.assertEqual(self.story('1')['ci']['checks']['result'], 'none')
+        # the conductor now makes the worktree of B: a kill in that step can leave a process of
+        # git in it, and then Windows cannot remove the temporary folder
+        self.wait_for(lambda: self.stories_at('plan', '2'), 'plan session of B')
+        self.assertEqual(merges.read_text().splitlines(), [f'1 {self.SHA}'])  # the checked commit
+        self.assertEqual(self.checked()['result'], 'none')
         self.assertEqual(self.flow_questions(), [])
 
 
 # `design publish` of an epic entry: it writes the request into flow.json and logs each call
 EPIC_PUBLISH = textwrap.dedent('''\
-    def publish_epic(flow, body=None, title=None, close=True):
+    def publish_epic(flow, body=None, title=None, close=True, draft=False):
         with open(os.environ['FAKE_PUBLISH_LOG'], 'a', encoding='utf-8') as log:
             log.write(f'close={close}\\n')
         with flows.edit_flow(flow) as info:
@@ -940,7 +942,7 @@ class Processes(FlowRepo):
         self.flow = flows.start_flow('complex', 'add a design step', str(self.repo))['flow']
 
     def test_a_second_real_conductor_exits_at_once(self):
-        with common.file_lock(common.flow_dir(self.flow) / conductor.LOCK):
+        with common.file_lock(common.flow_dir(self.flow) / conductrec.PROCESS_LOCK):
             out = self.ap('flow', 'conduct', '--flow', self.flow)
         self.assertEqual(out, {'flow': self.flow, 'conductor': 'busy',
                                'reason': 'another conductor runs this flow'})
@@ -956,7 +958,7 @@ class Processes(FlowRepo):
             return job
         self.addCleanup(lambda: [p.wait(timeout=WAIT_S) for p in procs if p is not None])
         # the test holds the lock: the detached conductor finds it and exits at once
-        with common.file_lock(common.flow_dir(flow) / conductor.LOCK), \
+        with common.file_lock(common.flow_dir(flow) / conductrec.PROCESS_LOCK), \
                 mock.patch.object(gate, 'epic_refusal', return_value=None), \
                 mock.patch.object(jobs, 'launch_job', launch_job):
             self.addCleanup(os.chdir, os.getcwd())

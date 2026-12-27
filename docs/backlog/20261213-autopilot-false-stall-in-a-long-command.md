@@ -1,7 +1,7 @@
 ---
 worth: yes
 added: 2026-12-13
-where: cli/autopilot_driver/supervisor/progress.py:102
+where: cli/autopilot_driver/supervisor/progress.py:101
 finding_key: autopilot-false-stall-in-a-long-command
 priority: P3
 ---
@@ -22,4 +22,4 @@ The idle time is the smaller of two ages: the last output of the runner, and `ag
 
 ## Related work
 
-- [End an agent process that hangs after its session ended](20261213-autopilot-agent-hangs-after-its-session.md): the true stall that this false line hides.
+- "The Hung Agent" in `plugin/skills/autopilot/references/driver.md`: the driver ends an agent process that hangs. `cli/autopilot_driver/agentproc.py` reads the process tree for it, and `runs_command` says if a command of the agent runs.

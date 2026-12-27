@@ -422,15 +422,17 @@ FAKE = textwrap.dedent('''\
         out('KEPT=' + ','.join(hostenv.kept_account_vars()))  # kept account values, names only
         sys.exit(0)
     if mode == 'limit-wait':
-        import time
+        import datetime, time
+        resets = (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+            hours=1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         out('progress log: .ralphex/progress/progress-p.txt')  # a start line of the real runner
         out('--- task iteration 1 ---')
         out('[26-01-01 10:00:00] I am adding rate limit middleware to the API')
         out('[26-01-01 10:00:01] Task 1: add rate limiting')
-        out("agrouter: You've hit your limit; weekly subscription quota exhausted; resets at 2099-01-01T00:00:00Z")
+        out("agrouter: You've hit your limit; weekly subscription quota exhausted; resets at " + resets)
         out('[26-01-01 10:00:02] rate limit detected: "You' + "'" + 've hit your limit" in claude output, waiting 2s before retry...')
         time.sleep(2.5); gate()
-        out("agrouter: You've hit your limit; weekly subscription quota exhausted; resets at 2099-01-01T00:00:00Z")
+        out("agrouter: You've hit your limit; weekly subscription quota exhausted; resets at " + resets)
         out('[26-01-01 10:00:05] rate limit detected: "You' + "'" + 've hit your limit" in claude output, waiting 2s before retry...')
         time.sleep(2.5)
         out('[26-01-01 10:00:08] continuing the task after the wait')

@@ -83,9 +83,10 @@ def numbered(options):
 
 
 def default_line(default_in_s):
-    """When the recommended answer is taken, as a clock time; or that no default exists."""
+    """When the recommended answer is taken, as a clock time; or that no default exists. Such a
+    question can end with no answer (`askdeadline`): its reason says so."""
     if default_in_s is None:
-        return 'No default: the question waits for you.'
+        return 'No default: no answer is taken for you.'
     return f'Default: the recommended answer is taken at {timing.clock(default_in_s)}.'
 
 

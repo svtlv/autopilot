@@ -1,14 +1,22 @@
-"""Rate-limit episodes: track them in the output, report their end, wait out a limit exit."""
+"""Rate-limit episodes: track them in the output, report their end, wait out a limit exit.
+
+A runner that exits on a limit starts again at the reset, with no chat and no model. A runner that
+waits in place (`wait_on_limit`) keeps its own retries. Each wait ends at `usage_wait` of
+`[limits]` after the first loss (waits.py): then the run is `failed` with the category `limit`, and
+`limit.handled_by` is `agent`.
+"""
+import math
 import os
 import time
 
 from ..patterns import (
     DIAG_PREFIX_RE, HELP_LINE_RE, LIMIT_LINE_RE, LIMIT_WAIT_RE, ROUTER_SKIP_RE, STRONG_LIMIT_RE)
-from .. import account
+from .. import account, retry, wakeplan
 from ..common import log_decision, now
 from ..timing import go_duration
 from ..limits import parse_reset
 from ..events import model_how, model_label
+from ..quotadisk import epoch, iso_text
 
 
 def episode_account(meta):
@@ -18,6 +26,11 @@ def episode_account(meta):
     the environment of this process still names the account it runs under.
     """
     return (meta or {}).get('account') or account.current()
+
+
+def reset_margin():
+    """The seconds after a reset time before the runner starts; also the shortest such wait."""
+    return int(os.environ.get('AUTOPILOT_LIMIT_MIN', 60))
 
 
 class LimitMixin:
@@ -72,7 +85,7 @@ class LimitMixin:
             return True
         if HELP_LINE_RE.search(line):
             return True
-        if limit and line and not self.limit_kept:
+        if limit and line and not self.limit_kept and not self.limit_over:
             return self.end_limit()
         return False
 
@@ -127,20 +140,46 @@ class LimitMixin:
         if entry is not None and model_label(model) not in entry['models']:
             entry['models'].append(model_label(model))
 
-    def restored_wait(self):
-        """Seconds left of the limit wait that a lost supervisor had begun; 0 for none.
+    def restored_limit(self):
+        """The episode of a limit wait that a lost supervisor had begun, else None.
 
         Only a wait of autopilot counts: the runner keeps its own wait on a limit it handles."""
         limit = self.state.get('limit') or {}
-        if not self.restored or limit.get('handled_by') != 'autopilot':
+        return limit if self.restored and limit.get('handled_by') == 'autopilot' else None
+
+    def late_reset(self):
+        """The known reset of a restored wait when it is after the end of `usage_wait`, else None:
+        an older CLI or a longer `usage_wait` began such a wait."""
+        limit = self.restored_limit()
+        reset = self.reset_ahead(limit) if limit else None
+        return reset if reset is not None and reset > self.wait_end('usage') else None
+
+    def restored_wait(self):
+        """Seconds left of a restored limit wait; 0 for none, also for a `late_reset`."""
+        limit = self.restored_limit()
+        if limit is None or self.late_reset() is not None:
             return 0
-        return max(0, (limit.get('next_retry_at') or 0) - now())
+        retry_at = limit.get('next_retry_at') or 0
+        if retry_at > now():
+            # an older CLI or a longer `usage_wait` can set a retry time past the end of the wait
+            end = self.wait_end('usage') + reset_margin()
+            retry_at = limit['next_retry_at'] = min(retry_at, end)
+        return max(0, retry_at - now())
 
     def wait_restored_limit(self):
         """Before the first start: wait the rest of a restored limit wait, to the same retry time.
+        That time is never later than the margin after the end of `usage_wait`.
 
-        A retry time in the past starts the runner at once. False when a stop arrived."""
+        A retry time in the past starts the runner at once. False when a stop arrived, and for a
+        `late_reset`: then the run failed."""
+        reset = self.late_reset()
+        if reset is not None:
+            limit = self.state['limit']
+            err = limit.get('message') or limit.get('pattern') \
+                or self.state.get('last_error') or 'usage limit'
+            return self.give_up_limit(limit, err, reset)
         rest = self.restored_wait()
+        self.disk_looked = None  # that look was for the restore: the next refusal has its own
         if not rest:
             return True
         self.state['status'] = 'restarting'
@@ -148,35 +187,92 @@ class LimitMixin:
         self.save()
         return self.sleep_interruptible(rest)
 
+    def reset_ahead(self, limit):
+        """The reset time of this episode while it is still to come, else None.
+
+        With no time in the output (none, or a text such as `resets 3pm`), or with one that
+        passed, the record of the CLI on disk gives it: one look for each refusal, and the
+        episode keeps the time.
+        """
+        margin, reset = reset_margin(), epoch(limit.get('resets_at'))
+        if reset is not None and reset + margin > now():
+            return reset
+        refusal = limit['since'], limit.get('retries')
+        if refusal == self.disk_looked:
+            return None
+        self.disk_looked = refusal
+        reset = wakeplan.disk_reset(self.meta, limit, now())
+        if reset is not None:
+            limit.update(resets_at=reset, resets=iso_text(reset))
+        return reset
+
     def wait_out_limit(self, err):
-        """The CLI exited on a limit: wait for the reset and restart, or hand over."""
-        limit = self.state.get('limit') or {'since': now(), 'retries': 0,
-                                            'account': episode_account(self.meta)}
-        default = int(os.environ.get('AUTOPILOT_LIMIT_WAIT', 900))
-        longest = int(os.environ.get('AUTOPILOT_MAX_LIMIT_WAIT', 6 * 3600))
-        margin = int(os.environ.get('AUTOPILOT_LIMIT_MIN', 60))
-        resets_at = limit.get('resets_at')
-        delay = max(margin, int(resets_at - now()) + margin) if resets_at else default
-        if delay > longest:
-            self.state['status'] = 'failed'
-            self.state['limit'] = dict(limit, handled_by='agent')
-            reason = (f"limit resets in {round(delay / 3600, 1)} h "
-                      f"({limit.get('resets', 'unknown time')}): needs a decision")
-            log_decision(self.sdir, kind='recovery', by='autopilot',
-                         text='handed a long rate limit to the agent', reason=f'{err}; {reason}')
-            self.event('failed', error=err, category='limit', reason=reason,
-                       resets=limit.get('resets'), resets_in_s=delay)
-            return False
+        """The CLI exited on a limit: wait, then start the runner again. True to start it.
+
+        reset known, before the end of `usage_wait`   wait until the reset; it uses one try
+        reset known, after this end                   no wait: the run failed
+        reset not known                               a check each 15 minutes with no try used,
+                                                      until this end
+        """
+        limit = self.state.get('limit') or self.new_limit()
+        self.state['limit'] = limit
+        end, reset = self.wait_end('usage'), self.reset_ahead(limit)
+        about = f"{err}; resets {limit.get('resets', 'unknown')}"
+        if reset is None:
+            if now() >= end:
+                return self.give_up_limit(limit, err)
+            category = 'limit'
+            delay = min(int(os.environ.get('AUTOPILOT_LIMIT_WAIT', 900)), end - now())
+        else:
+            used, most = self.tries_used(), retry.restart_limit(self.meta)
+            if reset > end or used >= most:
+                return self.give_up_limit(limit, err, reset, None if reset > end else most)
+            category, margin = 'limit-reset', reset_margin()
+            delay = max(margin, reset + margin - now())
+            about += f'; restart {used + 1} of {most}'
+        delay = math.ceil(delay)
         limit.update({'handled_by': 'autopilot', 'next_retry_at': now() + delay})
         limit['retries'] = limit.get('retries', 0) + 1
-        self.state['limit'] = limit
         self.state['restarts'].append({'t': time.strftime('%H:%M:%S'), 'error': err,
-                                       'category': 'limit', 'exit_code': self.state['exit_code']})
+                                       'category': category, 'exit_code': self.state['exit_code']})
         log_decision(self.sdir, kind='recovery', by='autopilot',
-                     text=f'waiting {delay} s for a rate limit, then restarting',
-                     reason=f"{err}; resets {limit.get('resets', 'unknown')}")
+                     text=f'waiting {delay} s for a rate limit, then restarting', reason=about)
         self.state['status'] = 'restarting'
         self.state['next_attempt_at'] = now() + delay
         self.event('limit', tool=limit.get('tool'), pattern=err, wait_s=delay,
                    resets=limit.get('resets'), handled_by='autopilot')
         return self.sleep_interruptible(delay)
+
+    def give_up_limit(self, limit, err, reset=None, most=None):
+        """The limit takes too long: the run failed, and the agent has it now. False.
+
+        reset: its known reset time; most: the restarts of the session, when all are used.
+        """
+        # no_try: the reset is inside the wait, so `rule: skip-review` does not apply
+        limit.update(handled_by='agent', no_try=most is not None)
+        action = f'AP resume {self.sdir.name}'
+        if reset is None:
+            return self.end_wait('usage', err, self.no_return('usage', 'reset of the usage limit'),
+                                 action)
+        clock = time.strftime('%Y-%m-%d %H:%M', time.localtime(reset))
+        why = f'and the restart limit is reached ({most})' if most is not None else \
+            f"after the end of the wait ({retry.show('usage_wait', self.wait_limit('usage'))})"
+        return self.end_wait('usage', err, f'the usage limit resets at {clock}, {why}',
+                             f'after {clock}: {action}', resets=limit.get('resets'),
+                             resets_in_s=max(0, int(reset - now())))
+
+    def end_waiting_runner(self):
+        """Stop a runner that waits in place on a limit when its wait takes too long: at the end
+        of `usage_wait`, or at once when the limit resets after this end.
+
+        The runner has its own retries and knows no end. While a retry runs, its result decides:
+        the limit can be over.
+        """
+        limit = self.state.get('limit') or {}
+        if limit.get('handled_by') != 'ralphex' or self.limit_kept \
+                or now() >= limit['next_retry_at']:
+            return
+        end, reset = self.wait_end('usage'), self.reset_ahead(limit)
+        if now() >= end if reset is None else reset > end:
+            self.limit_over = True  # first: the last lines of the runner do not end the limit
+            self.kill_child()

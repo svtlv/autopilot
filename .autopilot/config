@@ -1,8 +1,8 @@
 # autopilot repository config: committed, shared by everyone who runs autopilot here.
 # Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)
 # < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.
-# Autopilot reads three sections: [timeouts], [decision] and [epic]. Names, updates
-# and wake are fixed.
+# Autopilot reads four sections: [timeouts], [decision], [epic] and [limits]. Names,
+# updates and wake are fixed.
 
 [timeouts]
 # Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the

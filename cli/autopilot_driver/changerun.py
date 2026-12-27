@@ -50,6 +50,9 @@ Rules:
   could write over the plan that comes back. The next pass tries again.
 - The model asked: its queue question waits, and the answer starts one more decision that applies
   it. A second question, no answer or the answer `Drop the change` refuses the change.
+- The record of the decision is lost. `closed`: the plan has the change (`take`). `unrecovered`: a
+  story of `steps` is blocked, and `abandon` ends its batch; the change goes into the story text when
+  the user queues the story again. No other story can replace the SIMPLE one: its change is refused.
 - `gave-up` cancels the driver question of the decision and refuses the change: the run goes on,
   and the user can ask for the change again. `unchanged` is `no-edit`, and a plan that fails its
   check is `plan-check`. A decision that a kill stopped before its model ran starts again.
@@ -57,9 +60,10 @@ Rules:
   from a text.
 - No step makes a fetch, a pull, a rebase or a merge.
 
-Layer: it imports `changecheck`, `changeresume`, `changes`, `common`, `conductfail`, `conductheal`,
-`conductprompt`, `conductrec`, `control`, `decide`, `decidejob`, `designmove`, `flows`, `guard`,
-`simplestory`, `uncommitted`, `watch`, `watchdog` and `worktree`. `changeapply` imports it,
+Layer: it imports `changecheck`, `changeresume`, `changes`, `common`, `conductanswer`, `conductfail`,
+`conductheal`, `conductprompt`, `conductrec`, `conductstop`, `control`, `decide`, `decidejob`,
+`decidelost`, `designmove`, `flows`, `guard`, `simplestory`, `uncommitted`, `watch`, `watchdog` and
+`worktree`. `changeapply` imports it,
 `simpledecide` for the decision of a revision and the start of a batch (`find_decision`, `start`,
 `begin`, `run_started`), and `conductsimple` for its end (`release`).
 """
@@ -67,9 +71,9 @@ from pathlib import Path
 from typing import NamedTuple
 
 from . import (
-    changecheck, changeresume, changes, common, conductfail, conductheal, conductprompt, conductrec,
-    control, decide, decidejob, designmove, flows, guard, simplestory, uncommitted, watchdog,
-    worktree)
+    changecheck, changeresume, changes, common, conductanswer, conductfail, conductheal,
+    conductprompt, conductrec, conductstop, control, decide, decidejob, decidelost, designmove, flows,
+    guard, simplestory, uncommitted, watchdog, worktree)
 from .changeresume import end_decisions, release
 from .simplestory import name_of, SIMPLE_ID
 from .watch import answer_pending
@@ -370,13 +374,26 @@ def change_plan(work, view):
             return False  # the flow is quiet now
         conductrec.update_change(flow, work.sid, refs=dict(entry['refs'], **{cid: ref}), last=ref)
     found = decide.advance(ref)
-    if found.get('state') != 'settled':
+    if found.get('state') == decide.UNRECOVERED:
+        return unrecovered(work, cid, found)
+    if found.get('state') not in decide.ENDED:
         return False
     if found.get('outcome') == 'asked':
         return asked(work, view, entry, found)
     if found.get('outcome') == 'gave-up':
         return gave_up(work, view, entry, found)
     return take(work, view)
+
+
+def unrecovered(work, cid, found):
+    """The record of the decision is lost, and nobody knows what its model did to the plan. False:
+    the story is blocked, or the caller tries again. True: the change of the SIMPLE story is refused,
+    and the old plan is back; no old model can write the plan then."""
+    why = f"the record of decision {found['ref']} is lost, and its recovery gave no result"
+    if conductanswer.blockable(work.flow, work.sid):
+        conductstop.block(work.flow, work.sid, 'plan-change decision stopped', conductstop.RECOVERY)
+        return False
+    return decidelost.old_ended(found, why) and refuse(work, cid, 'no-decision', why)
 
 
 def find_decision(work, last):

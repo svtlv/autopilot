@@ -15,30 +15,31 @@ value in the conductor record. The prompt state decides under the answer lock:
 takes its default (`conductrules.no_start_answer`). Its log line has `trivial: true`, so `flow next`
 shows one `⏩` line (`flowwatch.not_asked`). The reason is fixed text with the story id, and it does
 not start with `trivial:`: `qshow` and `termreport` read that prefix as the answer of a model. The
-entry has no key `decision`, so `conductprompt.log_trivial` and `catch_up` never take it as the line
+entry has no key `decision`, so `log_trivial` and `conductprompt.catch_up` never take it as the line
 of a decision.
 
-What an answer to a driver question means for one story (Story 14): `by_of` (who answered: `user`,
-`auto` for the timer, or None for an open or cancelled question), `is_stop` (a word that stops),
-`blockable` (the story is a story of `steps`, so other stories can go on without it) and `goes_on`
-(the answer to the driver question of a decision that gave up asks for one more decision, though it
-is no `Try the decision again`: a free reply of the user, or a timer or a cancel on a story that no
-other story can replace). `conductstop` uses them for the stop path of one story.
+What an answer to a driver question means for one story (Story 14): `blockable` (the story is a story
+of `steps`, so other stories can go on without it) and `goes_on` (the answer to the driver question of a
+decision that gave up asks for one more decision, though it is no `Try the decision again`: a free
+reply of the user). `conductstop` uses them for the stop path of one story. It takes `by_of`,
+`summary_of`, `is_stop` and `user_stops` (who answered, and if the reply stops the flow) from
+`conductrec` under the same names.
 
 The small helpers that `conductprompt` re-exports (`session_folder`, `short`, `remember`, `logged`,
-`prompt_state`, `LOCK_WAIT_S`) live here, since `take_answer` needs them and `conductprompt` has no
-room (600 lines).
+`prompt_state`, `log_trivial`, `summary_of` as `chosen`, `LOCK_WAIT_S`) live here, since `take_answer`
+needs them or `conductprompt` has no room (600 lines). So does `still_open`, the check of `catch_up`.
 
-Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows` and
-`watch`.
+Layer: it imports `answers`, `common`, `conductrec`, `conductrules`, `decidebudget`, `flows`,
+`sessions` and `watch`.
 """
-from . import answers, common, conductrec, conductrules, decidebudget, flows
+from . import answers, common, conductrec, conductrules, decidebudget, flows, sessions
+from .conductrec import by_of, is_stop, summary_of, user_stops
 from .watch import answer_lock, answer_pending
 
 LOCK_WAIT_S = 5                 # a busy answer lock: the next pass tries again
 TEXT_CHARS = 300                # the characters of a question or an answer in a log line
 NO_START = 'no-start'           # the handled value of a prompt that no start was left for
-STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
+RECOVERY = 'recovery'           # who blocks a story: a lost decision whose recovery gave no result
 
 
 def session_folder(sid):
@@ -73,6 +74,25 @@ def prompt_state(sdir, waiting):
     return ('pending' if answer_pending(sdir, st) else 'open'), now_waiting
 
 
+def still_open(flow, key):
+    """True when the prompt of a handled key still waits in its session (the session id and the
+    prompt id of the key), or when nobody knows it now. A state that is lost shows no closed prompt:
+    the state mirror gives it back first. A session with no record at all is gone for good
+    (`conductheal.gone`), and its prompt with it."""
+    sid, _, rest = key.partition(':')
+    folder = session_folder(sid)
+    path = folder / 'state.json'
+    st = common.read_json(path, {})
+    if not (isinstance(st, dict) and st):
+        common.on_sessions(flow)  # the whole folder was lost
+        common.on_lost(path)  # or only this file
+        st = common.read_json(path, {})
+        if not (isinstance(st, dict) and st):
+            return path.exists() or (folder / 'session.json').exists()
+    return sessions.prompt_unknown(st) or st.get('status') == 'waiting' \
+        and str((st.get('waiting') or {}).get('id')) == rest.partition(':')[0]
+
+
 def answer_of(sid, prompt_id):
     """(question, answer summary, reason, by) of a prompt from the timeline of its session: its
     `waiting` event and the first answer event after it. None for each one that is not there."""
@@ -98,6 +118,22 @@ def log_answer(flow, sid, waiting, summary, reason, trivial=False):
         common.log_decision(common.flow_dir(flow), text=short(
             f'{answers.describe_prompt(waiting)} → {summary}'), reason=reason,
             **entry, **({'trivial': True} if trivial else {}))
+
+
+def log_trivial(flow, view):
+    """Log a prompt that the decision model answered, once: `kind decision`, `by agent`, the
+    text `<question> → <answer summary>`, the reason `trivial: <why>` and `trivial: true`."""
+    ref, subject = view['ref'], view.get('subject') or {}
+    if logged(flow, decision=ref, trivial=True):
+        return
+    sid, prompt_id = subject.get('session'), subject.get('prompt')
+    question, summary, why, _ = answer_of(sid, prompt_id)
+    question = short(question) or f'prompt {prompt_id} of session {sid}'
+    summary = short(summary or view.get('summary')) or 'answered'
+    why = short(why or view.get('summary')) or 'the decision model answered it'
+    common.log_decision(common.flow_dir(flow), kind='decision', by='agent',
+                        text=f'{question} → {summary}', reason=f'trivial: {why}', trivial=True,
+                        decision=ref, session=sid, prompt=prompt_id)
 
 
 def take_answer(flow, sid, waiting, rec, key, answer, value, trivial=False):
@@ -142,24 +178,6 @@ def no_start(flow, sid, waiting, rec, key):
         if answer else None
 
 
-def by_of(q):
-    """Who answered the question q: `user`, `agent`, `auto` (the timer), else None (an open,
-    cancelled or stale question, or None)."""
-    return ((q or {}).get('answer') or {}).get('by')
-
-
-def summary_of(q):
-    """The answer summary of an answered question q, else None."""
-    if not q or q.get('state') != 'answered':
-        return None
-    return (q.get('answer') or {}).get('summary')
-
-
-def is_stop(answer):
-    """True when the reply of the user is a stop word."""
-    return (answer or '').strip().lower() in STOPS
-
-
 def blockable(flow, sid):
     """True when story sid is a story of `steps` in flow.json: a block ends it and the other
     stories go on. The SIMPLE story, the epic story and no story (the design stage) are not."""
@@ -167,19 +185,15 @@ def blockable(flow, sid):
 
 
 def free_text(q, answer):
-    """True when the user gave a free reply to a question with no timer: no option of the question
-    and no stop word. It counts as `Try again`, or as the other option of the question."""
-    return by_of(q) == 'user' and (q or {}).get('recommend') is None and bool(answer) \
+    """True when the user gave a free reply to a question that takes one (kind `question`): no option
+    of the question and no stop word. It counts as `Try again`, or as the other option of the
+    question."""
+    return by_of(q) == 'user' and (q or {}).get('kind') == 'question' and bool(answer) \
         and answer not in ((q or {}).get('options') or ()) and not is_stop(answer)
 
 
-def goes_on(flow, sid, q):
-    """True when the answer to the driver question q of a decision of story sid that gave up counts
-    as `Try the decision again`, though it is another option: a free reply of the user that is no
-    stop word, or a timer or a cancel on a story that no other story can replace (`blockable`). A
-    decision with no driver question (q None) has nobody to ask: it counts as no."""
-    if q is None:
-        return False
-    if by_of(q) == 'user':
-        return free_text(q, summary_of(q))
-    return not blockable(flow, sid)
+def goes_on(q):
+    """True when the answer to the driver question q of a decision that gave up counts as `Try the
+    decision again`, though it is no option: a free reply of the user that is no stop word. A timer, a
+    cancel and a decision with no driver question (q None) count as no."""
+    return free_text(q, summary_of(q))

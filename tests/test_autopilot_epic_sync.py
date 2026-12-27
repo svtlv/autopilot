@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import conductpush, epicsync, flows, netwait, remotes, steps  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, conductpush, epicsync, flows, netwait, openmerge, remotes, retry, steps)
 from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_steps import EPIC, EpicRepo  # noqa: E402
 
@@ -143,6 +144,18 @@ class Conflict(SyncCase):
         self.assertEqual(self.remote_sha(EPIC), self.head())
         self.assertEqual(self.sync()['pushed'], False)
 
+    def test_an_open_merge_of_another_branch_is_saved_and_the_sync_goes_on(self):
+        self.work(self.wt, {'shared.txt': 'epic\n'}, 'epic work')
+        git(self.repo, 'checkout', '-q', '-b', 'other')
+        self.move_base({'shared.txt': 'other\n'})  # on the branch `other`: the base stays
+        git(self.repo, 'checkout', '-q', self.branch)
+        steps.git(self.wt, 'merge', '--no-edit', 'other')
+        self.assertTrue(self.merge_head())
+        self.move_base({'base.txt': 'base\n'})
+        self.assertEqual((self.sync()['result'], self.merge_head()), (epicsync.MERGED, False))
+        [(_, rec)] = openmerge.saves(self.flow, 'epic')
+        self.assertEqual((rec['kind'], list(rec['files'])), (openmerge.OTHER, ['shared.txt']))
+
 
 class Dirty(SyncCase):
     def test_a_file_of_the_runner_does_not_refuse_the_sync(self):
@@ -184,13 +197,32 @@ class Network(SyncCase):
         self.move_base({'base.txt': 'base\n'})
         before = self.head()
         with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}), \
-                mock.patch.object(remotes, 'remote_sha', return_value=None):
+                mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')):
             out = self.sync()
         self.assertEqual((out['result'], out['merged'], out['pushed'], out['head']),
                          (epicsync.OFFLINE, False, False, before))
         notes = (self.state / 'flows' / self.flow / 'decisions.jsonl').read_text(encoding='utf-8')
         self.assertEqual(notes.count('the network is off'), 1)
         self.assertEqual(self.sync()['result'], epicsync.MERGED)
+
+    def test_a_network_that_stays_off_is_a_refusal_and_a_sync_that_works_ends_the_wait(self):
+        autopilot_fence.limits(self, network_wait='1h')
+        self.move_base({'base.txt': 'base\n'})
+        start = common.now()
+
+        def lost(minute):
+            with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}), \
+                    mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')), \
+                    mock.patch.object(common, 'now', return_value=start + minute * 60):
+                return self.sync()['result']
+        self.assertEqual([lost(minute) for minute in (0, 30, 59)], [epicsync.OFFLINE] * 3)
+        with self.assertRaisesRegex(flows.FlowError, 'check the network'):
+            lost(60)
+        pid = 'network:epic:merge'
+        self.assertEqual(retry.problems(self.flow)[pid]['state'], 'open')
+        self.assertEqual(self.sync()['result'], epicsync.MERGED)
+        self.assertEqual(retry.problems(self.flow)[pid]['state'], 'solved')
+        self.assertEqual(lost(70), epicsync.OFFLINE)  # a second loss has a new start
 
     def test_a_push_that_fails_with_no_network_leaves_the_merge_for_the_next_pass(self):
         base = self.move_base({'base.txt': 'base\n'})

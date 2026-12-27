@@ -103,7 +103,9 @@ def idle_reason(info):
 
 def name_of(sid):
     """The story sid in a text for the user: `story 3`, `the flow` for the virtual story of a SIMPLE
-    flow, or `the epic` for the virtual story `epic` (`epicstory`)."""
+    flow, `the epic` for the virtual story `epic` (`epicstory`), or `the design stage` for None."""
+    if sid is None:
+        return 'the design stage'
     if epicstory.is_epic(sid):
         return 'the epic'
     return 'the flow' if sid == SIMPLE_ID else f'story {sid}'

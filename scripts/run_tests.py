@@ -46,19 +46,30 @@ INTEGRATION = (
     # real Git repositories and a bare remote, real supervisors, decision sessions and commands
     'test_autopilot_conductor_end_git',
     'test_autopilot_conductor_kill',  # kills real conductors, then the watchdog pass restarts them
+    # a real Git repository, a bare remote and the worktrees of a story and of the epic for each test
+    'test_autopilot_conductor_resume',
     'test_autopilot_conductor_simple_kill',  # starts real conductors and kills them
     'test_autopilot_decision_kill',  # starts real supervisors and kills them
     'test_autopilot_designmove',  # a real Git repository for each test
     # an epic from a task to its pull request: a real conductor, fake runner, bare remote, fake gh
     'test_autopilot_epic_scenario',
+    # a real Git repository and a bare remote for each test, and a real process of the end pass
+    'test_autopilot_end_pass',
     'test_autopilot_epic_sync',  # a real Git repository, a bare remote and an epic worktree for each test
+    # a real Git repository, a bare remote and an epic worktree for each test
+    'test_autopilot_flow_end',
     'test_autopilot_flowcmd',  # the fake runner and live sessions: flow stop, the inline loop
     'test_autopilot_flowwatch',  # a lease that threads renew and processes that wait for it
+    # a real supervisor and runner with fake agents that hang: it waits until they are ended
+    'test_autopilot_hang_proc',
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
+    'test_autopilot_openmerge',  # a real Git repository, a bare remote and worktrees for each test
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
+    # five whole flows of the recovery: real supervisors, a real conductor, Git and a fake gh
+    'test_autopilot_recovery_flows',
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario
@@ -93,6 +104,8 @@ SPLIT = {'test_autopilot_kill': 4}
 ALONE = (
     # a child process must print its line within 3 s: on a busy machine Python can start later
     'test_run_tests.RunTests',
+    # the finder gives `--version` of the real CLI 4 s: on a busy machine the hook prints nothing
+    'test_plugin_calls_cli.Hook',
 )
 
 

@@ -14,13 +14,12 @@ import json
 import os
 from pathlib import Path
 
-from . import common, side
+from . import common, prhost, side
 from .backlog import same_path
 from .flows import FlowError, edit_flow, flow_sessions, record_step, require_flow
 from .gitlock import git_lock
 from .ini import router_log_path
 from .layout import inside
-from .publish import pr_tool
 from .remotes import git_remote, remote_sha, view_argv
 from .routerlog import KEPT_LOG
 from .sideplace import branch_tip, unique_commits
@@ -270,7 +269,7 @@ def clean_run(flow):
         remote, remote_url = git_remote(repo, published.get('remote'))
         if not remote_url:
             raise FlowError(f'the remote {remote} of the pull request is gone: add it again')
-        host, why = pr_tool(repo, remote_url)
+        host, why = prhost.pr_tool(repo, remote_url)
         if why:
             raise FlowError(f'cannot ask for the state of {url}: {why}')
         state, head = pr_state(repo, host, url)
