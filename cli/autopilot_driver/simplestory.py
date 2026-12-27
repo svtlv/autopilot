@@ -50,6 +50,10 @@ DRIVER_RUNS = {
 # why: the driver question of a SIMPLE flow (`ask_text`); `conductstory.ASKS` and
 # `conductsimple.ASKS` have the options of each why
 ASK_TEXTS = {
+    'worktree': 'The conductor could not open the worktree of the run of flow {flow}. Stop the '
+                'flow, or try again?',
+    'branch-gone': 'The worktree of the run of flow {flow} is gone, and so is its branch. Restore '
+                   'the branch and try again, or stop the flow?',
     'plan-start': 'The conductor could not start the plan session of flow {flow}. Stop the flow, '
                   'or try again?',
     'plan': 'The plan session {session} of flow {flow} ended with no plan that the runner can '
@@ -66,7 +70,8 @@ ASK_TEXTS = {
     'run-budget': 'The run {session} of flow {flow} failed, and its story has no decision start '
                   'left. Resume it with AP resume {session}, or stop the flow?',
     'run-stopped': 'The run {session} of flow {flow} was stopped. Resume it with AP resume '
-                   '{session}, or stop the flow?',
+                   '{session}, keep the flow paused, or stop the flow? A stopped flow can '
+                   'continue later with AP flow resume --flow {flow}.',
     'publish': 'The conductor could not publish the run {session} of flow {flow}. Stop the flow, '
                'or try again?',
 }

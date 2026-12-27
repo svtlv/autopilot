@@ -379,7 +379,8 @@ class PromptMixin:
                 self.take_switch(msg['switch'])
                 continue
             if 'stop_after_task' in msg:
-                self.state['stop_after'] = bool(msg['stop_after_task'])
+                if not self.queue_stop(bool(msg['stop_after_task']), msg.get('pause')):
+                    continue
                 tasks = self.state.get('tasks') or {}
                 title = tasks.get('current_task') if self.state.get('phase') == \
                     'implementing tasks' else None
@@ -387,7 +388,8 @@ class PromptMixin:
                 self.event('stop-queued' if msg['stop_after_task'] else 'stop-cancelled',
                            task=index, tasks=count, title=title, section=self.state.get('section'))
                 log_decision(self.sdir, kind='decision', by=msg.get('by', 'user'),
-                             text=('stop after the current ' + ('task' if title else 'step'))
+                             text=(('pause' if msg.get('pause') else 'stop') + ' after the current '
+                                   + ('task' if title else 'step'))  # a batch reads `stop after`
                              if msg['stop_after_task'] else 'cancelled the stop after this task',
                              reason=msg.get('reason'))
                 continue

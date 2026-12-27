@@ -158,10 +158,12 @@ def take_back(flow, info):
 
 def stop_answer(flow):
     """The stop reason when the user answered a question of the flow with a stop word, else None. A
-    question of a session prompt has `session`: its answer went to that session."""
+    question of a session prompt has `session`: its answer went to that session. A superseded answer
+    (`flow resume`) counts no more."""
+    old = conductrec.superseded(flow)
     return next((f"the user answered the question {q['qid']} with a stop answer"
                  for q in flows.flow_questions(flow)
-                 if not q.get('session') and stops_flow(q)), None)
+                 if not q.get('session') and q['qid'] not in old and stops_flow(q)), None)
 
 
 def stops_flow(q):
@@ -180,6 +182,7 @@ def stop_on_answer(flow):
     why = stop_answer(flow)
     if why is None:
         return None
+    conductrec.save_point(flow)
     conductrec.update(flow, state='stopped', step='stop', stop_reason=why)
     code, _ = common.run_quiet(
         [sys.executable, str(common.SCRIPT), 'flow', 'stop', '--flow', flow, '--by', 'autopilot',

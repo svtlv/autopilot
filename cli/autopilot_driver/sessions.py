@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 from . import (
-    account, common, decidelaunch, gate, guard, hostenv, launchlog, resumematch, retry)
+    account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
+    retry)
 from .common import (
     die, emit, now, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
@@ -36,6 +37,8 @@ def in_repo(meta, repo):
 
 
 ENDED = ('done', 'failed', 'stopped')  # the statuses of a session that ended
+NO_REVIEW = '--external-review-tool=none'  # the runner flag that skips the external code review
+SKIPPED_REVIEW = 'skipped the external code review for this run'
 
 
 def session_lost(st):
@@ -296,15 +299,64 @@ def new_command(cli, kind, target, cli_args, repo, prompt, mode, existing=False)
         argv.append(f"--wait={int(os.environ.get('AUTOPILOT_LIMIT_WAIT', 900))}s")
         decisions.append((f'added {argv[-1]}', 'wait_on_limit is not set: let the runner wait on '
                           'rate limits and retry the same step instead of exiting'))
-    if kind == 'run' and executor == 'claude' and \
-            not any(a.startswith('--external-review-tool') for a in cli_args):
-        code_review = capabilities['code_review']
-        if code_review['tool'] == 'codex' and not code_review['usable']:
-            argv.append('--external-review-tool=none')
-            decisions.append(('skipped the external code review for this run',
-                              code_review['reason']))
+    why = skipped_review(capabilities, kind, executor, cli_args)
+    if why:
+        argv.append(NO_REVIEW)
+        decisions.append((SKIPPED_REVIEW, why))
     return {'argv': argv + cli_args, 'cli_args': list(cli_args), 'executor': executor,
             'policy': load_policy(), **fallback}, decisions
+
+
+def skipped_review(capabilities, kind, executor, cli_args):
+    """Why a run gets `NO_REVIEW`, or None: Claude does the work of a run, the user gave no
+    reviewer flag, and the Codex that would review it cannot run."""
+    if kind != 'run' or executor != 'claude' \
+            or any(a.startswith('--external-review-tool') for a in cli_args):
+        return None
+    code_review = capabilities['code_review']
+    return code_review['reason'] \
+        if code_review['tool'] == 'codex' and not code_review['usable'] else None
+
+
+def halted_source(source, info):
+    """True when a stop or a pause of the flow of info (flow.json) ended the session source: its
+    `halt.sessions`, or the mark of a resume that is not complete."""
+    return source in (info.get('resuming') or ()) \
+        or source in ((info.get('halt') or {}).get('sessions') or ())
+
+
+def limit_run(info, source):
+    """True when source is the run that the rule `skip-review` of its story started again, or a
+    resume of it: its flags hold `NO_REVIEW` that the driver added."""
+    rec, metas = conductrec.read(info['flow']) or {}, guard.session_metas()
+    return any(source in guard.chain(story['limit_rule'], metas)
+               for story in (rec.get('stories') or {}).values()
+               if isinstance(story, dict) and story.get('limit_rule'))
+
+
+def reviewer_of_now(source, old, rest, cli_args, repo):
+    """(runner arguments, flags, decisions) of the resume of a session that a stop or a pause
+    ended. A changed setting applies now: each `NO_REVIEW` that the driver added goes, and the rule
+    of a new run (`new_command`) applies with the configs of now. A flag of the user stays."""
+    info = load_flow(old.get('flow')) if old.get('flow') else None
+    if old.get('kind') != 'run' or not info or not halted_source(source, info):
+        return rest, cli_args, []
+    had = NO_REVIEW in rest
+    if NO_REVIEW in cli_args and NO_REVIEW not in (info.get('cli_args') or ()) \
+            and limit_run(info, source):
+        cli_args = [a for a in cli_args if a != NO_REVIEW]
+    if NO_REVIEW not in cli_args:
+        rest = [a for a in rest if a != NO_REVIEW]
+    effective = gate.effective_config(repo, cli_args)
+    executor = effective.get('executor') or 'claude'
+    why = skipped_review(review_capability(repo, dict(effective, executor=executor), True), 'run',
+                         executor, cli_args)
+    if not why:
+        return rest, cli_args, [('dropped the flag that skipped the external code review',
+                                 'the settings of now apply to the resumed run')] \
+            if had and NO_REVIEW not in rest else []
+    at = len(rest) - len(cli_args) if cli_args and rest[-len(cli_args):] == cli_args else len(rest)
+    return [*rest[:at], NO_REVIEW, *rest[at:]], cli_args, [] if had else [(SKIPPED_REVIEW, why)]
 
 
 def runner_of(repo, argv):
@@ -317,11 +369,12 @@ def runner_of(repo, argv):
     return executor, base_command(redact(key, cfg.get(key))) or executor
 
 
-def resumed_command(source, cli):
+def resumed_command(source, cli, repo):
     """(session.json keys, decisions to log) of a session that resumes session source: the same
     runner argv (also after an executor fallback) and policy, with no new choice. It ends the
     command when source has no runner command in this state folder. launch_session records the
-    executor that this argv starts with the configs of now."""
+    executor that this argv starts with the configs of now. A session that a stop or a pause
+    ended gets the reviewer of now (`reviewer_of_now`)."""
     old = read_json(state_root() / 'sessions' / source / 'session.json')
     if not isinstance(old, dict) or not old.get('argv'):
         die(f'cannot resume {source}: the state folder {state_root()} has no runner command of it')
@@ -331,7 +384,10 @@ def resumed_command(source, cli):
         decisions.append((f'started the runner {cli}', f'the runner {runner} of {source} is gone'))
         runner = cli
     reason = old.get('executor_fallback_reason')
-    return {'argv': [runner, *rest], 'cli_args': list(old.get('cli_args') or []),
+    rest, cli_args, changed = reviewer_of_now(source, old, rest,
+                                              list(old.get('cli_args') or []), repo)
+    decisions += changed
+    return {'argv': [runner, *rest], 'cli_args': cli_args,
             'policy': old.get('policy') or load_policy(),
             **({'executor_fallback_reason': reason} if reason else {})}, decisions
 
@@ -339,7 +395,7 @@ def resumed_command(source, cli):
 def ralphex_command(cli, kind, target, cli_args, repo, prompt, mode, flow, source):
     """(session.json keys, decisions to log) of a ralphex runner session: the argv of source for
     a resume, else a new one, with the executor that it starts with the configs of now."""
-    command, decisions = resumed_command(source, cli) if source else new_command(
+    command, decisions = resumed_command(source, cli, repo) if source else new_command(
         cli, kind, target, cli_args, repo, prompt, mode, flow_exists(flow, repo))
     # a resume keeps the argv, so a changed config can still change what the runner starts
     command['executor'], command['runner_command'] = runner_of(repo, command['argv'])

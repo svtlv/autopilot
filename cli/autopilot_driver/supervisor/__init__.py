@@ -11,6 +11,7 @@ The class is composed of mixins, one concern per module:
     waits      the time of each first loss, the end of a wait and its problem record
     hang       the end of an agent process that hangs
     prompts    prompts, the inbox, answers and deadlines
+    pause      the stop of a session for `flow pause`
     progress   plan progress, task starts and ends, heartbeats, commits
     attention  waking the owner chat, lingering after the end
     survive    a lost state folder or worktree under a live run
@@ -28,6 +29,7 @@ from .hang import HangMixin
 from .limits import LimitMixin
 from .login import LoginMixin
 from .network import NetworkMixin
+from .pause import PauseMixin
 from .progress import ProgressMixin
 from .prompts import describe_prompt, fallback_answer, PromptMixin
 from .scan import ScanMixin
@@ -38,7 +40,7 @@ __all__ = ['cmd_supervise', 'describe_prompt', 'fallback_answer', 'ResumeBlocked
 
 
 class Supervisor(SupervisorCore, ScanMixin, LimitMixin, LoginMixin, NetworkMixin, WaitsMixin,
-                 HangMixin, PromptMixin, ProgressMixin, AttentionMixin, SurviveMixin,
+                 HangMixin, PromptMixin, PauseMixin, ProgressMixin, AttentionMixin, SurviveMixin,
                  DecisionMixin):
     """Keeps one runner process alive, relays its prompts and records its progress."""
 

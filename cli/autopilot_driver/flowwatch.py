@@ -57,8 +57,8 @@ from .watch import (
     WAIT_QUIET, before_unsaved_prompt, events_since, lease_live, note_to_post, superseded)
 from .wake import host_session_id, own_agent, own_tab, targets_of
 from .flows import (
-    DONE, FlowError, QUIET_STATES, edit_flow, lapsed_workers, lease_file, load_flow, require_flow,
-    unanswered)
+    DONE, FlowError, QUIET_STATES, STOP_STATES, edit_flow, lapsed_workers, lease_file, load_flow,
+    queue_of, require_flow, unanswered)
 from .flowcmd import settle_stop
 from .flowtext import flow_text, progress_lines, skipped_line, tag
 from .questions import poll as poll_queue, unmark_reminder
@@ -240,10 +240,11 @@ class FlowWatch:
         if lapsed:
             found['lapsed'] = lapsed
         wake, arm, side_ids, starts = wakeplan.read(flow), None, None, []
-        if state not in QUIET_STATES:  # a stopped or done flow wakes nobody
+        if state not in (*STOP_STATES, DONE):  # a side task of a paused flow goes on
             side_ids, ended, starts = side.news(flow, cur.get('side') or {})
             if ended:  # the end of a task ends the wait; its start does not
                 found['side'] = ended
+        if state not in QUIET_STATES:  # a stopped, paused or done flow wakes nobody
             if wakeplan.due(wake, now()) and cur.get('woke') != [wake['at'], wake.get('armed')]:
                 found['wake_due'] = wake
             arm = wakeplan.to_arm(wake, [(d, meta, st) for d, meta, st, _ in sessions], now())
@@ -280,8 +281,7 @@ class FlowWatch:
         With nothing found (the timeout), a session that has routine lines stays as it is."""
         last, cur = self.last, self.cursor
         self.moves, held = [], False
-        workers, waiting_sessions = waiting.waiting_map(
-            self.flow, [q for q in last['questions'] if unanswered(q)])
+        workers, waiting_sessions = waiting.waiting_map(self.flow, queue_of(last['questions']))
         updates = [skipped_line(d) for d in found.get('not_asked') or []]
         updates += [f"♻ {d.get('text')}" for d in found.get('restored') or []]
         updates += found.get('changes') or []

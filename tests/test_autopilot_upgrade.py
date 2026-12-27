@@ -79,6 +79,7 @@ NEW_KEYS = {
         '.commits': 'the CI record of each commit (driver.md)',
         '.taken': 'the recommended answers that a timer took (`conductrec`)',
         '.given_up': 'the part that nobody can go on with (`conductgiveup`)',
+        '.halt_point': 'where the flow was before a stop or a pause, for `flow resume`',
         '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
             'the files that hold the base merge and the publish of the epic (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',
@@ -94,7 +95,8 @@ NEW_KEYS = {
         '.rebound_from_prompt .rebound_prompt': 'the question moves to the resumed session',
         '.stale_reason': 'the resumed session asked another question',
         '.kept_answer': 'its time ended while its session was lost',
-        '.delivered': 'the answer went to its session'},
+        '.delivered': 'the answer went to its session',
+        '.no_end': 'a question with `never` from its start: more time gives it no end'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',
         '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)',

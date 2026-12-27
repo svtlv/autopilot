@@ -15,7 +15,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, flowdone, flows, retry, simplestory, wake, wakecmd, wakeplan)
+    common, conductrec, flowdone, flows, retry, simplestory, waiting, wake, wakecmd,
+    wakeplan)
 from autopilot_driver.supervisor import attention  # noqa: E402
 import test_autopilot_wake as wakes  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -59,7 +60,7 @@ class Result(FlowState):
         with flows.edit_flow(self.flow) as info:
             self.assertIsNone(flowdone.close(info, 'the test ends it'))
         result = flows.load_flow(self.flow)['result']
-        self.assertEqual(flows.status(self.flow)['result'], result)  # the chat reads it there
+        self.assertEqual(waiting.status(self.flow)['result'], result)  # the chat reads it there
         return result
 
     def states(self):
@@ -92,11 +93,13 @@ class Result(FlowState):
         self.problem('epic')
         self.assertEqual(self.close(), flowdone.COMPLETE)
 
-    def test_a_stopped_flow_gets_no_result(self):
-        with flows.edit_flow(self.flow) as info:
-            info['state'] = 'stopping'
-            self.assertIn('flow stop', flowdone.close(info, 'the test ends it'))
-            self.assertNotIn('result', info)
+    def test_a_held_flow_does_not_become_done_and_gets_no_result(self):
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state), flows.edit_flow(self.flow) as info:
+                info['state'] = state
+                by = 'flow pause' if state in flows.PAUSE_STATES else 'flow stop'
+                self.assertIn(by, flowdone.close(info, 'the test ends it'))
+                self.assertEqual((info['state'], info.get('result')), (state, None))
 
 
 class Question(FlowState):

@@ -171,13 +171,21 @@ def refuse_dirty(wt, rule):
                            f'{rule}; commit or remove them')
 
 
-def copy_configs(source, target):
-    """Copy the untracked configs of source into the worktree target (no commit)."""
+def copy_configs(source, target, keep=False):
+    """Copy the untracked configs of source into the worktree target (no commit). keep: a file
+    that the target has stays as it is. FlowError before a write through a symbolic link of the
+    target, or into a folder at the path of the file (the copy would go into it): the branch can
+    hold a link that leads out of the worktree."""
     copied = []
     for name in untracked_configs(source):
         src, dst = Path(source) / name, Path(target) / name
-        if dst.is_file() and dst.read_bytes() == src.read_bytes():
+        if dst.is_file() and (keep or dst.read_bytes() == src.read_bytes()):
             continue
+        parts = Path(name).parts
+        if dst.is_dir() or any(Path(target, *parts[:n]).is_symlink()
+                               for n in range(1, len(parts) + 1)):
+            raise FlowError(f'the config {name} is not copied to {target}: its path there is a '
+                            'folder or has a symbolic link; remove it')
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         copied.append(name)
@@ -322,6 +330,30 @@ def check_story_branch(flow, repo, branch, recorded):
                     f'with the same slug): rename it (git branch -m {branch} <new-name>), or '
                     f'delete it when nobody needs its work{used} (git branch -D {branch}), then '
                     'run design worktree again')
+
+
+class BranchGone(FlowError):
+    """The branch of a removed worktree is gone, so nothing can make the worktree again."""
+
+
+def revive_worktree(flow, repo, path, branch, owned=False):
+    """Make the removed worktree path of branch again from the branch, with the repository
+    configs. owned: the branch must have the owner mark of the flow (the epic branch); else a
+    branch with no mark counts too. A folder that is there stays as it is. BranchGone when the
+    branch is gone; FlowError when it is of another flow or Git does not make the worktree."""
+    with git_lock(flow):
+        require_launch(flow)
+        if git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] != 0:
+            raise BranchGone(f'the branch {branch} of the removed worktree {path} is gone')
+        owner = branch_owner(repo, branch)
+        if owner != flow and (owned or owner is not None):
+            raise FlowError(f'the branch {branch} is not the one of flow {flow}: the worktree '
+                            f'{path} is not made again')
+        if not Path(path).is_dir():
+            git(repo, 'worktree', 'prune')  # forgets only a worktree with no folder
+            git_ok(repo, 'worktree', 'add', str(path), branch, timeout=120,
+                   what='git worktree add')
+        copy_configs(repo, path, keep=True)
 
 
 def step_names(info, sid):

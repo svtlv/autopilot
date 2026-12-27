@@ -24,7 +24,7 @@ from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
-    common, decidestore, flows, mirror, rebuild, side, supervisor, watch, worktree)
+    common, decidestore, flows, guard, mirror, rebuild, side, supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -122,6 +122,25 @@ class SideRecord(MirrorRepo):
                          [(out['id'], 'running',
                            {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})])
         self.assertFalse(side.task_dir(flow, out['id']).joinpath('brief.md').exists())
+
+
+class OwnerStopMark(MirrorRepo):
+    """`owner-stop.json` is a mirrored file, so `flow resume` never starts a session that the
+    owner stopped, also after a lost state folder."""
+
+    def test_the_mark_comes_back_and_a_cancelled_one_does_not(self):
+        flow = self.new_flow()
+        kept = self.new_session(flow)
+        cancelled = self.new_session(flow, '20260101-000001-run-dcba')
+        for sdir in (kept, cancelled):
+            guard.mark_owner_stop(sdir)
+        guard.mark_owner_stop(cancelled, cancel=True)
+        (kept / guard.OWNER_STOP_FILE).unlink()  # only this file is lost
+        self.assertTrue(guard.owner_stopped(kept))
+        self.lose_state()
+        flows.load_flow(flow)  # the flow and its sessions come back from the mirror
+        self.assertEqual((guard.owner_stopped(kept), guard.owner_stopped(cancelled)),
+                         (True, False))
 
 
 class DecisionRecord(MirrorRepo):

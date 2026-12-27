@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     changecheck, changerun, changes, common, conductrec, control, decide, flows, plancheck, questions,
     sessions, supervisor)
+from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
 import test_autopilot_change_apply as apply_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
 from test_autopilot_conductor_story import PLAN_REL  # noqa: E402
@@ -317,6 +318,18 @@ class Resume(RunCase):
         self.assertEqual(self.line(cid), ('refused', None, 'resume-failed'))
         self.assertIn(f'AP resume {old} shows the error', self.why(cid))
         self.assertNotIn('abc123def', json.dumps(self.flow_entries()))
+
+
+class Paused(RunCase):
+    """A pause stops a run at a wait, in the middle of a task."""
+
+    def test_a_run_that_a_pause_cut_in_a_task_gets_no_plan_change(self):
+        run = self.running()
+        changes.add(self.flow, '1', CHANGE)
+        self.passes()
+        self.end(run, status='stopped', stopped_after=PAUSE_WAIT, paused=True)
+        self.passes()
+        self.assertEqual((self.entry()['phase'], self.text()), (None, DONE))
 
 
 class PlanReady(RunCase):

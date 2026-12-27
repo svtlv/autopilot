@@ -1,4 +1,4 @@
-"""The flow commands: flow start, kind, status, stop and cleanup; design check
+"""The flow commands: flow start, kind, status, pause, stop and cleanup; design check
 and step.
 
 `design step --state queued` of a flow with a conductor goes through `flowreopen` (`requeue`): it
@@ -11,6 +11,16 @@ detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becom
 `stopping`, so start_session refuses every new runner launch of it; the runner sessions stop (at
 once, or after their current task) and the flow becomes `stopped` when no claim, no runner session
 and no Git command of it is left (settle_stop).
+
+`flow pause` holds an active flow the same way: it becomes `pausing`, and each runner session gets a
+stop after its current task. The flow becomes `paused` when no runner session and no Git command of
+it is left. A pause cancels no question and keeps each change request and side task. Only the owner
+goes on with a paused or stopped flow (`flow resume`). Both record in `halt` of flow.json what holds
+the flow: its kind, time, author, reason and the runner sessions that it ends, with no decision
+model. A stop also records the decision model sessions that it stops (`halt.models`). `flow stop`
+refuses a `done` flow, so `flow resume` cannot open completed work. `flow resume` is in
+`flowresume`, and it writes the mark `resuming`: a stop or a pause keeps the sessions of a resume
+that is not complete.
 """
 import argparse
 from pathlib import Path
@@ -19,15 +29,19 @@ import time
 from . import common
 from .common import log_decision, now, one_line
 from . import (
-    changeapply, changes, chataccount, conductlaunch, conductrec, design, endpass, epicstage,
-    flowreopen, gate, journal, questions, side, simplestory, waiting, watchdogjob)
+    changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
+    design, endpass, epicstage, flowreopen, gate, guard, journal, questions, side, simplestory,
+    waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
+from .decidelaunch import is_decide
+from .flowhalt import halt_time, RESUMING, set_halt
 from .flows import (
-    edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow, new_flow_id, PENDING,
-    run_flow_command, set_step, start_flow, step_id)
+    DONE, edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow,
+    new_flow_id, PENDING, require_flow, run_flow_command, set_step, start_flow, step_id)
 from .gitlock import idle_git_lock
-
+from .supervisor.pause import PAUSE
+from .watch import queue_lock
 
 def flow_note(flow, text, reason=None, by='autopilot'):
     log_decision(common.flow_dir(flow), kind='note', by=by, text=text, reason=reason)
@@ -122,24 +136,155 @@ def live_steps(flow):
     return {step_id(s['step']) for s in flow_sessions(flow) if s['alive']}
 
 
+def halt_ids(flow):
+    """The ids of the live runner sessions of the flow, with no decision model: what a stop or a
+    pause ends."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and not is_decide(s['kind'])]
+
+
+def model_ids(flow):
+    """The ids of the live decision model sessions of the flow: what `flow stop` ends too."""
+    return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_decide(s['kind'])]
+
+
+def batch_runs(info):
+    """The stopped runs that a batch of change requests holds and would resume itself. A stop of
+    the flow ends the batch, so `flow resume` continues them. A pause keeps the batch, which
+    resumes them: in `halt.sessions` they get the reviewer of now. Not a run that the user stopped
+    or that a newer one replaced."""
+    flow, rec, found = info['flow'], conductrec.read(info['flow']), []
+    for sid in simplestory.story_ids(info):
+        entry = conductrec.change(rec, sid)
+        session = entry['session']
+        if not entry['phase'] or not session:
+            continue
+        if entry['phase'] == 'stopping':  # the batch follows the chain of this stop
+            session = guard.newest(session)
+        if not changeresume.half_resumed(session) and (
+                changeresume.replaced_by(flow, sid, session)
+                or changeresume.user_stopped(session)):
+            continue
+        if conductheal.state_of(session).get('status') == 'stopped':
+            found.append(session)
+    return found
+
+
+def pause_queued(sdir):
+    """True when the pause of the session is queued, or a stop of it goes on: in its state.json or
+    in its inbox. A queued stop after the task is not enough: that runner waits at a prompt."""
+    st = common.read_json(sdir / 'state.json', {}) or {}
+    if st.get('stop_after') == PAUSE or st.get('stopped_after'):
+        return True
+    inbox = (common.read_json(path) for path in sorted((sdir / 'inbox').glob('*.json')))
+    return any(isinstance(msg, dict) and (msg.get('stop') or msg.get('pause')) for msg in inbox)
+
+
+def send_pause(flow, session):
+    """`AP stop --after-task` with the pause mark and the sender `autopilot`; its result, or the
+    error: the next `settle_stop` sends a missing one again."""
+    try:
+        return stop_session(common.state_root() / 'sessions' / session, after_task='pause',
+                            by='autopilot', reason='flow pause')
+    except (FlowError, OSError) as exc:
+        return {'session': session, 'error': str(exc)}
+
+
+def pause_targets(flow, halted):
+    """The sessions that get the pause of the halt `halted`. A command that comes late gets none:
+    another one can have ended this pause and resumed the flow. The list comes first: a state that
+    is still `pausing` after it shows that each session is one of this pause."""
+    live = halt_ids(flow)
+    info = load_flow(flow) or {}
+    return live if info.get('state') == 'pausing' and halt_time(info) == halted else []
+
+
+def pause_flow(flow, by='user', reason=None):
+    """`flow pause`: no new runner, story or side task; each runner finishes its current task, and
+    `settle_stop` then makes the flow `paused`. Its questions, change requests, batches and side
+    tasks stay. A flow that is not active is refused, and nothing is written."""
+    require_flow(flow)
+    # under the queue lock: a conductor pass that read `active` before expires no question
+    with queue_lock(flow), edit_flow(flow) as info:
+        state = info.get('state') or 'active'
+        if state != 'active':
+            raise FlowError(f'flow {flow} is {state}: only an active flow can pause')
+        set_halt(info, 'pause', by, reason, [*halt_ids(flow), *batch_runs(info)])
+        # before the new state too: a kill after that write leaves no point of an older halt
+        conductrec.save_point(flow)
+        info['state'] = 'pausing'
+        halted = halt_time(info)
+    common.crash_point('pause.written')
+    conductrec.save_point(flow)
+    flow_note(flow, 'flow pause', reason, by=by)
+    sessions = [send_pause(flow, session) for session in pause_targets(flow, halted)]
+    settle_stop(flow)
+    return {'flow': flow, 'sessions': sessions, 'state': (load_flow(flow) or {}).get('state'),
+            'next': 'each runner finishes its current task; flow next reports when the flow is '
+                    'paused'}
+
+
+def settle_pause(flow):
+    """Make a `pausing` flow `paused` when no live session of it is left and no command holds
+    git_lock. A kill can come before the stop requests, so each live runner session with no queued
+    pause gets its request again, and each one is in `halt.sessions`. It cancels no question, marks no
+    side task and refuses no change. The claims of the flow end with it. Returns what changed."""
+    halted = halt_time(load_flow(flow) or {})
+    live, sent, ended = pause_targets(flow, halted), [], []
+    for session in live:
+        if not pause_queued(common.state_root() / 'sessions' / session):
+            sent.append(send_pause(flow, session))
+    with idle_git_lock(flow) as idle:
+        busy = not idle or bool(live_steps(flow)) or orphan_children(flow)
+        with edit_flow(flow) as info:
+            if info.get('state') != 'pausing' or halt_time(info) != halted:
+                return None
+            halt = info.setdefault('halt', {})
+            halt['sessions'] = list(dict.fromkeys([*(halt.get('sessions') or []), *live]))
+            if not busy:
+                for label, w in (info.get('workers') or {}).items():
+                    if w.get('state') == 'active':
+                        w.update(state='stopped', ended=now())
+                        ended.append(label)
+                info['state'] = 'paused'
+    if not busy:
+        flow_note(flow, 'the flow is paused', 'flow pause: no runner session is left')
+    return {'sent': sent, 'ended_claims': ended, 'state': 'pausing' if busy else 'paused'}
+
+
+def orphan_children(flow):
+    """True while a child of a killed publish is at work (its journal has the pid): the request
+    would open in a held flow."""
+    return any(journal.running_children(common.state_root() / 'sessions' / s['session'] / 'ops')
+               for s in flow_sessions(flow))
+
+
 def settle_stop(flow):
-    """End what a `stopping` flow has finished: claims whose runner stopped, then the flow.
+    """End what a `stopping` flow has finished: claims whose runner stopped, then the flow. A
+    `pausing` flow goes through `settle_pause`.
 
     A claim ends (`stopped`) when no live runner session of the flow is left, and its open
     questions are cancelled. The flow becomes `stopped` when no active claim and no live
     session is left and no command holds git_lock (a design command that passed its stop
     check can still change Git); its last open questions are cancelled then. The change requests
     come first (`refuse_changes`): no later call looks at a `stopped` flow, so a batch whose model
-    may still write the plan keeps the flow `stopping`. Returns what changed.
+    may still write the plan keeps the flow `stopping`. Another command can end this stop and
+    resume the flow meanwhile, so the state is read again under the locks, and the queue lock stays
+    to the end. The questions are cancelled before the `stopped` write: after a kill between the
+    two, the next call does both again. Returns what changed.
     """
     info = load_flow(flow)
+    if info and info.get('state') == 'pausing':
+        return settle_pause(flow)
     if not info or info.get('state') != 'stopping':
         return None
+    halted = halt_time(info)
     owed = bool(live_steps(flow)) or refuse_changes(flow)
-    ended = []
-    with idle_git_lock(flow) as idle:
+    ended, cancelled = [], []
+    with queue_lock(flow), idle_git_lock(flow) as idle:
         live = live_steps(flow)
         with edit_flow(flow) as info:
+            if info.get('state') != 'stopping' or halt_time(info) != halted:
+                return None
             for label, w in (info.get('workers') or {}).items():
                 if w.get('state') == 'active' and not live:
                     w.update(state='stopped', ended=now())
@@ -148,18 +293,21 @@ def settle_stop(flow):
                     if w.get('state') == 'active']
             # a killed publish can leave its `gh pr create` at work with no lock held (its journal
             # has the pid): the request would open in a stopped flow
-            orphans = idle and not left and not live and any(
-                journal.running_children(common.state_root() / 'sessions' / s['session'] / 'ops')
-                for s in flow_sessions(flow))
+            orphans = idle and not left and not live and orphan_children(flow)
             done = idle and not left and not live and not orphans and not owed
-            if done:
-                info['state'] = 'stopped'
-                info.setdefault('stop', {})['stopped'] = now()
-    cancelled = []
-    for label in ended:
-        cancelled += questions.cancel(flow, f'flow stop: worker {label} stopped', sender=label)
+        for label in ended:
+            why = f'flow stop: worker {label} stopped'
+            cancelled += questions.cancel_held(flow, why, sender=label)
+        if done:
+            cancelled += questions.cancel_held(flow, 'flow stop: the flow stopped')
+            # before `stopped`: a resume can come before `stop_flow` marks the side tasks
+            side.mark_stopped(flow)
+            with edit_flow(flow) as info:
+                done = info.get('state') == 'stopping' and halt_time(info) == halted
+                if done:
+                    info['state'] = 'stopped'
+                    info.setdefault('stop', {})['stopped'] = now()
     if done:
-        cancelled += questions.cancel(flow, 'flow stop: the flow stopped')
         flow_note(flow, 'the flow stopped', 'flow stop: no worker and no runner session is left')
     return {'ended_claims': ended, 'cancelled': cancelled,
             'state': 'stopped' if done else 'stopping'}
@@ -177,22 +325,30 @@ def refuse_changes(flow):
     watchdog skips such a flow). A batch at work: a live conductor ends it in its own pass, and with
     no live one the pass of the router runs here, so no half edit stays in the plan. Else a simple
     flow refuses its changes. True while a batch is not at its end: call it again."""
-    info, rec = load_flow(flow), conductrec.read(flow)
+    folder = common.flow_dir(flow)
     if open_batch(flow):
-        if conductrec.alive(rec) or conductrec.locked(flow):
+        if conductrec.alive(conductrec.read(flow)):
             return True
-        try:
-            return changeapply.route(argparse.Namespace(flow=flow), rec, info)  # it reads only `flow`
+        try:  # the process lock: no conductor and no resume comes during the pass
+            with common.file_lock(folder / conductrec.PROCESS_LOCK, wait=0, stale=0):
+                info = load_flow(flow)
+                if info.get('state') != 'stopping':  # a resume came: its change requests stay
+                    return False
+                return changeapply.route(argparse.Namespace(flow=flow),  # it reads only `flow`
+                                         conductrec.read(flow), info)
         except common.LockTimeout:
             return True
         except (FlowError, ValueError) as exc:  # a damaged record: it never blocks the stop of the flow
             flow_note(flow, 'the change requests of the flow could not end', one_line(exc))
             return False
-    if not simplestory.is_simple(info):
-        return False
-    reason, why = changes.refusal(info, None)
-    for view in changes.pending(flow):
-        changes.refuse(flow, view['id'], reason or 'flow-stopping', why, story=simplestory.SIMPLE_ID)
+    with common.file_lock(folder / 'flow.lock'):  # as `changes.add`: no resume during the refusal
+        info = load_flow(flow)
+        if info.get('state') != 'stopping' or not simplestory.is_simple(info):
+            return False
+        reason, why = changes.refusal(info, None)
+        for view in changes.pending(flow):
+            changes.refuse(flow, view['id'], reason or 'flow-stopping', why,
+                           story=simplestory.SIMPLE_ID)
     return False
 
 
@@ -202,18 +358,37 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
     At once: the open questions are cancelled, every live session stops and every active
     claim becomes `stopped`. After the task: the questions and claims stay, so the conductor can
     still answer what its runner needs to reach the task boundary; settle_stop ends each
-    claim when its runner session stops.
+    claim when its runner session stops. A paused flow can stop too: the owner turns the pause
+    into a stop, and the sessions of the pause stay in `halt`. After a `flow resume`, this call
+    stops no session, question, claim or side task: they are new work.
     """
-    with edit_flow(flow) as info:
+    require_flow(flow)
+    # under the queue lock, as `pause_flow`: a queue call that read the old state answers no
+    # question after this write
+    with queue_lock(flow), edit_flow(flow) as info:
         if info.get('state') == 'stopped':
             raise FlowError(f'flow {flow} is stopped already')
+        if info.get('state') == DONE:
+            raise FlowError(f'flow {flow} is done: its work is finished')
+        set_halt(info, 'stop', by, reason, [*halt_ids(flow), *batch_runs(info)])
+        # before the stop calls: a conductor can first read a stopped model after the resume, and
+        # `decidelost.stopped` then gives it its retry
+        info['halt']['models'] = list(dict.fromkeys(
+            [*(info['halt'].get('models') or []), *model_ids(flow)]))
+        conductrec.save_point(flow)  # before the new state too, as in `pause_flow`
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
-    side.mark_stopped(flow)  # a side task is no claim: the flow stop marks it, the chat stops it
+        reopened = info.get('reopened')  # `flow resume` writes a new one
+        halted = halt_time(info)
+    conductrec.save_point(flow)
+    # a side task is no claim: the flow stop marks it, the chat stops it
+    side.mark_stopped(flow, lambda: (load_flow(flow) or {}).get('reopened') == reopened)
     flow_note(flow, 'flow stop' + (' after the current task' if after_task else ''),
               reason, by=by)
     sessions = []
     for s in flow_sessions(flow):
+        if (load_flow(flow) or {}).get('reopened') != reopened:
+            break
         if not s['alive']:
             continue
         sdir = common.state_root() / 'sessions' / s['session']
@@ -224,12 +399,16 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
             sessions.append({'session': s['session'], 'step': s['step'], 'error': str(exc)})
     cancelled, stopped = [], []
     if not after_task:
-        cancelled = questions.cancel(flow, 'flow stop: the flow stopped at once')
-        with edit_flow(flow) as info:
-            for label, w in (info.get('workers') or {}).items():
-                if w.get('state') == 'active':
-                    w.update(state='stopped', ended=now())
-                    stopped.append(label)
+        with queue_lock(flow):  # a resume takes it too
+            info = load_flow(flow) or {}
+            # a resume asks its questions before it writes `reopened`: the state tells
+            if info.get('state') == 'stopping' and halt_time(info) == halted:
+                cancelled = questions.cancel_held(flow, 'flow stop: the flow stopped at once')
+                with edit_flow(flow) as info:
+                    for label, w in (info.get('workers') or {}).items():
+                        if w.get('state') == 'active':
+                            w.update(state='stopped', ended=now())
+                            stopped.append(label)
     settled = settle_stop(flow) or {}
     return {'flow': flow, 'after_task': bool(after_task), 'sessions': sessions,
             'cancelled': cancelled + settled.get('cancelled', []),
@@ -322,6 +501,10 @@ def cmd_flow_status(args):
 
 def cmd_flow_cleanup(args):
     run_flow_command(clean_flow, args.flow)
+
+
+def cmd_flow_pause(args):
+    run_flow_command(pause_flow, args.flow, args.by, args.reason)
 
 
 def cmd_flow_stop(args):

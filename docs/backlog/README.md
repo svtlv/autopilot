@@ -74,6 +74,12 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Correct `report.md` after the default log folder of agrouter is in the branch.
 - [Continue a stopped flow, end with one pull request, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P1).
   Critical: a successful flow ends with exactly one pull request into the base of the owner, also after a stop. Today a continued epic needs a second epic and a second final request.
+- [Stop the publish of a SIMPLE run from writing in a paused flow](20261227-autopilot-simple-publish-writes-in-a-paused-flow.md) (P3).
+  A conductor that read the flow as `active` can push after the flow became `paused`.
+- [Keep the timers of the other questions when the first one has no end](20261227-autopilot-question-with-no-end-holds-the-queue.md) (P2).
+  An unanswered `run-stopped` question holds the response times of the questions behind it.
+- [Record a change request that comes while a flow is paused](20261227-autopilot-change-add-in-a-paused-flow.md) (P2).
+  `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
 

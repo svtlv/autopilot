@@ -205,6 +205,17 @@ class Ready(GateCase):
         with mock.patch.object(epicsync, 'sync', sync):
             self.assert_network_end(tick, 'merge')
 
+    def test_a_held_flow_gets_no_base_merge_and_no_publish_of_the_epic(self):
+        self.git.move_base({'base.txt': 'x\n'})
+        before = (self.git.head(), self.git.remote_head())
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state):
+                with flows.edit_flow(self.flow) as info:
+                    info['state'] = state
+                self.assertIsNone(conductepic.epic(self.conductor, flows.load_flow(self.flow)))
+                self.assertEqual((self.epics, self.git.head(), self.git.remote_head()),
+                                 ([], *before))
+
     def test_a_stop_of_the_flow_during_the_gate_leaves_the_request_as_it_is(self):
         self.head_checks(run_check(status='IN_PROGRESS'))
         self.go(2)
@@ -839,11 +850,13 @@ class Pushed(PushedCase):
             self.go(2)
         self.assertEqual((self.epic_ask()[0], self.requests.creates), ('epic-publish', []))
 
-    def test_a_stopping_flow_opens_no_request_from_the_pushed_commits(self):
-        with flows.edit_flow(self.flow) as info:
-            info['state'] = 'stopping'
-        got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
-        self.assertEqual((got.kind, self.requests.creates), (publishretry.WAIT, []))
+    def test_a_held_flow_opens_no_request_from_the_pushed_commits(self):
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state):
+                with flows.edit_flow(self.flow) as info:
+                    info['state'] = state
+                got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
+                self.assertEqual((got.kind, self.requests.creates), (publishretry.WAIT, []))
 
 
 class BaseLimit(GateCase):

@@ -45,9 +45,17 @@ Rules:
   timer of the head question, and the sweep takes its recommendation at the deadline.
 - Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
   timer: each pass runs `askdeadline.expire` first.
-- The stop path writes the record `stopped`, releases the claim and the lease, and only then
-  calls `flowcmd.stop_flow`, which waits for no active claim. Only an answer `by user` runs it for
-  a question of the design stage (`conductstop`, Story 14).
+- The process of a quiet flow ends. One exception: after `flow stop --after-task` it stays while a
+  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` starts its
+  timer when no chat watches.
+- The stop path saves the continuation point (`conductrec.save_point`), writes the record `stopped`,
+  releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
+  active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
+  Story 14).
+- The answer `Keep the flow paused` of the owner, to the question of a stopped run, runs `flow
+  pause` (`pause`).
+- A `pausing` flow (`flow pause`) ends the process too, with the record as it is.
+  `flowcmd.settle_stop` makes it `paused` when no runner is left.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
   each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
@@ -58,7 +66,8 @@ Rules:
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
 `conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
 `conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
-`flowdone`, `flowend`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`, `simplestory`,
+`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`,
+`simplestory`,
 `watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
@@ -70,8 +79,8 @@ import time
 from . import (
     askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
     conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
-    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flows, guard, qnudge,
-    questions, retry, simpleend, simplestory, watchdogjob)
+    designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard,
+    qnudge, questions, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -209,6 +218,8 @@ class Conductor:
                 conductprompt.unhold(self.flow, guard.newest(rec['design_session']), rec)
             conductstory.unhold(self.flow, rec)
             self.end_changes()  # a stopping flow refuses its open changes
+            if (info or {}).get('state') == 'pausing':
+                flowcmd.settle_stop(self.flow)  # `paused` when no runner of it is left
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
                 if info.get(flowdone.FINAL) and rec and rec.get('state') not in conductrec.FINAL:
@@ -220,6 +231,9 @@ class Conductor:
                 if rec and rec.get('state') not in conductrec.FINAL and \
                         flowdone.end_record(self.flow):  # a run can open the flow: go on then
                     self.leases.release()  # a kill came after the end of the flow
+            if self.runner_waits(info):  # stop --after-task: the queue still needs its timer
+                qnudge.unwatched(self.flow)
+                return None
             return self.result('quiet', reason=f"the flow is {(info or {}).get('state')}")
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
@@ -229,6 +243,9 @@ class Conductor:
                 else flowend.end(self, rec['given_up'])
         askdeadline.expire(self.flow)  # first: a question whose time is over is not shown any more
         qnudge.unwatched(self.flow)  # no chat watches: the timer of the head runs all the same
+        # a resume that a kill stopped, or a session that another command moved now
+        if flowresume.MARK in info and flowresume.settle(self.flow):
+            return None
         if simplestory.is_simple(info):
             return conductsimple.conduct(self, rec, info)
         if rec.get('ask'):
@@ -243,6 +260,16 @@ class Conductor:
         if (rec.get('check') or {}).get('file'):
             return self.check(rec)
         return self.design(rec)
+
+    def runner_waits(self, info):
+        """True after `flow stop --after-task` while a live runner waits on a question of the
+        queue. The queue holds the safety deadline of its prompt, so with no watcher only this
+        process starts the timer of the question."""
+        if (info or {}).get('state') != 'stopping':
+            return False
+        live = {s['session'] for s in flows.flow_sessions(self.flow) if s['alive']}
+        return any(q.get('session') in live and flows.takes_auto(info, q)
+                   for q in flows.queue_of(flows.flow_questions(self.flow)))
 
     def epic_path(self, rel):
         return epicexplain.resolve_epic(self.flow, rel)
@@ -426,10 +453,11 @@ class Conductor:
             blob = design.blob_hash(path.read_bytes())
         except OSError:
             return None
+        old = conductrec.superseded(self.flow)
         for q in flows.flow_questions(self.flow):
             if q.get('from') == epicexplain.SENDER and q.get('question') == epicexplain.QUESTION \
                     and (q.get('design_review') or {}).get('blob') == blob \
-                    and q.get('state') not in ('cancelled', 'stale'):
+                    and q.get('state') not in ('cancelled', 'stale') and q['qid'] not in old:
                 return q['qid']
         return None
 
@@ -532,6 +560,7 @@ class Conductor:
         """The stop path: the record `stopped`, the claim and the lease released, then `flow
         stop`. A kill before `flow stop` leaves a `stopped` record: nothing restarts it, and
         `flow recover` or a second `flow stop` ends the flow."""
+        conductrec.save_point(self.flow)
         conductrec.update(self.flow, state='stopped', step='stop', stop_reason=reason)
         self.leases.end_all()
         self.leases.release()
@@ -541,6 +570,15 @@ class Conductor:
             note(self.flow, 'the conductor could not stop the flow', common.one_line(exc))
         self.end_changes()
         return self.result('stopped', reason=reason)
+
+    def pause(self, reason):
+        """`flow pause` for an answer of the owner. The result of the process: the pass of a flow
+        that is held. None when the pause was refused: the next pass asks again."""
+        try:
+            flowcmd.pause_flow(self.flow, reason=reason)
+        except (flows.FlowError, common.LockTimeout) as exc:
+            note(self.flow, 'the conductor could not pause the flow', common.one_line(exc))
+        return self.step() if decide.flow_quiet(self.flow) else None
 
     def end_changes(self):
         """End the batches of change requests of a quiet flow: no later pass does it. A model that

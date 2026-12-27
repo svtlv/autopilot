@@ -262,8 +262,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 time.sleep(0.2)
 
     def safe_point(self, where):
-        """A task or step just finished: stop here when the user asked to."""
-        if not self.state.get('stop_after') or self.stop_requested:
+        """A task or step just finished: stop here when the user asked to, or a pause."""
+        if not self.state.get('stop_after') or self.stop_requested or self.pause_stop(where):
             return
         self.stop_requested = True
         self.state['stopped_after'] = where
@@ -310,6 +310,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             prompt = self.detect_prompt()
             if prompt:
                 self.handle_prompt(prompt)
+            if self.runner_waits() and self.pause_stop():
+                break
             self.check_deadline()
             if now() - checked >= PROGRESS_S:
                 if self.check_loss(force=True):  # before the progress writes the state
@@ -534,18 +536,21 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         return len([r for r in self.state['restarts'] if r['category'] != 'limit'])
 
     def sleep_interruptible(self, delay):
-        """Sleep while serving the inbox; False when a stop or an account switch arrived."""
+        """Sleep while serving the inbox; False when a stop or an account switch arrived. Each
+        sleep is a wait of the run, so a pause stops the run here."""
         end = now() + delay
-        while now() < end:
+        while True:
             if self.check_loss():
                 return False
             self.process_inbox()
+            self.pause_stop()
             if self.stop_requested:
                 self.state['status'] = 'stopped'
                 self.report_stop(self.state.get('stopped_after'))
                 return False
             if self.switching:
                 return False
+            if now() >= end:
+                return True
             self.check_wake()
             time.sleep(0.5)
-        return True

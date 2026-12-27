@@ -359,8 +359,18 @@ class SimpleFlow(NoOwner, simple_tests.SimpleCase):
 
         def ask(why):
             return conductstory.ask(self.conductor, simplestory.SIMPLE_ID, why, asks=rule.ALL)
-        self.assert_each_ends({why: (ask, option) for why, option in
-                               {**rule.GOES_ON, **dict.fromkeys(rule.NONE)}.items()})
+        ends = {**rule.GOES_ON, **dict.fromkeys(rule.NONE)}
+        del ends[conductstory.RUN_STOPPED]  # it has no end: the next test
+        self.assert_each_ends({why: (ask, option) for why, option in ends.items()})
+
+    def test_the_question_of_a_stopped_run_stays_open(self):
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID,
+                                           conductstory.RUN_STOPPED,
+                                           asks=simple_tests.NoReply.ALL))
+        q = self.waiting_question()
+        later(self, q['created'] + 30 * DAY - time.time())
+        self.assertEqual(askdeadline.expire(self.flow), [])
+        self.assertEqual(self.waiting_question()['qid'], q['qid'])
 
     def test_a_failed_plan_gets_one_new_session_and_then_the_flow_ends(self):
         self.step()

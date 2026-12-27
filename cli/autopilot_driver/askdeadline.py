@@ -17,13 +17,20 @@ the queue. The start is in the record of the question, so a restart of the condu
 These questions wait for the owner, with no last deadline (`held`):
 - the login question of the supervisor: the pause of the session ends it after `login_wait`
 - a question that the owner holds with `question extend --never`
+- the question of a stopped run (`run-stopped`): the driver gives it no end, and more time of the
+  owner gives it none
 - a question whose response time is `never`, such as `draft = never`: the owner set it. The key
   `recovery` is the exception, since the driver asks its own questions with it
 
 More time that the owner gave (`question extend --by`, the reply `wait`) counts from that moment, or
 from the time when the question is shown. The question does not end before it, also after `answer_wait`.
+`flow resume` starts each time of an open question again: `resumed` of its record.
 
 A question whose answer journal cannot be read is left alone, as in the sweep of the queue.
+
+Nothing ends in a held flow (`flows.HELD_STATES`). `expire` reads the flow state again under the
+queue lock, and `flow pause` writes `pausing` while it holds that lock: so a conductor pass that
+read `active` before the pause ends nothing.
 
 Layer: it imports `common`, `delivery`, `flows`, `loginwait`, `questions`, `retry` and `watch`. Only
 `conductor` imports it.
@@ -48,9 +55,10 @@ def held(q):
 
 def ends_at(q, wait_s):
     """The time at which the question q ends with no reply. wait_s: `answer_wait`."""
-    end, more, seconds = q['created'] + wait_s, q.get('extended_s'), response_time(q)
+    since = max(q['created'], q.get('resumed') or 0)
+    end, more, seconds = since + wait_s, q.get('extended_s'), response_time(q)
     # the response time starts when the question is shown, or when the owner gave more time
-    start = max(q.get('shown') or 0, q.get('extended_at') or 0) or q['created']
+    start = max(since, q.get('shown') or 0, q.get('extended_at') or 0)
     if more is not None:
         end = max(end, start + more)
     if q.get('shown') and not q.get('recommend') and q.get('decision') == RECOVERY \
@@ -62,7 +70,7 @@ def ends_at(q, wait_s):
 def end_one(q):
     """End the open question q (hold the queue lock)."""
     t = common.now()
-    waited = round((t - q['created']) / 60, 1)
+    waited = round((t - max(q['created'], q.get('resumed') or 0)) / 60, 1)
     if q.get('recommend'):
         questions.settle(q, q['recommend'], 'auto', f'no reply in {round(waited)} min: took the '
                          f"recommended option. {q.get('reason') or ''}", waited=waited)
@@ -86,6 +94,8 @@ def expire(flow):
     ended = []
     try:
         with queue_lock(flow, wait=0):
+            if (flows.load_flow(flow) or {}).get('state') in flows.HELD_STATES:
+                return []
             listed = questions.sweep(flow)
             stuck = delivery.resume_answers(flow, listed, common.now())
             for q in listed:

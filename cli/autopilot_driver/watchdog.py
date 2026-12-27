@@ -39,7 +39,7 @@ from . import (
     idlewake, termlease, wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
-from .flows import load_flow, QUIET_STATES, step_id, STOP_STATES
+from .flows import HELD_STATES, load_flow, QUIET_STATES, step_id
 from .sessions import ENDED, launched, session_lost
 from .wake import deliver, wake_mode
 
@@ -168,7 +168,7 @@ def not_allowed(s, everyone, resuming=None):
         if o.meta.get('restore_from') == s.id:
             return f'{o.id} resumes it'
     info = load_flow(s.meta.get('flow')) or {}
-    if info.get('state') in STOP_STATES:
+    if info.get('state') in HELD_STATES:
         return f"its flow is {info['state']}"
     if flow_finished(info):
         return 'its flow is finished'

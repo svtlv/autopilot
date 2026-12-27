@@ -27,7 +27,8 @@ from .backlog import cmd_backlog_add, cmd_backlog_list
 from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
     cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
-    cmd_flow_status, cmd_flow_stop)
+    cmd_flow_pause, cmd_flow_status, cmd_flow_stop)
+from .flowresume import cmd_flow_resume
 from .flowlist import cmd_flow_list
 from .flowwatch import cmd_flow_next
 from .termcmd import cmd_flow_start, cmd_flow_watch
@@ -385,6 +386,15 @@ def build_parser(description=None):
     s.add_argument('--mode', choices=['pr', 'push', 'off'], default='pr')
     s.add_argument('--draft', action='store_true')
     s.set_defaults(fn=cmd_flow_publish_choice)
+    s = flow.add_parser('pause', help='pause the whole flow: no new runner, each one finishes its '
+                                      'current task; only the owner resumes it')
+    s.add_argument('--flow', required=True)
+    s.add_argument('--by', default='user')
+    s.add_argument('--reason')
+    s.set_defaults(fn=cmd_flow_pause)
+    s = flow.add_parser('resume', help='continue a paused or stopped flow: the owner only')
+    s.add_argument('--flow', required=True)
+    s.set_defaults(fn=cmd_flow_resume)
     s = flow.add_parser('stop', help='stop the whole flow: no new runner, stop its sessions')
     s.add_argument('--flow', required=True)
     s.add_argument('--after-task', action='store_true',

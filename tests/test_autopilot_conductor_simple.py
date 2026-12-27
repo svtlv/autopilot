@@ -183,8 +183,8 @@ class NoReply(SimpleCase):
     a timer takes it one time. Then the flow ends. Only the user stops it."""
 
     ALL = {**conductstory.ASKS, **conductsimple.ASKS}
-    GOES_ON = {**dict.fromkeys(('plan-start', 'run-start', 'no-place', 'publish', 'run-failed'),
-                               conductstory.TRY_AGAIN),
+    GOES_ON = {**dict.fromkeys(('plan-start', 'run-start', 'no-place', 'publish', 'run-failed',
+                                'worktree', 'branch-gone'), conductstory.TRY_AGAIN),
                **dict.fromkeys(('plan', 'plan-file', 'plan-revise'), conductstory.PLAN_AGAIN)}
     NONE = ('run-budget', 'run-stopped')  # only the owner resumes such a run
 
@@ -205,7 +205,7 @@ class NoReply(SimpleCase):
         return q['recommend'] and q['recommend']['summary']
 
     def test_each_question_recommends_the_option_that_goes_on(self):
-        self.assertEqual({*self.GOES_ON, *self.NONE}, {*self.ALL} - {'worktree'})  # an epic only
+        self.assertEqual({*self.GOES_ON, *self.NONE}, {*self.ALL})
         for why in self.GOES_ON:
             with self.subTest(why=why):
                 self.assertEqual(self.recommended(why), self.GOES_ON[why])
@@ -241,6 +241,18 @@ class NoReply(SimpleCase):
         self.assertEqual(self.step()['conductor'], 'done')
         self.assertEqual(len(self.asks()), 1)  # no second question
         self.assert_incomplete('plan', 'start a new flow for the task')
+
+    def test_the_owner_pauses_the_flow_from_the_question_of_a_stopped_run(self):
+        conductrec.update_story(self.flow, simplestory.SIMPLE_ID, stage='run', run_session='r1')
+        self.assertIsNone(conductstory.ask(self.conductor, simplestory.SIMPLE_ID,
+                                           conductstory.RUN_STOPPED, asks=self.ALL))
+        [q] = self.asks()
+        self.assertEqual((q['recommend'], q['never']), (None, True))
+        self.assertIn(f'AP flow resume --flow {self.flow}.', q['question'])
+        self.answer(q, conductstory.KEEP_PAUSED)
+        self.assertEqual(self.step()['conductor'], 'quiet')
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.story()['ask']),
+                         ('paused', None))
 
     def assert_incomplete(self, cause, action):
         """The flow is `done` with no result, and one problem says what the owner does."""

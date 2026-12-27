@@ -330,6 +330,8 @@ def event_line(e):
     if k == 'stopped':
         if e.get('uncommitted'):
             return uncommitted_stop_line(e)
+        if e.get('paused'):
+            return '■ Run paused. Only "flow resume" goes on with it.'
         if e.get('after'):
             return f"■ Stopped after {e['after']}. Say \"resume\" to continue from the next one."
         return '■ Run stopped.'

@@ -33,8 +33,8 @@ Rules:
   goes on as the conductor too, and this start exits (`busy`).
 
 Layer: it imports `common`, `conductlaunch`, `conductor`, `conductrec`, `endpass`, `flowcmd`,
-`flowreopen`, `flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd`, `endpass` and the
-watchdog start it through `conductlaunch`.
+`flowreopen`, `flows`, `jobs` and `simplestory`. Only `cli` imports it; `flowcmd`,
+`endpass` and the watchdog start it through `conductlaunch`.
 """
 import contextlib
 import os

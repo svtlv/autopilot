@@ -36,8 +36,8 @@ import hashlib
 from . import common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
-    DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
-    requeue_command, run_flow_command, set_step, STOP_STATES)
+    DONE, edit_flow, flow_file, flow_sessions, FlowError, HELD_STATES, load_flow, PAUSE_STATES,
+    queue_summary, QUIET_STATES, requeue_command, run_flow_command, set_step)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
 COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
@@ -204,8 +204,9 @@ def open_problems(info, published=None):
 def close(info, why, by='autopilot', published=None):
     """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
     as it is. published: see `open_problems`."""
-    if info.get('state') in STOP_STATES:
-        return f"it is {info['state']} (flow stop)"
+    if info.get('state') in HELD_STATES:
+        by = 'flow pause' if info['state'] in PAUSE_STATES else 'flow stop'
+        return f"it is {info['state']} ({by})"
     live = live_sessions(info['flow'])
     if live:
         return f"it has a live session ({', '.join(live)})"

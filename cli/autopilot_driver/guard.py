@@ -28,6 +28,8 @@ from .place import plan_branch
 GUARD_FILE = 'guard.json'
 # the lock of a session that a stop, a watchdog restart or an account switch holds
 MOVE_LOCK = 'move.lock'
+# the mark of a session that the owner stopped (`AP stop --by user`): no `flow resume` starts it
+OWNER_STOP_FILE = 'owner-stop.json'
 # `restart_by` of a session that no command of the user started: the watchdog, or the conductor
 # after a batch of change requests (`changeresume`). `AP stop` of the old session follows it
 WATCHDOG, CHANGES = 'watchdog', 'changes'
@@ -42,6 +44,26 @@ def read(sdir):
 
 def write(sdir, record):
     common.write_json(Path(sdir) / GUARD_FILE, record)
+
+
+def mark_owner_stop(sdir, cancel=False, reason=None):
+    """Write the owner stop mark of the session folder sdir, or remove it (cancel). The caller
+    holds the move lock of the session."""
+    path = Path(sdir) / OWNER_STOP_FILE
+    if not cancel:
+        common.write_json(path, {'t': common.now(), 'reason': reason})
+    elif path.is_file():
+        common.on_removed(path)  # first the mirror: a removed mark never comes back
+        path.unlink(missing_ok=True)
+        common.fsync_dir(path.parent)
+
+
+def owner_stopped(sdir):
+    """True when the owner stopped this session."""
+    path = Path(sdir) / OWNER_STOP_FILE
+    if not path.is_file():
+        common.on_lost(path)
+    return path.is_file()
 
 
 def new_record(sdir, meta):

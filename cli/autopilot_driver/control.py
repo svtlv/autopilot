@@ -36,8 +36,9 @@ PLAIN = '[A-Za-z0-9_./-]'  # what ps and Windows show as it is
 SHOWN_GAP = r'(?:\\[0-7]{3}|\\[nrt]|M-(?:\^.|[^^])|\^[A-Z]|[^A-Za-z0-9_./-])+?'
 
 
-def stop_session(sdir, after_task=False, cancel=False, by='user', reason=None):
+def stop_session(sdir, after_task=False, cancel=False, by='user', reason=None, owner=False):
     """The stop of one session: at once, or queued after the current task (or cancelled).
+    after_task `pause`: the stop of `flow pause`. owner: `AP stop` by the user, which marks it.
 
     Returns the result that `stop` prints; a queued stop of a session that does not run
     raises FlowError. It holds the move lock of the session, so neither the watchdog nor an account
@@ -56,7 +57,7 @@ def stop_session(sdir, after_task=False, cancel=False, by='user', reason=None):
                 ended = (read_json(sdir / 'state.json', {}) or {}).get('status') in sessions.ENDED
                 # a switch resumes only what it stopped: the old session needs no stop
                 if newer is None or not (switched or ended or after_task or cancel):
-                    result = stop_here(sdir, moved, after_task, cancel, by, reason)
+                    result = stop_here(sdir, moved, after_task, cancel, by, reason, owner)
         except common.LockTimeout as exc:
             raise FlowError(f'another command moves session {sdir.name} now: {exc}') from exc
         if newer is None:
@@ -86,12 +87,14 @@ def restarted_as(sdir):
     return newest if by_switch or meta.get('restart_by') else None
 
 
-def stop_here(sdir, moved, after_task, cancel, by, reason):
+def stop_here(sdir, moved, after_task, cancel, by, reason, owner):
     """stop_session for this session, under its locks. moved: a switch started it, maybe a moment
     ago, so wait until its supervisor registers; one that does not in time finds the stop in its
     inbox."""
     st = read_json(sdir / 'state.json', {}) or {}
     meta = read_json(sdir / 'session.json', {}) or {}
+    if owner and (not (after_task or cancel) or st.get('status') not in sessions.ENDED):
+        guard.mark_owner_stop(sdir, cancel, reason)  # first: a kill keeps who stopped it
     deadline = time.monotonic() + sessionlaunch.REGISTER_WAIT_S
     while moved and st.get('status') == 'starting' and not st.get('pid'):
         if time.monotonic() >= deadline:
@@ -104,7 +107,8 @@ def stop_here(sdir, moved, after_task, cancel, by, reason):
         if not session_active(st):
             raise FlowError('the session is not running')
         common.atomic_write(sdir / 'inbox' / f'{time.time_ns()}.json', json.dumps(
-            {'stop_after_task': bool(after_task), 'by': by, 'reason': reason}))
+            {'stop_after_task': bool(after_task), 'by': by, 'reason': reason,
+             **({'pause': True} if after_task == 'pause' else {})}))
         return {'ok': True, 'session': sdir.name,
                 'status': 'stop queued' if after_task else 'stop cancelled'}
     if by == 'user' and st.get('stopped_after'):
@@ -138,7 +142,7 @@ def stop_here(sdir, moved, after_task, cancel, by, reason):
 def cmd_stop(args):
     try:
         emit(stop_session(session_dir(args.session), args.after_task, args.cancel, args.by,
-                          args.reason))
+                          args.reason, owner=args.by == 'user'))
     except FlowError as exc:
         die(str(exc))
 

@@ -12,9 +12,15 @@ cycle.
 """
 from . import common, side
 from .common import read_json
-from .flows import flow_questions, lease_file, status, unanswered
+from .flows import (
+    abs_state_root, flow_questions, flow_sessions, lease_file, queue_of, queue_summary, ready_steps,
+    require_flow)
 
 WAIT_COMMAND = 'question wait'
+# the step fields that flow status shows
+STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
+                    'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
+                    'saved_conflict', 'worktree_removed')
 
 
 def lease_waits(flow, worker):
@@ -36,7 +42,7 @@ def session_waits(q):
 
 def open_questions(flow):
     """The unanswered question records of the flow, the head first."""
-    return [q for q in flow_questions(flow) if unanswered(q)]
+    return queue_of(flow_questions(flow))
 
 
 def waiting_map(flow, open_=None):
@@ -59,8 +65,28 @@ def waiting_map(flow, open_=None):
     return workers, sessions
 
 
+def status(flow):
+    """What a new chat needs to carry on: the stage, the claims and the steps."""
+    info = require_flow(flow)
+    workers = info.get('workers') or {}
+    return {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'),
+            'state': info.get('state') or 'active', 'task': info.get('task'),
+            'repo': info.get('repo'), 'accepted_design': info.get('accepted_design'),
+            'base_branch': info.get('base_branch'), 'owner': info.get('owner'),
+            'state_root': str(abs_state_root()), 'design': info.get('design'),
+            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'state', 'claimed_iso')}
+                       for w in workers.values()],
+            'active_claims': sorted(k for k, w in workers.items() if w.get('state') == 'active'),
+            'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
+            'steps': {sid: {k: s.get(k) for k in STATUS_STEP_KEYS if s.get(k) not in (None, [])}
+                      for sid, s in (info.get('steps') or {}).items()},
+            'ready': ready_steps(info) if info.get('steps') else [], 'result': info.get('result'),
+            'baseline_files': len(info.get('baseline') or {}), 'questions': queue_summary(flow),
+            'sessions': flow_sessions(flow)}
+
+
 def status_view(flow):
-    """flows.status plus who waits for the user.
+    """`status` plus who waits for the user.
 
     Each active claim gets `activity`: `waiting for you: <qid>` or `working`. A worker with an
     open question but no live `question wait` lease is `working` and has `question_open`. The
