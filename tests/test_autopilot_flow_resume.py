@@ -25,7 +25,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    askdeadline, changeapply, cihost, cli, common, conductentry, conductlaunch, conductor,
+    askdeadline, changeapply, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowreopen,
     flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
@@ -1028,6 +1028,18 @@ class Sessions(SessionCase):
         self.assertEqual((out['resumed_sessions'], out['refused_sessions'],
                           out['stopped_side_tasks'], self.launched), ([], [], [], []))
         self.assertEqual(record.read_bytes(), before)  # the side task still runs
+
+    def test_a_run_that_a_change_batch_stopped_goes_on_after_a_stop_ends_the_batch(self):
+        self.session('r1', status='stopped')  # the batch stopped it after its task
+        conductrec.update(self.flow, stage='run', step='story')
+        conductrec.update_story(self.flow, 'simple', stage='run', run_session='r1')
+        changes.add(self.flow, None, 'use redis')
+        conductrec.update_change(self.flow, 'simple', wanted=['c1'], batch=['c1'],
+                                 phase='revising', session='r1')
+        self.pause()
+        self.stop_flow()
+        self.assertIsNone(conductrec.change(self.record(), 'simple')['phase'])
+        self.assertEqual(list(self.resumed(self.resume_flow())), ['r1'])
 
     def test_a_session_that_ended_or_moved_on_after_the_stop_starts_no_runner(self):
         self.session('r1')

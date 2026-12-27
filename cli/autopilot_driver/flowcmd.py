@@ -29,8 +29,9 @@ import time
 from . import common
 from .common import log_decision, now, one_line
 from . import (
-    changeapply, changes, chataccount, conductlaunch, conductrec, design, endpass, epicstage,
-    flowreopen, gate, journal, questions, side, simplestory, waiting, watchdogjob)
+    changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
+    design, endpass, epicstage, flowreopen, gate, guard, journal, questions, side, simplestory,
+    waiting, watchdogjob)
 from .cleanup import clean_flow
 from .control import stop_session
 from .decidelaunch import is_decide
@@ -147,6 +148,27 @@ def halt_ids(flow):
 def model_ids(flow):
     """The ids of the live decision model sessions of the flow: what `flow stop` ends too."""
     return [s['session'] for s in flow_sessions(flow) if s['alive'] and is_decide(s['kind'])]
+
+
+def batch_runs(info):
+    """The stopped runs that a batch of change requests holds and would resume itself. A stop of
+    the flow ends the batch, so `flow resume` continues them. Not a run that the user stopped or
+    that a newer one replaced."""
+    flow, rec, found = info['flow'], conductrec.read(info['flow']), []
+    for sid in simplestory.story_ids(info):
+        entry = conductrec.change(rec, sid)
+        session = entry['session']
+        if not entry['phase'] or not session:
+            continue
+        if entry['phase'] == 'stopping':  # the batch follows the chain of this stop
+            session = guard.newest(session)
+        if not changeresume.half_resumed(session) and (
+                changeresume.replaced_by(flow, sid, session)
+                or changeresume.user_stopped(session)):
+            continue
+        if conductheal.state_of(session).get('status') == 'stopped':
+            found.append(session)
+    return found
 
 
 def halt_sessions(info):
@@ -368,7 +390,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
             raise FlowError(f'flow {flow} is stopped already')
         if info.get('state') == DONE:
             raise FlowError(f'flow {flow} is done: its work is finished')
-        set_halt(info, 'stop', by, reason, halt_ids(flow))
+        set_halt(info, 'stop', by, reason, [*halt_ids(flow), *batch_runs(info)])
         # before the stop calls: a conductor can first read a stopped model after the resume, and
         # `decidelost.stopped` then gives it its retry
         info['halt']['models'] = list(dict.fromkeys(
