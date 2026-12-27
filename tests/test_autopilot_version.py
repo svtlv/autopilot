@@ -1,8 +1,8 @@
 """The version of the CLI (Story 7): the file `data/VERSION`, the flag `--version`, and the check that
 a Git tag `vN.N.N` agrees with the file.
 
-The CLI has its own version line. The plugin has another one (its manifests and skills: see
-`tests/test_autopilot_import.py`). No test compares the two.
+The CLI has its own version line. The plugin has another one (its manifests and skills). No test
+compares the two.
 
 Every folder comes from `tempfile.mkdtemp`. No test here writes the state folder of a user, a flow
 file or another worktree.

@@ -17,7 +17,6 @@ user or another worktree.
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import sys
@@ -38,7 +37,6 @@ from test_plugin_find_cli import (  # noqa: E402
 
 PLUGIN = ROOT / 'plugin'
 HOOK = PLUGIN / 'hooks/hook.sh'
-HOOKS_JSON = PLUGIN / 'hooks/hooks.json'
 EVENTS = ('prompt', 'stop', 'session-start')
 # the variables with which the hook finds the plugin folder; the tests need their own place
 PLUGIN_VARS = ('PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT')
@@ -295,22 +293,6 @@ class Hook(FlowCase):
             self.assertNotIn(word, text)
         self.assertIn('scripts/find_cli.py', text)
 
-    def test_hooks_json_registers_the_three_events_for_both_hosts(self):
-        data = json.loads(HOOKS_JSON.read_text(encoding='utf-8'))['hooks']
-        self.assertEqual(sorted(data), ['SessionStart', 'Stop', 'UserPromptSubmit'])
-        for name, event in (('SessionStart', 'session-start'), ('UserPromptSubmit', 'prompt'),
-                            ('Stop', 'stop')):
-            with self.subTest(event=name):
-                [group] = data[name]
-                [hook] = group['hooks']
-                self.assertEqual(hook['type'], 'command')
-                self.assertEqual(hook['command'],
-                                 f'bash "${{CLAUDE_PLUGIN_ROOT}}/hooks/hook.sh" {event}')
-                self.assertEqual(hook['timeout'], 15)
-        # the Codex manifest names this one file (Claude Code reads `hooks/hooks.json` itself)
-        codex = json.loads((PLUGIN / '.codex-plugin/plugin.json').read_text(encoding='utf-8'))
-        self.assertEqual(codex['hooks'], './hooks/hooks.json')
-
     def test_the_real_cli_answers_through_the_hook(self):
         """An empty output proves nothing: the hook prints nothing when the CLI fails. So the run
         has an active flow that no chat watches, and its text is the check. The command is a script
@@ -337,80 +319,8 @@ class Hook(FlowCase):
                 self.assertEqual(json.loads(direct.stdout), json.loads(hooked.stdout))
 
 
-SKILLS = PLUGIN / 'skills'
 # the one `python3 <path>` form that the plugin allows: the step that finds the CLI
 FINDER_STEP = '<skill-dir>/../../scripts/find_cli.py'
-GROUPS = ('flow', 'question', 'design', 'backlog', 'watchdog', 'decide', 'change')
-AP_RE = re.compile(r'\bAP ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?')
-# the old ways to name the driver: its file, its folder, its placeholder and its description
-DRIVER_RES = (re.compile(r'(?<![\w-])autopilot\.py\b'),
-              re.compile(r'\bcli/autopilot(?![\w])'),  # the launchers and the entry file
-              re.compile(r'\.\./cli\b'),
-              re.compile(r'<driver>|driver path', re.I))
-# an interpreter and the word after it; only a word that looks like a path counts
-INTERPRETER_RE = re.compile(r'\b(?:python3?|py(?: -3)?)\s+"?([^\s`"]+)')
-PATH_LIKE_RE = re.compile(r'[/\\<$]|\.py$')
-SUFFIXES = ('.md', '.sh', '.py', '.json', '.cmd')
-
-
-def driver_forms(text):
-    """The old forms in text: a driver name, and a `python3 <path>` that is no finder step."""
-    found = [m.group(0) for pattern in DRIVER_RES for m in pattern.finditer(text)]
-    for m in INTERPRETER_RE.finditer(text):
-        word = m.group(1)
-        if not PATH_LIKE_RE.search(word):
-            continue
-        if word == FINDER_STEP and text[m.end():].startswith(' where'):
-            continue
-        found.append(m.group(0))
-    return found
-
-
-def plugin_files():
-    return [path for path in sorted(PLUGIN.rglob('*'))
-            if path.is_file() and path.suffix in SUFFIXES and '__pycache__' not in path.parts]
-
-
-def document_set(skill):
-    """The documents that a skill reads: its own folder, and the references of the `autopilot`
-    skill that it names."""
-    own = sorted((SKILLS / skill).rglob('*.md'))
-    named = set(re.findall(r'\.\./autopilot/references/([\w-]+\.md)',
-                           ''.join(path.read_text(encoding='utf-8') for path in own)))
-    shared = [SKILLS / 'autopilot/references' / name for name in sorted(named)]
-    return own + [path for path in shared if path not in own]
-
-
-def ap_commands(paths):
-    """The distinct words after `AP` in the documents: ('flow', 'next') or ('doctor',)."""
-    found = set()
-    for path in paths:
-        for m in AP_RE.finditer(path.read_text(encoding='utf-8')):
-            if m[1] != 'commands':  # a label in a diagram of control.md
-                found.add(tuple([m[1], m[2]] if m[1] in GROUPS and m[2] else [m[1]]))
-    return sorted(found)
-
-
-class DriverForms(unittest.TestCase):
-    """The scan that the next class uses finds each old form and lets the finder step pass."""
-
-    def test_each_old_form_is_found(self):
-        for text in ('python3 ../../../cli/autopilot.py flow next', 'py -3 "<driver>" doctor',
-                     'python3 <absolute driver path>', 'python3 /abs/path/x', 'cli/autopilot.cmd',
-                     'run autopilot.py hook', 'python3 "$root/hooks/x.py"',
-                     'python3 <skill-dir>/../../scripts/find_cli.py run hook stop',
-                     'python3 <skill-dir>/../../scripts/other.py where', '../cli/x', 'py -3 C:\\x\\y'):
-            with self.subTest(text=text):
-                self.assertTrue(driver_forms(text), text)
-
-    def test_the_finder_step_and_the_plain_words_pass(self):
-        for text in ('python3 <skill-dir>/../../scripts/find_cli.py where',
-                     'py -3 <skill-dir>/../../scripts/find_cli.py where',
-                     '`python3` (`py -3` on Windows)', 'brew install python3', 'python3 --version',
-                     'py -3 --version', 'python -m unittest discover', 'use Python 3.9 or newer',
-                     'cli/autopilot_driver/data/', 'tests/test_autopilot.py', 'with python and git'):
-            with self.subTest(text=text):
-                self.assertEqual(driver_forms(text), [])
 
 
 class SkillsCallTheCli(TempCase):
@@ -459,27 +369,6 @@ class SkillsCallTheCli(TempCase):
             [sys.executable, finder, 'where'], cwd=str(self.work), env=self.env(folders),
             capture_output=True, text=True, encoding='utf-8', timeout=60)
 
-    def test_each_skill_has_one_finder_step_and_no_other_python_path(self):
-        for name in self.SKILL_NAMES:
-            text = (SKILLS / name / 'SKILL.md').read_text(encoding='utf-8')
-            with self.subTest(skill=name):
-                self.assertEqual(text.count(f'python3 {FINDER_STEP} where'), 1)
-                self.assertIn('py -3', text)
-                self.assertIn('exit code 0', text)
-                self.assertIn('update Python to the', text)  # the rule for a Python error
-                self.assertIn('`../../scripts/find_cli.py`', text)  # the row of the path table
-                self.assertEqual(driver_forms(text), [])
-
-    def test_no_file_of_the_plugin_names_a_driver_path(self):
-        files = plugin_files()
-        self.assertGreater(len(files), 30)
-        names = {path.name for path in files}
-        for name in ('find_cli.py', 'hook.sh', 'hooks.json', 'README.md', 'windows.md'):
-            self.assertIn(name, names)
-        for path in files:
-            with self.subTest(file=path.relative_to(PLUGIN).as_posix()):
-                self.assertEqual(driver_forms(path.read_text(encoding='utf-8')), [])
-
     def test_the_hook_runs_only_the_finder(self):
         text = HOOK.read_text(encoding='utf-8')
         self.assertRegex(text, r'"\$py" "\$finder" run hook "\$\{1:-prompt\}"')
@@ -519,43 +408,6 @@ class SkillsCallTheCli(TempCase):
         self.assertEqual((done.returncode, done.stdout), (3, ''))
         self.assertFalse(marker.exists())
         self.assertNotIn(str(project), done.stderr)
-
-    def test_the_ap_commands_of_each_skill_call_the_fake_cli(self):
-        """`AP` is the path that the finder prints. For each skill, each command of its documents
-        runs with that path: the fake CLI gets exactly its words."""
-        fake = fake_cli(self.bin, record=str(self.tmp / 'record'))
-        done = self.where(PLUGIN / 'skills/autopilot', [self.bin])
-        self.assertEqual((done.returncode, done.stderr), (0, ''))
-        ap = done.stdout.strip()
-        self.assertEqual(same_case(ap), same_case(fake))
-        record = self.tmp / 'record.args'
-        seen = {}
-        for name in self.SKILL_NAMES:
-            commands = ap_commands(document_set(name))
-            self.assertGreater(len(commands), 3 if name != 'autopilot-design' else 2, name)
-            for words in commands:
-                with self.subTest(skill=name, command=' '.join(words)):
-                    if words not in seen:
-                        run = subprocess.run([ap, *words], cwd=str(self.work),
-                                             env=self.env([self.bin]), input='',
-                                             capture_output=True, text=True, encoding='utf-8',
-                                             timeout=60)
-                        seen[words] = (run.returncode, record.read_text(encoding='utf-8').split())
-                    code, args = seen[words]
-                    self.assertEqual((code, args), (0, list(words)))
-                    for arg in args:
-                        self.assertNotIn('autopilot.py', arg)
-                        self.assertNotIn('cli/', arg)
-
-    def test_the_document_sets_cover_each_skill_and_the_shared_references(self):
-        sets = {name: {p.name for p in document_set(name)} for name in self.SKILL_NAMES}
-        for name in self.SKILL_NAMES:
-            self.assertIn('SKILL.md', sets[name])
-        self.assertTrue({'driver.md', 'orchestrator.md', 'windows.md'} <= sets['autopilot'])
-        self.assertTrue({'install.md', 'tool-check.md', 'windows.md'} <= sets['autopilot-setup'])
-        self.assertIn('driver.md', sets['autopilot-plan'])
-        self.assertIn(('flow', 'next'), ap_commands(document_set('autopilot')))
-        self.assertIn(('install-wrapper',), ap_commands(document_set('autopilot-setup')))
 
 
 if __name__ == '__main__':

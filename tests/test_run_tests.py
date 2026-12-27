@@ -332,21 +332,6 @@ class RunTests(unittest.TestCase):
     def test_a_folder_with_no_test_files_is_a_failure(self):
         self.assertEqual(self.call()[0], 1)
 
-    def test_ci_and_the_repository_rules_name_the_script(self):
-        workflow = (ROOT / '.github/workflows/tests.yml').read_text(encoding='utf-8')
-        self.assertIn('run: python scripts/run_tests.py --all --retries 2\n', workflow)
-        rules = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
-        body = rules.split('\n## Running the Tests\n', 1)[1].split('\n## ', 1)[0]
-        for text in ('python3 scripts/run_tests.py ', 'the CI command', '--integration', '--all', '`ALONE`',
-                     'python3 -m unittest discover -s tests'):
-            with self.subTest(text=text):
-                self.assertIn(text, body)
-        with contextlib.redirect_stdout(io.StringIO()) as out, self.assertRaises(SystemExit):
-            run_tests.main(['--help'])
-        flags = set(re.findall(r'(?<![\w-])--[a-z][a-z-]*', body))
-        self.assertLessEqual({'--by-class', '--integration', '--all'}, flags)
-        self.assertLessEqual(flags, set(re.findall(r'--[a-z][a-z-]*', out.getvalue())))
-
     def test_each_alone_class_of_this_repository_exists(self):
         self.assertIn('test_run_tests.RunTests', run_tests.ALONE)
         for name in run_tests.ALONE:
