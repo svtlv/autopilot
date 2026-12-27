@@ -168,14 +168,16 @@ def answered(flow, qid):
 
 def waiters(flow, qid, own):
     """The other sessions of the flow that wait for the login question qid: not ended, and not
-    resumed as another session. A lost one counts: its next supervisor goes on with the wait."""
+    resumed as another session. A lost one counts: its next supervisor goes on with the wait.
+    One that a pause ended counts too: the resume of it goes on with the wait."""
     metas = {sid: meta for sid, meta in guard.session_metas().items()
              if meta.get('flow') == flow}
     resumed = {meta.get('restore_from') for meta in metas.values()}
     found = []
     for sid in sorted(set(metas) - resumed - {own}):
         st = common.read_json(common.state_root() / 'sessions' / sid / 'state.json', {}) or {}
-        if st.get('status') not in ENDED and (st.get('login') or {}).get('qid') == qid:
+        if (st.get('status') not in ENDED or st.get('paused')) \
+                and (st.get('login') or {}).get('qid') == qid:
             found.append(sid)
     return found
 

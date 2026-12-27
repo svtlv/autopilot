@@ -26,7 +26,7 @@ RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_r
                  'repo_draft')
 # what a new start in the folder of an ended session must not keep
 ENDED_KEYS = ('stop_after', 'stopped_after', 'limit', 'restored_prompt', 'router_warned',
-              'login', 'network', 'lost', 'lost_at')
+              'login', 'network', 'lost', 'lost_at', 'paused', 'held_prompt')
 QUEUE_WAIT_S = 10  # how long the runner may wait for the queue lock
 
 
@@ -60,6 +60,7 @@ class RestoreMixin:
         for key in RESTORED_KEYS:
             if prior.get(key) is not None:
                 self.state[key] = prior[key]
+        self.drop_old_pause()
         for key in ('limit', 'login'):  # each one names its tool
             if self.other_account(session, prior.get(key)):
                 dropped = self.state.pop(key, None)

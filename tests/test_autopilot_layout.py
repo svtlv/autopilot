@@ -71,6 +71,7 @@ SUPERVISOR_METHODS = {
                 'review_prompt', 'review_plan_file', 'process_inbox', 'take_stop', 'take_switch',
                 'take_answer', 'queue_answer_line', 'deliver', 'set_deadline', 'check_deadline',
                 'extend_pending', 'answer_at_deadline'],
+    'pause': ['queue_stop', 'drop_old_pause', 'runner_waits', 'pause_stop'],
     'progress': ['plan_progress', 'task_position', 'phase_event', 'name_late_model',
                  'announce_step', 'agent_activity_age',
                  'heartbeat', 'git_here', 'new_commits', 'track_progress', 'flush_done',

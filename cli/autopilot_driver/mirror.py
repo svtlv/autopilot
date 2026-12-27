@@ -39,7 +39,8 @@ MIRRORED = {
                             'retry.json'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
-                                  'switch.json', 'chat-account.json', 'draft.md'), ('ops',)),
+                                  'switch.json', 'chat-account.json', 'draft.md',
+                                  'owner-stop.json'), ('ops',)),
 }
 # kind: the folders whose subfolders hold plain files, each one mirrored (decisions/<id>/job.md,
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper

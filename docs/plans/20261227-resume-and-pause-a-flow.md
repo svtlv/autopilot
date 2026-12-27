@@ -101,18 +101,18 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - Modify: `tests/test_autopilot_flow_pause.py`
 - Create: `tests/test_autopilot_flow_resume_proc.py` (add to `INTEGRATION`)
 
-- [ ] An inbox message `stop_after_task` with `pause` sets `stop_after = 'pause'`.
-- [ ] With this value, the supervisor stops at the task boundary, or at once when it waits (prompt, limit, login, network, restart delay). It sets `stopped_after`, so a change batch sees a stop after a task.
-- [ ] A restored session of a flow that is not held drops `stop_after = 'pause'`.
-- [ ] Before a pause stops a runner at a prompt, save the whole prompt (the `waiting` record) as `held_prompt` in `state.json`. This keeps its prompt key. Keep also a `restored_prompt` that the runner did not ask again.
-- [ ] A pause during a login wait keeps the login question. `login_pause` keeps `login` in `state.json` and does not call `loginwait.release` for this session.
-- [ ] `loginwait.waiters` counts a session that a pause ended, until a session resumes it. So another session does not cancel the question.
-- [ ] Give `control.stop_session` an `owner` argument. Only `control.cmd_stop` with `--by user` sets it. `flow stop` and `flow pause` do not set it.
-- [ ] `stop_session` can follow an account switch or a restart to another session. So it writes `owner-stop.json` in the folder of the session that it stops.
-- [ ] Write the mark under the move lock of that session, before the stop request. A kill after the stop then keeps the source. `--cancel` removes the mark under the same lock. Add the file to `mirror.MIRRORED`.
-- [ ] Write tests with the fake runner: pause during a task, pause at a plan prompt (the question stays open), the owner mark of `AP stop` and its removal. After `flow stop` and after `flow pause`, no session has `owner-stop.json`.
-- [ ] Write tests: a pause at a prompt saves `held_prompt`. A pause during a login wait keeps the login question. `AP stop` on a moved session marks the new session, also after a kill before the stop.
-- [ ] Run `python3 -m unittest tests.test_autopilot_flow_pause tests.test_autopilot_flow_resume_proc tests.test_autopilot_flowcmd` - must pass.
+- [x] An inbox message `stop_after_task` with `pause` sets `stop_after = 'pause'`.
+- [x] With this value, the supervisor stops at the task boundary, or at once when it waits (prompt, limit, login, network, restart delay). It sets `stopped_after`, so a change batch sees a stop after a task.
+- [x] A restored session of a flow that is not held drops `stop_after = 'pause'`.
+- [x] Before a pause stops a runner at a prompt, save the whole prompt (the `waiting` record) as `held_prompt` in `state.json`. This keeps its prompt key. Keep also a `restored_prompt` that the runner did not ask again.
+- [x] A pause during a login wait keeps the login question. `login_pause` keeps `login` in `state.json` and does not call `loginwait.release` for this session.
+- [x] `loginwait.waiters` counts a session that a pause ended, until a session resumes it. So another session does not cancel the question.
+- [x] Give `control.stop_session` an `owner` argument. Only `control.cmd_stop` with `--by user` sets it. `flow stop` and `flow pause` do not set it.
+- [x] `stop_session` can follow an account switch or a restart to another session. So it writes `owner-stop.json` in the folder of the session that it stops.
+- [x] Write the mark under the move lock of that session, before the stop request. A kill after the stop then keeps the source. `--cancel` removes the mark under the same lock. Add the file to `mirror.MIRRORED`.
+- [x] Write tests with the fake runner: pause during a task, pause at a plan prompt (the question stays open), the owner mark of `AP stop` and its removal. After `flow stop` and after `flow pause`, no session has `owner-stop.json`.
+- [x] Write tests: a pause at a prompt saves `held_prompt`. A pause during a login wait keeps the login question. `AP stop` on a moved session marks the new session, also after a kill before the stop.
+- [x] Run `python3 -m unittest tests.test_autopilot_flow_pause tests.test_autopilot_flow_resume_proc tests.test_autopilot_flowcmd` - must pass.
 
 ### Task 3: Superseded answers and obsolete question ids
 
@@ -181,6 +181,7 @@ Question 1: How does a paused flow differ from a stopped one? The plan takes the
 - [ ] While the mark names a session, `open_prompt_of` keeps its question pending, not stale.
 - [ ] A stopped session with `held_prompt` keeps the identity of its question. `delivery` (`open_prompt_of`, `unsent`, `move`) reads `held_prompt` as the prompt of a lost session. So `move` saves `rebound_prompt`.
 - [ ] `supervisor.restore.prior_state` skips a stopped source. For a source with `held_prompt` or a kept `login`, take only these two values. So the new runner asks the same prompt, and the question keeps its id and pending answer.
+  - Note from Task 2: a pause before the new runner asked leaves `restored_prompt` and no `held_prompt`. Take `restored_prompt` from such a source too. A session that a pause ended has `paused` in `state.json`.
 - [ ] A changed setting applies after the resume. `sessions.resumed_command` reuses the old arguments. For a source in `halt.sessions`, drop each `--external-review-tool=none` that the driver added.
 - [ ] The driver added the flag when it is in `argv` but not in `cli_args`. It also added it for the run that `limit_rule` of the story record names. Then apply the reviewer rule of `new_command` with the configs of now. A flag of the user stays.
 - [ ] Before a session resumes, make its removed worktree again from its branch, at the same path, with the repository configs (story, epic and SIMPLE run worktrees). Check the owner mark of the branch.

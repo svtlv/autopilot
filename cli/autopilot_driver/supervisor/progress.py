@@ -323,4 +323,6 @@ class ProgressMixin:
             work = uncommitted.uncommitted_work(self.plan_path)
             if work:
                 extra = {'uncommitted': True, 'files': work['files'], 'tasks': work['tasks']}
+        if self.state.get('paused'):
+            extra['paused'] = True
         self.event('stopped', **({'after': after} if after else {}), **extra)

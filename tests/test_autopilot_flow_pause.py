@@ -1,10 +1,12 @@
-"""`flow pause`: the states `pausing` and `paused`, what a pause keeps, what it starts no more, and
-the continuation point of the conductor record.
+"""`flow pause`: the states `pausing` and `paused`, what a pause keeps, what it starts no more, the
+continuation point of the conductor record, the stop of a supervisor that waits, and the mark of a
+stop of the owner.
 
 The tests start no runner process: a fake session has the pid of this process, so it counts as live.
 """
 import contextlib
 import io
+import json
 import os
 import sys
 import types
@@ -18,13 +20,15 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, endpass,
-    flowcmd, flowlist, flowreopen, flows, qnudge, questions, recover, side, termreport, termwatch,
-    watch)
+    askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
+    endpass, flowcmd, flowlist, flowreopen, flows, guard, loginwait, qnudge, questions, recover,
+    side, termreport, termwatch, watch)
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
+import test_autopilot_login as login_case  # noqa: E402  (module imports: no test runs twice)
+import test_autopilot_restore as restore_case  # noqa: E402
 
 RUN = '20261201-100000-run-0001'
 PLAN = '20261201-100100-plan-0002'
@@ -337,6 +341,96 @@ class Views(PauseCase):
         code = termwatch.Watcher(self.flow, io.StringIO(), screen).run()
         self.assertEqual(code, 1)
         self.assertIn('Result: paused (lunch)', screen.getvalue())
+
+
+class OwnerStop(PauseCase):
+    def test_a_stop_of_a_moved_session_marks_the_new_one_also_after_a_kill(self):
+        old = self.session(RUN)
+        self.end(old)
+        new = self.session(PLAN, restore_from=RUN, restart_by='watchdog')
+        write = common.atomic_write
+
+        def kill(path, *args, **kwargs):
+            if Path(path).parent.name == 'inbox':  # after the mark, before the stop request
+                raise Killed
+            return write(path, *args, **kwargs)
+        with mock.patch.object(common, 'atomic_write', kill), self.assertRaises(Killed):
+            control.stop_session(old, after_task=True, owner=True)
+        self.assertEqual((guard.owner_stopped(old), guard.owner_stopped(new)), (False, True))
+        self.assertEqual(self.inbox(new), [])
+        control.stop_session(new, cancel=True, owner=True)
+        self.assertFalse(guard.owner_stopped(new))
+
+    def test_only_the_owner_marks_and_a_refused_stop_marks_nothing(self):
+        live, ended = self.session(RUN), self.session(PLAN, kind='plan')
+        self.end(ended)
+        control.stop_session(live, after_task=True)
+        self.assertFalse(guard.owner_stopped(live))
+        with self.assertRaisesRegex(flows.FlowError, 'not running'):
+            control.stop_session(ended, after_task=True, owner=True)
+        self.assertFalse(guard.owner_stopped(ended))
+
+
+class SupervisorWaits(login_case.LoginCase):
+    """A supervisor in this process, with fake attempts."""
+
+    def pause(self, sid):
+        self.send(sid, stop_after_task=True, by='autopilot', reason='flow pause', pause=True)
+
+    def test_a_pause_during_a_login_wait_keeps_the_login_question(self):
+        sup = self.session()
+        self.actions = [lambda: self.pause(login_case.A)]
+        sup.run()
+        st, qid = self.saved(login_case.A), self.open_question()['qid']
+        self.assertEqual((st['status'], st['paused'], st['login']['qid']), ('stopped', True, qid))
+        self.assertEqual(self.attempts, [login_case.A])
+        self.assertNotIn('held_prompt', st)
+        loginwait.release(login_case.FLOW, qid, login_case.B, 'its run is stopped')
+        self.assertEqual(self.open_question()['qid'], qid)  # the paused session waits for it
+        common.write_json(self.folder(login_case.A) / 'state.json', dict(st, pid=None))
+        control.stop_session(self.folder(login_case.A), owner=True)
+        self.assertEqual(self.asked()[0]['state'], 'cancelled')  # the owner stop releases it
+
+    def test_a_pause_ends_a_restart_delay_at_once(self):
+        os.environ['AUTOPILOT_BACKOFF'] = '600'
+        sup = self.session(attempts=(('error: boom', 1, None),), max_restarts=5)
+        self.pause(login_case.A)
+        sup.run()
+        st = self.saved(login_case.A)
+        self.assertEqual((st['status'], st['paused'], st['stopped_after']),
+                         ('stopped', True, 'the pause'))
+        self.assertEqual(self.attempts, [login_case.A])
+
+
+class RestoredPause(restore_case.RestoreCase):
+    def send(self, sup, n, **message):
+        common.atomic_write(sup.sdir / 'inbox' / f'{n}.json', json.dumps(message))
+
+    def test_only_a_held_flow_keeps_the_queued_stop_of_a_pause(self):
+        self.assertNotIn('stop_after', self.resumed(self.lost(stop_after='pause')).state)
+        self.assertIs(self.resumed(self.lost(stop_after=True)).state['stop_after'], True)
+        path = common.make_dirs(common.flow_dir(restore_case.FLOW)) / 'flow.json'
+        common.write_json(path, {'flow': restore_case.FLOW, 'state': 'pausing'})
+        sup = self.resumed(self.lost(stop_after='pause'), flow=restore_case.FLOW)
+        self.assertEqual(sup.state['stop_after'], 'pause')
+
+    def test_a_pause_keeps_the_prompt_that_was_not_asked_again(self):
+        asked = {'key': {'kind': 'choice', 'question': 'Pick', 'options': ['a']},
+                 'prompt_id': 3, 'qid': None}
+        sup = self.resumed(self.lost(restored_prompt=asked))
+        self.send(sup, 1, stop_after_task=True, pause=True)
+        self.send(sup, 2, stop_after_task=True, by='user')  # a later stop: the pause stays
+        sup.process_inbox()
+        self.assertEqual(sup.state['stop_after'], 'pause')
+        self.assertTrue(sup.pause_stop())
+        self.assertEqual((sup.state['restored_prompt'], sup.state['paused']), (asked, True))
+        self.assertNotIn('held_prompt', sup.state)
+
+    def test_a_new_start_of_an_ended_session_keeps_nothing_of_its_pause(self):
+        sup = self.same_folder({'status': 'stopped', 'seq': 0, 'events': [], 'paused': True,
+                                'held_prompt': {'id': 3}, 'stop_after': 'pause'})
+        for key in ('paused', 'held_prompt', 'stop_after'):
+            self.assertNotIn(key, sup.state)
 
 
 if __name__ == '__main__':

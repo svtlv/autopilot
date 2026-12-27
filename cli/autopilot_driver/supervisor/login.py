@@ -124,8 +124,9 @@ class LoginMixin:
                 return False
             # last, so a stop or a switch that came meanwhile wins: no runner starts then
             self.process_inbox()
-            if self.stop_requested:
+            if not self.pause_stop() and self.stop_requested:  # a pause keeps the login question
                 self.leave_login('its run is stopped')
+            if self.stop_requested:
                 self.state['status'] = 'stopped'
                 self.report_stop(self.state.get('stopped_after'))
                 return False
