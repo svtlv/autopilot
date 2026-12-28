@@ -12,12 +12,12 @@
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
 | 1 | Resume and pause a flow | none | done | `docs/plans/20261227-resume-and-pause-a-flow.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-1-resume-and-pause-a-flow` | [#44](https://github.com/svtlv/autopilot/pull/44) |
-| 2 | One final pull request per flow | 1 | blocked | — | — | — |
-| 3 | Clean up merged work at the end of a flow | 2 | blocked | — | — | — |
-| 4 | Rebuilt flow, rejected design and stopped report | 1 | blocked | — | — | — |
-| 5 | Publish fixes | 2 | blocked | — | — | — |
+| 2 | One final pull request per flow | 1 | done | `docs/plans/20261228-one-final-pull-request-per-flow.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-2-one-final-pull-request-per-flow` | [#46](https://github.com/svtlv/autopilot/pull/46) |
+| 3 | Clean up merged work at the end of a flow | 2 | queued | — | — | — |
+| 4 | Rebuilt flow, rejected design and stopped report | 1 | running | `docs/plans/20261228-rebuilt-flow-rejected-design-and-stopped-report.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-4-rebuilt-flow-rejected-design-and-stopped` | [#45](https://github.com/svtlv/autopilot/pull/45) |
+| 5 | Publish fixes | 2 | queued | — | — | — |
 | 6 | Merge check and git log readers | none | done | `docs/plans/20261227-merge-check-and-git-log-readers.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-6-merge-check-and-git-log-readers` | [#43](https://github.com/svtlv/autopilot/pull/43) |
-| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | blocked | — | — | — |
+| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | queued | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
