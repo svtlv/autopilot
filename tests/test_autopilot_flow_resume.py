@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
+import autopilot_epicgit  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changeresume, changerun, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
     conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
@@ -35,6 +36,8 @@ from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
 from autopilot_driver.supervisor import restore  # noqa: E402
 from autopilot_route import no_router  # noqa: E402
 import test_autopilot_decision as decision_tests  # noqa: E402  (no test runs twice)
+import test_autopilot_conductor_epic as epic_tests  # noqa: E402  (no test runs twice)
+from test_autopilot_conductor_end import run_check  # noqa: E402
 from test_autopilot_flows import git as git  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 
@@ -1699,6 +1702,54 @@ class Restored(unittest.TestCase):
                          [])
         common.write_json(root / 'old' / 'state.json', dict(old, paused=False))
         self.assertIsNone(self.Sup(root / 'new', {'restore_from': 'old'}).prior_state())
+
+
+class OneRequest(epic_tests.PushedCase):
+    """An epic with a stop and a resume, on the pushed epic branch and the fake host of the gate."""
+
+    def setUp(self):
+        super().setUp()
+        self.real_publish()
+        with flows.edit_flow(self.flow) as info:  # story 3 is not done at the stop
+            info['steps']['3'].update(state='queued')
+            del info['steps']['3']['merged_sha'], info['steps']['3']['merged_at']
+        for sid in ('1', '2'):
+            self.merge_story(sid)
+
+    def merge_story(self, sid):
+        """The merge of story sid on the pushed epic branch."""
+        sha = self.git.work({f'story{sid}.txt': 'x\n'}, f'merge of story {sid}')
+        with flows.edit_flow(self.flow) as info:
+            info['steps'][sid].update(state='done', merged_sha=sha, merged_at=1)
+
+    def test_an_epic_with_a_stop_and_a_resume_ends_with_one_request(self):
+        steps.publish_epic(self.flow)  # by hand, while story 3 waits: a draft
+        [row] = self.requests.rows
+        self.assertTrue(row['draft'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.stop_flow(self.flow)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'stopped')
+        with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}), \
+                mock.patch.object(watchdogjob, 'session_start'), \
+                contextlib.redirect_stdout(io.StringIO()):
+            flowresume.resume_flow(self.flow)
+        self.merge_story('3')
+        self.restart()
+        self.head_checks(run_check('SUCCESS'))
+        self.assertIsNone(self.step())  # the publish moves the design: a new head
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+
+        self.assertEqual(self.requests.rows, [row])
+        self.assertEqual((len(self.requests.creates), row['state'], row['draft'], row['base']),
+                         (1, 'open', False, self.branch))
+        info = flows.load_flow(self.flow)
+        proof, done = info['epic']['proof'], info['steps']
+        self.assertEqual((info['result'], proof['url'], proof['head'], proof['stories']),
+                         (flowdone.COMPLETE, row['url'], self.git.remote_head(),
+                          {sid: done[sid]['merged_sha'] for sid in ('1', '2', '3')}))
+        for sha in proof['stories'].values():  # the head (the pushed branch) holds each story
+            self.assertTrue(steps.is_ancestor(self.git.worktree, sha, autopilot_epicgit.BRANCH))
 
 
 class Followed(unittest.TestCase):

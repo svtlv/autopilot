@@ -521,6 +521,37 @@ class Takeover(EpicRepo):
         made = self.ap('design', 'publish', '--flow', NEW)  # the new flow uses the same request
         self.assertEqual((made['pr']['url'], self.creates()), (url, 3))  # two stories and this one
 
+    def test_a_new_flow_merges_the_rest_and_ends_with_one_request_of_all_stories(self):
+        old, _ = self.start()
+        self.merged_story(old, '1')
+        url = self.ap('design', 'publish', '--flow', old)['pr']['url']  # a draft: two stories wait
+        self.stop(old)
+        self.assertEqual(self.take(take_over=True)['request'], url)
+        self.merged_story(NEW, '2')
+        self.merged_story(NEW, '3')
+        made = self.ap('design', 'publish', '--flow', NEW)
+
+        self.assertEqual((made['pr']['url'], made['draft'], made['flow_done']), (url, False, True))
+        [row] = [r for r in self.requests() if r['head'] == EPIC]
+        self.assertEqual((row['url'], row['state'], row['draft'], row['base']),
+                         (url, 'open', False, self.branch))
+        self.assertEqual(sum(1 for call in self.gh() if call[:2] == ['pr', 'create']
+                             and call[call.index('--head') + 1] == EPIC), 1)
+        info = self.flow_json(NEW)
+        proof = info['epic']['proof']
+        self.assertEqual((info['state'], proof['head'], proof['stories']),
+                         ('done', self.remote_sha(EPIC),
+                          {sid: info['steps'][sid]['merged_sha'] for sid in ('1', '2', '3')}))
+        for sha in proof['stories'].values():  # the head (the pushed branch) holds each story
+            self.assertTrue(steps.is_ancestor(self.repo, sha, EPIC))
+
+        for argv in (('flow', 'resume', '--flow', old), ('design', 'publish', '--flow', old),
+                     ('design', 'merge', '2', '--flow', old)):
+            with self.subTest(argv=argv[:2]):
+                code, error = self.ap(*argv, ok=False)
+                self.assertNotEqual(code, 0)
+                self.assertIn(NEW, error['error'])
+
     def test_a_takeover_during_the_wait_for_git_lock_refuses_the_command(self):
         old, _ = self.start()
         wt, name = self.story(old, '1', {'1.txt': '1\n'})

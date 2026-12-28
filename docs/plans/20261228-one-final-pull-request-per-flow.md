@@ -200,10 +200,10 @@ Test rule: a test uses its own new folder from `mktemp -d` and never deletes or 
 
 Test rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Test: an epic with a stop and a resume ends with exactly one open request that holds all stories.
-- [ ] Test: a new flow takes over an old integration branch, merges the rest and ends with exactly one open request that holds all stories. The old flow is refused.
-- [ ] Test: a repeated `design publish` and a repeated conductor pass use the same request. The create count is 1.
-- [ ] run the test files of the changed modules - must pass before task 6
+- [x] Test: an epic with a stop and a resume ends with exactly one open request that holds all stories.
+- [x] Test: a new flow takes over an old integration branch, merges the rest and ends with exactly one open request that holds all stories. The old flow is refused.
+- [x] Test: a repeated `design publish` and a repeated conductor pass use the same request. The create count is 1.
+- [x] run the test files of the changed modules - must pass before task 6
 
 ### Task 6: Verify acceptance criteria and update documents
 

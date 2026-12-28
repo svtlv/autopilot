@@ -936,6 +936,27 @@ class Proof(PushedCase):
         self.is_proven()
         self.assertEqual(len(self.requests.creates), 1)
 
+    def test_a_repeated_publish_and_a_repeated_pass_use_the_same_request(self):
+        self.head_checks(run_check(status='IN_PROGRESS'))  # the gate waits, the flow stays open
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['proof'] = {}  # as a kill leaves it: the next pass publishes again
+        self.restart()
+        self.head_checks(run_check(status='IN_PROGRESS'))  # the publish moved the design
+        with mock.patch.object(steps, 'publish_epic', wraps=REAL_PUBLISH) as published:
+            self.assertIsNone(self.go(2))
+        self.assertEqual(published.call_count, 1)
+        first, again = steps.publish_epic(self.flow), steps.publish_epic(self.flow)  # by hand
+        self.assertEqual((first['pr']['url'], again['pr']['url'], first['flow_done']),
+                         (row['url'], row['url'], True))
+        self.restart()
+        self.assertEqual(self.go(2)['conductor'], 'quiet')  # a pass after the end
+        self.assertEqual((self.requests.rows, len(self.requests.creates)), ([row], 1))
+        state, proof = self.flow_proof()
+        self.assertEqual((state, proof['url'], proof['head'], sorted(proof['stories'])),
+                         ('done', row['url'], self.git.remote_head(), ['1', '2', '3']))
+
     def test_an_older_head_waits_and_the_next_read_gives_the_proof(self):
         self.requests.head = lambda: autopilot_epicgit.git(self.git.worktree, 'rev-parse',
                                                            'HEAD~1')
