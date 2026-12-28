@@ -58,6 +58,24 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.19.0
+
+Version 2.19.0 documents three corrections of the publish.
+
+- A kill during the publish of an epic no longer leaves files that hold the end of the
+  epic. The driver records each file before it writes it, then finishes the publish. A
+  file that you changed still holds the publish.
+- When you merge the final pull request early, the driver adds no base merge and opens
+  no new request. A complete request ends the flow. For a request that does not have all
+  of the epic, the driver asks you one question. When you merge a story request during a
+  fix, the check ends at once. The driver does not merge a commit that the request does
+  not have.
+- `AP design merge` now stops when the story branch on the remote has commits that are
+  not published. It also stops when it cannot read the remote.
+
+The change is in the CLI, so it needs CLI 1.3.0. The minimum CLI version of the plugin
+stays 1.1.0.
+
 ## What Is New in 2.18.0
 
 Version 2.18.0 documents one final pull request for each flow. The driver records the
@@ -1336,7 +1354,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.18.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.19.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.2.0`): the Homebrew cask and the install scripts. The commands

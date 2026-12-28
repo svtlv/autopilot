@@ -211,11 +211,11 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] raise the plugin version above both `origin/master` (now 2.14.0) and this branch (now 2.18.0): 2.19.0 when it is free
-- [ ] check by hand the version in both manifests, in each `SKILL.md` and in each entry of `README.md`
-- [ ] add to `AGENTS.md`: each new publish write in the epic worktree goes into `epic.writes` first
-- [ ] add to `AGENTS.md`: each new base sync or publish path of the epic reads `mergedrequest.look` first
-- [ ] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract` - must pass before task 6
+- [x] raise the plugin version above both `origin/master` (now 2.14.0) and this branch (now 2.18.0): 2.19.0 when it is free
+- [x] check by hand the version in both manifests, in each `SKILL.md` and in each entry of `README.md`
+- [x] add to `AGENTS.md`: each new publish write in the epic worktree goes into `epic.writes` first
+- [x] add to `AGENTS.md`: each new base sync or publish path of the epic reads `mergedrequest.look` first
+- [x] run `python3 scripts/validate_plugins.py` and `python3 -m unittest tests.test_plugin_contract` - must pass before task 6
 
 ### Task 6: Verify acceptance criteria
 
