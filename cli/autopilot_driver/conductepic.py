@@ -156,6 +156,9 @@ def gate(conductor, info, saved):
     flow = conductor.flow
     stage(flow, epicstage.FINAL,
           f"the epic branch {(info.get('epic') or {}).get('branch')} and its request", ever=True)
+    end = conductor.end_held  # `merged` cleared `synced`: it reads the request after POLL_S only
+    if end and common.now() - end[1] < ciwait.POLL_S and not saved.get('synced'):
+        return None  # also no step of a fix cycle: each one would renew the hold
     for step in (open_cycle, base, request):
         out = step(conductor, flows.load_flow(flow) or info)
         if out is not GO:
@@ -326,9 +329,6 @@ def base(conductor, info, ask=None):
     (ask: see `cycle`). After the limit of its merges the base stays out: the branch is only pushed."""
     flow = conductor.flow
     ask = ask or functools.partial(ask_epic, conductor)
-    end = conductor.end_held  # `merged` cleared `synced`: it reads the request after POLL_S only
-    if end and common.now() - end[1] < ciwait.POLL_S and not epic_record(flow).get('synced'):
-        return None
     held = epicdirty.look(flow, info)  # before `sync_due`: each pass sees the files before a publish
     if held == epicdirty.WAIT:
         return None
@@ -518,14 +518,17 @@ def no_proof(conductor, pr, sha, entry):
     """Nothing permits the merge of the final request pr at the commit sha, and no check failed: the
     problem with the action of the owner, the news line and the question `epic-user`. entry: the CI
     record of the commit. A kill between the steps writes nothing twice. A request that reads `closed`
-    can be merged without the commit: `mergedrequest.take` looks first (`merged`)."""
+    can be merged without the commit: `conductepicask.read_merged` looks first (`merged`)."""
     flow, key = conductor.flow, proof_key(entry, pr)
     if key == 'closed':
-        found, problem = mergedrequest.take(flow)
-        if problem:
-            return save_epic(flow, synced=None)  # `base` reads it again, under the retry rule
-        if found:
-            return merged(conductor, found)
+        tried = conductepicask.read_merged(flow)
+        if tried.kind == publishretry.WAIT:
+            return None
+        if tried.kind == publishretry.SPENT:
+            note(flow, 'the conductor could not read the final request', tried.problem)
+            return ask_epic(conductor, EPIC_PUBLISH)
+        if tried.out:
+            return merged(conductor, tried.out)
     write_problem(flow, EPIC, sha, pr, key, entry, (), 'the end of the flow')
     stage(flow, epicstage.FINAL, f'{pr}: {key}', ref=epicstage.USER)
     return ask_epic(conductor, EPIC_USER)

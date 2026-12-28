@@ -1623,6 +1623,64 @@ class MergedRequest(ProofCase):
             tick(60)
             self.is_done(self.step())
 
+    def merged_during_a_fix_of_the_checks(self):
+        """The gate merges the base, and the checks of this head fail. The fix only merges the base
+        again. The owner merges the request at the head before both merges, so the CI record of the
+        failed head keeps its result."""
+        autopilot_fence.limits(self, publish_retries=1, publish_retry_delay='0s',
+                               decision_retry_delay='0s')
+        self.go(1)  # the publish
+        old = self.git.remote_head()
+        self.git.move_base({'early.txt': 'x\n'})
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None
+        self.go(1)  # the gate merges the base
+        self.head_checks(run_check('FAILURE'))
+        self.go(3)
+        ref = self.ref(CI)
+        self.git.move_base({'base.txt': 'x\n'})
+        wt = self.git.worktree
+        autopilot_epicgit.git(wt, 'fetch', '-q', 'origin')
+        autopilot_epicgit.git(wt, 'merge', '-q', '--no-ff', '-m', 'the base',
+                              f'origin/{self.branch}')
+        autopilot_epicgit.git(wt, 'push', '-q', 'origin', autopilot_epicgit.BRANCH)
+        [row] = self.requests.rows
+        row.update(state='merged', head=old)
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request', old)
+        autopilot_epicgit.git(self.repo, 'push', '-q', 'origin', self.branch)
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base'})
+        self.head_checks(run_check('SUCCESS'), state='MERGED', head=old)
+
+    def test_a_live_session_during_a_fix_delays_the_end_and_does_not_stop_it(self):
+        self.merged_during_a_fix_of_the_checks()
+        live = self.session('20261210-230000-run-live', 'run', '3', self.repo)
+        tick = self.clock()
+        with mock.patch.object(ciwait, 'POLL_S', 3600), \
+                mock.patch.object(prhost, 'find', wraps=prhost.find) as find:
+            for _ in range(3):  # the check of the fix reads the checks POLL_S after the model
+                if not find.call_count:
+                    tick(61)
+                    self.assertIsNone(self.step())
+            reads = find.call_count
+            self.assertTrue(reads)
+            self.assertIsNone(self.go(3))
+            self.assertEqual(find.call_count, reads)  # no host read in each pass
+            self.end(live)
+            for _ in range(2):  # passes inside POLL_S do not move the next read
+                tick(24)
+                self.assertIsNone(self.step())
+            tick(24)
+            self.is_done(self.step())
+
+    def test_a_failed_read_during_a_fix_follows_the_retry_rule(self):
+        self.merged_during_a_fix_of_the_checks()
+        self.requests.view_errors += ['HTTP 502: Bad Gateway'] * 2
+        self.go(3)
+        why, q = self.epic_ask()
+        self.assertEqual((why, len(self.open_problem()['tries'])), ('epic-publish', 2))
+        self.answer(q, TRY_AGAIN)
+        self.is_done(self.settle())
+
 
 class BaseLimit(GateCase):
     """The new heads that come only from the base: the common `retries` limits them."""

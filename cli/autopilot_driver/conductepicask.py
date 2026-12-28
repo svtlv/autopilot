@@ -22,17 +22,18 @@ Rules:
   the owner also starts the wait of the head again.
 - `closed` ends the flow at the `ready` of the gate. A live session holds it, with one note and no
   question. `read_proof` reads the proof of the request before that end.
+- `read_merged` reads a merged request for the gate under the retry rule.
 - The texts hold ids and fixed words only. None uses `wake.deliver`.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`,
-`epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `publishretry` and `retry`. Only
-`conductepic` imports it.
+`epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `mergedrequest`, `publishretry` and
+`retry`. Only `conductepic` imports it.
 """
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
     conductpush, conductrec, conductstop, epicdirty, epicready, epicstory, flowdone, flowend, flows,
-    publishretry, retry)
+    mergedrequest, publishretry, retry)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, MERGED_PARTS, MERGED_REASON, TRY_AGAIN, UNPROVED,
     UNPROVED_REASON, epic_text)
@@ -124,6 +125,16 @@ def read_proof(flow, info, pr, head):
         flow, EPIC, publishretry.proof_cause(head), call,
         lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
         own_only=True, what=None)
+
+
+def read_merged(flow):
+    """`mergedrequest.take` as one try of the retry rule of the base sync: `base` does not read the
+    request while a fix cycle is due."""
+    info = flows.load_flow(flow) or {}
+    return publishretry.attempt(
+        flow, EPIC, publishretry.sync_cause(info), lambda: mergedrequest.take(flow),
+        lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
+        own_only=True, **publishretry.epic_words(info, 'the read of the request of {} did not end'))
 
 
 def closed(conductor, info, saved):
