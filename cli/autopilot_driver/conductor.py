@@ -181,6 +181,7 @@ class Conductor:
     def __init__(self, flow, by='user'):
         self.flow, self.by = flow, by
         self.leases = conductlease.Leases(flow, LABEL)  # the claim, its lease, the watch leases
+        self.end_held = None  # ((request, head), time) of an epic end that had to wait
 
     # the process ----------------------------------------------------------------------------
 

@@ -236,6 +236,24 @@ class Ready(GateCase):
         self.end(live)
         self.is_done(self.step())
 
+    def test_an_end_that_waits_reads_the_proof_once_for_each_poll(self):
+        live = self.session('20261210-230000-run-live', 'run', '3', self.repo)
+        self.head_checks(run_check('SUCCESS'))
+        tick = self.clock()
+        with mock.patch.object(prhost, 'proof', wraps=prhost.proof) as proof:
+            self.go(2)  # the publish and the result of the checks: the end waits for the session
+            self.assertTrue(proof.call_count)
+            with mock.patch.object(ciwait, 'POLL_S', 3600):
+                self.go(1)  # this pass can be the first one after the start of the wait
+                before = proof.call_count
+                self.go(4)
+                self.end(live)
+                self.assertIsNone(self.step())  # the next try is not due
+                self.assertEqual(proof.call_count, before)
+                tick(60)
+                self.is_done(self.step())
+                self.assertEqual(proof.call_count, before + 1)
+
     def test_a_ready_request_closes_the_flow_and_drops_an_open_question(self):
         self.head_checks(run_check(status='IN_PROGRESS'))
         self.go(2)

@@ -82,7 +82,7 @@ import functools
 from pathlib import Path
 
 from . import (
-    common, conductci, conductend, conductepicask, conductfix, conductpr, conductprogress,
+    ciwait, common, conductci, conductend, conductepicask, conductfix, conductpr, conductprogress,
     conductprompt, conductpush, conductrec, epicdirty, epicready, epicstage, epicstory, epicsync,
     finalpr, flowdone, flowend, flows, openmerge, publishretry, retry, steps)
 from .conductasks import (
@@ -528,10 +528,13 @@ def unproved(conductor, info, saved, head, got):
 
 def ready(conductor, info, saved, verdict, head):
     """The final request can merge: True when the flow is `done` now. It needs a new proof of the
-    request for the head (`epicready.prove`). A live session keeps the flow open, and each pass tries
-    the end again. `ready to merge` is the news of a flow with no open problem only: a blocked story
-    keeps the request a draft."""
+    request for the head (`epicready.prove`). A live session or a write that waits keeps the flow
+    open: the next proof read and try of the end come `ciwait.POLL_S` later. `ready to merge` is the
+    news of a flow with no open problem only: a blocked story keeps the request a draft."""
     flow, pr = conductor.flow, epicstory.pr_of(info)
+    key, held = (pr, head), conductor.end_held
+    if held and held[0] == key and common.now() - held[1] < ciwait.POLL_S:
+        return wait_epic(conductor, saved['ask']) if saved['ask'] else None
     got = read_proof(flow, info, pr, head)
     if got.kind != publishretry.DONE:
         return unproved(conductor, info, saved, head, got)
@@ -548,4 +551,6 @@ def ready(conductor, info, saved, verdict, head):
               ref=PROBLEMS)
     else:
         stage(flow, epicstage.READY, f"{pr}: {verdict['why']}")
-    return conductepicask.closed(conductor, info, saved)
+    done = conductepicask.closed(conductor, info, saved)
+    conductor.end_held = None if done else (key, common.now())  # no host read in each pass
+    return done
