@@ -221,11 +221,11 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] check that the three backlog items and their lines are gone
-- [ ] check that each criterion of the three items has a passing test or its document text
-- [ ] run `python3 scripts/run_tests.py` (the unit run)
-- [ ] run each changed test file of the integration set
-- [ ] run `python3 scripts/validate_plugins.py`
+- [x] check that the three backlog items and their lines are gone
+- [x] check that each criterion of the three items has a passing test or its document text
+- [x] run `python3 scripts/run_tests.py` (the unit run)
+- [x] run each changed test file of the integration set
+- [x] run `python3 scripts/validate_plugins.py`
 
 ### Task 7: Update documentation
 
