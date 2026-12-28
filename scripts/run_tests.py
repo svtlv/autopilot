@@ -49,6 +49,8 @@ INTEGRATION = (
     # a real Git repository, a bare remote and the worktrees of a story and of the epic for each test
     'test_autopilot_conductor_resume',
     'test_autopilot_conductor_simple_kill',  # starts real conductors and kills them
+    # a real Git repository, a bare remote and worktrees for each test, and killed driver processes
+    'test_autopilot_creation',
     'test_autopilot_decision_kill',  # starts real supervisors and kills them
     'test_autopilot_designmove',  # a real Git repository for each test
     # an epic from a task to its pull request: a real conductor, fake runner, bare remote, fake gh

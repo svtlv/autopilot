@@ -12,7 +12,7 @@ aborted.
 import subprocess
 from pathlib import Path
 
-from . import common, journal, openmerge
+from . import common, creation, journal, openmerge
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
 from .cleanup import clean_story
@@ -501,7 +501,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
 
     def push():
         j.store(pushing=True)  # a rerun that finds the branch there knows it pushed it
-        return {'pushed': push_branch(wt, epic['remote'], branch)}
+        return {'pushed': push_branch(flow, wt, epic['remote'], branch)}
 
     def on_remote():
         there = remote_sha(wt, epic['remote'], branch)
@@ -509,7 +509,10 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
             raise FlowError(f"cannot read the branches of {epic['remote']}: check the network "
                             'and the login, then merge again')
         local = git_ok(wt, 'rev-parse', f'refs/heads/{branch}')
-        return {'pushed': bool(j.data.get('pushing'))} if there == local else None
+        if there != local:
+            return None
+        creation.on_remote(flow, wt, epic['remote'], branch, there)
+        return {'pushed': bool(j.data.get('pushing'))}
 
     pushed = j.step('push', push, check=on_remote)['pushed']
 

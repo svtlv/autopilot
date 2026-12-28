@@ -3235,7 +3235,7 @@ them.
 
 | Variable | What the tests use it for |
 |---|---|
-| `AUTOPILOT_CRASH_AT=<point>` | End the process with `os._exit(137)` at the crash point `<point>`, like a SIGKILL: no `finally` block runs and no lock is released. The points are `<kind>.begin`, `<kind>.<step>.before`, `<kind>.<step>.done`, `<kind>.end` and `<kind>.closed` (`journal.crash_points`), `state-write.tmp`, `state-write.renamed`, `event.logged`, `inbox.sending`, `inbox.sent`, `inbox.receipt`, `design-publish.moving`, `design-publish.moved`, `design-publish.pushed`, `design-publish.opened`, `epic-sync.merged`, `epic-sync.pushed`, `cicommit.intent` (the request for a CI job is saved, not sent), `cicommit.requested` (it is sent, its answer is not saved), `last-look.read` (the last read of a story with no proof is stored, its mark is not), `last-look.marked` (the mark is there, the merge did not start), `retry.pending` (a problem note is saved in `retry.json`, not in the flow log), `retry.noted` (the note is in the log, its pending mark is still there), `change.revised`, `change.committed`, `change.resumed` ("Change Requests"), `resume.carry.file`, `watchdog.restart.decided` (the restart is counted, the child is not started), `watchdog.restart.done` (the child ended) and `proc.<label>.started`: `proc.worktree-add.started`, `proc.pr-create.started`, `proc.supervisor.started`, in the watchdog `proc.resume.started` and, in the supervisor, `proc.runner.spawned` (its pid is not saved yet) and `proc.runner.started` (the child keeps running). |
+| `AUTOPILOT_CRASH_AT=<point>` | End the process with `os._exit(137)` at the crash point `<point>`, like a SIGKILL: no `finally` block runs and no lock is released. The points are `<kind>.begin`, `<kind>.<step>.before`, `<kind>.<step>.done`, `<kind>.end` and `<kind>.closed` (`journal.crash_points`), `state-write.tmp`, `state-write.renamed`, `event.logged`, `inbox.sending`, `inbox.sent`, `inbox.receipt`, `design-publish.moving`, `design-publish.moved`, `design-publish.pushed`, `design-publish.opened`, `creation.intent` (the intent of a worktree is saved, Git did not run), `creation.made` (Git ran, the fact is not saved), `creation.pushing` and `creation.pushed` (the same two points of a push), `rebuild.recorded` (the new `flow.json` is there, `made-intent.json` too), `epic-sync.merged`, `epic-sync.pushed`, `cicommit.intent` (the request for a CI job is saved, not sent), `cicommit.requested` (it is sent, its answer is not saved), `last-look.read` (the last read of a story with no proof is stored, its mark is not), `last-look.marked` (the mark is there, the merge did not start), `retry.pending` (a problem note is saved in `retry.json`, not in the flow log), `retry.noted` (the note is in the log, its pending mark is still there), `change.revised`, `change.committed`, `change.resumed` ("Change Requests"), `resume.carry.file`, `watchdog.restart.decided` (the restart is counted, the child is not started), `watchdog.restart.done` (the child ended) and `proc.<label>.started`: `proc.worktree-add.started`, `proc.pr-create.started`, `proc.supervisor.started`, in the watchdog `proc.resume.started` and, in the supervisor, `proc.runner.spawned` (its pid is not saved yet) and `proc.runner.started` (the child keeps running). |
 | `AUTOPILOT_LOCK_STALE=<seconds>` | The stale time of `file_lock` for a call that gives none, so the next run takes over the locks of a killed run at once. A caller that gives a stale time keeps it. This is the only variable for the stale time. |
 | `AUTOPILOT_LOGIN_CHECK_S=<seconds>` | The time from one login status check to the next in a login pause. |
 | `AUTOPILOT_AGENT_WAIT_S=<seconds>` | It replaces `agent_wait`, because `[limits]` accepts no wait below 1 minute ("The Hung Agent"). `supervisor/hang.py` reads it. |
@@ -3380,7 +3380,8 @@ new flow keeps the same final request. It never makes a second integration branc
 
 ```
 find the old flow ─► owner rules ─► read the design, the stories, the base and the request
-      ─► take the locks ─► check again ─► `taken_over` ─► story marks ─► epic mark ─► new flow.json
+      ─► take the locks ─► check again ─► `taken_over` and `moved` ─► copy the creation records
+      ─► story marks ─► epic mark ─► new flow.json
 ```
 **Note:** each read comes before the first write. So a refusal changes nothing.
 
@@ -3393,6 +3394,8 @@ find the old flow ─► owner rules ─► read the design, the stories, the ba
 | Base | `--base`, else the base of the old record, else the one base of all requests of the branch. A `--base` that differs from the old record or from an open request is refused. The base is a local branch and no `epic/` branch. The current branch is no default |
 | Request | The recorded one (`requests` or `epic.pr`), else a request of the host whose head has the first own commit: an open one first, else the newest. A head that the repository does not have comes from `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` of the remote; a failed fetch refuses. A request with no head refuses too, and so does a head that moved before the fetch, and a head that Git cannot compare with the first own commit |
 | Locks | The epic lock of the repository, `git.lock` of the old flow and each story publish lock of it, with no wait |
+| Moved places | The old record gets the list `moved` in the same write as `taken_over`: `git_dir`, `branch` and `folder` of the epic branch and of each story branch that the new flow takes. Each other branch stays with the old flow |
+| Creation records | The new flow gets a copy of the entries of the moved branches ("The Creation Records"). They wait in `made-intent.json` of its folder, because the epic worktree is made before the new `flow.json` |
 
 **Note:** an unreadable host, or a base that is not certain, writes nothing.
 
@@ -3591,6 +3594,53 @@ fix the cause and run the same command again.
 The worktree of a side task has its own clean-up (`side clean`, `flow cleanup`):
 see "Side Work". It removes the worktree and the local branch only. It makes no
 network call and has no remote branch.
+
+### The Creation Records
+
+A flow records each branch and each worktree that it makes (`creation.py`). The list `made`
+of `flow.json` has one entry for each repository and branch.
+
+```
+intent in flow.json ──▶ owner mark ──▶ git worktree add ──▶ fact in flow.json
+intent in flow.json ──▶ git push --porcelain ─────────────▶ fact in flow.json
+```
+**Note:** the intent comes before Git. So after a kill, the rerun knows that the flow wanted
+this folder, or this commit on the remote, and it does not record its own work as a reuse.
+
+| Field | Content |
+|---|---|
+| `kind`, `id` | `epic` (`epic`), `story` (the story ID), `run` (`simple`) or `side` (the task ID) |
+| `repo`, `git_dir` | the checkout that Git ran in, and the common Git folder. `git_dir` and `branch` are the key, so a side task in another repository has its own entry |
+| `branch`, `branch_state` | the branch, and `made` or `reused` |
+| `folder`, `worktree_state` | the folder of the worktree, and `made` or `reused` |
+| `intent` | `true` from the intent to the fact |
+| `remote` | `name`, `state` (`made` or `reused`), and `sha` with `intent` while a push is open. It is there after the first push of the flow |
+
+| Case | Record |
+|---|---|
+| Git makes the branch and the worktree | both `made` |
+| the branch was there, Git makes the worktree | branch `reused`, worktree `made` |
+| the worktree was there | both `reused`. The branch keeps `made` only when an earlier fact says it and the worktree is in another folder now |
+| a rerun after a kill finds the worktree in the folder of the open intent | the states of the intent: `made` stays `made` |
+| a worktree is made again (`flow resume`, or a restart of the supervisor) | worktree `made`; the state of the branch does not change. With no earlier entry, the branch is `reused` |
+| `git worktree add` fails and leaves no branch and no folder | the entry of before |
+| the push made the remote branch: `git push --porcelain` shows `*` | remote `made` |
+| the remote branch was there, also with an equal tip | remote `reused`, or the state of an earlier fact |
+| the rerun after a kill or a failed push finds the remote branch | `made` only when its tip is the `sha` of the open intent, else `reused` |
+| a push of a branch with no entry | no entry: nobody knows who made the branch |
+
+**Note:** `reused` and a missing entry both mean that the ownership is not certain. A flow of
+an older version has no entry. A branch that the runner made in the main checkout has none too.
+
+A new branch of the epic, of a story, of a run and of a side task gets the owner mark
+`branch.<branch>.autopilotflow` before Git makes it. A run can also use a branch of another
+flow. Its entry then says `reused`, and `flow resume` makes the worktree of this run again,
+although the mark names the other flow (`creation.on_borrowed_branch`).
+
+`flow rebuild` makes the epic worktree before `flow.json` is there. Its entries go into
+`made-intent.json` of the new flow folder first. The new `flow.json` takes them, and then the
+driver deletes the file. After a kill, the next `flow rebuild` reads the file first. When the
+file is lost, the epic worktree is there with no entry, so its record says `reused`.
 
 ## The Wake Targets
 
@@ -4566,7 +4616,7 @@ together). The last sign is the newest of `started` and the mtime of each file i
 | Kind | Made by | Refused or checked |
 |---|---|---|
 | `none` (default) | nothing: no worktree and no branch | the output has the fixed `checkout` line: the brief must tell the subagent to change no file of the repository of the flow |
-| `worktree` | `git worktree add -b side/<flow>-<id> <path> <base sha>` in `<parent of the repository>/<repository name>-side-<id>` (`-2`, `-3` when the name is taken) | a branch that exists is an `error`; the base is `--base`, else the base branch of the flow (for the repository of the flow) or `HEAD` (for `--repo`); `rev-parse --verify <ref>^{commit}` must give a commit |
+| `worktree` | `git worktree add -b side/<flow>-<id> <path> <base sha>` in `<parent of the repository>/<repository name>-side-<id>` (`-2`, `-3` when the name is taken) | the branch gets the owner mark of the flow (`branch.<branch>.autopilotflow`) and the flow gets a creation record, also for `--repo` ("The Creation Records"); a branch that exists is an `error`; the base is `--base`, else the base branch of the flow (for the repository of the flow) or `HEAD` (for `--repo`); `rev-parse --verify <ref>^{commit}` must give a commit |
 | `dir` | nothing: the folder must exist, and the driver never removes it | a path that is, is inside or holds the state folder, the checkout of the flow, or the epic, story or run worktree of any active flow |
 
 `--repo` must be the top folder of a Git work tree, outside the state folder
@@ -4772,6 +4822,7 @@ entry file
         changes · cicommit · endpass · flowlist
         flowdone · publishrecord
         mirror
+        creation
         decidestore
         decidejob
         backlog · chataccount · gitlock · events · guard · designmove · conductrec · epicexplain · conductlease · prhost
@@ -4917,6 +4968,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `hooks.py` | the Stop hook, `hook` (runs and flows that need a chat, the account of the chat and its change) |
 | `worktree.py` | changed files, snapshots, flow baselines (`flow.json` first), restores |
 | `place.py` | branch names, the default branch, worktree paths and setup, `place` |
+| `creation.py` | the creation records of a flow ("The Creation Records"): `Record` (`adding` around `git worktree add`, `found` for a reuse, `settle`), `owner_mark`, `push` and `on_remote` (the branch on the remote), `on_borrowed_branch`, and the draft `made-intent.json` of `flow rebuild` (`read_draft`, `adopt`, `drop_draft`). `steps`, `designstart`, `epicmerge`, `sideplace`, `publish`, `runcmd`, `rebuild` and the supervisor import it |
 | `uncommitted.py` | the plan a run ticks, the tasks with all boxes ticked but no commit, and the `resume` refusal text (`exact resume lost:`) |
 | `decide.py` | the decision model of a flow event (Story 10): the start (`start`: the record `decisions/<id>/decision.json` with an id under a lock, the secret check, `job.md`, the folder of the event `folder_of`, the command of `decidecommand`, the launch of a reserved session id; `new_start` routes each start through `decideroute.route_start`, and `first_start` saves `event.txt`), the step of a decision (`advance`: running, lost with the `AP resume` fix, or the strict read of `result.json` and the check of the outcome by `decidecheck`; a failed check settles `gave-up` with its reason class; one check each `ciwait.POLL_S` while the CI of a fix runs), the retries with the same job bytes after `decision_retry_delay` (`decidetries`; the state `waiting` until then; none when the commit of the fix is there: `conductprogress.fix_commit`, class `committed`), the budget of the story (`decidebudget`), the repair of a job of 2.2.1 (`legacy_due`, `legacy_repair`, `repair_flow` for `flow recover`, `counted_starts`), and the one driver question of a decision that gave up (`decideask`; none for a fix that the real state refutes, and none for a `review-choice` decision while no start is left for its story: the conductor answers that prompt itself; the question has a timer (`Stop the story`, which blocks that story only) for a story of `steps`, and none (kind `question`, free text) for a decision of no story, of the SIMPLE story or of the epic: `decidebudget.timed`); no launch and no question for a quiet flow; a decision whose record is lost (`decidelost`): `advance` reads the pointer `replaced.json` first, follows `replaced` to the new decision, and gives `closed` or `unrecovered` as the end (`ENDED`: the states of a view that moves no more; an end has no outcome); a decision of the story `epic` (`epicstory`: the final pull request of an epic) runs in the epic worktree (`folder_of`) and counts as one more story for the budget |
 | `decidestore.py` | the record of a decision (Story 10): its ref (`parse_ref`), its folder, `decision.json` (`read_record`, `save`), its lock and its log lines; `DecisionError` for a wrong call. `read_safe` is the read of a past decision: it raises nothing and gives the record or the reason class (`missing`, `damaged`: no JSON or no valid record (`valid`: the known fields, each start with its session or its problem, `folder` and `command` after a launch, and the subject keys of the event, each subject value a text and `session` an id), `denied`: an access error). `save` writes `starts.json` before the record (`read_starts`: the flow, the story, the subject session, the grant and the number of the starts, which never goes down). It keeps the story of the subject session, because that session can be gone when the record is lost. `read_job` gives the parts of `job.md` of a decision, and `save_pointer` writes `replaced.json`. `next_id` gives the ID of a new decision, above each ID in the decisions folder and in the flow log. `ENDED` names the states of a view that is over (`settled`, `closed`, `unrecovered`); it imports `common`, `decidejob` and `decidelaunch`; `control`, `decide`, `decideask`, `decidebudget`, `decidelost`, `decidetries` and `mirror` import it |

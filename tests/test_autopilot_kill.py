@@ -34,9 +34,9 @@ SCRIPTS = ROOT / 'cli'
 CLI = SCRIPTS / 'autopilot.py'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
-    backlog, chataccount, cleanup, common, delivery, designstart, epicmerge, epicsync, flows, gate,
-    gitlock, journal, layout, procinfo, publish, questions, retry, runcmd, sessionlaunch,
-    sessions, steps)
+    backlog, chataccount, cleanup, common, creation, delivery, designstart, epicmerge, epicsync,
+    flows, gate, gitlock, journal, layout, procinfo, publish, questions, retry, runcmd,
+    sessionlaunch, sessions, steps)
 from autopilot_driver.supervisor import Supervisor  # noqa: E402
 from autopilot_driver.worktree import porcelain_paths  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1189,6 +1189,7 @@ class RunNewWorktree(KillCase):
                        'README.md': (repo / 'README.md').read_text(encoding='utf-8'),
                        'gone.txt': (repo / 'gone.txt').exists(), 'src': (repo / 'src').exists()},
             'sessions': found,
+            'made': made(common.read_json(ctx.state / 'flows' / str(ctx.flow) / 'flow.json')),
         }
 
     def matrix(self):
@@ -1224,6 +1225,9 @@ class RunNewWorktree(KillCase):
         end = matrix.expected
         self.assertEqual([b for _, b in end['worktrees']], ['master', 'add-cache'])
         self.assertEqual(end['commits'], {'add-cache': ['add plan and flow changes: add-cache']})
+        self.assertEqual(end['made'], [{
+            'kind': 'run', 'id': 'simple', 'branch': 'add-cache', 'branch_state': 'made',
+            'worktree_state': 'made', 'intent': None, 'remote': None}])
         self.assertEqual(end['committed']['add-cache'], [
             'A\tdocs/plans/20261201-add-cache.md', 'A\tsrc/new.py', 'D\tgone.txt',
             'M\tREADME.md'])
@@ -1793,6 +1797,7 @@ class Publish(KillCase):
             out['story'] = {k: step.get(k) for k in (
                 'state', 'pr', 'session', 'published_session', 'published_status')}
             out['story']['published_is_tip'] = step.get('published_sha') == tip
+            out['made'] = made(info)
         return out
 
     def matrix(self, kind, host):
@@ -1953,6 +1958,12 @@ def worktree_list(repo, case):
     return trees
 
 
+def made(info):
+    """The creation records of flow.json without their paths; a closed one has no `intent`."""
+    return [{k: e.get(k) for k in ('kind', 'id', 'branch', 'branch_state', 'worktree_state',
+                                   'intent', 'remote')} for e in creation.entries(info)]
+
+
 def history(story):
     return [(h.get('from'), h.get('to')) for h in story.get('history') or []]
 
@@ -2077,6 +2088,7 @@ class StoryOperations(KillCase):
             'owner': steps.branch_owner(str(ctx.repo), EPIC) == ctx.flow,
             'epic': {k: no_case(str(epic.get(k)), case) for k in (
                 'branch', 'slug', 'worktree', 'base', 'path', 'remote', 'host', 'title')},
+            'made': made(info),
             'stage': info.get('stage'), 'design': (info.get('design') or {}).get('path'),
             'stories': {k: s.get('state') for k, s in info['steps'].items()},
             'decisions': [d.get('text') for d in common.read_jsonl(
@@ -2098,6 +2110,7 @@ class StoryOperations(KillCase):
                 'state', 'branch', 'worktree', 'base')},
             'forked_from_epic': story.get('forked_from') == git_out(ctx.repo, 'rev-parse', EPIC),
             'owner': steps.branch_owner(str(ctx.repo), STORY_BRANCH) == ctx.flow,
+            'made': made(info),
             'history': history(story),
             'stories': {k: s.get('state') for k, s in info['steps'].items()},
             'config': (Path(story['worktree']) / '.ralphex/config').is_file(),
@@ -2121,11 +2134,16 @@ class StoryOperations(KillCase):
     def test_design_start(self, part):
         matrix = Matrix(self, lambda folder: self.flow_fixture(folder, moves=True), self.start,
                         self.epic_snapshot,
-                        {'design-start': designstart.DESIGN_START_STEPS}, extra=STATE_WRITES)
+                        {'design-start': designstart.DESIGN_START_STEPS},
+                        extra=STATE_WRITES + creation.CREATION_POINTS)
         self.assertIn('design-start.restore.done', matrix.points())
         matrix.run(part=part)
         end = matrix.expected
         self.assertEqual((end['pushes'], end['remote_is_tip'], end['owner']), (1, True, True))
+        self.assertEqual(end['made'], [{
+            'kind': 'epic', 'id': 'epic', 'branch': EPIC, 'branch_state': 'made',
+            'worktree_state': 'made', 'intent': None,
+            'remote': {'name': 'origin', 'state': 'made'}}])
         [commit] = end['commits']
         self.assertTrue(commit.startswith('docs(design): add the epic '), commit)
         self.assertEqual((end['committed'], end['dirty']), (
@@ -2151,6 +2169,9 @@ class StoryOperations(KillCase):
                          ('planning', STORY_BRANCH, EPIC))
         self.assertTrue(end['forked_from_epic'])
         self.assertTrue(end['owner'])
+        self.assertEqual([(e['kind'], e['branch_state'], e['worktree_state'], e['intent'])
+                          for e in end['made']],
+                         [('epic', 'made', 'made', None), ('story', 'made', 'made', None)])
         self.assertTrue(end['config'])
         self.assertEqual(end['history'], [('queued', 'planning')])
         self.assertEqual(end['stories'], {'1': 'planning', '2': 'queued', '3': 'queued'})

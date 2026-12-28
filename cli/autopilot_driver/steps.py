@@ -8,7 +8,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import common, journal, prhost
+from . import common, creation, journal, prhost
 from .common import now
 from .backlog import README, land_items
 from .designmove import complete, take_back
@@ -20,7 +20,7 @@ from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
 from .remotes import (
     git_remote, remote_host, remote_read, remote_sha, repo_url, safe_url, url_hostname)
-from .worktree import branch_owner, owner_key, porcelain_paths, without_runner, worktree_of
+from .worktree import branch_owner, porcelain_paths, without_runner, worktree_of
 
 EPIC_PREFIX = 'epic/'
 DESIGN_WORKTREE_STEPS = ('reserve', 'worktree', 'record')
@@ -223,10 +223,12 @@ def live_worktree(repo, branch):
     return str(Path(existing)) if existing and Path(existing).is_dir() else None
 
 
-def add_worktree(repo, branch, target, start):
-    """(path, reused): the worktree of branch, or a new one (a new branch from start)."""
+def add_worktree(repo, branch, target, start, record):
+    """(path, reused): the worktree of branch, or a new one (a new branch from start). record: the
+    creation record of the branch (`creation.Record`)."""
     existing = worktree_of(str(repo), branch)
     if existing and Path(existing).is_dir():  # Git lists C:/x on Windows: the form of a new one
+        record.found(Path(existing))
         return str(Path(existing)), True
     if existing:  # the folder was deleted by hand: forget it and make the worktree again
         git(repo, 'worktree', 'prune')
@@ -237,7 +239,8 @@ def add_worktree(repo, branch, target, start):
         n += 1
     argv = ['worktree', 'add', str(path), branch] if has else \
         ['worktree', 'add', '-b', branch, str(path), start]
-    git_ok(repo, *argv, timeout=120, what='git worktree add')
+    with record.adding(path, new=not has):
+        git_ok(repo, *argv, timeout=120, what='git worktree add')
     return str(path), False
 
 
@@ -280,12 +283,14 @@ def begin_op(ops, kind, key=None, **kw):
         raise FlowError(str(exc))
 
 
-def push_branch(folder, remote, branch):
+def push_branch(flow, folder, remote, branch):
     """Push branch when the remote does not have its commit; True when it pushed. Never forced."""
     local = git_ok(folder, 'rev-parse', f'refs/heads/{branch}')
-    if remote_sha(folder, remote, branch) == local:
+    there = remote_sha(folder, remote, branch)
+    if there == local:
+        creation.on_remote(flow, folder, remote, branch, there)
         return False
-    code, out = git(folder, 'push', '-u', remote, f'{branch}:{branch}', timeout=300)
+    code, out = creation.push(flow, folder, remote, branch, f'refs/heads/{branch}', local, there)
     if code != 0:
         raise FlowError(f'git push failed (never forced): {prhost.error_line(out, 200)} '
                         f'(branch {branch})')
@@ -301,20 +306,11 @@ def write_text(path, text):
         fh.write(text)
 
 
-def own_worktree(flow, repo, branch, target, start):
-    """add_worktree for a branch that flow owns; the owner is recorded before the branch.
-
-    So a failed or interrupted start never leaves a branch that no flow owns.
-    """
-    owned = branch_owner(repo, branch) == flow
-    if not owned:
-        git_ok(repo, 'config', owner_key(branch), flow)
-    try:
-        return add_worktree(repo, branch, target, start)
-    except Exception:
-        if not owned and git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] != 0:
-            git(repo, 'config', '--unset', owner_key(branch))
-        raise
+def own_worktree(flow, repo, branch, target, start, record):
+    """add_worktree for a branch that flow owns: with its owner mark, also on a branch that is
+    there, and its creation record."""
+    with creation.owner_mark(flow, repo, branch):
+        return add_worktree(repo, branch, target, start, record)
 
 
 def check_epic_branch(flow, repo, remote, branch):
@@ -371,13 +367,17 @@ def revive_worktree(flow, repo, path, branch, owned=False):
         if git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] != 0:
             raise BranchGone(f'the branch {branch} of the removed worktree {path} is gone')
         owner = branch_owner(repo, branch)
-        if owner != flow and (owned or owner is not None):
+        if owner != flow and (owned or owner is not None
+                              and not creation.on_borrowed_branch(flow, repo, branch)):
             raise FlowError(f'the branch {branch} is not the one of flow {flow}: the worktree '
                             f'{path} is not made again')
+        record = creation.Record(flow, repo, branch)
+        record.settle()  # a kill can have come after the last `git worktree add`
         if not Path(path).is_dir():
             git(repo, 'worktree', 'prune')  # forgets only a worktree with no folder
-            git_ok(repo, 'worktree', 'add', str(path), branch, timeout=120,
-                   what='git worktree add')
+            with record.adding(path, new=False):
+                git_ok(repo, 'worktree', 'add', str(path), branch, timeout=120,
+                       what='git worktree add')
         copy_configs(repo, path, keep=True)
 
 
@@ -443,8 +443,10 @@ def open_step(flow, sid):
                 require_launch(flow)
                 # before the step: its check accepts any worktree of the branch
                 check_story_branch(flow, repo, branch, step.get('branch'))
+                creating = creation.Record(flow, repo, branch, creation.STORY, sid)
                 made = j.step('worktree', lambda: head(own_worktree(
-                    flow, repo, branch, target, epic['branch'])[0]), check=there)
+                    flow, repo, branch, target, epic['branch'], creating)[0]), check=there)
+                creating.found(made['worktree'])  # the check found it, after a kill or a reuse
                 configs = copy_configs(repo, made['worktree'])
         except Exception as exc:  # the slot is free again: the story waits for a new try
             reserved_here = j.mark('reserve') is not None
@@ -537,7 +539,7 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
         wanted = draft or bool(waiting)
         design = None if waiting else complete(flow, info)
         info = require_flow(flow)  # with the new path of the design
-        pushed = push_branch(wt, remote, branch)
+        pushed = push_branch(flow, wt, remote, branch)
         common.crash_point('design-publish.pushed')  # a rerun finds the push and the request
         _, url = git_remote(wt, remote)  # the request goes where the branch was pushed
         head = git_ok(wt, 'rev-parse', f'refs/heads/{branch}')  # the pushed commit

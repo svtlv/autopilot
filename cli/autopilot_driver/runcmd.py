@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from . import common, flowreopen, guard, journal, sessions
+from . import common, creation, flowreopen, guard, journal, sessions
 from .backlog import mark_written, write_pending
 from .common import die, emit, read_json, session_active, state_root
 from .flows import FlowError, edit_flow, load_flow, set_step, step_id
@@ -348,7 +348,8 @@ def run_in_new_worktree(args, cli_args):
                                         flow_baseline(args.flow)))
             moved = move_to_worktree(
                 j.step, repo, branch, j.data, git_guard(args.flow),
-                extra=(lambda target: write_pending(args.flow, target)) if args.flow else None)
+                extra=(lambda target: write_pending(args.flow, target)) if args.flow else None,
+                record=creation.Record(args.flow, repo, branch, creation.RUN))
             record_run(args.flow, moved)
             wt = dict(moved, op_id=j.op_id)
             os.chdir(wt['path'])

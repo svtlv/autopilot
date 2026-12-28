@@ -147,7 +147,7 @@ def locked(flow, info, take_base):
         merged = True
         common.crash_point('epic-sync.merged')  # a rerun finds the merge commit and pushes it
     try:
-        pushed = steps.push_branch(wt, remote, branch)
+        pushed = steps.push_branch(flow, wt, remote, branch)
     except flows.FlowError as exc:
         if conductpush.offline(flow, 'merge', common.one_line(exc), what=WHAT):
             return result(OFFLINE, wt, branch, merged=merged)

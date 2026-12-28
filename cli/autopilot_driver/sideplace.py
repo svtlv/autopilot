@@ -15,12 +15,12 @@ and checks the last two. It starts only `git` and makes no network call.
 `protected` lists the folders that `--dir` and `--repo` refuse: a side task never works in the
 state folder, in the checkout of the flow or in a worktree that a flow of the driver uses.
 
-Layer: it imports `common`, `flows`, `layout`, `backlog` and `steps`. `side` imports it.
+Layer: it imports `common`, `flows`, `layout`, `backlog`, `creation` and `steps`. `side` imports it.
 """
 from pathlib import Path
 import re
 
-from . import common
+from . import common, creation
 from .backlog import same_path
 from .flows import DONE, STOP_STATES, FlowError, abs_state_root, require_flow
 from .layout import inside
@@ -132,7 +132,8 @@ def make_worktree(repo, flow, sid, base_sha):
     """Make the worktree of side task sid on a new branch `side/<flow>-<sid>` at base_sha:
     {'path', 'branch'}. The folder is `<parent of repo>/<repo name>-side-<sid>`, with `-2`, `-3`
     and so on when the name is taken (like a story worktree). A branch that exists is an error:
-    the driver never takes over a branch."""
+    the driver never takes over a branch. The flow gets its creation record, also in another
+    repository, and the branch gets the owner mark of the flow."""
     branch = branch_name(flow, sid)
     if git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] == 0:
         raise FlowError(f'the branch {branch} exists already in {repo}: delete or rename it, '
@@ -142,8 +143,9 @@ def make_worktree(repo, flow, sid, base_sha):
     while path.exists() or path.is_symlink():
         path = target.with_name(f'{target.name}-{n}')
         n += 1
-    git_ok(repo, 'worktree', 'add', '-b', branch, str(path), base_sha, timeout=120,
-           what='git worktree add')
+    with creation.Record(flow, repo, branch, creation.SIDE, sid).adding(path, new=True):
+        git_ok(repo, 'worktree', 'add', '-b', branch, str(path), base_sha, timeout=120,
+               what='git worktree add')
     return {'path': str(path), 'branch': branch}
 
 
