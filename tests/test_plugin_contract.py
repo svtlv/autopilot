@@ -335,7 +335,8 @@ CONTRACT = {
     ('policy',): run(**{'': ['policy']}),
     ('probe',): parse(f'{LIVE}: the probes start processes and model calls and write session '
                       'files', ['--cli', '--from', '--report', '--stop', '--to']),
-    ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request', ['--body-file']),
+    ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request',
+                        ['--body-file', '--step']),
     ('question', 'add'): run(['--decision', '--details-file', '--flow', '--from', '--option',
                               '--question', '--reason', '--recommend'],
                              **{'': ['qid', 'flow', 'state', 'from', 'kind', 'question', 'options',

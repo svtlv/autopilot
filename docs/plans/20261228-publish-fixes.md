@@ -193,16 +193,16 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] in `merge_locked`, when `expect` is None, read the story branch on the remote before a new merge
-- [ ] stop when it has commits that neither `published_sha` nor the epic branch has
-- [ ] stop also when the remote cannot be read
-- [ ] name the next steps: take the commits into the story worktree, then `AP publish <session> --step <id>`
-- [ ] do not check a done story, or a stopped merge whose merge commit exists
-- [ ] add the rule to the `design merge` row and to "The End Stages" of `driver.md`
-- [ ] test: a commit after the publish stops the merge; after a new publish it merges
-- [ ] test: a remote branch that the host deleted does not stop the merge
-- [ ] remove the backlog item and its line in `docs/backlog/README.md` in the commit of the fix
-- [ ] run the changed test files - must pass before task 5
+- [x] in `merge_locked`, when `expect` is None, read the story branch on the remote before a new merge
+- [x] stop when it has commits that neither `published_sha` nor the epic branch has
+- [x] stop also when the remote cannot be read
+- [x] name the next steps: take the commits into the story worktree, then `AP publish <session> --step <id>`
+- [x] do not check a done story, or a stopped merge whose merge commit exists
+- [x] add the rule to the `design merge` row and to "The End Stages" of `driver.md`
+- [x] test: a commit after the publish stops the merge; after a new publish it merges
+- [x] test: a remote branch that the host deleted does not stop the merge
+- [x] remove the backlog item and its line in `docs/backlog/README.md` in the commit of the fix
+- [x] run the changed test files - must pass before task 5
 
 ### Task 5: Plugin version and repository rules
 

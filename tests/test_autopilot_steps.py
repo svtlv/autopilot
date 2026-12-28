@@ -420,6 +420,59 @@ class Merge(EpicRepo):
             epicmerge.merge_step(flow, '2')
         self.assertEqual(len(self.merges(flow)), 1)
 
+    def pushed_elsewhere(self, branch):
+        """A new commit of branch on the remote that this repository does not have."""
+        sha = git(self.remote, '-c', 'user.name=other', '-c', 'user.email=other@example.com',
+                  'commit-tree', f'{branch}^{{tree}}', '-p', f'refs/heads/{branch}', '-m', 'a fix')
+        git(self.remote, 'update-ref', f'refs/heads/{branch}', sha)
+        return sha
+
+    def test_a_commit_after_the_publish_stops_the_merge_until_a_new_publish(self):
+        flow, _ = self.start()
+        wt, name = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        sha = self.pushed_elsewhere(branch)
+        with self.assertRaises(flows.FlowError) as caught:
+            epicmerge.merge_step(flow, '1')
+        for part in (sha[:12], str(wt), f'AP publish {name} --step 1'):
+            self.assertIn(part, str(caught.exception))
+        self.assertEqual(self.merges(flow), [])
+        git(wt, 'pull', '-q', '--ff-only', 'origin', branch)
+        self.publish(name, wt)
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+        git(self.repo, 'merge-base', '--is-ancestor', sha, EPIC)  # raises when the epic lacks it
+
+    def test_an_unreadable_story_branch_stops_the_merge_and_a_deleted_one_does_not(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        read = epicmerge.remote_sha
+        with unittest.mock.patch.object(
+                epicmerge, 'remote_sha',
+                lambda folder, remote, name: None if name == branch else read(folder, remote, name)):
+            with self.assertRaisesRegex(flows.FlowError,
+                                        f'cannot read the branch {re.escape(branch)}'):
+                epicmerge.merge_step(flow, '1')
+        self.assertEqual(self.merges(flow), [])
+        git(self.remote, 'update-ref', '-d', f'refs/heads/{branch}')  # the host deleted it
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+
+    def test_a_stopped_merge_reads_the_story_branch_until_its_merge_commit_exists(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        self.story(flow, '2', {'two.txt': 'two\n'})
+        branch = git(wt, 'branch', '--show-current')
+        self.interrupt(flow, 'merge_commit')  # a kill before the merge commit
+        sha = self.pushed_elsewhere(branch)
+        with self.assertRaisesRegex(flows.FlowError, sha[:12]):
+            epicmerge.merge_step(flow, '1')
+        [settled] = epicmerge.merge_step(flow, '2')['settled']  # nor does another merge finish it
+        self.assertIn(sha[:12], settled['error'])
+        git(self.remote, 'update-ref', f'refs/heads/{branch}', git(wt, 'rev-parse', 'HEAD'))
+        self.interrupt(flow, 'push_branch')  # a kill after the merge commit
+        self.pushed_elsewhere(branch)
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+
 
 class FlowCleanup(EpicRepo):
     """flow cleanup of a simple flow: the run worktree goes when its pull request is merged."""
