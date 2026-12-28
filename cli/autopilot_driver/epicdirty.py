@@ -12,6 +12,8 @@
 
 After `SPENT`, the gate calls `from_pushed` (step `publish`):
 
+    the recorded request is merged (`mergedrequest.take`) ──► no request: the gate takes it
+       │ no
     the head of epic/<slug> on the remote, fetched
        ├─ has the merge of each done story ──► open or reuse a draft request ─┐
        └─ a story or its `merged_sha` is missing ──► no request ──────────────┤
@@ -34,6 +36,9 @@ Rules:
   publish (`publishretry.epic_cause`), so a restart keeps the count.
 - A clean worktree renews the tries, solves the problem and then removes `epic.dirty`, so a kill
   between these steps repeats them.
+- A merged recorded request comes before the pushed head, which the host can delete with the
+  branch. A complete one writes no worktree problem. `last_request` saves its proof, and a proof
+  that waits is a failed try. One that lacks a part gets its problem (`mergedrequest.report`).
 - The request from the pushed commits is a draft. It is a normal request only when the host or
   the tool has no drafts (`prhost.no_drafts`). Its text comes from the pushed commit. The caller
   writes the list of the open problems into it (`flowend.settle`).
@@ -44,16 +49,17 @@ Rules:
   then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `openmerge`, `prhost`,
-`publishretry`, `publishwrites`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and
-`conductepic` import it.
+`conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `mergedrequest`,
+`openmerge`, `prhost`, `publishretry`, `publishwrites`, `remotes`, `retry` and `steps`. `flowend`,
+`conductepicask` and `conductepic` import it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    flowdone, flows, gitlock, openmerge, prhost, publishretry, publishwrites, remotes, retry, steps)
+    flowdone, flows, gitlock, mergedrequest, openmerge, prhost, publishretry, publishwrites,
+    remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -163,7 +169,14 @@ def pushed_head(info):
 
 def pushed_request(flow, info):
     """One try of the request from the pushed commits, for `publishretry.attempt`: (its result,
-    None), or (its result, the problem). A kill repeats it: the request that is open is used."""
+    None), or (its result, the problem). A kill repeats it: the request that is open is used. A
+    merged recorded request is the result `merged_request` (`mergedrequest.take`), with no new
+    one."""
+    found, problem = mergedrequest.take(flow)
+    if problem:
+        return {}, problem
+    if found:
+        return {'merged_request': found, 'pr': None}, None
     sha, problem = pushed_head(info)
     if problem:
         return {}, problem
@@ -233,7 +246,8 @@ def report(flow, info, out):
 
 def from_pushed(flow, info):
     """No try of the worktree is left: the final request from the pushed commits, under the retry
-    rule of a publish, then the problem of the worktree. The `publishretry.Try` of the publish."""
+    rule of a publish, then the problem of the worktree. A merged request with every part has no
+    such problem. The `publishretry.Try` of the publish."""
     got = publishretry.attempt(
         flow, epicstory.EPIC_ID, publishretry.epic_cause(info),
         functools.partial(pushed_request, flow, info),
@@ -241,15 +255,25 @@ def from_pushed(flow, info):
         **publishretry.epic_words(info))
     if got.kind == publishretry.DONE:
         conductpush.went_through(flow, epicstory.EPIC_ID)
-    if got.kind != publishretry.WAIT:
+    found = (got.out or {}).get('merged_request')
+    if got.kind != publishretry.WAIT and not (found and not found.parts):
         report(flow, info, got.out or {})
     return got
+
+
+def last_try(flow, info):
+    """`pushed_request` of `last_request`: a complete merged request also needs its proof."""
+    out, problem = pushed_request(flow, info)
+    found = out.get('merged_request')
+    if problem is None and found and not found.parts:
+        problem = mergedrequest.prove(flow, found)
+    return out, problem
 
 
 def last_request(flow, info):
     """The flow ends with no result of the epic step: the final request from the pushed commits, once
     under the retry rule of a publish. True when that ended, also with no request: then a problem says
-    why. False: a later pass tries it again."""
+    why. False: a later pass tries it again, also for the proof of a merged request."""
     cause = f'{LAST}{publishretry.epic_cause(info)}'
     if retry.check(flow, publishretry.STEP, epicstory.EPIC_ID, cause)['state'] == 'done':
         return True  # a later write of the end waits: no second look at the host
@@ -259,14 +283,18 @@ def last_request(flow, info):
            for note in retry.problems(flow).values()):
         words['what'] = None  # the problem of the earlier publish says that no request is open
     got = publishretry.attempt(
-        flow, epicstory.EPIC_ID, cause, functools.partial(pushed_request, flow, info),
+        flow, epicstory.EPIC_ID, cause, functools.partial(last_try, flow, info),
         functools.partial(conductpush.offline, flow, 'publish'), 'the final pull request',
         own_only=True, **words)
     if got.kind == publishretry.WAIT:
         return False
     if got.kind == publishretry.DONE:
         conductpush.went_through(flow, epicstory.EPIC_ID)
-        conductprompt.note(flow, OPENED, got.out['pr']['url'])
+        found = got.out.get('merged_request')
+        if found is None:
+            conductprompt.note(flow, OPENED, got.out['pr']['url'])
+        elif found.parts:
+            mergedrequest.report(flow, found)
     elif got.out is not None:  # else no call ran: the note is there
         conductprompt.note(flow, NOT_OPENED, got.problem)
     return True

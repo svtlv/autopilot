@@ -123,38 +123,38 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] add `mergedrequest.look`: read the recorded request with `prhost.find`; return nothing unless it is merged
-- [ ] fetch its head with `prhost.fetch_head`
-- [ ] list each missing part: the original base, or the `merged_sha` of each done story
-- [ ] list each backlog item of the flow whose file the history of the head does not have
-- [ ] check the design move when each story is done, with `designmove.places`: the head has the completed file and does not have the original path
-- [ ] skip the design check only when `places` gives None, or no commit of the epic branch ever had the design
-- [ ] with no missing part, call `prhost.proof` with the local head of the epic branch as the checked head
-- [ ] a failed proof means later work that the request omits; keep the `only_base_merges` rule of `prhost.proof`
-- [ ] add `mergedrequest.accept`: require a merged verdict for the merged head (`cicommit.look` with `force`, then `epicready.judge` gives `merged`)
-- [ ] in `accept`, save the request, the publish fields and an empty `epic.proof` in one write
-- [ ] in `conductepic.base`, call `look` inside the retried call, before `epicsync.sync`, only when each story ended
-- [ ] in `conductepic.open_request`, call `look` inside the retried call, before `steps.publish_epic`
-- [ ] complete request in the gate: `accept`, clear `epic.synced`, then `conductepic.ready` with the local epic head
-- [ ] never call `conductepicask.closed` directly: `ready` reads the proof again and then closes, with its own reason
-- [ ] in `epicdirty.pushed_request`, call `look` before `pushed_head` (the host can delete a merged branch)
-- [ ] in `epicdirty.from_pushed`, a complete merged request writes no worktree problem
-- [ ] in `conductepic.from_pushed`, a complete merged request goes to `ready` and asks no question
-- [ ] in `epicdirty.last_request`, handle a complete merged request: `accept`, read the proof with `epicready.prove`, save it
-- [ ] in `last_request`, a proof that waits returns False; the result has no `pr` to note
-- [ ] missing part: write one problem, then ask `epic-user` with a text that names the missing parts
-- [ ] give the action in the text: `AP design publish`, a new request on the host, then `Try again`
-- [ ] describe the read in the epic gate section of `driver.md`
-- [ ] update `test_a_request_merged_before_a_base_merge_of_the_gate_still_ends_the_flow`: the flow ends in one pass, with no base merge and an unchanged remote head
-- [ ] keep the three rejection tests after it (later commit, other merge, change in a base merge): each still asks `epic-user`, with no base merge and no new request
-- [ ] test: a base merge pushed after the merged head still ends the flow (`only_base_merges`)
-- [ ] test: the same as the complete case with a dirty worktree (`from_pushed`): no worktree problem, no question
-- [ ] test: `last_request` with a complete merged request, apart from the gate tests
-- [ ] test: a merged request without one story, without the design move and without a backlog item
-- [ ] test: a merged head that deleted the design is a missing design move
-- [ ] test: each of these asks one question, merges no base and opens no request
-- [ ] test: a failed read merges no base and follows the retry rule
-- [ ] run the changed test files - must pass before task 3
+- [x] add `mergedrequest.look`: read the recorded request with `prhost.find`; return nothing unless it is merged
+- [x] fetch its head with `prhost.fetch_head`
+- [x] list each missing part: the original base, or the `merged_sha` of each done story
+- [x] list each backlog item of the flow whose file the history of the head does not have
+- [x] check the design move when each story is done, with `designmove.places`: the head has the completed file and does not have the original path
+- [x] skip the design check only when `places` gives None, or no commit of the epic branch ever had the design
+- [x] with no missing part, call `prhost.proof` with the local head of the epic branch as the checked head (a merged head that comes after the local head is the checked head: it has all the local work)
+- [x] a failed proof means later work that the request omits; keep the `only_base_merges` rule of `prhost.proof`
+- [x] add `mergedrequest.accept`: require a merged verdict for the merged head (`cicommit.look` with `force`, then `epicready.judge` gives `merged`)
+- [x] in `accept`, save the request, the publish fields and an empty `epic.proof` in one write
+- [x] in `conductepic.base`, call `look` inside the retried call, before `epicsync.sync`, only when each story ended
+- [x] in `conductepic.open_request`, call `look` inside the retried call, before `steps.publish_epic`
+- [x] complete request in the gate: `accept`, clear `epic.synced`, then `conductepic.ready` with the local epic head
+- [x] never call `conductepicask.closed` directly: `ready` reads the proof again and then closes, with its own reason
+- [x] in `epicdirty.pushed_request`, call `look` before `pushed_head` (the host can delete a merged branch)
+- [x] in `epicdirty.from_pushed`, a complete merged request writes no worktree problem
+- [x] in `conductepic.from_pushed`, a complete merged request goes to `ready` and asks no question
+- [x] in `epicdirty.last_request`, handle a complete merged request: `accept`, read the proof with `epicready.prove`, save it
+- [x] in `last_request`, a proof that waits returns False; the result has no `pr` to note
+- [x] missing part: write one problem, then ask `epic-user` with a text that names the missing parts
+- [x] give the action in the text: `AP design publish`, a new request on the host, then `Try again`
+- [x] describe the read in the epic gate section of `driver.md`
+- [x] update `test_a_request_merged_before_a_base_merge_of_the_gate_still_ends_the_flow`: the flow ends in one pass, with no base merge and an unchanged remote head
+- [x] keep the three rejection tests after it (later commit, other merge, change in a base merge): each still asks `epic-user`, with no base merge and no new request
+- [x] test: a base merge pushed after the merged head still ends the flow (`only_base_merges`)
+- [x] test: the same as the complete case with a dirty worktree (`from_pushed`): no worktree problem, no question
+- [x] test: `last_request` with a complete merged request, apart from the gate tests
+- [x] test: a merged request without one story, without the design move and without a backlog item
+- [x] test: a merged head that deleted the design is a missing design move
+- [x] test: each of these asks one question, merges no base and opens no request
+- [x] test: a failed read merges no base and follows the retry rule
+- [x] run the changed test files - must pass before task 3
 
 ### Task 3: Do not wait for `ci_wait` when a story request is merged during a fix
 

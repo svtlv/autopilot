@@ -32,7 +32,8 @@ from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
     conductrec, conductstop, epicdirty, epicstory, flowdone, flowend, flows, publishretry, retry)
 from .conductasks import (
-    CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, TRY_AGAIN, UNPROVED, UNPROVED_REASON, epic_text)
+    CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, MERGED_PARTS, MERGED_REASON, TRY_AGAIN, UNPROVED,
+    UNPROVED_REASON, epic_text)
 
 EPIC = epicstory.EPIC_ID
 FINISHED = f'the answer to the question of the epic is `{FINISH}`'
@@ -54,13 +55,13 @@ def save_epic(flow, **fields):
                    state='running')
 
 
-def ask_epic(conductor, why):
+def ask_epic(conductor, why, parts=''):
     """Ask the driver question `why` of the epic step once; its id goes to the record. With no question
-    when a timer took its option before: the epic step has no result. why `UNPROVED` asks
-    `epic-user` with the text about the proof."""
-    text, why = why, EPIC_USER if why == UNPROVED else why
+    when a timer took its option before: the epic step has no result. why `UNPROVED` and
+    `MERGED_PARTS` ask `epic-user` with their own text; parts: the missing parts of the second one."""
+    text, why = why, EPIC_USER if why in (UNPROVED, MERGED_PARTS) else why
     flow, (options, reason, recommend) = conductor.flow, EPIC_ASKS[why]
-    reason = UNPROVED_REASON if text == UNPROVED else reason
+    reason = {UNPROVED: UNPROVED_REASON, MERGED_PARTS: MERGED_REASON}.get(text, reason)
     if conductrec.is_taken(conductrec.read(flow), EPIC, why):
         return conductgiveup.give_up(conductor, EPIC, f'{reason}; {conductgiveup.AGAIN}', why)
     with flows.edit_flow(flow) as info:
@@ -68,7 +69,7 @@ def ask_epic(conductor, why):
         # question, and no watchdog would start a lost conductor that waits for the answer
         if info.get('state') not in flows.QUIET_STATES and flowdone.flow_finished(info):
             info['reopened'] = common.now()
-    qid = conductprompt.driver_question(flow, epic_text(text, flow), options, reason,
+    qid = conductprompt.driver_question(flow, epic_text(text, flow, parts), options, reason,
                                         about=' of the epic', recommend=recommend)
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')

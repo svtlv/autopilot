@@ -22,9 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     backlog, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
-    conductpr, conductpush, conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync,
-    finalpr, flowdone, flowend, flows, journal, openmerge, prhost, publishretry, publishwrites,
-    questions, remotes, reportfacts, retry, steps)
+    conductpr, conductpush, conductrec, decidecheck, epicdirty, epicready, epicstage, epicstory,
+    epicsync, finalpr, flowdone, flowend, flows, journal, mergedrequest, openmerge, prhost,
+    publishretry, publishwrites, questions, remotes, reportfacts, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -1040,8 +1040,8 @@ class Stopped(PushedCase):
         self.assertEqual(state(), before)
 
 
-class Proof(PushedCase):
-    """The flow is done only with a proof of the final request (`prhost.proof`)."""
+class ProofCase(PushedCase):
+    """The real publish and a passed check of the request: the owner can merge it on the host."""
 
     def setUp(self):
         super().setUp()
@@ -1062,6 +1062,44 @@ class Proof(PushedCase):
         proof = self.flow_proof()[1]
         self.assertEqual((proof['url'], proof['base'], proof['head'], sorted(proof['stories'])),
                          (row['url'], self.branch, self.git.remote_head(), ['1', '2', '3']))
+
+    def merge_on_host(self):
+        """The owner merges the open request while the gate waits, and the base moves: the gate
+        would then merge the base into the epic branch, after the head of the request."""
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        row.update(state='merged', head=self.git.remote_head())
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request',
+                              row['head'])
+        self.git.move_base({'base.txt': 'x\n'})
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None  # the next pass reads the base again
+        return row
+
+    def untouched(self):
+        """What a merged request must not change: the merges, the remote head and the creates."""
+        return self.merge_commits(), self.git.remote_head(), len(self.requests.creates)
+
+    def asks_for_parts(self):
+        """One pass finds that the merged request lacks a part: one question, with no base merge
+        and no new request. The question."""
+        before = self.untouched()
+        self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.flow_proof()), ('epic-user', ('active', {})))
+        self.assertIn('lacks a part', q['question'])
+        self.assertIsNone(self.step())  # it waits for the answer
+        self.assertEqual((self.untouched(), len(self.open_questions())), (before, 1))
+        return q
+
+    def open_problem(self):
+        [found] = [row for row in retry.problems(self.flow).values() if row['state'] == retry.OPEN]
+        return found
+
+
+class Proof(ProofCase):
+    """The flow is done only with a proof of the final request (`prhost.proof`)."""
 
     def test_a_kill_between_the_request_and_its_proof_does_not_end_the_flow(self):
         def point(name):
@@ -1108,28 +1146,13 @@ class Proof(PushedCase):
         self.requests.head = self.git.remote_head
         self.is_proven()
 
-    def merge_on_host(self):
-        """The owner merges the open request while the gate waits, and the base moves: the gate
-        then merges the base into the epic branch, after the head of the request."""
-        self.head_checks(run_check(status='IN_PROGRESS'))
-        self.assertIsNone(self.go(2))
-        [row] = self.requests.rows
-        row.update(state='merged', head=self.git.remote_head())
-        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request',
-                              row['head'])
-        self.git.move_base({'base.txt': 'x\n'})
-        with conductrec.edit(self.flow) as rec:
-            rec['epic']['synced'] = None  # the next pass reads the base again
-        return row
-
     def test_a_request_merged_before_a_base_merge_of_the_gate_still_ends_the_flow(self):
         row = self.merge_on_host()
-        self.assertIsNone(self.step())  # the base merge: the branch is after the request head
-        self.assertNotEqual(self.git.remote_head(), row['head'])
+        before = self.untouched()
         self.head_checks(run_check('SUCCESS'), state='MERGED')
-        self.is_done(self.settle())
-        self.assertEqual((self.flow_proof()[1]['head'], len(self.requests.creates)),
-                         (row['head'], 1))
+        self.is_done(self.step())  # one pass, with no base merge
+        self.assertEqual((self.untouched(), self.flow_proof()[1]['head'],
+                          self.notes(conductepic.BASE_MERGED)), (before, row['head'], []))
 
     def test_a_merged_request_without_a_later_commit_asks_and_does_not_wait(self):
         self.merge_on_host()
@@ -1157,14 +1180,7 @@ class Proof(PushedCase):
 
     def asks_after_the_host_merge(self):
         self.head_checks(run_check('SUCCESS'), state='MERGED')
-        for _ in range(6):
-            if self.open_questions():
-                break
-            self.assertIsNone(self.step())
-            self.head_checks(run_check('SUCCESS'), state='MERGED')
-        why, q = self.epic_ask()
-        self.assertEqual((why, self.flow_proof()[0]), ('epic-user', 'active'))
-        self.assertIn('cannot prove', q['question'])
+        self.assertIn(mergedrequest.LATER_WORK, self.asks_for_parts()['question'])
 
     def asks_about_the_proof(self):
         """Passes until the question about the proof comes; the question and the tries."""
@@ -1272,6 +1288,170 @@ class Proof(PushedCase):
         self.assertIn('install and log in to gh', found['what'])
         self.assertIn(f'AP design publish --flow {self.flow}', found['action'])
         self.assertIn(found['action'], facts['owner_actions'])
+
+
+class MergedRequest(ProofCase):
+    """A final request that the owner merged while a publish or a base sync was due."""
+
+    def test_a_base_merge_pushed_after_the_merged_head_still_ends_the_flow(self):
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        merged_head = row['head'] = self.git.remote_head()  # the host shows this head
+        self.git.move_base({'base.txt': 'x\n'})
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None
+        self.assertIsNone(self.step())  # the gate merges the base while the request is open
+        self.assertNotEqual(self.git.remote_head(), merged_head)
+        row['state'] = 'merged'
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request',
+                              merged_head)
+        autopilot_epicgit.git(self.repo, 'push', '-q', 'origin', self.branch)
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None
+        before = self.untouched()
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.is_done(self.step())
+        self.assertEqual((self.untouched(), self.flow_proof()[1]['head']), (before, merged_head))
+
+    def test_a_merged_head_after_the_local_branch_and_a_removed_item_are_complete(self):
+        row = self.merge_on_host()
+        wt, local = self.git.worktree, self.git.head()
+        (wt / 'docs' / 'backlog').mkdir(parents=True, exist_ok=True)
+        self.git.work({'docs/backlog/gone.md': 'x\n'}, push=False)
+        autopilot_epicgit.git(wt, 'rm', '-q', '--', 'docs/backlog/gone.md')
+        autopilot_epicgit.git(wt, 'commit', '-qm', 'the item is solved')
+        row['head'] = self.git.head()
+        autopilot_epicgit.git(wt, 'reset', '-q', '--hard', local)  # only the host has the head
+        common.write_json(backlog.record_path(self.flow), {'items': {
+            'k': {'state': 'merged', 'file': 'docs/backlog/gone.md'}}})
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.is_done(self.step())
+        self.assertEqual(self.flow_proof()[1]['head'], row['head'])
+
+    def test_a_merged_request_that_lacks_parts_asks_one_question_and_changes_nothing(self):
+        row = self.merge_on_host()
+        item, old = 'docs/backlog/20261224-item.md', self.DESIGN
+        row.update(head=flows.load_flow(self.flow)['steps']['1']['merged_sha'],  # before the move
+                   base='release')
+        self.merged(self.git.work({'late.txt': 'x\n'}), '3')
+        common.write_json(backlog.record_path(self.flow), {'items': {
+            'k': {'state': 'pending', 'file': item}}})
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        q = self.asks_for_parts()
+        for word in (mergedrequest.OTHER_BASE, 'the merge of these stories: 3',
+                     '1 backlog item(s)', mergedrequest.DESIGN_MOVE):
+            self.assertIn(word, q['question'])
+        self.assertNotIn('docs/backlog', q['question'])  # ids, counts and fixed words only
+        found = self.open_problem()
+        self.assertEqual(found['names'],
+                         [item, old, old.replace('designs/', 'designs/completed/')])
+        self.assertIn(f'AP design publish --flow {self.flow}', found['action'])
+
+    def test_a_merged_head_that_deleted_the_design_lacks_the_design_move(self):
+        row = self.merge_on_host()
+        wt = self.git.worktree
+        autopilot_epicgit.git(wt, 'rm', '-q', '--',
+                              self.DESIGN.replace('designs/', 'designs/completed/'))
+        autopilot_epicgit.git(wt, 'commit', '-qm', 'drop the design')
+        autopilot_epicgit.git(wt, 'push', '-q', 'origin', autopilot_epicgit.BRANCH)
+        row['head'] = self.git.head()
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        question = self.asks_for_parts()['question']
+        self.assertIn(mergedrequest.DESIGN_MOVE, question)
+        self.assertNotIn('stories', question)
+
+    def test_try_again_after_a_new_request_of_the_owner_ends_the_flow_with_it(self):
+        self.merge_on_host()
+        self.merged(self.git.work({'late.txt': 'x\n'}), '3')
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        q = self.asks_for_parts()
+        by_hand = steps.publish_epic(self.flow)  # it pushes, and it opens no new request
+        self.assertEqual((by_hand['pr'], len(self.requests.creates)), (None, 1))
+        url = f'{Requests.GH}200'
+        self.requests.add(url)
+        self.requests.rows[-1]['base'] = self.branch
+        self.answer(q, TRY_AGAIN)
+        self.head_checks(run_check('SUCCESS'))
+        self.go(2)  # the answer, then the base merge and the publish with the new request
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.flow_proof()[1]['url'], len(self.requests.creates)), (url, 1))
+
+    def test_a_dirty_worktree_ends_the_flow_with_no_worktree_problem_and_no_question(self):
+        self.merge_on_host()
+        path, before = self.dirty(), self.untouched()
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.is_done(self.settle())
+        self.assertEqual([row for row in retry.problems(self.flow).values()
+                          if row['class'] == 'worktree'], [])
+        self.assertEqual((self.open_questions(), self.untouched(), path.exists()),
+                         ([], before, True))
+
+    def test_a_publish_reads_the_merged_request_first(self):
+        self.merge_on_host()
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['proof'] = {}  # as a kill leaves it
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        with mock.patch.object(epicready, 'sync_due', return_value=False), \
+                mock.patch.object(steps, 'publish_epic', wraps=REAL_PUBLISH) as publish:
+            self.is_done(self.step())
+        publish.assert_not_called()
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def test_the_last_request_takes_a_complete_merged_request(self):
+        row = self.merge_on_host()
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['proof'] = {}
+        before = self.untouched()
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        waits = (epicready.WAIT, f'{prhost.LOOKUP_FAILED}: HTTP 502: Bad Gateway')
+        with mock.patch.object(epicready, 'prove', return_value=waits):
+            self.assertFalse(epicdirty.last_request(self.flow, flows.load_flow(self.flow)))
+        self.assertTrue(epicdirty.last_request(self.flow, flows.load_flow(self.flow)))
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['epic']['pr'], info['epic']['proof']['head'], self.untouched()),
+                         (row['url'], row['head'], before))
+        self.assertTrue(flowdone.epic_published(info))
+        self.assertEqual(self.notes(epicdirty.OPENED) + self.notes(epicdirty.NOT_OPENED), [])
+
+    def test_the_last_request_with_a_missing_part_writes_the_problem_and_opens_nothing(self):
+        self.merge_on_host()
+        self.merged(self.git.work({'late.txt': 'x\n'}), '3')
+        before = self.untouched()
+        self.assertTrue(epicdirty.last_request(self.flow, flows.load_flow(self.flow)))
+        self.assertIn('the merge of these stories: 3', self.open_problem()['what'])
+        self.assertEqual((self.untouched(), self.flow_proof()[1], self.open_questions()),
+                         (before, {}, []))
+
+    def test_a_failed_read_merges_no_base_and_asks_after_the_last_try(self):
+        self.merge_on_host()
+        before = self.untouched()
+        self.requests.view_errors += ['HTTP 502: Bad Gateway'] * 2
+        self.assertIsNone(self.go(2))
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.untouched(), len(self.open_problem()['tries'])),
+                         ('epic-publish', before, 2))
+        self.answer(q, TRY_AGAIN)
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.is_done(self.settle())
+        self.assertEqual(self.untouched(), before)
+
+    def test_a_live_session_holds_the_end_with_one_read_of_the_request_for_each_poll(self):
+        self.merge_on_host()
+        live = self.session('20261210-230000-run-live', 'run', '3', self.repo)
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        tick = self.clock()
+        with mock.patch.object(ciwait, 'POLL_S', 3600), \
+                mock.patch.object(prhost, 'find', wraps=prhost.find) as find:
+            self.assertIsNone(self.step())
+            reads = find.call_count
+            self.assertTrue(reads)
+            self.assertIsNone(self.go(3))
+            self.assertEqual(find.call_count, reads)
+            self.end(live)
+            tick(60)
+            self.is_done(self.step())
 
 
 class BaseLimit(GateCase):
