@@ -20,7 +20,7 @@ from urllib.parse import quote
 from . import cihost, common, journal
 from .flows import FlowError, edit_flow, load_flow
 from .ini import scrub
-from .remotes import remote_host, repo_args, safe_url, view_argv
+from .remotes import fetch_ref, remote_host, repo_args, safe_url, view_argv
 
 FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_request`)
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
@@ -217,13 +217,32 @@ def remember(flow, branch, base, url):
         info.pop('no_request', None)
 
 
-def epic_requests(folder, host, branch, url, first):
+def epic_requests(folder, host, branch, url, first, remote):
     """The requests of the epic branch, in each state, whose head is the commit first or comes
     after it, oldest first. So a request of another branch that had the same name does not count.
     The caller fetched the branch before. PrLookupError when the host cannot be read."""
-    found = [(at or 0, request) for request, at in listed(folder, host, branch, url)
-             if has_commit(folder, request['head'], first)]
+    found = []
+    for request, at in listed(folder, host, branch, url):
+        fetch_head(folder, host, remote, request)
+        if has_commit(folder, request['head'], first):
+            found.append((at or 0, request))
     return [request for _, request in sorted(found, key=lambda pair: pair[0])]
+
+
+def fetch_head(folder, host, remote, request):
+    """Take the head of the request from remote when the repository does not have it: the host can
+    keep a commit that no branch has any more. PrLookupError when it cannot: else a closed request
+    would not count."""
+    head = request['head']
+    if not head or common.run_quiet(['git', 'cat-file', '-e', f'{head}^{{commit}}'],
+                                    cwd=folder)[0] == 0:
+        return
+    number = request['url'].rstrip('/').rsplit('/', 1)[-1]
+    kind = 'pull' if host == 'github' else 'merge-requests'
+    code, out = fetch_ref(folder, remote, f'refs/{kind}/{number}/head')
+    if code != 0:
+        raise PrLookupError(f"cannot read the head of {request['url']}: {error_line(out, 160)}: "
+                            'check the network and the login, then run the same command again')
 
 
 def final_request_blocker(flow):
@@ -428,8 +447,11 @@ def proof(folder, host, url, base, head, merged=None):
     The request is open or merged, it goes into base, its head is head (the checked commit), and
     head holds each commit of merged: {story id: `merged_sha` of a done story}. A done story with
     no commit gives no proof. The proof is {'url', 'base', 'head', 'stories'}.
-    `temporary` is true for why of a failed read, and of a head that is an ancestor of head (the
-    host can show it for a short time after a push). Each other why is a problem for the owner.
+    `temporary` is true for why of a failed read, and of an open request whose head is an ancestor
+    of head (the host can show it for a short time after a push). Each other why is a problem for
+    the owner. The head of a merged request never moves: an epic (merged) accepts an older head
+    when only merge commits came after it (the base merges of the gate), and checks the stories
+    against it.
     """
     merged = dict(merged or {})
     try:
@@ -437,18 +459,21 @@ def proof(folder, host, url, base, head, merged=None):
     except PrLookupError as exc:
         return None, str(exc)
     found = request_of(host, item)
-    shown = found['head'] or ''
+    shown, why = found['head'] or '', None
     if found['state'] not in ('open', 'merged'):
         why = f"it is {found['state'] or 'in no known state'}"
     elif found['base'] != base:
         why = f"it goes into {found['base']}, not into {base}"
     elif shown != head:
-        if shown and common.run_quiet(['git', 'merge-base', '--is-ancestor', shown, head],
-                                      cwd=folder)[0] == 0:
+        older = has_commit(folder, head, shown) if shown else False
+        if older and found['state'] == 'open':
             return None, (f'{LOOKUP_FAILED}: the host still shows the older head {shown[:12]} of '
                           f'{url}, not {head[:12]}: run the same command again')
-        why = f"its head is {shown[:12] or 'not known'}, not the checked commit {head[:12]}"
-    else:
+        if older and merged and only_merges(folder, shown, head):
+            head = shown  # what the host merged
+        else:
+            why = f"its head is {shown[:12] or 'not known'}, not the checked commit {head[:12]}"
+    if why is None:
         unmerged = [sid for sid, sha in merged.items() if not sha]
         missing = unmerged or [sid for sid, sha in merged.items()
                                if not has_commit(folder, head, sha)]
@@ -457,6 +482,14 @@ def proof(folder, host, url, base, head, merged=None):
         why = ('these done stories have no merged commit' if unmerged
                else 'its head does not have the merge of these stories') + f": {', '.join(missing)}"
     return None, f'{NO_PROOF} {url}: {why}: look at the request on the host'
+
+
+def only_merges(folder, since, head):
+    """True when each commit of the first-parent line of head after since is a merge."""
+    code, out = common.run_quiet(
+        ['git', 'rev-list', '--first-parent', '--no-merges', '--max-count=1', f'{since}..{head}'],
+        cwd=folder, stderr=False)
+    return code == 0 and not out.strip()
 
 
 def set_text(folder, url, text):

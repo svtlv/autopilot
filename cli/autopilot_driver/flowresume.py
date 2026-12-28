@@ -64,7 +64,6 @@ from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
 
-MARK = RESUMING  # of flow.json: the sessions of a resume that is not complete
 ENDED_STEPS = ('done', 'failed', 'blocked')  # a story in one of these states takes no runner
 OLD_CONDUCTOR_S = 30  # the longest wait for an old conductor of a held flow: it ends at once
 WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}  # the state that a resume waits for
@@ -79,7 +78,7 @@ def refusal(info):
     if state in WAIT_STATES:
         return (f'flow {flow} is still {state}: a runner or a Git command works. Run AP flow '
                 f'status --flow {flow}, and resume it when it is {WAIT_STATES[state]}')
-    if state not in flows.HELD_STATES and MARK not in info:
+    if state not in flows.HELD_STATES and RESUMING not in info:
         return f'flow {flow} is {state}: only a paused or stopped flow can resume'
     return None
 
@@ -174,7 +173,7 @@ def mark(flow):
         with flows.edit_flow(flow) as info:
             halted = halt_sessions(info)
             info['superseded'] = list(dict.fromkeys([*(info.get('superseded') or []), *old]))
-            info[MARK] = list(dict.fromkeys([*(info.get(MARK) or []), *halted]))
+            info[RESUMING] = list(dict.fromkeys([*(info.get(RESUMING) or []), *halted]))
 
 
 def restore_record(flow):
@@ -256,7 +255,7 @@ def finish(flow):
     flow, or a flow with no mark: nothing. The working folder stays."""
     done = {'resumed': [], 'refused': []}
     revive_epic(flow)
-    for session in list((flows.load_flow(flow) or {}).get(MARK) or ()):
+    for session in list((flows.load_flow(flow) or {}).get(RESUMING) or ()):
         info = flows.load_flow(flow) or {}
         if info.get('state') in flows.HELD_STATES:  # a new stop or pause: it keeps the rest
             break
@@ -273,8 +272,8 @@ def finish(flow):
                                   common.one_line(line['reason']) if 'reason' in line else None)
         if not busy:
             with flows.edit_flow(flow) as info:
-                if session in (info.get(MARK) or ()):
-                    info[MARK] = [s for s in info[MARK] if s != session]
+                if session in (info.get(RESUMING) or ()):
+                    info[RESUMING] = [s for s in info[RESUMING] if s != session]
     return done
 
 
@@ -284,7 +283,7 @@ def revive_epic(flow):
     info = flows.load_flow(flow) or {}
     epic = info.get('epic') or {}
     folder, branch = epic.get('worktree'), epic.get('branch')
-    if MARK not in info or info.get('state') in flows.HELD_STATES \
+    if RESUMING not in info or info.get('state') in flows.HELD_STATES \
             or not folder or not branch or os.path.isdir(folder):
         return
     try:
@@ -447,11 +446,11 @@ def drop_mark(flow):
     """The resume of an open flow is complete: its mark goes. A held flow keeps it, and so does a
     flow with a session that is left (a busy one)."""
     info = flows.load_flow(flow) or {}
-    if MARK not in info or info[MARK] or info.get('state') in flows.HELD_STATES:
+    if RESUMING not in info or info[RESUMING] or info.get('state') in flows.HELD_STATES:
         return
     with flows.edit_flow(flow) as info:
-        if not info.get(MARK) and info.get('state') not in flows.HELD_STATES:
-            info.pop(MARK, None)
+        if not info.get(RESUMING) and info.get('state') not in flows.HELD_STATES:
+            info.pop(RESUMING, None)
 
 
 def settle(flow):
@@ -460,7 +459,7 @@ def settle(flow):
     finish(flow)  # before the drop: it reads the mark
     drop_mark(flow)
     info = flows.load_flow(flow) or {}
-    return bool(info.get(MARK)) and info.get('state') not in flows.HELD_STATES
+    return bool(info.get(RESUMING)) and info.get('state') not in flows.HELD_STATES
 
 
 def restart_nudges(flow):

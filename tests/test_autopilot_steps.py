@@ -571,6 +571,23 @@ class FlowCleanup(EpicRepo):
         self.assertNotEqual(code, 0)
         self.assertEqual((self.flow_json(flow).get('publish'), self.gh()), (None, []))
 
+    def test_a_base_branch_that_is_gone_opens_no_final_request(self):
+        flow, wt, name = self.simple_run()
+        for where, base, wanted in (
+                ('local', 'gone', 'gone is not a branch of this repository'),
+                ('remote', self.branch, f'the base branch {self.branch} of the flow is not on')):
+            with self.subTest(where=where):
+                with flows.edit_flow(flow) as info:
+                    info['base_branch'] = base
+                if where == 'remote':
+                    git(self.remote, 'update-ref', '-d', f'refs/heads/{self.branch}')
+                code, out = self.ap('publish', name, cwd=wt, ok=False)
+                self.assertNotEqual(code, 0)
+                self.assertIn(wanted, out['error'])
+                info = self.flow_json(flow)
+                self.assertEqual((info.get('publish'), info.get('no_request'), info['state'],
+                                  self.creates()), (None, None, 'active', 0))
+
     def test_a_kill_between_the_publish_and_its_proof_does_not_end_the_flow(self):
         flow, wt, name = self.simple_run()
         env = {**self.env, 'AUTOPILOT_CRASH_AT': 'publish.recorded'}

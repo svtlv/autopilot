@@ -294,7 +294,7 @@ def host_requests(repo, access, branch, first):
             raise FlowError(f'git fetch of {branch} failed: {prhost.error_line(out, 160)}: run '
                             'flow rebuild again')
     try:
-        return prhost.epic_requests(repo, access['host'], branch, access['url'], first)
+        return prhost.epic_requests(repo, access['host'], branch, access['url'], first, remote)
     except prhost.PrLookupError as exc:
         raise FlowError(str(exc))
 
@@ -465,7 +465,7 @@ def from_branches(flow, repo, epic, asked, take_over):
         copy_configs(repo, wt, keep=True)
         common.crash_point('rebuild.epic')
         record.update(worktree=wt, base=base)
-        extra = {'took_over': old_id} if old else {}
+        extra = {}
         if request:  # an empty proof: the flow is not done before a proof of this request
             extra['requests'] = {branch: dict(
                 prhost.request_entry(branch, request['base'], request['url']),

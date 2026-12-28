@@ -279,7 +279,7 @@ class NoReply(SimpleCase):
         self.step()
         self.end_session('failed')
         old = questions.add(self.flow, conductrec.LABEL,
-                            conductstory.ask_text('plan', self.flow, simplestory.SIMPLE_ID,
+                            conductasks.stage_text('plan', self.flow, simplestory.SIMPLE_ID,
                                                   self.sdir.name),
                             'the plan session ended with no plan', conductstory.ASK_KEY,
                             options=[conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],

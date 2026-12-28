@@ -68,7 +68,7 @@ no step: the conductor continues at the step of its record.
 
 A requeue starts the conductor again. When `AP design step <id> --flow <flow>
 --state queued` runs after the conductor ended, the driver opens the flow and
-starts a new conductor. It refuses a stopped flow, a final request that is
+starts a new conductor. It refuses a paused or stopped flow (use `flow resume` first), a final request that is
 merged or cannot be read, and a story that waits for a `failed` or `blocked`
 story. For a request that cannot be read, check the network and the `gh` or
 `glab` login, then run the command again. When a kill stops this, or a

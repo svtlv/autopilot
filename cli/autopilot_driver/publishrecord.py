@@ -15,16 +15,16 @@ def record_simple(flow, **published):
     """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
     its state. `draft` is there when this publish wants a draft: the end of the flow keeps it.
     `ready` is there when it wants one and the request is not a draft. A
-    complex flow and a flow without flow.json record nothing."""
-    info = load_flow(flow)
-    if info is None or info.get('kind') == 'complex':
-        return
+    complex flow and a flow without flow.json record nothing: False."""
+    if simple_flow(flow) is None:
+        return False
     try:
         with edit_flow(flow) as info:
             info['publish'] = published
             info.pop('no_request', None)
     except (FlowError, common.LockTimeout) as exc:
         die(f'published, but could not record it in flow.json: {exc}')
+    return True
 
 
 def simple_flow(flow):

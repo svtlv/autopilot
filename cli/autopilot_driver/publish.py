@@ -258,15 +258,13 @@ def push_run(args, sdir, meta, st, story, ops):
             except (FlowError, common.LockTimeout) as exc:
                 die(f'published, but could not record it in flow.json: {exc}')
         elif url:
-            proves = simple_flow(meta.get('flow')) is not None
-            record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
-                          remote=out.get('remote'), session=sdir.name,
-                          done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
-                          **({'proof': {}} if proves else {}),
-                          **({'draft': True} if reasons else {}),
-                          # wanted, but a reused request stayed ready, or the host has no drafts
-                          **({'ready': True} if reasons and not draft else {}))
-            if proves:
+            if record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
+                             remote=out.get('remote'), session=sdir.name,
+                             done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
+                             proof={},
+                             **({'draft': True} if reasons else {}),
+                             # wanted, but a reused request stayed ready, or the host has no drafts
+                             **({'ready': True} if reasons and not draft else {})):
                 common.crash_point('publish.recorded')  # the flow is not done with no proof
                 unproved = prove_simple(meta['flow'], folder, host, url, base, local)
         because = '; '.join(reasons) if draft else ''

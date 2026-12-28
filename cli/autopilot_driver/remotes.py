@@ -229,9 +229,14 @@ def push_target(folder, remote):
 def fetch_pushed(folder, remote, branch, timeout=300):
     """`git fetch` of branch from the place where a push to remote goes: (code, output). A commit
     that `remote_sha` found there is not always at the fetch URL of the remote (`pushurl`)."""
+    return fetch_ref(folder, remote, f'refs/heads/{branch}', timeout)
+
+
+def fetch_ref(folder, remote, ref, timeout=300):
+    """`fetch_pushed` of a full ref name."""
     target, env = push_target(folder, remote)
-    return common.run_quiet(['git', 'fetch', target, f'refs/heads/{branch}'], cwd=str(folder),
-                            timeout=timeout, env=env)
+    return common.run_quiet(['git', 'fetch', target, ref], cwd=str(folder), timeout=timeout,
+                            env=env)
 
 
 def remote_read(folder, remote, branch):

@@ -27,9 +27,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import autopilot_epicgit  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changeresume, changerun, changes, cihost, cli, common, conductentry, conductlaunch, conductor,
-    conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidejob, decidelost,
+    conductprompt, conductrec, conductsimple, conductstart, conductstory, decide, decideask, decidecheck, decidejob, decidelost,
     decideroute, decidestore, delivery, endpass, epicexplain, flowcmd, flowdone, flowhalt, flowreopen,
-    flowresume, flows, guard, qnudge, questions, sessions, side, simpledecide, simpleexplain,
+    flowresume, flows, guard, journal, qnudge, questions, sessions, side, simpledecide, simpleexplain,
     steps, wakeplan, watchdogjob, worktree)
 from autopilot_driver.answers import prompt_key  # noqa: E402
 from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
@@ -427,6 +427,27 @@ class Reask(ResumeCase):
         self.assertEqual(self.resume(), [])
         self.assertEqual(self.open_from(decideask.DRIVER), [])
 
+    def test_a_replaced_decision_asks_the_question_of_the_new_one(self):
+        rec, _ = self.gave_up_decision()
+        new = self.begin('design-format', {'file': EPIC_REL}, decision_tests.SECRET_TEXT)
+        decidestore.save_pointer(self.flow, rec['id'], {'state': 'replaced', 'ref': new['ref']})
+        self.stop_flow()
+        added = self.resume()
+        self.assertEqual(len(added), 1)
+        self.assertNotEqual(added[0], new['driver_question'])
+        self.assertEqual(self.saved(new)['driver_question'], added[0])
+        self.assertEqual(self.saved(rec)['driver_question'], rec['driver_question'])
+
+    def test_a_question_that_cannot_be_added_again_is_a_log_note(self):
+        rec, old = self.asked_decision()
+        self.stop_flow()
+        with mock.patch.object(questions, 'add', side_effect=questions.QuestionError('no')):
+            self.assertEqual(self.resume(), [])
+        self.assertEqual(self.saved(rec)['qid'], old)
+        note = self.flow_log('autopilot')[-1]
+        self.assertEqual((note['text'], note['reason']),
+                         (f"no new question for decision {rec['ref']}", 'QuestionError'))
+
     def test_a_prompt_decision_gets_no_question(self):
         rec = self.begin(text=decision_tests.SECRET_TEXT)
         conductrec.update(self.flow, handled={'no-such-session:p1': rec['ref']},
@@ -673,6 +694,14 @@ class Open(CommandCase):
                 self.assertRaisesRegex(flows.FlowError, 'stays held'):
             self.resume_flow()
         self.assertEqual((self.state_of_flow(), self.starts), ('stopped', []))
+
+    def test_a_conductor_that_does_not_start_is_named_and_the_flow_stays_open(self):
+        self.halted()
+        with mock.patch.object(conductlaunch, 'start', side_effect=OSError('no launch')):
+            out = self.resume_flow()
+        self.assertEqual((out['conductor'], out['state']), ('not started', 'active'))
+        self.assertIn('no launch', out['error'])
+        self.assertNotIn('resuming', self.info())
 
     def test_a_pending_flow_gets_no_conductor(self):
         self.flow = flows.start_flow(None, 'add caching', str(self.repo))['flow']
@@ -1308,6 +1337,28 @@ class Left(SessionCase):
         log = (common.flow_dir(self.flow) / 'decisions.jsonl').read_text(encoding='utf-8')
         self.assertNotIn('sk-live', log)
 
+    def test_a_failed_start_is_a_refusal_with_no_secret_and_the_next_session_goes_on(self):
+        stories = self.epic(('1', '2', '3'))
+        for sid in stories:
+            self.session(f's{sid}', repo=stories[sid]['worktree'], step=int(sid))
+        self.stop_flow()
+        secret, real = decision_tests.SECRET_TEXT, flowresume.control.resume_session
+
+        def start(sdir, meta):
+            if sdir.name == 's1':
+                common.die(secret)  # a SystemExit, as of a failed `AP resume`
+            if sdir.name == 's2':
+                raise journal.JournalError(secret)
+            return real(sdir, meta)
+        with mock.patch.object(flowresume.control, 'resume_session', start):
+            out = self.resume_flow()
+        self.assertEqual(out['refused_sessions'],
+                         [{'session': sid, 'reason': f'AP resume {sid} shows the error'}
+                          for sid in ('s1', 's2')])
+        self.assertEqual(list(self.resumed(out)), ['s3'])
+        log = (common.flow_dir(self.flow) / 'decisions.jsonl').read_text(encoding='utf-8')
+        self.assertNotIn('sk-live', json.dumps(out) + log)
+
     def test_the_removed_epic_worktree_comes_back(self):
         self.epic(('1',))
         holder = Path(os.path.realpath(tempfile.mkdtemp()))
@@ -1525,6 +1576,17 @@ class AskedInPause(ResumeCase):
         self.assertEqual((view['outcome'], view.get('qid')), ('asked', qid))
         self.assertEqual((q['state'], q['session']), ('open', 'p2'))
         self.assertEqual(q['kept_answer']['choice'], 2)
+
+    def test_a_question_that_is_no_review_of_this_draft_does_not_count(self):
+        rec, qid = self.paused_prompt(draft=True)
+        self.resumed()  # p2 goes on with p1
+        q = self.question(qid)
+        self.assertEqual(decidecheck.question_open(rec, {'qid': qid}), (True, None))
+        for change in ({'kind': 'choice'}, {'question': 'Which?'}, {'session': 'p9'},
+                       {'session': 'p1', 'prompt_id': 2}):  # p1 with another prompt
+            with self.subTest(change=change):
+                questions.save(dict(q, **change))
+                self.assertEqual(decidecheck.question_open(rec, {'qid': qid}), (False, 'question'))
 
     def test_the_answer_to_a_flow_question_of_the_pause_counts(self):
         rec = self.begin('plan-change', {'story': 'simple', 'file': PLAN_REL})

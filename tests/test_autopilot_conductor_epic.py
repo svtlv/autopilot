@@ -965,6 +965,40 @@ class Proof(PushedCase):
         self.requests.head = self.git.remote_head
         self.is_proven()
 
+    def merge_on_host(self):
+        """The owner merges the open request while the gate waits, and the base moves: the gate
+        then merges the base into the epic branch, after the head of the request."""
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        row.update(state='merged', head=self.git.remote_head())
+        self.git.move_base({'base.txt': 'x\n'})
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None  # the next pass reads the base again
+        return row
+
+    def test_a_request_merged_before_a_base_merge_of_the_gate_still_ends_the_flow(self):
+        row = self.merge_on_host()
+        self.assertIsNone(self.step())  # the base merge: the branch is after the request head
+        self.assertNotEqual(self.git.remote_head(), row['head'])
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.is_done(self.settle())
+        self.assertEqual((self.flow_proof()[1]['head'], len(self.requests.creates)),
+                         (row['head'], 1))
+
+    def test_a_merged_request_without_a_later_commit_asks_and_does_not_wait(self):
+        self.merge_on_host()
+        self.git.work({'late.txt': 'x\n'})  # no merge: the request does not have this work
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        for _ in range(6):
+            if self.open_questions():
+                break
+            self.assertIsNone(self.step())
+            self.head_checks(run_check('SUCCESS'), state='MERGED')
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.flow_proof()[0]), ('epic-user', 'active'))
+        self.assertIn('cannot prove', q['question'])
+
     def asks_about_the_proof(self):
         """Passes until the question about the proof comes; the question and the tries."""
         for _ in range(5):

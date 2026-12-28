@@ -25,6 +25,7 @@ from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
     delivery, endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, journal, loginwait,
     prhost, qnudge, questions, recover, side, termreport, termwatch, watch)
+from autopilot_driver.supervisor.pause import PauseMixin  # noqa: E402
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -162,6 +163,38 @@ class Pause(PauseCase):
         with mock.patch.object(flowcmd, 'set_halt', check):
             flowcmd.pause_flow(self.flow)
         self.assertEqual(held, [True])
+
+
+    def test_a_stop_request_that_fails_is_an_entry_with_the_error(self):
+        self.session(RUN)
+        with mock.patch.object(flowcmd, 'stop_session', side_effect=OSError('the disk is full')):
+            out = flowcmd.pause_flow(self.flow)
+        self.assertEqual((out['sessions'], out['state']),
+                         ([{'session': RUN, 'error': 'the disk is full'}], 'pausing'))
+
+    def test_a_replaced_run_and_a_run_that_the_user_stopped_get_no_pause(self):
+        run = self.session(RUN, status='stopped')
+        conductrec.update(self.flow)
+        conductrec.update_change(self.flow, 'simple', phase='revising', session=RUN)
+        self.assertEqual(flowcmd.batch_runs(self.info()), [RUN])
+        common.log_decision(run, kind='note', by='user', text='stop after the current task')
+        self.assertEqual(flowcmd.batch_runs(self.info()), [])
+        (run / 'decisions.jsonl').unlink()
+        self.session(PLAN, status='done', restore_from=RUN)
+        self.assertEqual(flowcmd.batch_runs(self.info()), [])
+
+
+class OnlyWaits(unittest.TestCase):
+    """`runner_waits`: a pause stops at once only a runner that does no work."""
+
+    def test_a_limit_wait_that_ended_is_no_wait(self):
+        ahead, past = common.now() + DAY, common.now() - 1
+        for retry_at, kept, waits in ((ahead, False, True), (past, False, False),
+                                      (ahead, True, False)):
+            with self.subTest(past=retry_at == past, kept=kept):
+                limit = {'handled_by': 'ralphex', 'next_retry_at': retry_at}
+                sup = types.SimpleNamespace(state={'limit': limit}, limit_kept=kept)
+                self.assertIs(PauseMixin.runner_waits(sup), waits)
 
 
 class Settle(PauseCase):
@@ -391,6 +424,15 @@ class Settle(PauseCase):
         with mock.patch.object(flowcmd, 'open_batch', return_value=True), \
                 mock.patch.object(flowcmd.changeapply, 'route', route):
             self.assertFalse(flowcmd.refuse_changes(self.flow))
+        self.assertEqual(seen, [True, True])
+        self.edit_flow_json(self.flow, state='active')  # resumed: nothing is refused
+        for batch in (False, True):
+            with self.subTest(batch=batch), \
+                    mock.patch.object(flowcmd.changes, 'pending', return_value=[{'id': 'c1'}]), \
+                    mock.patch.object(flowcmd.changes, 'refuse', refuse), \
+                    mock.patch.object(flowcmd.changeapply, 'route', route), \
+                    mock.patch.object(flowcmd, 'open_batch', return_value=batch):
+                self.assertFalse(flowcmd.refuse_changes(self.flow))
         self.assertEqual(seen, [True, True])
 
     def test_a_git_command_or_a_child_of_a_killed_publish_keeps_the_flow_pausing(self):
@@ -693,6 +735,12 @@ class OwnerStop(PauseCase):
         with self.assertRaisesRegex(flows.FlowError, 'not running'):
             control.stop_session(ended, after_task=True, owner=True)
         self.assertFalse(guard.owner_stopped(ended))
+        lost = self.session('r3')  # a run whose supervisor is gone, with no end status
+        st = common.read_json(lost / 'state.json')
+        common.write_json(lost / 'state.json', dict(st, status='running', pid=None))
+        with self.assertRaisesRegex(flows.FlowError, 'not running'):
+            control.stop_session(lost, after_task=True, owner=True)
+        self.assertFalse(guard.owner_stopped(lost))
 
 
 class SupervisorWaits(login_case.LoginCase):

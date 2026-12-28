@@ -4,6 +4,7 @@ how the test fence keeps it away from every other repository.
 Each test makes its own temporary repository and state folder and sets the fence to the folder
 that holds them. It deletes only those.
 """
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductpush, decidestore, epicdirty, epicmerge, epicsync, finalpr, flowresume,
-    flows, guard, mirror, publish, rebuild, side, steps, supervisor, watch, worktree)
+    flows, gitlock, guard, mirror, publish, rebuild, side, steps, supervisor, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -480,6 +481,24 @@ class Takeover(EpicRepo):
         with self.assertRaisesRegex(flows.FlowError, NEW):
             call()
 
+    def test_a_request_head_that_only_the_host_has_is_fetched_and_counts(self):
+        old, _ = self.start()
+        self.merged_story(old, '1')
+        self.stop(old)
+        other = Path(self.tmp.name) / 'other'  # the host adds a commit that no branch keeps
+        git(Path(self.tmp.name), 'clone', '-q', str(self.remote), str(other))
+        git(self.repo, 'push', '-q', str(self.remote), EPIC)
+        git(other, 'fetch', '-q', 'origin', EPIC)
+        git(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty',
+            '-m', 'update', '--no-gpg-sign')  # on the clone's default branch
+        git(other, 'checkout', '-q', '--detach', 'FETCH_HEAD')
+        git(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty',
+            '-m', 'update the branch', '--no-gpg-sign')
+        git(other, 'push', '-q', 'origin', 'HEAD:refs/pull/7/head')
+        url = self.add_request(7, 'CLOSED', self.branch, git(other, 'rev-parse', 'HEAD'))
+        out = self.take(take_over=True)
+        self.assertEqual(out['request'], url)
+
     def test_a_stopped_flow_needs_the_option_and_then_changes_nothing(self):
         old, _ = self.start()
         self.merged_story(old, '1')
@@ -694,6 +713,105 @@ class Takeover(EpicRepo):
             out = self.take(take_over=True)
             self.assertEqual((out['took_over'], out['request']), (old, url))
             self.assertEqual(self.flow_json(NEW)['requests'][EPIC]['source'], 'mirror')
+
+    def test_a_held_lock_or_a_change_before_the_locks_refuses_the_takeover(self):
+        old, _ = self.start()
+        self.story(old, '1', {'1.txt': '1\n'})
+        self.ap('design', 'publish', '--flow', old)
+        self.stop(old)
+        for lock in (gitlock.git_lock(old), gitlock.publish_lock(old, '1')):
+            with lock, self.assertRaisesRegex(flows.FlowError, f'a command of flow {old} works now'):
+                self.take(take_over=True)
+            self.nothing_moved(old)
+        real = rebuild.old_locks
+
+        def new_commit():
+            self.work(self.epic_wt(old), {'late.txt': 'late\n'})
+
+        def new_record():
+            with flows.edit_flow(old) as info:
+                info['requests'][EPIC]['url'] = 'https://github.com/o/r/pull/99'
+
+        for change in (new_commit, new_record):
+            def locks(*args, change=change):
+                change()
+                return real(*args)
+            with self.subTest(change=change.__name__), \
+                    unittest.mock.patch.object(rebuild, 'old_locks', locks):
+                with self.assertRaisesRegex(flows.FlowError, 'changed meanwhile'):
+                    self.take(take_over=True)
+                self.nothing_moved(old)
+
+    def test_an_owner_mark_of_another_flow_refuses_each_write(self):
+        other = 'flow-20261228-100000-else'
+        old, _ = self.start()
+        wt, _ = self.story(old, '1', {'1.txt': '1\n'})
+        flow_json = self.state / 'flows' / old / 'flow.json'
+
+        def written():
+            return (flow_json.read_bytes(), self.head(EPIC), self.remote_sha(EPIC),
+                    self.creates(), wt.is_dir())
+
+        for branch in (EPIC, self.flow_json(old)['steps']['1']['branch']):
+            git(self.repo, 'config', worktree.owner_key(branch), other)
+            wanted = f'belongs to the flow {other} now'
+            for argv, state in ((('design', 'publish'), 'active'),
+                                (('design', 'merge', '1'), 'active'),
+                                (('flow', 'resume'), 'stopped')):
+                with self.subTest(branch=branch, argv=argv):
+                    self.stop(old, state)
+                    before = written()
+                    code, error = self.ap(*argv, '--flow', old, ok=False)
+                    self.assertNotEqual(code, 0)
+                    self.assertIn(wanted, error['error'])
+                    self.assertEqual(written(), before)
+            with self.subTest(branch=branch, argv='cleanup'):
+                before = written()
+                with self.assertRaisesRegex(flows.FlowError, wanted):
+                    cleanup.clean_story(old, '1')
+                self.assertEqual(written(), before)
+            git(self.repo, 'config', worktree.owner_key(branch), old)
+
+    def test_each_other_refusal_of_a_takeover_moves_nothing(self):
+        old, _ = self.start()
+        self.stop(old)
+        git(self.repo, 'branch', 'develop')
+        for name, patched, kwargs, wanted in (
+                ('base', None, {'base': 'develop'},
+                 f'--base develop differs from the base {self.branch} of flow {old}'),
+                ('read', ('remote_read', (None, 'boom')), {}, 'cannot read the branches of origin'),
+                ('fetch', ('fetch_pushed', (1, 'boom')), {}, f'git fetch of {EPIC} failed')):
+            with self.subTest(name), (unittest.mock.patch.object(
+                    rebuild, patched[0], return_value=patched[1]) if patched
+                    else contextlib.nullcontext()):
+                with self.assertRaisesRegex(flows.FlowError, wanted):
+                    self.take(take_over=True, **kwargs)
+                self.nothing_moved(old)
+        head = git(self.repo, 'symbolic-ref', 'HEAD')
+        git(self.repo, 'symbolic-ref', 'HEAD', f'refs/heads/{EPIC}')  # no file changes
+        with self.assertRaisesRegex(flows.FlowError, 'is checked out in the main checkout'):
+            self.take(take_over=True)
+        self.nothing_moved(old)
+        git(self.repo, 'symbolic-ref', 'HEAD', head)
+
+        def kill(name):
+            if name == 'rebuild.taken':
+                raise KeyboardInterrupt
+        with unittest.mock.patch.object(common, 'crash_point', kill), \
+                self.assertRaises(KeyboardInterrupt):
+            self.take(take_over=True)
+        # the old record names NEW now, and the branches still have the old owner
+        with self.assertRaisesRegex(flows.FlowError, f'the flow {NEW} took over flow {old}'):
+            self.take('flow-20261228-100000-more', take_over=True)
+        git(self.repo, 'branch', 'epic/other')
+        with self.assertRaisesRegex(flows.FlowError, f'takes over the branch {EPIC}'):
+            self.take(epic='epic/other')
+        third = flows.start_flow('simple', 'another task', str(self.repo))['flow']
+        git(self.repo, 'config', worktree.owner_key(EPIC), third)
+        with self.assertRaisesRegex(flows.FlowError, f'belongs to the flow {third}'):
+            self.take()
+        self.assertIsNone(flows.load_flow(NEW))
+        self.assertEqual(worktree.branch_owner(self.repo, EPIC), third)
 
     def test_a_running_create_of_the_old_flow_refuses_the_takeover(self):
         old, _ = self.start()
