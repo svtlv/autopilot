@@ -374,7 +374,7 @@ def mark_landed(flow, items, folder, branch):
                                   'merged': time.strftime('%Y-%m-%d %H:%M:%S')})
 
 
-def land_items(flow, folder, steps=None):
+def land_items(flow, folder, steps=None, before=None):
     """Bring the backlog items of the flow that no story merge brings into the integration
     worktree folder and its README (design publish).
 
@@ -382,9 +382,14 @@ def land_items(flow, folder, steps=None):
     done, failed, blocked or queued; the stored text is written when its file is missing.
     Each landed item becomes `merged` in the flow record. Returns the landed items:
     finding_key, file, written, readme.
+
+    All new texts are made first. before(texts, landed) records them (`publishwrites.land`):
+    texts {path: bytes} has each file of the landed items and the README, a file that changes
+    with its new bytes. Then each changed file is written atomically.
     """
     folder = Path(folder)
-    landed = []
+    landed, texts, readme = [], {}, None
+    nav = f'{BACKLOG_DIR}/{README}'
     with common.file_lock(common.flow_dir(flow, create=True) / 'backlog.lock'):
         record = load_record(flow)
         for key, entry in record['items'].items():
@@ -396,19 +401,32 @@ def land_items(flow, folder, steps=None):
                 state = (steps or {}).get(str(owner), {}).get('state')
                 if owner is not None and state not in ('done',) + LOST_STEP_STATES:
                     continue  # an active step: its merge brings the item
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with open(path, 'w', encoding='utf-8', newline='') as fh:
-                    fh.write(entry['text'])
+                texts[entry['file']] = entry['text'].encode('utf-8')
                 written = True
             elif entry.get('state') == 'pending' and parse_item(path).get('finding_key') != key:
                 continue  # the name holds another item: this one stays pending, not lost
-            readme = readme_add(folder, entry['worth'], entry['title'], Path(entry['file']).name,
-                                entry['priority'])
+            else:
+                texts[entry['file']] = path.read_bytes()
+            if readme is None and (folder / nav).is_file():
+                readme = (folder / nav).read_bytes().decode('utf-8')
+            new = readme_text(readme_template() if readme is None else readme, entry['worth'],
+                              entry['title'], Path(entry['file']).name, entry['priority'])
+            readme = readme if new is None else new
             entry.update(state='merged', merged=time.strftime('%Y-%m-%d %H:%M:%S'),
                          **({'written_by': 'design publish'} if written else {}))
             landed.append({'finding_key': key, 'file': entry['file'], 'written': written,
-                           'readme': readme})
+                           'readme': 'exists' if new is None else 'added'})
         if landed:
+            if readme is not None:
+                texts[nav] = readme.encode('utf-8')
+            if before:
+                before(texts, landed)
+            changed = [p for p, data in texts.items()
+                       if not (folder / p).is_file() or (folder / p).read_bytes() != data]
+            for n, path in enumerate(changed):
+                common.atomic_write(folder / path, texts[path])
+                if not n:
+                    common.crash_point('design-publish.writing')
             write_json(record_path(flow), record)
     return landed
 

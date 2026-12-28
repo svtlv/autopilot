@@ -1,7 +1,9 @@
-"""The tolerant readers of the state files: one JSON file and a JSON-lines log. common keeps
-their names, so every module reads through common."""
+"""The tolerant readers of the state files (one JSON file and a JSON-lines log) and the name of
+the temporary file of a state write. common keeps their names, so every module uses them through
+common."""
 import json
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -24,6 +26,12 @@ def read_json(path, default=None):
                 return default
             time.sleep(0.02)
     return default
+
+
+def temp_path(path):
+    """The hidden temporary file of `common.atomic_write` for path, in this process and thread."""
+    path = Path(path)
+    return path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
 
 
 def read_jsonl(path, tail=None):

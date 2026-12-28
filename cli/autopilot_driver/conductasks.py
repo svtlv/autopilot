@@ -40,8 +40,8 @@ WITH_NO_PROOF = {
                    'find out why the check does not end', 'unfinished'),
     'skip-refused': ('the host does not accept a skipped required check',
                      'run the skipped check, or change the rule of the branch', 'skipped'),
-    'closed': ('the pull request was closed with no merge',
-               'open the pull request again, or run the publish command by hand', None),
+    'closed': ('the pull request is not open, and no merge of it has this commit',
+               'open the request again or a new one, or run the publish command by hand', None),
     'unknown': ('the driver could not read the checks from the host',
                 'look at the login of gh or glab and at the pull request', None),
     'no-network': ('the network was off for `network_wait`, so nobody could read the checks',
@@ -60,6 +60,9 @@ EPIC_USER = 'epic-user'  # only the user can act on the final pull request (the 
 # the `why` of `epic-user` for a final request with no proof (`prhost.proof`): its own texts
 UNPROVED = 'unproved'
 UNPROVED_REASON = f'the driver cannot prove the final pull request of the epic; {LOG}'
+# the `why` of `epic-user` for a merged final request that lacks a part (`mergedrequest`)
+MERGED_PARTS = 'merged-parts'
+MERGED_REASON = f'the merged final pull request of the epic lacks a part; {LOG}'
 GO_ON = 2  # the number of `Try again`: a timer takes it one time
 EPIC_ASKS = {  # why: (options, reason, the number of the recommended option or None)
     EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, or the base could not be '
@@ -129,8 +132,14 @@ def ask_text(why, flow, sid):
     return f'{text} Stop the flow, or try again?'
 
 
-def epic_text(why, flow):
-    """The fixed text of a driver question of the epic step."""
+def epic_text(why, flow, parts=''):
+    """The fixed text of a driver question of the epic step. parts: the words of the parts that a
+    merged request lacks (`mergedrequest.words`), for `MERGED_PARTS`."""
+    if why == MERGED_PARTS:
+        return (f'The final pull request of the epic of flow {flow} is merged, but it lacks a part: '
+                f'{parts}. Run `AP design publish --flow {flow}`, open a new request of the epic '
+                'branch on the host, then answer `Try again`. Do not merge the new request '
+                'before the flow is done. Stop the flow, or try again?')
     if why in (CI, MERGE):
         return epic_fix_text(why, flow)
     if why == UNPROVED:

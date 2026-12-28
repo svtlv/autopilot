@@ -18,9 +18,9 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
-    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes,
-    report, reportfacts, steps, termreport)
+    cicommit, ciwait, cleanup, common, conductasks, conductci, conductepic, conductpush,
+    decidecheck, designstart, epicdirty, epicmerge, flowdone, flows, hostenv, journal, netwait,
+    place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -419,6 +419,78 @@ class Merge(EpicRepo):
         with self.assertRaisesRegex(flows.FlowError, 'still has the commit that conflicted'):
             epicmerge.merge_step(flow, '2')
         self.assertEqual(len(self.merges(flow)), 1)
+
+    def pushed_elsewhere(self, branch):
+        """A new commit of branch on the remote that this repository does not have."""
+        sha = git(self.remote, '-c', 'user.name=other', '-c', 'user.email=other@example.com',
+                  'commit-tree', f'{branch}^{{tree}}', '-p', f'refs/heads/{branch}', '-m', 'a fix')
+        git(self.remote, 'update-ref', f'refs/heads/{branch}', sha)
+        return sha
+
+    def test_a_commit_after_the_publish_stops_the_merge_until_a_new_publish(self):
+        flow, _ = self.start()
+        wt, name = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        sha = self.pushed_elsewhere(branch)
+        with self.assertRaises(flows.FlowError) as caught:
+            epicmerge.merge_step(flow, '1')
+        for part in (sha[:12], str(wt), f'AP publish {name} --step 1'):
+            self.assertIn(part, str(caught.exception))
+        self.assertEqual(self.merges(flow), [])
+        git(wt, 'pull', '-q', '--ff-only', 'origin', branch)
+        self.publish(name, wt)
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+        git(self.repo, 'merge-base', '--is-ancestor', sha, EPIC)  # raises when the epic lacks it
+
+    def test_an_unreadable_story_branch_stops_the_merge_and_a_deleted_one_does_not(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        read = epicmerge.remote_sha
+        with unittest.mock.patch.object(
+                epicmerge, 'remote_sha',
+                lambda folder, remote, name: None if name == branch else read(folder, remote, name)):
+            with self.assertRaisesRegex(flows.FlowError,
+                                        f'cannot read the branch {re.escape(branch)}'):
+                epicmerge.merge_step(flow, '1')
+        self.assertEqual(self.merges(flow), [])
+        git(self.remote, 'update-ref', '-d', f'refs/heads/{branch}')  # the host deleted it
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+
+    def test_a_story_branch_that_the_epic_already_has_does_not_stop_the_merge(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        git(self.remote, 'update-ref', f'refs/heads/{branch}',
+            git(self.remote, 'rev-parse', f'refs/heads/{EPIC}'))
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+
+    def test_a_newer_story_commit_that_cannot_be_fetched_stops_the_merge(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        self.pushed_elsewhere(branch)
+        with unittest.mock.patch.object(epicmerge, 'fetch_pushed', return_value=(1, 'no')), \
+                self.assertRaisesRegex(flows.FlowError,
+                                       f'cannot read the branch {re.escape(branch)}'):
+            epicmerge.merge_step(flow, '1')
+        self.assertEqual(self.merges(flow), [])
+
+    def test_a_stopped_merge_reads_the_story_branch_until_its_merge_commit_exists(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        self.story(flow, '2', {'two.txt': 'two\n'})
+        branch = git(wt, 'branch', '--show-current')
+        self.interrupt(flow, 'merge_commit')  # a kill before the merge commit
+        sha = self.pushed_elsewhere(branch)
+        with self.assertRaisesRegex(flows.FlowError, sha[:12]):
+            epicmerge.merge_step(flow, '1')
+        [settled] = epicmerge.merge_step(flow, '2')['settled']  # nor does another merge finish it
+        self.assertIn(sha[:12], settled['error'])
+        git(self.remote, 'update-ref', f'refs/heads/{branch}', git(wt, 'rev-parse', 'HEAD'))
+        self.interrupt(flow, 'push_branch')  # a kill after the merge commit
+        self.pushed_elsewhere(branch)
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
 
 
 class FlowCleanup(EpicRepo):
@@ -1063,6 +1135,29 @@ class PublishRules(PublishRulesBase):
         story = self.flow_json(self.flow)['steps']['1']
         self.assertEqual((story['pr'], story['published_sha']),
                          (url, git(step['worktree'], 'rev-parse', 'HEAD')))
+
+    def test_the_check_of_a_fix_ends_at_once_when_the_request_is_merged(self):
+        step, name, url = self.published()
+        published, wt = step['published_sha'], step['worktree']
+        fix = self.work(wt, {'fix.txt': 'f\n'}, 'a fix')
+        marked = {**self.env, hostenv.DECISION_ENV: decision.DecisionMixin.decide_env(None)[
+            hostenv.DECISION_ENV]}
+        for head, request_state, check in (
+                (published, 'merged', (False, 'closed')),  # the owner merged it before the fix
+                (fix, None, (True, None))):                # the merged head has the fix
+            with self.subTest(head=check):
+                self.change(state='merged', oid=head)
+                out = self.publish(name, wt, env=marked)
+                self.assertEqual((out.get('request_state'), self.creates()), (request_state, 1))
+                story = self.flow_json(self.flow)['steps']['1']
+                self.assertEqual((story['pr'], story['published_sha']), (url, fix))
+                rec = {'flow': self.flow, 'subject': {'story': '1', 'pr': url}, 'folder': wt,
+                       'starts': [{'end': time.time() - 120}]}
+                cicommit.reset(self.flow, '1', url, fix)
+                with unittest.mock.patch.object(ciwait, 'POLL_S', 0):  # the first read is due
+                    self.assertEqual(decidecheck.checks_pass(rec, {}), check)
+                merges = conductci.merge_ci(self.flow, story) is not None
+                self.assertEqual(merges, check[0])  # an unchecked commit is never merged
 
     def test_the_epic_publish_follows_the_same_rules(self):
         first = steps.publish_epic(self.flow, close=False)

@@ -10,8 +10,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
    Feature step 4: start with the triage recommendation. A classifier failure must not block the flow.
 3. [Share limits, quota checks and a run cap per account across projects](20261206-autopilot-multi-project-account-limits.md) (P2).
 4. [Do not skip a ticked task whose commit is missing after a runner crash](20261206-autopilot-restart-skips-uncommitted-task.md) (P2).
-5. [Merge the story commits that came after the publish with a manual `design merge`](20261209-autopilot-design-merge-after-publish-commits.md) (P2).
-   A fix after `published_sha` can stay outside the epic. The conductor checks it already (`conductpush.behind`). Keep the required publication check separate from the CI check below.
 6. [Check the CI result before a manual `design merge`](20261206-autopilot-design-merge-checks-ci.md) (P2).
    The conductor merges a story only after the checks of its commit (Story 14). The manual command does not.
 7. [Keep a separate runner account on a manual `AP resume`](20261207-autopilot-resume-moves-separate-runner.md) (P2).
@@ -75,6 +73,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
+- [Read a newer final request that the owner merged](20261228-autopilot-newer-merged-final-request-is-not-read.md) (P3).
+  The gate repeats its question when the owner merged the new request before `Try again`.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 - [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).
@@ -150,13 +150,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 75. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
     A commit between the end of a model and the next pass of a conductor counts as the model's commit.
 
-76. [Finish a stopped publish before the epic gate waits for a clean worktree](20261224-autopilot-stopped-publish-leaves-files-that-hold-the-gate.md) (P3).
-    A kill in the publish leaves its own files, and the user must commit them.
-
-77. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
-    The gate merges the base first, so the merged request looks as if it misses a commit.
-
-78. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
+76. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 
 ## Not worth doing now (`worth: no`)

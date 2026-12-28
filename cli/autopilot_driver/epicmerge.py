@@ -22,9 +22,10 @@ from .flows import (
     ready_steps, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
+from .publishwrites import NAV
 from .remotes import fetch_pushed, remote_sha
 from .steps import (
-    NAV, begin_op, commit_paths, git, git_ok, is_ancestor, push_branch, read_text,
+    begin_op, commit_paths, git, git_ok, is_ancestor, push_branch, read_text,
     owner_problem, require_checkout, require_epic, require_step, tail)
 
 MERGE_STEPS = ('begin', 'merge', 'table', 'push', 'done', 'cleanup')
@@ -131,6 +132,30 @@ def require_ready(flow, sid, step, session, sha):
                         f'resume prints, then run design merge {sid} --flow {flow}. When no '
                         'reason needs a new run (such as --draft), run publish '
                         f'{session} --step {sid} again in place of the resume')
+
+
+def require_no_newer(flow, sid, step, wt, branch, remote):
+    """FlowError when the story branch on the remote has a commit that neither the published commit
+    nor the integration branch has: the merge would leave it out. Also when the remote cannot be
+    read. A branch that is gone (a host can delete a merged one) has no commit."""
+    story, sha = step.get('branch'), step.get('published_sha')
+    tip = remote_sha(wt, remote, story)
+    if tip in ('', sha):
+        return
+    count = None
+    if tip:
+        fetch_pushed(wt, remote, story)  # the commit can come from another clone
+        code, out = git(wt, 'rev-list', '--count', tip, f'^{sha}', f'^refs/heads/{branch}')
+        count = out if code == 0 else None
+    if count is None:
+        raise FlowError(f'cannot read the branch {story} on {remote}: check the network and the '
+                        'login, then merge again')
+    if count != '0':
+        raise FlowError(f'story {sid} has commits on {remote} after its publish ({story} is at '
+                        f'{tip[:12]}), and design merge takes only the published commit '
+                        f"{sha[:12]}: take them into the story worktree {step.get('worktree')}, "
+                        f'run AP publish {last_run(flow, sid)[0]} --step {sid}, then run design '
+                        f'merge {sid} --flow {flow}')
 
 
 def begin_merge(flow, sid, state, sha):
@@ -318,7 +343,8 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
 
     expect, expect_pr: the commit and the pull request whose checks passed (the conductor). Under
     the publish lock, another published commit or request raises CommitChanged, and nothing
-    changes: a publish after the checks cannot pass them.
+    changes: a publish after the checks cannot pass them. With no expect (the manual command), a
+    new merge also refuses newer commits of the story branch on the remote (`require_no_newer`).
 
     The order is: check the run, store `merging` (begin), merge (--no-ff, the published
     commit, not the local step head), render the table and the README and commit them
@@ -345,20 +371,21 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
         why = owner_problem(info)  # before the first write of the other merges
         if why:
             raise FlowError(why)
-        settled = settle_pending(flow, sid, ops, held)
+        hand = expect is None  # the manual command: no caller read the story branch
+        settled = settle_pending(flow, sid, ops, held, hand)
         take_remote(flow, sid)
         with publish_lock(flow, sid):
-            out = merge_locked(flow, sid, ops, expect, expect_pr)
+            out = merge_locked(flow, sid, ops, expect, expect_pr, hand)
     return dict(out, settled=settled) if settled else out
 
 
-def settle_pending(flow, sid, ops, guard):
+def settle_pending(flow, sid, ops, guard, hand):
     """Roll the unfinished merge of every other story forward first, as its own design merge
     would, so the table of this merge never shows a story as merging that a kill stopped.
 
     git_lock (guard) is held for every lookup and change of a merge journal, so the journal
     of another story is adopted without its operation lock. A merge that cannot finish now
-    is logged in the flow log and stays for its own design merge.
+    is logged in the flow log and stays for its own design merge. hand: see merge_locked.
     """
     settled = []
     for record in journal.open_ops(ops, 'merge'):
@@ -369,7 +396,8 @@ def settle_pending(flow, sid, ops, guard):
         try:
             with journal.adopted(ops, 'merge', other, guard), publish_lock(flow, other):
                 # only the commit of its journal: a newer publish has had no checks
-                out = merge_locked(flow, other, ops, (record.get('params') or {}).get('sha'))
+                out = merge_locked(flow, other, ops, (record.get('params') or {}).get('sha'),
+                                   hand=hand)
         except openmerge.MergeWaits:
             break  # the merge of the base goes first; each story merge goes on after it
         except FlowError as exc:
@@ -397,9 +425,11 @@ def settle_older(flow, sid, old):
         reason='the story was published again after it stopped')
 
 
-def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
+def merge_locked(flow, sid, ops, expect=None, expect_pr=None, hand=False):
     """merge_step while it holds the operation lock of the story (or adopts its journal under
-    git_lock), git_lock and the publish lock of the story. expect, expect_pr: see merge_step."""
+    git_lock), git_lock and the publish lock of the story. expect, expect_pr: see merge_step.
+    hand: the manual command runs it, so the story branch on the remote is read first. A done
+    story and a stopped merge whose merge commit exists need no such read."""
     info = require_flow(flow)
     epic = require_epic(info)
     step = require_step(info, sid)
@@ -430,6 +460,8 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None):
     if not (ended and resume):
         check_run(flow, sid, step, state, wt, branch, retry, expect)
         require_no_revision(flow, sid, wt)  # before the merge: nothing is half done then
+        if hand and not (retry and is_ancestor(wt, sha, branch)):
+            require_no_newer(flow, sid, step, wt, branch, epic['remote'])
     j = begin_op(ops, 'merge', sid, params=params, steps=MERGE_STEPS,
                  reconcile=lambda old: settle_older(flow, sid, old))
     result.update(published_sha=sha, retry=retry)
