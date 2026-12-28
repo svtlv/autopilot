@@ -984,7 +984,9 @@ class Stopped(PushedCase):
     def test_a_stop_in_the_design_move(self):
         linking = self.git.worktree / 'docs/designs/README.md'
         linking.write_bytes(b'caf\xe9 [d](20261224-digest.md)\n')  # not UTF-8
-        self.in_git('add', '--', 'docs/designs/README.md')
+        # Git on Windows writes CRLF (core.autocrlf) when it brings a file back: keep the bytes
+        (self.git.worktree / '.gitattributes').write_bytes(b'docs/designs/README.md -text\n')
+        self.in_git('add', '--', '.gitattributes', 'docs/designs/README.md')
         self.in_git('commit', '-qm', 'a link to the design')
         moved = self.DESIGN.replace('designs/', 'designs/completed/')
         self.stop_at('design-publish.moving')
