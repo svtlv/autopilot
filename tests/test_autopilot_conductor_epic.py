@@ -972,6 +972,8 @@ class Proof(PushedCase):
         self.assertIsNone(self.go(2))
         [row] = self.requests.rows
         row.update(state='merged', head=self.git.remote_head())
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request',
+                              row['head'])
         self.git.move_base({'base.txt': 'x\n'})
         with conductrec.edit(self.flow) as rec:
             rec['epic']['synced'] = None  # the next pass reads the base again
@@ -989,6 +991,28 @@ class Proof(PushedCase):
     def test_a_merged_request_without_a_later_commit_asks_and_does_not_wait(self):
         self.merge_on_host()
         self.git.work({'late.txt': 'x\n'})  # no merge: the request does not have this work
+        self.asks_after_the_host_merge()
+
+    def test_a_merge_of_other_work_after_the_merged_request_is_no_proof(self):
+        self.merge_on_host()
+        wt = self.git.worktree
+        autopilot_epicgit.git(wt, 'checkout', '-q', '-b', 'late')
+        self.git.work({'late.txt': 'x\n'})
+        autopilot_epicgit.git(wt, 'checkout', '-q', '-')
+        autopilot_epicgit.git(wt, 'merge', '-q', '--no-ff', '-m', 'merge late', 'late')
+        self.asks_after_the_host_merge()
+
+    def test_a_change_in_a_base_merge_after_the_merged_request_is_no_proof(self):
+        self.merge_on_host()
+        wt = self.git.worktree
+        autopilot_epicgit.git(wt, 'merge', '-q', '--no-ff', '--no-commit', self.branch)
+        (wt / 'late.txt').write_text('x\n', encoding='utf-8')  # only the merge commit has it
+        autopilot_epicgit.git(wt, 'add', '--', 'late.txt')
+        autopilot_epicgit.git(wt, 'commit', '-qm', 'merge the base')
+        autopilot_epicgit.git(wt, 'push', '-q', 'origin', autopilot_epicgit.BRANCH)
+        self.asks_after_the_host_merge()
+
+    def asks_after_the_host_merge(self):
         self.head_checks(run_check('SUCCESS'), state='MERGED')
         for _ in range(6):
             if self.open_questions():

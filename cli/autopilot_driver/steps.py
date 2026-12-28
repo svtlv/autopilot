@@ -569,7 +569,7 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
                     opened_draft(info, pr)
             common.crash_point('design-publish.recorded')  # the flow is not done with no proof
             proof, unproved = prhost.proof(wt, remote_host(url, wt), pr['url'], base, head,
-                                           done_merges(info))
+                                           done_merges(info), epic.get('remote'))
             if proof:
                 with edit_flow(flow) as info:
                     info['epic']['proof'] = proof

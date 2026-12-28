@@ -19,8 +19,8 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
-    flowdone, flows, hostenv, journal, netwait, prhost, publish, rebuild, remotes, report,
-    reportfacts, steps, termreport)
+    flowdone, flows, hostenv, journal, netwait, prhost, publish, publishrecord, rebuild, remotes,
+    report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -504,6 +504,59 @@ class FlowCleanup(EpicRepo):
         out = self.publish(name, wt)
         self.assertEqual((out['pr']['url'], out['skipped'], self.creates()),
                          (request['url'], None, 1))
+
+    def test_a_run_on_another_branch_opens_no_second_final_request(self):
+        flow, wt = self.published()
+        [request] = self.requests()
+        other = 'feature/other'
+        git(wt, 'checkout', '-qb', other)
+        self.work(wt, {'other.txt': 'o\n'}, 'other work')
+        name = self.run_session(flow, wt, {'path': str(wt), 'branch': other, 'base': self.branch})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr'], out['request_url'], self.creates()),
+                         (None, request['url'], 1))
+        self.assertIn(f"{request['url']} of {self.BRANCH} is the final pull request",
+                      out['skipped'])
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.set_requests(request, {**request, 'url': opened, 'head': other})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], self.creates()), (opened, 1))
+
+    def test_another_branch_finds_the_request_of_a_publish_that_a_kill_stopped(self):
+        flow, wt, record = self.ran()
+        name = self.run_session(flow, wt, record)
+        env = {**self.env, **self.slow_create('3'), 'AUTOPILOT_CRASH_AT': 'proc.pr-create.started'}
+        code, _ = self.ap('publish', name, cwd=wt, env=env, ok=False)
+        self.assertEqual(code, 137)
+        other = 'feature/other'
+        git(wt, 'checkout', '-qb', other)
+        self.work(wt, {'other.txt': 'o\n'}, 'other work')
+        name = self.run_session(flow, wt, {'path': str(wt), 'branch': other, 'base': self.branch})
+        git(self.repo, 'remote', 'set-url', 'origin', 'git@github.com:o/fork.git')
+        before = len(self.gh())
+        out = self.publish(name, wt, env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        [request] = self.requests()
+        self.assertEqual((out['pr'], out['request_url'], self.creates()),
+                         (None, request['url'], 1))
+        self.assertEqual(self.flow_json(flow)['requests'][self.BRANCH]['url'], request['url'])
+        [lookup] = [call for call in self.gh()[before:]  # in the repository of the create
+                    if call[:2] == ['pr', 'list'] and self.BRANCH in call]
+        self.assertEqual(lookup[lookup.index('--repo') + 1], 'https://github.com/o/r')
+
+    def test_the_same_branch_is_looked_up_in_the_repository_of_the_create(self):
+        flow, wt, _ = self.ran()
+        publishrecord.intend_simple(flow, str(wt), 'github', self.BRANCH,
+                                    'https://u:secret@github.com/o/r.git', self.branch)
+        self.assertNotIn('secret', json.dumps(self.flow_json(flow)))
+        url = 'https://github.com/o/r/pull/7'
+        fork = 'https://github.com/o/fork.git'
+        with unittest.mock.patch.object(prhost, 'find', return_value={'url': url}) as find:
+            out = publishrecord.other_final_request(flow, str(wt), 'github', self.BRANCH, fork,
+                                                    self.branch)
+        find.assert_called_once_with(flow, str(wt), 'github', self.BRANCH,
+                                     'https://github.com/o/r')
+        self.assertEqual(out['request_url'], url)
+        self.assertIn('set the push URL of the remote back', out['skipped'])
 
     def test_a_second_session_waits_for_the_create_that_a_killed_publish_left(self):
         flow, wt, record = self.ran()

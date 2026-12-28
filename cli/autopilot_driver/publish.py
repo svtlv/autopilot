@@ -13,7 +13,9 @@ from .backlog import publish_backlog, same_path
 from .flowdone import close_run
 from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
 from .gitlock import git_guard, git_lock, publish_lock
-from .publishrecord import prove_simple, record_no_request, record_simple, simple_flow
+from .publishrecord import (
+    intend_simple, other_final_request, prove_simple, record_no_request, record_simple,
+    simple_flow)
 from .remotes import git_remote, remote_read, remote_sha
 from .steps import owner_problem
 
@@ -518,6 +520,8 @@ def push_run(args, sdir, meta, st, story, ops):
         pr, blocked = prhost.existing_pr(
             meta.get('flow'), folder, host, branch, url, base, local if every else None,
             strict=bool(story), final=not story)
+        if not pr and not blocked and not story:  # one final request, also for another branch
+            blocked = other_final_request(meta.get('flow'), folder, host, branch, url, base)
         if blocked:
             return {'pr': None, **blocked}
         if not pr:
@@ -530,6 +534,8 @@ def push_run(args, sdir, meta, st, story, ops):
     def create():
         if why:
             return {'pr': None, 'skipped': why}
+        if not story:  # a later run on another branch finds the request after a kill
+            intend_simple(meta.get('flow'), folder, host, branch, url, base)
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
             pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft,

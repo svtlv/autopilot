@@ -27,7 +27,8 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductpush, decidestore, epicdirty, epicmerge, epicsync, finalpr, flowresume,
-    flows, gitlock, guard, mirror, publish, rebuild, side, steps, supervisor, watch, worktree)
+    flows, gitlock, guard, mirror, prhost, publish, rebuild, side, steps, supervisor, watch,
+    worktree)
 
 
 def rename_folder(folder, target):
@@ -499,6 +500,15 @@ class Takeover(EpicRepo):
         out = self.take(take_over=True)
         self.assertEqual(out['request'], url)
 
+    def test_a_head_that_moved_before_the_fetch_writes_nothing(self):
+        old, _ = self.start()
+        git(self.repo, 'push', '-q', str(self.remote), EPIC, f'{self.branch}:refs/pull/7/head')
+        shutil.rmtree(self.state)  # no old record: the host is the only source
+        self.add_request(7, 'CLOSED', self.branch, 'a' * 40)
+        with self.assertRaisesRegex(flows.FlowError, 'changed and aaaaaaaaaaaa is not here'):
+            self.take(old, base=self.branch)
+        self.assertIsNone(flows.load_flow(old))
+
     def test_a_stopped_flow_needs_the_option_and_then_changes_nothing(self):
         old, _ = self.start()
         self.merged_story(old, '1')
@@ -660,6 +670,26 @@ class Takeover(EpicRepo):
         self.assertEqual((blocked['pr'], blocked['request_url']), (None, url))
         self.assertIn('merged without the commit', blocked['skipped'])
         self.assertEqual(self.creates(), 1)  # the story only
+
+    def test_a_head_that_git_cannot_compare_writes_nothing(self):
+        old, _ = self.start()
+        head = git(self.repo, 'rev-parse', self.branch)
+        shutil.rmtree(self.state)  # no old record: the host is the only source
+        self.add_request(7, 'CLOSED', self.branch, head)
+        with unittest.mock.patch.object(prhost, 'ancestry', return_value=None), \
+                self.assertRaisesRegex(flows.FlowError, 'Git cannot compare the head'):
+            self.take(old, base=self.branch)
+        self.assertIsNone(flows.load_flow(old))
+
+    def test_a_request_with_no_head_writes_nothing(self):
+        old, _ = self.start()
+        shutil.rmtree(self.state)  # no old record: the host is the only source
+        url = 'https://github.com/o/r/pull/1'
+        shown = {'url': url, 'base': self.branch, 'draft': False, 'state': 'closed', 'head': None}
+        with unittest.mock.patch.object(prhost, 'listed', return_value=[(shown, 0)]), \
+                self.assertRaisesRegex(flows.FlowError, f'no head commit of {url}'):
+            self.take(old, base=self.branch)
+        self.assertIsNone(flows.load_flow(old))
 
     def test_an_unreadable_host_and_two_bases_write_nothing(self):
         old, _ = self.start()
@@ -837,6 +867,12 @@ class Takeover(EpicRepo):
                 code, _ = self.ap(*argv, ok=False, env={**self.env, 'AUTOPILOT_CRASH_AT': point})
                 self.assertEqual(code, 137)
                 self.assertIsNone(flows.load_flow(NEW))
+                env = {**self.env, 'AUTOPILOT_LOCK_STALE': '1'}
+                code, error = self.ap(  # no third flow takes the epic, also with another base
+                    'flow', 'rebuild', '--flow', 'flow-20261228-100000-more', '--epic', EPIC,
+                    '--base', 'develop', '--take-over', ok=False, env=env)
+                self.assertNotEqual(code, 0)
+                self.assertIn(f'the flow {NEW} took over flow {old}', error['error'])
                 # no option and no branch name: the record of the old flow has them
                 out = self.ap('flow', 'rebuild', '--flow', NEW,
                               env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})

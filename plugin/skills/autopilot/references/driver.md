@@ -3281,7 +3281,15 @@ carry and the wake-up arming. To add an operation:
 ## The Final Pull Request
 
 Each flow with the publish choice `pr` has one final request. An epic has the request
-of `epic/<slug>` into its base. A SIMPLE flow has the request of its run branch.
+of `epic/<slug>` into its base. A SIMPLE flow has the request of its run branch. After that, a
+newer run on another branch opens no request: the publish names the recorded one, and the
+owner puts the work into its branch. A request of the new branch that the owner opened on the
+host is used.
+
+Before its create, a SIMPLE flow saves the branch and the repository (`final_create` of
+`flow.json`, with no login). A kill can leave a request that the flow did not record. A run on
+another branch, or with another push URL, then looks that branch up in that repository and records
+its request. When the lookup fails, no request opens.
 
 ```
 pushed commit ─► guarded create ─► read the recorded request ─┬─ open: use it
@@ -3319,8 +3327,10 @@ flow has two cases:
 1. The request is open or merged.
 2. It goes into the recorded base.
 3. Its head is the checked commit: the pushed commit. An epic also accepts the older head of
-   a merged request when only merge commits came after it (the base merges of the gate). The
-   head of a merged request never moves.
+   a merged request when only the merges of the base came after it (the base merges of the
+   gate): each commit after that head is a merge commit or a commit of the base on the remote,
+   and a trial merge of the checked commit into that base changes no file (Git 2.38 or later).
+   A base that cannot be read is a failed read. The head of a merged request never moves.
 4. Its head has the `merged_sha` of each `done` story. A `done` story with no
    `merged_sha` gives no proof.
 
@@ -3370,12 +3380,12 @@ find the old flow ─► owner rules ─► read the design, the stories, the ba
 
 | Part | Rule |
 |---|---|
-| Old flow | The record with `taken_over` equal to the new ID (a second call after a kill), else the owner of the epic branch |
+| Old flow | The record with `taken_over` equal to the new ID (a second call after a kill), else the owner of the epic branch. An owner with no record: the flow that it takes over, so only that owner can go on |
 | Owner rules | Paused or stopped needs `--take-over`. Each other old flow with a record is refused. An owner with no record does not block |
 | Old create | A live create in the journal `final-request` of the old flow, or an unreadable journal, refuses |
 | First own commit | On the first-parent line of the epic branch, with no merge commit: the commit of `design start` at or after the add of the design, else the add. The story merges come from this commit on |
 | Base | `--base`, else the base of the old record, else the one base of all requests of the branch. A `--base` that differs from the old record or from an open request is refused. The base is a local branch and no `epic/` branch. The current branch is no default |
-| Request | The recorded one (`requests` or `epic.pr`), else a request of the host whose head has the first own commit: an open one first, else the newest. A head that the repository does not have comes from `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` of the remote; a failed fetch refuses |
+| Request | The recorded one (`requests` or `epic.pr`), else a request of the host whose head has the first own commit: an open one first, else the newest. A head that the repository does not have comes from `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` of the remote; a failed fetch refuses. A request with no head refuses too, and so does a head that moved before the fetch, and a head that Git cannot compare with the first own commit |
 | Locks | The epic lock of the repository, `git.lock` of the old flow and each story publish lock of it, with no wait |
 
 **Note:** an unreadable host, or a base that is not certain, writes nothing.
@@ -4918,7 +4928,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `decideroute.py` | the route of each decision model start (Story 9), asked by `decide.new_start` only: `route_start` composes the brief (`decidebrief`), writes `brief.md` and `event.txt` (`save_event`) beside `job.md`, reuses the route of an earlier start of the same decision that agrouter decided for the same `job_sha` and `brief_sha` (`reusable`), else asks `routing.route_decision`; a repository with no router gets source `config` (the model of `[decision]`, `config_route`) or `rule` (the host default) with no brief and no call; a secret in the brief or a failed call gives source `default` and a fail class; `start_fields` is the part of the start record, `announce` sends the one fixed `⚠` line through `wake.deliver` and writes one `note` of the flow log for a failed route; `start_rows` lists the routed starts of a flow for the report (a launched start of an older record with no route is a `default` row); it imports `common`, `decidebrief`, `decidejob`, `routing`, `setupmodels`, `timing` and `wake` |
 | `readiness.py` | the draft reasons of a pull request (`draft_reasons`): the open boxes, the work without a commit, the changed files and the review phase of a run; `branch_tip` |
 | `publish.py` | push the run branch, open its pull or merge request; a story publish into `epic/<slug>` with the recorded base; the publish journal (`PUBLISH_STEPS`); what an ended publish of a done run gave, from the log of its session (`ended_publish`: only a publish with a request is in `flow.json`) |
-| `publishrecord.py` | the records of the publish of a SIMPLE flow in `flow.json`: the request with an empty `proof` (`record_simple`), the proof of the request (`prove_simple`, through `prhost.proof`) and why the run has no request (`no_request`, `record_no_request`) |
+| `publishrecord.py` | the records of the publish of a SIMPLE flow in `flow.json`: the branch of a request before its create (`intend_simple`), the request with an empty `proof` (`record_simple`), the proof of the request (`prove_simple`, through `prhost.proof`) and why the run has no request (`no_request`, `record_no_request`) |
 | `prhost.py` | the requests on the host (`gh` or `glab`): the lookup of the open request (`open_pr_of`: found, none or `PrLookupError`), open and reuse; the guarded create of the final request (`final_request`, see Kill Safety); the change of the draft state (`mark_ready`, `set_draft`), the read of one request with its text (`request_at`) and the write of its text through the API of the host (`set_text`); the proof of the final request from one read of it (`proof`: open or merged, into the recorded base, with the checked head and each story merge); the record of each request in `requests[<branch>]` of `flow.json` (`remember`: `url`, `number`, `branch`, `base`); the read of the request that a publish has to respect (`find`: the recorded one, else an open one, else the newest closed or merged one since the flow started); the rules of a publish for this request (`existing_pr`: with no commit only an open one counts; the conductor and each publish of a final request open no new one after a closed one or a merged one without its commit; `final` also blocks one merged into another base and gives the step of the owner on the host); the errors that can end with time (`temporary`, `error_line`, which also removes each secret with `ini.scrub`); the error of a host or a tool with no draft requests (`no_drafts`), which `create_pr` and `set_draft` keep in their reason; `create_pr` with `normal` then opens a normal request |
 | `gitlock.py` | the Git locks of a flow: `git.lock` (the story steps and the launch of a story run) and the publish lock of each story (a publish and `design merge`); the stop checks under `git.lock` (`require_launch`, `idle_git_lock`) |
 | `steps.py` | stories in Git: `design worktree` (the `design-worktree` journal), `design publish` (the final pull request; `publish_epic(..., close=False)` ends no flow: the gate of `conductepic` does it at `ready`; `draft=True` opens or keeps a draft while a problem of the flow is open); the Git helpers of the epic branch, which `designstart` and `epicmerge` use; the changes that are not committed (`dirty_files`, `refuse_dirty`, `HeldWorktree`); the owner check after a takeover (`owner_problem`, part of `require_epic`) |

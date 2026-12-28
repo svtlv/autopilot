@@ -1,6 +1,7 @@
 """The records of the publish of a SIMPLE flow in flow.json.
 
-    publish.push_run ──► record_simple      publish: the request, with an empty `proof`
+    publish.push_run ──► intend_simple      final_create: the branch of a request, before its create
+                     ──► record_simple      publish: the request, with an empty `proof`
                      ──► prove_simple       publish.proof (`prhost.proof`): the flow can be done
                      ──► record_no_request  no_request: why the run has no request
 
@@ -9,6 +10,7 @@ A run with no flow, or of a complex flow, has none of these records (`simple_flo
 from . import common, prhost
 from .common import die
 from .flows import FlowError, edit_flow, load_flow
+from .remotes import repo_url
 
 
 def record_simple(flow, **published):
@@ -32,6 +34,56 @@ def simple_flow(flow):
     of a complex flow. Only such a flow has the records of `record_simple`."""
     info = load_flow(flow) if flow else None
     return None if info is None or info.get('kind') == 'complex' else info
+
+
+def intend_simple(flow, folder, host, branch, url, base):
+    """Save the branch and the repository of a final request before its create (`final_create` of
+    flow.json): a kill can come after the host made the request and before `prhost.remember`. The
+    repository is the one of the push URL, with no login (`repo_url`)."""
+    if simple_flow(flow) is None:
+        return
+    try:
+        with edit_flow(flow) as info:
+            info['final_create'] = {'branch': branch, 'base': base, 'host': host,
+                                    'repo': repo_url(url, folder)}
+    except (FlowError, common.LockTimeout) as exc:
+        die(f'pushed, but could not record the publish in flow.json: {exc}')
+
+
+def other_final_request(flow, folder, host, branch, url, base):
+    """The result that stops a new request of branch, or None. A SIMPLE flow has one final request,
+    also when a newer run works on another branch. The caller asks only when branch has no request
+    to use (`prhost.existing_pr`), so one that the owner opened on the host is used.
+
+    With no recorded request, the branch of the last create (`intend_simple`) is looked up in the
+    repository of that create, also when the push URL or the branch is now another one. A request
+    of it is recorded. The caller holds `prhost.final_request`, so no create
+    still runs. PrLookupError when the host cannot be read."""
+    info = simple_flow(flow) or {}
+    recorded = info.get('requests') or {}
+    found = next(((name, entry['url']) for name, entry in recorded.items()
+                  if name != branch and entry.get('url')), None)
+    last = info.get('final_create') or {}
+    # the same branch in the same repository has no request: the caller just looked
+    if not found and last and (last['branch'], last['repo']) != (branch, repo_url(url, folder)):
+        made = prhost.find(flow, folder, last['host'], last['branch'], last['repo'])
+        if made:
+            found = last['branch'], made['url']
+            try:
+                prhost.remember(flow, last['branch'], last['base'], made['url'])
+            except (FlowError, common.LockTimeout) as exc:
+                die(f'pushed, but could not record the pull request in flow.json: {exc}')
+    if not found:
+        return None
+    other, request = found
+    step = (f'put the work of {branch} into {other}, or open the pull request of {branch} into '
+            f'{base} on the host, then run the publish command again')
+    if other == branch:  # found in the repository of the last create
+        step = ('set the push URL of the remote back to the repository of that request, then run '
+                'the publish command again')
+    # the URL comes first: the conductor keeps only the start of a long message
+    return {'skipped': f'no new pull request: {request} of {other} is the final pull request of '
+                       f'the flow: {step}', 'request_url': request, 'request_step': step}
 
 
 def record_no_request(flow, branch, mode, reason, step=None):

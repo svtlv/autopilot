@@ -84,7 +84,7 @@ def prove(info, url, sha):
     wt, epic = epicstory.worktree_of(info), info.get('epic') or {}
     base = info.get('base_branch') or epic.get('base')
     found, why = prhost.proof(wt, remote_host(url, wt), url, base, sha,
-                              flowdone.done_merges(info))
+                              flowdone.done_merges(info), epic.get('remote'))
     if found:
         return READY, found
     return (WAIT if prhost.temporary(why) else USER), why

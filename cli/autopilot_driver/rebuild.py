@@ -8,7 +8,9 @@ merge commit of each finished story, and a story branch has its plan.
     ─► transfer under the locks ─► flow.json
 
 Note: each check and each read comes before the first write. The old flow is the one with
-`taken_over` equal to this flow (a call after a kill), else the owner of the epic branch.
+`taken_over` equal to this flow (a call after a kill), else the owner of the epic branch. For an
+owner with no record, it is the flow with `taken_over` equal to that owner: the takeover of the
+owner is not complete, so only the owner can go on.
 
 The first own commit (`first_own_commit`) is on the first-parent line of the epic branch, with no
 merge commit. For each design with the slug of the branch: the oldest commit of `design start`
@@ -414,6 +416,9 @@ def from_branches(flow, repo, epic, asked, take_over):
         owner = branch_owner(repo, branch)
         if owner and owner != flow and common.FLOW_ID_RE.fullmatch(owner):
             old, source = read_old(owner)
+            if not old:  # a kill stopped the takeover of owner after its owner mark
+                before = taken_by(repo, owner)
+                old, source = read_old(before) if before else (None, None)
     old_id = old['flow'] if old else None
     if old:
         check_owner(flow, old, take_over)
