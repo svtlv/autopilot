@@ -22,9 +22,10 @@ from .flows import (
     ready_steps, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, publish_lock
 from .publish import NO_TOOL
+from .publishwrites import NAV
 from .remotes import fetch_pushed, remote_sha
 from .steps import (
-    NAV, begin_op, commit_paths, git, git_ok, is_ancestor, push_branch, read_text,
+    begin_op, commit_paths, git, git_ok, is_ancestor, push_branch, read_text,
     owner_problem, require_checkout, require_epic, require_step, tail)
 
 MERGE_STEPS = ('begin', 'merge', 'table', 'push', 'done', 'cleanup')

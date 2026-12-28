@@ -24,10 +24,12 @@ Rules:
   changed for the compare of a file with a recorded state.
 - With no record, the driver restores nothing.
 - The record stays while one of its files has a change that is not committed.
+- An item becomes `merged` only when the README links its file. A commit after the kill can give
+  the README another content: the next publish then lands the item again.
 - Only the temporary files of `temps` are removed.
 
-Layer: it imports `backlog`, `common`, `designmove`, `flows`, `layout` and `worktree`. `steps` and
-`epicdirty` import it.
+Layer: it imports `backlog`, `common`, `designmove`, `flows`, `layout` and `worktree`. `steps`,
+`epicmerge` and `epicdirty` import it.
 """
 import base64
 import contextlib
@@ -215,6 +217,15 @@ def write_missing(flow, wt, files):
         common.atomic_write(Path(wt) / path, data)
 
 
+def linked(flow, wt, keys):
+    """Those of keys whose file has its link in the README of wt."""
+    items = backlog.load_record(flow)['items']
+    data = present(wt, NAV)
+    text = data.decode('utf-8', 'replace') if isinstance(data, bytes) else ''
+    return [key for key in keys
+            if f"]({Path((items.get(key) or {}).get('file') or '').name})" in text]
+
+
 def finish(flow, wt, commit):
     """Finish the publish write that a kill stopped. commit: `steps.commit_paths`. The paths that
     differ from the record, with nothing changed; else []. The caller holds git_lock and checked
@@ -239,7 +250,7 @@ def finish(flow, wt, commit):
     elif not done:
         write_missing(flow, wt, files)
         commit(wt, paths, writes['message'])
-    backlog.mark_merged(flow, writes['items'])
+    backlog.mark_merged(flow, linked(flow, wt, writes['items']))
     if not designmove.dirty(wt, paths):
         clear(flow)
     return []

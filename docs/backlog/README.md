@@ -79,6 +79,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `change add` refuses it for good, and the owner must add it again after `flow resume`.
 - [Let `design merge` end a story that was merged on the host before a newer run](20261227-autopilot-design-merge-after-a-host-merge-and-a-newer-run.md) (P3).
   `design merge` asks for a publish, and the publish records nothing.
+- [Read a newer final request that the owner merged](20261228-autopilot-newer-merged-final-request-is-not-read.md) (P3).
+  The gate repeats its question when the owner merged the new request before `Try again`.
 
 ## Later (`worth: later`)
 

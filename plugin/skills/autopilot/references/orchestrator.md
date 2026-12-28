@@ -569,7 +569,7 @@ says first.
 
 | Flow | `complete` | `incomplete` |
 |---|---|---|
-| Epic | Each story is merged, and the final request can merge: the base is in `epic/<slug>`, no conflict, and its checks permit the merge. `flow next` shows `◆ ready to merge: <request>` | The final request is a draft with the list of the open problems. No request when no story is merged, or when the request cannot open |
+| Epic | Each story is merged, and the final request can merge: the base is in `epic/<slug>`, no conflict, and its checks permit the merge. `flow next` shows `◆ ready to merge: <request>`. A line that ends in `: merged` means that the owner merged the request already: ask for no merge | The final request is a draft with the list of the open problems. No request when no story is merged, or when the request cannot open |
 | SIMPLE | The run is `done` and published | The run failed or did not start. The publish choice decides if there is a draft, a pushed branch or nothing |
 
 The conductor does this work ("The epic step" and "The Done State" in

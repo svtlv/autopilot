@@ -457,6 +457,25 @@ class Merge(EpicRepo):
         git(self.remote, 'update-ref', '-d', f'refs/heads/{branch}')  # the host deleted it
         self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
 
+    def test_a_story_branch_that_the_epic_already_has_does_not_stop_the_merge(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        git(self.remote, 'update-ref', f'refs/heads/{branch}',
+            git(self.remote, 'rev-parse', f'refs/heads/{EPIC}'))
+        self.assertEqual(epicmerge.merge_step(flow, '1')['state'], 'done')
+
+    def test_a_newer_story_commit_that_cannot_be_fetched_stops_the_merge(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})
+        branch = git(wt, 'branch', '--show-current')
+        self.pushed_elsewhere(branch)
+        with unittest.mock.patch.object(epicmerge, 'fetch_pushed', return_value=(1, 'no')), \
+                self.assertRaisesRegex(flows.FlowError,
+                                       f'cannot read the branch {re.escape(branch)}'):
+            epicmerge.merge_step(flow, '1')
+        self.assertEqual(self.merges(flow), [])
+
     def test_a_stopped_merge_reads_the_story_branch_until_its_merge_commit_exists(self):
         flow, _ = self.start()
         wt, _ = self.story(flow, '1', {'one.txt': 'one\n'})

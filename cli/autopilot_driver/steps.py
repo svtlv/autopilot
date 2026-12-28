@@ -11,13 +11,11 @@ from pathlib import Path
 
 from . import common, journal, prhost, publishwrites
 from .common import now
-from .backlog import README
 from .designmove import complete
 from .flowdone import FINAL, READY, close_epic, done_merges, opened_draft
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
-from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
 from .remotes import (
     git_remote, remote_host, remote_read, remote_sha, repo_url, safe_url, url_hostname)
@@ -29,7 +27,6 @@ DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened',
                          'design-publish.recorded')  # test-only
 SLUG_LIMIT = 40  # characters of a story title in its branch name
 SHOWN = 5  # file names in a refusal
-NAV = f'{BACKLOG_DIR}/{README}'
 
 
 def tail(text):

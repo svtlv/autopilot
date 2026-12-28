@@ -2328,7 +2328,7 @@ again. A restart of the conductor keeps the count.
 |---|---|
 | Open | Uses it |
 | Merged, and its head has the commit | Uses it. It opens no new one |
-| Merged, without the commit | Opens none. It writes the problem and asks: a story and the SIMPLE flow `publish`, the epic `epic-user` |
+| Merged, without the commit | Opens none. It writes the problem and asks: a story and the SIMPLE flow `publish`, the epic `epic-user`. The epic gate reads the request first, and it asks only when a part is missing ("A merged final request") |
 | Closed | Opens none. A story is `blocked` with no question (the step field `pr` holds the URL, "A story with no proof"). The SIMPLE flow asks `publish`, and the epic asks `epic-user` |
 | None | Creates one |
 
@@ -2534,7 +2534,7 @@ commit. Then it merges it.
 question. It writes a problem of the class `ci` with the action of the owner
 ("The Retry Limits"). Then it sets the story to `blocked`, with the commit in
 the step field `no_proof`. An active conflict moves to `saved_conflict`. The driver does not close the
-request (with the cause `closed`, it is closed already). The stories
+request (with the cause `closed`, it is not open). The stories
 that need this story are `blocked` too, and the other stories go on.
 
 | Cause | The action of the owner |
@@ -2543,7 +2543,7 @@ that need this story are `blocked` too, and the other stories go on.
 | `unavailable` | Make a runner available and start the check again |
 | `unfinished` | Find out why the check does not end |
 | `skip-refused` | Run the skipped check, or change the rule of the branch |
-| `closed` | Open the pull request again, or run the publish command by hand. The final request: open it again on the host |
+| `closed`: the request is closed, or merged without the commit | Open the pull request again or a new one, or run the publish command by hand. The final request: open it again on the host |
 | `unknown` | Look at the login of `gh` or `glab` and at the pull request |
 | `unknown` with the cause `other-head` | Look at the branch of the pull request. A commit that the user pushed gets its publish first, as above |
 | The story has no request | Install `gh` or `glab`, log in and queue the story again |
@@ -2723,11 +2723,14 @@ Each pass goes through the gate in this order. A step that has nothing to do
 goes on to the next one.
 
 ```
-open fix cycle ─► base into epic/<slug> ─► publish once ─► read the request ─► ready ─► flow `done`
-     │                  │                       │                │
-     │                  ├─ conflict ─► merge-conflict cycle       ├─ wait ─► the next pass
-     │                  └─ no network ─► wait                     ├─ conflict or failed ─► fix cycle
-     └─ a cycle that is due runs first                            └─ user ─► epic-user question
+open fix cycle ─► merged request? ─ no ─► base into epic/<slug> ─► publish once ─► read ─► ready
+     │                 │ yes                  │                                     │
+     │                 │                      ├─ conflict ─► merge-conflict cycle   ├─ wait ─► the next pass
+     │                 │                      └─ no network ─► wait                 ├─ conflict or failed ─► fix cycle
+     │                 │                                                            └─ user ─► epic-user question
+     │                 ├─ complete ─► `ready` ─► flow `done`
+     │                 └─ a part is missing ─► epic-user question
+     └─ a cycle that is due runs first
 ```
 
 **Note:** Each pass runs the steps in this order. The flow becomes `done` at `ready`,
@@ -2824,6 +2827,11 @@ recorded request ─► merged? ── no ──► the gate goes on as before
   `AP design publish --flow <flow>`, a new request on the host, then `Try again`.
 - `design publish` by hand does not change: it commits and pushes the rest, and it opens
   no new request after a merged one without the commit.
+- The driver records a new request only while it is open. So the owner must not merge the
+  new request before the flow is done. After such a merge, the gate reads the old record
+  again, and the owner can only answer `Stop the flow`.
+- A complete merged request gives the result `complete` with no open problem. The news line
+  is then `ready to merge: <request>: merged`: there is nothing left to merge.
 - At an end with no result, `last_request` accepts a complete merged request and saves its
   proof. A proof that waits is tried again. A missing part gets the same problem.
 - The checks of the final request can read `closed` when the request is merged without the
@@ -2948,7 +2956,7 @@ request again, `user` writes the problem and asks `epic-user`.
 | The publish opened no pull request (for example, no `gh`, or a creation that still fails after the last try) | `epic-no-pr` | `Finish with no pull request` (recommended) makes the flow `done`, after the end of its live sessions and open questions. `Try again` publishes again |
 | The checks of the final request failed, and the limit of the fix cycle is reached | `ci-failed` | `Try again` (recommended) renews the cycles and the CI record. `Stop the flow` stops the flow |
 | The base conflicts with the epic branch, and the limit of the fix cycle is reached | `merge-conflict` | The same as `ci-failed` |
-| The final request is closed, it was merged without the head of `epic/<slug>`, nothing proves its checks (`unavailable`, `unfinished`, `skip-refused`, `unknown`), the driver cannot prove the request ("The Proof of the Request"), or a merged request lacks a part ("A merged final request") | `epic-user` | The same options, but no recommendation: only the user can act. A problem of the class `ci` gives the action |
+| The final request is closed, nothing proves its checks (`unavailable`, `unfinished`, `skip-refused`, `unknown`), the driver cannot prove the request ("The Proof of the Request"), or a merged request lacks a part ("A merged final request") | `epic-user` | The same options, but no recommendation: only the user can act. A problem of the class `ci` gives the action |
 
 Each question has the response time `recovery` and the last deadline
 `answer_wait`, also `epic-user`. So none of them holds the flow with no end.
@@ -5055,7 +5063,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `rebuild.py` | `flow rebuild`: the restore from the mirror, else a COMPLEX flow written again from its epic and story branches, also as the takeover of the integration branch of an old flow ("Take Over an Epic": `first_own_commit`, the base and the final request, the transfer under the locks) |
 | `flowdone.py` | the end of a flow: the state `done` (`close`, `close_epic`, `close_run`; `live_sessions` keep a flow open) with its `result` (`complete`, or `incomplete` while a problem is open: `open_problems` gives these problems, and `finalpr` writes them into the final request; `opened_draft` writes the field `final` for a draft that the publish opened; the publish of a done SIMPLE run solves the problems of its story, except the class `CHANGE`; `about_request` finds a problem with the final request itself, which says nothing about the work), the question that opens it again (`reopen`), the end of each story with no merge (`block_open` blocks each story with work left in one write, while the caller still wants this end; `write_story` records the problem of a `failed` or `blocked` story, with the cause of `cause_of`; `write_stories` records each story that got none), the record of the conductor of a done flow (`end_record`), the test of a finished flow (`flow_finished`; a merge conflict that a conductor still handles is work left: `conflicted`, `conflict_open`), the test of a final pull request that has the last merge (`epic_published`: its time and `published_all`, which `design publish` writes under `git_lock`: every story was done; `published_waiting` lists the stories a draft waited for, and a draft is the end while none of them is done), `keep_open` (the flow is `reopened` before the epic publish), `flow done` and `mark-reported` with their parsers |
 | `designmove.py` | the move of a finished epic to `docs/designs/completed/` in `design publish` (`complete`): its links, its commit and its path in `flow.json`; the undo of a move that a kill stopped (`take_back`, from the record of `publishwrites`) |
-| `publishwrites.py` | the record of a publish write in the epic worktree (`epic.writes` of `flow.json`): `record` and `clear`, the backlog write of `design publish` in one commit (`land`), and `finish`, which completes a backlog write or takes a design move back after a kill, when each recorded file and index entry is a recorded state or HEAD; it imports `backlog`, `common`, `designmove`, `flows`, `layout` and `worktree`; `steps` and `epicdirty` import it |
+| `publishwrites.py` | the record of a publish write in the epic worktree (`epic.writes` of `flow.json`): `record` and `clear`, the backlog write of `design publish` in one commit (`land`), and `finish`, which completes a backlog write or takes a design move back after a kill, when each recorded file and index entry is a recorded state or HEAD; an item becomes `merged` only when the README links its file; it imports `backlog`, `common`, `designmove`, `flows`, `layout` and `worktree`; `steps`, `epicmerge` and `epicdirty` import it |
 | `conductrec.py` | the conductor record of a flow (Story 4, `conductor.json`: `pid`, `token`, `state`, `stage`, `step`, `design_session`, `superseded`, `handled`, `check`, `explain`, `review_qid`, `ask`, `stories`, `epic`, `changes`, `commits`, `taken`, `given_up`, `stop_reason`, `restarts`, `restart_mark`, `refused`): `read`, the change under its lock (`edit`, `update`), `obsolete` and `superseded` (the questions whose answers a resume makes count no more), the story record of the story stages (`story`, `update_story`, `stage_progress` for new entries of `progress`; a simple flow has the one id `simple`, its own stages `explain`, `decide` and `publish` and its own fields `title`, `goal`, `places`, `place`, `explain`, `question`, `revisions`, `revise` and `published`), the progress of the change requests of a story (`change`, `update_change`, Story 13), the CI record of a commit (`commit`, `update_commit`), the mark of an option that a timer took (`subject_of`, `decision_key`, `is_taken`, `answered`, `note_answer`), what an answer to a question of the flow says (`by_of`: `user`, `agent`, `auto` for the timer or None; `summary_of`; `STOPS` and `is_stop`; `user_stops`: the user gave a stop word), the live test of the conductor (`alive`: the pid and its start token), the work test (`pending`: an active flow with work, `simplestory.has_work`, and a record that is not `done`, `stopped` or `refused`), the restart test of the watchdog (`restart_due`: `pending`, a dead conductor and no live holder of `conductor.lock`, `locked`) and the restart budget (`count_restart`: `conductor_retries` starts in a row that change no step field of the record give `refused`, after the problem of the class `conductor`; `solve_restarts` solves it when the record is final and not `refused`: the end pass keeps it open); the owner test of the claim readers (`owns`: a record that is not `done` or `stopped`, also `refused`: `flow recover` gives no item for a part of the flow, only one `continue` item for a lost conductor); it imports only `common`, `epicstory`, `flows`, `retry` and `simplestory` |
 | `simplestory.py` | the virtual story of a SIMPLE flow (Story 15): its fixed id `SIMPLE_ID` (`simple`) in the `stories` of `conductor.json` (the `steps` of `flow.json` stay empty), `is_simple`, the work rule of a flow for the conductor record (`has_work`: an active flow; a complex one that is not finished; a simple one also with a `publish` in `flow.json`, so a kill before its close is still work), why a flow needs no conductor by its kind or its state (`idle_reason`) and the note text of each kind (`DRIVER_RUNS`); the story helpers that also work with no `steps`: `step_of` (the step of a story, or `view`: the flow in the form of a step), `worktree_of` (the worktree of a story, or the one of the run, else the flow repository), `of_story` (a session of the story: its `step`, or no step), `story_of` (the story of a session), `story_ids` (the stories of a flow: the one id, or the ids of `steps`) and `plan_path` (the plan file now: the run worktree, its `completed/`, the repository, its `completed/`); `given_plan` (the file of `flow start --plan`, until `Plan again` replaced it); the words of the virtual story: `name_of` (`the flow` in place of `story <id>` in a log line) and `ask_text` (the fixed text of each driver question, ids only); it reads the story record as saved (`saved_story`), since `conductrec` imports it; it imports only `common`, `epicstory`, `flows`, `layout` and `uncommitted`; `conductrec`, `conductor`, `flowcmd`, `decide`, `decidecheck`, `decidebrief`, `conductfail`, `conductheal`, `conductprompt`, `conductstory`, `conductsimple`, `simpledecide`, `simpleexplain`, `changes`, `changeapply`, `changerun` and `changeresume` import it |
 | `conductrules.py` | the rules of the user for the conductor (Story 11, open question 21): an entry of the flow decision log with `by user` and the text `rule: skip-review`, `rule: skip-plan-review` (each with `on` or `off`) or `rule: reviewer claude|codex`; the newest entry of a name wins, and an unknown name or argument is no rule (`parse`, `rules`, `skip_review`, `skip_plan_review`, `reviewer`); `review_answer` gives the answer of a plan review pick or findings question of a story plan from the rules, only with an offered option, else None; `no_start_answer` gives the answer of the same two prompts when no decision start is left for the story (the findings question `All findings`, the reviewer pick its default), only with an offered option, else None; it imports `answers`, `common` and `patterns` |

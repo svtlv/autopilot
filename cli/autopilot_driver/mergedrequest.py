@@ -192,6 +192,7 @@ def report(flow, found):
         flow, publishretry.STEP, EPIC, f'merged-{found.head}', f'{MISSING}: {words(found)}',
         names=found.files, skipped='the end of the flow with this request',
         action=f'run AP design publish --flow {flow}, open a new request of the epic branch on '
-               f'the host, then answer `Try again`: {found.url}')
+               'the host, answer `Try again`, and do not merge that request before the flow is '
+               f'done: {found.url}')
     with flows.edit_flow(flow) as info:
         info['epic']['proof'] = {}
