@@ -641,6 +641,8 @@ class Requests(CreationCase):
         git(host, 'merge', '-q', '--squash', f'origin/{RUN_BRANCH}')
         git(host, 'commit', '-qm', 'squash')
         git(host, 'push', '-q', 'origin', self.branch)
+        local = git(self.repo, 'rev-parse', self.branch)  # nobody pulled the squash
+        self.assertNotEqual(local, self.remote_sha(self.branch))
         self.request(state='merged', base='dev')
         out = flowclean.clean_flow(flow)  # the recorded base did not get it
         self.assertEqual((out['state'], out['done']), ('merged', False))
@@ -656,6 +658,7 @@ class Requests(CreationCase):
         self.assertEqual((found['proof']['by'], found['proof']['commit']),
                          ('request', found['local_tip']))
         self.assertTrue(flows.load_flow(flow)['run']['cleaned'])
+        self.assertEqual(git(self.repo, 'rev-parse', self.branch), local)  # the base is still old
 
     def test_a_merged_story_goes_and_one_of_an_older_flow_stays(self):
         flow, _ = self.start()

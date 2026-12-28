@@ -212,10 +212,10 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] Compare each test of "Story 3" in the epic with a test. Add each missing one.
-- [ ] Run the unit run: `python3 scripts/run_tests.py`.
-- [ ] Run each new or changed file of `INTEGRATION` by itself with `python3 -m unittest`.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Compare each test of "Story 3" in the epic with a test. Add each missing one.
+- [x] Run the unit run: `python3 scripts/run_tests.py`.
+- [x] Run each new or changed file of `INTEGRATION` by itself with `python3 -m unittest`.
+- [x] Run `python3 scripts/validate_plugins.py`.
 
 ## Post-Completion
 
