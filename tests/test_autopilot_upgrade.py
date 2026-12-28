@@ -88,6 +88,8 @@ NEW_KEYS = {
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.requests': 'the identity of each request, by branch (driver.md)',
+        '.final_create': 'the branch, base and host of a create of the final request (driver.md)',
+        '.publish.proof': 'the proof of the final request (driver.md)',
         '.result': 'complete or incomplete, at the end of a flow (`flowdone.close`)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
@@ -181,7 +183,9 @@ class UpgradeCase(scenario.ScenarioCase):
         self.repo, self.state, self.remote = self.old.repo, self.old.state, self.old.remote
         self.branch = legacy_state.BRANCH
         git(self.repo, 'remote', 'set-url', 'origin', 'git@github.com:o/r.git')
-        extra = {'AUTOPILOT_STATE_DIR': str(self.state), **fake_ssh(base / 'bin', self.remote)}
+        # FAKE_REMOTE: the fake gh shows the head of a request from this remote
+        extra = {'AUTOPILOT_STATE_DIR': str(self.state), 'FAKE_REMOTE': str(self.remote),
+                 **fake_ssh(base / 'bin', self.remote)}
         self.env.update(extra)
         patcher = mock.patch.dict(os.environ, extra)
         patcher.start()
