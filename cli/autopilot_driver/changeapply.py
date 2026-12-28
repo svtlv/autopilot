@@ -18,7 +18,9 @@ Note: the first line that fits counts. One exception to TEXT: a started story of
 keeps its changes open in the worktree stage (`to_story_text`). WAIT writes no line, so the change
 stays `recorded` and the user sees no update line twice. It is the case of a failed or blocked story
 (it gets the change in its story text when it is queued again), of an open driver question of the
-story, of a run at a prompt and of a run that failed or that the user stopped.
+story, of a run at a prompt and of a run that failed or that the user stopped. A ready plan of a
+story with no plan session waits too while no run of it can start (`unready`): the run checks ask,
+and the change is not refused before the answer.
 
 A simple flow (Story 15) has one story, `simplestory.SIMPLE_ID`. `simple_target` gives its path, and
 `conductsimple` calls `route` before the stage of the flow. These lines differ:
@@ -61,7 +63,7 @@ Rules:
   the plan, the check and the commit. `changeresume` has the last step of RUN: the resume.
 
 Layer: it imports `answers`, `changerun`, `changes`, `common`, `conductheal`, `conductprompt`,
-`conductrec`, `flows`, `guard`, `simplestory` and `watch`. `conductor`, `conductstory`, `conductend`
+`conductrec`, `flows`, `guard`, `simplestory`, `uncommitted` and `watch`. `conductor`, `conductstory`, `conductend`
 and `conductsimple` import it, and `flowcmd` for the batch of a dead conductor in a flow that
 stopped (`refuse_changes`: the router reads only `conductor.flow` then).
 """
@@ -69,7 +71,7 @@ from typing import NamedTuple, Optional
 
 from . import (
     answers, changerun, changes, common, conductheal, conductprompt, conductrec, flows, guard,
-    simplestory)
+    simplestory, uncommitted)
 from .changerun import to_plan_ready, to_run
 from .watch import answer_lock, answer_pending
 
@@ -175,6 +177,16 @@ def session_of(flow, sid, step, story):
     return Session(st.get('status') or 'starting', prompt, asked)
 
 
+def unready(flow, sid, step, story):
+    """True for a story with no plan session (a rebuilt one) whose run cannot start now: it has no
+    plan file, or ticked work with no commit. A batch would refuse its changes for good, so they
+    wait for the run checks (`conductstart.rebuilt_run`) and the answer of the user."""
+    if story['plan_session']:
+        return False
+    work = changerun.work_of(flow, sid, step, story, False)
+    return work is None or not work.path.is_file() or bool(uncommitted.lost_work(work.path))
+
+
 # the batch of a story ------------------------------------------------------------------------
 
 def owns(flow, sid):
@@ -234,6 +246,8 @@ def route(conductor, rec, info):
                 simple_target(state, step_state, stage, session,
                               bool(simplestory.given_plan(info, story)))
         else:
+            continue
+        if path == PLAN_READY and not batch and unready(flow, sid, step, story):
             continue
         if path == REFUSED:
             for view in left:

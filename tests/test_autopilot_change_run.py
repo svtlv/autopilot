@@ -28,8 +28,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    changecheck, changerun, changes, common, conductrec, control, decide, flows, plancheck, questions,
-    sessions, supervisor)
+    changecheck, changerun, changes, common, conductrec, conductstory, control, decide, flows,
+    plancheck, questions, sessions, supervisor)
 from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
 import test_autopilot_change_apply as apply_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
@@ -387,6 +387,24 @@ class Rebuilt(RunCase):
         self.assertEqual((self.entry()['phase'], self.entry()['refs'], self.line(cid)[0]),
                          ('revising', refs, 'applying'))
         self.assertIn(cid, refs)
+
+    def test_a_change_waits_while_no_run_of_the_story_can_start(self):
+        self.rebuilt()
+        self.plan.parent.mkdir(parents=True, exist_ok=True)
+        self.write_plan(OPEN)
+        git(self.wt, 'add', '-A')
+        git(self.wt, 'commit', '-qm', 'docs: plan')
+        self.write_plan(DONE)  # ticked work with no commit
+        flows.set_step(self.flow, '1', 'running')
+        cid = self.add('1')
+        for plan in (None, PLAN_REL):  # no one plan, then work that a revision must not touch
+            conductrec.update_story(self.flow, '1', stage='run', plan_file=plan)
+            with mock.patch.object(conductstory, 'start_run', return_value=None):
+                self.passes(2)
+            self.assertEqual((self.entry()['phase'], self.line(cid)[0]), (None, 'recorded'))
+        git(self.wt, 'commit', '-qam', 'feat: one')
+        self.passes()
+        self.assertEqual(self.line(cid)[0], 'applying')
 
 
 class Parts(RunCase):
