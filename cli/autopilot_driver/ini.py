@@ -20,9 +20,12 @@ SECRET_KEY = re.compile(
     r'(?i)(api_key|(?<!_per)_token$|^token$|secret|password|passwd|webhook_urls)')
 # a secret in an argument line, such as the `--api-key=<key>` of agrouter in claude_args
 SECRET_ARG = re.compile(
-    r'''(?i)(--api[-_]?key(?:=|\s+))("(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)''')
-# `name=value` or `name: value` inside a line, and the login of a URL (up to its last `@`)
-ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"',;&]+)''')
+    r'''(?i)(--api[-_]?key(?:=|\s+))(\\"[^"]*"|"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)''')
+# `name=value` or `name: value` inside a line, and the login of a URL (up to its last `@`). The
+# first form of a value is a quoted one in a JSON text, such as the error line of a command; a
+# quoted name has a `\` before its closing quote there
+ASSIGN_RE = re.compile(r'''([A-Za-z_][\w.-]*)((?:\\*["'])?\s*[=:]\s*)'''
+                       r'''(\\"[^"]*"|"[^"]*"|'[^']*'|[^\s"',;&]+)''')
 LOGIN_RE = re.compile(r'''(\w+://)[^/\s'"]*@''')
 
 HEADER_RE = re.compile(r'^\s*([#;]\s*)?\[([^\]]+)\]\s*$')
@@ -277,7 +280,14 @@ def is_secret_key(key):
 def scrub(text):
     """text with no login of a URL and no value of a secret argument or a secret key."""
     text = LOGIN_RE.sub(r'\1<set>@', SECRET_ARG.sub(r'\1<set>', text))
-    return ASSIGN_RE.sub(lambda m: f'{m[1]}{m[2]}<set>' if is_secret_key(m[1]) else m[0], text)
+    out, done, at = [], 0, 0
+    while match := ASSIGN_RE.search(text, at):
+        if is_secret_key(match[1]):
+            out += [text[done:match.start(3)], '<set>']
+            done = at = match.end()
+        else:  # its value can hold a secret one: `story: docs/plans/access_token=<value>`
+            at = match.start(3)
+    return ''.join(out) + text[done:]
 
 
 def redact(key, value):

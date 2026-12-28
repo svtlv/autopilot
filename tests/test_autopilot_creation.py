@@ -19,8 +19,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    common, creation, epicmerge, epicstory, epicsync, flows, place, rebuild, sideplace,
-    simplestory, steps, supervisor, worktree)
+    common, conductlaunch, creation, epicmerge, epicstory, epicsync, flows, place, rebuild,
+    sideplace, simplestory, steps, supervisor, worktree)
 from autopilot_driver.supervisor import launch  # noqa: E402
 
 NEW = 'flow-20261228-100000-take'
@@ -437,6 +437,13 @@ class RemoteBranches(CreationCase):
 class Rebuilds(CreationCase):
     """`flow rebuild`: the entries of a takeover, and a kill before the new flow.json."""
 
+    def setUp(self):
+        super().setUp()
+        starter = mock.patch.object(conductlaunch, 'start',  # no real conductor runs
+                                    return_value={'method': 'popen'})
+        starter.start()
+        self.addCleanup(starter.stop)
+
     def take(self, flow=NEW, **kwargs):
         return rebuild.rebuild_flow(flow, epic=EPIC, cwd=str(self.repo), **kwargs)
 
@@ -479,6 +486,17 @@ class Rebuilds(CreationCase):
         self.assertEqual(self.states(NEW, EPIC), ('epic', 'epic', REUSED, REUSED, False))
         self.assertIsNone(self.entry(NEW, opened['1']['branch']))
 
+    def test_a_story_with_no_worktree_moves_with_its_recorded_folder(self):
+        old, opened = self.stopped('1')
+        branch, folder = opened['1']['branch'], opened['1']['worktree']
+        self.removed(folder)
+        Path(folder).mkdir()  # something else has the place: the new flow gets another folder
+        self.take(take_over=True)
+        self.assertNotEqual(flows.load_flow(NEW)['steps']['1']['worktree'], folder)
+        info = flows.load_flow(old)
+        self.assertEqual(info['moved'][1]['folder'], folder)
+        self.assertTrue(creation.has_moved(info, folder, branch))
+
     def test_a_kill_before_the_new_record_loses_no_entry(self):
         old, _ = self.stopped()
         self.removed(self.epic_wt(old))
@@ -490,7 +508,8 @@ class Rebuilds(CreationCase):
             self.assertEqual(code, 137)
             self.assertIsNone(flows.load_flow(old))
             self.assertTrue(self.draft(old).is_file())
-        self.ap(*argv, env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        with mock.patch.dict(os.environ, {'AUTOPILOT_LOCK_STALE': '1'}):
+            self.take(old, base=self.branch)  # in this process: the fake start takes the conductor
         self.assertEqual(self.states(old, EPIC), ('epic', 'epic', REUSED, MADE, False))
         self.assertFalse(self.draft(old).exists())
 
@@ -510,7 +529,7 @@ class Rebuilds(CreationCase):
         with self.killed('rebuild.stories'):
             self.take(take_over=True)
         self.assertEqual(len(creation.read_draft(NEW)), 2)
-        with self.killed('rebuild.recorded'):
+        with self.killed('rebuild.flow'):
             self.take(take_over=True)
         self.assertTrue(self.draft().is_file())
         self.take()  # the record is there

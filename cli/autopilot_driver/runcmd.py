@@ -249,11 +249,16 @@ def kept_flag(args, j):
     return j.data.get('max_restarts') if args.max_restarts is None else args.max_restarts
 
 
+def reserved_session(record):
+    """The session id that a run-step journal record reserved, or None."""
+    return (((record.get('done') or {}).get('reserve') or {}).get('data') or {}).get('session')
+
+
 def has_session(record):
     """True when a run-step journal record has a session to continue: its launch is marked, or
     the reserved id has a session.json (a supervisor of it may run or still start)."""
     done = record.get('done') or {}
-    run = ((done.get('reserve') or {}).get('data') or {}).get('session')
+    run = reserved_session(record)
     return 'launch' in done or bool(run) and (
         state_root() / 'sessions' / run / 'session.json').exists()
 

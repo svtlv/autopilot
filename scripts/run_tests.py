@@ -71,6 +71,7 @@ INTEGRATION = (
     'test_autopilot_hang_proc',
     'test_autopilot_kill',  # kills supervisors and runners at work, then recovers them
     'test_autopilot_launch',  # starts real supervisors and waits for them
+    'test_autopilot_rebuild_flow',  # real Git repositories, a bare remote and real supervisors
     'test_autopilot_side_clean',  # real Git repositories and worktrees for each test
     'test_autopilot_side_scenario',  # four work places: real Git repositories and worktrees
     # a real Git repository, a bare remote and worktrees for each test, and clones of the remote

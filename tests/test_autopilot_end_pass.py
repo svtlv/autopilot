@@ -464,6 +464,43 @@ class StopAnswer(Epic):
         self.assert_draft()
 
 
+class DesignReview(Epic):
+    """The dead conductor left the design-review question of the epic."""
+
+    def ask(self, recommend=1):
+        path = Path(self.info()['repo']) / 'epic-review.md'
+        path.write_text('# Epic\n')
+        return questions.add(self.flow, 'driver', f'Start the stories? {recommend}', 'why', 'design',
+                             recommend=recommend, approve_design=str(path))['qid']
+
+    def test_a_no_of_the_user_stops_the_flow(self):
+        self.lose(dies=True)
+        self.give_up()
+        qid = self.ask()
+        questions.answer(qid, choice=2)
+        self.assertEqual(conductentry.conduct(self.flow, END)['conductor'], 'idle')
+        self.assertEqual((self.info()['state'], self.record()['state'], self.requests.creates),
+                         ('stopped', 'stopped', []))
+        self.assertIn(qid, self.record()['stop_reason'])
+
+    def test_a_yes_a_timer_answer_and_a_superseded_no_stop_no_flow(self):
+        questions.answer(self.ask(), choice=1)
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        timed = self.ask(recommend=2)
+        questions.shown(timed)
+        with mock.patch.object(questions, 'now', return_value=common.now() + 10**6):
+            questions.list_questions(self.flow)
+        answer = flows.flow_questions(self.flow)[-1]['answer']
+        self.assertEqual((answer['by'], answer['summary']), ('auto', 'no'))
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        refused = self.ask(recommend=1)
+        questions.answer(refused, choice=2)
+        self.assertIn(refused, endpass.stop_answer(self.flow))
+        with flows.edit_flow(self.flow) as info:
+            info['superseded'] = [refused]
+        self.assertIsNone(endpass.stop_answer(self.flow))
+
+
 class NoWatchdog(Epic):
     """No watchdog runs on this computer: the commands that show the flow end it."""
 

@@ -25,8 +25,8 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_side import GIT_ID, make_repo  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, creation, epicmerge, flowclean, flows, mergeproof, placeuse, rebuild,
-    removal, sessionstop, side, sideplace, steps, worktree)
+    cleanup, common, conductlaunch, creation, epicmerge, flowclean, flows, mergeproof, placeuse,
+    rebuild, removal, sessionstop, side, sideplace, steps, worktree)
 
 REMOVED, GONE = creation.REMOVED, creation.GONE
 ALL_REMOVED = (REMOVED, REMOVED, REMOVED)
@@ -461,7 +461,8 @@ class Users(RemovalCase):
                            'work': {'kind': 'worktree', 'repo': str(self.repo), **made}}
         with flows.edit_flow(old) as info:
             info['state'] = 'stopped'
-        rebuild.rebuild_flow(NEW, epic=EPIC, cwd=str(self.repo), take_over=True)
+        with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}):
+            rebuild.rebuild_flow(NEW, epic=EPIC, cwd=str(self.repo), take_over=True)
         self.assertEqual(placeuse.claims(opened['worktree'], NEW, opened['branch']), [])
         self.assertEqual([code for code, _ in placeuse.claims(made['path'], NEW, 'x')],
                          ['used', 'used'])  # its record and its side task still count

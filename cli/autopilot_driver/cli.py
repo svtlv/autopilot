@@ -409,7 +409,8 @@ def build_parser(description=None):
     s.add_argument('--no-host', action='store_true', help='make no call of the Git host')
     s.set_defaults(fn=cmd_flow_cleanup)
     s = flow.add_parser('rebuild', help='bring a lost flow back: from the state mirror, else '
-                                        'a complex flow from its Git branches')
+                                        'a complex flow from its Git branches, and start its '
+                                        'conductor')
     s.add_argument('--flow', required=True)
     s.add_argument('--epic', help='the epic/<slug> branch (default: the one with the owner mark '
                                   'of the flow)')

@@ -47,9 +47,9 @@ Rules:
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `cleanwatch`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowhalt`, `flowreopen`, `flows`, `gitlock`, `guard`, `journal`, `qnudge`, `questions`, `retry`,
-`sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli`
-and `conductor` import it.
+`flowhalt`, `flowreopen`, `flows`, `gitlock`, `guard`, `journal`, `qnudge`, `questions`, `rebuild`,
+`retry`, `sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`.
+`cli` and `conductor` import it.
 """
 import contextlib
 import io
@@ -59,7 +59,8 @@ from pathlib import Path
 from . import (
     changeapply, changecheck, changes, cleanwatch, common, conductheal, conductlaunch, conductprompt,
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, gitlock,
-    guard, journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
+    guard, journal, qnudge, questions, rebuild, retry, sessions, side, simplestory, steps,
+    watchdogjob)
 from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
@@ -182,6 +183,9 @@ def mark(flow):
 def restore_record(flow):
     """Step 2: the record of the conductor, when the flow has one (or needs one for its stories)."""
     info = flows.require_flow(flow)
+    if info.get('rebuilt'):  # a rebuild can have no record: its started stories need theirs
+        rebuild.write_record(flow, info)
+        info = flows.require_flow(flow)
     if conductrec.read(flow) is None \
             and not (info.get('kind') in flows.KINDS and info.get('steps')):
         return
@@ -337,7 +341,7 @@ def resume_one(flow, info, sdir, meta):
         return {'session': sdir.name, 'reason': common.one_line(exc)}, True
     if why:
         return {'session': sdir.name, 'reason': why}, False
-    out, busy = io.StringIO(), False
+    out, busy, raw = io.StringIO(), False, ''
     try:  # `resume_session` changes the folder of the process
         with contextlib.redirect_stdout(out), decide.in_folder(os.getcwd()):
             result = control.resume_session(sdir, meta)
@@ -352,8 +356,10 @@ def resume_one(flow, info, sdir, meta):
     except flows.FlowError as exc:  # `check_work`: the whole text has the way out
         why = str(exc)
     except (*conductheal.FAILED_STARTS, journal.JournalError, ValueError) as exc:
-        why = conductprompt.problem_of(exc, out.getvalue())
-    if changecheck.may_hold_secret(f'{out.getvalue()}\n{why}', meta.get('repo') or info['repo']):
+        # `problem_of` cuts the secrets out, so the check below reads the raw error too
+        why, raw = conductprompt.problem_of(exc, out.getvalue()), str(exc)
+    text = f'{out.getvalue()}\n{raw}\n{why}'
+    if changecheck.may_hold_secret(text, meta.get('repo') or info['repo']):
         why = f'AP resume {sdir.name} shows the error'
     return {'session': sdir.name, 'reason': why}, busy
 

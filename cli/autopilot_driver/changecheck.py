@@ -12,8 +12,8 @@ Rules:
 - The full reason of a refusal goes to the flow log, and it can name a heading of the plan or an
   error of Git. `safe_reason` keeps no text that can hold a secret.
 
-Layer: it imports `decidecheck`, `decidejob`, `ini`, `plancheck` and `uncommitted`. `changerun` and
-`changeresume` import it.
+Layer: it imports `decidecheck`, `decidejob`, `ini`, `plancheck` and `uncommitted`. `changerun`,
+`changeresume`, `conductstory`, `rebuild` and `report` import it.
 """
 from collections import Counter
 import re
@@ -107,7 +107,18 @@ def may_hold_secret(text, repo):
     return ini.names_secret(text) or bool(decidejob.secret_in(text, decidejob.known_secrets(repo)))
 
 
+def shown_text(text, repo):
+    """text with a file name as the flow log or a report can show it: no value of a secret
+    assignment or argument, and `<set>` alone when a known secret value stays. A name such as
+    password-reset.md sets no value, so it stays."""
+    if not text:
+        return text
+    clean = ini.scrub(text)
+    return '<set>' if decidejob.secret_in(clean, decidejob.known_secrets(repo)) else clean
+
+
 def safe_reason(why, repo):
-    """The full reason of a refusal as the flow log can keep it. Check the whole text: a cut one
-    can end in the middle of a secret."""
-    return HIDDEN if may_hold_secret(why, repo) else why
+    """The full reason of a refusal as the flow log can keep it: `HIDDEN` for a text with a
+    secret, else the text with no value of a secret assignment (`access_token=...` in a file
+    name). Check the whole text: a cut one can end in the middle of a secret."""
+    return HIDDEN if may_hold_secret(why, repo) else ini.scrub(why)

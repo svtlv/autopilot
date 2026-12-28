@@ -18,15 +18,19 @@ Rules:
 - A record of another request does not count, as in `conductci.merge_ci`.
 - The driver has no CI wait for a SIMPLE flow (`checks_unread`). After the end of the flow, it looks
   at the final request only for the clean-up (`cleanwatch`). So an approval that came later is not here.
+- A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
+  problem is that command. The fact of the problem and each missing approval stay. `flow resume`
+  refuses a flow that another one took over (`taken_over`): then the action names that flow.
 - The rows of the clean-up (`cleanfacts`) are in `problems` of the report only. They are no note of
   `retry`, so they change no result and no draft state.
 
-Layer: it imports `cleanfacts`, `conductrec`, `epicstory`, `flowdone`, `retry` and `simplestory`.
+Layer: it imports `cleanfacts`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
+`simplestory`.
 `report` imports it.
 """
 import time
 
-from . import cleanfacts, conductrec, epicstory, flowdone, retry, simplestory
+from . import cleanfacts, conductrec, epicstory, flowdone, flows, retry, simplestory
 
 # the states of a check in the report, in this order. Each one is a list of a CI record
 CHECK_STATES = ('passed', 'failed', 'skipped', 'permitted', 'unavailable', 'unfinished')
@@ -34,6 +38,9 @@ LISTS = {'failed': 'failures'}  # the list with another name: `failed` of a reco
 MISSING = ('failed', 'unavailable', 'unfinished')  # a required check in one of them holds the merge
 APPROVAL = 'approval'  # the state of `required_left` for a missing approval
 APPROVE = 'get the missing approval of the pull request: {}'
+# the action of each open problem of a stopped flow. `flow resume` refuses a `stopping` flow
+RESUME = 'when the flow is stopped, continue it: AP flow resume --flow {}'
+TAKEN = 'continue the flow that took this flow over: AP flow next --flow {}'
 # why the final request is a draft, or why it is not one
 READY_BY_PERSON = 'a person marked the draft ready'
 NO_HOST_DRAFTS = 'the host has no draft requests'
@@ -57,7 +64,13 @@ def facts(flow, info):
     notes = retry.problems(flow) if info else {}
     info = info or {}
     problems, left = problem_rows(notes), required_left(rec, info)
-    if info:
+    if info.get('state') in flows.STOP_STATES:
+        taker = info.get('taken_over')
+        action = TAKEN.format(taker) if taker else RESUME.format(flow)
+        for row in problems:
+            if row['state'] == retry.OPEN:
+                row['action'] = action
+    if info:  # rows of a done flow only: a stopped one gets none
         problems += cleanfacts.problems(info)
     request = pull_request(info, notes)
     none = None if request else info.get('no_request')

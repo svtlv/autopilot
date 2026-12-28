@@ -212,6 +212,39 @@ class Facts(FlowRepo):
         self.assertEqual(row['tries'], [reportfacts.clock(t) for t in (1000, 2000)])
         self.assertEqual(data['owner_actions'], [again, 'correct the checks'])
 
+    def test_a_stopped_or_stopping_flow_asks_only_to_resume_it(self):
+        self.steps(s2={'state': 'blocked', 'pr': PR(2), 'published_sha': 'b2'})
+        conductrec.update_commit(self.flow, 'b2', {'url': PR(2), 't': 1, 'result': None,
+                                                   'review': True})
+        requeue = flows.requeue_command(self.flow, '2')
+        self.problem('story', '1', 'q1', 'the story is blocked', action='answer Try again')
+        self.problem('ci', '2', 'b1', 'the checks failed', action=requeue)
+        self.problem('network', 'epic', 'publish', 'no network', action='connect the network')
+        retry.solved(self.flow, 'network:epic:publish', 'the network is back')
+        resume = f'when the flow is stopped, continue it: AP flow resume --flow {self.flow}'
+        taken = 'continue the flow that took this flow over: AP flow next --flow flow-new'
+
+        def in_state(state):
+            with flows.edit_flow(self.flow) as info:
+                info.update(state=state, result='incomplete')
+            return self.facts()
+        for state in ('stopping', 'stopped'):
+            with self.subTest(state):
+                data = in_state(state)
+                self.assertEqual([(row['what'], row['action']) for row in data['problems']], [
+                    ('the story is blocked', resume), ('the checks failed', resume),
+                    ('no network', 'connect the network')])  # a solved problem keeps its text
+                self.assertEqual(data['owner_actions'], [resume, reportfacts.APPROVE.format(PR(2))])
+        with flows.edit_flow(self.flow) as info:  # `flow resume` refuses it after a takeover
+            info['taken_over'] = 'flow-new'
+        self.assertEqual(in_state('stopped')['owner_actions'],
+                         [taken, reportfacts.APPROVE.format(PR(2))])
+        with flows.edit_flow(self.flow) as info:
+            del info['taken_over']
+        # a flow that ended with a problem takes the requeue command
+        self.assertEqual(in_state('done')['owner_actions'],
+                         ['answer Try again', requeue, reportfacts.APPROVE.format(PR(2))])
+
     def test_a_choice_of_a_timer_at_the_last_deadline_is_no_problem(self):
         with unittest.mock.patch.dict(os.environ, {'AUTOPILOT_TIMEOUTS': 'recovery=never'}):
             qid = questions.add(self.flow, 'driver', 'Try the step again?', 'it can work',
