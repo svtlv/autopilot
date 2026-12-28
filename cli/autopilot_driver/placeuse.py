@@ -24,14 +24,13 @@ first. Then it reads the result, the resume chain and the processes again, and i
 only when no runner of it lives (`sessionstop.stop` can stop a live runner). It can wait for a lock
 of a resume, and a resume can wait for git_lock: call it with no Git lock.
 
-Layer: it imports `backlog`, `common`, `creation`, `decidelaunch`, `decidestore`, `flows`, `guard`, `layout`,
+Layer: it imports `common`, `creation`, `decidelaunch`, `decidestore`, `flows`, `guard`, `layout`,
 `retry`, `sessions`, `sessionstop` and `side`. `cleanup` imports it.
 """
 import contextlib
 from pathlib import Path
 
 from . import common, creation, decidelaunch, decidestore, guard, retry, sessions, sessionstop, side
-from .backlog import same_path
 from .flows import DONE
 from .layout import inside
 
@@ -62,14 +61,15 @@ def _records():
 def _worktrees(info):
     """(folder, branch, what) of each worktree that flow.json records and that is not removed."""
     epic, run = _dict(info.get('epic')), _dict(info.get('run'))
-    yield epic.get('worktree'), epic.get('branch'), 'the epic worktree'
+    if not epic.get('worktree_removed'):
+        yield epic.get('worktree'), epic.get('branch'), 'the epic worktree'
     if not run.get('worktree_removed'):
         yield run.get('path'), run.get('branch'), 'the run worktree'
     for sid, step in _dict(info.get('steps')).items():
         if not _dict(step).get('worktree_removed'):
             yield _dict(step).get('worktree'), _dict(step).get('branch'), f'story {sid}'
     for entry in creation.entries(info):
-        if creation.result(entry, 'worktree') not in (creation.REMOVED, creation.GONE):
+        if not creation.is_removed(entry):
             yield entry['folder'], entry['branch'], f"{entry['kind']} {entry['id']}"
 
 
@@ -103,14 +103,10 @@ def claims(folder, flow, branch):
         if info is None:
             found.append((UNREAD, f'the record of flow {name} cannot be read'))
             continue
-        moved = [row for row in info.get('moved') or () if isinstance(row, dict)] \
-            if info.get('taken_over') else []
         old = info.get('state') == DONE
         for place, on, what in _worktrees(info):
             if not place or not inside(place, folder) or (name, on) == (flow, branch) \
-                    or old and on != branch or any(
-                        row.get('branch') == on and same_path(row.get('folder'), place)
-                        for row in moved):
+                    or old and on != branch or creation.has_moved(info, place, on):
                 continue
             found.append((USED, f'{what} of flow {name} uses it'))
         if info.get('repo') and inside(info['repo'], folder):

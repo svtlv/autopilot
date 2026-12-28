@@ -27,7 +27,8 @@ Rules:
 - A requeue refuses a story that cannot go to `queued`, and a story with a dependency that is
   `failed` or `blocked`: the conductor would wait for it with no end.
 - A flow whose final request is `merged`, or cannot be read, does not open. Only `blocker` reads the
-  host: no read of a request comes under a lock.
+  host: no read of a request comes under a lock. Before the clean-up removes the last work of a flow,
+  it saves the merge (`FINAL_MERGE`). So a requeue that waits for the flow lock is refused after it.
 - The allowances come from the ids of the mark, not from the queued stories: `set_step` also queues
   the dependent stories, and their counts stay. `story_decision_starts` stays: it is a budget.
 - A record leaves `done` only when a new run of a SIMPLE flow or a queued story gives the conductor
@@ -53,6 +54,8 @@ RUN = 'reopening_run'  # the field of flow.json next to it: the new run of a SIM
 HELD_UP = ('failed', 'blocked')  # the states of a dependency that a requeue cannot wait for
 MERGE = 'merge-conflict'  # the event whose open cycle of the epic holds an open merge
 MERGED = 'is merged: start a new flow for more work'  # the end of the reason of a merged request
+# the field of flow.json with the merged final request that the clean-up saw: {url, head, t}
+FINAL_MERGE = 'final_merge'
 
 
 def blocker(flow, sid=None):
@@ -170,6 +173,9 @@ def _refusal(info, rec, sid):
                 f'resume --flow {flow}')
     if (rec or {}).get('state') == 'stopped':
         return f'the conductor of flow {flow} is stopped: the flow does not open again'
+    url = final_url(info)
+    if url and (info.get(FINAL_MERGE) or {}).get('url') == url:
+        return f'the final pull request {url} {MERGED}'
     if sid is None:
         return None
     steps = info.get('steps') or {}
@@ -186,10 +192,15 @@ def _refusal(info, rec, sid):
     return None
 
 
+def final_url(info):
+    """The URL of the recorded final request of the flow, or None."""
+    return (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
+
+
 def final_request(info):
     """Why the recorded final request of the flow keeps it closed, or None. One read of the host, and
     none for a flow with no request. A reason that ends with MERGED is for good."""
-    url = (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
+    url = final_url(info)
     if not url:
         return None
     seen = cihost.read(url, info.get('repo'))

@@ -1,0 +1,458 @@
+"""The clean-up of one whole flow (`flowclean`): what goes before and after the merge of the final
+request, what stays with its reason, and a requeue, a new question or a kill during a removal.
+
+Each test makes its own temporary folder with a real Git repository, a bare remote and a state
+folder.
+"""
+import json
+import os
+from pathlib import Path
+import sys
+import threading
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+import autopilot_route  # noqa: E402
+from test_autopilot_creation import RUN_BRANCH, CreationCase, Killed  # noqa: E402
+from test_autopilot_flows import git  # noqa: E402
+from test_autopilot_mergeproof import RemovalCase, save  # noqa: E402
+from test_autopilot_steps import EPIC  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, creation, flowclean, flowdone, flowreopen, flows, removal, side, steps)
+
+URL = 'https://github.com/o/r/pull/11'
+
+
+class CleanCase(CreationCase):
+    on_host = RemovalCase.on_host
+
+    def setUp(self):
+        super().setUp()
+        autopilot_route.no_router(self)  # `side.start` routes its brief
+
+    def set(self, flow, **fields):
+        with flows.edit_flow(flow) as info:
+            info.update(fields)
+
+    def request(self, state='open', branch=EPIC, base=None):
+        """The final request on the fake host, as it is now. Its head stays when it ends."""
+        Path(os.environ['FAKE_PR_STATE']).write_text(json.dumps([{
+            'url': URL, 'head': branch, 'base': base or self.branch, 'draft': False, 'state': state,
+            'oid': git(self.repo, 'rev-parse', branch)}]), encoding='utf-8')
+
+    def side(self, flow, state='done', commit=True):
+        """A side task with a worktree: (id, folder, branch)."""
+        out = side.start(flow, 'write it', 'claude', worktree=True)
+        if commit:
+            save(out['work']['path'], f"{out['id']}\n", f"{out['id']}.txt")
+        with side.edit(flow) as tasks:
+            tasks[out['id']]['state'] = state
+        return out['id'], Path(out['work']['path']), out['work']['branch']
+
+    def rows(self, out):
+        return {row['id']: (row['done'], row['code']) for row in out['results']}
+
+    def local(self, branch):
+        return git(self.repo, 'for-each-ref', '--format=%(objectname)', f'refs/heads/{branch}')
+
+    def there(self, folder, branch):
+        """(the worktree, the local branch, the remote branch): is each one there?"""
+        return Path(folder).is_dir(), bool(self.local(branch)), bool(self.remote_sha(branch))
+
+    def kept(self, flow, branch):
+        return self.entry(flow, branch).get('cleanup', {}).get('keep')
+
+    def during(self, command, call):
+        """Clean the flow, and start call in a thread while `git <command>` runs: it must wait for
+        the end of the removal. Returns the result of the clean-up and what call said."""
+        said, real = [], removal.git
+
+        def late():
+            try:
+                call()
+            except flows.FlowError as exc:
+                said.append(str(exc))
+        thread = threading.Thread(target=late)
+
+        def slow(repo, *args, **kwargs):
+            if args[:len(command)] == command and thread.ident is None:
+                thread.start()
+                thread.join(0.4)
+                self.assertTrue(thread.is_alive())  # it waits for flow.lock
+            return real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', slow):
+            out = flowclean.clean(self.flow)
+        thread.join(30)
+        self.assertFalse(thread.is_alive())
+        return out, said
+
+
+class EpicCase(CleanCase):
+    """An epic with a merged story 1 whose worktree is still there."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow, _ = self.start()
+        self.one = self.story_of('1')
+        self.merge(self.one[1], '1')
+
+    def story_of(self, sid):
+        """A story with a pushed commit: (folder, branch)."""
+        out = steps.open_step(self.flow, sid)
+        self.work(out['worktree'], {f'{sid}.txt': f'{sid}\n'}, f'story {sid}')
+        steps.push_branch(self.flow, out['worktree'], 'origin', out['branch'])
+        return Path(out['worktree']), out['branch']
+
+    def merge(self, branch, sid):
+        """Merge the story into the epic, as `design merge` does before its clean-up."""
+        wt = self.epic_wt(self.flow)
+        git(wt, 'merge', '-q', '--no-ff', '--no-edit', branch)
+        steps.push_branch(self.flow, str(wt), 'origin', EPIC)
+        with flows.edit_flow(self.flow) as info:
+            info['steps'][sid].update(state='done', merged_sha=git(wt, 'rev-parse', 'HEAD'))
+
+    def end(self, state='open', **fields):
+        """The flow is done, and its request has this state."""
+        self.request(state)
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['pr'] = URL
+            info.update({'state': 'done', 'ends': 1, 'result': 'complete', **fields})
+
+    def merged_on_host(self):
+        """The owner squashed the request, and the host deleted the branch of the epic."""
+        self.on_host(('merge', '-q', '--squash', f'origin/{EPIC}'), ('commit', '-qm', 'squash'))
+        self.request('merged')
+        git(self.repo, 'push', '-q', str(self.remote), f':refs/heads/{EPIC}')
+
+
+class Epic(EpicCase):
+    def test_the_end_leaves_the_epic_and_its_merge_removes_it(self):
+        epic = self.epic_wt(self.flow)
+        picked, picked_folder, picked_branch = self.side(self.flow)
+        loose, loose_folder, loose_branch = self.side(self.flow)
+        git(epic, 'cherry-pick', picked_branch)
+        steps.push_branch(self.flow, str(epic), 'origin', EPIC)
+        self.end()
+        out = flowclean.clean(self.flow)
+        self.assertIsNone(out['refused'])
+        self.assertEqual(self.rows(out), {
+            picked: (True, None), loose: (False, 'unmerged'), '1': (True, None),
+            'epic': (False, 'request')})
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertEqual(self.there(picked_folder, picked_branch), (False, False, False))
+        self.assertEqual(self.there(loose_folder, loose_branch), (True, True, False))
+        self.assertEqual(self.there(epic, EPIC), (True, True, True))
+        self.assertEqual(self.kept(self.flow, EPIC), 'request')
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['steps']['1']['worktree_removed'], info['steps']['1']['cleaned'],
+                          info['result'], 'unrecorded' in info), (True, True, 'complete', False))
+        self.assertEqual(self.rows(flowclean.clean(self.flow)),
+                         {loose: (False, 'unmerged'), 'epic': (False, 'request')})
+
+        self.merged_on_host()
+        out = flowclean.clean_flow(self.flow)
+        self.assertEqual((out['pr'], out['state'], out['done'], out['stories']),
+                         (URL, 'merged', False, []))
+        self.assertEqual((out['epic']['done'], [row['id'] for row in out['side']]), (True, [loose]))
+        self.assertEqual(self.there(epic, EPIC), (False, False, False))
+        self.assertTrue(loose_folder.is_dir())  # not merged: it stays
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['epic']['worktree_removed'], info['epic']['cleaned'],
+                          info['final_merge']['url']), (True, True, URL))
+        self.assertEqual(self.entry(self.flow, EPIC)['cleanup']['proof']['by'], 'request')
+        self.assertNotIn('keep', self.entry(self.flow, EPIC)['cleanup'])
+        self.assertEqual(self.rows(flowclean.clean(self.flow)), {loose: (False, 'unmerged')})
+
+    def test_a_side_branch_is_proved_by_the_head_of_the_merged_request(self):
+        """The epic branch is gone on the host, and a squash has no patch of one commit."""
+        sid, folder, branch = self.side(self.flow)
+        self.work(self.epic_wt(self.flow), {'more.txt': 'm\n'}, 'more')
+        git(self.epic_wt(self.flow), 'cherry-pick', branch)
+        steps.push_branch(self.flow, str(self.epic_wt(self.flow)), 'origin', EPIC)
+        self.end('merged')
+        self.merged_on_host()
+        out = flowclean.clean_flow(self.flow)
+        self.assertTrue(out['done'], out)
+        proof = creation.find(flows.load_flow(self.flow), creation.repository(self.repo),
+                              branch)['cleanup']['proof']
+        self.assertEqual((proof['by'], proof['target']), ('patch', URL))
+        self.assertEqual(len(git(self.repo, 'worktree', 'list').splitlines()), 1)
+
+    def test_an_incomplete_flow_keeps_its_open_story_until_the_merge(self):
+        two = self.story_of('2')
+        flows.set_step(self.flow, '2', 'blocked', reason='no luck')
+        task, folder, branch = self.side(self.flow, state='stopped', commit=False)
+        self.end(result='incomplete')
+        out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), {'1': (True, None), '2': (False, 'open'),
+                                          task: (False, 'open'), 'epic': (False, 'request')})
+        said = {row['id']: row['kept'] for row in out['results']}
+        self.assertIn('story 2 is blocked: a requeue needs its work', said['2'])
+        self.assertIn(f'side task {task} is stopped: close it with side done', said[task])
+        self.assertEqual(self.kept(self.flow, two[1]), 'open')
+        self.merged_on_host()
+        out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), {'2': (False, 'unmerged'), task: (False, 'open'),
+                                          'epic': (True, None)})
+        self.assertEqual(self.there(*two), (True, True, True))  # it holds the only copy of the work
+        self.assertTrue(folder.is_dir())  # its subagent can still work there
+
+    def test_a_closed_request_and_a_host_that_nobody_can_read_remove_nothing(self):
+        sid, folder, _ = self.side(self.flow, commit=False)
+        self.end('closed')
+        out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), dict.fromkeys((sid, '1', 'epic'), (False, 'closed')))
+        self.assertIn('is closed, not merged', out['results'][0]['kept'][0])
+        with mock.patch.dict(os.environ, {'FAKE_GH_LOOKUP_FAILS': '1'}):
+            out = flowclean.clean_flow(self.flow)
+        self.assertEqual((out['state'], out['done'], out['epic']['code']), ('unread', False, 'unread'))
+        self.assertTrue(folder.is_dir() and self.one[0].is_dir())
+        self.request()  # the owner opened it again
+        self.assertEqual(self.rows(flowclean.clean(self.flow)),
+                         {sid: (True, None), '1': (True, None), 'epic': (False, 'request')})
+
+    def test_a_request_that_is_merged_into_another_base_proves_nothing(self):
+        self.end('merged')
+        self.request('merged', base='dev')
+        out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), {'1': (True, None), 'epic': (False, 'unmerged')})
+        self.assertIn('is merged into dev, not into', out['results'][-1]['kept'][0])
+        self.assertTrue(all(self.there(self.epic_wt(self.flow), EPIC)))
+
+    def test_an_active_epic_keeps_its_branch_after_an_early_merge(self):
+        self.merged_on_host()
+        with flows.edit_flow(self.flow) as info:
+            info['epic']['pr'] = URL
+        self.assertEqual(self.rows(flowclean.clean(self.flow)),
+                         {'1': (False, 'unmerged'), 'epic': (False, 'request')})
+        self.assertNotIn('final_merge', flows.load_flow(self.flow))
+        self.assertTrue(self.epic_wt(self.flow).is_dir())
+
+    def test_a_flow_with_no_creation_record_names_its_work(self):
+        self.end()
+        for branch in (EPIC, self.one[1]):
+            self.forget(self.flow, branch)
+        out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), {'1': (False, 'no-record'), 'epic': (False, 'request')})
+        epic = flows.load_flow(self.flow)['epic']['worktree']
+        self.assertEqual(flows.load_flow(self.flow)['unrecorded'], [
+            {'kind': 'story', 'id': '1', 'branch': self.one[1], 'folder': str(self.one[0]),
+             'code': 'no-record'},
+            {'kind': 'epic', 'id': 'epic', 'branch': EPIC, 'folder': epic, 'code': 'request'}])
+        self.removed(self.one[0])  # the owner removes the story by hand
+        git(self.repo, 'branch', '-D', self.one[1])
+        git(self.repo, 'push', '-q', str(self.remote), f':refs/heads/{self.one[1]}')
+        flowclean.clean(self.flow)
+        info = flows.load_flow(self.flow)
+        self.assertEqual([row['id'] for row in info['unrecorded']], ['epic'])
+        self.assertTrue(info['steps']['1']['cleaned'])
+
+
+class Races(EpicCase):
+    """The state of the flow changes during the clean-up, or a kill comes."""
+
+    def files(self):
+        return sorted(str(path) for path in self.base_dir.iterdir()), git(self.repo, 'branch')
+
+    def test_a_held_flow_and_a_flow_that_opens_again_lose_nothing(self):
+        self.end()
+        before = self.files()
+        for state in flows.HELD_STATES:
+            with self.subTest(state=state):
+                self.set(self.flow, state=state)
+                self.assertEqual(flowclean.clean(self.flow)['refused'][0], 'held')
+                with self.assertRaisesRegex(flows.FlowError, f'is {state}: it keeps its files'):
+                    flowclean.clean_flow(self.flow)
+        self.set(self.flow, state='done', reopening=['2'])
+        self.assertEqual(flowclean.clean(self.flow)['refused'][0], 'changed')
+        self.set(self.flow, reopening=[], taken_over='flow-new')
+        with self.assertRaisesRegex(flows.FlowError, 'flow-new took over'):
+            flowclean.clean_flow(self.flow)
+        self.assertEqual(self.files(), before)
+
+    def test_a_flow_that_changes_after_the_reads_loses_nothing(self):
+        self.end()
+        before, real = self.files(), flowclean.read_job
+        for change in ({'state': 'active'}, {'state': 'done', 'ends': 2}, {'state': 'stopped'},
+                       {'state': 'done', 'reopening': ['2']}):
+            with self.subTest(change=change):
+                self.end()
+                with flows.edit_flow(self.flow) as info:
+                    info.pop('reopening', None)
+
+                def late(*args):
+                    job = real(*args)
+                    self.set(self.flow, **change)
+                    return job
+                with mock.patch.object(flowclean, 'read_job', late):
+                    out = flowclean.clean(self.flow)
+                self.assertIn(out['refused'][0], ('changed', 'held'))
+                self.assertEqual((out['results'], self.files()), ([], before))
+                self.assertIsNone(self.kept(self.flow, EPIC))  # no reason of the old state
+
+    def test_a_requeue_during_a_removal_waits_and_keeps_its_story(self):
+        two = self.story_of('2')
+        flows.set_step(self.flow, '2', 'blocked', reason='no luck')
+        self.end(result='incomplete')
+        out, said = self.during(('worktree', 'remove'),
+                                lambda: flowreopen.reopen(self.flow, '2'))
+        self.assertEqual((self.rows(out)['1'], said), ((True, None), []))
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['steps']['2']['state']), ('active', 'queued'))
+        self.assertEqual(self.there(*two), (True, True, True))
+        self.assertTrue(info['steps']['1']['cleaned'])
+
+    def test_a_requeue_that_waits_for_the_last_removal_is_refused(self):
+        """Its look at the host came before the merge, so only the saved merge can stop it."""
+        self.story_of('2')
+        flows.set_step(self.flow, '2', 'blocked', reason='no luck')
+        flowclean.clean(self.flow)
+        self.end('merged', result='incomplete')
+        self.merged_on_host()
+        out, said = self.during(('worktree', 'remove'),
+                                lambda: flowreopen.reopen(self.flow, '2'))
+        self.assertEqual(self.rows(out)['epic'], (True, None))
+        self.assertEqual(said, [f'the final pull request {URL} {flowreopen.MERGED}'])
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'done')
+
+    def test_a_new_question_during_a_removal_waits_and_stops_the_rest(self):
+        sid, folder, _ = self.side(self.flow, commit=False)
+        self.end()
+
+        def ask():
+            with common.file_lock(common.flow_dir(self.flow) / 'flow.lock'):
+                flowdone.reopen(self.flow)
+        out, said = self.during(('worktree', 'remove'), ask)
+        self.assertEqual((said, folder.is_dir()), ([], False))
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+        # the question took the lock before the next removal, or after the last one
+        self.assertEqual(self.one[0].is_dir(), out['refused'] is not None)
+
+    def test_a_kill_is_finished_by_the_next_clean_up(self):
+        self.end()
+        with self.killed('cleanup.removed'):
+            flowclean.clean(self.flow)
+        self.assertEqual(self.there(*self.one), (False, True, True))
+        self.assertNotIn('worktree_removed', flows.load_flow(self.flow)['steps']['1'])
+        with mock.patch.object(flowclean, 'save', side_effect=Killed), self.assertRaises(Killed):
+            flowclean.clean(self.flow)
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertNotIn('cleaned', flows.load_flow(self.flow)['steps']['1'])
+        self.assertEqual(self.rows(flowclean.clean(self.flow)), {'epic': (False, 'request')})
+        self.assertTrue(flows.load_flow(self.flow)['steps']['1']['cleaned'])
+        self.assertFalse((self.state / 'places.lock').exists())
+
+    def test_a_busy_lock_removes_nothing_and_is_no_error(self):
+        self.end()
+        with common.file_lock(self.state / 'places.lock'), \
+                mock.patch.object(common, 'LOCK_WAIT_S', 0.1):
+            out = flowclean.clean(self.flow)
+        self.assertEqual(self.rows(out), {'1': (False, 'busy'), 'epic': (False, 'request')})
+        self.assertTrue(self.one[0].is_dir())
+
+
+class Simple(CleanCase):
+    """A simple flow whose run branch the driver made, with a commit and a push."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = self.simple()
+        self.wt = self.run_of(RUN_BRANCH, 'run-wt')
+
+    def run_of(self, branch, folder):
+        """A run in a new worktree: the current run of the flow."""
+        wt = Path(self.move(self.flow, folder, branch)['target'])
+        self.set(self.flow, run={'path': str(wt), 'branch': branch, 'base': self.branch})
+        self.work(wt, {f'{folder}.txt': f'{folder}\n'}, folder)
+        steps.push_branch(self.flow, str(wt), 'origin', branch)
+        return wt
+
+    def publish_run(self, branch, state='open'):
+        self.request(state, branch)
+        self.set(self.flow, state='done', ends=1, publish={
+            'pr': URL, 'branch': branch, 'base': self.branch, 'remote': 'origin', 'done': True})
+
+    def test_an_older_run_goes_when_the_current_run_has_its_work(self):
+        new = self.run_of('feature/second', 'second-wt')
+        self.publish_run('feature/second')
+        self.assertEqual(self.rows(flowclean.clean(self.flow))['simple'], (False, 'request'))
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))  # not merged
+        git(new, 'merge', '-q', '--no-edit', RUN_BRANCH)
+        steps.push_branch(self.flow, str(new), 'origin', 'feature/second')
+        out = flowclean.clean_flow(self.flow)
+        self.assertEqual((out['state'], out['removed'], out['done'], out['branch']),
+                         ('open', False, False, 'feature/second'))
+        self.assertEqual([(row['branch'], row['done']) for row in out['runs']], [(RUN_BRANCH, True)])
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (False, False, False))
+        self.on_host(('merge', '-q', '--no-ff', '--no-edit', 'origin/feature/second'))
+        self.publish_run('feature/second', 'merged')
+        out = flowclean.clean_flow(self.flow)
+        self.assertEqual((out['state'], out['removed'], out['done'], out['kept'], out['pr']),
+                         ('merged', True, True, [], URL))
+        self.assertTrue(flows.load_flow(self.flow)['run']['cleaned'])
+        again = flowclean.clean_flow(self.flow)
+        self.assertEqual((again['already'], again['done'], again['kept']), (True, True, []))
+
+    def test_the_branch_of_the_final_request_is_no_older_run(self):
+        self.publish_run(RUN_BRANCH)
+        new = self.run_of('feature/second', 'second-wt')
+        git(new, 'merge', '-q', '--no-edit', RUN_BRANCH)
+        steps.push_branch(self.flow, str(new), 'origin', 'feature/second')
+        flowclean.clean(self.flow)
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
+        self.assertEqual(self.kept(self.flow, RUN_BRANCH), 'request')
+
+    def test_the_choice_push_or_off_leaves_the_run_as_the_deliverable(self):
+        self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{RUN_BRANCH}'))  # also merged
+        sid, folder, _ = self.side(self.flow, commit=False)
+        self.set(self.flow, state='done', ends=1, publish_choice={'mode': 'pr', 'draft': False},
+                 no_request={'branch': RUN_BRANCH, 'mode': 'push', 'reason': 'x', 'step': None})
+        for mode in ('push', 'off'):
+            with self.subTest(mode=mode):
+                out = flowclean.clean_flow(self.flow)
+                self.assertEqual((out['code'], out['done'], out['removed'], out['branch']),
+                                 ('deliverable', True, False, RUN_BRANCH))
+                self.assertIn(f'the publish choice {mode}', out['kept'][0])
+                self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
+                self.assertEqual(self.entry(self.flow, RUN_BRANCH)['cleanup'],
+                                 {'keep': 'deliverable'})
+                self.assertFalse(folder.is_dir())
+                with flows.edit_flow(self.flow) as info:  # with no publish, the choice counts
+                    info.pop('no_request', None)
+                    info['publish_choice']['mode'] = 'off'
+        self.publish_run(RUN_BRANCH)  # the owner wants a request after all
+        flowclean.clean(self.flow)
+        self.assertEqual(self.kept(self.flow, RUN_BRANCH), 'request')
+
+    def test_a_run_in_the_main_checkout_is_named(self):
+        self.set(self.flow, run=None)
+        git(self.repo, 'branch', 'feature/in-place')
+        self.request('merged', 'feature/in-place')
+        self.set(self.flow, state='done', publish={
+            'pr': URL, 'branch': 'feature/in-place', 'base': self.branch, 'remote': 'origin'})
+        out = flowclean.clean_flow(self.flow)
+        self.assertIn('has no run worktree', out['run_error'])
+        self.assertIn(('feature/in-place', 'no-record'),
+                      [(row['branch'], row['code']) for row in out['runs']])
+        self.assertEqual([(row['branch'], row['code']) for row
+                          in flows.load_flow(self.flow)['unrecorded']],
+                         [('feature/in-place', 'no-record')])
+        self.assertTrue(self.local('feature/in-place'))
+
+    def test_a_closed_request_and_an_unreadable_host_keep_the_run(self):
+        self.publish_run(RUN_BRANCH, 'closed')
+        out = flowclean.clean_flow(self.flow)
+        self.assertEqual((out['state'], out['removed'], out['done'], out['pr']),
+                         ('closed', False, False, URL))
+        self.assertIn('is closed, not merged', out['kept'][0])
+        with mock.patch.dict(os.environ, {'FAKE_GH_LOOKUP_FAILS': '1'}), \
+                self.assertRaisesRegex(flows.FlowError, '502'):
+            flowclean.clean_flow(self.flow)
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
+
+
+if __name__ == '__main__':
+    unittest.main()

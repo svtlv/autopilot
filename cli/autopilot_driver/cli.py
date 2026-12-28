@@ -402,8 +402,8 @@ def build_parser(description=None):
     s.add_argument('--by', default='user')
     s.add_argument('--reason')
     s.set_defaults(fn=cmd_flow_stop)
-    s = flow.add_parser('cleanup', help='simple flow: remove the run worktree and branch after '
-                                        'its pull request is merged')
+    s = flow.add_parser('cleanup', help='remove the merged worktrees and branches of the flow; the '
+                                        'final ones go after its pull request is merged')
     s.add_argument('--flow', required=True)
     s.set_defaults(fn=cmd_flow_cleanup)
     s = flow.add_parser('rebuild', help='bring a lost flow back: from the state mirror, else '

@@ -131,7 +131,7 @@ def log_once(flow, kind, branch, text, reason):
 
 class Removal:
     """One try to remove the worktree and the branches of merged work: `read`, and then `run` under
-    `places_lock`. The arguments: see `remove_work`."""
+    `places_lock`. The arguments: see `remove_work`. `results` has the code of each part."""
 
     def __init__(self, flow, repo, branch, label, recorded, remote, targets, request):
         self.flow, self.repo, self.branch, self.label = flow, str(repo), branch, label
@@ -259,8 +259,14 @@ class Removal:
 
     # the parts, under `places_lock` ----------------------------------------------------------
 
-    def run(self):
-        """The last look, and the removal of each part. It gives the output of `remove_work`."""
+    def run(self, held=None):
+        """The last look, and the removal of each part. It gives the output of `remove_work`. held:
+        flow.json of a caller that holds `flow.lock` too (`gitlock.clean_locks`)."""
+        self.record.held = held
+        if self.entry:  # it can have changed since `read`, which proves nothing with no entry
+            self.entry = self.record.entry() or {}
+            self.saved = self.entry.get('cleanup') or {}
+            self.folder = self.entry.get('folder') or self.folder
         unproved = len(self.reasons)
         self.look()
         if not self.entry or len(self.reasons) > unproved:

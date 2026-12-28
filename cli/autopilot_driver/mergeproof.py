@@ -3,7 +3,7 @@ without it, because a removal of a branch cannot be undone.
 
     the tip ─► is in a target, as the host has it now ────────────► ANCESTOR
             ─► is in the head of the merged request of the work ──► REQUEST (a squash or a rebase)
-            ─► has each commit in a target, by its patch ID ──────► PATCH (a cherry-pick)
+            ─► has each commit in one of them, by its patch ID ───► PATCH (a cherry-pick)
             ─► none of these ─────────────────────────────────────► no proof: the work stays
 
 Rules:
@@ -114,7 +114,7 @@ def prove(repo, tip, found, request=None):
             return {'by': ANCESTOR, 'target': branch, 'commit': commit}
     if request and holds(repo, request[1], tip):
         return {'by': REQUEST, 'target': request[0], 'commit': request[1]}
-    for branch, commit in found:
+    for branch, commit in (*found, *((request,) if request else ())):
         if same_patches(repo, commit, tip):
             return {'by': PATCH, 'target': branch, 'commit': commit}
     return None

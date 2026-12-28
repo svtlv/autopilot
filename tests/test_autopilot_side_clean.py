@@ -1,5 +1,5 @@
 """Story 3: the `side` commands, `flow stop` of side tasks and the clean-up of side worktrees
-(`cleanup.remove_side`, `clean_sides`, `clean_flow`).
+(`cleanup.remove_side`, `flowclean.clean_flow`).
 
 Every test makes its own temporary folder with its own Git repository and state folder. It starts
 no conductor: a flow is made in-process with `flows.start_flow`.
@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import test_autopilot_side as base  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, cli, common, flowcmd, flows, mergeproof, removal, side)
+    cleanup, cli, common, flowclean, flowcmd, flows, mergeproof, removal, side)
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 git, Killed, BRIEF, RESULT = base.git, base.Killed, base.BRIEF, base.RESULT
@@ -308,7 +308,7 @@ class RemoveSide(CleanCase):
             out = self.clean(sid)
             self.assertEqual((out['removed'], out['done'], out['kept']), (False, True, []))
             self.assertIn('nothing to remove', out['note'])
-        self.assertEqual(cleanup.clean_sides(self.flow), [])
+        self.assertEqual(flowclean.clean(self.flow)['results'], [])
         self.assertEqual(marker.read_text(encoding='utf-8'), 'mine\n')
         self.assertEqual(self.repo.joinpath('readme.txt').read_text(encoding='utf-8'), 'readme\n')
 
@@ -316,17 +316,17 @@ class RemoveSide(CleanCase):
 class CleanFlow(CleanCase):
     def test_flow_cleanup_with_no_run_still_cleans_the_side_worktrees(self):
         sid, folder, branch = self.worktree_task()
-        out = cleanup.clean_flow(self.flow)
+        out = flowclean.clean_flow(self.flow)
         self.assertIn('has no run worktree', out['run_error'])
         self.assertEqual([(r['id'], r['done']) for r in out['side']], [(sid, True)])
         self.assertFalse(folder.exists())
         self.assertEqual(self.branches(), [])
-        again = cleanup.clean_flow(self.flow)  # nothing is left to try
+        again = flowclean.clean_flow(self.flow)  # nothing is left to try
         self.assertEqual(again['side'], [])
 
     def test_a_flow_with_no_side_task_gets_the_error_as_before(self):
         with self.assertRaises(FlowError) as caught:
-            cleanup.clean_flow(self.flow)
+            flowclean.clean_flow(self.flow)
         self.assertIn('has no run worktree', str(caught.exception))
 
     def test_a_dirty_worktree_and_an_unmerged_branch_survive_flow_cleanup(self):
@@ -335,7 +335,7 @@ class CleanFlow(CleanCase):
         ahead, ahead_folder, ahead_branch = self.worktree_task()
         commit(ahead_folder)
         clean, clean_folder, _ = self.worktree_task()
-        out = cleanup.clean_flow(self.flow)
+        out = flowclean.clean_flow(self.flow)
         found = {r['id']: r for r in out['side']}
         self.assertEqual({k: v['done'] for k, v in found.items()},
                          {dirty: False, ahead: False, clean: True})
@@ -346,7 +346,7 @@ class CleanFlow(CleanCase):
     def test_tasks_that_are_not_done_are_left_alone(self):
         sid = self.start(worktree=True)['id']
         folder = Path(side.tasks_of(self.flow)[sid]['work']['path'])
-        out = cleanup.clean_flow(self.flow)
+        out = flowclean.clean_flow(self.flow)
         self.assertEqual(out['side'], [])
         self.assertTrue(folder.is_dir())
 
@@ -358,7 +358,7 @@ class CleanFlow(CleanCase):
             sid = self.start(**options)['id']
             self.result(sid)
             side.done(self.flow, sid)
-        out = cleanup.clean_flow(self.flow)
+        out = flowclean.clean_flow(self.flow)
         self.assertEqual(out['side'], [])
         self.assertEqual((free / 'marker.txt').read_text(encoding='utf-8'), 'mine\n')
 

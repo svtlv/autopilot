@@ -18,9 +18,9 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
-    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes,
-    report, reportfacts, steps, termreport)
+    common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge, flowclean,
+    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild,
+    remotes, report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -727,14 +727,15 @@ class FlowCleanup(EpicRepo):
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
         with self.assertRaisesRegex(flows.FlowError, 'has no run worktree'):
-            cleanup.clean_flow(flow)
+            flowclean.clean_flow(flow)
         with flows.edit_flow(flow) as info:
             info['run'] = {'path': 'x', 'branch': self.BRANCH, 'base': self.branch}
         with self.assertRaisesRegex(flows.FlowError, 'publish the run first'):
-            cleanup.clean_flow(flow)
+            flowclean.clean_flow(flow)
         other = flows.start_flow('complex', 'an epic', str(self.repo))['flow']
-        with self.assertRaisesRegex(flows.FlowError, 'design merge removes'):
-            cleanup.clean_flow(other)
+        out = flowclean.clean_flow(other)  # an epic with no work yet: nothing goes
+        self.assertEqual((out['pr'], out['state'], out['done'], out['epic'], out['stories']),
+                         (None, None, True, None, []))
 
     def test_a_merged_request_counts_only_with_its_whole_identity(self):
         """GitLab gives other field names. Each field of the record must fit the answer."""

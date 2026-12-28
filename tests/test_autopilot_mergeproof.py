@@ -25,8 +25,8 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_side import GIT_ID, make_repo  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, creation, epicmerge, flows, mergeproof, placeuse, rebuild, removal,
-    sessionstop, side, sideplace, steps, worktree)
+    cleanup, common, creation, epicmerge, flowclean, flows, mergeproof, placeuse, rebuild,
+    removal, sessionstop, side, sideplace, steps, worktree)
 
 REMOVED, GONE = creation.REMOVED, creation.GONE
 ALL_REMOVED = (REMOVED, REMOVED, REMOVED)
@@ -85,6 +85,9 @@ class Proofs(unittest.TestCase):
         self.assertIsNone(self.proof())
         git(self.repo, 'cherry-pick', second)
         self.assertEqual(self.proof(), ('patch', 'main'))
+        head = git(self.repo, 'rev-parse', 'main')
+        git(self.repo, 'reset', '-q', '--hard', 'main~2')  # only the merged request has them
+        self.assertEqual(self.proof(('url', head)), ('patch', 'url'))
 
     def test_a_squash_needs_the_head_of_its_request(self):
         first, tip = self.edit(1, 'mine'), self.edit(9, 'mine too')
@@ -248,8 +251,9 @@ class Removals(RemovalCase):
             with flows.edit_flow(self.flow) as info:
                 info['made'][0].update(fields)
 
-        entry(worktree_state='reused')
+        entry(worktree_state='reused', cleanup={'keep': 'open'})  # of an earlier `flowclean`
         self.stays('reused', 'did not make the worktree')
+        self.assertNotIn('keep', self.saved())
         entry(worktree_state='made')
         git(self.repo, 'config', worktree.owner_key(RUN_BRANCH), 'flow-other')
         self.stays('other-owner', 'another flow owns the branch')
@@ -433,6 +437,7 @@ class Users(RemovalCase):
         old = {'run': {'path': there, 'branch': 'x'}, 'state': 'done'}
         for used, fields in (
                 (True, {'epic': {'worktree': there, 'branch': 'x'}}),
+                (False, {'epic': {'worktree': there, 'branch': 'x', 'worktree_removed': True}}),
                 (True, {'run': {'path': there, 'branch': 'x'}, 'state': 'stopped'}),
                 (True, {'steps': {'1': {'worktree': there, 'branch': 'x'}}}),
                 (True, {'made': [entry]}),
@@ -628,7 +633,7 @@ class Requests(CreationCase):
 
     def test_a_squash_merge_counts_through_the_head_of_its_request(self):
         flow, wt = self.published()
-        out = cleanup.clean_flow(flow)
+        out = flowclean.clean_flow(flow)
         self.assertEqual((out['state'], out['done'], out['removed']), ('open', False, False))
         host = self.base_dir / 'host'
         git(self.base_dir, 'clone', '-q', '-b', self.branch, str(self.remote), str(host))
@@ -636,12 +641,12 @@ class Requests(CreationCase):
         git(host, 'commit', '-qm', 'squash')
         git(host, 'push', '-q', 'origin', self.branch)
         self.request(state='merged', base='dev')
-        out = cleanup.clean_flow(flow)  # the recorded base did not get it
+        out = flowclean.clean_flow(flow)  # the recorded base did not get it
         self.assertEqual((out['state'], out['done']), ('merged', False))
         self.assertIn('is merged into dev, not into', out['kept'][0])
         self.assertTrue(wt.is_dir() and self.remote_sha(RUN_BRANCH))
         self.request(base=self.branch)
-        out = cleanup.clean_flow(flow)
+        out = flowclean.clean_flow(flow)
         self.assertEqual((out['state'], out['removed'], out['done'], out['kept']),
                          ('merged', True, True, []))
         self.assertFalse(wt.exists())

@@ -18,7 +18,7 @@ one entry for each repository and branch:
                     {proof, remote_proof, local_tip, remote_tip} (the merge proof of each tip), and
                     the result of `worktree`, `remote_branch` and `local_branch`, each apart:
                     `removed`, `gone` (it was not there), the reason code why it stays, or None
-                    while the removal runs
+                    while the removal runs. `keep` says why no try comes now (`flowclean`)
 
 Rules:
 - `made` stays `made`: a rerun after a kill finds the worktree of its own intent in the same folder.
@@ -47,7 +47,7 @@ from pathlib import Path
 
 from . import common
 from .backlog import same_path
-from .flows import FlowError, edit_flow, load_flow
+from .flows import FlowError, edit_flow, flow_file, load_flow
 from .place import has_local_branch
 from .worktree import branch_owner, owner_key
 
@@ -55,6 +55,7 @@ FIELD = 'made'  # of flow.json and of the draft file
 DRAFT = 'made-intent.json'  # in the flow folder of a `flow rebuild` that has no flow.json yet
 MADE, REUSED = 'made', 'reused'
 REMOVED, GONE = 'removed', 'gone'  # the results of `cleanup` of a part that is not there any more
+KEEP, DELIVERABLE = 'keep', 'deliverable'  # of `cleanup`: no try, and the work is the result of the flow
 EPIC, STORY, RUN, SIDE = 'epic', 'story', 'run', 'side'
 KEYS = ('kind', 'id', 'git_dir', 'branch', 'branch_state', 'folder', 'worktree_state')
 IDS = {EPIC: 'epic', RUN: 'simple'}  # the ids of conductor.json: `EPIC_ID` and `SIMPLE_ID`
@@ -87,6 +88,18 @@ def result(entry, part):
     return (entry.get('cleanup') or {}).get(part)
 
 
+def is_removed(entry):
+    """True when the clean-up removed the worktree of the entry, or found none."""
+    return result(entry, 'worktree') in (REMOVED, GONE)
+
+
+def has_moved(info, folder, branch):
+    """True when another flow took over the folder with branch from the flow of info (`moved`)."""
+    return bool(info.get('taken_over')) and any(
+        isinstance(row, dict) and row.get('branch') == branch and same_path(row.get('folder'), folder)
+        for row in info.get('moved') or ())
+
+
 def subject(info, branch):
     """(kind, id) of a branch that flow.json records; each other one is of a run."""
     if ((info or {}).get('epic') or {}).get('branch') == branch:
@@ -97,10 +110,20 @@ def subject(info, branch):
     return RUN, IDS[RUN]
 
 
+def save(info):
+    """Write flow.json for a caller that holds its lock: `edit_flow` would wait for this lock."""
+    info['updated'] = common.now()
+    common.write_json(flow_file(info['flow']), info)
+
+
 @contextlib.contextmanager
-def _edit(flow, draft):
+def _edit(flow, draft, held=None):
     """The record that holds the entries, for a change: flow.json under the flow lock, or the
-    draft file (`flow rebuild` holds the epic lock)."""
+    draft file (`flow rebuild` holds the epic lock). held: see `Record`."""
+    if held is not None:
+        yield held
+        save(held)
+        return
     if not draft:
         with edit_flow(flow) as info:
             yield info
@@ -112,7 +135,12 @@ def _edit(flow, draft):
 
 class Record:
     """The entry of one branch of a flow. kind and sid: what the branch is for; with no kind, the
-    entry or flow.json says it (`subject`). draft: the entry goes into the draft file."""
+    entry or flow.json says it (`subject`). draft: the entry goes into the draft file.
+
+    A caller that holds `flow.lock` puts its flow.json into `held`: each change goes into it, and it
+    is saved at once."""
+
+    held = None
 
     def __init__(self, flow, repo, branch, kind=None, sid=None, draft=False):
         self.flow, self.repo, self.branch, self.draft = flow, str(repo), branch, draft
@@ -123,14 +151,15 @@ class Record:
         """The saved entry, or None."""
         if not self.git_dir:
             return None
-        return find({FIELD: read_draft(self.flow)} if self.draft else load_flow(self.flow),
-                    self.git_dir, self.branch)
+        info = self.held if self.held is not None else \
+            {FIELD: read_draft(self.flow)} if self.draft else load_flow(self.flow)
+        return find(info, self.git_dir, self.branch)
 
     def _put(self, change):
         """Save change(the entry, or None) in place of the entry; None removes it."""
         if not self.git_dir:
             return
-        with _edit(self.flow, self.draft) as info:
+        with _edit(self.flow, self.draft, self.held) as info:
             rows, old = entries(info), find(info, self.git_dir, self.branch)
             new = change(old, info)
             info[FIELD] = [e for e in (new if e is old else e for e in rows) if e] \
@@ -197,12 +226,14 @@ class Record:
             self._put(lambda old, info: old and {**old, 'remote': new(old)})
 
     def cleaned(self, **fields):
-        """Save fields of the clean-up of the entry; it makes no entry."""
+        """Save fields of the clean-up of the entry, which ends `keep`; it makes no entry."""
+        def new(old):
+            return {**{key: value for key, value in (old.get('cleanup') or {}).items()
+                       if key != KEEP}, **fields}
+
         old = self.entry()
-        if old and any(key not in (old.get('cleanup') or {}) or old['cleanup'][key] != value
-                       for key, value in fields.items()):
-            self._put(lambda old, info: old and {
-                **old, 'cleanup': {**(old.get('cleanup') or {}), **fields}})
+        if old and new(old) != old.get('cleanup'):
+            self._put(lambda old, info: old and {**old, 'cleanup': new(old)})
 
 
 def on_borrowed_branch(flow, repo, branch):

@@ -12,7 +12,9 @@ and checks the last two. It starts only `git` and makes no network call.
                   `side/<flow>-<id>`
 
 `protected` lists the folders that `--dir` and `--repo` refuse: a side task never works in the
-state folder, in the checkout of the flow or in a worktree that a flow of the driver uses.
+state folder, in the checkout of the flow or in a worktree that a flow of the driver uses. A stopped
+flow uses its worktrees too (`flow resume`), and so does a `done` flow while the clean-up can still
+remove them.
 
 Layer: it imports `common`, `flows`, `layout`, `backlog`, `creation`, `remotes` and `steps`. `side`
 imports it.
@@ -22,7 +24,7 @@ import re
 
 from . import common, creation
 from .backlog import same_path
-from .flows import DONE, STOP_STATES, FlowError, abs_state_root, require_flow
+from .flows import DONE, FlowError, abs_state_root, require_flow
 from .layout import inside
 from .remotes import git_remote
 from .steps import git, git_ok
@@ -35,37 +37,42 @@ def _dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def active_flows(skip=None):
-    """(flow id, flow.json) of each flow in the state root that is not done, stopping or stopped,
-    but the flow `skip`. A paused flow counts: `flow resume` goes on in its worktrees."""
-    for path in sorted((common.state_root() / 'flows').glob('*/flow.json')):
-        info = common.read_json(path)
-        if path.parent.name != skip and isinstance(info, dict) \
-                and (info.get('state') or 'active') not in (*STOP_STATES, DONE):
-            yield path.parent.name, info
-
-
 def worktrees_of(flow, info):
-    """[(folder, label)] of the epic, story and run worktrees that flow.json records."""
-    found = [((_dict(info.get('epic'))).get('worktree'), f'the epic worktree of flow {flow}'),
-             ((_dict(info.get('run'))).get('path'), f'the run worktree of flow {flow}')]
-    for sid, step in _dict(info.get('steps')).items():
-        found.append((_dict(step).get('worktree'), f'the worktree of story {sid} of flow {flow}'))
-    return [(Path(path), label) for path, label in found if path and isinstance(path, str)]
+    """[(folder, label)] of the epic, story and run worktrees that flow.json records and that are not
+    removed. Not the ones that another flow took over: they are in its own record."""
+    rows = [(_dict(info.get('epic')), 'worktree', 'the epic worktree'),
+            (_dict(info.get('run')), 'path', 'the run worktree'),
+            *((_dict(step), 'worktree', f'the worktree of story {sid}')
+              for sid, step in _dict(info.get('steps')).items())]
+    return [(Path(row[key]), f'{label} of flow {flow}') for row, key, label in rows
+            if row.get(key) and isinstance(row[key], str) and not row.get('worktree_removed')
+            and not creation.has_moved(info, row[key], row.get('branch'))]
+
+
+def left_worktrees(flow, info):
+    """[(folder, label)] of the epic, story and run worktrees of a `done` flow that the clean-up can
+    still remove: the flow made them, and they are not its result (`creation.DELIVERABLE`)."""
+    return [(Path(entry['folder']), f"the {entry['kind']} worktree of flow {flow}, which its clean-up "
+                                    'removes')
+            for entry in creation.entries(info)
+            if entry['kind'] != creation.SIDE and entry['worktree_state'] == creation.MADE
+            and not creation.is_removed(entry)
+            and creation.result(entry, creation.KEEP) != creation.DELIVERABLE]
 
 
 def work_folders(flow):
-    """The worktrees of the flow and of every active flow: [(folder, label)]."""
+    """The worktrees of the flow and of each other flow that uses them: [(folder, label)]."""
     found = worktrees_of(flow, require_flow(flow))
-    for other, info in active_flows(skip=flow):
-        found += worktrees_of(other, info)
+    for path in sorted((common.state_root() / 'flows').glob('*/flow.json')):
+        info, other = common.read_json(path), path.parent.name
+        if other != flow and isinstance(info, dict):
+            found += (left_worktrees if info.get('state') == DONE else worktrees_of)(other, info)
     return found
 
 
 def protected(flow):
     """The folders that `--dir` and `--repo` refuse: [(folder, label)]. The state folder, the
-    checkout of the flow, and the epic, story and run worktrees of the flow and of every active
-    flow."""
+    checkout of the flow, and the worktrees of `work_folders`."""
     info = require_flow(flow)
     return [(abs_state_root(), 'the state folder'),
             (Path(info['repo']), f'the checkout of flow {flow}'), *work_folders(flow)]
@@ -88,7 +95,7 @@ def check_dir(flow, path):
 def check_repo(flow, path):
     """The top folder of a Git work tree for `--repo`, as a path text. A FlowError when it is
     relative, is no top folder of a work tree, is inside the state folder or is, or is inside, a
-    worktree of an active flow. The checkout of the flow itself is allowed; a folder inside it is
+    worktree of `work_folders`. The checkout of the flow itself is allowed; a folder inside it is
     not, because the sibling worktree would land in the checkout."""
     folder = Path(path)
     if not folder.is_absolute():

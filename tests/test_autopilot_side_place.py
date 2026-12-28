@@ -123,11 +123,39 @@ class CheckDir(PlaceCase):
         self.record(old, run={'path': str(finished)}, state='done')
         self.refused(sideplace.check_dir, str(busy), text=f'the run worktree of flow {other}')
         self.assertEqual(sideplace.check_dir(self.flow, str(finished)), finished)
-        for state in flows.PAUSE_STATES:  # `flow resume` goes on in its worktrees
+        for state in flows.HELD_STATES:  # `flow resume` goes on in its worktrees
             self.record(other, state=state)
-            self.refused(sideplace.check_dir, str(busy), text=f'the run worktree of flow {other}')
-        self.record(other, state='stopping')
-        self.assertEqual(sideplace.check_dir(self.flow, str(busy)), busy)
+            for check in (sideplace.check_dir, sideplace.check_repo):
+                self.refused(check, str(busy), text=f'the run worktree of flow {other}')
+        self.record(other, run={'path': str(busy), 'worktree_removed': True})
+        self.assertEqual(sideplace.check_dir(self.flow, str(busy)), busy)  # the name came again
+
+    def test_a_worktree_that_moved_to_another_flow_is_not_of_the_old_one(self):
+        old = flows.start_flow('simple', 'old task', str(self.repo))['flow']
+        moved = self.linked('moved', 'm/one')
+        self.record(old, state='stopped', epic={'worktree': str(moved), 'branch': 'm/one'})
+        self.refused(sideplace.check_dir, str(moved), text=f'the epic worktree of flow {old}')
+        self.record(old, taken_over='flow-new',
+                    moved=[{'folder': str(moved), 'branch': 'm/one'}])
+        self.assertEqual(sideplace.check_dir(self.flow, str(moved)), moved)
+
+    def test_a_done_flow_keeps_its_worktrees_until_its_clean_up_removed_them(self):
+        old = flows.start_flow('simple', 'old task', str(self.repo))['flow']
+        left = self.linked('left', 'l/one')
+        entry = {'kind': 'run', 'id': 'simple', 'git_dir': 'x', 'branch': 'l/one',
+                 'branch_state': 'made', 'folder': str(left), 'worktree_state': 'made'}
+        for cleaned, refused in (
+                ({}, True), ({'cleanup': {'worktree': 'changes'}}, True),
+                ({'worktree_state': 'reused'}, False),  # no clean-up ever removes it
+                ({'cleanup': {'keep': 'deliverable'}}, False),
+                ({'cleanup': {'worktree': 'removed'}}, False), ({'kind': 'side'}, False)):
+            with self.subTest(cleaned=cleaned):
+                self.record(old, state='done', made=[{**entry, **cleaned}])
+                for check in (sideplace.check_dir, sideplace.check_repo):
+                    if refused:
+                        self.refused(check, str(left), text=f'the run worktree of flow {old}')
+                    else:
+                        self.assertEqual(str(check(self.flow, str(left))), str(left))
 
     def test_a_damaged_record_is_no_reason_and_no_crash(self):
         self.record(steps={'1': 'no object', '2': {'worktree': None}}, run='x', epic=[])

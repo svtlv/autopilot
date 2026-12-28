@@ -32,9 +32,9 @@ from . import (
     changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
     design, endpass, epicstage, flowreopen, gate, guard, journal, questions, side, simplestory,
     waiting, watchdogjob)
-from .cleanup import clean_flow
 from .control import stop_session
 from .decidelaunch import is_decide
+from .flowclean import clean_flow
 from .flowhalt import halt_time, RESUMING, set_halt
 from .flows import (
     DONE, edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow,

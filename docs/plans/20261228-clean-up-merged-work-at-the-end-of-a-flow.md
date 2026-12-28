@@ -119,20 +119,20 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] Add one function that cleans a flow and is safe to run again. It takes each `made` entry, and it names each resource of the flow that has no entry.
-- [ ] Before the final merge, remove only `done` stories, `done` side tasks and older merged run branches. Keep the epic branch and worktree (SIMPLE: the current run).
-- [ ] After the final merge, remove the epic or run worktree and branches, and all other merged work. Work that is not merged stays.
-- [ ] An `incomplete` flow keeps each story that is not done, for a requeue. A closed request removes nothing.
-- [ ] A SIMPLE flow with the publish choice `push` or `off` keeps the branch and worktree of its current run. Save them as the deliverable, not as a clean-up failure.
-- [ ] Do the reads of the host, the waits and the session stops first. Then take `git_lock`, `places.lock` and `flow.lock`, in this order.
-- [ ] Inside these locks, check the flow state, `owner_problem` and the proof again, and do the removal. `flowreopen.reopen` and `flowdone.reopen` use `flow.lock`, so no requeue and no new question can come between.
-- [ ] Remove nothing from a held flow, from a flow with the `reopening` mark, or from a flow whose state or `ends` count changed since the start. The function never raises for a refusal.
-- [ ] `flow.lock` is not reentrant: write `flow.json` inside the held block, not with `edit_flow`. Record the lock order in `driver.md`.
-- [ ] Make `flow cleanup` use this function, also for a complex flow. Keep the output fields of a SIMPLE flow.
-- [ ] Make `--dir` and `--repo` also refuse the worktrees of stopped, paused and `done` flows that have a clean-up left.
-- [ ] Write tests: end of an epic with merged stories and side work, `incomplete` flow before and after its merge, closed request, stopped flow, SIMPLE flow, `--dir` of a `done` flow worktree, a SIMPLE flow with `push` and with `off`, a requeue and a new question during a removal, the `reopening` mark.
-- [ ] Update `test_flow_cleanup_refuses_what_has_nothing_to_remove` of `tests/test_autopilot_steps.py`: `flow cleanup` now accepts a complex flow.
-- [ ] Run the tests of the changed modules. They must pass before task 4.
+- [x] Add one function that cleans a flow and is safe to run again. It takes each `made` entry, and it names each resource of the flow that has no entry.
+- [x] Before the final merge, remove only `done` stories, `done` side tasks and older merged run branches. Keep the epic branch and worktree (SIMPLE: the current run).
+- [x] After the final merge, remove the epic or run worktree and branches, and all other merged work. Work that is not merged stays.
+- [x] An `incomplete` flow keeps each story that is not done, for a requeue. A closed request removes nothing.
+- [x] A SIMPLE flow with the publish choice `push` or `off` keeps the branch and worktree of its current run. Save them as the deliverable, not as a clean-up failure.
+- [x] Do the reads of the host, the waits and the session stops first. Then take `git_lock`, `places.lock` and `flow.lock`, in this order.
+- [x] Inside these locks, check the flow state, `owner_problem` and the proof again, and do the removal. `flowreopen.reopen` and `flowdone.reopen` use `flow.lock`, so no requeue and no new question can come between.
+- [x] Remove nothing from a held flow, from a flow with the `reopening` mark, or from a flow whose state or `ends` count changed since the start. The function never raises for a refusal.
+- [x] `flow.lock` is not reentrant: write `flow.json` inside the held block, not with `edit_flow`. Record the lock order in `driver.md`.
+- [x] Make `flow cleanup` use this function, also for a complex flow. Keep the output fields of a SIMPLE flow.
+- [x] Make `--dir` and `--repo` also refuse the worktrees of stopped, paused and `done` flows that have a clean-up left.
+- [x] Write tests: end of an epic with merged stories and side work, `incomplete` flow before and after its merge, closed request, stopped flow, SIMPLE flow, `--dir` of a `done` flow worktree, a SIMPLE flow with `push` and with `off`, a requeue and a new question during a removal, the `reopening` mark.
+- [x] Update `test_flow_cleanup_refuses_what_has_nothing_to_remove` of `tests/test_autopilot_steps.py`: `flow cleanup` now accepts a complex flow.
+- [x] Run the tests of the changed modules. They must pass before task 4.
 
 ### Task 4: Run the clean-up in the flow
 
