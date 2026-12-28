@@ -196,16 +196,17 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 ### Task 7: Update documentation and versions
 
 **Files:**
-- Modify: `AGENTS.md`, `README.md`, `plugin/README.md`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `plugin/skills/autopilot/references/orchestrator.md`, `plugin/skills/autopilot/references/report.md`, `tests/test_plugin_contract.py`
+- Modify: `AGENTS.md`, `README.md`, `plugin/README.md`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `plugin/skills/autopilot/references/orchestrator.md`, `plugin/skills/autopilot/references/report.md`, `plugin/skills/autopilot/references/driver.md`, `cli/autopilot_driver/flowend.py`, `tests/test_plugin_contract.py`
+- Merge of the epic branch (Story 4): `cli/autopilot_driver/rebuild.py`, `reportfacts.py`, `worktree.py`, `tests/test_autopilot_creation.py`, `tests/test_autopilot_mergeproof.py`
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] In `AGENTS.md`, replace the rule of no check after the end of a flow. Add the rules of the creation record, the merge proof and `update-ref`. Change the side rule of `unique_commits`. Change the module texts of `flowend` and `reportfacts` too.
-- [ ] In `orchestrator.md`, give `flow cleanup` of an epic with a CLI version check first: `AP --version`, 1.3.0 or later. For an older CLI, give the upgrade step.
-- [ ] Correct the `**Worktree:**` line of `report.md` and the clean-up rows of `plugin/README.md`.
-- [ ] Update the `CONTRACT` entry of `flow cleanup`.
-- [ ] Raise the plugin version to the next free number in both manifests, each `SKILL.md` and the table of `README.md`.
-- [ ] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout` and `python3 scripts/validate_plugins.py`. They must pass before task 8.
+- [x] In `AGENTS.md`, replace the rule of no check after the end of a flow. Add the rules of the creation record, the merge proof and `update-ref`. Change the side rule of `unique_commits`. Change the module texts of `flowend` and `reportfacts` too.
+- [x] In `orchestrator.md`, give `flow cleanup` of an epic with a CLI version check first: `AP --version`, 1.3.0 or later. For an older CLI, give the upgrade step.
+- [x] Correct the `**Worktree:**` line of `report.md` and the clean-up rows of `plugin/README.md`.
+- [x] Update the `CONTRACT` entry of `flow cleanup`.
+- [x] Raise the plugin version to the next free number in both manifests, each `SKILL.md` and the table of `README.md`. It is 2.20.0: the branch of Story 5 has 2.19.0.
+- [x] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout` and `python3 scripts/validate_plugins.py`. They must pass before task 8.
 
 ### Task 8: Verify acceptance criteria
 

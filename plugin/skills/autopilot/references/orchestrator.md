@@ -113,9 +113,22 @@ the flow go on. So each flow comes to its end ("End the Flow").
 `design merge` removes the story worktree and branches. It keeps a worktree
 that can hold work and logs a `recovery` decision with the reason.
 
-A SIMPLE flow with a run worktree keeps it for review. When the user says
-that the pull request is merged, run `AP flow cleanup --flow <flow>` from the
-base checkout. Do not run it before: an open request changes nothing.
+### After the Merge of the Final Request
+
+The branch and the worktree of the final request stay for review. When the
+user says that the request is merged, run `AP --version` first. Then use the
+row of the flow, from the base checkout:
+
+| CLI version | Flow | Do |
+|---|---|---|
+| 1.3.0 or newer | SIMPLE or epic | Run `AP flow cleanup --flow <flow>`. With no command, the watchdog does the same work later |
+| older | SIMPLE | Run `AP flow cleanup --flow <flow>` |
+| older | Epic | Give the user the upgrade step of [install.md](../../autopilot-setup/references/install.md), "Autopilot CLI". Give no clean-up command: this CLI refuses an epic. After the upgrade, run the finder again and use the first row |
+
+Do not run it before the merge: the final branch and worktree stay then. The
+command removes only merged work that the flow made. Its output names what
+stays and why (`kept`). Tell the user these reasons. Do not delete that work
+yourself: the user decides.
 
 When the user says how to publish a SIMPLE flow ("push only", "keep it
 local", "open it as a draft"), record it at once with

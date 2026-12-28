@@ -28,8 +28,8 @@ Rules:
   that says that no conductor runs is stale too. It stays open in the end pass (`refused`).
 - A story that did not end is blocked first (`end_stories`), so the list of problems has it.
 - Only the open problems decide the draft state. A missing approval is no problem.
-- The driver never merges the final request, and it does not watch it after the end of the flow. It
-  sets no commit status and makes no hold branch.
+- The driver never merges the final request. After the end of the flow, it only reads this request,
+  for the clean-up (`cleanwatch`). It sets no commit status and makes no hold branch.
 - A stop answer of the owner and `flow stop` never come here: they open no request.
 - A live session holds `close`. `conductgiveup.end` stops each session before `last_writes`.
 - The clean-up comes before the flow is `done`, so the last write of the flow can say what is left.

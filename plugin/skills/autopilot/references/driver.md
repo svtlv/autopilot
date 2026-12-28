@@ -2822,8 +2822,9 @@ request has the last merge. It makes no commit, no push and no base merge.
 - When the request cannot open, the problem `publish:epic:<cause>` names the pushed
   branch and the reason. The flow ends all the same.
 - `Stop the flow` of the user and `flow stop` open no request.
-- The driver never merges the final request. After the end of the flow it does not
-  watch it: it sets no commit status and makes no hold branch.
+- The driver never merges the final request. After the end of the flow, it only
+  reads this request, for the clean-up ("The Later Merge"). It sets no commit
+  status and makes no hold branch.
 
 **A dirty epic worktree** (`epicdirty.py`). Changes that are not committed
 hold the base merge and the publish. An open merge is not this case: it goes to
@@ -2997,8 +2998,8 @@ fixed and holds ids only. The flow log has the problem.
 **The end.** The flow ends at the publish (open question 31): no CI wait and no
 merge. A publish with a request needs its proof first ("The Proof of the
 Request"): a publish with `proof_problem` is a failed try. The user merges the
-request. Then `flow cleanup` removes the worktree of
-the run and its branches. The flow also ends with a push only, with no `gh` or
+request. Then the watchdog removes the worktree of the run and its branches ("The
+Later Merge"), or `flow cleanup` does it by hand. The flow also ends with a push only, with no `gh` or
 `glab`, and with no remote. A publish that fails with no network asks nothing,
 and a later pass tries again. A temporary server error gets new tries first, and
 only the last one asks. While a session of the flow is live, the close
@@ -3063,7 +3064,8 @@ the full values.
   last try, the driver writes one problem (`publish:<subject>:final-<n>`), and the flow ends.
   This problem alone never makes a draft.
 - The driver uses the API of the host for the text, with the login of `gh` or `glab`.
-- After the end of the flow, the driver does nothing with the request.
+- After the end of the flow, the driver writes nothing in the request. It only reads if the
+  request is merged ("The Later Merge").
 
 **No runner gate.** The flow uses only the plan mode and the run of the runner.
 So a runner that is too old for an epic still runs it.
@@ -3421,7 +3423,7 @@ find the old flow ─► owner rules ─► read the design, the stories, the ba
 | Base | `--base`, else the base of the old record, else the one base of all requests of the branch. A `--base` that differs from the old record or from an open request is refused. The base is a local branch and no `epic/` branch. The current branch is no default |
 | Request | The recorded one (`requests` or `epic.pr`), else a request of the host whose head has the first own commit: an open one first, else the newest. A head that the repository does not have comes from `refs/pull/<n>/head` or `refs/merge-requests/<n>/head` of the remote; a failed fetch refuses. A request with no head refuses too, and so does a head that moved before the fetch, and a head that Git cannot compare with the first own commit |
 | Locks | The epic lock of the repository, `git.lock` of the old flow and each story publish lock of it, with no wait |
-| Moved places | The old record gets the list `moved` in the same write as `taken_over`: `git_dir`, `branch` and `folder` of the epic branch and of each story branch that the new flow takes. Each other branch stays with the old flow |
+| Moved places | The old record gets the list `moved` in the same write as `taken_over`: `git_dir`, `branch` and `folder` of the epic branch and of each story branch that the new flow takes. `folder` is the worktree of the branch now, or the recorded one when it is gone. Each other branch stays with the old flow |
 | Creation records | The new flow gets a copy of the entries of the moved branches ("The Creation Records"). They wait in `made-intent.json` of its folder, because the epic worktree is made before the new `flow.json` |
 
 **Note:** an unreadable host, or a base that is not certain, writes nothing.

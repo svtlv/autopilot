@@ -202,7 +202,7 @@ which task stopped and why, at the top.
 **Owner actions:** one line for each entry of `owner_actions`, none skipped, with its full command or link; "None." when the list is empty
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
 **Pull request:** <link> into <base> (a draft or ready, with `pull_request.reason`) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
-**Worktree:** <path> (kept for review; after the merge: `AP flow cleanup --flow <flow>` for a flow with a pull request, else `git worktree remove <path>`), only for a run in a new worktree
+**Worktree:** <path> (kept for review), then what removes it: for a flow with a pull request, "the driver removes it after the merge" when the report has the field `cleanup`, else `AP flow cleanup --flow <flow>` after the merge; for each other run, `git worktree remove <path>`. Only for a run in a new worktree
 **Account change:** <time> · <old> → <new> · <stage>, <stories> · <N> sessions moved; one line for each entry of `switches`, none when the list is empty
 **Limit wait:** <waited_min> min · <armed> → <fired> · <reason>; one line for each entry of `waits` ("did not fire" in place of the minutes and the fire time when `fired` is null), none when the list is empty
 **Decided without you:** <N> decisions. Review them below.
