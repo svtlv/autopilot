@@ -321,7 +321,10 @@ class ProgressMixin:
         """The `stopped` event. It names ticked work that has no commit, so nobody skips it."""
         extra = {}
         if self.plan_progress() is not None and self.plan_path:
-            work = uncommitted.uncommitted_work(self.plan_path)
+            try:
+                work = uncommitted.uncommitted_work(self.plan_path)
+            except uncommitted.Unverified:
+                work = None  # the line makes no claim: `resume_block` checks again, and refuses
             if work:
                 extra = {'uncommitted': True, 'files': work['files'], 'tasks': work['tasks']}
         if self.state.get('paused'):

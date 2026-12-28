@@ -13,6 +13,14 @@ RESUME_LOST = 'exact resume lost: '  # then why; the user must do a step before 
 RESUME_AGAIN = 'Then run AP resume again.'
 
 
+class Unverified(Exception):
+    """Git gave no answer, so nobody knows if the ticked tasks (`tasks`) have their commit."""
+
+    def __init__(self, tasks):
+        super().__init__(f"git cannot check the commit of the ticked tasks: {', '.join(tasks)}")
+        self.tasks = tasks
+
+
 def locate_plan(meta, target, archived=False):
     """The absolute path of the plan that the run ticks, or None.
 
@@ -162,24 +170,29 @@ def uncommitted_work(plan_path):
 
     A task counts when all its boxes are ticked in the plan on disk but not in the plan at
     HEAD. Every git call runs in the plan folder, so a run worktree and the repo both work.
+    With ticked tasks, a git call that gives no answer (a time limit) raises `Unverified`: it
+    is never "no work".
     Returns {'tasks': [...], 'files': [...], 'untracked': [...], 'runner': [...],
     'dir': <work tree top>}; see changed_files for the lists.
     """
     plan_path = Path(plan_path)
     where = plan_path.parent
-    code, top = common.run_quiet(['git', 'rev-parse', '--show-toplevel'], cwd=where, stderr=False)
-    if code != 0 or not top:
-        return None
     try:
         text = plan_path.read_text(encoding='utf-8', errors='replace')
     except OSError:
         return None
-    if not newly_finished(text, ''):
+    finished = newly_finished(text, '')
+    if not finished:
+        return None
+    code, top = common.run_quiet(['git', 'rev-parse', '--show-toplevel'], cwd=where, stderr=False)
+    if code is None:
+        raise Unverified(finished)
+    if code != 0 or not top:
         return None
     code, committed = common.run_quiet(['git', 'show', f'HEAD:./{plan_path.name}'], cwd=where,
                                        stderr=False)
     if code is None:
-        return None
+        raise Unverified(finished)
     if code != 0:
         # not tracked at HEAD: every finished task is new work, unless git ignores the plan
         if common.run_quiet(['git', 'check-ignore', '-q', '--', plan_path.name], cwd=where)[0] == 0:
@@ -189,9 +202,21 @@ def uncommitted_work(plan_path):
     if not tasks:
         return None
     files, untracked, runner = changed_files(where)
+    if files is None:
+        raise Unverified(tasks)
     if not files:
         return None
     return {'tasks': tasks, 'files': files, 'untracked': untracked, 'runner': runner, 'dir': top}
+
+
+def lost_work(plan_path):
+    """Why the plan must not change now: ticked work with no commit, or Git cannot check it.
+    None else."""
+    try:
+        found = uncommitted_work(plan_path)
+    except Unverified as exc:
+        return str(exc)
+    return found and ', '.join(found['tasks']) + ' has all its boxes ticked but no commit'
 
 
 def foreign_files(meta, plan, found):
@@ -235,7 +260,11 @@ def resume_block(meta):
     The user does this step: a recovery never changes the run folder.
     """
     plan = locate_plan(meta, meta.get('target'))
-    found = uncommitted_work(plan) if plan else None
+    try:
+        found = uncommitted_work(plan) if plan else None
+    except Unverified as exc:
+        return '\n'.join([f'{RESUME_LOST}{exc}, so a run could skip work with no commit.',
+                          RESUME_AGAIN])
     if not found:
         return None
     where = shlex.quote(found['dir'])

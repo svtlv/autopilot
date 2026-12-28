@@ -96,6 +96,19 @@ writes nothing. A SIMPLE run on another branch publishes into the base branch of
 The change is in the CLI, so it needs a CLI that has it. The minimum CLI version of
 the plugin stays 1.1.0.
 
+## What Is New in 2.17.0
+
+Version 2.17.0 documents three changes for a lost or stopped flow.
+
+- `flow rebuild` writes the conductor record and starts the conductor. You run no
+  story by hand.
+- After a lost conductor, a `no` to the design review now stops the flow.
+- The report of a stopped flow asks for `flow resume`. It does not ask for an
+  action that a stopped flow refuses.
+
+The changes are in the CLI, so they need CLI 1.3.0. The minimum CLI version of
+the plugin stays 1.1.0. An older CLI rebuilds a flow with no conductor.
+
 ## What Is New in 2.16.0
 
 Version 2.16.0 adds a pause and a resume of a flow. `flow pause` holds a flow: each
@@ -688,7 +701,7 @@ keeps it closed. A paused or stopped flow opens only with `flow resume`.
 ```
  state folder ──each write──► <git common dir>/autopilot-mirror/ ──restore──► state folder
                                       │ mirror lost too
-                                      └──► AP flow rebuild (from the epic and story branches)
+                                      └──► AP flow rebuild (from the epic and story branches) ──► conductor
 ```
 **Note:** the mirror in the Git folder protects the state. The Git branches
 protect an epic when the mirror is gone too.
@@ -696,7 +709,7 @@ protect an epic when the mirror is gone too.
 | Situation | Behavior |
 |---|---|
 | The state folder is deleted | The next command of the flow restores its records from the mirror. A live run restores them itself and continues. |
-| The state folder and the mirror are deleted | `AP flow rebuild --flow <flow>` writes an epic flow again from its branches. Claims, questions and runner sessions do not come back. A SIMPLE flow needs a new start. It needs `gh` or `glab`. When the base is not certain, name it with `--base`. |
+| The state folder and the mirror are deleted | `AP flow rebuild --flow <flow>` writes an epic flow again from its branches and starts its conductor, which continues each story (CLI 1.3.0 or newer). Claims, questions and runner sessions do not come back. A SIMPLE flow needs a new start. It needs `gh` or `glab`. When the base is not certain, name it with `--base`. |
 | A worktree is removed under a live run | The run stops, reports the loss and does not restart. Committed work stays on the branch. |
 
 "A Lost State Folder" in
@@ -1104,7 +1117,7 @@ every flag.
 | `flow cleanup` | Remove the run worktree and branches of a SIMPLE flow after the merge of its pull request. It first removes the worktrees of `done` side tasks (see `side clean`), also for a flow with no run part |
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
-| `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches. With `--take-over`, a new flow continues the integration branch of a paused or stopped flow (CLI 1.3.0) |
+| `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches, with its conductor. With `--take-over`, a new flow continues the integration branch of a paused or stopped flow (CLI 1.3.0) |
 | `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`). It changes nothing, with two exceptions: a decision model whose job names a gone plugin path gets a new `job.md` and starts again, and a flow whose conductor the watchdog gave up goes on to its end |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |

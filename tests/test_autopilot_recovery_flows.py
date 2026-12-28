@@ -29,7 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import conductasks, conductrec, flows, questions, retry  # noqa: E402
+from autopilot_driver import conductasks, conductrec, flows, questions, reportfacts, retry  # noqa: E402
 from autopilot_fakegh import FlowCI, flow_gh  # noqa: E402
 from test_autopilot_conductor_end_git import (  # noqa: E402
     CATALOG, CHAIN, PARALLEL, SETUPS, WAIT_S, EndGitCase)
@@ -239,7 +239,7 @@ class RecoveryFlows(EndGitCase):
                          (None, [('publish', '1', 'open')]))
         [problem] = report['problems']
         self.assertEqual((problem['count'], report['owner_actions']), (1, [problem['action']]))
-        self.assertIn(flows.requeue_command(self.flow, '1'), problem['action'])
+        self.assertEqual(problem['action'], reportfacts.RESUME.format(self.flow))
 
 
 if __name__ == '__main__':

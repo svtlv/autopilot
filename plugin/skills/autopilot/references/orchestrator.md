@@ -450,7 +450,7 @@ runs the command of an item or asks the user. A lost conductor gives a
 | `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. Run `flow next` again until `FLOW done` or `FLOW stopping → stopped`. To continue the flow before its end, read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. For a lost conductor, and for an ended flow that must open again (a queued story, or a reopening that a kill stopped), the command is `AP flow conduct --flow <flow>`: run it in the background, like the `refused` row. A second start is harmless (the process lock). |
 | `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
-| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or `flow rebuild` made it. No conductor runs it, and no chat worker starts. Tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand, as for a rebuilt flow ("A Lost State Folder and Mirror" in `recovery.md`). |
+| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or a CLI older than 1.3.0 rebuilt it. No conductor runs it, and no chat worker starts. With CLI 1.3.0 or newer (`AP --version`), run `AP flow rebuild --flow <flow>` first. For a rebuilt flow, it writes the record and starts the conductor (result key `conductor`): run `flow next` again. For each other flow, it changes nothing. Then tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand ("A CLI Older Than 1.3.0" in `recovery.md`). |
 
 On `nothing to recover` with another reason, run `flow next` again: it
 reports a lost session after 3 minutes. Write no command by hand and add no
@@ -635,7 +635,9 @@ progress. The driver then ends the flow ("Recover the Flow").
 When a flow that must exist is not in the list, its state can be lost.
 Follow "A Lost State Folder" in `recovery.md`: a flow command with its ID
 restores it from the state mirror. When the mirror is lost too, use
-`AP flow rebuild`.
+`AP flow rebuild` ("A Lost State Folder and Mirror" in `recovery.md`). With
+CLI 1.3.0 or newer it also starts the conductor: continue with
+`AP flow next --flow <flow>`.
 
 After a limit, "Continue where you left off" or a wake-up, check the account
 first, then the quota ("Check the Account First" in `limits.md`). Only then

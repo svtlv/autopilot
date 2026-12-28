@@ -32,8 +32,8 @@ live or given up conductor gives no item at all: the end pass ends a flow of the
 conductor (a `running` or `waiting` record, no live process: `conductrec.restart_due`) gives one
 `continue` item for the flow itself: `AP flow conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
-autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
-gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
+autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or a CLI older than 1.3.0
+rebuilt it) gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
 While the epic gate runs (`epicstage`), the text of that item and the reason of a live conductor
 name the stage: `final checks of the epic: <the last news line>`. The item is the same: no chat
@@ -72,8 +72,9 @@ CHAT_OPS = ('account-switch', 'wake')  # the chat finishes them (switch_item, wa
 STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is the story id
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
 DESIGN_LABELS = {'design': 'design session', 'design-review': 'design review session'}
-NO_CONDUCTOR = ('no conductor runs it and it has work left: tell the user, who runs and publishes '
-                'each story that is not done by hand')
+NO_CONDUCTOR = ('no conductor runs it and it has work left: for a rebuilt flow, run AP flow '
+                'rebuild again; if no conductor starts, tell the user, who runs and publishes each '
+                'story that is not done by hand')
 
 # what a part does next
 Step = collections.namedtuple('Step', 'stage why command folder', defaults=(None, None))

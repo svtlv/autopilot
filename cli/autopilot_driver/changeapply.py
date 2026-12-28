@@ -14,10 +14,13 @@ starts in this pass gets its changes first. `target_of` gives the path of each s
     a run session that runs                              RUN: stop, revise, commit, resume
     each other case                                      WAIT: the next pass looks again
 
-Note: the first line that fits counts. WAIT writes no line, so the change stays `recorded` and the
-user sees no update line twice. It is the case of a failed or blocked story (it gets the change in
-its story text when it is queued again), of an open driver question of the story, of a run at a
-prompt and of a run that failed or that the user stopped.
+Note: the first line that fits counts. One exception to TEXT: a started story of a rebuilt flow
+keeps its changes open in the worktree stage (`to_story_text`). WAIT writes no line, so the change
+stays `recorded` and the user sees no update line twice. It is the case of a failed or blocked story
+(it gets the change in its story text when it is queued again), of an open driver question of the
+story, of a run at a prompt and of a run that failed or that the user stopped. A ready plan of a
+story with no plan session waits too while no run of it can start (`unready`): the run checks ask,
+and the change is not refused before the answer.
 
 A simple flow (Story 15) has one story, `simplestory.SIMPLE_ID`. `simple_target` gives its path, and
 `conductsimple` calls `route` before the stage of the flow. These lines differ:
@@ -60,7 +63,7 @@ Rules:
   the plan, the check and the commit. `changeresume` has the last step of RUN: the resume.
 
 Layer: it imports `answers`, `changerun`, `changes`, `common`, `conductheal`, `conductprompt`,
-`conductrec`, `flows`, `guard`, `simplestory` and `watch`. `conductor`, `conductstory`, `conductend`
+`conductrec`, `flows`, `guard`, `simplestory`, `uncommitted` and `watch`. `conductor`, `conductstory`, `conductend`
 and `conductsimple` import it, and `flowcmd` for the batch of a dead conductor in a flow that
 stopped (`refuse_changes`: the router reads only `conductor.flow` then).
 """
@@ -68,7 +71,7 @@ from typing import NamedTuple, Optional
 
 from . import (
     answers, changerun, changes, common, conductheal, conductprompt, conductrec, flows, guard,
-    simplestory)
+    simplestory, uncommitted)
 from .changerun import to_plan_ready, to_run
 from .watch import answer_lock, answer_pending
 
@@ -174,6 +177,16 @@ def session_of(flow, sid, step, story):
     return Session(st.get('status') or 'starting', prompt, asked)
 
 
+def unready(flow, sid, step, story):
+    """True for a story with no plan session (a rebuilt one) whose run cannot start now: it has no
+    plan file, or ticked work with no commit. A batch would refuse its changes for good, so they
+    wait for the run checks (`conductstart.rebuilt_run`) and the answer of the user."""
+    if story['plan_session']:
+        return False
+    work = changerun.work_of(flow, sid, step, story, False)
+    return work is None or not work.path.is_file() or bool(uncommitted.lost_work(work.path))
+
+
 # the batch of a story ------------------------------------------------------------------------
 
 def owns(flow, sid):
@@ -234,6 +247,8 @@ def route(conductor, rec, info):
                               bool(simplestory.given_plan(info, story)))
         else:
             continue
+        if path == PLAN_READY and not batch and unready(flow, sid, step, story):
+            continue
         if path == REFUSED:
             for view in left:
                 kept = KEPT if view['id'] in entry['done'] else ''
@@ -279,11 +294,16 @@ def to_story_text(conductor, info, sid, left):
 
     A first start adopts a plan session that somebody started before (`conductheal.old_plans`),
     and that session got the old text. Its changes stay open for the path of the plan session.
+    A started story of a rebuilt flow can go to its run with no plan session, so no plan gets the
+    text: its changes stay open until its stage is `run` or `plan`.
     """
     flow = conductor.flow
     story = conductrec.story(conductrec.read(flow), sid)
-    if story['stage'] == 'worktree' and conductheal.plan_sessions(flow, sid, story['superseded']):
-        return
+    if story['stage'] == 'worktree':
+        rebuilt = info.get('rebuilt') \
+            and simplestory.step_of(info, sid).get('state') in ('running', 'planning')
+        if rebuilt or conductheal.plan_sessions(flow, sid, story['superseded']):
+            return
     for view in left:
         changes.mark(flow, view['id'], 'applied', sid)
 

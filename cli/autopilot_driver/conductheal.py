@@ -25,7 +25,7 @@ import sys
 
 from . import (
     common, conductprompt, decide, flows, guard, journal, sessionlaunch, sessions, sessionstop,
-    simplestory)
+    simplestory, worktree)
 
 FAILED_STARTS = sessionstop.FAILED
 state_of, may_hold = sessionstop.state_of, sessionstop.may_hold
@@ -45,10 +45,14 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
     """None when the supervisor of the plan or run session runs or has ended, or when its launch
     is finished now; else the problem text. A kill between `session.json` and the supervisor
     leaves a session that no watchdog restarts (no supervisor registered it): the launch goes on
-    with the same id. wt: the folder of the session."""
+    with the same id. wt: the folder of the session. No supervisor starts on another branch
+    (`other_branch`)."""
     st = state_of(session)
     if st.get('pid') or st.get('status') != 'starting':
         return None
+    problem = other_branch(flow, session, wt)
+    if problem:
+        return problem
     out = io.StringIO()
     meta = common.read_json(conductprompt.session_folder(session) / 'session.json', {}) or {}
     try:
@@ -62,6 +66,23 @@ def finish_launch(flow, wt, session, cli_args, kind='plan'):
     conductprompt.note(flow, f'the conductor finished the start of the {kind} session {session}',
                        'a kill stopped the launch before its supervisor registered')
     return None
+
+
+def other_branch(flow, session, wt):
+    """Why no supervisor starts for the session that has none, else None. In a rebuilt flow, the
+    folder of a story session (the one of its meta, else wt) must still hold the branch of the
+    story: the owner can switch it after a kill."""
+    if state_of(session).get('pid'):
+        return None
+    meta = common.read_json(conductprompt.session_folder(session) / 'session.json', {}) or {}
+    info = flows.load_flow(flow) or {}
+    branch = ((info.get('steps') or {}).get(meta.get('step')) or {}).get('branch')
+    folder = meta.get('repo') or wt
+    if not (info.get('rebuilt') and branch and folder) \
+            or not worktree.other_checkout(info['repo'], folder, branch):
+        return None
+    return (f'the folder {folder} is not the worktree of the branch {branch}: switch it back to '
+            'the branch, or remove that folder')
 
 
 def launched(flow, session):
@@ -79,8 +100,12 @@ def launched(flow, session):
             # the launch failed before its supervisor registered: no runner ran, so it is open again
             common.write_json(folder / 'state.json', dict(st, status='starting', last_error=None))
     info = flows.load_flow(flow) or {}
-    return finish_launch(flow, meta.get('repo') or info.get('repo'), session,
-                         meta.get('cli_args') or (), 'run') is None
+    problem = finish_launch(flow, meta.get('repo') or info.get('repo'), session,
+                            meta.get('cli_args') or (), 'run')
+    if problem:
+        conductprompt.note(flow, f'the supervisor of the run session {session} did not start',
+                           problem)
+    return problem is None
 
 
 def inside(wt, rel):
