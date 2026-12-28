@@ -1,15 +1,16 @@
 """The design of a finished epic: `design publish` moves it to docs/designs/completed/.
 
-    take_back ──► git mv ──► links ──► one commit ──► flow.json ──► push
+    record ──► git mv ──► links ──► one commit ──► flow.json ──► push
 
-There is no journal: HEAD of the integration worktree shows how far an earlier publish came.
+There is no journal: HEAD of the integration worktree shows how far an earlier publish came, and
+`epic.writes` of flow.json (`publishwrites`) has the files of a move that a kill stopped.
 
 | HEAD has the design in | An earlier publish | This publish |
 |---|---|---|
-| docs/designs/ | made no commit | takes the changes of a stopped move back, then moves |
+| docs/designs/ | made no commit | takes the recorded changes back (`take_back`), then moves |
 | docs/designs/completed/ | made the commit | makes no commit, and records the new path |
 
-A design in another folder stays there. Layer: it is below `steps`, which calls it.
+A design in another folder stays there. Layer: it is below `publishwrites` and `steps`, which call it.
 """
 import os
 import posixpath
@@ -108,23 +109,6 @@ def changed_texts(wt, old, new, read):
 
 # --- the files
 
-def plain(text):
-    """The text to compare: Git can change the line ends, and run_quiet cuts the last one."""
-    return '\n'.join(text.splitlines()).strip()
-
-
-def committed(wt, path):
-    """The plain text of path in HEAD, or None."""
-    code, out = git(wt, 'cat-file', 'blob', f'HEAD:{path}')
-    return plain(out) if code == 0 else None
-
-
-def working(wt, path):
-    """The plain text of the file path, or None."""
-    path = Path(wt) / path
-    return plain(path.read_bytes().decode('utf-8', errors='replace')) if path.is_file() else None
-
-
 def exact(wt, path):
     return (Path(wt) / path).read_bytes().decode('utf-8', errors='surrogateescape')
 
@@ -143,51 +127,48 @@ def places(rel):
     return f'{DESIGNS_DIR}/{name}', f'{DESIGNS_COMPLETED}/{name}'
 
 
-def take_back(wt, rel):
+def take_back(wt, paths):
     """Give the files of a move that a kill stopped before its commit their HEAD state again.
-
-    `design publish` calls it first: its backlog commit takes each changed backlog file. An edit
-    that the move did not make stays.
-    """
-    found = places(rel)
-    if not found:
-        return
-    old, new = found
-    if (Path(wt) / old).is_file() and not (Path(wt) / new).is_file():
-        return  # git mv is the first change of a move
-    if old not in in_head(wt, found):
-        return
-    texts = changed_texts(wt, old, new, lambda path: committed(wt, path))
-    mine = [p for p, text in texts.items() if working(wt, p) == plain(text)]
-    if working(wt, new) == committed(wt, old):  # killed right after git mv
-        mine.append(new)
-    problems = restore_paths(wt, mine + ([] if (Path(wt) / old).is_file() else [old]))
+    paths: the files of the record of the move, which `publishwrites.finish` checks first. An
+    edit in another file stays."""
+    problems = restore_paths(wt, paths)
     if problems:  # the backlog commit of the publish would take a half-moved file
         raise FlowError(f'cannot take back a stopped move in {wt}: {problems[0].strip()}')
 
 
-def move(wt, old, new):
+def dirty(wt, paths):
+    """Those of paths that have a change that is not committed, as Git sees it."""
+    return [p for p in paths
+            if git_ok(wt, 'status', '--porcelain', '--untracked-files=all', '--', p).strip()]
+
+
+def move(wt, old, new, write):
     """Move the design in one commit with its links; the commit. A file with an edit that has no
-    commit is an error: the commit would take that edit."""
-    edited = [p for p in (old, new, *linking_files(wt, old, new))
-              if working(wt, p) != committed(wt, p)]
+    commit is an error: the commit would take that edit. write(message, files, move=True) records
+    the files before the first change (`publishwrites.record`)."""
+    edited = dirty(wt, [old, *linking_files(wt, old, new)])
+    if os.path.lexists(Path(wt) / new):  # `git mv -f` would replace it
+        edited.append(new)
     if edited:
         raise FlowError(f"{', '.join(edited)} in {wt}: changes with no commit. The publish moves "
                         f'the finished epic to {DESIGNS_COMPLETED}/ and corrects its links. '
                         'Commit the changes or restore the files, then publish again')
-    texts = changed_texts(wt, old, new, lambda path: exact(wt, path))
+    texts = {path: text.encode('utf-8', errors='surrogateescape') for path, text in
+             changed_texts(wt, old, new, lambda path: exact(wt, path)).items()}
+    message = f'docs(epic): move the finished epic to {DESIGNS_COMPLETED}/'
+    moved = (Path(wt) / old).read_bytes()
+    write(message, {old: [None], **{path: [data] for path, data in texts.items()},
+                    new: [moved, texts[new]]}, move=True)
     common.make_dirs((Path(wt) / new).parent)
     git_ok(wt, 'mv', '-f', '--', old, new)
-    for path, text in texts.items():
-        common.atomic_write(Path(wt) / path, text.encode('utf-8', errors='surrogateescape'))
+    for path, data in texts.items():
+        common.atomic_write(Path(wt) / path, data)
     common.crash_point('design-publish.moving')
     git_ok(wt, 'add', '--', *texts)
     staged, error = staged_paths(wt, [old, *texts])
     if staged is None:
         raise FlowError(f'git diff failed in {wt}: {error.strip()[-300:]}')
-    git_ok(wt, 'commit', '-q', '--only', '-m',
-           f'docs(epic): move the finished epic to {DESIGNS_COMPLETED}/', '--', *staged,
-           timeout=120)
+    git_ok(wt, 'commit', '-q', '--only', '-m', message, '--', *staged, timeout=120)
     return git_ok(wt, 'rev-parse', 'HEAD')
 
 
@@ -200,9 +181,9 @@ def record(flow, wt, path):
                 info[key]['path'] = path
 
 
-def complete(flow, info):
+def complete(flow, info, write):
     """Move the design of an epic with every story done, once: {'path': its path now, 'commit':
-    the commit of this call or None}. The caller holds git_lock."""
+    the commit of this call or None}. write: see `move`. The caller holds git_lock."""
     wt, rel = info['epic']['worktree'], info['design']['path']
     found = places(rel)
     there = in_head(wt, found) if found else []
@@ -212,7 +193,7 @@ def complete(flow, info):
     if rel == old and len(there) == 2:
         raise FlowError(f'{new} is already in {wt}: an earlier epic has the same file name, and '
                         'the move would replace it. Rename that file, commit, then publish again')
-    commit = move(wt, old, new) if there == [old] else None
+    commit = move(wt, old, new, write) if there == [old] else None
     common.crash_point('design-publish.moved')
     if rel != new:
         record(flow, wt, new)

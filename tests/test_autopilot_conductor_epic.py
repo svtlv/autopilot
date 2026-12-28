@@ -23,8 +23,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     backlog, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
     conductpr, conductpush, conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync,
-    finalpr, flowdone, flowend, flows, journal, openmerge, prhost, publishretry, questions, remotes,
-    reportfacts, retry, steps)
+    finalpr, flowdone, flowend, flows, journal, openmerge, prhost, publishretry, publishwrites,
+    questions, remotes, reportfacts, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -913,6 +913,131 @@ class Pushed(PushedCase):
                     info['state'] = state
                 got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
                 self.assertEqual((got.kind, self.requests.creates), (publishretry.WAIT, []))
+
+
+class Stopped(PushedCase):
+    """A kill between a publish write and its commit: the gate finishes the publish
+    (`publishwrites`) with no question."""
+
+    ITEMS = {'one': 'docs/backlog/20261224-one.md', 'two': 'docs/backlog/20261224-two.md'}
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='1h',
+                               publish_retry_delay='0s')
+        self.real_publish()
+        common.write_json(backlog.record_path(self.flow), {'items': {
+            key: {'file': name, 'title': key, 'worth': 'yes', 'priority': 'P2', 'step': None,
+                  'state': 'pending', 'text': f'---\nfinding_key: {key}\n---\n# {key}\n'}
+            for key, name in self.ITEMS.items()}})
+        self.head_checks(run_check(status='IN_PROGRESS'))
+
+    def stop_at(self, point):
+        def crash(name):
+            if name == point:
+                raise end_tests.Killed(name)
+
+        with mock.patch.object(common, 'crash_point', crash), \
+                self.assertRaises(end_tests.Killed):
+            self.go(2)
+        self.restart()
+
+    def writes(self):
+        return publishwrites.saved(flows.load_flow(self.flow))
+
+    def in_git(self, *argv):
+        return autopilot_epicgit.git(self.git.worktree, *argv)
+
+    def committed(self):
+        return self.in_git('ls-tree', '-r', '--name-only', 'HEAD').splitlines()
+
+    def assert_published(self):
+        self.assertIsNone(self.step())  # the finish, then the publish
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        readme = self.in_git('show', 'HEAD:docs/backlog/README.md')
+        for name in self.ITEMS.values():
+            self.assertIn(name, self.committed())
+            self.assertIn(Path(name).name, readme)
+        self.assertEqual({e['state'] for e in backlog.load_record(self.flow)['items'].values()},
+                         {'merged'})
+        self.assertEqual((self.in_git('status', '--porcelain'), self.git.remote_head()),
+                         ('', self.git.head()))
+        self.assertEqual((self.writes(), self.open_questions()), (None, []))
+
+    def test_a_stop_after_the_first_backlog_file(self):
+        self.stop_at('design-publish.writing')
+        self.assertEqual([(self.git.worktree / name).is_file() for name in self.ITEMS.values()],
+                         [True, False])
+        temp = Path(self.writes()['temps'][0])  # of the file that the recovery does not write
+        temp.write_bytes(b'a part')
+        self.assert_published()
+        self.assertEqual((temp.exists(), self.notes(epicdirty.WAITING)), (False, []))
+
+    def test_a_stop_before_the_commit_of_the_backlog(self):
+        self.stop_at('design-publish.landed')
+        self.assertNotIn(self.ITEMS['one'], self.committed())
+        self.assert_published()
+        self.assertEqual(self.notes(epicdirty.WAITING), [])
+
+    def test_a_stop_in_the_design_move(self):
+        self.git.work({'docs/designs/README.md': '[d](20261224-digest.md)\n'})
+        moved = self.DESIGN.replace('designs/', 'designs/completed/')
+        self.stop_at('design-publish.moving')
+        self.assertTrue(self.writes()['move'])
+        self.assertTrue((self.git.worktree / moved).is_file())
+        self.assert_published()
+        self.assertEqual((moved in self.committed(), self.DESIGN in self.committed(),
+                          self.notes(epicdirty.WAITING)), (True, False, []))
+        self.assertIn('completed/20261224-digest.md',
+                      self.in_git('show', 'HEAD:docs/designs/README.md'))
+
+    def test_a_file_that_the_user_changed_holds_the_publish(self):
+        self.stop_at('design-publish.writing')
+        one, two = (self.git.worktree / name for name in self.ITEMS.values())
+        written, head = one.read_bytes(), self.git.head()
+
+        def held():
+            self.assertIsNone(self.step())
+            self.assertEqual((self.git.head(), two.exists(), bool(self.writes())),
+                             (head, False, True))
+
+        for changed in (written + b'of the user\n', written.replace(b'# one', b'#  one'),
+                        written.rstrip()):
+            one.write_bytes(changed)
+            held()
+        one.write_bytes(written + b'staged\n')
+        self.in_git('add', '--', self.ITEMS['one'])
+        one.write_bytes(written)
+        held()
+        with self.assertRaises(steps.HeldWorktree):  # `design publish` by hand too
+            steps.publish_epic(self.flow)
+        self.assertEqual((self.git.head(), two.exists()), (head, False))
+        self.in_git('reset', '-q', '--', self.ITEMS['one'])
+        self.assert_published()
+
+    def test_a_temporary_file_that_the_record_does_not_name_stays(self):
+        self.stop_at('design-publish.writing')
+        name = 'docs/backlog/.20261224-two.md.1.2.tmp'
+        (self.git.worktree / name).write_bytes(b'of another process')
+        self.assertIsNone(self.step())
+        self.assertEqual((self.git.worktree / name).read_bytes(), b'of another process')
+        self.assertLessEqual(set(self.ITEMS.values()), set(self.committed()))
+        self.assertEqual((self.writes(), self.record()['epic']['dirty']['files']), (None, [name]))
+
+    def test_a_worktree_on_another_branch_gets_no_write_and_no_commit(self):
+        self.stop_at('design-publish.writing')
+        self.in_git('switch', '-q', '-c', 'other')
+
+        def state():
+            return (self.in_git('rev-parse', 'HEAD'),
+                    self.in_git('status', '--porcelain', '--untracked-files=all'), self.writes())
+
+        before = state()
+        self.assertIsNone(self.step())
+        with self.assertRaises(flows.FlowError):
+            steps.publish_epic(self.flow)
+        self.assertEqual(state(), before)
 
 
 class Proof(PushedCase):

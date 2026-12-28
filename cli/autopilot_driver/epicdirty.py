@@ -2,7 +2,9 @@
 
 `conductepic.base` calls `look` in each pass, before the base comes in and before a publish:
 
-    look ──► clean, or an open merge ─────────────────────────────► None: the gate goes on
+    look ──► finish a stopped publish (`publishwrites`)
+      │
+      ├─► clean, or an open merge ────────────────────────────────► None: the gate goes on
       │
       ▼ dirty
     record `epic.dirty` + one note ──► a look counts one try ──► WAIT
@@ -16,14 +18,15 @@ After `SPENT`, the gate calls `from_pushed` (step `publish`):
                                                                               ▼
                                                         problem of the worktree, then the question
 
-Note: nothing here changes the worktree. It makes no commit, push or base merge.
+Note: only the finish of a stopped publish changes the worktree. It writes and commits the recorded
+files. Nothing else here makes a commit, push or base merge.
 
 `flowend` calls `last_request` when nobody can go on with the epic step, also with a clean worktree: the
 same request, under its own cause (`last-<cause>`), and then the flow ends.
 
 Rules:
 - A `git status` that fails is no clean worktree: it holds the gate like a dirty file.
-- The driver keeps each file: it makes no commit, stash or restore. An open merge is no such
+- The driver keeps each other file: it makes no commit, stash or restore. An open merge is no such
   case: it goes to the fix cycle `merge-conflict` (`epicsync`).
 - The record field `epic.dirty` of `conductor.json` holds the exact files and the stage of the
   gate that they hold. It is also the mark that the conductor waits.
@@ -42,15 +45,15 @@ Rules:
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
 `conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `openmerge`, `prhost`,
-`publishretry`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and `conductepic` import
-it.
+`publishretry`, `publishwrites`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and
+`conductepic` import it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    flowdone, flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
+    flowdone, flows, gitlock, openmerge, prhost, publishretry, publishwrites, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -91,11 +94,28 @@ def renew(flow, info):
     retry.renew(*key(flow, info))
 
 
+def finish_writes(flow, wt):
+    """Finish a publish that a kill stopped (`publishwrites.finish`), under git_lock. When a
+    check or the finish fails, or a file differs from the record, the files hold the gate."""
+    if not publishwrites.saved(flows.load_flow(flow)):
+        return
+    try:
+        with gitlock.git_lock(flow):
+            info = flows.load_flow(flow) or {}
+            if info.get('state') in flows.HELD_STATES or steps.owner_problem(info):
+                return
+            steps.require_checkout(wt, info['epic']['branch'])
+            publishwrites.finish(flow, wt, steps.commit_paths)
+    except (flows.FlowError, common.LockTimeout, OSError):
+        pass  # the next pass tries it again
+
+
 def look(flow, info):
     """None when no file holds the gate, else WAIT or SPENT."""
     wt = epicstory.worktree_of(info)
     if not wt or not Path(wt).is_dir() or openmerge.merge_head(wt):
         return None  # `epicsync` says what is wrong with the worktree, or gives the conflict
+    finish_writes(flow, wt)
     try:
         files, unread = sorted(steps.dirty_files(wt)), None
     except steps.HeldWorktree as exc:  # nobody knows that it is clean: it holds the gate too
