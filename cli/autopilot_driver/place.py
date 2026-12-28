@@ -49,9 +49,11 @@ def run_work(meta):
                                    f'refs/heads/{start}'], cwd=repo)
         created = re.findall(r'branch: Created from (\S+)', log or '')
         source = created[-1] if created else None
-        if source and source not in ('HEAD', start) and \
+        # the reflog can hold a full ref name; the own remote branch of start is no source
+        name = re.sub(r'^(?:(?:refs/)?remotes/[^/]+/|refs/heads/|origin/)', '', source or '')
+        if name not in ('', 'HEAD', start) and \
                 common.run_quiet(['git', 'rev-parse', '--verify', '-q', source], cwd=repo)[0] == 0:
-            base, why = source.removeprefix('origin/'), f'{start} was created from {source}'
+            base, why = name, f'{start} was created from {source}'
         if not base:
             base, why = default.removeprefix('origin/'), 'the default branch (the source of ' \
                 f'{start} is not known)'

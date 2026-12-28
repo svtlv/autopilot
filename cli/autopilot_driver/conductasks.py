@@ -10,10 +10,11 @@ of the epic step recommends the option that lets the flow go on, and a timer tak
 `epic-user` has no such option.
 
 Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `epicstory`, `flows`,
-`retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`, `conductepic` and
-`publishretry` import it.
+`prhost`, `retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`,
+`conductepic` and `publishretry` import it.
 """
-from . import ciwait, conductfail, conductfix, conductpush, epicstory, flows, retry, simplestory
+from . import (
+    ciwait, conductfail, conductfix, conductpush, epicstory, flows, prhost, retry, simplestory)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 STOP_FLOW, TRY_AGAIN = 'Stop the flow', 'Try again'
@@ -56,6 +57,9 @@ PROOF = 'ci'  # the class of the problem of a commit with no proof for its merge
 FINISH = 'Finish with no pull request'
 EPIC_PUBLISH, EPIC_NO_PR = 'epic-publish', 'epic-no-pr'
 EPIC_USER = 'epic-user'  # only the user can act on the final pull request (the gate, Story 14)
+# the `why` of `epic-user` for a final request with no proof (`prhost.proof`): its own texts
+UNPROVED = 'unproved'
+UNPROVED_REASON = f'the driver cannot prove the final pull request of the epic; {LOG}'
 GO_ON = 2  # the number of `Try again`: a timer takes it one time
 EPIC_ASKS = {  # why: (options, reason, the number of the recommended option or None)
     EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, or the base could not be '
@@ -129,6 +133,10 @@ def epic_text(why, flow):
     """The fixed text of a driver question of the epic step."""
     if why in (CI, MERGE):
         return epic_fix_text(why, flow)
+    if why == UNPROVED:
+        return (f'The driver cannot prove the final pull request of the epic of flow {flow}: its '
+                'state, its base branch, its head or a story merge does not agree. Stop the flow, '
+                'or try again?')
     if why == EPIC_USER:
         return (f'The final pull request of the epic of flow {flow} needs you: only you can act on '
                 'its checks or on the request. Stop the flow, or try again?')
@@ -153,6 +161,8 @@ def write_problem(flow, sid, sha, pr, key, entry, tries, skipped):
     """The problem of the commit sha that has no proof, also for the story `epic`. pr: its request;
     skipped: the work that does not run. For the other parameters, see `conductend.no_proof`."""
     what, action, names = WITH_NO_PROOF[key]
+    if key == 'closed' and sid == epicstory.EPIC_ID:  # a publish by hand opens no new one
+        action = prhost.REOPEN
     entry = entry or {}
     action = ': '.join(filter(None, (action, pr)))
     if sid in ((flows.load_flow(flow) or {}).get('steps') or {}):  # the story is blocked

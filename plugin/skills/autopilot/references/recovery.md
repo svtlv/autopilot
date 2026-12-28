@@ -68,7 +68,7 @@ no step: the conductor continues at the step of its record.
 
 A requeue starts the conductor again. When `AP design step <id> --flow <flow>
 --state queued` runs after the conductor ended, the driver opens the flow and
-starts a new conductor. It refuses a stopped flow, a final request that is
+starts a new conductor. It refuses a paused or stopped flow (use `flow resume` first), a final request that is
 merged or cannot be read, and a story that waits for a `failed` or `blocked`
 story. For a request that cannot be read, check the network and the `gh` or
 `glab` login, then run the command again. When a kill stops this, or a
@@ -328,10 +328,12 @@ AP flow rebuild --flow ID [--epic epic/<slug>] [--base B]
 mirror ──yes──► restore it, stop
    │ no
    ▼
-epic/<slug> ──► design ──► flow.json ──► conductor record ──► conductor
+epic/<slug> ──► design ──► story branches ──► base and request ──► flow.json
+──► conductor record ──► conductor
 ```
 **Note:** the command uses the mirror when it can. Else it reads the epic
-branch, its design and the story branches, and starts the conductor.
+branch, its design, the story branches and the requests on the host. Then it
+starts the conductor.
 
 When you do not know the flow ID, read the owner mark of the epic branch:
 `git config branch.epic/<slug>.autopilotflow`.
@@ -339,15 +341,20 @@ When you do not know the flow ID, read the owner mark of the epic branch:
 | What | Where it comes from |
 |---|---|
 | epic branch | the owner mark of the flow, else `--epic` |
-| base branch | `--base`, else the branch of the main checkout |
-| design | the file in `docs/designs/` or its `completed/` folder with the slug of the branch that the epic changes |
-| story `done` | a `Merge story N:` commit of the epic |
+| base branch | `--base`, else the base of the old record, else the one base of the requests of the epic branch. The current branch is no default |
+| design | the file of the first own commit of the epic, in `docs/designs/` or its `completed/` folder. That commit is the one of `design start`, else the one that added the design |
+| final request | the request of the old record, else a request of the epic branch on the host whose head has the first own commit. An open one comes first, else the newest one |
+| story `done` | a `Merge story N:` commit of the epic, from its first own commit on |
 | story `running` | a story branch with a plan that has ticked boxes |
 | story `planning` | a story branch with no ticked box |
 | story `queued` | no story branch |
 
 - It reuses the epic and story worktrees and sets the owner marks. It makes
   only the epic worktree when that one is gone.
+- When the base is not certain or the host cannot be read, the command writes
+  nothing. Its message names `--base` or the failed read.
+- A closed request of the epic then blocks a new one. A merged one blocks it
+  too, unless it has the commit that the flow publishes.
 - The accepted design is now the committed one. It holds the story table, so
   it differs from the first approved revision.
 - It logs one `recovery` decision. `flow next` posts it as one update line.
@@ -391,6 +398,43 @@ the rebuilt flow. The upgrade step is in
   --flow <flow> --step <id>` in the story worktree. With no worktree, first run
   `design step <id> --state failed`, then `--state queued`, then `design
   worktree <id>`.
+
+### Take Over an Epic
+
+A new flow can continue the integration branch of an old flow. It keeps the
+same final request. Do this only when the owner asks for it. Else continue a
+paused or stopped flow with `flow resume`.
+
+The takeover needs CLI 1.3.0. So run `AP --version` first. For a version older
+than 1.3.0, give the user the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI",
+and give no takeover command.
+
+```
+AP flow rebuild --flow <new ID> --epic epic/<slug> --take-over [--base B]
+```
+
+```
+old flow ─► `taken_over` in its record ─► owner marks ─► new flow.json
+```
+**Note:** the command moves the epic and story branches to the new flow. After
+it, the old flow refuses resume, publish, merge and clean-up.
+
+| The old flow | The command |
+|---|---|
+| paused or stopped | takes over, only with `--take-over` |
+| active, pausing or stopping | refuses: continue it, or stop it and wait until it is stopped |
+| done, `incomplete` | refuses: queue its story again (`AP design step <id> --flow <old> --state queued`) |
+| done, `complete` | refuses: its work is complete |
+| no record | takes over, with no option |
+
+**Note:** each row is one state of the old flow.
+
+- The new ID is one that no flow uses, for example
+  `flow-20260101-120000-take`.
+- A create of the final request that a kill left at work refuses the takeover.
+  Wait until it ends, then run the command again.
+- When a kill stops the takeover, run the command again with the same new ID.
 
 ## Known Problems
 

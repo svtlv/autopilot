@@ -252,10 +252,12 @@ def settle_pause(flow):
 
 
 def orphan_children(flow):
-    """True while a child of a killed publish is at work (its journal has the pid): the request
-    would open in a held flow."""
-    return any(journal.running_children(common.state_root() / 'sessions' / s['session'] / 'ops')
-               for s in flow_sessions(flow))
+    """True while a child of a killed publish is at work (a journal of a session, or of the flow for
+    its final request, has the pid): the request would open in a held flow."""
+    folders = [common.flow_dir(flow) / 'ops',
+               *(common.state_root() / 'sessions' / s['session'] / 'ops'
+                 for s in flow_sessions(flow))]
+    return any(journal.running_children(folder) for folder in folders)
 
 
 def settle_stop(flow):
@@ -280,21 +282,23 @@ def settle_stop(flow):
     halted = halt_time(info)
     owed = bool(live_steps(flow)) or refuse_changes(flow)
     ended, cancelled = [], []
-    with queue_lock(flow), idle_git_lock(flow) as idle:
-        live = live_steps(flow)
-        with edit_flow(flow) as info:
-            if info.get('state') != 'stopping' or halt_time(info) != halted:
-                return None
-            for label, w in (info.get('workers') or {}).items():
-                if w.get('state') == 'active' and not live:
-                    w.update(state='stopped', ended=now())
-                    ended.append(label)
-            left = [k for k, w in (info.get('workers') or {}).items()
-                    if w.get('state') == 'active']
-            # a killed publish can leave its `gh pr create` at work with no lock held (its journal
-            # has the pid): the request would open in a stopped flow
-            orphans = idle and not left and not live and orphan_children(flow)
-            done = idle and not left and not live and not orphans and not owed
+    with queue_lock(flow):
+        with idle_git_lock(flow) as idle:
+            live = live_steps(flow)
+            with edit_flow(flow) as info:
+                if info.get('state') != 'stopping' or halt_time(info) != halted:
+                    return None
+                for label, w in (info.get('workers') or {}).items():
+                    if w.get('state') == 'active' and not live:
+                        w.update(state='stopped', ended=now())
+                        ended.append(label)
+                left = [k for k, w in (info.get('workers') or {}).items()
+                        if w.get('state') == 'active']
+                # a killed publish can leave its `gh pr create` at work with no lock held (its
+                # journal has the pid): the request would open in a stopped flow
+                orphans = idle and not left and not live and orphan_children(flow)
+                done = idle and not left and not live and not orphans and not owed
+        # after git_lock: a cancel can first settle an answer, which takes an operation lock
         for label in ended:
             why = f'flow stop: worker {label} stopped'
             cancelled += questions.cancel_held(flow, why, sender=label)

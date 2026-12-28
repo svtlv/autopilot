@@ -219,6 +219,7 @@ class Facts(FlowRepo):
         self.problem('network', 'epic', 'publish', 'no network', action='connect the network')
         retry.solved(self.flow, 'network:epic:publish', 'the network is back')
         resume = f'when the flow is stopped, continue it: AP flow resume --flow {self.flow}'
+        taken = 'continue the flow that took this flow over: AP flow next --flow flow-new'
 
         def in_state(state):
             with flows.edit_flow(self.flow) as info:
@@ -231,6 +232,12 @@ class Facts(FlowRepo):
                     ('the story is blocked', resume), ('the checks failed', resume),
                     ('no network', 'connect the network')])  # a solved problem keeps its text
                 self.assertEqual(data['owner_actions'], [resume, reportfacts.APPROVE.format(PR(2))])
+        with flows.edit_flow(self.flow) as info:  # `flow resume` refuses it after a takeover
+            info['taken_over'] = 'flow-new'
+        self.assertEqual(in_state('stopped')['owner_actions'],
+                         [taken, reportfacts.APPROVE.format(PR(2))])
+        with flows.edit_flow(self.flow) as info:
+            del info['taken_over']
         # a flow that ended with a problem takes the requeue command
         self.assertEqual(in_state('done')['owner_actions'],
                          ['answer Try again', requeue, reportfacts.APPROVE.format(PR(2))])

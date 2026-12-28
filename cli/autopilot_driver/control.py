@@ -93,7 +93,8 @@ def stop_here(sdir, moved, after_task, cancel, by, reason, owner):
     inbox."""
     st = read_json(sdir / 'state.json', {}) or {}
     meta = read_json(sdir / 'session.json', {}) or {}
-    if owner and (not (after_task or cancel) or st.get('status') not in sessions.ENDED):
+    lives = session_active(st) or moved and st.get('status') == 'starting' and not st.get('pid')
+    if owner and (lives if after_task else not cancel or st.get('status') not in sessions.ENDED):
         guard.mark_owner_stop(sdir, cancel, reason)  # first: a kill keeps who stopped it
     deadline = time.monotonic() + sessionlaunch.REGISTER_WAIT_S
     while moved and st.get('status') == 'starting' and not st.get('pid'):
@@ -132,9 +133,7 @@ def stop_here(sdir, moved, after_task, cancel, by, reason, owner):
     end_lost(sdir, f'stopped by {by}')  # a supervisor that was killed wrote no end
     loginwait.forget(sdir, 'its run is stopped')  # nor took its login question back
     # a supervisor that was killed could not remove its own job from the service manager
-    launch = meta.get('launch')
-    if not isinstance(launch, dict):
-        launch = {}
+    launch = meta.get('launch') if isinstance(meta.get('launch'), dict) else {}
     jobs.release_job(launch.get('method'), launch.get('label'))
     return {'ok': True, 'session': sdir.name, 'status': 'stopped'}
 

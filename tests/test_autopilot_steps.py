@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import unittest.mock
@@ -17,8 +18,9 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductasks, conductepic, conductpush, designstart, epicmerge, flows,
-    hostenv, journal, netwait, prhost, publish, rebuild, remotes, report, reportfacts, steps)
+    cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
+    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes,
+    report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -58,11 +60,12 @@ Read the sources from the database.
 # each time), pr ready (also with --undo) and the api call that writes the text of a request. With
 # FAKE_PR_STATE (a JSON file) the requests persist: pr create stores one, pr list and pr view read
 # them, and pr ready and api change one. A request has a `state` (open, closed or merged), a
-# `created` time, an `oid` (its head commit), a `body` and `fork`.
+# `created` time, an `oid` (its head commit), a `body` and `fork`. With no `oid`, the head is the
+# head branch on FAKE_REMOTE, as a real host shows it (`seen` keeps it for a deleted branch).
 # FAKE_GH_LOOKUP_FAILS makes pr list and pr view fail. The first FAKE_PR_CREATE_ERRORS creates
 # fail with the output FAKE_PR_CREATE_ERROR. FAKE_NO_DRAFTS is a host with no draft requests.
 FAKE_PRS = '''\
-import json, os, sys, time
+import json, os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 store = os.environ.get('FAKE_PR_STATE')
@@ -85,6 +88,19 @@ def of(head, every=False):
 
 def number(p):
     return p['url'].rsplit('/', 1)[-1]
+
+
+def head_of(p):
+    remote = os.environ.get('FAKE_REMOTE')
+    # a closed or merged request keeps its last head
+    if p.get('oid') or not remote or p['state'] != 'open' and p.get('seen'):
+        return p.get('oid') or p.get('seen')
+    res = subprocess.run(['git', '--git-dir', remote, 'rev-parse', '-q', '--verify',
+                          f"refs/heads/{p['head']}"], capture_output=True, text=True)
+    if res.stdout.strip() and res.stdout.strip() != p.get('seen'):
+        p['seen'] = res.stdout.strip()
+        save()
+    return p.get('seen')
 
 
 def no_drafts():
@@ -116,9 +132,12 @@ def created(calls, url_of, head, base, body):
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
     if '--draft' in args:
         no_drafts()
+    while any(p['url'] == url_of(10 + n) for p in prs):  # a test can clear the call log
+        n += 1
     url = url_of(10 + n)
     prs.append({'url': url, 'head': head, 'base': base, 'draft': '--draft' in args, 'body': body,
                 'state': 'open', 'created': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())})
+    head_of(prs[-1])
     save()
     print(url)
     sys.exit(0)
@@ -137,15 +156,19 @@ if args[:2] == ['auth', 'status']:
     sys.exit(1 if os.environ.get('FAKE_GH_LOGGED_OUT') else 0)
 def shown(p):
     return {'url': p['url'], 'state': p['state'].upper(), 'baseRefName': p['base'],
-            'isDraft': p['draft'], 'headRefOid': p.get('oid'), 'body': p.get('body'),
+            'isDraft': p['draft'], 'headRefOid': head_of(p), 'body': p.get('body'),
             'isCrossRepository': bool(p.get('fork')), 'createdAt': p.get('created')}
 
 
 if args[:2] == ['pr', 'view'] and args[2].startswith('http'):  # the state of one request
     lookup_fails()
+    changed = os.environ.get('FAKE_PR_VIEW')
+    if changed == 'fail':  # this read only: the list still answers
+        print('HTTP 502: Bad Gateway', file=sys.stderr)
+        sys.exit(1)
     for p in prs:
         if p['url'] == args[2]:
-            print(json.dumps(shown(p)))
+            print(json.dumps(dict(shown(p), **json.loads(changed or '{}'))))
             sys.exit(0)
     sys.exit(1)
 if args[:2] in (['pr', 'list'], ['pr', 'view']):
@@ -188,7 +211,7 @@ if args[:2] == ['auth', 'status']:
     sys.exit(1 if os.environ.get('FAKE_GH_LOGGED_OUT') else 0)
 def shown(p):
     return {'web_url': p['url'], 'state': {'open': 'opened'}.get(p['state'], p['state']),
-            'target_branch': p['base'], 'draft': p['draft'], 'sha': p.get('oid'),
+            'target_branch': p['base'], 'draft': p['draft'], 'sha': head_of(p),
             'created_at': p.get('created'), 'source_project_id': 2 if p.get('fork') else 1,
             'target_project_id': 1}
 
@@ -245,7 +268,8 @@ class EpicRepo(FlowRepo):
         fakebin.mkdir()
         self.calls = base / 'gh.jsonl'
         extra = {'PATH': f"{fakebin}{os.pathsep}{os.environ['PATH']}",
-                 'FAKE_GH_CALLS': str(self.calls), **fake_ssh(fakebin, self.remote),
+                 'FAKE_GH_CALLS': str(self.calls), 'FAKE_REMOTE': str(self.remote),
+                 **fake_ssh(fakebin, self.remote),
                  **request_tool(fakebin, 'gh', GH)}
         self.env.update(extra)
         patcher = unittest.mock.patch.dict(os.environ, extra)
@@ -310,6 +334,30 @@ class EpicRepo(FlowRepo):
 
     def publish(self, name, wt, *args, ok=True, env=None):
         return self.ap('publish', name, *args, cwd=wt, ok=ok, env=env)
+
+    def slow_create(self, delay):
+        """The environment of a fake gh whose `pr create` takes delay seconds."""
+        return {'FAKE_PR_CREATE_DELAY': delay,
+                'FAKE_CHILD_LOG': str(Path(self.tmp.name) / 'children.log')}
+
+    def left_create(self, flow, branch, base, delay='3'):
+        """A `pr create` that a killed command of the flow left at work: a slow fake gh that the
+        journal `final-request` stores. It opens its request after delay seconds."""
+        argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', 't', '--body',
+                'b']
+        child = subprocess.Popen(**common.command_kwargs(argv), stdout=subprocess.DEVNULL,
+                                 env={**os.environ, **self.slow_create(delay)})
+        reaper = threading.Thread(target=child.wait)  # a zombie would still look alive
+        reaper.start()
+        self.addCleanup(reaper.join)
+        folder = journal.ops_dir(flow=flow)
+        with journal.op_lock(folder, prhost.FINAL_KIND):
+            journal.begin(folder, prhost.FINAL_KIND).watched(
+                lambda: common.child_started('pr-create', child.pid))
+        return child
+
+    def final_journal(self, flow):
+        return journal.ops_dir(flow=flow) / 'final-request.json'
 
 
 class Slots(EpicRepo):
@@ -386,8 +434,8 @@ class FlowCleanup(EpicRepo):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def published(self):
-        """A simple flow with a run worktree, its run done and published."""
+    def ran(self):
+        """A simple flow with a run worktree and its run done: (flow, worktree, run record)."""
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
         wt = Path(self.tmp.name).resolve() / 'run-wt'
         git(self.repo, 'worktree', 'add', '-q', '-b', self.BRANCH, str(wt), self.branch)
@@ -395,15 +443,26 @@ class FlowCleanup(EpicRepo):
         with flows.edit_flow(flow) as info:
             info['run'] = record
         self.work(wt, {'cache.txt': 'c\n'}, 'the cache')
+        return flow, wt, record
+
+    def run_session(self, flow, wt, record):
         name = self.session(flow, None, wt)
         sdir = self.state / 'sessions' / name
         meta = json.loads((sdir / 'session.json').read_text(encoding='utf-8'))
         meta.update(step=None, design=None, worktree=record, source_repo=str(self.repo))
         (sdir / 'session.json').write_text(json.dumps(meta), encoding='utf-8')
+        return name
+
+    def published(self):
+        """A simple flow with a run worktree, its run done and published."""
+        flow, wt, record = self.ran()
+        name = self.run_session(flow, wt, record)
         url = self.publish(name, wt)['pr']['url']
         self.assertEqual(self.flow_json(flow)['publish'], {
             'pr': url, 'branch': self.BRANCH, 'base': self.branch, 'remote': 'origin',
-            'session': name, 'done': True})
+            'session': name, 'done': True,
+            'proof': {'url': url, 'base': self.branch, 'head': git(wt, 'rev-parse', 'HEAD'),
+                      'stories': {}}})
         return flow, wt
 
     def test_the_conductor_opens_no_new_request_for_a_simple_flow_after_a_closed_one(self):
@@ -421,6 +480,249 @@ class FlowCleanup(EpicRepo):
         saved = self.flow_json(flow)['publish']
         self.assertEqual((saved['draft'], saved['ready']), (True, True))  # wanted, but not a draft
         self.assertIsNone(reportfacts.asked_draft(self.flow_json(flow)))
+
+    def requests(self):
+        return json.loads(self.prs.read_text(encoding='utf-8'))
+
+    def set_requests(self, *requests):
+        self.prs.write_text(json.dumps(list(requests)), encoding='utf-8')
+
+    def creates(self):
+        return sum(1 for call in self.gh() if call[:2] == ['pr', 'create'])
+
+    def test_a_publish_by_hand_after_a_closed_request_opens_no_new_one(self):
+        flow, wt = self.published()
+        name = self.flow_json(flow)['publish']['session']
+        [request] = self.requests()
+        self.set_requests({**request, 'state': 'closed'})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
+                         (None, 'closed', request['url'], 1))
+        self.assertEqual(out['skipped'], f"no new pull request: {request['url']} of {self.BRANCH} "
+                                         f'is closed: {prhost.REOPEN}')
+        self.set_requests(request)  # the owner opens it again
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], out['skipped'], self.creates()),
+                         (request['url'], None, 1))
+
+    def test_a_run_on_another_branch_opens_no_second_final_request(self):
+        flow, wt = self.published()
+        [request] = self.requests()
+        other = 'feature/other'
+        git(wt, 'checkout', '-qb', other)
+        self.work(wt, {'other.txt': 'o\n'}, 'other work')
+        name = self.run_session(flow, wt, {'path': str(wt), 'branch': other, 'base': self.branch})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr'], out['request_url'], self.creates()),
+                         (None, request['url'], 1))
+        self.assertIn(f"{request['url']} of {self.BRANCH} is the final pull request",
+                      out['skipped'])
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.set_requests(request, {**request, 'url': opened, 'head': other})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], self.creates()), (opened, 1))
+
+    def test_another_branch_finds_the_request_of_a_publish_that_a_kill_stopped(self):
+        flow, wt, record = self.ran()
+        name = self.run_session(flow, wt, record)
+        env = {**self.env, **self.slow_create('3'), 'AUTOPILOT_CRASH_AT': 'proc.pr-create.started'}
+        code, _ = self.ap('publish', name, cwd=wt, env=env, ok=False)
+        self.assertEqual(code, 137)
+        other = 'feature/other'
+        git(wt, 'checkout', '-qb', other)
+        self.work(wt, {'other.txt': 'o\n'}, 'other work')
+        name = self.run_session(flow, wt, {'path': str(wt), 'branch': other, 'base': self.branch})
+        git(self.repo, 'remote', 'set-url', 'origin', 'git@github.com:o/fork.git')
+        before = len(self.gh())
+        out = self.publish(name, wt, env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        [request] = self.requests()
+        self.assertEqual((out['pr'], out['request_url'], self.creates()),
+                         (None, request['url'], 1))
+        self.assertEqual(self.flow_json(flow)['requests'][self.BRANCH]['url'], request['url'])
+        [lookup] = [call for call in self.gh()[before:]  # in the repository of the create
+                    if call[:2] == ['pr', 'list'] and self.BRANCH in call]
+        self.assertEqual(lookup[lookup.index('--repo') + 1], 'https://github.com/o/r')
+
+    def test_the_same_branch_is_looked_up_in_the_repository_of_the_create(self):
+        flow, wt, _ = self.ran()
+        publishrecord.intend_simple(flow, str(wt), 'github', self.BRANCH,
+                                    'https://u:secret@github.com/o/r.git', self.branch)
+        self.assertNotIn('secret', json.dumps(self.flow_json(flow)))
+        url = 'https://github.com/o/r/pull/7'
+        fork = 'https://github.com/o/fork.git'
+        with unittest.mock.patch.object(prhost, 'find', return_value={'url': url}) as find:
+            out = publishrecord.other_final_request(flow, str(wt), 'github', self.BRANCH, fork,
+                                                    self.branch)
+        find.assert_called_once_with(flow, str(wt), 'github', self.BRANCH,
+                                     'https://github.com/o/r')
+        self.assertEqual(out['request_url'], url)
+        self.assertIn('set the push URL of the remote back', out['skipped'])
+
+    def test_a_second_session_waits_for_the_create_that_a_killed_publish_left(self):
+        flow, wt, record = self.ran()
+        second = self.run_session(flow, wt, record)
+        self.left_create(flow, self.BRANCH, self.branch)
+        with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
+            out, problem = conductpush.publish_story(flow, None, second, str(wt))
+        self.assertIn('pr-create', problem)
+        self.assertIn('still runs', problem)
+        out = self.publish(second, wt)  # it waits for the create and uses its request
+        [request] = self.requests()
+        self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))
+        self.assertFalse(self.final_journal(flow).exists())
+
+    def test_a_merged_final_request_gives_the_step_of_the_owner(self):
+        flow, wt = self.published()
+        name = self.flow_json(flow)['publish']['session']
+        [request] = self.requests()
+        old, tip = git(self.repo, 'rev-parse', self.branch), git(wt, 'rev-parse', 'HEAD')
+        step = (f'open a new request of {self.BRANCH} into {self.branch} on the host, then run '
+                'the publish command again')
+        for oid, base, what in (
+                (old, self.branch, f'is merged without the commit {tip[:12]}'),
+                (tip, 'release', f'is merged into release, not into {self.branch}')):
+            with self.subTest(what=what):
+                self.set_requests({**request, 'state': 'merged', 'oid': oid, 'base': base})
+                out = self.publish(name, wt)
+                self.assertEqual((out['pr'], out['request_step'], self.creates()), (None, step, 1))
+                self.assertEqual(out['skipped'], f"no new pull request: {request['url']} of "
+                                                 f'{self.BRANCH} {what}: {step}')
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.set_requests(*self.requests(), {**request, 'url': opened})
+        out = self.publish(name, wt)
+        self.assertEqual((out['pr']['url'], self.creates()), (opened, 1))
+        self.assertEqual(self.flow_json(flow)['publish']['pr'], opened)
+
+    def test_a_run_on_the_branch_of_the_flow_start_publishes_into_its_source(self):
+        git(self.repo, 'branch', 'release', self.branch)
+        git(self.repo, 'push', '-q', str(self.remote), 'release')
+        git(self.repo, 'checkout', '-qb', self.BRANCH, 'release')
+        flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
+        self.assertEqual(self.flow_json(flow)['base_branch'], self.BRANCH)
+        self.work(self.repo, {'cache.txt': 'c\n'}, 'the cache')
+        name = self.session(flow, None, self.repo)
+        sdir = self.state / 'sessions' / name
+        meta = json.loads((sdir / 'session.json').read_text(encoding='utf-8'))
+        meta.update(step=None, design=None)
+        (sdir / 'session.json').write_text(json.dumps(meta), encoding='utf-8')
+        out = self.publish(name, self.repo)
+        self.assertEqual((out['base'], out['pr']['base'], self.requests()[0]['base']),
+                         ('release', 'release', 'release'))
+        info = self.flow_json(flow)
+        self.assertEqual((info['publish']['proof']['base'], info['state'], 'proof_problem' in out),
+                         ('release', 'done', False))
+
+    def test_the_source_of_the_run_branch_is_a_branch_name_and_never_the_branch_itself(self):
+        meta = {'repo': str(self.repo), 'start_branch': self.BRANCH}
+        for source, base in ((self.BRANCH, self.branch), ('release', 'release')):
+            with self.subTest(source=source):
+                ref = f'refs/remotes/origin/{source}'
+                git(self.repo, 'update-ref', ref, self.branch)
+                git(self.repo, 'branch', '--no-track', self.BRANCH, ref)
+                self.assertEqual(place.run_work(meta)[2], base)
+                git(self.repo, 'branch', '-qD', self.BRANCH)
+
+    def simple_run(self):
+        """`ran` with its run session: (flow, worktree, session)."""
+        flow, wt, record = self.ran()
+        return flow, wt, self.run_session(flow, wt, record)
+
+    def test_another_base_than_the_one_of_the_flow_is_refused(self):
+        git(self.repo, 'branch', 'release', self.branch)
+        flow, wt, name = self.simple_run()
+        code, _ = self.ap('publish', name, '--base', 'release', cwd=wt, ok=False)
+        self.assertNotEqual(code, 0)
+        self.assertEqual((self.flow_json(flow).get('publish'), self.gh()), (None, []))
+
+    def test_a_base_branch_that_is_gone_opens_no_final_request(self):
+        flow, wt, name = self.simple_run()
+        for where, base, wanted in (
+                ('local', 'gone', 'gone is not a branch of this repository'),
+                ('remote', self.branch, f'the base branch {self.branch} of the flow is not on')):
+            with self.subTest(where=where):
+                with flows.edit_flow(flow) as info:
+                    info['base_branch'] = base
+                if where == 'remote':
+                    git(self.remote, 'update-ref', '-d', f'refs/heads/{self.branch}')
+                code, out = self.ap('publish', name, cwd=wt, ok=False)
+                self.assertNotEqual(code, 0)
+                self.assertIn(wanted, out['error'])
+                info = self.flow_json(flow)
+                self.assertEqual((info.get('publish'), info.get('no_request'), info['state'],
+                                  self.creates()), (None, None, 'active', 0))
+
+    def test_a_kill_between_the_publish_and_its_proof_does_not_end_the_flow(self):
+        flow, wt, name = self.simple_run()
+        env = {**self.env, 'AUTOPILOT_CRASH_AT': 'publish.recorded'}
+        code, _ = self.ap('publish', name, cwd=wt, env=env, ok=False)
+        self.assertEqual(code, 137)
+        info = self.flow_json(flow)
+        self.assertEqual((info['publish']['proof'], info['state'],
+                          flowdone.publish_done(info['publish'])), ({}, 'active', False))
+        out = self.publish(name, wt, env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        info = self.flow_json(flow)
+        self.assertEqual((info['publish']['proof']['url'], info['state'], self.creates()),
+                         (out['pr']['url'], 'done', 1))
+
+    def test_a_publish_with_no_proof_does_not_end_the_flow(self):
+        flow, wt, name = self.simple_run()
+        older = git(self.repo, 'rev-parse', self.branch)
+        for view, why, temporary in (
+                ('fail', prhost.LOOKUP_FAILED, True),
+                (json.dumps({'headRefOid': older}), 'the older head', True),
+                (json.dumps({'baseRefName': 'release'}), 'it goes into release', False),
+                (json.dumps({'state': 'CLOSED'}), 'it is closed', False)):
+            with self.subTest(why=why):
+                out = self.publish(name, wt, env={**self.env, 'FAKE_PR_VIEW': view})
+                self.assertIn(why, out['proof_problem'])
+                self.assertEqual(prhost.temporary(out['proof_problem']), temporary)
+                info = self.flow_json(flow)
+                self.assertEqual((info['publish']['proof'], info['state'], self.creates()),
+                                 ({}, 'active', 1))
+        out = self.publish(name, wt)
+        info = self.flow_json(flow)
+        self.assertEqual((info['publish']['proof']['head'], info['state'], 'proof_problem' in out),
+                         (git(wt, 'rev-parse', 'HEAD'), 'done', False))
+
+    def test_a_publish_choice_with_no_request_records_the_branch_and_the_reason(self):
+        flow, wt, name = self.simple_run()
+        for mode, reason in (('off', 'keep the branch local'), ('push', 'with no pull request')):
+            with self.subTest(mode=mode):
+                out = self.publish(name, wt, '--mode', mode)
+                info = self.flow_json(flow)
+                found = info['no_request']
+                self.assertEqual((found['branch'], found['mode'], out['pr'], info.get('publish'),
+                                  self.creates()), (self.BRANCH, mode, None, None, 0))
+                self.assertIn(reason, found['reason'])
+                text = termreport.render(report.report_data(flow), info)
+                self.assertIn(f'No pull request for the branch {self.BRANCH}', text)
+        self.publish(name, wt)  # a request removes the reason
+        info = self.flow_json(flow)
+        self.assertEqual((info.get('no_request'), self.creates()), (None, 1))
+        self.assertNotIn('No pull request', termreport.render(report.report_data(flow), info))
+
+    def test_a_host_with_no_support_gives_the_step_of_the_owner(self):
+        flow, wt, name = self.simple_run()
+        git(self.repo, 'remote', 'set-url', 'origin', 'git@bitbucket.org:o/r.git')
+        self.publish(name, wt)
+        found = self.flow_json(flow)['no_request']
+        self.assertIn('no pull request support', found['reason'])
+        self.assertIn(f'open a pull request of {self.BRANCH} into {self.branch} on the host',
+                      report.report_data(flow)['owner_actions'])
+
+    def test_a_run_on_the_base_branch_opens_no_request(self):
+        git(self.repo, 'checkout', '-qb', self.BRANCH, self.branch)
+        flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
+        self.work(self.repo, {'cache.txt': 'c\n'}, 'the cache')
+        name = self.session(flow, None, self.repo)
+        sdir = self.state / 'sessions' / name
+        meta = json.loads((sdir / 'session.json').read_text(encoding='utf-8'))
+        meta.update(step=None, design=None)
+        (sdir / 'session.json').write_text(json.dumps(meta), encoding='utf-8')
+        out = self.publish(name, self.repo, '--base', self.BRANCH)
+        found = self.flow_json(flow)['no_request']
+        self.assertEqual((found['branch'], out['pr'], self.creates()), (self.BRANCH, None, 0))
+        self.assertIn(f'the run worked on {self.BRANCH} itself', found['reason'])
 
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
@@ -777,9 +1079,154 @@ class PublishRules(PublishRulesBase):
         out = steps.publish_epic(self.flow, close=False)
         self.assertEqual((out['pr']['url'], self.creates()), (url, 1))
         self.change(state='closed')
-        out = steps.publish_epic(self.flow)  # `design publish` by hand
-        self.assertTrue(out['pr']['created'])
-        self.assertEqual((self.recorded(branch), self.creates()), (out['pr']['url'], 2))
+        out = steps.publish_epic(self.flow)  # `design publish` by hand: the same rules
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], out['flow_done']),
+                         (None, 'closed', url, False))
+        self.assertEqual(out['skipped'], f'no new pull request: {url} of {branch} is closed: '
+                                         f'{prhost.REOPEN}')
+        self.assertEqual((self.recorded(branch), self.creates()), (url, 1))
+
+    def test_a_merged_epic_request_gives_the_step_of_the_owner(self):
+        first = steps.publish_epic(self.flow)
+        url, branch = first['pr']['url'], first['epic']
+        old, tip = git(self.repo, 'rev-parse', self.branch), git(self.repo, 'rev-parse', branch)
+        step = (f'open a new request of {branch} into {self.branch} on the host, then run the '
+                'publish command again')
+        for oid, base in ((old, self.branch), (tip, 'release')):
+            with self.subTest(base=base):
+                self.change(state='merged', oid=oid, base=base)
+                out = steps.publish_epic(self.flow)
+                self.assertEqual((out['pr'], out['request_step'], self.creates()), (None, step, 1))
+                self.assertIn(f'{url} of {branch} is merged', out['skipped'])
+        opened = 'https://github.com/o/r/pull/99'  # the owner opens it on the host
+        self.prs.write_text(json.dumps(self.requests() + [
+            {**self.requests()[0], 'url': opened, 'state': 'open', 'base': self.branch}]),
+            encoding='utf-8')
+        out = steps.publish_epic(self.flow)
+        self.assertEqual((out['pr']['url'], self.recorded(branch), self.creates()),
+                         (opened, opened, 1))
+
+    def test_the_request_from_the_pushed_commits_opens_none_after_a_closed_one(self):
+        url = steps.publish_epic(self.flow, close=False)['pr']['url']
+        self.change(state='closed')
+        out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
+                         (None, 'closed', url, 1))
+        self.assertTrue(problem.endswith(prhost.REOPEN), problem)
+
+
+class HandProof(PublishRulesBase):
+    """`design publish` by hand closes the flow only with a proof of its request."""
+
+    def setUp(self):
+        super().setUp()
+        self.merge = git(self.epic_wt(self.flow), 'rev-parse', 'HEAD')
+        self.set_merges(self.merge, self.merge, self.merge)
+        # a commit that the epic branch never gets
+        self.other = git(self.repo, 'commit-tree', f'{self.branch}^{{tree}}', '-m', 'other')
+
+    def set_merges(self, *shas):
+        with flows.edit_flow(self.flow) as info:
+            for sid, sha in zip(('1', '2', '3'), shas):
+                info['steps'][sid].update(state='done', merged_sha=sha)
+
+    def publish_with(self, change=None):
+        """`design publish`; change(): what happens on the host before the read of the proof."""
+        def point(name):
+            if change and name == 'design-publish.recorded':
+                change()
+
+        with unittest.mock.patch.object(common, 'crash_point', point), \
+                unittest.mock.patch.dict(os.environ):
+            return steps.publish_epic(self.flow)
+
+    def not_done(self, out, why, temporary=False):
+        self.assertIn(why, out['proof_problem'])
+        self.assertEqual(prhost.temporary(out['proof_problem']), temporary)
+        info = self.flow_json(self.flow)
+        self.assertEqual((out['flow_done'], info['epic']['proof'], info['state'], self.creates()),
+                         (False, {}, 'active', 1))
+        self.assertFalse(flowdone.epic_published(info))
+
+    def test_no_proof_leaves_the_flow_open(self):
+        self.not_done(self.publish_with(lambda: self.change(base='release')), 'goes into release')
+        self.change(base=self.branch)
+        self.not_done(self.publish_with(lambda: self.change(oid=self.other)), 'its head is')
+        self.change(oid=None)
+        self.not_done(self.publish_with(lambda: os.environ.update(FAKE_PR_VIEW='fail')),
+                      prhost.LOOKUP_FAILED, temporary=True)
+        for shas, why in (((self.merge, self.other, self.merge), 'the merge of these stories: 2'),
+                          ((self.merge, self.merge, None), 'no merged commit: 3')):
+            with self.subTest(why=why):
+                self.set_merges(*shas)
+                self.not_done(self.publish_with(), why)
+        self.set_merges(self.merge, self.merge, self.merge)
+        out = self.publish_with()
+        info = self.flow_json(self.flow)
+        self.assertEqual((out['flow_done'], info['state']), (True, 'done'))
+        self.assertEqual((info['epic']['proof']['url'], info['epic']['proof']['stories']),
+                         (info['epic']['pr'], dict.fromkeys(('1', '2', '3'), self.merge)))
+
+
+class FinalRequestGuard(PublishRulesBase):
+    """The one guarded create of the final request: a create that a killed command left at work ends
+    before the next path looks the request up."""
+
+    def killed_publish(self):
+        """`design publish` killed when its slow `pr create` started: the pid of that create."""
+        env = {**self.env, **self.slow_create('3'), 'AUTOPILOT_LOCK_STALE': '1',
+               'AUTOPILOT_CRASH_AT': 'proc.pr-create.started'}
+        code, _ = self.ap('design', 'publish', '--flow', self.flow, env=env, ok=False)
+        self.assertEqual(code, 137)
+        [left] = journal.open_ops(journal.ops_dir(flow=self.flow), prhost.FINAL_KIND)
+        return left['children'][0]['pid']
+
+    def rerun(self):
+        """Run `design publish` again: one request, which the flow records, and no journal."""
+        out = self.ap('design', 'publish', '--flow', self.flow,
+                      env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        [request] = self.requests()
+        self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))
+        self.assertEqual(self.flow_json(self.flow)['epic']['pr'], request['url'])
+        self.assertFalse(self.final_journal(self.flow).exists())
+
+    def test_a_rerun_waits_for_the_create_that_still_runs(self):
+        self.assertTrue(common.pid_alive(self.killed_publish()))
+        self.rerun()
+
+    def test_a_rerun_after_the_create_ended_uses_its_request(self):
+        pid = self.killed_publish()
+        end = time.monotonic() + 30
+        while common.pid_alive(pid) and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertFalse(common.pid_alive(pid))
+        self.rerun()
+
+    def test_design_publish_waits_for_a_left_create(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        self.left_create(self.flow, branch, self.branch)
+        out = steps.publish_epic(self.flow, close=False)
+        self.assertEqual((out['pr']['url'], self.creates()), (self.requests()[0]['url'], 1))
+
+    def test_the_request_from_the_pushed_commits_waits_for_a_left_create(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        self.left_create(self.flow, branch, self.branch)
+        out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertIsNone(problem)
+        self.assertEqual((out['pr']['url'], self.creates()), (self.requests()[0]['url'], 1))
+
+    def test_a_create_that_still_runs_after_the_wait_refuses_each_path(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        child = self.left_create(self.flow, branch, self.branch, delay='20')
+        self.addCleanup(child.kill)
+        with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
+            with self.assertRaisesRegex(flows.FlowError, 'pr-create .* still runs'):
+                steps.publish_epic(self.flow, close=False)
+            out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertEqual(out, {})
+        self.assertRegex(problem, 'pr-create .* still runs')
+        self.assertEqual(self.creates(), 1)  # the left one only
+        self.assertTrue(self.final_journal(self.flow).exists())  # it keeps the child
 
 
 class StoppedMerge(PublishRulesBase):
@@ -920,7 +1367,7 @@ class SignedCommits(FlowRepo):
         self.assertEqual(publish.backlog_commit(self.repo, 'epic/x', table),
                          {'backlog': {'files': ['docs/backlog/item.md'], 'commit': backlog,
                                       'message': 'docs(backlog): add one item'}, 'tip': backlog})
-        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, base, 'epic/x')],
+        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, merge, 'epic/x')],
                          [merge, table, backlog])
         self.assertEqual(
             report.git_summary(self.repo, 'epic/x', base, self.repo, [])['commits'],

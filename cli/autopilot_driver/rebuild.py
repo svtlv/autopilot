@@ -1,32 +1,63 @@
-"""`flow rebuild`: bring a COMPLEX flow back when the state folder and its mirror are lost.
+"""`flow rebuild`: bring a COMPLEX flow back when the state folder and its mirror are lost, or let a
+new flow take over the integration branch of an old one.
 
 The Git branches hold what a new record needs: the epic branch has the accepted design and the
-merge commit of each finished story, and a story branch has its plan. Every check and every read
-comes first, then the owner marks and the epic worktree, then one write of flow.json, one write of
-conductor.json and the start of the conductor. So a run that a kill stops changes nothing that the
-next run cannot do again: a second call writes a missing conductor record and starts a conductor
-that nothing runs.
+merge commit of each finished story, and a story branch has its plan.
+
+    old flow ─► owner rules ─► first own commit and design ─► story records ─► base and request
+    ─► transfer under the locks ─► flow.json ─► conductor.json ─► conductor
+
+Note: each check and each read comes before the first write. The old flow is the one with
+`taken_over` equal to this flow (a call after a kill), else the owner of the epic branch. For an
+owner with no record, it is the flow with `taken_over` equal to that owner: the takeover of the
+owner is not complete, so only the owner can go on.
+
+The first own commit (`first_own_commit`) is on the first-parent line of the epic branch, with no
+merge commit. For each design with the slug of the branch: the oldest commit of `design start`
+at or after the commit that added the design, else that commit. The newest result wins.
+
+The transfer keeps this order: `taken_over` into the old record, the owner marks of the story
+branches, the owner mark of the epic branch with its worktree, the new flow.json. It holds the
+epic lock of the repository, git_lock of the old flow and each story publish lock of the old flow,
+with no wait. A kill in it is completed by the next call of the same flow. A kill after the write
+of flow.json leaves no conductor record or no conductor: a second call writes a missing record and
+starts a conductor that nothing runs.
+
+Rules:
+- A paused or stopped old flow needs `--take-over`, which only the owner asks for. Each other old
+  flow with a record is refused. An owner with no record does not block.
+- The base: `--base`, the base of the old record, the one base of all kept requests. The current
+  branch is no default.
+- The request: the recorded one (`requests` or `epic.pr`), else the host (`prhost.epic_requests`).
+- An unreadable host or a base that is not certain writes nothing.
+- No story runs in the main checkout: an epic or story branch that is checked out there refuses.
 """
+import contextlib
 import os
+import posixpath
 import re
 import subprocess
 import time
 from pathlib import Path
 
-from . import changecheck, common, conductlaunch, conductover, conductrec, flowcmd
+from . import (
+    changecheck, common, conductlaunch, conductover, conductrec, flowcmd, prhost)
 from .common import now
 from .design import blob_hash, check_design
-from .designstart import ACCEPTED, parsed
+from .designstart import ACCEPTED, SUBJECT, parsed
 from .epicmerge import committed_bytes, trailer_commit
 from .flows import (
     FlowError, edit_flow, flow_file, load_flow, ready_steps, require_flow, run_flow_command,
     start_flow)
-from .layout import DESIGNS_DIR, plans_dir
+from .gitlock import git_lock, publish_lock
+from .layout import DESIGNS_COMPLETED, DESIGNS_DIR, plans_dir
 from .place import sibling_path
 from .plancheck import parse_plan
 from .steps import (
     EPIC_PREFIX, copy_configs, design_slug, epic_lock, git, git_ok, is_ancestor, live_worktree,
-    own_worktree, publish_access, step_names)
+    own_worktree, owner_problem, publish_access, step_names)
+from .takeover import (
+    taken_by, read_old, check_owner, recorded_request, recorded_base, base_and_request)
 from .worktree import branch_owner, owner_key, porcelain_paths
 
 PR_RE = re.compile(r' \((https?://[^()\s]+)\)$')  # the end of a merge subject of design merge
@@ -44,13 +75,13 @@ def main_checkout(cwd=None):
     return root
 
 
-def live_owner(repo, branch, flow):
-    """The other flow that owns branch and still has a record (and is not stopped), or None."""
+def live_owner(repo, branch, flow, taken=None):
+    """The other flow that owns branch and has a record, or None. taken: the flow that this call
+    takes over, which is accepted."""
     owner = branch_owner(repo, branch)
-    if owner == flow or not owner or not common.FLOW_ID_RE.fullmatch(owner):
+    if not owner or owner in (flow, taken) or not common.FLOW_ID_RE.fullmatch(owner):
         return None
-    info = load_flow(owner)
-    return owner if info and info.get('state') != 'stopped' else None
+    return owner if load_flow(owner) else None
 
 
 def in_main(folder, repo):
@@ -92,47 +123,61 @@ def find_epic(flow, repo, epic=None):
         if not epic.startswith(EPIC_PREFIX) or not has_branch(repo, epic):
             raise FlowError(f'{epic} is not a local {EPIC_PREFIX}<slug> branch (make it from the '
                             f'remote one: git branch {epic} <remote>/{epic})')
-        found = [epic]
-    else:
-        listing = git_ok(repo, 'for-each-ref', '--format=%(refname)', f'refs/heads/{EPIC_PREFIX}')
-        found = [b for b in (r[len('refs/heads/'):] for r in listing.splitlines())
-                 if branch_owner(repo, b) == flow]
-        if len(found) != 1:
-            what = f"the branches {', '.join(found)} name" if found else 'no epic branch names'
-            raise FlowError(f'{what} the flow {flow} as the owner: name the branch with '
-                            f'--epic {EPIC_PREFIX}<slug>')
-    other = live_owner(repo, found[0], flow)
-    if other:
-        raise FlowError(f'the branch {found[0]} belongs to the flow {other}: continue that flow '
-                        f'(flow next --flow {other}), or stop it first (flow stop --flow {other})')
-    return found[0]
-
-
-def base_branch(repo, base=None):
-    base = base or git(repo, 'branch', '--show-current')[1].strip()
-    if not base or base.startswith(EPIC_PREFIX) or not has_branch(repo, base):
-        raise FlowError(f"cannot take {base or 'a detached HEAD'} as the base branch: name the "
-                        'branch that the epic goes into with --base B')
-    return base
-
-
-def find_design(repo, base, branch):
-    """The path of the design that the epic branch adds or changes: the one with its slug."""
-    slug = branch[len(EPIC_PREFIX):]
-    listing = parsed(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AM', '-z',
-                     f'refs/heads/{base}...refs/heads/{branch}', '--', DESIGNS_DIR)
-    found = [p for p in listing.split('\0') if p.endswith('.md') and design_slug(p) == slug]
+        return epic
+    listing = git_ok(repo, 'for-each-ref', '--format=%(refname)', f'refs/heads/{EPIC_PREFIX}')
+    found = [b for b in (r[len('refs/heads/'):] for r in listing.splitlines())
+             if branch_owner(repo, b) == flow]
     if len(found) != 1:
-        raise FlowError(f"{branch} changes {len(found)} design files with the slug {slug} in "
-                        f'{DESIGNS_DIR}/ since {base}, not one: check the base branch (--base B)')
+        what = f"the branches {', '.join(found)} name" if found else 'no epic branch names'
+        raise FlowError(f'{what} the flow {flow} as the owner: name the branch with '
+                        f'--epic {EPIC_PREFIX}<slug>')
     return found[0]
 
 
-def merge_commits(repo, base, branch):
-    """The first-parent commits of the epic that its base does not have, oldest first, as
-    (sha, parents, time, subject). A merge of an earlier epic is in the base, so not here."""
+def touched(repo, ref, kinds, path):
+    """(commit, subject) of each commit of the first-parent line of ref, with no merge commit, that
+    does one of kinds (A, M, D) to path, newest first."""
+    out = parsed(repo, '-c', 'log.follow=false', '-c', 'log.showRoot=true', 'log',
+                 '--no-show-signature', '--first-parent', '--no-merges', '--no-renames',
+                 f'--diff-filter={kinds}', '--format=%H%x1f%s', ref, '--', path)
+    return [tuple(line.split('\x1f', 1)) for line in out.splitlines()]
+
+
+def first_own_commit(repo, branch):
+    """(the first own commit of the epic branch, the path of its design at the branch tip). A design
+    can be on the base before `design start`, so the commit that adds the file is not enough."""
+    slug, ref = branch[len(EPIC_PREFIX):], f'refs/heads/{branch}'
+    tip = parsed(repo, 'ls-tree', '-r', '-z', '--name-only', ref, '--', DESIGNS_DIR).split('\0')
+    paths = {p for p in tip if p.endswith('.md') and design_slug(p) == slug
+             and posixpath.dirname(p) in (DESIGNS_DIR, DESIGNS_COMPLETED)}
+    if not paths:
+        raise FlowError(f'{branch} has no design file with the slug {slug} in {DESIGNS_DIR}/ or '
+                        f'{DESIGNS_COMPLETED}/')
+    line = parsed(repo, 'rev-list', '--first-parent', ref).split()  # the newest first
+    at = {sha: n for n, sha in enumerate(line)}
+    best = None
+    for name in sorted({posixpath.basename(p) for p in paths}):
+        new, done = f'{DESIGNS_DIR}/{name}', f'{DESIGNS_COMPLETED}/{name}'
+        back = {sha for sha, _ in touched(repo, ref, 'D', done)}  # a move back adds it again
+        added = next((sha for sha, _ in touched(repo, ref, 'A', new) if sha not in back), None)
+        starts = [sha for sha, subject in touched(repo, ref, 'AM', new)
+                  if subject.startswith(SUBJECT) and (added is None or at[sha] <= at[added])]
+        found = starts[-1] if starts else added
+        if found and (best is None or at[found] < at[best[0]]):
+            best = found, new if new in paths else done
+    if not best:
+        raise FlowError(f'{branch} has no commit of its own that adds its design: no commit of '
+                        f'design start and no commit that adds a design with the slug {slug}')
+    return best
+
+
+def merge_commits(repo, first, branch):
+    """The first-parent commits of the epic from its first own commit on, oldest first, as
+    (sha, parents, time, subject)."""
+    code, parent = git(repo, 'rev-parse', '--verify', '-q', f'{first}^')
     out = git_ok(repo, 'log', '--no-show-signature', '--first-parent', '--reverse',
-                 '--format=%H%x1f%P%x1f%ct%x1f%s', f'refs/heads/{base}..refs/heads/{branch}')
+                 '--format=%H%x1f%P%x1f%ct%x1f%s', f'refs/heads/{branch}',
+                 *([f'^{parent}'] if code == 0 else []))
     return [(sha, parents.split(), int(t), subject)
             for sha, parents, t, subject in (line.split('\x1f', 3) for line in out.splitlines())]
 
@@ -219,21 +264,23 @@ def story_plan(repo, epic, branch, wt):
     return names[0] if len(names) == 1 else None, started, several
 
 
-def story_record(flow, repo, stub, sid, commits, notes):
-    """The step record of one story, from its merge commit or its branch."""
+def story_record(flow, repo, stub, sid, first, commits, notes, old=None):
+    """The step record of one story, from its merge commit or its branch. old: the record of the
+    flow that this call takes over: its branches are of this epic."""
     step = dict(stub['steps'][sid], state='queued')
-    branch = step_names(stub, sid)[0]
+    recorded = (((old or {}).get('steps') or {}).get(sid) or {}).get('branch')
+    branch = recorded if recorded and has_branch(repo, recorded) else step_names(stub, sid)[0]
     epic = stub['epic']['branch']
     wt = live_worktree(repo, branch) if has_branch(repo, branch) else None
     merged = next((c for c in reversed(commits)
                    if len(c[1]) > 1 and c[3].startswith(f'Merge story {sid}:')), None)
-    other = live_owner(repo, branch, flow) if has_branch(repo, branch) else None
+    other = live_owner(repo, branch, flow, old and old['flow']) if has_branch(repo, branch) else None
     if merged:
         sha, parents, when, subject = merged
         pr = PR_RE.search(subject)
+        table = trailer_commit(repo, sha, sid, tip=f'refs/heads/{epic}')
         step.update(state='done', published_sha=parents[1], merged_at=when,
-                    merged_sha=trailer_commit(stub['epic']['worktree'], sha, sid) or sha,
-                    **({'pr': pr.group(1)} if pr else {}))
+                    merged_sha=table or sha, **({'pr': pr.group(1)} if pr else {}))
         if other:  # the branch name is used again: it is not the work of this story
             step['worktree_removed'] = True
             return step
@@ -242,8 +289,8 @@ def story_record(flow, repo, stub, sid, commits, notes):
         return step
     if not has_branch(repo, branch):
         return step
-    # a branch of this epic starts from it, so it has the first commit of the epic
-    if other or not is_ancestor(repo, commits[0][0], branch):
+    # a branch of this epic starts from it, so it has the first own commit of the epic
+    if other or not is_ancestor(repo, first, branch):
         notes.append(f'story {sid} stays queued: the branch {branch} is not of this epic')
         return step
     plan, started, several = story_plan(repo, epic, branch, wt)
@@ -259,6 +306,48 @@ def story_record(flow, repo, stub, sid, commits, notes):
     if not wt:
         notes.append(f'story {sid} has no worktree of {branch}')
     return step
+
+
+@contextlib.contextmanager
+def old_locks(old, sids):
+    """git_lock and each story publish lock of the flow old, with no wait: a command of it can
+    hold one, and `design start` of a flow takes the epic lock inside its git_lock. stale 0: the
+    lock of an exited process, such as a killed flow rebuild, is free."""
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(git_lock(old, wait=0, stale=0))
+            for sid in sids:
+                stack.enter_context(publish_lock(old, sid, wait=0, stale=0))
+        except common.LockTimeout as exc:
+            raise FlowError(f'a command of flow {old} works now: run flow rebuild again when it '
+                            f'ends ({exc})') from None
+        yield
+
+
+def check_again(flow, old, take_over, repo, branch, tip):
+    """Under the locks of the old flow: it is as it was read, and no create of its request runs."""
+    other = old['flow']
+    fresh = require_flow(other)
+    check_owner(flow, fresh, take_over)
+    why = prhost.final_request_blocker(other)
+    if why:
+        raise FlowError(why)
+    if recorded_request(fresh, branch) != recorded_request(old, branch) \
+            or recorded_base(fresh) != recorded_base(old) \
+            or git_ok(repo, 'rev-parse', f'refs/heads/{branch}') != tip:
+        raise FlowError(f'flow {other} or {branch} changed meanwhile: run flow rebuild again')
+
+
+def mark_taken(old, flow, branch):
+    """`taken_over` of the old record, with one line in its decision log."""
+    with edit_flow(old) as info:
+        info['taken_over'] = flow
+    folder = common.flow_dir(old)
+    if not any(d.get('taken_over') == flow for d in common.read_jsonl(folder / 'decisions.jsonl')):
+        common.log_decision(folder, kind='decision', by='autopilot', taken_over=flow,
+                            text=f'flow {flow} took over the integration branch {branch}: this '
+                                 'flow changes nothing more',
+                            reason='the owner moved the epic with flow rebuild')
 
 
 def log_rebuild(flow, info):
@@ -324,8 +413,8 @@ def finish_rebuild(flow, info):
     """What a second call does for a rebuild that a kill stopped: the conductor record when the
     flow has none, then the conductor when the record is not final and no conductor lives. The
     result keys to add."""
-    if info.get('state') != 'active' or not info.get('rebuilt'):
-        return {}
+    if info.get('state') != 'active' or not info.get('rebuilt') or owner_problem(info):
+        return {}  # another flow can have the branches now: it gets no second conductor
     write_record(flow, info)
     rec = conductrec.read(flow)
     if rec['state'] in conductrec.FINAL or conductrec.alive(rec) or conductrec.locked(flow):
@@ -333,8 +422,9 @@ def finish_rebuild(flow, info):
     return {'conductor': start_conductor(flow)}
 
 
-def rebuild_flow(flow, epic=None, base=None, cwd=None):
-    """`flow rebuild`: restore the flow from the mirror, else write it again from its branches."""
+def rebuild_flow(flow, epic=None, base=None, cwd=None, take_over=False):
+    """`flow rebuild`: restore the flow from the mirror, else write it again from its branches.
+    take_over: the owner lets this flow take the epic of a paused or stopped flow."""
     if not common.FLOW_ID_RE.fullmatch(flow or ''):
         raise FlowError(f'bad flow id: {flow!r}')
     path = flow_file(flow)
@@ -348,68 +438,116 @@ def rebuild_flow(flow, epic=None, base=None, cwd=None):
         raise FlowError(f'{path} cannot be read: move it away, then run flow rebuild again')
     repo = main_checkout(cwd)
     with epic_lock(repo):
-        out = from_branches(flow, repo, epic, base)
+        out = from_branches(flow, repo, epic, base, take_over)
     return dict(out, conductor=start_conductor(flow))  # the conductor takes the epic lock too
 
 
-def from_branches(flow, repo, epic, base):
-    branch = find_epic(flow, repo, epic)
-    base = base_branch(repo, base)
-    rel = find_design(repo, base, branch)
+def from_branches(flow, repo, epic, asked, take_over):
+    taken = taken_by(repo, flow)
+    old, source = read_old(taken) if taken else (None, None)
+    of_old = ((old or {}).get('epic') or {}).get('branch')
+    branch = find_epic(flow, repo, epic or of_old)
+    if old and branch != of_old:
+        raise FlowError(f'flow {flow} takes over the branch {of_old} of flow {taken}, not '
+                        f'{branch}: name --epic {of_old}, or no --epic')
+    if not old:
+        owner = branch_owner(repo, branch)
+        if owner and owner != flow and common.FLOW_ID_RE.fullmatch(owner):
+            old, source = read_old(owner)
+            if not old:  # a kill stopped the takeover of owner after its owner mark
+                before = taken_by(repo, owner)
+                old, source = read_old(before) if before else (None, None)
+    old_id = old['flow'] if old else None
+    if old:
+        check_owner(flow, old, take_over)
+    other = live_owner(repo, branch, flow, old_id)
+    if other:
+        raise FlowError(f'the branch {branch} belongs to the flow {other}: continue that flow '
+                        f'(flow next --flow {other})')
+    if old:  # before the first read of the host
+        why = prhost.final_request_blocker(old_id)
+        if why:
+            raise FlowError(why)
+    tip = git_ok(repo, 'rev-parse', f'refs/heads/{branch}')
+    first, rel = first_own_commit(repo, branch)
     data = committed_bytes(repo, rel, f'refs/heads/{branch}')
     check = check_design(rel, data)
     if check['verdict'] != 'ready':
         raise FlowError(f'the design {rel} on {branch} is not ready: '
                         + '; '.join(check['problems']))
-    access = publish_access(repo)
+    access = publish_access(repo, ((old or {}).get('epic') or {}).get('remote'))
     slug = branch[len(EPIC_PREFIX):]
     title = check['title'] or slug
+    record = {'branch': branch, 'slug': slug, 'path': rel, 'remote': access['remote'],
+              'host': access['host'], 'title': title}
+    stub = {'repo': repo, 'epic': record,
+            'steps': {s['id']: {'title': s['title'], 'depends_on': s['depends_on']}
+                      for s in check['steps']}}
+    commits = merge_commits(repo, first, branch)
+    notes = []
+    found = {sid: story_record(flow, repo, stub, sid, first, commits, notes, old)
+             for sid in stub['steps']}
+    base, request = base_and_request(repo, access, branch, first, old, source, asked)
     wt = live_worktree(repo, branch)
     if wt and in_main(wt, repo):
         raise main_busy(branch, repo, base)
-    planned = {s['id']: {'title': s['title'], 'depends_on': s['depends_on']}
-               for s in check['steps']}
-    named = {'repo': repo, 'epic': {'slug': slug, 'title': title}, 'steps': planned}
     here = git(repo, 'branch', '--show-current')[1].strip()
-    if here in [step_names(named, sid)[0] for sid in planned]:
+    if here in [step_names(stub, sid)[0] for sid in found] \
+            + [step.get('branch') for step in found.values()]:
         raise main_busy(here, repo, base)
-    new = not wt
-    wt = own_worktree(flow, repo, branch, sibling_path(repo, branch, {'summary': title}), base)[0]
-    if new:
-        copy_configs(repo, wt)
-    record = {'branch': branch, 'slug': slug, 'worktree': wt, 'base': base, 'path': rel,
-              'remote': access['remote'], 'host': access['host'], 'title': title}
-    stub = {'repo': repo, 'epic': record, 'steps': planned}
-    commits = merge_commits(repo, base, branch)
-    notes = []
-    found = {sid: story_record(flow, repo, stub, sid, commits, notes) for sid in stub['steps']}
-    for step in found.values():
-        if step.get('branch') and has_branch(repo, step['branch']):
-            git_ok(repo, 'config', owner_key(step['branch']), flow)
-    blob = blob_hash(data)
-    states = ', '.join(f'{sid} {step["state"]}' for sid, step in found.items())
-    rebuilt = {
-        'text': f'rebuilt flow {flow} from the branches: {branch} into {base}, stories: {states}'
-                + (f" ({'; '.join(notes)})" if notes else ''),
-        'reason': 'the state folder and the mirror had no flow record. The accepted revision is '
-                  f'now the committed epic blob {blob[:12]}: it holds the story table, so it '
-                  'differs from the first approved blob'}
-    common.atomic_write(common.flow_dir(flow, create=True) / ACCEPTED, data)
-    start_flow('complex', f'rebuilt: {title}', repo, base_branch=base, flow=flow, record={
-        'stage': 'steps', 'epic': dict(record, started=now()), 'steps': found,
-        'design': {'path': rel, 'file': str((Path(wt) / rel).resolve()), 'title': check['title']},
-        'accepted_design': {'path': rel, 'blob': blob, 'by': 'rebuild', 'qid': None, 't': now(),
-                            't_iso': time.strftime('%Y-%m-%dT%H:%M:%S')},
-        'rebuilt': rebuilt})
-    common.crash_point('rebuild.flow')
+
+    sids = sorted({*found, *((old or {}).get('steps') or {})})
+    with old_locks(old_id, sids) if old else contextlib.nullcontext():
+        if old:
+            check_again(flow, old, take_over, repo, branch, tip)
+            mark_taken(old_id, flow, branch)
+            common.crash_point('rebuild.taken')
+        for step in found.values():
+            if step.get('branch') and has_branch(repo, step['branch']):
+                git_ok(repo, 'config', owner_key(step['branch']), flow)
+        common.crash_point('rebuild.stories')
+        wt = own_worktree(flow, repo, branch, sibling_path(repo, branch, {'summary': title}),
+                          base)[0]
+        copy_configs(repo, wt, keep=True)
+        common.crash_point('rebuild.epic')
+        record.update(worktree=wt, base=base)
+        extra = {}
+        if request:  # an empty proof: the flow is not done before a proof of this request
+            extra['requests'] = {branch: dict(
+                prhost.request_entry(branch, request['base'], request['url']),
+                source=request['source'])}
+            record.update(pr=request['url'], proof={}, published_all=False)
+        blob = blob_hash(data)
+        states = ', '.join(f'{sid} {step["state"]}' for sid, step in found.items())
+        rebuilt = {
+            'text': f'rebuilt flow {flow} from the branches: {branch} into {base}, stories: '
+                    f'{states}' + (f", taken over from flow {old_id}" if old else '')
+                    + (f", final request {request['url']} from the {request['source']}"
+                       if request else '')
+                    + (f" ({'; '.join(notes)})" if notes else ''),
+            'reason': ('the owner moved the epic to this flow' if old
+                       else 'the state folder and the mirror had no flow record')
+                      + '. The accepted revision is now the committed epic blob '
+                        f'{blob[:12]}: it holds the story table, so it differs from the first '
+                        'approved blob'}
+        common.atomic_write(common.flow_dir(flow, create=True) / ACCEPTED, data)
+        start_flow('complex', f'rebuilt: {title}', repo, base_branch=base, flow=flow, record={
+            'stage': 'steps', 'epic': dict(record, started=now()), 'steps': found,
+            'design': {'path': rel, 'file': str((Path(wt) / rel).resolve()),
+                       'title': check['title']},
+            'accepted_design': {'path': rel, 'blob': blob, 'by': 'rebuild', 'qid': None,
+                                't': now(), 't_iso': time.strftime('%Y-%m-%dT%H:%M:%S')},
+            'rebuilt': rebuilt, **extra})
+        common.crash_point('rebuild.flow')
     info = require_flow(flow)
     log_rebuild(flow, info)
     write_record(flow, info)
     return {'flow': flow, 'source': 'branches', 'rebuilt': True, 'epic': branch, 'base': base,
-            'worktree': wt, 'design': rel,
+            'worktree': wt, 'design': rel, 'took_over': old_id,
+            'request': request and request['url'],
             'steps': {sid: step['state'] for sid, step in info['steps'].items()},
             'ready': ready_steps(info), 'notes': notes}
 
 
 def cmd_flow_rebuild(args):
-    run_flow_command(rebuild_flow, args.flow, args.epic, args.base)
+    run_flow_command(rebuild_flow, args.flow, args.epic, args.base, take_over=args.take_over)

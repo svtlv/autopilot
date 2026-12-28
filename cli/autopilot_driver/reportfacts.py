@@ -2,7 +2,8 @@
 actions of the owner, the result and the final pull request, the conflicts, the CI retries and the
 checks.
 
-    problem notes ────────────────► problems ──► owner_actions ◄── a missing approval
+    problem notes ────────────────► problems ──► owner_actions ◄── a missing approval, the step
+    flow.json `no_request` ───────► no_request                     of `no_request`
     flow.json, conductor.json ────► result, pull_request, conflicts
     CI records of conductor.json ─► checks, ci_retries, required_left
 
@@ -16,7 +17,8 @@ Rules:
 - The driver has no CI wait for a SIMPLE flow (`checks_unread`), and it does not watch the final
   request after the end of the flow. So an approval or a merge that came later is not here.
 - A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
-  problem is that command. The fact of the problem and each missing approval stay.
+  problem is that command. The fact of the problem and each missing approval stay. `flow resume`
+  refuses a flow that another one took over (`taken_over`): then the action names that flow.
 
 Layer: it imports `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
 `simplestory`.
@@ -35,6 +37,7 @@ APPROVAL = 'approval'  # the state of `required_left` for a missing approval
 APPROVE = 'get the missing approval of the pull request: {}'
 # the action of each open problem of a stopped flow. `flow resume` refuses a `stopping` flow
 RESUME = 'when the flow is stopped, continue it: AP flow resume --flow {}'
+TAKEN = 'continue the flow that took this flow over: AP flow next --flow {}'
 # why the final request is a draft, or why it is not one
 READY_BY_PERSON = 'a person marked the draft ready'
 NO_HOST_DRAFTS = 'the host has no draft requests'
@@ -59,11 +62,15 @@ def facts(flow, info):
     info = info or {}
     problems, left = problem_rows(notes), required_left(rec, info)
     if info.get('state') in flows.STOP_STATES:
+        taker = info.get('taken_over')
+        action = TAKEN.format(taker) if taker else RESUME.format(flow)
         for row in problems:
             if row['state'] == retry.OPEN:
-                row['action'] = RESUME.format(flow)
-    return {'result': info.get('result'), 'pull_request': pull_request(info, notes),
-            'problems': problems, 'owner_actions': owner_actions(problems, left),
+                row['action'] = action
+    request = pull_request(info, notes)
+    none = None if request else info.get('no_request')
+    return {'result': info.get('result'), 'pull_request': request, 'no_request': none,
+            'problems': problems, 'owner_actions': owner_actions(problems, left, none),
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),
             'checks': check_rows(rec, info), 'checks_unread': simplestory.is_simple(info),
             'required_left': left}
@@ -81,11 +88,13 @@ def problem_rows(notes):
              'solved_by': note.get('solved_by')} for pid, note in notes.items()]
 
 
-def owner_actions(problems, left):
+def owner_actions(problems, left, none=None):
     """One line for each thing that the owner must do, with its command or its link, and no line
-    two times: the action of each open problem, then each missing approval of `required_left`."""
+    two times: the action of each open problem, each missing approval of `required_left`, and the
+    step of `none`, the reason of a run with no request (`no_request` of flow.json)."""
     lines = [row['action'] for row in problems if row['state'] == retry.OPEN and row['action']]
     lines += [APPROVE.format(row['pr']) for row in left if row['state'] == APPROVAL]
+    lines += [none['step']] if none and none.get('step') else []
     return list(dict.fromkeys(lines))
 
 

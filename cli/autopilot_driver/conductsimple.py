@@ -59,6 +59,8 @@ Rules of the publish:
   no remote.
 - `published` in the story record is the guard. A publish that a kill left with no record is found
   in `flow.json` or in the log of the run session (`publish.ended_publish`).
+- A request of the flow needs a proof (`prhost.proof`, saved by `publish`): a publish with no proof
+  is a failed try, and the record of the request does not end the flow (`flowdone.publish_done`).
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
   pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
@@ -438,6 +440,8 @@ def publish_run(flow, story, info, failed=False):
         flow, None, story['run_session'], simplestory.worktree_of(info, SIMPLE_ID),
         title=story['title'], body_file=simpleexplain.pr_body(flow, info),
         at_end=failed)
+    if problem is None:
+        problem = out.get('proof_problem')  # a request with no proof is no publish
     # the user must repeat a publish of a done run that did not end the flow
     if problem is None and (unpublished(out) if failed else 'flow_done' not in out):
         problem = common.one_line(out.get('skipped')) or 'the publish did not end'

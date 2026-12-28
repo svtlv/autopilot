@@ -126,7 +126,7 @@ def fetched(flow, wt, remote, base):
 
 def locked(flow, info, take_base):
     """`sync` while it holds the Git lock of the flow."""
-    epic = steps.require_epic(info)
+    epic = steps.require_epic(flows.require_flow(flow))  # read under the lock: a takeover
     wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
     base = info.get('base_branch') or epic.get('base')
     steps.require_checkout(wt, branch)

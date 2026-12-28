@@ -25,7 +25,7 @@ from .publish import NO_TOOL
 from .remotes import fetch_pushed, remote_sha
 from .steps import (
     NAV, begin_op, commit_paths, git, git_ok, is_ancestor, push_branch, read_text,
-    require_checkout, require_epic, require_step, tail)
+    owner_problem, require_checkout, require_epic, require_step, tail)
 
 MERGE_STEPS = ('begin', 'merge', 'table', 'push', 'done', 'cleanup')
 TRAILER = 'autopilot-merge'  # the trailer of a table commit: autopilot-merge: <story id>
@@ -277,10 +277,10 @@ def table_message(sid):
     return f'docs(epic): story {sid} done\n\n{TRAILER}: {sid}'
 
 
-def trailer_commit(wt, since, sid):
-    """The table commit of sid after the commit since on the first-parent line, or None."""
+def trailer_commit(wt, since, sid, tip='HEAD'):
+    """The table commit of sid after the commit since on the first-parent line of tip, or None."""
     out = git_ok(wt, 'log', '--no-show-signature', '--first-parent', '--format=%H%x1f%B%x1e',
-                 f'{since}..HEAD', what='git log')
+                 f'{since}..{tip}', what='git log')
     for part in out.split('\x1e'):
         sha, _, body = part.strip().partition('\x1f')
         if f'{TRAILER}: {sid}' in body.splitlines():
@@ -340,7 +340,11 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     require_step(require_flow(flow), sid)  # only a known story names a lock file
     ops = journal.ops_dir(flow=flow)
     with journal.op_lock(ops, 'merge', sid), git_lock(flow) as held:
-        require_step(require_flow(flow), sid)
+        info = require_flow(flow)
+        require_step(info, sid)
+        why = owner_problem(info)  # before the first write of the other merges
+        if why:
+            raise FlowError(why)
         settled = settle_pending(flow, sid, ops, held)
         take_remote(flow, sid)
         with publish_lock(flow, sid):

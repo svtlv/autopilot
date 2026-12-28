@@ -61,6 +61,7 @@ class RebuiltFlow(EndGitCase):
         conductor of this process."""
         self.assertIn(Path(self.tmp.name).resolve(), self.state.resolve().parents)
         shutil.rmtree(self.state)
+        base = base or git(self.repo, 'branch', '--show-current')  # no request names it here
         with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}):
             out = rebuild.rebuild_flow(self.flow, base=base, cwd=str(self.repo))
         self.epic = self.epic_wt(self.flow)

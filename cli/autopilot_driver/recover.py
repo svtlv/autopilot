@@ -16,6 +16,9 @@ nothing. The first that fits counts:
 
 The chat runs the command of each item itself: no chat worker runs a part of a flow.
 
+The journal `final-request` (`prhost.final_request`) has no step and gives no item: the next publish
+uses it. An unreadable one is a `blocked` item; it is last of `OPS`, so it hides no other item.
+
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
 queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
@@ -49,7 +52,7 @@ from pathlib import Path
 
 from . import (
     common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, flowreopen, guard,
-    journal, recoverchat, simplestory, switchreport)
+    journal, prhost, recoverchat, simplestory, switchreport)
 from .common import one_line, read_json
 from .flowcmd import answered_kind
 from .flows import (
@@ -64,7 +67,7 @@ from .watch import lease_live
 # the journaled operations, the first to finish first; the stage of each (None: of its session)
 OPS = {'answer': None, 'resume': None, 'account-switch': None, 'design-start': 'plan',
        'design-worktree': 'plan', 'run-step': 'run', 'new-worktree': 'run', 'publish': 'publish',
-       'merge': 'merge', 'wake': None}
+       'merge': 'merge', 'wake': None, prhost.FINAL_KIND: None}
 CHAT_OPS = ('account-switch', 'wake')  # the chat finishes them (switch_item, wake_item)
 STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is the story id
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
@@ -126,6 +129,9 @@ class Flow:
         self.sessions.sort(key=lambda s: (created(s), s['session']))
         self.metas = {s['session']: s['meta'] for s in self.sessions}
         self.ops = [self.op(op) for op in journal.open_ops(common.flow_dir(flow) / 'ops')]
+        # a readable journal of the final request has no step: the next publish uses it
+        self.ops = [op for op in self.ops
+                    if op['kind'] != prhost.FINAL_KIND or op.get('error')]
         for s in self.sessions:
             self.ops += [self.op(op, s) for op in journal.open_ops(s['dir'] / 'ops')]
 

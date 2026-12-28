@@ -19,7 +19,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     account, acctswitch, chataccount, cli, common, conductlaunch, conductrec, flows, journal,
     questions, recover, recovertext)
-from test_autopilot_flows import git  # noqa: E402
+from test_autopilot_flows import DESIGN, git  # noqa: E402
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
 from test_autopilot_steps import SMALL  # noqa: E402
@@ -371,6 +371,19 @@ class Journals(Recover):
         lock = journal.ops_dir(flow=self.flow) / 'merge-1.lock'
         lock.write_text(json.dumps({'pid': self.dead, 'started': 1}), encoding='utf-8')
         self.check(self.one(self.flow), action='finish-op', stage='merge')
+
+
+    def test_the_journal_of_the_final_request_gives_no_item_and_hides_no_other(self):
+        path = self.add_op(self.flow, 'final-request', steps=(), done=())
+        self.none(self.flow)
+        saved = path.read_bytes()
+        for text in (saved, b'{'):
+            path.write_bytes(text)
+            if text != saved:  # unreadable: the user must see it
+                self.check(self.one(self.flow), action='blocked', step=None)
+            self.add_op(self.flow, 'design-start', params={'design': DESIGN})
+            self.check(self.one(self.flow), action='finish-op', stage='plan')
+            (path.parent / 'design-start.json').unlink()
 
 
 class SwitchedFlow(Recover):

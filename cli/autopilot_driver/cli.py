@@ -412,7 +412,11 @@ def build_parser(description=None):
     s.add_argument('--flow', required=True)
     s.add_argument('--epic', help='the epic/<slug> branch (default: the one with the owner mark '
                                   'of the flow)')
-    s.add_argument('--base', help='the base branch (default: the branch of the main checkout)')
+    s.add_argument('--base', help='the base branch (default: the base of the old record, else the '
+                                  'one base of the requests of the epic branch)')
+    s.add_argument('--take-over', action='store_true',
+                   help='take the epic over from a paused or stopped flow; only when the owner '
+                        'asks for it')
     s.set_defaults(fn=cmd_flow_rebuild)
     s = flow.add_parser('status', help='stage, claims, steps and sessions of a flow')
     s.add_argument('--flow', required=True)
