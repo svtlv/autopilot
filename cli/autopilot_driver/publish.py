@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-from . import common, creation, guard, hostenv, journal, prhost, simplestory
+from . import common, creation, flowclean, guard, hostenv, journal, prhost, simplestory
 from .common import die, emit, log_decision, read_json, session_dir
 from .readiness import branch_tip, draft_reasons
 from .worktree import branch_owner, porcelain_paths, without_runner
@@ -87,6 +87,9 @@ def publish_run(args):
     The operation lock comes first: flows/<flow>/ops/publish-<sid>.lock for a story (then its
     story publish lock), sessions/<id>/ops/publish.lock for a single run. A story publish gets
     its publish lock and checks the owner of the branches under git_lock (a takeover holds it).
+
+    A run with no story ends in the final request of its flow: the merged work of the flow goes before
+    it, with no lock held (`flowclean.tidy`).
     """
     sdir = session_dir(args.session)
     meta = read_json(sdir / 'session.json', {}) or {}
@@ -94,6 +97,8 @@ def publish_run(args):
     if meta.get('kind') != 'run':
         die('publish takes a run session')
     story = story_target(meta, args)
+    if not story:
+        flowclean.tidy(meta.get('flow'))
     ops = journal.ops_dir(flow=story[0]) if story else journal.ops_dir(sdir=sdir)
     try:
         with journal.op_lock(ops, 'publish', story[1] if story else None):

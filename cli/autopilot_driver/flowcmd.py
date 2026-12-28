@@ -1,10 +1,12 @@
-"""The flow commands: flow start, kind, status, pause, stop and cleanup; design check
-and step.
+"""The flow commands: flow start, kind, status, pause, stop, done and cleanup; design check, step
+and publish.
 
 `design step --state queued` of a flow with a conductor goes through `flowreopen` (`requeue`): it
 opens an ended flow again and starts a conductor.
 `flow status` adds the `epic_stage` of the epic gate (`epicstage.view`) to the status of the flow. It
 goes on with the end of a flow whose conductor the watchdog gave up (`endpass.look`).
+`design publish` by hand cleans up the merged work before it opens the final request, and once more when
+it ended the flow. `flow done` cleans it up after the end (`flowclean.tidy`).
 `flow kind` records the triage result of a pending flow once. A flow that gets its kind
 (`flow kind`, `flow start --kind simple|complex`) gets its conductor (Stories 4 and 15), started
 detached through `conductlaunch`. `flow stop` stops a whole flow: the flow becomes
@@ -30,11 +32,11 @@ from . import common
 from .common import log_decision, now, one_line
 from . import (
     changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
-    design, endpass, epicstage, flowreopen, gate, guard, journal, questions, side, simplestory,
-    waiting, watchdogjob)
+    design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, side,
+    simplestory, steps, waiting, watchdogjob)
 from .control import stop_session
 from .decidelaunch import is_decide
-from .flowclean import clean_flow
+from .flowclean import clean_flow, tidy
 from .flowhalt import halt_time, RESUMING, set_halt
 from .flows import (
     DONE, edit_flow, FIRST_STAGE, flow_sessions, FlowError, KINDS, load_flow,
@@ -504,7 +506,35 @@ def cmd_flow_status(args):
 
 
 def cmd_flow_cleanup(args):
-    run_flow_command(clean_flow, args.flow)
+    run_flow_command(clean_flow, args.flow, host=not args.no_host)
+
+
+def finish_flow(flow):
+    """`flow done`: the end, then the clean-up of the merged work."""
+    out = flowdone.done_by_hand(flow)
+    tidy(flow)
+    return out
+
+
+def cmd_flow_done(args):
+    run_flow_command(finish_flow, args.flow)
+
+
+def publish_design(flow, **text):
+    """`design publish` by hand. The clean-up takes `git_lock` itself, so it is outside the publish."""
+    tidy(flow)
+    out = steps.publish_epic(flow, **text)
+    if out['flow_done']:
+        tidy(flow)
+    return out
+
+
+def cmd_design_publish(args):
+    try:
+        body = Path(args.body_file).read_text(encoding='utf-8') if args.body_file else None
+    except OSError as exc:
+        common.die(f'cannot read --body-file: {exc}')
+    run_flow_command(publish_design, args.flow, body=body, title=args.title)
 
 
 def cmd_flow_pause(args):

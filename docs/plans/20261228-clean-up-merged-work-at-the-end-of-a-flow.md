@@ -142,16 +142,16 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] Run the clean-up before the final request opens: the conductor gate, the SIMPLE publish, and `design publish` and `publish` by hand.
-- [ ] `epicdirty.pushed_request` opens the final request for a dirty epic worktree and for a conductor that gives up. Run the clean-up before this call too, outside its `git_lock`.
-- [ ] Run it at each end: `flowend.settle` for the conductor and the end pass, and `flow done` and the manual close. Call it outside `flow.lock`.
-- [ ] `endpass.end_here` and `conductgiveup.end` can call `flowdone.close` without `flowend.settle`. Run the clean-up on these exits too.
-- [ ] The last end pass makes no host call. Its clean-up removes nothing that needs a host read, and it saves this as the reason.
-- [ ] A blocked or failed clean-up never stops the request and never makes it a draft. A stop answer and `flow stop` start no clean-up.
-- [ ] A driver process leaves a folder before it removes it.
-- [ ] Write tests: a successful epic leaves only the request, the epic branch and the epic worktree. A dirty story worktree stays, and the request is ready.
-- [ ] Write tests: the request from the pushed commits, the last end pass with no host call, an end of the design stage, `flow done`.
-- [ ] Run the tests of the changed modules. They must pass before task 5.
+- [x] Run the clean-up before the final request opens: the conductor gate, the SIMPLE publish, and `design publish` and `publish` by hand.
+- [x] `epicdirty.pushed_request` opens the final request for a dirty epic worktree and for a conductor that gives up. Run the clean-up before this call too, outside its `git_lock`.
+- [x] Run it at each end: `flowend.settle` for the conductor and the end pass, and `flow done` and the manual close. Call it outside `flow.lock`.
+- [x] `endpass.end_here` and `conductgiveup.end` can call `flowdone.close` without `flowend.settle`. Run the clean-up on these exits too.
+- [x] The last end pass makes no host call. Its clean-up removes nothing that needs a host read, and it saves this as the reason.
+- [x] A blocked or failed clean-up never stops the request and never makes it a draft. A stop answer and `flow stop` start no clean-up.
+- [x] A driver process leaves a folder before it removes it.
+- [x] Write tests: a successful epic leaves only the request, the epic branch and the epic worktree. A dirty story worktree stays, and the request is ready.
+- [x] Write tests: the request from the pushed commits, the last end pass with no host call, an end of the design stage, `flow done`.
+- [x] Run the tests of the changed modules. They must pass before task 5.
 
 ### Task 5: Find a later merge with no chat
 

@@ -27,26 +27,41 @@ Rules:
 - A refusal is a result, never an error. Call it with no lock: it ends sessions, and a resume can
   wait for `git_lock`.
 
-The reason code of each part that stays is in its creation record. `cleanup.keep` there says that no
-try came at all: REQUEST, OPEN, DELIVERABLE, CLOSED or UNREAD. The list `unrecorded` of flow.json
-has the work with no creation record: {kind, id, branch, folder, code}.
+`tidy` is the clean-up that the driver starts itself: before the final request opens, and at each end
+of the flow. It stops nothing: a clean-up that is refused, blocked or failed changes no result, no
+problem and no draft state. It does nothing after a stop answer of the user.
 
-Layer: it imports `cleanup`, `common`, `creation`, `flowreopen`, `flows`, `gitlock`, `placeuse`,
-`prhost`, `remotes`, `removal`, `side` and `steps`. `flowcmd` imports it.
+    before the request   `conductepic.open_request`, `epicdirty.pushed_request`, `publish`, and
+                         `design publish` by hand (`flowcmd`)
+    at an end            `flowend.settle` and `flowend.end` (the design stage), and by hand `publish`
+                         (`cli`), `flow done` and `design publish` (`flowcmd`)
+    the last end pass    `endpass.end_here` runs `flow cleanup --no-host`: no call of the host
+
+The reason code of each part that stays is in its creation record. `cleanup.keep` there says that no
+try came at all: REQUEST, OPEN, DELIVERABLE, CLOSED, UNREAD or NO_HOST. The list `unrecorded` of
+flow.json has the work with no creation record: {kind, id, branch, folder, code}.
+
+Layer: it imports `cleanup`, `common`, `creation`, `endpass`, `flowreopen`, `flows`, `gitlock`,
+`layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and `steps`. `publish`, `epicdirty`,
+`flowend`, `conductepic`, `flowcmd` and `cli` import it.
 """
 import json
+import os
 from typing import NamedTuple, Optional
 
-from . import cleanup, common, creation, flowreopen, placeuse, prhost, side
+from . import cleanup, common, creation, endpass, flowreopen, placeuse, prhost, removal, side
 from .creation import DELIVERABLE, EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
-from .flows import DONE, HELD_STATES, FlowError, require_flow
+from .flows import DONE, HELD_STATES, FlowError, load_flow, require_flow
 from .gitlock import clean_locks
+from .layout import inside
 from .remotes import git_remote
 from .removal import BUSY, OTHER_OWNER, PARTS, UNREAD, Removal
 from .steps import owner_problem
 
 HELD, CHANGED = 'held', 'changed'  # the codes of a refusal of the whole flow, beside OTHER_OWNER
-REQUEST, OPEN, CLOSED = 'request', 'open', 'closed'  # the codes of `keep`, beside the two others
+REQUEST, OPEN, CLOSED = 'request', 'open', 'closed'  # the codes of `keep`, beside the others
+NO_HOST = 'no-host'  # of `keep` too: the last end pass makes no call of the host
+NEEDS_HOST = 'it needs a read of the host, and the last end of the flow makes none'
 MERGED = 'merged'
 UNRECORDED = 'unrecorded'  # the field of flow.json
 ORDER = (SIDE, STORY, RUN, EPIC)  # the work goes before the branch that holds its commits
@@ -76,13 +91,16 @@ def recorded_final(info):
             'remote': published.get('remote')}
 
 
-def read_final(info):
+def read_final(info, host=True):
     """`recorded_final` with one read of the host: `state` (None with no request, `open`, `merged`,
-    `closed`, or UNREAD), its `head` commit and `why` it is no merge proof (None: it is one)."""
-    found = dict(recorded_final(info), state=None, head=None,
+    `closed`, or UNREAD), its `head` commit and `why` it is no merge proof (None: it is one). host
+    False: no read, and the state NO_HOST for a request. The result keeps `host`."""
+    found = dict(recorded_final(info), state=None, head=None, host=host,
                  why='the flow has no final pull request yet')
     if not found['url']:
         return found
+    if not host:
+        return dict(found, state=NO_HOST, why=NEEDS_HOST)
     remote, remote_url = git_remote(info['repo'], found['remote'])
     if not remote_url:
         return dict(found, state=UNREAD,
@@ -184,8 +202,16 @@ def deliverable(info):
 
 def kept_by(info, tasks, final, work):
     """(code, text) why the work stays, whatever its merge proof says, or None: the clean-up tries
-    to remove it."""
-    if final['state'] in (CLOSED, UNREAD):
+    to remove it. With no call of the host, only a repository with no remote gets a try."""
+    why = kept_by_state(info, tasks, final, work)
+    if not why and not final['host'] and git_remote(work.repo)[0]:
+        return NO_HOST, NEEDS_HOST
+    return why
+
+
+def kept_by_state(info, tasks, final, work):
+    """`kept_by` for the state of the flow, of the work and of the final request."""
+    if final['state'] in (CLOSED, UNREAD, NO_HOST):
         return final['state'], final['why']
     if work.kind == SIDE:
         state = (tasks.get(work.id) or {}).get('state')
@@ -273,8 +299,9 @@ def attempt(flow, start, final, work, job):
     return None, {'kind': work.kind, 'id': work.id, **out, 'code': code}
 
 
-def clean(flow):
-    """Remove the merged work of the flow (see the top): {flow, refused, final, results}.
+def clean(flow, host=True):
+    """Remove the merged work of the flow (see the top): {flow, refused, final, results}. host False:
+    make no call of the host, so only work of a repository with no remote can go.
 
     refused: (code, text) of a flow that loses nothing (more) now, or None. final: `read_final`, or
     None with a refusal at the start. results: one for each `Work` that is not finished, as
@@ -283,7 +310,7 @@ def clean(flow):
     out = {'flow': flow, 'refused': refusal(start), 'final': None, 'results': []}
     if out['refused']:
         return out
-    out['final'] = final = read_final(start)
+    out['final'] = final = read_final(start, host)
     left = [(work, kept_by(start, tasks, final, work)) for work in works(start, tasks)
             if not is_finished(start, tasks, work)]
     for work, why in left:
@@ -357,17 +384,48 @@ def save(flow, start, final, results):
         pass  # the next clean-up saves it: the creation records have each removal
 
 
+# the clean-up that the driver starts itself ----------------------------------------------------
+
+def tidy(flow, leave=False):
+    """`clean` before the final request opens and at each end of the flow (see the top). It never
+    raises and never holds its caller: a failure is one line of the flow log. The caller holds no lock.
+    leave: this process belongs to the driver alone (the conductor), so it first leaves a folder that
+    the clean-up can remove. The folder of a person who runs a command stays (`removal.INSIDE`)."""
+    try:
+        info = load_flow(flow)
+        if info is None or info.get('state') in HELD_STATES or endpass.stop_answer(flow):
+            return
+        if leave:
+            leave_folder(flow, info)
+        clean(flow)
+    except (Exception, SystemExit) as exc:  # the request and the end of the flow come all the same
+        removal.log_once(flow, 'recovery', 'flow', 'the clean-up of the flow failed: its files stay',
+                         f'{type(exc).__name__}: {common.one_line(exc)}')
+
+
+def leave_folder(flow, info):
+    """Go to the checkout of the flow when this process works in a worktree of the flow: Windows
+    removes no folder that a process works in."""
+    try:
+        here = os.getcwd()
+    except OSError:  # the folder is gone
+        here = None
+    if here is None or any(work.folder and inside(here, work.folder)
+                           for work in works(info, side.tasks_of(flow))):
+        os.chdir(info['repo'])
+
+
 # `flow cleanup` ------------------------------------------------------------------------------
 
-def clean_flow(flow):
-    """`flow cleanup`: the clean-up of the flow for its owner.
+def clean_flow(flow, host=True):
+    """`flow cleanup`: the clean-up of the flow for its owner. host: see `clean`.
 
     An epic gives {flow, pr, state, done, epic, stories, side}. A simple flow gives the result of its
     current run with `pr` and `state`. A flow with side tasks gets the key `side` (one result for each
     `done` task that was tried), and older runs come as `runs`. When the run part has nothing to
     remove or cannot say, such a flow still gets these results with the key `run_error`; a flow with
     none of them gets a FlowError. A held flow is a FlowError too."""
-    out = clean(flow)
+    out = clean(flow, host)
     rows, info = out['results'], require_flow(flow)
     if out['refused'] and not rows:
         raise FlowError(out['refused'][1])
@@ -405,6 +463,6 @@ def run_result(info, final, row):
         return {'flow': flow, **row, 'done': True}  # nothing is left for the clean-up
     if not url or final['branch'] != branch:
         raise FlowError(f'flow {flow} has no pull request of {branch}: publish the run first')
-    if final['state'] == UNREAD:
+    if final['state'] in (UNREAD, NO_HOST):
         raise FlowError(final['why'])
     return {'flow': flow, **(row or {}), 'pr': url, 'state': final['state']}

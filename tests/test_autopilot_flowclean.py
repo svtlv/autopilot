@@ -1,9 +1,12 @@
 """The clean-up of one whole flow (`flowclean`): what goes before and after the merge of the final
-request, what stays with its reason, and a requeue, a new question or a kill during a removal.
+request, what stays with its reason, and a requeue, a new question or a kill during a removal. And the
+clean-up that the driver starts itself (`tidy`): before the final request opens and at each end.
 
 Each test makes its own temporary folder with a real Git repository, a bare remote and a state
 folder.
 """
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -21,7 +24,8 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_mergeproof import RemovalCase, save  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    common, creation, flowclean, flowdone, flowreopen, flows, removal, side, steps)
+    cli, common, conductprompt, conductrec, creation, endpass, epicdirty, finalpr, flowclean, flowcmd,
+    flowdone, flowend, flowreopen, flows, prhost, questions, removal, side, steps)
 
 URL = 'https://github.com/o/r/pull/11'
 
@@ -354,6 +358,141 @@ class Races(EpicCase):
         self.assertTrue(self.one[0].is_dir())
 
 
+class Driver(EpicCase):
+    """`tidy`: the clean-up that the driver starts itself."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        del os.environ['AUTOPILOT_END_STAGES']  # the end stages of the conductor are on
+        with flows.edit_flow(self.flow) as info:  # the epic has one story
+            del info['steps']['2'], info['steps']['3']
+
+    def log(self):
+        return [entry for entry in common.read_jsonl(common.flow_dir(self.flow) / 'decisions.jsonl')
+                if entry.get('cleanup') == 'flow']
+
+    def at_create(self, *folders):
+        """Which of the folders are there when the final request opens? A list, after the create."""
+        seen, real = [], prhost.create_pr
+
+        def create(*args, **kwargs):
+            seen.extend(folder.is_dir() for folder in folders)
+            return real(*args, **kwargs)
+        patcher = mock.patch.object(prhost, 'create_pr', create)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return seen
+
+    def test_a_stop_answer_and_a_held_flow_start_no_clean_up(self):
+        for state in flows.HELD_STATES:
+            self.set(self.flow, state=state)
+            flowclean.tidy(self.flow)
+        self.set(self.flow, state='active')
+        qid = conductprompt.driver_question(self.flow, 'Stop the flow, or try again?',
+                                            ['Stop the flow', 'Try again'], 'why')
+        questions.answer(qid, choice=1)
+        flowclean.tidy(self.flow)
+        self.assertEqual(self.there(*self.one), (True, True, True))
+        self.assertNotIn('cleanup', self.entry(self.flow, EPIC))
+        self.set(self.flow, superseded=[qid])  # `flow resume` made the answer obsolete
+        flowclean.tidy(self.flow)
+        self.assertEqual(self.there(*self.one), (False, False, False))
+
+    def test_a_clean_up_that_fails_is_one_line_of_the_flow_log(self):
+        for error in (OSError('the disk is full'), SystemExit(1)):
+            for _ in (1, 2):
+                with mock.patch.object(flowclean, 'read_final', side_effect=error):
+                    flowclean.tidy(self.flow)
+        self.assertEqual([entry['reason'] for entry in self.log()], ['OSError: the disk is full'])
+        for flow in (None, 'flow-unknown'):  # a run outside a flow
+            flowclean.tidy(flow)
+
+    def test_the_driver_leaves_a_folder_that_goes_and_a_person_keeps_it(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.one[0])
+        flowclean.tidy(self.flow)
+        self.assertTrue(self.one[0].is_dir())
+        self.assertEqual(self.entry(self.flow, self.one[1])['cleanup']['worktree'], removal.INSIDE)
+        flowclean.tidy(self.flow, leave=True)
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertTrue(os.path.samefile(os.getcwd(), self.repo))
+
+    def test_the_last_end_pass_makes_no_call_of_the_host(self):
+        alone = self.base_dir / 'alone'  # a repository with no remote needs no host
+        alone.mkdir()
+        git(alone, 'init', '-q', '-b', 'main')
+        save(alone, 'x\n')
+        out = side.start(self.flow, 'write it', 'claude', worktree=True, repo=str(alone))
+        folder = Path(out['work']['path'])
+        with side.edit(self.flow) as tasks:
+            tasks[out['id']]['state'] = 'done'
+        before, called = self.gh(), self.base_dir / 'called'
+        with mock.patch.dict(os.environ, {'GIT_SSH_COMMAND': f"touch '{called.as_posix()}'; false"}):
+            endpass.clean_up(self.flow, str(self.repo))
+            self.assertFalse(folder.is_dir())
+            self.assertEqual(self.there(*self.one), (True, True, True))
+            self.assertEqual((self.kept(self.flow, self.one[1]), self.kept(self.flow, EPIC)),
+                             (flowclean.NO_HOST, 'request'))
+            self.end()  # the state of the request needs the host: nothing goes
+            endpass.clean_up(self.flow, str(self.repo))
+            self.assertEqual(self.kept(self.flow, EPIC), flowclean.NO_HOST)
+        self.assertEqual((self.gh(), called.exists()), (before, False))
+        flowclean.clean(self.flow)  # the next clean-up reads the host
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertEqual(self.kept(self.flow, EPIC), 'request')
+
+    def test_flow_done_cleans_up_after_the_end(self):
+        qid = conductprompt.driver_question(self.flow, 'Go on?', ['Yes', 'No'], 'why')
+        with self.assertRaisesRegex(flows.FlowError, 'a question waits'):
+            flowcmd.finish_flow(self.flow)
+        self.assertTrue(self.one[0].is_dir())  # no end, no clean-up
+        questions.answer(qid, choice=1)
+        self.assertEqual(flowcmd.finish_flow(self.flow)['state'], 'done')
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertEqual(self.there(self.epic_wt(self.flow), EPIC), (True, True, True))
+
+    def test_design_publish_by_hand_cleans_up_before_the_request_and_after_the_end(self):
+        seen = self.at_create(self.one[0], self.epic_wt(self.flow))
+        with mock.patch.object(flowcmd, 'tidy', wraps=flowclean.tidy) as tidy:
+            out = flowcmd.publish_design(self.flow)
+        self.assertEqual((seen, out['flow_done'], out['pr']['draft'], tidy.call_count),
+                         ([False, True], True, False, 2))
+        self.assertEqual(self.there(*self.one), (False, False, False))
+        self.assertEqual(flows.load_flow(self.flow)['result'], 'complete')
+
+    def test_the_request_from_the_pushed_commits_comes_after_the_clean_up(self):
+        epic = self.epic_wt(self.flow)
+        (epic / 'notes.txt').write_text('not committed\n', encoding='utf-8')
+        seen = self.at_create(self.one[0])
+        out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertEqual((problem, seen, out['pr']['created']), (None, [False], True))
+        self.assertTrue((epic / 'notes.txt').is_file())
+
+    def test_the_end_of_the_flow_cleans_up_after_the_last_write_of_the_request(self):
+        for written in (False, True):
+            with mock.patch.object(finalpr, 'apply', return_value=written):
+                self.request()
+                with flows.edit_flow(self.flow) as info:
+                    info['epic']['pr'] = URL
+                self.assertEqual(flowend.settle(self.flow), written)
+            self.assertEqual(self.one[0].is_dir(), not written)
+        with mock.patch.object(flowclean, 'clean', side_effect=OSError('no space')):
+            self.assertTrue(flowend.settle(self.flow))  # it holds no end
+
+    def test_the_end_of_the_design_stage_removes_the_side_work(self):
+        flow = flows.start_flow('complex', 'build it', str(self.repo))['flow']
+        _, folder, branch = self.side(flow, commit=False)
+        given = {'subject': conductrec.DESIGN, 'reason': 'no reply', 'cause': 'q1', 'action': None}
+        conductrec.update(flow, given_up=given)
+        self.assertEqual(flowend.end(mock.Mock(flow=flow, result=str), given), 'done')
+        self.assertEqual(self.there(folder, branch), (False, False, False))
+        info = flows.load_flow(flow)
+        self.assertEqual((info['state'], info['result']), ('done', 'incomplete'))
+
+
 class Simple(CleanCase):
     """A simple flow whose run branch the driver made, with a commit and a push."""
 
@@ -426,6 +565,27 @@ class Simple(CleanCase):
         self.publish_run(RUN_BRANCH)  # the owner wants a request after all
         flowclean.clean(self.flow)
         self.assertEqual(self.kept(self.flow, RUN_BRANCH), 'request')
+
+    def test_the_publish_by_hand_cleans_up_before_the_request_and_after_the_end(self):
+        """The older run has its proof only after the push of the current run."""
+        new = Path(self.move(self.flow, 'second-wt', 'feature/second')['target'])
+        self.set(self.flow, run={'path': str(new), 'branch': 'feature/second', 'base': self.branch})
+        git(new, 'merge', '-q', '--no-edit', RUN_BRANCH)
+        self.work(new, {'second.txt': 'x\n'}, 'second')
+        _, folder, _ = self.side(self.flow, commit=False)
+        session, seen, real = self.session(self.flow, None, new), [], prhost.create_pr
+
+        def create(*args, **kwargs):
+            seen.extend((folder.is_dir(), self.wt.is_dir()))
+            return real(*args, **kwargs)
+        with mock.patch.object(prhost, 'create_pr', create), \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            cli.cmd_publish_flow(cli.build_parser().parse_args(['publish', session]))
+        self.assertTrue(json.loads(said.getvalue())['flow_done'], said.getvalue())
+        self.assertEqual(seen, [False, True])
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (False, False, False))
+        self.assertEqual(self.there(new, 'feature/second'), (True, True, True))
+        self.assertEqual(self.kept(self.flow, 'feature/second'), 'request')
 
     def test_a_run_in_the_main_checkout_is_named(self):
         self.set(self.flow, run=None)

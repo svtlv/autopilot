@@ -585,11 +585,3 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
 
 def cmd_design_worktree(args):
     run_flow_command(open_step, args.flow, args.step)
-
-
-def cmd_design_publish(args):
-    try:
-        body = Path(args.body_file).read_text(encoding='utf-8') if args.body_file else None
-    except OSError as exc:
-        common.die(f'cannot read --body-file: {exc}')
-    run_flow_command(publish_epic, args.flow, body=body, title=args.title)

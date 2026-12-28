@@ -6,7 +6,8 @@ then the flow is `done`, `complete` or `incomplete`.
                                    └─ yes ──► a draft with the list (`finalpr`) ──────────► `incomplete`
 
 Note: `settle` does the first two steps, and `flowdone.close` does the last one. A write on the host that
-waits for its next try holds the end, and the next pass does each step again.
+waits for its next try holds the end, and the next pass does each step again. After the last write,
+`settle` runs the clean-up of the merged work (`flowclean.tidy`): it never holds the end.
 
 These paths end a flow:
 
@@ -15,6 +16,7 @@ These paths end a flow:
     `Finish with no pull request` ───────► close   (`conductepicask.finish_flow`)
     nobody can go on with the epic step ─► end     `last_writes`, inside `conductgiveup.end`
     the end pass, with no conductor ─────► end     (`endpass`): as the line above
+    the design stage has no result ──────► end     the clean-up only: there is no request
     a SIMPLE flow ───────────────────────► settle  (`conductsimple` and `simpleend`)
 
 `last_writes` opens the request from the pushed commits (`epicdirty.last_request`), when a story is
@@ -30,16 +32,18 @@ Rules:
   sets no commit status and makes no hold branch.
 - A stop answer of the owner and `flow stop` never come here: they open no request.
 - A live session holds `close`. `conductgiveup.end` stops each session before `last_writes`.
+- The clean-up comes before the flow is `done`, so the last write of the flow can say what is left.
 
 Layer: it imports `conductend`, `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`,
-`epicdirty`, `epicstory`, `finalpr`, `flowdone`, `flows`, `publishretry`, `retry` and `simplestory`.
+`epicdirty`, `epicstory`, `finalpr`, `flowclean`, `flowdone`, `flows`, `publishretry`, `retry` and
+`simplestory`.
 `conductepicask`, `conductepic`, `conductsimple`, `simpleend` and `conductor` import it.
 """
 import functools
 
 from . import (
     conductend, conductgiveup, conductprompt, conductpush, conductrec, epicdirty, epicstory, finalpr,
-    flowdone, flows, publishretry, retry, simplestory)
+    flowclean, flowdone, flows, publishretry, retry, simplestory)
 
 EPIC, DESIGN = epicstory.EPIC_ID, conductrec.DESIGN
 CLOSE_WAITS = 'the work of the epic ended: the flow is done when its live sessions end'
@@ -81,15 +85,20 @@ def blocking(flow, info):
 
 def settle(flow, over=(DESIGN,), published=None):
     """The final request of the flow gets the problems that its end leaves open: a draft with their list,
-    or a ready one with no list (`finalpr.apply`). over: see `solve_stale`; published: why the story of
-    a SIMPLE flow ended. True when that ended, also with no request. False: a later pass tries again."""
+    or a ready one with no list (`finalpr.apply`). Then the merged work of the flow goes. over: see
+    `solve_stale`; published: why the story of a SIMPLE flow ended. True when that ended, also with no
+    request and with a clean-up that failed. False: a later pass tries again."""
     info = flows.load_flow(flow) or {}
     left, saved = open_problems(flow, info, over, published), info.get('publish') or {}
     url = saved.get('pr') if simplestory.is_simple(info) else epicstory.pr_of(info)
-    if not url or not conductend.enabled():
+    if not conductend.enabled():
         return True
     # the reasons of a SIMPLE run that did not end are over with its problems
-    return finalpr.apply(flow, url, left, keep_draft=bool(saved.get('done') and saved.get('draft')))
+    if url and not finalpr.apply(flow, url, left,
+                                 keep_draft=bool(saved.get('done') and saved.get('draft'))):
+        return False
+    flowclean.tidy(flow, leave=True)
+    return True
 
 
 def close(flow, why, over=(DESIGN,)):
@@ -136,10 +145,18 @@ def last_writes(flow, given):
     return settle(flow, over=() if given['subject'] == DESIGN else (DESIGN,))
 
 
+def last_clean(flow):
+    """The end of the design stage: it has no story and no request, only side work can be merged. True."""
+    if conductend.enabled():
+        flowclean.tidy(flow, leave=True)
+    return True
+
+
 def end(conductor, given):
     """One pass of the end of a complex flow whose part `given` has no result (`conductgiveup.end`), with
-    its final request when a story is merged. A design stage has no story yet: it writes nothing."""
+    its final request when a story is merged. A design stage has no story yet: it writes nothing on
+    the host."""
     flow = conductor.flow
     steps = (flows.load_flow(flow) or {}).get('steps')
     return conductgiveup.end(conductor, given, functools.partial(last_writes, flow, given)
-                             if steps else None)
+                             if steps else functools.partial(last_clean, flow))

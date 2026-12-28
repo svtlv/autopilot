@@ -323,7 +323,7 @@ def note(flow, text, reason, by='autopilot'):
 
 
 def done_by_hand(flow):
-    """`flow done`."""
+    """The end of the flow in `flow done` (`flowcmd.finish_flow`)."""
     with edit_flow(flow) as info:
         if queue_summary(flow)['open']:  # a done flow shows no question
             why = 'a question waits for the user'
@@ -354,10 +354,6 @@ def mark_session(sdir):
     write_json(sdir / 'reported.json', {'t': now()})
 
 
-def cmd_flow_done(args):
-    run_flow_command(done_by_hand, args.flow)
-
-
 def cmd_mark_reported(args):
     if bool(args.session) == bool(args.flow):
         die('give a session or --flow ID')
@@ -368,8 +364,9 @@ def cmd_mark_reported(args):
     emit({'ok': True})
 
 
-def add_parsers(sub, flow):
-    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`."""
+def add_parsers(sub, flow, cmd_done):
+    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`. cmd_done:
+    `flowcmd.cmd_flow_done`, which also cleans up the merged work of the flow."""
     s = sub.add_parser('mark-reported')
     s.add_argument('session', nargs='?')
     s.add_argument('--flow', help='every session of this flow')
@@ -377,4 +374,4 @@ def add_parsers(sub, flow):
     s = flow.add_parser('done', help='the work of the flow is finished: its watcher ends, and '
                                      'nothing wakes its chat')
     s.add_argument('--flow', required=True)
-    s.set_defaults(fn=cmd_flow_done)
+    s.set_defaults(fn=cmd_done)

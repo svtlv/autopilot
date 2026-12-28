@@ -91,6 +91,7 @@ NEW_KEYS = {
         '.final_create': 'the branch, base and host of a create of the final request (driver.md)',
         '.publish.proof': 'the proof of the final request (driver.md)',
         '.result': 'complete or incomplete, at the end of a flow (`flowdone.close`)',
+        '.unrecorded': 'the work with no creation record: the clean-up keeps it (driver.md)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {

@@ -16,7 +16,8 @@ After `SPENT`, the gate calls `from_pushed` (step `publish`):
                                                                               ▼
                                                         problem of the worktree, then the question
 
-Note: nothing here changes the worktree. It makes no commit, push or base merge.
+Note: nothing here changes the epic worktree. It makes no commit, push or base merge. The merged work of
+the flow goes before the request opens (`flowclean.tidy`), and this holds no request.
 
 `flowend` calls `last_request` when nobody can go on with the epic step, also with a clean worktree: the
 same request, under its own cause (`last-<cause>`), and then the flow ends.
@@ -41,16 +42,16 @@ Rules:
   then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `openmerge`, `prhost`,
-`publishretry`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and `conductepic` import
-it.
+`conductrec`, `designmove`, `epicstory`, `flowclean`, `flowdone`, `flows`, `gitlock`, `openmerge`,
+`prhost`, `publishretry`, `remotes`, `retry` and `steps`. `flowend`, `conductepicask` and
+`conductepic` import it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    flowdone, flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
+    flowclean, flowdone, flows, gitlock, openmerge, prhost, publishretry, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -144,6 +145,7 @@ def pushed_head(info):
 def pushed_request(flow, info):
     """One try of the request from the pushed commits, for `publishretry.attempt`: (its result,
     None), or (its result, the problem). A kill repeats it: the request that is open is used."""
+    flowclean.tidy(flow, leave=True)  # it takes git_lock itself
     sha, problem = pushed_head(info)
     if problem:
         return {}, problem

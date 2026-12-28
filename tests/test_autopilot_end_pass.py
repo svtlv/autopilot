@@ -209,8 +209,15 @@ class EachTryFails(Epic):
             tick(6)
             self.assertEqual((self.check()[0], self.ends()), (endpass.STARTED, count + 1))
         self.assertTrue(conductwatch.has_work())
-        with mock.patch.object(common, 'run_quiet', side_effect=AssertionError('no process')):
+        calls = []
+
+        def run_quiet(argv, timeout, cwd=None):
+            calls.append((argv[2:], cwd))
+            return 1, 'the clean-up failed'  # it holds no end
+        with mock.patch.object(common, 'run_quiet', run_quiet):
             self.assertEqual(self.check(), (endpass.ENDED, endpass.WHY, False))
+        self.assertEqual(calls, [(['flow', 'cleanup', '--flow', self.flow, '--no-host'],
+                                  self.info()['repo'])])  # its one process
         self.assertEqual((self.requests.creates, self.requests.rows, self.ends()), ([], [], 3))
         self.assertEqual(self.states(), {'1': 'done', '2': 'done', '3': 'blocked', '4': 'blocked'})
         found = self.lost_problems()[endpass.ENTRY[2]]
@@ -382,6 +389,14 @@ class StopAnswer(Epic):
         self.give_up()
         self.answer()
         self.assertEqual(self.check(), (endpass.STOPPED, endpass.stop_answer(self.flow), False))
+        self.assert_stopped()
+
+    def test_an_answer_during_the_last_clean_up_stops_the_flow(self):
+        self.lose(dies=True, conductor_retries=0)
+        self.give_up()
+        with mock.patch.object(endpass, 'clean_up', side_effect=lambda *args: self.answer()) as clean:
+            self.assertEqual(self.check()[0], endpass.STOPPED)
+        self.assertEqual(clean.call_count, 1)
         self.assert_stopped()
 
     def test_an_answer_during_the_end_stops_the_flow(self):
@@ -567,6 +582,9 @@ class Simple(Lost, simple_tests.FailedCase):
     def last_end(self, stops=True):
         """The last end of a flow with a live run. stops: `AP stop` can end the run."""
         def run_quiet(argv, *args, **kwargs):
+            if argv[2:4] == ['flow', 'cleanup']:
+                self.assertEqual(argv[-1], '--no-host')
+                return 0, ''
             self.assertEqual(argv[:4], [sys.executable, str(common.SCRIPT), 'stop', self.RUN])
             if stops:
                 self.fake_stop(self.sdir)
