@@ -163,35 +163,35 @@ Test rule: a test uses its own new folder from `mktemp -d` and never deletes or 
 
 Test rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Add one proof function in `prhost`. It reads the request once and checks four things: it is open or merged; its target is the recorded base; its head is the checked commit; the head holds `merged_sha` of every `done` story.
-- [ ] A `done` story with no `merged_sha` gives no proof.
-- [ ] The proof is `epic.proof`: URL, base, head, and the `merged_sha` of each story.
-- [ ] `publish_epic` and `pushed_request` save an empty `epic.proof` in the same write as `epic.pr`. The takeover record does this already (Task 3).
-- [ ] After that write, `publish_epic` reads the request and saves the proof. Add a test-only crash point between the two writes. `epicready` and `conductepic.ready` check the proof again before the end.
-- [ ] A failed read waits under the retry rule. So does an old head: a head that is an ancestor of the pushed commit, which the host can show for a short time after a push. A wrong base, another head or a missing merge is a problem for the owner, and the flow is not `done`.
-- [ ] With no proof, `publish_epic` returns `proof_problem`. For a failed read and an old head, the text starts with `prhost.LOOKUP_FAILED`, so `prhost.temporary` is true. For a wrong proof, it does not. `flow_done` is False.
-- [ ] `conductepic.open_request` treats each `proof_problem` as the problem of the try, also when the result has a request. So the retry rule counts it. With no try left, it asks `epic-user` with a text about the proof, not about a draft.
-- [ ] `conductepic.ready` runs the proof before `conductepicask.closed`. A failed read or an old head returns None, and the next pass reads again. A wrong proof asks `epic-user`.
-- [ ] SIMPLE proof in `push_run` (also by hand): for a run with no story and mode `pr`, `record_simple` saves `publish` with an empty `proof`. Then `push_run` reads the request and saves the proof into the same record. The proof checks the state, the base and the pushed commit, with no story merges.
-- [ ] With no SIMPLE proof, `push_run` returns `proof_problem` in the same form. It writes no `published` line and calls no `close_run`.
-- [ ] `conductsimple.publish_run` (also the publish of a failed run in `simpleend`) returns `proof_problem` as its problem. A temporary one gets new tries. With no try left, or with a wrong proof, the question `publish` comes.
-- [ ] `flowdone.publish_done` is False for a `publish` record with an empty or old `proof`. So `flow_finished` and `earlier_publish` wait after a kill. A record with no `proof` field keeps the old rule.
-- [ ] `flowdone.epic_published` needs a proof that agrees with `epic.pr`, the base and the `done` stories. An empty or old proof gives False. Only a record with no `proof` field at all keeps the old rule.
-- [ ] `close_epic` (`design publish` by hand) closes the flow only with the same saved proof.
-- [ ] The base of a SIMPLE final request: when the run branch is the `base_branch` of the flow (Task 1 case), it is `--base`, else the base of `run_work`. In each other case, it is the `base_branch` of the flow.
-- [ ] `push_run` uses this base for the request and the proof, and refuses another `--base`. The fallback to the default branch stays for the Task 1 case only. The flow is `done` only when the request head has the pushed commit.
-- [ ] SIMPLE flows with `push` or `off`, and a run on the base branch, open no request. The report names the branch. A run in the main checkout publishes its run branch.
-- [ ] `publish.py` saves the branch and the reason of a run with no story that ends with no request (`push`, `off`, base branch, no remote, no tool, no support), also by hand. The field is `no_request` of `flow.json` (`branch`, `mode`, `reason`), not `publish`, so `flow_finished` does not change. A recorded request removes it. `reportfacts` reads it.
-- [ ] With no remote, no `gh` or `glab`, or a host with no support: an epic is not `complete`. The report gives the reason and the step of the owner, for an epic and for a SIMPLE flow.
-- [ ] Add each new report fact to `reportfacts`, `termreport`, `report.md` and the `report` row of `driver.md`.
-- [ ] Make the fake hosts of the tests give the real head of a request.
-- [ ] Test: a kill between the save of `epic.pr` and the proof does not end the flow. The next pass saves the proof, and then the flow ends.
-- [ ] Test: the same kill in a SIMPLE flow does not end the flow.
-- [ ] Test: a head that is an ancestor of the pushed commit waits, and the next read gives the proof. A failed read and a wrong proof count a retry, and the question comes.
-- [ ] Test: a SIMPLE run on the feature branch where the flow started (Task 1 case) passes the proof with the source base. Another `--base` is refused in each other case.
-- [ ] Tests: a retargeted request; a changed head; a head without one story merge; `design publish` by hand with each of these does not close the flow; a failed read waits.
-- [ ] Tests: SIMPLE `push` and `off`, an epic with no tool, a run on the base branch.
-- [ ] run the test files of the changed modules - must pass before task 5
+- [x] Add one proof function in `prhost`. It reads the request once and checks four things: it is open or merged; its target is the recorded base; its head is the checked commit; the head holds `merged_sha` of every `done` story.
+- [x] A `done` story with no `merged_sha` gives no proof.
+- [x] The proof is `epic.proof`: URL, base, head, and the `merged_sha` of each story.
+- [x] `publish_epic` and `pushed_request` save an empty `epic.proof` in the same write as `epic.pr`. The takeover record does this already (Task 3).
+- [x] After that write, `publish_epic` reads the request and saves the proof. Add a test-only crash point between the two writes. `epicready` and `conductepic.ready` check the proof again before the end.
+- [x] A failed read waits under the retry rule. So does an old head: a head that is an ancestor of the pushed commit, which the host can show for a short time after a push. A wrong base, another head or a missing merge is a problem for the owner, and the flow is not `done`.
+- [x] With no proof, `publish_epic` returns `proof_problem`. For a failed read and an old head, the text starts with `prhost.LOOKUP_FAILED`, so `prhost.temporary` is true. For a wrong proof, it does not. `flow_done` is False.
+- [x] `conductepic.open_request` treats each `proof_problem` as the problem of the try, also when the result has a request. So the retry rule counts it. With no try left, it asks `epic-user` with a text about the proof, not about a draft.
+- [x] `conductepic.ready` runs the proof before `conductepicask.closed`. A failed read or an old head returns None, and the next pass reads again. A wrong proof asks `epic-user`.
+- [x] SIMPLE proof in `push_run` (also by hand): for a run with no story and mode `pr`, `record_simple` saves `publish` with an empty `proof`. Then `push_run` reads the request and saves the proof into the same record. The proof checks the state, the base and the pushed commit, with no story merges.
+- [x] With no SIMPLE proof, `push_run` returns `proof_problem` in the same form. It writes no `published` line and calls no `close_run`.
+- [x] `conductsimple.publish_run` (also the publish of a failed run in `simpleend`) returns `proof_problem` as its problem. A temporary one gets new tries. With no try left, or with a wrong proof, the question `publish` comes.
+- [x] `flowdone.publish_done` is False for a `publish` record with an empty or old `proof`. So `flow_finished` and `earlier_publish` wait after a kill. A record with no `proof` field keeps the old rule.
+- [x] `flowdone.epic_published` needs a proof that agrees with `epic.pr`, the base and the `done` stories. An empty or old proof gives False. Only a record with no `proof` field at all keeps the old rule.
+- [x] `close_epic` (`design publish` by hand) closes the flow only with the same saved proof.
+- [x] The base of a SIMPLE final request: when the run branch is the `base_branch` of the flow (Task 1 case), it is `--base`, else the base of `run_work`. In each other case, it is the `base_branch` of the flow.
+- [x] `push_run` uses this base for the request and the proof, and refuses another `--base`. The fallback to the default branch stays for the Task 1 case only. The flow is `done` only when the request head has the pushed commit.
+- [x] SIMPLE flows with `push` or `off`, and a run on the base branch, open no request. The report names the branch. A run in the main checkout publishes its run branch.
+- [x] `publish.py` saves the branch and the reason of a run with no story that ends with no request (`push`, `off`, base branch, no remote, no tool, no support), also by hand. The field is `no_request` of `flow.json` (`branch`, `mode`, `reason`), not `publish`, so `flow_finished` does not change. A recorded request removes it. `reportfacts` reads it.
+- [x] With no remote, no `gh` or `glab`, or a host with no support: an epic is not `complete`. The report gives the reason and the step of the owner, for an epic and for a SIMPLE flow.
+- [x] Add each new report fact to `reportfacts`, `termreport`, `report.md` and the `report` row of `driver.md`.
+- [x] Make the fake hosts of the tests give the real head of a request.
+- [x] Test: a kill between the save of `epic.pr` and the proof does not end the flow. The next pass saves the proof, and then the flow ends.
+- [x] Test: the same kill in a SIMPLE flow does not end the flow.
+- [x] Test: a head that is an ancestor of the pushed commit waits, and the next read gives the proof. A failed read and a wrong proof count a retry, and the question comes.
+- [x] Test: a SIMPLE run on the feature branch where the flow started (Task 1 case) passes the proof with the source base. Another `--base` is refused in each other case.
+- [x] Tests: a retargeted request; a changed head; a head without one story merge; `design publish` by hand with each of these does not close the flow; a failed read waits.
+- [x] Tests: SIMPLE `push` and `off`, an epic with no tool, a run on the base branch.
+- [x] run the test files of the changed modules - must pass before task 5
 
 ### Task 5: The three acceptance flows end with one request
 

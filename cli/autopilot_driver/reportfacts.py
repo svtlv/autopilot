@@ -2,7 +2,8 @@
 actions of the owner, the result and the final pull request, the conflicts, the CI retries and the
 checks.
 
-    problem notes ────────────────► problems ──► owner_actions ◄── a missing approval
+    problem notes ────────────────► problems ──► owner_actions ◄── a missing approval, the step
+    flow.json `no_request` ───────► no_request                     of `no_request`
     flow.json, conductor.json ────► result, pull_request, conflicts
     CI records of conductor.json ─► checks, ci_retries, required_left
 
@@ -53,8 +54,10 @@ def facts(flow, info):
     notes = retry.problems(flow) if info else {}
     info = info or {}
     problems, left = problem_rows(notes), required_left(rec, info)
-    return {'result': info.get('result'), 'pull_request': pull_request(info, notes),
-            'problems': problems, 'owner_actions': owner_actions(problems, left),
+    request = pull_request(info, notes)
+    none = None if request else info.get('no_request')
+    return {'result': info.get('result'), 'pull_request': request, 'no_request': none,
+            'problems': problems, 'owner_actions': owner_actions(problems, left, none),
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),
             'checks': check_rows(rec, info), 'checks_unread': simplestory.is_simple(info),
             'required_left': left}
@@ -72,11 +75,13 @@ def problem_rows(notes):
              'solved_by': note.get('solved_by')} for pid, note in notes.items()]
 
 
-def owner_actions(problems, left):
+def owner_actions(problems, left, none=None):
     """One line for each thing that the owner must do, with its command or its link, and no line
-    two times: the action of each open problem, then each missing approval of `required_left`."""
+    two times: the action of each open problem, each missing approval of `required_left`, and the
+    step of `none`, the reason of a run with no request (`no_request` of flow.json)."""
     lines = [row['action'] for row in problems if row['state'] == retry.OPEN and row['action']]
     lines += [APPROVE.format(row['pr']) for row in left if row['state'] == APPROVAL]
+    lines += [none['step']] if none and none.get('step') else []
     return list(dict.fromkeys(lines))
 
 

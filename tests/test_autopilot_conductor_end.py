@@ -28,7 +28,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     cihost, ciwait, common, conductasks, conductci, conductend, conductfix, conductlaunch,
     conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowcmd,
-    flowdone, flows, openmerge, publish, questions, remotes, report, retry, steps, termreport, wake)
+    flowdone, flows, openmerge, prhost, publish, questions, remotes, report, retry, steps,
+    termreport, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -73,6 +74,8 @@ class EndCase(fail_tests.FailCase):
         self.has_gh = True    # `design publish` and `publish` can open a request
         self.tool = True      # the driver can start `gh`
         self.kept = []        # the reasons that keep a story worktree
+        self.host_shows = {}  # what the proof read of the final request shows in place of the flow
+        self.has_commit = prhost.has_commit
         fakebin = Path(self.tmp.name) / 'ci-bin'
         fakebin.mkdir()
         python_tool(fakebin / 'gh', autopilot_fakegh.FAKE_CHECKS)
@@ -96,6 +99,7 @@ class EndCase(fail_tests.FailCase):
                 mock.patch.object(publish, 'publish_run', self.fake_publish_run),
                 mock.patch.object(epicmerge, 'merge_step', self.fake_merge_step),
                 mock.patch.object(steps, 'publish_epic', self.fake_publish_epic),
+                mock.patch.object(prhost, 'has_commit', self.fake_has_commit),
                 mock.patch.object(epicsync, 'sync', self.fake_sync),
                 mock.patch.object(remotes, 'remote_sha', self.fake_remote_sha),
                 mock.patch.object(wake, 'deliver', self.deliver),
@@ -111,6 +115,17 @@ class EndCase(fail_tests.FailCase):
         self.deliver.assert_not_called()
         super().tearDown()
 
+    def set_done(self, flow, *ids):
+        """A story that `design merge` made done has its merge commit too (a name of the fake)."""
+        super().set_done(flow, *ids)
+        with flows.edit_flow(flow) as info:
+            for sid in ids:
+                info['steps'][sid].setdefault('merged_sha', f'merged-{sid}')
+
+    def fake_has_commit(self, folder, head, commit):
+        """The fake merges are no commits of Git: the head of the epic branch holds each one."""
+        return str(commit).startswith('merged-') or self.has_commit(folder, head, commit)
+
     # the fake gh --------------------------------------------------------------------------------
 
     def fake_run_quiet(self, argv, *args, **kwargs):
@@ -119,7 +134,21 @@ class EndCase(fail_tests.FailCase):
             return self.run_quiet(argv, *args, **kwargs)
         if not self.tool:
             return None, 'no such file'
-        return self.final_write(argv) or autopilot_fakegh.FakeHost.run_quiet(argv)
+        return self.final_write(argv) or self.proof_read(argv) \
+            or autopilot_fakegh.FakeHost.run_quiet(argv)
+
+    def proof_read(self, argv):
+        """The read of the proof of the final request (`prhost.proof`), or None for another call. The
+        host shows the base of the flow and the head of the epic branch, as a real one does, unless
+        `host_shows` says something else."""
+        if argv[1:4] != ['pr', 'view', EPIC_PR] or argv[-1] != prhost.GH_FIELDS:
+            return None
+        code, out = autopilot_fakegh.FakeHost.run_quiet(argv)
+        if code:
+            return code, out
+        info = flows.load_flow(self.flow)
+        return 0, json.dumps({**json.loads(out), 'baseRefName': info.get('base_branch'),
+                              'headRefOid': epicstory.head_of(info), **self.host_shows})
 
     def final_write(self, argv):
         """The answer to a write of the driver on the final request, or None for another call. The host

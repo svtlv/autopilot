@@ -36,8 +36,9 @@ Rules:
   writes the list of the open problems into it (`flowend.settle`).
 - When the last request does not open, one problem names the branch and the reason: no second one
   comes beside the problem of an earlier publish.
-- It records `published_all` False and `published_waiting` None, so the normal publish runs when
-  the worktree is clean, and `flowdone.epic_published` stays False until then.
+- It records `published_all` False, `published_waiting` None and an empty `epic.proof`, so the
+  normal publish runs when the worktree is clean, and `flowdone.epic_published` stays False until
+  then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
 `conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `openmerge`, `prhost`,
@@ -174,7 +175,7 @@ def pushed_request(flow, info):
             if not made['pr']:
                 return made, made['skipped']
             with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later
-                fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(),
+                fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(), proof={},
                                      published_all=False, published_waiting=None)
                 flowdone.opened_draft(fresh, made['pr'])
     except (prhost.BaseMismatch, prhost.PrLookupError, common.LockTimeout, flows.FlowError) as exc:

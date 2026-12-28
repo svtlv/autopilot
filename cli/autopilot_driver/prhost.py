@@ -5,6 +5,8 @@ the text, and the record of each request in `flow.json`.
 this record before anybody opens a request, so a closed or merged request is not opened again.
 `final_request` is the one guarded create of the final request of a flow: a create that a kill
 left at work ends before anybody looks the request up again.
+`proof` reads a request once and says if it proves the final request of a flow: the flow is done
+only with this proof.
 `temporary` says which error of the host or of Git can end with time.
 """
 import contextlib
@@ -24,6 +26,7 @@ FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_reques
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
 # the fixed start of the error of a failed read of `find`: `temporary` is true for it
 LOOKUP_FAILED = 'cannot read the requests of the branch'
+NO_PROOF = 'no proof of the final pull request'  # the start of the text of a wrong `proof`
 TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
@@ -205,11 +208,13 @@ def request_entry(branch, base, url):
 
 
 def remember(flow, branch, base, url):
-    """Record the request of branch in flow.json; nothing for a run with no flow.json."""
+    """Record the request of branch in flow.json; nothing for a run with no flow.json. A recorded
+    request removes `no_request`, the reason of a run with none."""
     if load_flow(flow) is None:
         return
     with edit_flow(flow) as info:
         info.setdefault('requests', {})[branch] = request_entry(branch, base, url)
+        info.pop('no_request', None)
 
 
 def epic_requests(folder, host, branch, url, first):
@@ -415,6 +420,43 @@ def request_at(folder, host, url):
     item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS + ',body'), dict)
     return {**request_of(host, item),
             'text': item.get('body' if host == 'github' else 'description') or ''}
+
+
+def proof(folder, host, url, base, head, merged=None):
+    """The proof of the final request at url, from one read of it: (proof, None), or (None, why).
+
+    The request is open or merged, it goes into base, its head is head (the checked commit), and
+    head holds each commit of merged: {story id: `merged_sha` of a done story}. A done story with
+    no commit gives no proof. The proof is {'url', 'base', 'head', 'stories'}.
+    `temporary` is true for why of a failed read, and of a head that is an ancestor of head (the
+    host can show it for a short time after a push). Each other why is a problem for the owner.
+    """
+    merged = dict(merged or {})
+    try:
+        item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS), dict)
+    except PrLookupError as exc:
+        return None, str(exc)
+    found = request_of(host, item)
+    shown = found['head'] or ''
+    if found['state'] not in ('open', 'merged'):
+        why = f"it is {found['state'] or 'in no known state'}"
+    elif found['base'] != base:
+        why = f"it goes into {found['base']}, not into {base}"
+    elif shown != head:
+        if shown and common.run_quiet(['git', 'merge-base', '--is-ancestor', shown, head],
+                                      cwd=folder)[0] == 0:
+            return None, (f'{LOOKUP_FAILED}: the host still shows the older head {shown[:12]} of '
+                          f'{url}, not {head[:12]}: run the same command again')
+        why = f"its head is {shown[:12] or 'not known'}, not the checked commit {head[:12]}"
+    else:
+        unmerged = [sid for sid, sha in merged.items() if not sha]
+        missing = unmerged or [sid for sid, sha in merged.items()
+                               if not has_commit(folder, head, sha)]
+        if not missing:
+            return {'url': url, 'base': base, 'head': head, 'stories': merged}, None
+        why = ('these done stories have no merged commit' if unmerged
+               else 'its head does not have the merge of these stories') + f": {', '.join(missing)}"
+    return None, f'{NO_PROOF} {url}: {why}: look at the request on the host'
 
 
 def set_text(folder, url, text):

@@ -24,7 +24,7 @@ from autopilot_driver import (  # noqa: E402
     backlog, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
     conductpr, conductpush, conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync,
     finalpr, flowdone, flowend, flows, journal, openmerge, prhost, publishretry, questions, remotes,
-    retry, steps)
+    reportfacts, retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -456,8 +456,15 @@ class Dirty(GateCase):
         self.assertEqual(len(self.decisions(MERGE)), 1)
         self.assertNotIn('dirty', self.record().get('epic') or {})
 
+    def merged_are(self, sha):
+        """The merge commit of each story."""
+        with flows.edit_flow(self.flow) as info:
+            for story in info['steps'].values():
+                story['merged_sha'] = sha
+
     def test_a_restart_keeps_the_count_and_try_again_gives_new_tries(self):
         autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s')
+        self.merged_are('not-pushed')  # the remote does not have it: no request opens
         path = self.dirty()
         self.assertIsNone(self.step())
         self.is_open()
@@ -475,6 +482,7 @@ class Dirty(GateCase):
         self.assertEqual(self.epic_ask()[0], 'epic-publish')
         self.assertEqual(len(self.epics), 0)
         path.unlink()
+        self.merged_are('merged-1')  # the fake publish has the merge of each story
         self.answer(self.open_questions()[0], TRY_AGAIN)
         self.head_checks(run_check('SUCCESS'))
         self.is_done(self.settle())
@@ -529,10 +537,12 @@ class Requests:
     """The requests of the fake `gh` and `glab`: list, create, view of `prhost` and ready."""
     GH, GL = 'https://github.com/o/r/pull/', 'https://gitlab.com/o/r/-/merge_requests/'
 
-    def __init__(self):
+    def __init__(self, head=lambda: None):
+        self.head = head  # the commit of the epic branch on the remote: the head of each request
         self.rows, self.creates, self.refusals = [], [], []
         self.no_drafts = None  # the output of each create of a draft
         self.ready_refusals, self.text_refusals = [], []
+        self.view_errors = []  # the output of each read of one request that fails
 
     def add(self, url, draft=False, state='open'):
         self.rows.append({'url': url, 'draft': draft, 'state': state, 'base': None, 'body': ''})
@@ -540,10 +550,12 @@ class Requests:
     def shown(self, row, github):
         if github:
             return {'url': row['url'], 'state': row['state'].upper(), 'baseRefName': row['base'],
-                    'isDraft': row['draft'], 'headRefOid': None, 'isCrossRepository': False,
+                    'isDraft': row['draft'], 'headRefOid': row.get('head') or self.head(),
+                    'isCrossRepository': False,
                     'body': row['body']}
         return {'web_url': row['url'], 'state': {'open': 'opened'}.get(row['state'], row['state']),
-                'target_branch': row['base'], 'draft': row['draft'], 'sha': None,
+                'target_branch': row['base'], 'draft': row['draft'],
+                'sha': row.get('head') or self.head(),
                 'source_project_id': 1, 'target_project_id': 1}
 
     def of(self, word):
@@ -567,6 +579,8 @@ class Requests:
         if verb == 'list':
             return 0, json.dumps([self.shown(row, github) for row in self.rows])
         if verb == 'view' and (not github or argv[-1].startswith(prhost.GH_FIELDS)):
+            if self.view_errors:
+                return 1, self.view_errors.pop(0)
             return 0, json.dumps(self.shown(self.of(argv[3]), github))
         if verb == 'create':
             draft = '--draft' in argv
@@ -599,7 +613,7 @@ class PushedCase(GateCase):
     DESIGN = 'docs/designs/20261224-digest.md'
 
     def setUp(self):
-        self.requests = Requests()
+        self.requests = Requests(lambda: self.git.remote_head())
         super().setUp()
         autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s',
                                publish_retry_delay='0s')
@@ -881,6 +895,122 @@ class Pushed(PushedCase):
                     info['state'] = state
                 got = epicdirty.from_pushed(self.flow, flows.load_flow(self.flow))
                 self.assertEqual((got.kind, self.requests.creates), (publishretry.WAIT, []))
+
+
+class Proof(PushedCase):
+    """The flow is done only with a proof of the final request (`prhost.proof`)."""
+
+    def setUp(self):
+        super().setUp()
+        self.real_publish()
+        autopilot_fence.limits(self, worktree_retries=1, worktree_retry_delay='0s',
+                               publish_retries=1, publish_retry_delay='0s')
+        self.head_checks(run_check('SUCCESS'))
+
+    def flow_proof(self):
+        info = flows.load_flow(self.flow)
+        return info['state'], info['epic'].get('proof')
+
+    def is_proven(self):
+        """The flow ends, with the proof of its one request."""
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        [row] = self.requests.rows
+        proof = self.flow_proof()[1]
+        self.assertEqual((proof['url'], proof['base'], proof['head'], sorted(proof['stories'])),
+                         (row['url'], self.branch, self.git.remote_head(), ['1', '2', '3']))
+
+    def test_a_kill_between_the_request_and_its_proof_does_not_end_the_flow(self):
+        def point(name):
+            if name == 'design-publish.recorded':
+                raise end_tests.Killed(name)
+
+        with mock.patch.object(common, 'crash_point', point), \
+                self.assertRaises(end_tests.Killed):
+            self.go(3)
+        info = flows.load_flow(self.flow)
+        [row] = self.requests.rows
+        self.assertEqual((info['epic']['pr'], self.flow_proof(), flowdone.epic_published(info)),
+                         (row['url'], ('active', {}), False))
+        self.restart()
+        self.is_proven()
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def test_an_older_head_waits_and_the_next_read_gives_the_proof(self):
+        self.requests.head = lambda: autopilot_epicgit.git(self.git.worktree, 'rev-parse',
+                                                           'HEAD~1')
+        self.assertIsNone(self.step())
+        self.assertEqual((self.flow_proof(), self.open_questions()), (('active', {}), []))
+        self.requests.head = self.git.remote_head
+        self.is_proven()
+
+    def asks_about_the_proof(self):
+        """Passes until the question about the proof comes; the question and the tries."""
+        for _ in range(5):
+            if self.open_questions():
+                break
+            self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.flow_proof()), ('epic-user', ('active', {})))
+        self.assertIn('cannot prove', q['question'])
+        [found] = [row for row in retry.problems(self.flow).values() if row['state'] == retry.OPEN]
+        return q, len(found['tries'])
+
+    def test_a_failed_read_of_the_proof_counts_each_retry_and_asks(self):
+        read = prhost.read_host
+
+        def unread(folder, what, argv, kind):  # the read of the proof only
+            if what.startswith('request '):
+                raise prhost.PrLookupError(f'{prhost.LOOKUP_FAILED}: HTTP 502: Bad Gateway')
+            return read(folder, what, argv, kind)
+
+        with mock.patch.object(prhost, 'read_host', unread):
+            q, tries = self.asks_about_the_proof()
+        self.assertEqual(tries, 2)
+        self.answer(q, TRY_AGAIN)
+        self.is_proven()
+
+    def test_a_wrong_proof_asks_with_no_new_try(self):
+        self.requests.head = lambda: 'f' * 40
+        q, tries = self.asks_about_the_proof()
+        self.assertEqual(tries, 1)
+        self.requests.head = self.git.remote_head
+        self.answer(q, TRY_AGAIN)
+        self.is_proven()
+
+    def test_the_gate_reads_the_proof_again_before_the_end(self):
+        self.head_checks()
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        self.assertEqual(self.flow_proof()[1]['head'], self.git.remote_head())
+        self.requests.view_errors.append('HTTP 502: Bad Gateway')  # a failed read waits
+        self.head_checks(run_check('SUCCESS'))
+        self.assertIsNone(self.step())
+        self.assertEqual((self.flow_proof()[0], self.open_questions()), ('active', []))
+        row['base'] = 'release'  # retargeted on the host
+        self.assertIsNone(self.go(2))
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.flow_proof()[0]), ('epic-user', 'active'))
+        self.assertIn('cannot prove', q['question'])
+        row['base'] = self.branch
+        self.answer(q, TRY_AGAIN)
+        self.is_proven()
+
+    def test_an_epic_with_no_request_tool_is_not_complete(self):
+        why = 'pushed only: install and log in to gh to open the pull request'
+        with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):
+            self.go(2)
+            self.assertEqual(self.record()['epic']['ask']['why'], 'epic-no-pr')
+            [q] = self.open_questions()
+            self.answer(q, conductasks.FINISH)
+            self.is_done(self.settle())
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['result'], self.requests.creates), ('incomplete', []))
+        facts = reportfacts.facts(self.flow, info)
+        [found] = [row for row in facts['problems'] if row['state'] == retry.OPEN]
+        self.assertIn('install and log in to gh', found['what'])
+        self.assertIn(f'AP design publish --flow {self.flow}', found['action'])
+        self.assertIn(found['action'], facts['owner_actions'])
 
 
 class BaseLimit(GateCase):

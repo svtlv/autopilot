@@ -12,7 +12,7 @@ from . import common, journal, prhost
 from .common import now
 from .backlog import README, land_items
 from .designmove import complete, take_back
-from .flowdone import FINAL, READY, close_epic, opened_draft
+from .flowdone import FINAL, READY, close_epic, done_merges, opened_draft
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
@@ -24,7 +24,8 @@ from .worktree import branch_owner, owner_key, porcelain_paths, without_runner, 
 
 EPIC_PREFIX = 'epic/'
 DESIGN_WORKTREE_STEPS = ('reserve', 'worktree', 'record')
-DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened')  # test-only
+DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened',
+                         'design-publish.recorded')  # test-only
 SLUG_LIMIT = 40  # characters of a story title in its branch name
 SHOWN = 5  # file names in a refusal
 NAV = f'{BACKLOG_DIR}/{README}'
@@ -499,6 +500,10 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     closes the flow itself, only when the request can merge (`conductepic`). The request is looked
     up and created inside `prhost.final_request`, so a create that a killed command left at work
     ends first.
+
+    The request is saved with an empty `epic.proof`, and then one read of it must prove it
+    (`prhost.proof`): the proof is saved. With no proof, the result has `proof_problem`, and the
+    flow is not done. All of this runs inside git_lock, so no story merge comes between.
     """
     with prhost.final_request(flow) as watch, git_lock(flow):  # the operation lock first
         info = require_flow(flow)
@@ -552,23 +557,28 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
             skipped = prhost.mark_ready(wt, remote_host(url, wt), pr['url'])
             pr['draft'] = bool(skipped)
         common.crash_point('design-publish.opened')
-    done = False
-    with edit_flow(flow) as info:
+        done, unproved = False, None
         if pr:
-            # `waiting` was read under git_lock: a merge in the gap before this write cannot make a
-            # draft count as the publish of every story
-            # the conductor: a request that stays a draft is no publish, so a later try runs
-            stays = not close and not wanted and bool(pr.get('draft'))
-            info['epic'].update(pr=pr['url'], published_at=now(),
-                               published_all=not waiting and not stays,
-                               published_waiting=None if stays else waiting)
-            if wanted and not close:
-                opened_draft(info, pr)
-            done = close and not waiting and close_epic(info)
+            with edit_flow(flow) as info:
+                # the conductor: a request that stays a draft is no publish, so a later try runs
+                stays = not close and not wanted and bool(pr.get('draft'))
+                info['epic'].update(pr=pr['url'], published_at=now(), proof={},
+                                   published_all=not waiting and not stays,
+                                   published_waiting=None if stays else waiting)
+                if wanted and not close:
+                    opened_draft(info, pr)
+            common.crash_point('design-publish.recorded')  # the flow is not done with no proof
+            proof, unproved = prhost.proof(wt, remote_host(url, wt), pr['url'], base, head,
+                                           done_merges(info))
+            if proof:
+                with edit_flow(flow) as info:
+                    info['epic']['proof'] = proof
+                    done = close and not waiting and close_epic(info)
     return {**made, 'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,
             'draft': bool(pr.get('draft')) if pr else bool(waiting),
-            'backlog': {'items': landed, 'commit': backlog}}
+            'backlog': {'items': landed, 'commit': backlog},
+            **({'proof_problem': unproved} if unproved else {})}
 
 
 def cmd_design_worktree(args):

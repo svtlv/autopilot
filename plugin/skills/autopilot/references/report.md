@@ -103,6 +103,7 @@ final pull request.
 |---|---|
 | `result` | `complete` or `incomplete`; null for a flow that did not end with a result |
 | `pull_request` | the final pull request: `url`, `draft` (true, false, or null when the driver does not know) and `reason`; null when there is none |
+| `no_request` | for a SIMPLE flow with no request: `branch` (it has the work), `mode` (the publish choice), `reason` and `step` (what the user must do, or null); null else |
 | `owner_actions` | one line for each thing that the user must do, with its command or link; no line two times |
 | `problems` | one row for each problem: `id`, `class`, `subject`, `state` (`open` or `solved`), `what`, `names`, `tries` (the times), `count`, `skipped`, `action`, `solved_by` |
 | `conflicts` | each story or epic that had a conflict: `story`, `resolved` |
@@ -266,6 +267,9 @@ After the task tables, give these items. In each table, Story is the `story`
 
 When `pull_request` is set, say if it is a draft or not, with its `reason`. For
 `draft` null, say that the driver does not know the draft state.
+
+When `no_request` is set, name its `branch` and give its `reason`. Its `step`, when
+it is set, is also in `owner_actions`.
 
 When `conflicts` is not empty, add this table. The second column is "resolved"
 or "not resolved".

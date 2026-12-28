@@ -13,6 +13,7 @@ from .backlog import publish_backlog, same_path
 from .flowdone import close_run
 from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
 from .gitlock import git_guard, git_lock, publish_lock
+from .publishrecord import prove_simple, record_no_request, record_simple, simple_flow
 from .remotes import git_remote, remote_read, remote_sha
 from .steps import owner_problem
 
@@ -108,21 +109,6 @@ def publish_run(args):
         die(str(exc))
 
 
-def record_simple(flow, **published):
-    """Record the pull request of a simple flow in flow.json (`publish`): flow cleanup asks for
-    its state. `draft` is there when this publish wants a draft: the end of the flow keeps it.
-    `ready` is there when it wants one and the request is not a draft. A
-    complex flow and a flow without flow.json record nothing."""
-    info = load_flow(flow)
-    if info is None or info.get('kind') == 'complex':
-        return
-    try:
-        with edit_flow(flow) as info:
-            info['publish'] = published
-    except (FlowError, common.LockTimeout) as exc:
-        die(f'published, but could not record it in flow.json: {exc}')
-
-
 class PushFailed(Exception):
     """git push failed: the publish ends with the reason, and a new run starts again."""
 
@@ -198,12 +184,21 @@ def push_run(args, sdir, meta, st, story, ops):
         args.draft = args.draft or bool(choice.get('draft'))
     mode = args.mode or 'pr'
     branch, folder, base, base_why = run_work(meta)
+    info = simple_flow(meta.get('flow')) if not story else None
+    start = (info or {}).get('base_branch')  # the branch that the flow started on
+    # the run works on another branch than the flow started on: its request goes into that one
+    forced = bool(start and branch != start)
     if story:
         base, base_why = story[3], f'the integration branch of the epic (story {story[1]})'
         if story[2].get('branch') and story[2]['branch'] != branch:
             die(f"story {story[1]} works on {story[2]['branch']}, but this run is on {branch}")
         if story[2].get('worktree') and not same_path(story[2]['worktree'], folder):
             folder = story[2]['worktree']
+    elif forced:
+        if args.base and args.base != start:
+            die(f"the final pull request of flow {meta['flow']} goes into {start}, the base branch "
+                f'of the flow, not into {args.base}')
+        base, base_why = start, 'the base branch of the flow'
     elif args.base:
         base, base_why = args.base, 'chosen with --base'
     out = {'branch': branch, 'folder': folder, 'base': base, 'base_why': base_why,
@@ -212,12 +207,15 @@ def push_run(args, sdir, meta, st, story, ops):
         out['step'] = story[1]
     j, local, reasons, no_tool = None, None, [], False
     newer = {}  # the cache of `replaced`
+    unproved = None  # why the request of a SIMPLE flow has no proof (`prove_simple`)
     by_model = bool(os.environ.get(hostenv.DECISION_ENV))  # a fix model is not the user
 
     def ends_flow(complete):
         """True for the publish of a done run with no story: it ends its simple flow (flowdone). A
-        publish that the user must repeat (complete False) does not."""
-        return complete and not story and st.get('status') == 'done' and not replaced()
+        publish that the user must repeat (complete False), or one with a request that has no
+        proof, does not."""
+        return complete and not unproved and not story and st.get('status') == 'done' \
+            and not replaced()
 
     def replaced(fresh=False):
         """True when a newer run of the simple flow started after this one: the older run ends
@@ -237,7 +235,10 @@ def push_run(args, sdir, meta, st, story, ops):
     def record(skipped, complete):
         """The flow record (again: prepare dropped the request) and the decision line, which
         carries op_id and the result: a rerun, also after the journal is gone, logs no second.
-        `published` in the line of a done run tells that its publish ended (`ended_publish`)."""
+        `published` in the line of a done run tells that its publish ended (`ended_publish`). The
+        record of the request of a SIMPLE flow starts with an empty proof, and then the request is
+        read once (`prove_simple`): with no proof, no line says that the publish ended."""
+        nonlocal unproved
         url = (out['pr'] or {}).get('url')
         draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         if story and out['pushed']:
@@ -257,12 +258,17 @@ def push_run(args, sdir, meta, st, story, ops):
             except (FlowError, common.LockTimeout) as exc:
                 die(f'published, but could not record it in flow.json: {exc}')
         elif url:
+            proves = simple_flow(meta.get('flow')) is not None
             record_simple(meta.get('flow'), pr=url, branch=branch, base=base,
                           remote=out.get('remote'), session=sdir.name,
                           done=st.get('status') == 'done' and not replaced(),  # a draft of a failed run ends nothing
+                          **({'proof': {}} if proves else {}),
                           **({'draft': True} if reasons else {}),
                           # wanted, but a reused request stayed ready, or the host has no drafts
                           **({'ready': True} if reasons and not draft else {}))
+            if proves:
+                common.crash_point('publish.recorded')  # the flow is not done with no proof
+                unproved = prove_simple(meta['flow'], folder, host, url, base, local)
         because = '; '.join(reasons) if draft else ''
         text = (f"Opened {'draft ' if draft else ''}pull request {out['pr']['url']} "
                 f"({branch} into {base})" + (f' as a draft because: {because}' if because else '')
@@ -283,7 +289,8 @@ def push_run(args, sdir, meta, st, story, ops):
 
     def result_id(skipped):
         return journal.digest(local if out['pushed'] else None, (out['pr'] or {}).get('url'),
-                              st.get('status'), skipped, reasons)
+                              st.get('status'), skipped, reasons,
+                              *(['unproved'] if unproved else []))
 
     def logged(skipped):
         """True when the last result line of this operation is this result."""
@@ -301,13 +308,17 @@ def push_run(args, sdir, meta, st, story, ops):
             except (FlowError, common.LockTimeout) as exc:
                 die(f'published, but could not record it in flow.json: {exc}')
 
+    def proved():
+        """The result with why the request has no proof."""
+        return {**out, **({'proof_problem': unproved} if unproved else {})}
+
     def finish(skipped=None, note=None, complete=True, **extra):
         # note shows as skipped, outside result_id: a rerun has none and must find the old line
         out.update(extra, skipped=skipped or note)
         if j is None:  # stopped before any change: nothing to journal
             record(skipped, complete)
             end_flow(complete)
-            return emit(out)
+            return emit(proved())
         recorded = j.mark('record')
         j.step('record', lambda: record(skipped, complete))
         if recorded:  # stopped at the end: the request can be closed or replaced since then
@@ -315,7 +326,13 @@ def push_run(args, sdir, meta, st, story, ops):
         end_flow(complete)  # before the journal ends: a rerun after a kill does it too
         resumed = j.resumed
         j.finish()
-        emit(dict(out, resumed=True) if resumed else out)
+        emit(dict(proved(), resumed=True) if resumed else proved())
+
+    def no_request(reason, step=None):
+        """Record why the run of a SIMPLE flow has no request (`record_no_request`); reason."""
+        if not story:
+            record_no_request(meta.get('flow'), branch, mode, reason, step)
+        return reason
 
     def git(*argv, timeout=60, label=None):
         return common.run_quiet(['git', *argv], cwd=folder, timeout=timeout, label=label)
@@ -327,12 +344,12 @@ def push_run(args, sdir, meta, st, story, ops):
         except (OSError, UnicodeError) as exc:
             die(f'cannot read --body-file: {exc}')
     if mode == 'off':
-        return finish('publish --mode off: the user asked to keep the branch local')
+        return finish(no_request('publish --mode off: the user asked to keep the branch local'))
     tip = branch_tip(meta['repo'], branch)
     if not tip:
         return finish(f'the run made no branch {branch}')
     if branch == base:
-        return finish(f'the run worked on {base} itself: nothing to compare')
+        return finish(no_request(f'the run worked on {base} itself: nothing to compare'))
     at_end = getattr(args, 'at_end', False)  # the conductor ends the flow with a failed run
     decided = [sdir.name, st.get('status'), st.get('ended')]  # the run that decides on a draft
     try:
@@ -357,7 +374,10 @@ def push_run(args, sdir, meta, st, story, ops):
     out['backlog'], local = done['backlog'], done['tip']
     if out['backlog']:
         log_backlog(sdir, j.op_id, out['backlog'], branch)
-    _, ahead = git('rev-list', '--count', f'{base}..{local}')
+    code, ahead = git('rev-list', '--count', f'{base}..{local}')
+    if code != 0 and forced:  # else the flow would end with no request, as one with no commits
+        die(f'cannot compare {branch} with {base}, the base branch of the flow: {base} is not a '
+            'branch of this repository; make it again, then publish again')
     out['commits'] = int(ahead) if (ahead or '').isdigit() else None
     if not out['commits']:
         return finish(f'{branch} has no commits ahead of {base}')
@@ -381,7 +401,9 @@ def push_run(args, sdir, meta, st, story, ops):
     remote, url = git_remote(folder, recorded_remote)
     out['remote'] = remote
     if not remote:
-        return finish('the repository has no git remote')
+        return finish(no_request(
+            'the repository has no git remote',
+            f'add a remote (git remote add origin <url>), then run AP publish {sdir.name}'))
     def unreadable(why):
         """The server error line comes first: the conductor keeps only the start of a message."""
         die(f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: check the '
@@ -453,12 +475,20 @@ def push_run(args, sdir, meta, st, story, ops):
     if story:  # the commit this publish pushed, not a later push: design merge merges it
         out['published_sha'] = local
     if mode != 'pr':
+        no_request(f'publish mode {mode}: the branch is pushed, with no pull request')
         return finish()
+    host, why = prhost.pr_tool(folder, url)
+    no_tool = bool(why)
     if not story:
         if remote_sha(folder, remote, base) == '':
-            default = (default_branch(meta['repo']) or '').removeprefix('origin/')
-            base, base_why = default, f'{out["base"]} is not on {remote}: the default branch'
-            out.update(base=base, base_why=base_why)
+            if not forced:
+                default = (default_branch(meta['repo']) or '').removeprefix('origin/')
+                base, base_why = default, f'{out["base"]} is not on {remote}: the default branch'
+                out.update(base=base, base_why=base_why)
+            elif not why:
+                die(f'the base branch {base} of the flow is not on {remote}: the final pull '
+                    f'request goes only into it; push it (git push -u {remote} {base}) and publish '
+                    'again')
     title = args.title or asked.get('title') \
         or pr_title(st.get('plan_file') or meta['target'], branch)
     draft = bool(reasons)
@@ -469,8 +499,6 @@ def push_run(args, sdir, meta, st, story, ops):
         body = f'Implements `{Path(meta["target"]).name}` (autopilot run {sdir.name}).\n'
     if draft and not at_end:  # else `finalpr` writes why, and it takes that text away again
         body = body.rstrip('\n') + '\n\nDraft because:\n' + ''.join(f'- {r}\n' for r in reasons)
-    host, why = prhost.pr_tool(folder, url)
-    no_tool = bool(why)
 
     def remember(pr):
         """The identity of the request goes into flow.json at once: a later publish reads it."""
@@ -529,6 +557,10 @@ def push_run(args, sdir, meta, st, story, ops):
     except (prhost.PrLookupError, FlowError) as exc:
         die(str(exc))
     pr, skipped, note = made['pr'], made['skipped'], None
+    if why:
+        tool = prhost.TOOLS.get(host)
+        fix = f', or install and log in to {tool}, then run AP publish {sdir.name}' if tool else ''
+        no_request(why, f'open a pull request of {branch} into {base} on the host{fix}')
     # after the step: a draft of an older run, also one that the journal stored, becomes ready
     if story and not draft and pr and pr.get('draft'):
         skipped = prhost.mark_ready(folder, host, pr['url'])

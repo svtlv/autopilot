@@ -26,7 +26,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductend, conductgiveup, conductor, conductprompt, conductrec, conductsimple,
+    common, conductasks, conductend, conductgiveup, conductor, conductprompt, conductrec, conductsimple,
     conductstop, conductstory, control, finalpr, flowcmd, flowdone, flowreopen, flows, plancmd,
     prhost, publish, questions, remotes, retry, sessions, simplestory, supervisor, timing, wake)
 from autopilot_driver.patterns import (  # noqa: E402
@@ -545,6 +545,46 @@ class FailedRun(FailedCase):
         self.assertEqual(common.read_json(self.sdir / 'state.json')['status'], 'running')
 
 
+class DoneRunProof(FailedCase):
+    """A done run ends its flow only with a proof of its request (`conductsimple.publish_run`)."""
+
+    def publish_until_the_question(self, view):
+        """Passes while each read of the one request shows view; the question of the publish, and
+        the tries of its problem."""
+        with mock.patch.dict(os.environ, {'FAKE_PR_VIEW': view}):
+            for _ in range(8):
+                if self.story()['ask']:
+                    break
+                self.assertIsNone(self.step())
+        ask = self.story()['ask']
+        [q] = [q for q in flows.flow_questions(self.flow) if q['qid'] == ask['qid']]
+        info = flows.load_flow(self.flow)
+        self.assertEqual((ask['why'], info['state'], info['publish']['proof'], len(self.creates())),
+                         ('publish', 'active', {}, 1))
+        return q, len(self.problems()['publish']['tries'])
+
+    def is_proven(self, q):
+        self.answer(q, conductasks.TRY_AGAIN)
+        for _ in range(4):
+            if self.step():
+                break
+        info = flows.load_flow(self.flow)
+        self.assertEqual((info['state'], info['publish']['proof']['url'], len(self.creates())),
+                         ('done', info['publish']['pr'], 1))
+
+    def test_a_failed_read_gets_new_tries_and_then_the_question(self):
+        self.run_session('done')
+        q, tries = self.publish_until_the_question('fail')
+        self.assertGreater(tries, 1)
+        self.is_proven(q)
+
+    def test_a_wrong_proof_asks_with_no_new_try(self):
+        self.run_session('done')
+        q, tries = self.publish_until_the_question(json.dumps({'baseRefName': 'release'}))
+        self.assertEqual(tries, 1)
+        self.is_proven(q)
+
+
 class LaterEnd(FailedCase):
     """The request of a flow that ended with a failed run, at each later end."""
 
@@ -585,7 +625,8 @@ class LaterEnd(FailedCase):
         self.assertEqual(action, f'{prhost.REOPEN}: {url}')  # no publish by hand
 
     def test_a_merged_request_gives_the_step_of_the_owner(self):
-        url, action = self.refused_publish(state='merged')
+        # it was merged at an older commit, which does not have the commit of the run
+        url, action = self.refused_publish(state='merged', oid='0' * 40)
         self.assertEqual(action, f'open a new request of {self.BRANCH} into {self.branch} on the '
                                  f'host, then run the publish command again: {url}')
 
