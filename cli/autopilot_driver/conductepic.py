@@ -495,16 +495,30 @@ def no_proof(conductor, pr, sha, entry):
     return ask_epic(conductor, EPIC_USER)
 
 
-def unproved(conductor, info, saved, head, kind, why):
-    """The request at the end of the flow has no proof (`epicready.prove`): a failed read and an older
-    head wait, and the next pass reads again. A request that does not agree gets its problem and the
-    question `epic-user`. An open question of the epic step stays."""
+def read_proof(flow, info, pr, head):
+    """The last proof read of the request before the end (`epicready.prove`), as one try of the retry
+    rule (`publishretry.attempt`): a failed read and an older head wait for the delay of a new try."""
+    def call():
+        kind, found = epicready.prove(info, pr, head)
+        return (found, None) if kind == epicready.READY else (None, found)
+
+    return publishretry.attempt(
+        flow, EPIC, publishretry.proof_cause(head), call,
+        lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
+        own_only=True, what=None)
+
+
+def unproved(conductor, info, saved, head, got):
+    """The request at the end of the flow has no proof (got: the try of `read_proof`): a try that waits
+    changes nothing. With no try left, or for a request that does not agree, it gets its problem and
+    the question `epic-user`. An open question of the epic step stays."""
     flow, pr = conductor.flow, epicstory.pr_of(info)
     if saved['ask']:
         return wait_epic(conductor, saved['ask'])
-    if kind == epicready.WAIT:
+    if got.kind == publishretry.WAIT:
         stage(flow, epicstage.WAITING, f'{pr}: proof-read')
         return None
+    why = got.problem
     retry.problem(flow, PROOF, EPIC, head, why, skipped='the end of the flow',
                   action=f'correct the request on the host: {pr}')
     note(flow, 'the driver cannot prove the epic pull request', why)
@@ -518,9 +532,11 @@ def ready(conductor, info, saved, verdict, head):
     the end again. `ready to merge` is the news of a flow with no open problem only: a blocked story
     keeps the request a draft."""
     flow, pr = conductor.flow, epicstory.pr_of(info)
-    kind, found = epicready.prove(info, pr, head)
-    if kind != epicready.READY:
-        return unproved(conductor, info, saved, head, kind, found)
+    got = read_proof(flow, info, pr, head)
+    if got.kind != publishretry.DONE:
+        return unproved(conductor, info, saved, head, got)
+    conductpush.went_through(flow, EPIC)
+    found = got.out
     if (info.get('epic') or {}).get('proof') != found:
         with flows.edit_flow(flow) as fresh:
             fresh['epic']['proof'] = found

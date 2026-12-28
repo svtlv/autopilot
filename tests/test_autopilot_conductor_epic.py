@@ -1075,6 +1075,45 @@ class Proof(PushedCase):
         self.answer(q, TRY_AGAIN)
         self.is_proven()
 
+    def unread_at_the_end(self):
+        """A published request, then checks that pass and a proof read that fails: the reads."""
+        self.head_checks()
+        self.assertIsNone(self.go(2))
+        read, reads = prhost.read_host, []
+
+        def unread(folder, what, argv, kind):  # the read of the proof only
+            if what.startswith('request '):
+                reads.append(what)
+                raise prhost.PrLookupError(f'{prhost.LOOKUP_FAILED}: HTTP 502: Bad Gateway')
+            return read(folder, what, argv, kind)
+
+        patcher = mock.patch.object(prhost, 'read_host', unread)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.head_checks(run_check('SUCCESS'))
+        return patcher, reads
+
+    def test_a_failed_read_at_the_end_waits_for_the_delay_of_a_new_try(self):
+        autopilot_fence.limits(self, publish_retry_delay='1h')
+        _, reads = self.unread_at_the_end()
+        for _ in range(3):
+            self.assertIsNone(self.step())
+        self.assertEqual((len(reads), self.flow_proof()[0], self.open_questions()),
+                         (1, 'active', []))
+
+    def test_a_failed_read_at_the_end_asks_after_the_last_try(self):
+        patcher, reads = self.unread_at_the_end()
+        for _ in range(5):
+            if self.open_questions():
+                break
+            self.assertIsNone(self.step())
+        why, q = self.epic_ask()
+        self.assertEqual((why, len(reads), self.flow_proof()[0]), ('epic-user', 2, 'active'))
+        self.assertIn('cannot prove', q['question'])
+        patcher.stop()
+        self.answer(q, TRY_AGAIN)
+        self.is_proven()
+
     def test_an_epic_with_no_request_tool_is_not_complete(self):
         why = 'pushed only: install and log in to gh to open the pull request'
         with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):

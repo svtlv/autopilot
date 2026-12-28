@@ -695,6 +695,27 @@ class Open(CommandCase):
             self.resume_flow()
         self.assertEqual((self.state_of_flow(), self.starts), ('stopped', []))
 
+    def test_an_answer_that_a_kill_stopped_is_delivered_by_the_resume(self):
+        self.pause()
+        qid = self.ask()
+        with mock.patch.object(delivery, 'deliver', side_effect=RuntimeError('killed')), \
+                self.assertRaisesRegex(RuntimeError, 'killed'):
+            self.answer(qid, 1)  # the stop answer: its journal stays open
+        self.assertEqual(self.resume_flow()['state'], 'active')
+        self.assertEqual((self.question(qid)['state'], self.info()['superseded']),
+                         ('answered', [qid]))
+
+    def test_a_takeover_during_a_resume_wins(self):
+        self.pause()
+
+        def take(flow):
+            with flows.edit_flow(flow) as info:
+                info['taken_over'] = '20261228-000000-other'
+        with mock.patch.object(flowresume, 'restart_times', take), \
+                self.assertRaisesRegex(flows.FlowError, 'took over'):
+            self.resume_flow()
+        self.assertEqual((self.state_of_flow(), self.starts), ('paused', []))
+
     def test_a_conductor_that_does_not_start_is_named_and_the_flow_stays_open(self):
         self.halted()
         with mock.patch.object(conductlaunch, 'start', side_effect=OSError('no launch')):

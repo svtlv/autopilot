@@ -169,6 +169,11 @@ def sync_cause(info):
     return f'sync-{epic_cause(info)}'
 
 
+def proof_cause(head):
+    """The cause of the last proof read of the final request before the end, for the head `head`."""
+    return f'proof-{head}'
+
+
 def epic_words(info, what='the publish of {} did not end'):
     """The words of the problem of a publish of the epic, for `attempt`: what happened to its branch, and
     the reason."""

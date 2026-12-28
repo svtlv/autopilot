@@ -96,7 +96,8 @@ def wait_epic(conductor, asked):
     conductrec.note_answer(flow, EPIC, asked.get('why'), conductanswer.by_of(q))
     info = flows.load_flow(flow)
     why, head = asked.get('why'), epicstory.head_of(info)
-    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info)):
+    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info),
+                  publishretry.proof_cause(head)):
         retry.renew(flow, publishretry.STEP, EPIC, cause)  # before the clear
     epicdirty.renew(flow, info)
     if why in (CI, MERGE, EPIC_USER):

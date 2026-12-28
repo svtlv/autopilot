@@ -39,8 +39,8 @@ Rules:
 - A refusal writes nothing: a flow that is done, still pausing or stopping or not held, one with a
   merged final request, one with a lost integration branch and one whose epic another flow took
   over (`steps.owner_problem`). Only the check before the process lock reads the host and Git.
-- From the check of the owner until `flow.json` is `active`, it holds git_lock: a takeover holds
-  it too. Nothing inside takes git_lock again.
+- The write of `active` holds git_lock and checks the owner again: a takeover holds it too. The
+  steps before it hold no git_lock, because the queue sweep can take an operation lock.
 - A stop or a pause that comes during a resume wins: the flow stays held. Before the flow opens,
   the resume fails. Later, it ends with no conductor.
 - No refused change request and no stopped side task starts again: the output names them.
@@ -118,15 +118,14 @@ def resume_flow(flow):
                                       f'resume --flow {flow} again in a moment') from None
             return report(flow, {'conductor': 'running'}, 'the conductor finishes the resume')
         try:
-            with gitlock.git_lock(flow):  # a takeover cannot come before the flow is `active`
-                info = flows.require_flow(flow)  # again: another resume can come first
-                why = refusal(info) or steps.owner_problem(info)
-                if why:
-                    raise flows.FlowError(why)
-                if info.get('state') in flows.HELD_STATES:
-                    open_flow(flow)
+            info = flows.require_flow(flow)  # again: another resume can come first
+            why = refusal(info) or steps.owner_problem(info)
+            if why:
+                raise flows.FlowError(why)
+            if info.get('state') in flows.HELD_STATES:
+                open_flow(flow)
         except flows.FlowError:
-            flowcmd.settle_stop(flow)  # a stop or a pause during the resume waited for git_lock
+            flowcmd.settle_stop(flow)  # a stop or a pause can come during the resume
             raise
         done = finish(flow)
     if flows.load_flow(flow)['state'] in flows.HELD_STATES:  # it came while the sessions resumed
@@ -155,13 +154,17 @@ def open_flow(flow):
     common.crash_point('resume.times')
     watchdogjob.session_start(common.flow_dir(flow))  # it can end during a long pause
     common.crash_point('resume.watchdog')
-    with flows.edit_flow(flow) as info:
-        if halt_time(info) != halted:
-            raise flows.FlowError(f'flow {flow} got a new stop or pause during its resume: it '
-                                  'stays held')
-        info.update(state='active', reopened=common.now())
-        for key in ('stop', 'result', 'reported'):
-            info.pop(key, None)
+    with gitlock.git_lock(flow):  # a takeover cannot come before the flow is `active`
+        why = steps.owner_problem(flows.require_flow(flow))
+        if why:
+            raise flows.FlowError(why)
+        with flows.edit_flow(flow) as info:
+            if halt_time(info) != halted:
+                raise flows.FlowError(f'flow {flow} got a new stop or pause during its resume: it '
+                                      'stays held')
+            info.update(state='active', reopened=common.now())
+            for key in ('stop', 'result', 'reported'):
+                info.pop(key, None)
     common.crash_point('resume.opened')
     flowcmd.flow_note(flow, RESUMED_NOTE, 'the owner resumed it', by='user')
 

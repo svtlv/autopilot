@@ -2766,8 +2766,10 @@ request** line with `ready to merge`, or with the last line and its reason.
    needs the merge state `clean`. A result with no proof (`ciwait.NO_PROOF`),
    also with no `gh` or `glab`, writes a problem and asks `epic-user`.
 5. At `ready`, the conductor reads the request one more time (`epicready.prove`).
-   A failed read and an older head of an open request wait. A request that does not agree
-   writes a problem and asks `epic-user`. With the proof, `flowend.close` ends the flow:
+   A failed read and an older head of an open request are a failed try of the publish
+   retry rule (`publish_retries`, `publish_retry_delay`): no new read comes before the delay
+   ends. With no try left, and for a request that does not agree, it writes a problem and asks
+   `epic-user`. With the proof, `flowend.close` ends the flow:
    `FLOW done`. A live session keeps it open with one note and no question. A
    missing approval is `ready` too: it is no problem, so the request stays a
    normal one.
@@ -3356,7 +3358,7 @@ short time after a push. A merged request with an older head does not wait: it g
 |---|---|
 | `publish_epic` and `push_run` | The result has `proof_problem`. A SIMPLE publish logs no `published` line and does not close the flow |
 | `conductepic.open_request` and `conductsimple.publish_run` | A failed try of the retry rule ("The publish and its request"): a temporary error gets new tries. After the last one, or at once for another result, a question: `epic-user` with a text about the proof, or `publish` |
-| `conductepic.ready` | It reads the proof again before the end. A failed read or an older head waits. Another result asks `epic-user` |
+| `conductepic.ready` | It reads the proof again before the end. A failed read or an older head is a failed try of the retry rule: it waits for the delay, and after the last try it asks `epic-user`. Another result asks `epic-user` at once |
 | `flowdone.publish_done`, `epic_published` and `close_epic` | False: the flow is not finished, also after a kill |
 
 **Note:** a failed read and an older head count as temporary errors (`prhost.temporary`).
@@ -3405,7 +3407,7 @@ reads it while it holds `git_lock`, which the takeover holds too:
 
 | Caller | Refused |
 |---|---|
-| `flow resume` | The resume. It holds `git_lock` until the flow is `active` |
+| `flow resume` | The resume. It reads it first with no lock, and again under `git_lock` for the write of `active`. The steps between hold no `git_lock`: the queue sweep can finish an answer, which takes an operation lock |
 | `design worktree`, `design merge`, `design publish`, the base merge (`epicsync`) | The command |
 | The request from the pushed commits and the text of the request (`finalpr`) | The write on the host |
 | `publish` of a story | The publish. It takes `git_lock`, then the publish lock, and checks |
