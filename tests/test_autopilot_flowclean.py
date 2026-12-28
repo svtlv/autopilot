@@ -10,6 +10,9 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shlex
+import subprocess
 import sys
 import threading
 import unittest
@@ -25,7 +28,7 @@ from test_autopilot_mergeproof import RemovalCase, save  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cli, common, conductprompt, conductrec, creation, endpass, epicdirty, finalpr, flowclean, flowcmd,
-    flowdone, flowend, flowreopen, flows, prhost, questions, removal, side, steps)
+    flowdone, flowend, flowreopen, flows, flowtext, prhost, questions, removal, report, side, steps)
 
 URL = 'https://github.com/o/r/pull/11'
 
@@ -68,6 +71,13 @@ class CleanCase(CreationCase):
 
     def kept(self, flow, branch):
         return self.entry(flow, branch).get('cleanup', {}).get('keep')
+
+    def problems(self):
+        """{subject: action} of the problems of the clean-up in the report of the flow."""
+        data = report.report_data(self.flow)
+        found = {row['subject']: row['action'] for row in data['problems'] if row['class'] == 'cleanup'}
+        self.assertLessEqual(set(found.values()), set(data['owner_actions']))
+        return found
 
     def during(self, command, call):
         """Clean the flow, and start call in a thread while `git <command>` runs: it must wait for
@@ -197,12 +207,14 @@ class Epic(EpicCase):
         self.assertIn('story 2 is blocked: a requeue needs its work', said['2'])
         self.assertIn(f'side task {task} is stopped: close it with side done', said[task])
         self.assertEqual(self.kept(self.flow, two[1]), 'open')
+        self.assertEqual(list(self.problems()), [f'side-{task}'])  # a requeue needs story 2
         self.merged_on_host()
         out = flowclean.clean(self.flow)
         self.assertEqual(self.rows(out), {'2': (False, 'unmerged'), task: (False, 'open'),
                                           'epic': (True, None)})
         self.assertEqual(self.there(*two), (True, True, True))  # it holds the only copy of the work
         self.assertTrue(folder.is_dir())  # its subagent can still work there
+        self.assertEqual(sorted(self.problems()), ['2', f'side-{task}'])
 
     def test_a_closed_request_and_a_host_that_nobody_can_read_remove_nothing(self):
         sid, folder, _ = self.side(self.flow, commit=False)
@@ -244,15 +256,69 @@ class Epic(EpicCase):
         epic = flows.load_flow(self.flow)['epic']['worktree']
         self.assertEqual(flows.load_flow(self.flow)['unrecorded'], [
             {'kind': 'story', 'id': '1', 'branch': self.one[1], 'folder': str(self.one[0]),
-             'code': 'no-record'},
+             'code': 'no-record', 'left': list(removal.PARTS), 'remote': 'origin'},
             {'kind': 'epic', 'id': 'epic', 'branch': EPIC, 'folder': epic, 'code': 'request'}])
-        self.removed(self.one[0])  # the owner removes the story by hand
-        git(self.repo, 'branch', '-D', self.one[1])
-        git(self.repo, 'push', '-q', str(self.remote), f':refs/heads/{self.one[1]}')
+        # the owner removes the story by hand, with the commands of the report
+        for command in re.findall(r'git -C .+?(?=\. |, |$)', self.problems()['1']):
+            subprocess.run(shlex.split(command), check=True, capture_output=True)
+        self.assertEqual(self.there(*self.one), (False, False, False))
         flowclean.clean(self.flow)
+        self.assertEqual(self.problems(), {})
         info = flows.load_flow(self.flow)
         self.assertEqual([row['id'] for row in info['unrecorded']], ['epic'])
         self.assertTrue(info['steps']['1']['cleaned'])
+
+
+class Report(EpicCase):
+    """The report of the flow after the clean-up."""
+
+    def rows(self):
+        return {row['subject']: (row['state'], row['merged'], row['reason'])
+                for row in report.report_data(self.flow)['cleanup']}
+
+    def conflict(self, sha):
+        """The last conflict of the epic was with the commit sha of the base."""
+        story = conductrec.story(None, 'epic')
+        conductrec.update_story(self.flow, 'epic', progress=conductrec.stage_progress(
+            story, conflict={'story': 'a', 'epic': sha}))
+
+    def test_a_final_worktree_that_stays_after_the_merge_needs_the_owner(self):
+        self.on_host(('commit', '-q', '--allow-empty', '-m', 'not in the epic'))
+        git(self.repo, 'fetch', '-q', 'origin')
+        self.conflict(git(self.repo, 'rev-parse', f'origin/{self.branch}'))
+        self.end()
+        flowclean.clean(self.flow)
+        self.assertEqual((self.problems(), self.rows()['epic'][:2]), ({}, ('kept', False)))
+        self.merged_on_host()
+        real = removal.git
+
+        def fails(repo, *args, **kwargs):
+            return (1, 'busy') if args[:2] == ('worktree', 'remove') else real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', fails):
+            flowclean.clean(self.flow)
+        self.assertEqual(self.rows()['epic'],
+                         ('kept', True, 'Git or the system refused the removal'))
+        self.assertIn(f'run AP flow cleanup --flow {self.flow}', self.problems()['epic'])
+        flowclean.clean_flow(self.flow)
+        self.assertEqual((self.problems(), set(self.rows().values())), ({}, {('removed', True, None)}))
+        self.assertFalse(self.local(EPIC))
+        self.assertEqual(report.report_data(self.flow)['conflicts'],
+                         [{'story': 'epic', 'resolved': False}])
+
+    def test_the_views_of_a_flow_work_after_its_last_clean_up(self):
+        self.conflict(git(self.repo, 'rev-parse', self.branch))
+        self.end('merged')
+        self.merged_on_host()
+        flowclean.clean(self.flow)
+        self.assertEqual(self.there(self.epic_wt(self.flow), EPIC), (False, False, False))
+        self.assertEqual(self.ap('flow', 'status', '--flow', self.flow)['state'], 'done')
+        out = self.ap('flow', 'next', '--flow', self.flow, '--timeout', '0', '--json')
+        self.assertEqual((out['state'], 'done' in flowtext.flow_text(out)), ('done', True))
+        data = self.ap('report', '--flow', self.flow)
+        self.assertEqual((data['result'], data['pull_request']['url'], data['problems']),
+                         ('complete', URL, []))
+        self.assertEqual(data['conflicts'], [{'story': 'epic', 'resolved': True}])  # its branch is gone
+        self.assertNotIn('commits', data['git'])
 
 
 class Races(EpicCase):
@@ -463,6 +529,25 @@ class Driver(EpicCase):
         self.assertEqual(self.there(*self.one), (False, False, False))
         self.assertEqual(flows.load_flow(self.flow)['result'], 'complete')
 
+    def test_a_kept_worktree_is_a_problem_of_the_report_and_not_of_the_request(self):
+        note = self.one[0] / 'note.txt'
+        note.write_text('not committed\n', encoding='utf-8')
+        task, _, branch = self.side(self.flow, commit=False)
+        out = flowcmd.publish_design(self.flow)
+        data = report.report_data(self.flow)
+        self.assertEqual((out['pr']['draft'], data['pull_request']['draft'], data['result']),
+                         (False, False, 'complete'))
+        self.assertEqual({row['subject']: (row['branch'], row['state'], row['merged'])
+                          for row in data['cleanup']}, {
+            'epic': (EPIC, 'kept', False), '1': (self.one[1], 'kept', True),
+            f'side-{task}': (branch, 'removed', True)})
+        self.assertNotIn('write it', repr(data))  # the brief
+        self.assertIn(f'git -C {shlex.quote(str(self.one[0]))} status', self.problems()['1'])
+        self.assertEqual(list(self.problems()), ['1'])
+        note.unlink()
+        flowclean.clean_flow(self.flow)
+        self.assertEqual(self.problems(), {})  # the removal ends the row
+
     def test_the_request_from_the_pushed_commits_comes_after_the_clean_up(self):
         epic = self.epic_wt(self.flow)
         (epic / 'notes.txt').write_text('not committed\n', encoding='utf-8')
@@ -559,6 +644,9 @@ class Simple(CleanCase):
                 self.assertEqual(self.entry(self.flow, RUN_BRANCH)['cleanup'],
                                  {'keep': 'deliverable'})
                 self.assertFalse(folder.is_dir())
+                rows = {row['subject']: row['state'] for row in report.report_data(self.flow)['cleanup']}
+                self.assertEqual((rows, self.problems()),
+                                 ({'simple': 'deliverable', f'side-{sid}': 'removed'}, {}))
                 with flows.edit_flow(self.flow) as info:  # with no publish, the choice counts
                     info.pop('no_request', None)
                     info['publish_choice']['mode'] = 'off'

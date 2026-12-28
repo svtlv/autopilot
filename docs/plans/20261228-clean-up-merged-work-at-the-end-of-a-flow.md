@@ -175,22 +175,23 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 ### Task 6: Report
 
 **Files:**
-- Modify: `cli/autopilot_driver/reportfacts.py`, `termreport.py`, `flowclean.py`, `plugin/skills/autopilot/references/report.md`, `plugin/skills/autopilot/references/driver.md`, `tests/test_autopilot_report.py`
+- Create: `cli/autopilot_driver/cleanfacts.py`
+- Modify: `cli/autopilot_driver/reportfacts.py`, `termreport.py`, `termwatch.py`, `flowclean.py`, `removal.py`, `epicstory.py`, `plugin/skills/autopilot/references/report.md`, `plugin/skills/autopilot/references/driver.md`, `tests/test_autopilot_report.py`, `tests/test_autopilot_flowclean.py`, `tests/test_autopilot_termwatch.py`
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] Add the field `cleanup` to the report: subject, why it was made, branch, worktree, merged, removed or kept, reason.
-- [ ] For each kept resource, add a row to `problems` (class `cleanup`): what it is, the reason and the exact step of the owner. The step goes to `owner_actions`. A later removal ends the row.
-- [ ] Give no row for the request branch and worktree while the request is not merged, or for work that a requeue needs. A flow that did not end gives no row.
-- [ ] The clean-up saves that the final request is merged. After the merge, give a row for the final branch or worktree that stays, with the reason and the exact step of the owner.
-- [ ] Show the deliverable of a `push` or `off` flow in the field `cleanup` as the deliverable. Give it no problem row.
-- [ ] Give each action a command that the driver or Git accepts. Side work shows ids and fixed text only.
-- [ ] Show the part in the terminal report. Name side subjects as side tasks, not as stories.
-- [ ] Before the clean-up removes the epic branch, save the result of `reportfacts.epic_has` for the conflict commit. `conflict_rows` reads this result. A removed branch alone does not resolve a conflict.
-- [ ] Write tests: a kept worktree is in the problems and in the owner actions, the request is no draft and the result is `complete`. Removed items are listed. No brief appears.
-- [ ] Write tests: a removal of the final branch or worktree that fails after the merge, an epic conflict that stays unresolved after the clean-up, the deliverable of a `push` flow.
-- [ ] Check that `flow status`, `flow next` and `report` work after the final clean-up.
-- [ ] Run the tests of the changed modules. They must pass before task 7.
+- [x] Add the field `cleanup` to the report: subject, why it was made, branch, worktree, merged, removed or kept, reason.
+- [x] For each kept resource, add a row to `problems` (class `cleanup`): what it is, the reason and the exact step of the owner. The step goes to `owner_actions`. A later removal ends the row.
+- [x] Give no row for the request branch and worktree while the request is not merged, or for work that a requeue needs. A flow that did not end gives no row.
+- [x] The clean-up saves that the final request is merged. After the merge, give a row for the final branch or worktree that stays, with the reason and the exact step of the owner.
+- [x] Show the deliverable of a `push` or `off` flow in the field `cleanup` as the deliverable. Give it no problem row.
+- [x] Give each action a command that the driver or Git accepts. Side work shows ids and fixed text only.
+- [x] Show the part in the terminal report. Name side subjects as side tasks, not as stories.
+- [x] Before the clean-up removes the epic branch, save the result of `reportfacts.epic_has` for the conflict commit. `conflict_rows` reads this result. A removed branch alone does not resolve a conflict.
+- [x] Write tests: a kept worktree is in the problems and in the owner actions, the request is no draft and the result is `complete`. Removed items are listed. No brief appears.
+- [x] Write tests: a removal of the final branch or worktree that fails after the merge, an epic conflict that stays unresolved after the clean-up, the deliverable of a `push` flow.
+- [x] Check that `flow status`, `flow next` and `report` work after the final clean-up.
+- [x] Run the tests of the changed modules. They must pass before task 7.
 
 ### Task 7: Update documentation and versions
 

@@ -24,6 +24,9 @@ The helpers below give such a path one answer for a story of `steps` and for the
                    remote and the base, with the failed checks or the conflict files of the caller
     words          the words of a text for the user: `, the epic`, or `, story <id>`
     fixed          the check of a `merge-conflict` fix of the epic (below)
+    epic_has       has `epic/<slug>` a commit?
+    conflict_solved  has the epic the commit of its last conflict? `keep_conflict` saves the answer
+                   before the clean-up removes the branch
     not_pushed     the reason class when the branch on the remote does not have a commit of a fix
 
 The fix of a conflict of the epic is a merge of the base into `epic/<slug>` in the epic worktree
@@ -36,13 +39,16 @@ Note: each step reads the real state and changes none of it, except the fetch of
 repository (the commit of the base must be there for the ancestor check). A lost network is
 `lookup` (no result yet), never a wrong fix.
 
-Layer: it imports `common`, `flows` and `remotes`. `simplestory` and `decidecheck` import it.
+Layer: it imports `common`, `flows` and `remotes`. `simplestory`, `decidecheck`, `flowclean` and
+`reportfacts` import it.
 """
+import os
 from pathlib import Path
 
 from . import common, flows, remotes
 
 EPIC_ID = 'epic'  # the story id of the final pull request in conductor.json
+CONFLICT = 'conflict'  # of `epic` in flow.json: {commit, resolved}, from `keep_conflict`
 
 
 def is_epic(sid):
@@ -106,6 +112,33 @@ def facts(info, checks=None, conflicts=None):
     return {'pr': pr_of(info), 'branch': epic.get('branch'), 'worktree': worktree_of(info),
             'remote': epic.get('remote'), 'base': (info or {}).get('base_branch') or epic.get('base'),
             'checks': checks, 'conflicts': conflicts}
+
+
+def epic_has(info, sha):
+    """True when `epic/<slug>` holds the commit sha. Each worktree has the branches of the
+    repository, so this also works after the clean-up of the epic worktree."""
+    branch, repo = (info.get('epic') or {}).get('branch'), info.get('repo')
+    if not (sha and branch and repo and os.path.isdir(repo)):
+        return False
+    return common.run_quiet(
+        ['git', 'merge-base', '--is-ancestor', sha, f'refs/heads/{branch}'], cwd=repo)[0] == 0
+
+
+def conflict_solved(info, sha):
+    """True when the epic has sha, the commit of its last conflict: in its branch now, or at the time
+    of `keep_conflict`. A removed branch says nothing about the conflict."""
+    kept = (info.get('epic') or {}).get(CONFLICT) or {}
+    return bool(kept.get('commit') == sha and kept.get('resolved')) or epic_has(info, sha)
+
+
+def keep_conflict(info, sha):
+    """Put into info (flow.json, under its lock) if the epic has sha, the commit of its last conflict
+    (None: it had none): True for a new fact. The clean-up calls it before it removes the branch."""
+    kept = {'commit': sha, 'resolved': conflict_solved(info, sha)} if sha else None
+    if not kept or info['epic'].get(CONFLICT) == kept:
+        return False
+    info['epic'][CONFLICT] = kept
+    return True
 
 
 def words(sid):

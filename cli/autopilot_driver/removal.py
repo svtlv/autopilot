@@ -270,6 +270,8 @@ class Removal:
         unproved = len(self.reasons)
         self.look()
         if not self.entry or len(self.reasons) > unproved:
+            if not unproved:  # the work stays, but it is merged: the report says so
+                self.record.cleaned(**self.proofs)
             return self.result()
         if unproved:  # the branches stay, and so does a folder that holds something
             if self.empty or not self.there:

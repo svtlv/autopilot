@@ -6,6 +6,8 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -19,8 +21,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    account, askdeadline, chataccount, cicommit, common, conductrec, epicstory, flows, questions,
-    report, reportfacts, retry, routerlog, termreport, timing)
+    account, askdeadline, chataccount, cicommit, cleanfacts, cli, common, conductrec, epicstory,
+    flowclean, flows, questions, removal, report, reportfacts, retry, routerlog, side, termreport,
+    termwatch, timing)
 
 
 class FlowReport(FlowRepo):
@@ -245,7 +248,34 @@ class Facts(FlowRepo):
         git(self.repo, 'branch', '-f', 'epic/x', base)  # the merge of the base is done
         self.assertEqual(rows(), [('1', True), ('2', False), ('epic', True)])
         gone = {'epic': {'branch': 'epic/x'}, 'repo': str(self.repo / 'gone')}
-        self.assertFalse(reportfacts.epic_has(gone, base))  # no repository folder, no proof
+        self.assertFalse(epicstory.epic_has(gone, base))  # no repository folder, no proof
+
+    def test_a_removed_epic_branch_does_not_change_the_answer_of_its_conflict(self):
+        git(self.repo, 'branch', 'epic/x')
+        old = git(self.repo, 'rev-parse', 'HEAD')
+        self.write('base.txt', 'base\n')
+        git(self.repo, 'add', '.')
+        git(self.repo, 'commit', '-qm', 'base')
+        new = git(self.repo, 'rev-parse', 'HEAD')
+
+        def conflict(sha):
+            story = conductrec.story(None, 'epic')
+            conductrec.update_story(self.flow, 'epic', progress=conductrec.stage_progress(
+                story, conflict={'story': 'a', 'epic': sha}))
+        for sha, resolved in ((old, True), (new, False)):
+            with self.subTest(resolved=resolved):
+                git(self.repo, 'branch', '-f', 'epic/x', old)
+                conflict(sha)
+                with flows.edit_flow(self.flow) as info:
+                    info['epic'] = {'branch': 'epic/x'}
+                    self.assertFalse(epicstory.keep_conflict(info, None))  # it had no conflict
+                    self.assertTrue(epicstory.keep_conflict(info, sha))
+                git(self.repo, 'branch', '-D', 'epic/x')
+                with flows.edit_flow(self.flow) as info:  # the clean-up again, after a kill
+                    self.assertFalse(epicstory.keep_conflict(info, sha))
+                self.assertEqual(self.facts()['conflicts'], [{'story': 'epic', 'resolved': resolved}])
+        conflict(old)  # the saved answer is of another conflict
+        self.assertEqual(self.facts()['conflicts'], [{'story': 'epic', 'resolved': False}])
 
     def test_the_ci_records_give_the_retries_and_the_required_checks_and_approvals(self):
         self.steps(s1={'state': 'done', 'pr': PR(1), 'published_sha': 'a1'},
@@ -301,6 +331,190 @@ class Facts(FlowRepo):
         self.assertEqual(
             (data['result'], data['pull_request'], data['checks'], data['checks_unread']),
             ('incomplete', {'url': PR(5), 'draft': True, 'reason': reportfacts.ASKED}, [], True))
+
+
+AP_RE = re.compile(r'\bAP (.+?)(?=,|\.(?: |$)|:| again\b| and (?:AP|run)\b|$)')
+CODES = {value for module, names in (
+    (removal, 'NO_RECORD OTHER_OWNER CHECKOUT ELSEWHERE OTHER_BRANCH CHANGES INSIDE UNMERGED NO_TARGET '
+              'MOVED BUSY FAILED REUSED SESSION USED UNREAD'),
+    (flowclean, 'REQUEST OPEN CLOSED UNREAD NO_HOST DELIVERABLE BUSY'), (cleanfacts, 'TAKEN'))
+    for value in (getattr(module, name) for name in names.split())}
+
+
+class CleanUp(FlowRepo):
+    """`cleanfacts`: the clean-up in the report of a flow, from its records."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = flows.start_flow('complex', 'add caching', str(self.repo))['flow']
+        self.set(state='done', epic={'branch': 'epic/x', 'pr': PR(9), 'remote': 'origin'}, steps={
+            sid: {'title': sid, 'state': state, 'depends_on': []}
+            for sid, state in (('1', 'done'), ('2', 'blocked'))})
+
+    def set(self, **fields):
+        with flows.edit_flow(self.flow) as info:
+            info.update(fields)
+
+    def entry(self, kind, sid, branch, remote=True, **cleanup):
+        """A creation record with this clean-up. A space in the folder needs quotes in a command."""
+        return {'kind': kind, 'id': sid, 'repo': str(self.repo), 'git_dir': '/r/.git',
+                'branch': branch, 'branch_state': 'made', 'folder': f'/work of/{sid}',
+                'worktree_state': 'made', 'cleanup': cleanup,
+                **({'remote': {'name': 'origin', 'state': 'made'}} if remote else {})}
+
+    def stays(self, code, **more):
+        return dict.fromkeys(removal.PARTS, code) | more
+
+    def data(self, *entries, **fields):
+        self.set(made=list(entries), **fields)
+        data = report.report_data(self.flow)
+        json.dumps(data)
+        return data
+
+    def merged(self):
+        self.set(final_merge={'url': PR(9), 'head': 'a1', 't': 1})
+
+    def test_the_rows_say_what_went_and_what_stays_with_the_reason(self):
+        proof = {'by': 'ancestor', 'target': 'epic/x', 'commit': 'a1'}
+        data = self.data(
+            self.entry('epic', 'epic', 'epic/x', keep='request'),
+            self.entry('story', '1', 's/1', proof=proof, worktree='removed', remote_branch='gone',
+                       local_branch='removed'),
+            self.entry('story', '2', 's/2', keep='open'),
+            self.entry('run', 'simple', 'old', remote=False, **self.stays('unmerged')),
+            self.entry('side', 's1', 'side/1', proof=proof, worktree='removed', local_branch='removed',
+                       remote_branch='reused'))
+        self.assertEqual(list(data['cleanup'][0]), ['subject', 'made_for', 'branch', 'worktree', 'merged',
+                                                    'state', 'left', 'reason'])
+        parts = list(removal.PARTS)
+        self.assertEqual([tuple(row.values()) for row in data['cleanup']], [
+            ('epic', 'the integration branch of the epic', 'epic/x', '/work of/epic', False, 'kept',
+             parts, cleanfacts.REASONS['request']),
+            ('1', 'story 1', 's/1', '/work of/1', True, 'removed', [], None),
+            ('2', 'story 2', 's/2', '/work of/2', False, 'kept', parts, cleanfacts.REASONS['open']),
+            ('simple', 'an older run of the flow', 'old', '/work of/simple', False, 'kept',
+             ['worktree', 'local_branch'], cleanfacts.REASONS['unmerged']),
+            ('side-s1', 'side task s1 (worktree)', 'side/1', '/work of/s1', True, 'kept',
+             ['remote_branch'], cleanfacts.REASONS['reused'])])
+        self.assertEqual([(row['id'], row['class'], row['subject'], row['state'])
+                          for row in data['problems']], [
+            ('cleanup:simple:old', 'cleanup', 'simple', 'open'),
+            ('cleanup:side-s1:side/1', 'cleanup', 'side-s1', 'open')])
+        self.assertEqual([row['what'] for row in data['problems']], [
+            'the worktree and the local branch of an older run of the flow stay: it has commits that '
+            'are not merged',
+            'the remote branch of side task s1 (worktree) stays: the flow did not make it'])
+        self.assertEqual([row['names'] for row in data['problems']],
+                         [['old', '/work of/simple'], ['side/1']])
+        self.assertEqual(data['owner_actions'], [row['action'] for row in data['problems']])
+        self.assertEqual((data['result'], data['pull_request']['draft']), (None, False))
+        text = termreport.render(data, flows.load_flow(self.flow))
+        self.assertIn('Clean-up:\n- Epic: epic/x · kept · not merged · the final pull request or a '
+                      'requeue needs it\n- Story 1: s/1 · removed · merged\n', text)
+        self.assertIn('\n- Side task s1: side/1 · kept · merged · the flow did not make it\n', text)
+        self.assertRegex(text, r'\nSide task s1  open   none   the remote branch of side task s1')
+
+    def test_only_an_ended_flow_and_work_that_nobody_needs_have_a_problem(self):
+        rows = (self.entry('epic', 'epic', 'epic/x', **self.stays('changes')),
+                self.entry('story', '2', 's/2', **self.stays('unmerged')),
+                self.entry('story', '1', 's/1'))  # the clean-up failed: it has no result
+
+        def subjects():
+            data = self.data(*rows)
+            return [row['subject'] for row in data['problems']]
+        self.assertEqual(subjects(), ['1'])
+        for state in ('active', 'paused', 'stopped'):
+            self.set(state=state)
+            self.assertEqual(subjects(), [])
+        self.assertEqual([row['reason'] for row in report.report_data(self.flow)['cleanup']], [
+            cleanfacts.REASONS['changes'], cleanfacts.REASONS['unmerged'], cleanfacts.NOT_ENDED])
+        self.set(state='done')
+        self.merged()  # no requeue is possible any more
+        self.assertEqual(subjects(), ['epic', '2', '1'])
+        self.assertEqual([row['reason'] for row in report.report_data(self.flow)['cleanup']][-1],
+                         cleanfacts.NO_TRY)
+        self.set(epic={'branch': 'epic/x', 'pr': PR(10)})  # the merge was of another request
+        self.assertEqual(subjects(), ['1'])
+
+    def commands(self, action):
+        """Each command of the driver in the action: the parser of the CLI takes it."""
+        found = [shlex.split(text) for text in AP_RE.findall(action)]
+        for argv in found:
+            cli.build_parser().parse_args(argv)
+        self.assertNotIn('AP ', termwatch.CHAT_COMMAND_RE.sub('autopilot ', action))
+        return found
+
+    def test_each_reason_code_has_a_text_and_a_step_with_a_command(self):
+        self.assertEqual(set(cleanfacts.REASONS), CODES)
+        self.assertLessEqual(set(cleanfacts.STEPS), CODES)
+        self.assertEqual(tuple(cleanfacts.PARTS), removal.PARTS)
+        self.merged()
+        again = ['flow', 'cleanup', '--flow', self.flow]
+        for code in sorted(CODES - {cleanfacts.DELIVERABLE, cleanfacts.TAKEN}):
+            with self.subTest(code=code):
+                data = self.data(self.entry('story', '1', 's/1', sessions=['20261201-1-run-a'],
+                                            **self.stays(code)))
+                [row] = data['problems']
+                self.assertIn(cleanfacts.REASONS[code], row['what'])
+                self.assertIn(again, self.commands(row['action']))
+                self.assertNotRegex(row['action'], r'[{}]|None')
+                if '/work of/1' in row['action']:
+                    self.assertIn("'/work of/1'", row['action'])
+        self.assertIn(['stop', '20261201-1-run-a'], self.commands(self.data(self.entry(
+            'story', '1', 's/1', sessions=['20261201-1-run-a'],
+            **self.stays('session')))['problems'][0]['action']))
+        [row] = self.data(self.entry('story', '1', 's/1', **self.stays('no-record')),
+                          taken_over='flow-new')['problems']
+        self.assertEqual(self.commands(row['action']), [])  # the clean-up refuses this flow
+        self.assertIn("worktree remove '/work of/1'", row['action'])
+        # the new flow has the work that it took over
+        self.assertEqual(self.data(self.entry('story', '1', 's/1'), moved=[
+            {'folder': '/work of/1', 'branch': 's/1'}])['cleanup'], [])
+
+    def test_the_step_of_a_side_task_closes_it_and_shows_no_brief(self):
+        folder = common.flow_dir(self.flow)
+        common.write_json(folder / side.RECORD, {'tasks': {}})
+        done, clean = (['side', what, '--flow', self.flow, '--id', 's1'] for what in ('done', 'clean'))
+        again = ['flow', 'cleanup', '--flow', self.flow]
+        entry = self.entry('side', 's1', 'side/1', keep='open')
+        closed = self.entry('side', 's1', 'side/1', keep='closed')
+        for state, row, steps in (
+                ('running', entry, [done, again]), ('stopped', entry, [done, again]),
+                ('ended', closed, [done, clean]), ('done', closed, [clean]), ('starting', entry, [again])):
+            with self.subTest(state=state, code=row['cleanup']['keep']):
+                with side.edit(self.flow) as tasks:
+                    tasks['s1'] = {'id': 's1', 'state': state, 'work': {
+                        'kind': 'worktree', 'repo': str(self.repo)}, 'brief': 'SECRET BRIEF'}
+                data = self.data(row)
+                self.assertEqual(self.commands(data['owner_actions'][0]), steps)
+                self.assertNotIn('SECRET BRIEF', repr(data))
+
+    def test_work_with_no_creation_record_is_named(self):
+        lost = {'kind': 'story', 'id': '1', 'branch': 's/1', 'folder': str(self.repo), 'code': 'no-record'}
+        here = {'kind': 'run', 'id': 'simple', 'branch': 'in-place', 'folder': None, 'code': 'no-record'}
+        data = self.data(unrecorded=[lost, dict(lost, id='3', branch='s/3', folder='/gone'), here],
+                         base_branch='main')
+        self.assertEqual([(row['subject'], row['left'], row['merged']) for row in data['cleanup']], [
+            ('1', ['worktree', 'local_branch'], True), ('3', ['local_branch'], None),
+            ('simple', ['local_branch'], None)])
+        repo = shlex.quote(str(self.repo))  # a path of Windows needs quotes
+        self.assertIn(f'git -C {repo} switch main, then git -C {repo} branch -D in-place',
+                      data['problems'][-1]['action'])  # Git deletes no branch that is checked out
+        [row] = self.data(unrecorded=[dict(lost, left=['remote_branch'], remote='up')])['problems']
+        self.assertIn('the remote branch of story 1 stays: ', row['what'])  # the rest went by hand
+        self.assertIn(f'run git -C {repo} push up --delete s/1, then AP', row['action'])
+
+    def test_the_result_of_a_push_flow_is_no_problem(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        with flows.edit_flow(flow) as info:
+            info.update(state='done', run={'branch': 'feature/x', 'path': '/work of/run'},
+                        made=[self.entry('run', 'simple', 'feature/x', keep='deliverable')])
+        data = report.report_data(flow)
+        self.assertEqual([(row['made_for'], row['state'], row['reason']) for row in data['cleanup']],
+                         [('the run of the flow', 'deliverable', cleanfacts.REASONS['deliverable'])])
+        self.assertEqual((data['problems'], data['owner_actions']), ([], []))
+        self.assertIn('- Flow: feature/x · the result of the flow · it is the result',
+                      termreport.render(data, flows.load_flow(flow)))
 
 
 class FinalRequest(unittest.TestCase):

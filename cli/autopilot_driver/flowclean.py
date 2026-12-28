@@ -42,19 +42,23 @@ After the end of the flow, the watchdog runs `flow cleanup` for a later merge, w
 record `cleanup` of flow.json stays as long.
 
 The reason code of each part that stays is in its creation record. `cleanup.keep` there says that no
-try came at all: REQUEST, OPEN, DELIVERABLE, CLOSED, UNREAD or NO_HOST. The list `unrecorded` of
-flow.json has the work with no creation record: {kind, id, branch, folder, code}.
+try came at all: REQUEST, OPEN, DELIVERABLE, CLOSED, UNREAD, NO_HOST or BUSY. The list `unrecorded` of
+flow.json has the work with no creation record: {kind, id, branch, folder, code}, and after a try also
+`left` (the parts that stay) and `remote`. `cleanfacts` makes the clean-up part of the report from these
+records. Before the epic branch goes, `attempt` saves if its last
+conflict is resolved (`epicstory.keep_conflict`): nobody can ask the branch after it.
 
-Layer: it imports `cleanup`, `cleanwatch`, `common`, `creation`, `endpass`, `flowreopen`, `flows`,
-`gitlock`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and `steps`. `publish`,
-`epicdirty`, `flowend`, `conductepic`, `flowcmd` and `cli` import it.
+Layer: it imports `cleanup`, `cleanwatch`, `common`, `conductrec`, `creation`, `endpass`, `epicstory`,
+`flowreopen`, `flows`, `gitlock`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and
+`steps`. `publish`, `epicdirty`, `flowend`, `conductepic`, `flowcmd`, `cleanfacts` and `cli` import it.
 """
 import json
 import os
 from typing import NamedTuple, Optional
 
 from . import (
-    cleanup, cleanwatch, common, creation, endpass, flowreopen, placeuse, prhost, removal, side)
+    cleanup, cleanwatch, common, conductrec, creation, endpass, epicstory, flowreopen, placeuse, prhost,
+    removal, side)
 from .cleanwatch import recorded_final
 from .creation import DELIVERABLE, EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
 from .flows import DONE, HELD_STATES, FlowError, load_flow, require_flow
@@ -286,6 +290,12 @@ def stays(work, code, text):
             'worktree': work.folder, 'branch': work.branch, 'kept': [text], 'code': code}
 
 
+def last_conflict(flow):
+    """The commit of the last conflict of the epic, or None."""
+    story = conductrec.story(conductrec.read(flow), epicstory.EPIC_ID)
+    return (story['progress'].get('conflict') or {}).get('epic')
+
+
 def attempt(flow, start, final, work, job):
     """The removal of one piece of work under the locks, when the flow still permits it:
     (refusal of the whole flow or None, result of the work or None)."""
@@ -299,6 +309,8 @@ def attempt(flow, start, final, work, job):
             why = kept_by(held, side.tasks_of(flow), final, work)
             if why:
                 return None, stays(work, *why)
+            if work.kind == EPIC and epicstory.keep_conflict(held, last_conflict(flow)):
+                creation.save(held)
             out = job.run(held)
     except common.LockTimeout as exc:
         return None, stays(work, BUSY, f'another command holds a lock of the flow: {exc}')
@@ -344,7 +356,7 @@ def clean(flow, host=True):
             if out['refused']:
                 break
             out['results'].append(found)
-    save(flow, start, final, out['results'])
+    save(flow, start, final, out['results'], jobs)
     return out
 
 
@@ -361,6 +373,15 @@ def mark(flow, info, tasks, work, removed, done):
         row.update(fields)
 
 
+def what_is_left(job):
+    """The parts that stay after the try of job (`Removal`) and the remote with the branch; {} for no
+    try. The creation record has this for all other work."""
+    if not job or not job.results:
+        return {}
+    return {'left': [part for part in PARTS if job.results[part] not in (REMOVED, GONE)],
+            'remote': job.remote}
+
+
 def note(entry, fields):
     """Set the fields of the clean-up of a creation record, and remove the ones with no value."""
     kept = {name: value for name, value in {**(entry.get('cleanup') or {}), **fields}.items()
@@ -369,10 +390,11 @@ def note(entry, fields):
         entry['cleanup'] = kept
 
 
-def save(flow, start, final, results):
+def save(flow, start, final, results, jobs):
     """Save the end of the clean-up. The marks of the records come from the creation records, so the
     next call completes them after a kill. The reasons of the work that stays are of this state of
-    the flow: a flow that changed gets none. A `done` flow gets its record of a later look too."""
+    the flow: a flow that changed gets none. A `done` flow gets its record of a later look too. jobs:
+    the `Removal` of each `Work` that had one."""
     seen = {(row['kind'], row['id'], row['branch']): row for row in results}
     held = {key: placeuse.workers(row['worktree'])[0] for key, row in seen.items()
             if row['code'] == removal.SESSION}
@@ -392,11 +414,13 @@ def save(flow, start, final, results):
                 if not current:
                     continue
                 if entry:
-                    note(entry, {KEEP: why and why[0], creation.SESSIONS: held.get(key)})
+                    busy = BUSY if row.get('code') == BUSY else None  # no try came to its end
+                    note(entry, {KEEP: why[0] if why else busy, creation.SESSIONS: held.get(key)})
                     later = later or not done and can_go(info, tasks, final, work, why)
                 elif not done:
                     lost.append({'kind': work.kind, 'id': work.id, 'branch': work.branch,
-                                 'folder': work.folder, 'code': why[0] if why else row.get('code')})
+                                 'folder': work.folder, 'code': why[0] if why else row.get('code'),
+                                 **what_is_left(jobs.get(work))})
             if current:
                 note_merge(info, final)
                 info.pop(UNRECORDED, None)
