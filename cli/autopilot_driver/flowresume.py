@@ -61,13 +61,12 @@ from . import (
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, gitlock,
     guard, journal, qnudge, questions, rebuild, retry, sessions, side, simplestory, steps,
     watchdogjob)
-from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
+from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING, WAIT_STATES
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
 
 ENDED_STEPS = ('done', 'failed', 'blocked')  # a story in one of these states takes no runner
 OLD_CONDUCTOR_S = 30  # the longest wait for an old conductor of a held flow: it ends at once
-WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}  # the state that a resume waits for
 
 
 def refusal(info):

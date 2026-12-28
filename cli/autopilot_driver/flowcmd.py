@@ -181,7 +181,7 @@ def pause_queued(sdir):
     return any(isinstance(msg, dict) and (msg.get('stop') or msg.get('pause')) for msg in inbox)
 
 
-def send_pause(flow, session):
+def send_pause(session):
     """`AP stop --after-task` with the pause mark and the sender `autopilot`; its result, or the
     error: the next `settle_stop` sends a missing one again."""
     try:
@@ -218,7 +218,7 @@ def pause_flow(flow, by='user', reason=None):
     common.crash_point('pause.written')
     conductrec.save_point(flow)
     flow_note(flow, 'flow pause', reason, by=by)
-    sessions = [send_pause(flow, session) for session in pause_targets(flow, halted)]
+    sessions = [send_pause(session) for session in pause_targets(flow, halted)]
     settle_stop(flow)
     return {'flow': flow, 'sessions': sessions, 'state': (load_flow(flow) or {}).get('state'),
             'next': 'each runner finishes its current task; flow next reports when the flow is '
@@ -234,7 +234,7 @@ def settle_pause(flow):
     live, sent, ended = pause_targets(flow, halted), [], []
     for session in live:
         if not pause_queued(common.state_root() / 'sessions' / session):
-            sent.append(send_pause(flow, session))
+            sent.append(send_pause(session))
     with idle_git_lock(flow) as idle:
         busy = not idle or bool(live_steps(flow)) or orphan_children(flow)
         with edit_flow(flow) as info:
@@ -522,7 +522,7 @@ def cmd_flow_done(args):
 
 def publish_design(flow, **text):
     """`design publish` by hand. The clean-up takes `git_lock` itself, so it is outside the publish."""
-    tidy(flow)
+    tidy(flow, keep=((load_flow(flow) or {}).get('epic') or {}).get('branch'))
     out = steps.publish_epic(flow, **text)
     if out['flow_done']:
         tidy(flow)

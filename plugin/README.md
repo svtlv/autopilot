@@ -78,6 +78,8 @@ it, these go too.
 | The final branch and worktree | You ran `flow cleanup` for a simple flow. For an epic, you removed them by hand | The watchdog looks for the merge each hour for 14 days, then once a day. `flow cleanup` does it at once, also for an epic |
 | Proof of the merge | The commit was in the base, or it was the head of the merged request | Also a cherry-pick counts. Each removal needs a proof for the exact commit, on this computer and on the remote |
 | Work that stays | The flow log had the reason | The final report has a row for each branch, and "Owner actions" has your step |
+| `side clean` | A branch that was merged into any branch went | It goes only when it is merged into the epic branch, the run branch, the base or its start branch. In another repository, only the start branch counts. The remote branch goes too |
+| `--dir` and `--repo` of a side task | Refused the worktrees of active flows | Also refuse the worktrees of stopped and paused flows, and of `done` flows with a clean-up left |
 
 The driver never removes work that is not merged, changes that are not committed, or a
 branch that it did not make. A paused or stopped flow keeps all its files. A pull request
@@ -925,13 +927,15 @@ you start work ─► the watchdog starts ─► one check each 2 minutes ─►
                                                  └─ no work for 30 minutes ─► it ends
 ```
 **Note:** you do not start it yourself. Each flow, run and planning session
-starts the watchdog when none runs.
+starts the watchdog when none runs. A flow that waits for its clean-up is work,
+so the watchdog stays for it.
 
 | Situation | Behavior |
 |---|---|
 | A supervisor dies | The next check resumes the session: the same flow, the same step. The chat shows `↻ The watchdog restarted the lost session ...`. |
 | The lost run waits for a usage limit | The watchdog waits until 2 minutes after the reset. |
-| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. One exception: it finishes a reopening that a kill stopped. |
+| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. Two exceptions: it finishes a reopening that a kill stopped, and it does the row below. |
+| The flow is `done` and merged work can still go | The watchdog looks for the merge of the final pull request and runs `flow cleanup`. It starts no run and wakes no chat. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
 | A conductor makes no progress after 5 starts (`conductor_retries`) | The watchdog starts it no more, and you get one wake line or notification. The driver then ends the flow `incomplete`. To continue the flow before its end, run `AP flow conduct --flow <flow>`. |

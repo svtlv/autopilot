@@ -397,8 +397,10 @@ repository and outside the state folder. It holds:
 5. Run `AP side done --flow <flow> --id <id>`. When the subagent wrote no file,
    give its final message with `--result-file <file>`.
 
-`side done` keeps a side worktree. Run `AP side clean --flow <flow> --id <id>`
-only when the user has no more use for it.
+`side done` keeps a side worktree. Before the final request and at each end of the
+flow, the driver removes it when its work is merged. `AP side clean --flow <flow>
+--id <id>` does the same at once: run it only when the user has no more use for the
+worktree. Both remove the local and the remote branch only with a merge proof.
 
 **The question of a subagent.** A subagent cannot ask the user during its run.
 The brief tells it to stop when it needs a decision, and to write one line
@@ -418,7 +420,9 @@ follow-up uses `--dir <path of that worktree>` (the path that the first
 `side start` printed), and its brief says that the folder holds the partial
 work. Never use a second `--worktree` for it: it starts again from the base and
 loses the partial work. Run `AP side clean` for the first task only after the
-follow-up is `done`.
+follow-up is `done`. Before the follow-up, make sure that the folder is there. When
+it is gone, the driver removed it: it had no changes and no work that was not
+merged. Then use `--worktree` again.
 
 **A host with no subagent tool.** The chat still runs `AP side start ... --host
 <its host>`, so the record, the work place, the route and the report stay. Then
@@ -579,6 +583,10 @@ FLOW done ─┬─ `complete` ───► no problem is open ─────�
 ```
 **Note:** the chat writes the report at each end. The result decides what the report
 says first.
+
+A `complete` flow can have entries of the class `cleanup` in `problems`: work that
+stays. They do not change the result. Put their actions in **Owner actions**. Do not
+run these commands: the user decides.
 
 | Flow | `complete` | `incomplete` |
 |---|---|---|

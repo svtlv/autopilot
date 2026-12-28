@@ -2,13 +2,16 @@
 `cleanup` calls `remove_work` for a story, for the run of a simple flow and for a side task.
 
     read the host: the tips, the proofs ─► places.lock ─► look at the folder, its users and the tips
-      again ─► save the proofs ─► worktree ─► remote branch ─► local branch    (each result at once)
+      again ─► read the targets again ─► save the proofs ─► worktree ─► remote branch
+      ─► local branch    (each result at once)
 
 Nothing goes that can hold work:
 - Only what the flow made: a creation record says `made` (`creation`), and the branch has the owner
   mark of the flow. A remote branch also needs the fact `made` of its remote.
 - Only merged work: the local tip and the remote tip each have a proof (`mergeproof`). One tip with no
-  proof keeps the worktree and both branches.
+  proof keeps the worktree and both branches. The proof comes with no lock, so its target is read
+  again under the locks.
+- What another clean-up removed since the read stays removed in the record.
 - Only the recorded folder with the recorded branch in it. With the branch in another folder, all of
   it stays. The main checkout and the checkout of a flow never go.
 - No folder with changes or untracked files, with a session that works, that another record uses
@@ -146,6 +149,7 @@ class Removal:
         # the recorded folder: its row of `git worktree list`, is it there (None: not known), ...
         self.row, self.there, self.empty, self.copies = None, None, False, []
         self.proofs, self.reasons, self.results = {}, [], {}
+        self.fresh = []  # the names of the proofs by a target branch, which can change
 
     def no(self, code, text, *parts):
         """A reason why the parts stay (with none given: all three)."""
@@ -180,8 +184,10 @@ class Removal:
                  f'the remote branch {self.remote}/{self.branch}')):
             if not tip:
                 continue
-            proof = mergeproof.prove(self.repo, tip, found, self.request) \
-                or self.old_proof(name, key, tip)
+            proof = mergeproof.prove(self.repo, tip, found, self.request)
+            if proof and not (self.request and proof['target'] == self.request[0]):
+                self.fresh.append(name)
+            proof = proof or self.old_proof(name, key, tip)
             if proof:
                 self.proofs.update({name: proof, key: tip})
             elif problem:
@@ -199,6 +205,33 @@ class Removal:
         return self.saved.get(name) if began and self.saved.get(key) == tip else None
 
     # the last look, under `places_lock` ------------------------------------------------------
+
+    def confirm(self):
+        """Read the target branch of each proof again: a force push can take the work out of it
+        after `read`. The head of a merged request does not change, and the target of a saved proof
+        can be gone since its removal began."""
+        for name in self.fresh:
+            proof = self.proofs[name]
+            try:
+                now = mergeproof.host_tip(self.repo, self.remote, proof['target']) if self.remote \
+                    else mergeproof.local_tip(self.repo, proof['target'])
+            except mergeproof.Unread as exc:
+                del self.proofs[name]
+                self.no(UNREAD, str(exc))
+                continue
+            if not now or not mergeproof.holds(self.repo, now, proof['commit']):
+                del self.proofs[name]
+                self.no(UNMERGED, f"{proof['target']} lost the work since the check")
+
+    def settled(self, saved):
+        """Forget the tips that another clean-up removed since `read`: saved is what `read` saw."""
+        done = [part for part in PARTS if self.saved.get(part) in (REMOVED, GONE)
+                and saved.get(part) not in (REMOVED, GONE)]
+        if 'local_branch' in done:
+            self.local = ''
+        if 'remote_branch' in done:
+            self.tip = ''
+        self.fresh = [name for name in self.fresh if (self.local if name == 'proof' else self.tip)]
 
     def look(self):
         """Read each fact again that can change while nobody holds the lock."""
@@ -264,11 +297,14 @@ class Removal:
         flow.json of a caller that holds `flow.lock` too (`gitlock.clean_locks`)."""
         self.record.held = held
         if self.entry:  # it can have changed since `read`, which proves nothing with no entry
-            self.entry = self.record.entry() or {}
+            saved, self.entry = self.saved, self.record.entry() or {}
             self.saved = self.entry.get('cleanup') or {}
             self.folder = self.entry.get('folder') or self.folder
+            self.settled(saved)
         unproved = len(self.reasons)
         self.look()
+        if self.entry and not self.reasons:
+            self.confirm()
         if not self.entry or len(self.reasons) > unproved:
             if not unproved:  # the work stays, but it is merged: the report says so
                 self.record.cleaned(**self.proofs)
@@ -375,18 +411,18 @@ class Removal:
                 'local_branch': words['local_branch'], 'kept': self.reasons}
 
 
-def remove_work(flow, repo, branch, label, recorded, remote, targets, request=None):
+def remove_work(flow, repo, branch, label, recorded, remote, targets):
     """Remove the worktree, the remote branch and the local branch of merged work of the flow.
 
     label: the name of the work in the flow log. recorded: its folder, for a flow with no creation
     record. remote: the remote of the record, or None for the one of the repository. targets: the
-    branches that can hold the work. request: (URL, head) of its merged request.
+    branches that can hold the work.
 
     Returns {removed (the worktree is gone), done (nothing is left), worktree, branch,
     remote_branch, local_branch ('deleted', 'gone' or 'kept'), kept: [reasons]}. It never
     raises for a refusal. The caller holds git_lock.
     """
-    job = Removal(flow, repo, branch, label, recorded, remote, targets, request)
+    job = Removal(flow, repo, branch, label, recorded, remote, targets, None)
     job.read()
     try:
         with places_lock():

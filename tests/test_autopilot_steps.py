@@ -551,7 +551,7 @@ class FlowCleanup(EpicRepo):
         url = 'https://github.com/o/r/pull/7'
         fork = 'https://github.com/o/fork.git'
         with unittest.mock.patch.object(prhost, 'find', return_value={'url': url}) as find:
-            out = publishrecord.other_final_request(flow, str(wt), 'github', self.BRANCH, fork,
+            out = publishrecord.other_final_request(flow, str(wt), self.BRANCH, fork,
                                                     self.branch)
         find.assert_called_once_with(flow, str(wt), 'github', self.BRANCH,
                                      'https://github.com/o/r')

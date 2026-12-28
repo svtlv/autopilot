@@ -12,9 +12,11 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -27,8 +29,9 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_mergeproof import RemovalCase, save  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductprompt, conductrec, creation, endpass, epicdirty, finalpr, flowclean, flowcmd,
-    flowdone, flowend, flowreopen, flows, flowtext, prhost, questions, removal, report, side, steps)
+    cli, common, conductepic, conductprompt, conductrec, creation, endpass, epicdirty, finalpr,
+    flowclean, flowcmd, flowdone, flowend, flowreopen, flows, flowtext, prhost, questions, removal,
+    report, side, steps)
 
 URL = 'https://github.com/o/r/pull/11'
 
@@ -395,11 +398,20 @@ class Races(EpicCase):
         def ask():
             with common.file_lock(common.flow_dir(self.flow) / 'flow.lock'):
                 flowdone.reopen(self.flow)
-        out, said = self.during(('worktree', 'remove'), ask)
+        real = flowclean.attempt
+
+        def after_the_question(flow, start, final, work, job):
+            if work.kind != 'side':  # the side task goes first
+                for _ in range(300):
+                    if flows.load_flow(flow)['state'] == 'active':
+                        break
+                    time.sleep(0.1)
+            return real(flow, start, final, work, job)
+        with mock.patch.object(flowclean, 'attempt', after_the_question):
+            out, said = self.during(('worktree', 'remove'), ask)
         self.assertEqual((said, folder.is_dir()), ([], False))
         self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
-        # the question took the lock before the next removal, or after the last one
-        self.assertEqual(self.one[0].is_dir(), out['refused'] is not None)
+        self.assertEqual((out['refused'][0], self.one[0].is_dir()), (flowclean.CHANGED, True))
 
     def test_a_kill_is_finished_by_the_next_clean_up(self):
         self.end()
@@ -548,6 +560,24 @@ class Driver(EpicCase):
         flowclean.clean_flow(self.flow)
         self.assertEqual(self.problems(), {})  # the removal ends the row
 
+    def test_the_conductor_cleans_up_before_it_opens_the_request(self):
+        self.addCleanup(os.chdir, os.getcwd())
+        seen = self.at_create(self.one[0])
+        self.assertIsNone(conductepic.open_request(self.flow, flows.load_flow(self.flow)))
+        self.assertEqual(seen, [False])
+
+    def test_design_publish_again_after_the_merge_keeps_the_epic_worktree(self):
+        first = flowcmd.publish_design(self.flow)
+        self.assertTrue(first['flow_done'])
+        self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{EPIC}'))
+        path = Path(os.environ['FAKE_PR_STATE'])
+        found = json.loads(path.read_text(encoding='utf-8'))
+        found[-1]['state'] = 'merged'
+        path.write_text(json.dumps(found), encoding='utf-8')
+        again = flowcmd.publish_design(self.flow)
+        self.assertEqual(again['pr']['url'], first['pr']['url'])
+        self.assertEqual(self.there(self.epic_wt(self.flow), EPIC), (False, False, False))
+
     def test_the_request_from_the_pushed_commits_comes_after_the_clean_up(self):
         epic = self.epic_wt(self.flow)
         (epic / 'notes.txt').write_text('not committed\n', encoding='utf-8')
@@ -628,6 +658,44 @@ class Simple(CleanCase):
         flowclean.clean(self.flow)
         self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
         self.assertEqual(self.kept(self.flow, RUN_BRANCH), 'request')
+
+    def test_the_branch_of_a_create_that_a_kill_left_is_no_older_run(self):
+        self.set(self.flow, final_create={'branch': RUN_BRANCH, 'base': self.branch})
+        new = self.run_of('feature/second', 'second-wt')
+        git(new, 'merge', '-q', '--no-edit', RUN_BRANCH)
+        steps.push_branch(self.flow, str(new), 'origin', 'feature/second')
+        flowclean.clean(self.flow)
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
+        self.assertEqual(self.kept(self.flow, RUN_BRANCH), 'request')
+
+    def test_a_newer_run_of_an_active_flow_keeps_its_worktree_after_the_merge(self):
+        published = self.session(self.flow, None, self.wt)
+        self.request('merged', RUN_BRANCH)
+        self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{RUN_BRANCH}'))
+        self.set(self.flow, publish={'pr': URL, 'branch': RUN_BRANCH, 'base': self.branch,
+                                     'remote': 'origin', 'session': published})
+        newer = self.session(self.flow, None, self.wt, status='failed')
+        flowclean.clean(self.flow)
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (True, True, True))
+        shutil.rmtree(self.state / 'sessions' / newer)
+        flowclean.clean(self.flow)
+        self.assertEqual(self.there(self.wt, RUN_BRANCH), (False, False, False))
+
+    def test_a_publish_again_after_the_merge_keeps_the_branch_that_it_publishes(self):
+        session = self.session(self.flow, None, self.wt)
+        self.publish_run(RUN_BRANCH, 'merged')
+        self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{RUN_BRANCH}'))
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            cli.cmd_publish_flow(cli.build_parser().parse_args(['publish', session]))
+        out = json.loads(said.getvalue())
+        self.assertTrue(out['pushed'], out)  # not `the run made no branch`
+
+    def test_the_end_of_a_flow_with_no_request_removes_the_side_work(self):
+        _, folder, branch = self.side(self.flow, commit=False)
+        with mock.patch.dict(os.environ):
+            del os.environ['AUTOPILOT_END_STAGES']
+            self.assertTrue(flowend.settle(self.flow))
+        self.assertEqual(self.there(folder, branch), (False, False, False))
 
     def test_the_choice_push_or_off_leaves_the_run_as_the_deliverable(self):
         self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{RUN_BRANCH}'))  # also merged

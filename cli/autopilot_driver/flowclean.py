@@ -49,7 +49,7 @@ records. Before the epic branch goes, `attempt` saves if its last
 conflict is resolved (`epicstory.keep_conflict`): nobody can ask the branch after it.
 
 Layer: it imports `cleanup`, `cleanwatch`, `common`, `conductrec`, `creation`, `endpass`, `epicstory`,
-`flowreopen`, `flows`, `gitlock`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and
+`flowreopen`, `flows`, `gitlock`, `guard`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and
 `steps`. `publish`, `epicdirty`, `flowend`, `conductepic`, `flowcmd`, `cleanfacts` and `cli` import it.
 """
 import json
@@ -57,8 +57,8 @@ import os
 from typing import NamedTuple, Optional
 
 from . import (
-    cleanup, cleanwatch, common, conductrec, creation, endpass, epicstory, flowreopen, placeuse, prhost,
-    removal, side)
+    cleanup, cleanwatch, common, conductrec, creation, endpass, epicstory, flowreopen, guard, placeuse,
+    prhost, removal, side)
 from .cleanwatch import recorded_final
 from .creation import DELIVERABLE, EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
 from .flows import DONE, HELD_STATES, FlowError, load_flow, require_flow
@@ -119,7 +119,20 @@ def read_final(info, host=True):
 
 def is_over(info, final):
     """True when the final request is merged and no work of the flow needs its branch any more."""
-    return final['state'] == MERGED and (info.get('state') == DONE or info.get('kind') != 'complex')
+    return final['state'] == MERGED and (
+        info.get('state') == DONE or info.get('kind') != 'complex' and not run_after_publish(info))
+
+
+def run_after_publish(info):
+    """True when a run of the SIMPLE flow started after the run that it published: that one still
+    needs the worktree and the branch."""
+    published = (info.get('publish') or {}).get('session')
+    if not published:
+        return False
+    metas = guard.session_metas()
+    since = guard.age_key(published, metas.get(published))
+    return any(meta.get('flow') == info['flow'] and meta.get('kind') == 'run'
+               and guard.age_key(name, meta) > since for name, meta in metas.items())
 
 
 def note_merge(info, final):
@@ -322,9 +335,10 @@ def attempt(flow, start, final, work, job):
     return None, {'kind': work.kind, 'id': work.id, **out, 'code': code}
 
 
-def clean(flow, host=True):
+def clean(flow, host=True, keep=None):
     """Remove the merged work of the flow (see the top): {flow, refused, final, results}. host False:
-    make no call of the host, so only work of a repository with no remote can go.
+    make no call of the host, so only work of a repository with no remote can go. keep: a branch of
+    the repository of the flow that the caller publishes next; it gets no try.
 
     refused: (code, text) of a flow that loses nothing (more) now, or None. final: `read_final`, or
     None with a refusal at the start. results: one for each `Work` that is not finished, as
@@ -336,8 +350,9 @@ def clean(flow, host=True):
             cleanwatch.drop(flow)
         return out
     out['final'] = final = read_final(start, host)
+    published = (creation.repository(start['repo']), keep)
     left = [(work, kept_by(start, tasks, final, work)) for work in works(start, tasks)
-            if not is_finished(start, tasks, work)]
+            if (work.git_dir, work.branch) != published and not is_finished(start, tasks, work)]
     for work, why in left:
         if not why and creation.find(start, work.git_dir, work.branch):
             placeuse.end_finished(flow, work.folder)
@@ -435,18 +450,19 @@ def save(flow, start, final, results, jobs):
 
 # the clean-up that the driver starts itself ----------------------------------------------------
 
-def tidy(flow, leave=False):
+def tidy(flow, leave=False, keep=None):
     """`clean` before the final request opens and at each end of the flow (see the top). It never
     raises and never holds its caller: a failure is one line of the flow log. The caller holds no lock.
     leave: this process belongs to the driver alone (the conductor), so it first leaves a folder that
-    the clean-up can remove. The folder of a person who runs a command stays (`removal.INSIDE`)."""
+    the clean-up can remove. The folder of a person who runs a command stays (`removal.INSIDE`).
+    keep: see `clean`; a publish needs its branch and worktree."""
     try:
         info = load_flow(flow)
         if info is None or info.get('state') in HELD_STATES or endpass.stop_answer(flow):
             return
         if leave:
             leave_folder(flow, info)
-        clean(flow)
+        clean(flow, keep=keep)
     except (Exception, SystemExit) as exc:  # the request and the end of the flow come all the same
         removal.log_once(flow, 'recovery', 'flow', 'the clean-up of the flow failed: its files stay',
                          f'{type(exc).__name__}: {common.one_line(exc)}')

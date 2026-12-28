@@ -174,9 +174,8 @@ def _refusal(info, rec, sid):
                 f'resume --flow {flow}')
     if (rec or {}).get('state') == 'stopped':
         return f'the conductor of flow {flow} is stopped: the flow does not open again'
-    url = final_url(info)
-    if url and (info.get(FINAL_MERGE) or {}).get('url') == url:
-        return f'the final pull request {url} {MERGED}'
+    if saw_merge(info):
+        return f"the final pull request {cleanwatch.recorded_final(info)['url']} {MERGED}"
     if sid is None:
         return None
     steps = info.get('steps') or {}
@@ -193,15 +192,16 @@ def _refusal(info, rec, sid):
     return None
 
 
-def final_url(info):
-    """The URL of the recorded final request of the flow, or None."""
-    return (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
+def saw_merge(info):
+    """True when the clean-up saved that the recorded final request of the flow is merged."""
+    url = cleanwatch.recorded_final(info)['url']
+    return bool(url) and (info.get(FINAL_MERGE) or {}).get('url') == url
 
 
 def final_request(info):
     """Why the recorded final request of the flow keeps it closed, or None. One read of the host, and
     none for a flow with no request. A reason that ends with MERGED is for good."""
-    url = final_url(info)
+    url = cleanwatch.recorded_final(info)['url']
     if not url:
         return None
     seen = cihost.read(url, info.get('repo'))

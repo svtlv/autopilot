@@ -89,7 +89,7 @@ def publish_run(args):
     its publish lock and checks the owner of the branches under git_lock (a takeover holds it).
 
     A run with no story ends in the final request of its flow: the merged work of the flow goes before
-    it, with no lock held (`flowclean.tidy`).
+    it, with no lock held (`flowclean.tidy`). The branch of this publish stays.
     """
     sdir = session_dir(args.session)
     meta = read_json(sdir / 'session.json', {}) or {}
@@ -98,7 +98,7 @@ def publish_run(args):
         die('publish takes a run session')
     story = story_target(meta, args)
     if not story:
-        flowclean.tidy(meta.get('flow'))
+        flowclean.tidy(meta.get('flow'), keep=run_work(meta)[0])
     ops = journal.ops_dir(flow=story[0]) if story else journal.ops_dir(sdir=sdir)
     try:
         with journal.op_lock(ops, 'publish', story[1] if story else None):
@@ -532,7 +532,7 @@ def push_run(args, sdir, meta, st, story, ops):
             meta.get('flow'), folder, host, branch, url, base, local if every else None,
             strict=bool(story), final=not story)
         if not pr and not blocked and not story:  # one final request, also for another branch
-            blocked = other_final_request(meta.get('flow'), folder, host, branch, url, base)
+            blocked = other_final_request(meta.get('flow'), folder, branch, url, base)
         if blocked:
             return {'pr': None, **blocked}
         if not pr:

@@ -1,7 +1,7 @@
 """The halt record of a flow: `halt` of flow.json says what holds a stopped or paused flow, and
 which runner sessions `flow resume` continues. `flowcmd` writes it and `flowresume` reads it.
 
-Layer: it imports `common`, `decidelaunch` and `flows`. `flowcmd` and `flowresume` import it.
+Layer: it imports `common`, `decidelaunch` and `flows`. `flowcmd`, `flowresume` and `takeover` import it.
 """
 import time
 
@@ -11,6 +11,8 @@ from .decidelaunch import is_decide
 from .flows import flow_sessions, HELD_STATES
 
 RESUMING = 'resuming'  # of flow.json: the sessions of a `flow resume` that is not complete
+# the states that a resume or a takeover waits for
+WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}
 STOP_NOTES = ('flow stop', 'flow stop after the current task')  # the lines of `flow stop`
 RESUMED_NOTE = 'flow resume: the flow is open again'
 

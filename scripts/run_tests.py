@@ -109,7 +109,7 @@ INTEGRATION = (
 )
 # The files (stems) whose tests take much longer than those of all other files: the number of
 # processes that share the tests of each one.
-SPLIT = {'test_autopilot_kill': 4}
+SPLIT = {'test_autopilot_kill': 4, 'test_autopilot_conductor_epic': 2}
 # the test classes (module.Class) that run after all other tests, one at a time
 ALONE = (
     # a child process must print its line within 3 s: on a busy machine Python can start later

@@ -185,12 +185,14 @@ model and spends no tokens.
 ```
 watchdog ── a check each 2 minutes ──► supervisor lost? ──► AP resume ──► new supervisor
                                    ├─► limit reset in a flow? ──► wake line ──► the chat
-                                   └─► nobody at a flow? ──► idle line ──► the chat
+                                   ├─► nobody at a flow? ──► idle line ──► the chat
+                                   └─► `done` flow, merge to find? ──► AP flow cleanup
 chat wake cron ── each 20 minutes ───► chat idle?       ──► Reattach  ──► AP next
 ```
 **Note:** the watchdog brings back a run. It also wakes the chat of a flow at a
 limit reset, and of a flow that nobody watches. The cron brings back an idle
-chat. One does not replace the other.
+chat. One does not replace the other. A `done` flow that waits for the merge of its
+final request is work, so the watchdog stays for it ("The Later Merge" in `driver.md`).
 
 | | Watchdog | Chat wake cron |
 |---|---|---|
@@ -210,7 +212,7 @@ in `recovery.md`).
 | User asks | Action |
 |---|---|
 | "Does the watchdog run?" | `AP watchdog status` |
-| "Stop the watchdog" | `AP watchdog stop`. The runs continue. Say that no wake line comes until the next session start, `flow start`, `flow next` or wake-up starts it again |
+| "Stop the watchdog" | `AP watchdog stop`. The runs continue. Say that no wake line comes until the next session start, `flow start`, `flow next` or wake-up starts it again, and no look for a later merge runs until then |
 
 ### Hooks (Claude Code, Codex)
 

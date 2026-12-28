@@ -4,9 +4,11 @@ goes, what stays with its reason code, a kill between two removals and the users
 Each test makes its own temporary folder with a real Git repository, a bare remote and a state
 folder.
 """
+import contextlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -25,8 +27,8 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_side import GIT_ID, make_repo  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductlaunch, creation, epicmerge, flowclean, flows, mergeproof, placeuse,
-    rebuild, removal, sessionstop, side, sideplace, steps, worktree)
+    cleanfacts, cleanup, common, conductlaunch, creation, epicmerge, flowclean, flows, gitlock,
+    mergeproof, placeuse, rebuild, removal, sessionstop, side, sideplace, steps, worktree)
 
 REMOVED, GONE = creation.REMOVED, creation.GONE
 ALL_REMOVED = (REMOVED, REMOVED, REMOVED)
@@ -38,6 +40,33 @@ def save(folder, text, name='work.txt'):
     git(folder, 'add', '--', name)
     git(folder, 'commit', '-qm', f'write {name}')
     return git(folder, 'rev-parse', 'HEAD')
+
+
+def finished_model(state, flow, folder, age, **fields):
+    """A decision model of the flow in folder whose decision settled age seconds ago."""
+    common.write_json(state / 'sessions' / 'model' / 'session.json', {
+        'kind': 'decide', 'repo': str(folder), 'flow': flow, 'created': 1,
+        'decision': f'{flow}.d1'})
+    common.write_json(state / 'sessions' / 'model' / 'state.json', {
+        'status': 'waiting', 'pid': os.getpid(), 'updated': time.time(), **fields})
+    path = state / 'flows' / flow / 'decisions' / 'd1' / 'decision.json'
+    common.write_json(path, {'state': 'settled'})
+    os.utime(path, (time.time() - age,) * 2)
+
+
+@contextlib.contextmanager
+def stopping():
+    """No real process is stopped: the list of the ids that the block stops."""
+    stopped = []
+
+    def stop(sid, why):
+        stopped.append(sid)
+        common.write_json(sessionstop.folder_of(sid) / 'state.json', {'status': 'stopped'})
+    with mock.patch.object(sessionstop, 'stop', stop), \
+            mock.patch.object(placeuse.decidestore, 'read_safe',
+                              lambda flow, did: (common.read_json(
+                                  placeuse.decidestore.folder(flow, did) / 'decision.json'), None)):
+        yield stopped
 
 
 class Proofs(unittest.TestCase):
@@ -170,9 +199,9 @@ class RemovalCase(CreationCase):
     def merge_on_host(self, branch=RUN_BRANCH):
         self.on_host(('merge', '-q', '--no-ff', '--no-edit', f'origin/{branch}'))
 
-    def clean(self, request=None, targets=None):
+    def clean(self, targets=None):
         return removal.remove_work(self.flow, self.repo, RUN_BRANCH, 'the run', None, 'origin',
-                                   targets or [self.branch], request)
+                                   targets or [self.branch])
 
     def saved(self, branch=RUN_BRANCH, flow=None, repo=None):
         return self.entry(flow or self.flow, branch, repo)['cleanup']
@@ -180,6 +209,13 @@ class RemovalCase(CreationCase):
     def codes(self, **how):
         found = self.saved(**how)
         return tuple(found.get(part) for part in removal.PARTS)
+
+    def job(self):
+        """A removal of the run that read and proved its tips, and did not run yet."""
+        job = removal.Removal(self.flow, self.repo, RUN_BRANCH, 'the run', None, 'origin',
+                              [self.branch], None)
+        job.read()
+        return job
 
     def local(self, branch=RUN_BRANCH):
         return git(self.repo, 'for-each-ref', '--format=%(objectname)', f'refs/heads/{branch}')
@@ -374,6 +410,94 @@ class Removals(RemovalCase):
         self.assertIsNone(worktree.branch_owner(self.repo, RUN_BRANCH))
 
 
+    def reset_base(self, commit):
+        git(self.repo, 'push', '-q', '-f', str(self.remote), f'{commit}:refs/heads/{self.branch}')
+
+    def test_a_target_that_is_reset_after_the_read_keeps_all(self):
+        base = git(self.repo, 'rev-parse', self.branch)
+        self.merge_on_host()
+        job = self.job()
+        self.reset_base(base)
+        with gitlock.places_lock():
+            out = job.run()
+        self.assertEqual((out['done'], self.codes()), (False, ('unmerged',) * 3))
+        self.assertEqual(out['kept'], [f'{self.branch} lost the work since the check'])
+        self.assertTrue(self.wt.is_dir() and self.local() and self.remote_sha(RUN_BRANCH))
+        self.assertNotIn('proof', self.saved())
+
+    def test_the_proof_of_a_try_that_removed_nothing_does_not_count_later(self):
+        base = git(self.repo, 'rev-parse', self.branch)
+        self.merge_on_host()
+        (self.wt / 'new.txt').write_text('mine\n', encoding='utf-8')
+        self.stays('changes')  # the work is merged: the record keeps the proof
+        self.reset_base(base)
+        (self.wt / 'new.txt').unlink()
+        self.stays('unmerged')
+
+    def test_a_removal_that_another_one_overtook_keeps_the_record(self):
+        self.merge_on_host()
+        job = self.job()
+        self.goes()
+        with gitlock.places_lock():
+            out = job.run()
+        self.assertEqual((out['removed'], out['done'], out['kept'], self.codes()),
+                         (True, True, [], ALL_REMOVED))
+
+    def test_a_config_copy_goes_only_while_it_equals_the_config(self):
+        self.merge_on_host()
+        name = '.ralphex/scripts/wrap.sh'  # an untracked runner script of the checkout
+        for folder, text in ((self.repo, 'a\n'), (self.wt, 'mine\n')):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(text, encoding='utf-8')
+        self.stays('changes', name)
+        (self.wt / name).write_text('a\n', encoding='utf-8')
+        self.goes()
+
+    def test_the_checkout_of_the_flow_never_goes(self):
+        self.merge_on_host()
+        with flows.edit_flow(self.flow) as info:  # the flow runs in this linked worktree
+            info['repo'] = str(self.wt)
+        self.stays('checkout', 'it is the checkout of the flow')
+
+    def test_a_file_that_comes_after_the_last_look_stays(self):
+        self.merge_on_host()
+        real = removal.git
+
+        def late(repo, *args, **kwargs):
+            if args[:2] == ('worktree', 'remove'):
+                (self.wt / 'late.txt').write_text('mine\n', encoding='utf-8')
+            return real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', late):
+            self.stays('failed', 'git worktree remove failed')
+        self.assertTrue((self.wt / 'late.txt').is_file())
+
+    def test_a_branch_that_another_folder_takes_during_the_removal_stays(self):
+        self.merge_on_host()
+        other, real = self.base_dir / 'taken', removal.git
+
+        def taken(repo, *args, **kwargs):
+            out = real(repo, *args, **kwargs)
+            if args[0] == 'push':
+                git(self.repo, 'worktree', 'add', '-q', str(other), RUN_BRANCH)
+            return out
+        with mock.patch.object(removal, 'git', taken):
+            out = self.clean()
+        self.assertEqual((out['done'], self.codes()), (False, (REMOVED, REMOVED, 'elsewhere')))
+        self.assertTrue(other.is_dir() and self.local())
+
+    def test_a_refused_push_to_a_remote_that_nobody_can_read_is_no_removal(self):
+        self.merge_on_host()
+        real = removal.git
+
+        def refused(repo, *args, **kwargs):
+            return (1, 'refused') if args[0] == 'push' else real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', refused), \
+                mock.patch.object(removal, 'remote_sha', return_value=None):
+            out = self.clean()
+        self.assertEqual((out['done'], self.codes()), (False, (REMOVED, 'failed', 'failed')))
+        self.assertTrue(self.local() and self.remote_sha(RUN_BRANCH))
+
+
 class Users(RemovalCase):
     """The records and the sessions that use the folder."""
 
@@ -471,29 +595,59 @@ class Users(RemovalCase):
         self.assertTrue(placeuse.claims(opened['worktree'], NEW, opened['branch']))
 
     def decide(self, age, **state):
-        """A decision model of the flow in the worktree whose decision settled age seconds ago."""
-        common.write_json(self.state / 'sessions' / 'model' / 'session.json', {
-            'kind': 'decide', 'repo': str(self.wt), 'flow': self.flow, 'created': 1,
-            'decision': f'{self.flow}.d1'})
-        common.write_json(self.state / 'sessions' / 'model' / 'state.json', {
-            'status': 'waiting', 'pid': os.getpid(), 'updated': time.time(), **state})
-        path = self.state / 'flows' / self.flow / 'decisions' / 'd1' / 'decision.json'
-        common.write_json(path, {'state': 'settled'})
-        os.utime(path, (time.time() - age,) * 2)
+        finished_model(self.state, self.flow, self.wt, age, **state)
 
     def end(self):
         """The ids that `end_finished` stops."""
-        stopped = []
-
-        def stop(sid, why):
-            stopped.append(sid)
-            common.write_json(sessionstop.folder_of(sid) / 'state.json', {'status': 'stopped'})
-        with mock.patch.object(sessionstop, 'stop', stop), \
-                mock.patch.object(placeuse.decidestore, 'read_safe',
-                                  lambda flow, did: (common.read_json(
-                                      placeuse.decidestore.folder(flow, did) / 'decision.json'), None)):
+        with stopping() as stopped:
             placeuse.end_finished(self.flow, str(self.wt))
         return stopped
+
+    def test_the_clean_up_of_a_flow_ends_a_finished_session_first(self):
+        self.decide(age=3600)
+        with stopping() as stopped:
+            flowclean.clean(self.flow)
+        self.assertEqual((stopped, self.wt.exists()), (['model'], False))
+
+    def test_a_finished_session_of_another_flow_is_never_ended(self):
+        self.decide(age=3600)
+        path = self.state / 'sessions' / 'model' / 'session.json'
+        common.write_json(path, {**common.read_json(path), 'flow': 'flow-other'})
+        self.assertEqual(self.end(), [])
+        self.stays('session')
+
+    def test_a_side_record_that_cannot_be_read_keeps_all(self):
+        other = self.simple()
+        side.record_path(other).write_text('{', encoding='utf-8')
+        self.stays('unread', f'the side record of flow {other} cannot be read')
+
+    def test_the_draft_of_a_rebuild_claims_its_folders(self):
+        entry = {**self.entry(self.flow, RUN_BRANCH), 'branch': 'x'}
+        folder = common.flow_dir('flow-new', create=True)
+        common.write_json(folder / creation.DRAFT, {creation.FIELD: [entry]})
+        self.stays('used', 'of flow flow-new uses it')
+
+    def test_a_run_counts_for_the_worktree_of_its_runner(self):
+        folder = self.repo / '.ralphex' / 'worktrees' / 'x'
+        folder.mkdir(parents=True)
+        sdir = self.state / 'sessions' / 'runner'
+        common.write_json(sdir / 'session.json', {
+            'kind': 'run', 'repo': str(self.repo), 'target': 'docs/plans/x.md', 'created': 1})
+        common.write_json(sdir / 'state.json', {'status': 'running', 'pid': os.getpid()})
+        self.assertEqual([code for code, _ in placeuse.busy(folder)], ['session'])
+
+    def test_the_router_log_of_the_worktree_is_saved_before_it_goes(self):
+        with open(self.repo / '.git' / 'info' / 'exclude', 'a', encoding='utf-8') as out:
+            out.write('.agrouter/\n')
+        log = self.wt / '.agrouter' / 'logs' / 'agrouter.log'
+        log.parent.mkdir(parents=True)
+        log.write_text('selection\n', encoding='utf-8')
+        sdir = self.state / 'sessions' / 'ran'
+        common.write_json(sdir / 'session.json', {
+            'kind': 'run', 'repo': str(self.wt), 'target': 'docs/plans/x.md', 'created': 1})
+        common.write_json(sdir / 'state.json', {'status': 'done'})
+        self.goes()
+        self.assertEqual((sdir / removal.KEPT_LOG).read_text(encoding='utf-8'), 'selection\n')
 
     def test_a_finished_session_is_ended_only_after_the_wait(self):
         self.decide(age=10)
@@ -560,6 +714,31 @@ class SideWork(RemovalCase):
         self.assertEqual(self.cleaned(sid, branch), (True, (REMOVED, GONE, REMOVED)))
         self.assertEqual((self.saved(branch)['proof']['by'], self.saved(branch)['local_tip']),
                          ('patch', tip))
+
+    def test_side_clean_ends_a_finished_session_first(self):
+        sid, folder, branch = self.task()
+        finished_model(self.state, self.flow, folder, 3600)
+        with stopping() as stopped:
+            self.assertEqual(self.cleaned(sid, branch), (True, (REMOVED, GONE, REMOVED)))
+        self.assertEqual(stopped, ['model'])
+
+    def test_the_report_names_a_remote_branch_that_the_subagent_pushed(self):
+        sid, folder, branch = self.task()
+        save(folder, 'side\n', 'side.txt')
+        git(folder, 'push', '-q', '-u', 'origin', branch)
+        self.merge_on_host(branch)
+        self.assertEqual(self.cleaned(sid, branch), (False, (REMOVED, 'reused', REMOVED)))
+        with flows.edit_flow(self.flow) as info:
+            info['state'] = 'done'
+        info = flows.load_flow(self.flow)
+        [row] = [r for r in cleanfacts.rows(info) if r['subject'] == f'side-{sid}']
+        self.assertEqual((row['state'], row['left']), ('kept', ['remote_branch']))
+        [found] = [r for r in cleanfacts.problems(info) if r['subject'] == f'side-{sid}']
+        git_ = f'git -C {shlex.quote(str(self.repo))}'
+        self.assertIn(f'{git_} fetch origin {branch}, then {git_} log --oneline -n 20 FETCH_HEAD',
+                      found['action'])
+        self.assertIn(f'{git_} push origin --delete {branch}', found['action'])
+        self.assertNotIn('branch -D', found['action'])
 
     def test_the_epic_branch_is_a_target_too(self):
         sid, folder, branch = self.task()
@@ -659,6 +838,15 @@ class Requests(CreationCase):
                          ('request', found['local_tip']))
         self.assertTrue(flows.load_flow(flow)['run']['cleaned'])
         self.assertEqual(git(self.repo, 'rev-parse', self.branch), local)  # the base is still old
+
+    def test_design_merge_ends_a_finished_session_of_its_story_first(self):
+        flow, _ = self.start()
+        wt, _ = self.story(flow, '1', {'1.txt': '1\n'})
+        finished_model(self.state, flow, wt, 3600)
+        self.assertFalse(epicmerge.merge_step(flow, '1')['cleanup']['done'])  # it holds the folder
+        with stopping() as stopped:
+            out = epicmerge.merge_step(flow, '1')  # a second merge ends it first
+        self.assertEqual((stopped, out['cleanup']['done'], wt.exists()), (['model'], True, False))
 
     def test_a_merged_story_goes_and_one_of_an_older_flow_stays(self):
         flow, _ = self.start()

@@ -34,8 +34,8 @@ SCRIPTS = ROOT / 'cli'
 CLI = SCRIPTS / 'autopilot.py'
 sys.path.insert(0, str(SCRIPTS))
 from autopilot_driver import (  # noqa: E402
-    backlog, chataccount, cleanup, common, creation, delivery, designstart, epicmerge, epicsync,
-    flows, gate, gitlock, journal, layout, procinfo, publish, questions, retry, runcmd,
+    backlog, chataccount, common, creation, delivery, designstart, epicmerge, epicsync,
+    flows, gate, gitlock, journal, layout, procinfo, publish, questions, removal, retry, runcmd,
     sessionlaunch, sessions, steps)
 from autopilot_driver.supervisor import Supervisor  # noqa: E402
 from autopilot_driver.worktree import porcelain_paths  # noqa: E402
@@ -2490,7 +2490,7 @@ class MergeCase(KillCase):
     def matrix(self, item):
         return Matrix(self, lambda folder: self.fixture(folder, item=item), self.merge,
                       self.snapshot, {'merge': epicmerge.MERGE_STEPS},
-                      extra=[*STATE_WRITES, *cleanup.CLEANUP_POINTS])
+                      extra=[*STATE_WRITES, *removal.CLEANUP_POINTS])
 
     def check_end(self, end):
         # two pushes: the epic, then the delete of the story branch

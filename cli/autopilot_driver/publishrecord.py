@@ -50,7 +50,7 @@ def intend_simple(flow, folder, host, branch, url, base):
         die(f'pushed, but could not record the publish in flow.json: {exc}')
 
 
-def other_final_request(flow, folder, host, branch, url, base):
+def other_final_request(flow, folder, branch, url, base):
     """The result that stops a new request of branch, or None. A SIMPLE flow has one final request,
     also when a newer run works on another branch. The caller asks only when branch has no request
     to use (`prhost.existing_pr`), so one that the owner opened on the host is used.

@@ -13,7 +13,7 @@ A finished session can still hold a worktree. `release_story` and `release_side`
 from . import common, creation, placeuse, side
 from .flows import FlowError, record_step, require_flow
 from .gitlock import git_lock
-from .removal import CLEANUP_POINTS, remove_work  # noqa: F401  (the points of the kill tests)
+from .removal import remove_work
 from .steps import owner_problem, require_step
 
 

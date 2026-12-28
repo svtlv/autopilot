@@ -536,6 +536,9 @@ class CleanUp(FlowRepo):
         [row] = self.data(unrecorded=[dict(lost, left=['remote_branch'], remote='up')])['problems']
         self.assertIn('the remote branch of story 1 stays: ', row['what'])  # the rest went by hand
         self.assertIn(f'run git -C {repo} push up --delete s/1, then AP', row['action'])
+        # the local branch is gone, so the look is at the remote one
+        self.assertIn(f'with git -C {repo} fetch up s/1, then git -C {repo} log --oneline -n 20 '
+                      'FETCH_HEAD. When', row['action'])
 
     def test_the_result_of_a_push_flow_is_no_problem(self):
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']

@@ -151,12 +151,6 @@ def is_final(info, piece):
     return piece.kind in (EPIC, RUN) and piece.branch in flowclean.final_branches(info)
 
 
-def is_over(info):
-    """True when the clean-up saw the merge of the final request."""
-    url = recorded_final(info)['url']
-    return bool(url) and (info.get(flowreopen.FINAL_MERGE) or {}).get('url') == url
-
-
 # the field `cleanup` -------------------------------------------------------------------------
 
 def made_for(info, tasks, piece):
@@ -212,7 +206,7 @@ def needs_owner(info, piece):
     if info.get('state') != DONE or not piece.left or piece.code == DELIVERABLE:
         return False
     waits = is_final(info, piece) or piece.kind == STORY and step_of(info, piece).get('state') != 'done'
-    return is_over(info) or not waits
+    return flowreopen.saw_merge(info) or not waits
 
 
 def words(info, tasks, piece):
@@ -223,10 +217,15 @@ def words(info, tasks, piece):
     if piece.kind == SIDE and not same_path(piece.repo, info['repo']):
         target = ((tasks.get(piece.id) or {}).get('work') or {}).get(side.TARGET)
     else:
-        target = None if is_over(info) or is_final(info, piece) \
+        target = None if flowreopen.saw_merge(info) or is_final(info, piece) \
             else epic.get('branch') or run.get('branch')
         target = target or final['base']
-    remove = []
+    logs, remove = [], []
+    if 'local_branch' in piece.left or 'remote_branch' not in piece.left:
+        logs.append(f'{git} log --oneline -n 20 {branch}')
+    if 'remote_branch' in piece.left:  # it can have commits that the local branch does not have
+        logs.append(f'{git} fetch {quote(piece.remote)} {branch}, then '
+                    f'{git} log --oneline -n 20 FETCH_HEAD')
     if piece.code == removal.CHECKOUT or piece.kind == RUN and not piece.folder:
         if final['base']:  # a run in the checkout: Git deletes no branch that is checked out
             remove.append(f"git -C {folder} switch {quote(final['base'])}")
@@ -239,7 +238,7 @@ def words(info, tasks, piece):
     again = f'AP side clean --flow {flow} --id {piece.id}' \
         if piece.kind == SIDE and piece.code == flowclean.CLOSED else f'AP flow cleanup --flow {flow}'
     return {'again': again, 'url': final['url'], 'folder': folder, 'target': target or 'its base',
-            'remove': ', then '.join(remove), 'log': f'{git} log --oneline -n 20 {branch}',
+            'remove': ', then '.join(remove), 'log': ', then '.join(logs),
             'list': f'{git} worktree list', 'status': f'git -C {folder} status',
             'switch': f'git -C {folder} switch {branch}',
             'close': f'AP side done --flow {flow} --id {piece.id}',
