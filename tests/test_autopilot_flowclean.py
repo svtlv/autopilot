@@ -219,6 +219,16 @@ class Epic(EpicCase):
         self.assertTrue(folder.is_dir())  # its subagent can still work there
         self.assertEqual(sorted(self.problems()), ['2', f'side-{task}'])
 
+    def test_design_publish_after_an_incomplete_end_keeps_a_later_look_for_the_merge(self):
+        two = self.story_of('2')
+        flows.set_step(self.flow, '2', 'blocked', reason='no luck')
+        self.set(self.flow, state='done', ends=1, result='incomplete')  # an end with no request
+        out = flowcmd.publish_design(self.flow)
+        self.assertEqual((out['flow_done'], out['not_done']), (False, ['2', '3']))
+        record = flows.load_flow(self.flow).get('cleanup') or {}
+        self.assertEqual(record.get('request'), out['pr']['url'])  # the watchdog reads the merge
+        self.assertTrue(two[0].is_dir())
+
     def test_a_closed_request_and_a_host_that_nobody_can_read_remove_nothing(self):
         sid, folder, _ = self.side(self.flow, commit=False)
         self.end('closed')

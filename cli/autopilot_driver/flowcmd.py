@@ -524,7 +524,8 @@ def publish_design(flow, **text):
     """`design publish` by hand. The clean-up takes `git_lock` itself, so it is outside the publish."""
     tidy(flow, keep=((load_flow(flow) or {}).get('epic') or {}).get('branch'))
     out = steps.publish_epic(flow, **text)
-    if out['flow_done']:
+    # also an end with a story not done: only this clean-up records the later look at a new request
+    if (load_flow(flow) or {}).get('state') == DONE:
         tidy(flow)
     return out
 
