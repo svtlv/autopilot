@@ -18,9 +18,9 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
-    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes,
-    report, reportfacts, steps, termreport)
+    cicommit, ciwait, cleanup, common, conductasks, conductci, conductepic, conductpush,
+    decidecheck, designstart, epicdirty, epicmerge, flowdone, flows, hostenv, journal, netwait,
+    place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -1063,6 +1063,29 @@ class PublishRules(PublishRulesBase):
         story = self.flow_json(self.flow)['steps']['1']
         self.assertEqual((story['pr'], story['published_sha']),
                          (url, git(step['worktree'], 'rev-parse', 'HEAD')))
+
+    def test_the_check_of_a_fix_ends_at_once_when_the_request_is_merged(self):
+        step, name, url = self.published()
+        published, wt = step['published_sha'], step['worktree']
+        fix = self.work(wt, {'fix.txt': 'f\n'}, 'a fix')
+        marked = {**self.env, hostenv.DECISION_ENV: decision.DecisionMixin.decide_env(None)[
+            hostenv.DECISION_ENV]}
+        for head, request_state, check in (
+                (published, 'merged', (False, 'closed')),  # the owner merged it before the fix
+                (fix, None, (True, None))):                # the merged head has the fix
+            with self.subTest(head=check):
+                self.change(state='merged', oid=head)
+                out = self.publish(name, wt, env=marked)
+                self.assertEqual((out.get('request_state'), self.creates()), (request_state, 1))
+                story = self.flow_json(self.flow)['steps']['1']
+                self.assertEqual((story['pr'], story['published_sha']), (url, fix))
+                rec = {'flow': self.flow, 'subject': {'story': '1', 'pr': url}, 'folder': wt,
+                       'starts': [{'end': time.time() - 120}]}
+                cicommit.reset(self.flow, '1', url, fix)
+                with unittest.mock.patch.object(ciwait, 'POLL_S', 0):  # the first read is due
+                    self.assertEqual(decidecheck.checks_pass(rec, {}), check)
+                merges = conductci.merge_ci(self.flow, story) is not None
+                self.assertEqual(merges, check[0])  # an unchecked commit is never merged
 
     def test_the_epic_publish_follows_the_same_rules(self):
         first = steps.publish_epic(self.flow, close=False)

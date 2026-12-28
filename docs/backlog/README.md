@@ -150,9 +150,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 77. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).
     A commit between the end of a model and the next pass of a conductor counts as the model's commit.
 
-78. [Finish a flow whose request the owner merged while its publish was still open](20261224-autopilot-request-merged-while-a-publish-is-open.md) (P3).
-    The gate merges the base first, so the merged request looks as if it misses a commit.
-
 79. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 

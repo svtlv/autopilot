@@ -70,8 +70,9 @@ class GateCase(end_tests.EndCase):
         self.fail(f'the conductor made {limit} passes and the flow did not end')
 
     def head_checks(self, *rows, **fields):
-        """The answer of the host for the head of `epic/<slug>` now."""
-        self.answer_file.write_text(autopilot_fakegh.answer(*rows, head=self.git.head(), **fields))
+        """The answer of the host for the head of `epic/<slug>` now, or for `head`."""
+        self.answer_file.write_text(
+            autopilot_fakegh.answer(*rows, **{'head': self.git.head(), **fields}))
 
     def epic_ci(self):
         return conductrec.story(self.record(), EPIC)['ci']
@@ -1325,7 +1326,7 @@ class MergedRequest(ProofCase):
         autopilot_epicgit.git(wt, 'reset', '-q', '--hard', local)  # only the host has the head
         common.write_json(backlog.record_path(self.flow), {'items': {
             'k': {'state': 'merged', 'file': 'docs/backlog/gone.md'}}})
-        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        self.head_checks(run_check('SUCCESS'), state='MERGED', head=row['head'])
         self.is_done(self.step())
         self.assertEqual(self.flow_proof()[1]['head'], row['head'])
 
@@ -1398,6 +1399,27 @@ class MergedRequest(ProofCase):
             self.is_done(self.step())
         publish.assert_not_called()
         self.assertEqual(len(self.requests.creates), 1)
+
+    def test_checks_that_read_closed_read_the_merged_request_first(self):
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(2))
+        [row] = self.requests.rows
+        merged_head = row['head'] = self.git.remote_head()
+        self.git.move_base({'base.txt': 'x\n'})
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['synced'] = None
+        self.assertIsNone(self.step())  # the gate merges the base: a head after the merged one
+        row['state'] = 'merged'  # after the sync of the pass
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the request',
+                              merged_head)
+        autopilot_epicgit.git(self.repo, 'push', '-q', 'origin', self.branch)
+        before = self.untouched()
+        self.head_checks(run_check('SUCCESS'), state='MERGED', head=merged_head)
+        with mock.patch.object(epicready, 'sync_due', return_value=False):
+            self.is_done(self.settle())
+        self.assertEqual((self.untouched(), self.open_questions()), (before, []))
+        self.assertEqual(self.flow_proof()[1]['head'], merged_head)
+        self.assertEqual(retry.problems(self.flow), {})
 
     def test_the_last_request_takes_a_complete_merged_request(self):
         row = self.merge_on_host()

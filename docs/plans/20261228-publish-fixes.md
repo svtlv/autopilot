@@ -166,23 +166,23 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] in the `record` step of `publish_run`, keep the request URL of a fix model for `merged`, as for `closed`
-- [ ] in `cihost.read`, give the head of a merged request when the host shows it (`cihost.head_of`)
-- [ ] in `cicommit.look`, keep `merged` only when the merged head is the commit, or Git shows that it contains the commit
-- [ ] when Git cannot compare, fetch the head with `prhost.fetch_head`, then compare again
-- [ ] a head that surely lacks the commit reads as `closed`
-- [ ] no head, or a head that Git still cannot compare, is a failed read (`no-answer`); it ends in `unknown` after `host_retries`, never in `merged`
-- [ ] use the same rule for the epic request
-- [ ] in `conductepic.checks`, when the epic verdict is `closed`, call `mergedrequest.look` first; a complete request takes the path of task 2
-- [ ] change the `closed` text of `WITH_NO_PROOF`, so it is also true for this case
-- [ ] add the rule to "The CI Wait" and to the check of a fix in `driver.md`
-- [ ] update `test_a_request_that_is_not_open`: a merged read has the head, a closed read has none
-- [ ] test: the head of a merged request from GitHub (`headRefOid`) and from GitLab (`sha`, `diff_refs.head_sha`)
-- [ ] test: the check of the fix ends at once, the story does not merge the unchecked commit
-- [ ] test: a merged request with a missing head, and with an unreadable head, never merges the commit
-- [ ] test: a merged request that has the commit still merges
-- [ ] remove the backlog item and its line in `docs/backlog/README.md` in the commit of the fix
-- [ ] run the changed test files - must pass before task 4
+- [x] in the `record` step of `publish_run`, keep the request URL of a fix model for `merged`, as for `closed`
+- [x] in `cihost.read`, give the head of a merged request when the host shows it (`cihost.head_of`)
+- [x] in `cicommit.look`, keep `merged` only when the merged head is the commit, or Git shows that it contains the commit
+- [x] when Git cannot compare, fetch the head with `prhost.fetch_head`, then compare again
+- [x] a head that surely lacks the commit reads as `closed`
+- [x] no head, or a head that Git still cannot compare, is a failed read (`no-answer`); it ends in `unknown` after `host_retries`, never in `merged`
+- [x] use the same rule for the epic request
+- [x] in `conductepic.checks`, when the epic verdict is `closed`, call `mergedrequest.look` first; a complete request takes the path of task 2 (in `no_proof`, so the fix cycle of the epic does it too; `read_proof` moved to `conductepicask` for the line limit)
+- [x] change the `closed` text of `WITH_NO_PROOF`, so it is also true for this case
+- [x] add the rule to "The CI Wait" and to the check of a fix in `driver.md`
+- [x] update `test_a_request_that_is_not_open`: a merged read has the head, a closed read has none
+- [x] test: the head of a merged request from GitHub (`headRefOid`) and from GitLab (`sha`, `diff_refs.head_sha`)
+- [x] test: the check of the fix ends at once, the story does not merge the unchecked commit
+- [x] test: a merged request with a missing head, and with an unreadable head, never merges the commit
+- [x] test: a merged request that has the commit still merges
+- [x] remove the backlog item and its line in `docs/backlog/README.md` in the commit of the fix
+- [x] run the changed test files - must pass before task 4
 
 ### Task 4: Stop a manual `design merge` with commits after `published_sha`
 

@@ -21,16 +21,18 @@ Rules:
 - A reply that is no option counts as `Try again`. It renews the tries and the cycles, and an answer of
   the owner also starts the wait of the head again.
 - `closed` ends the flow at the `ready` of the gate. A live session holds it, with one note and no
-  question.
+  question. `read_proof` reads the proof of the request before that end.
 - The texts hold ids and fixed words only. None uses `wake.deliver`.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
-`conductgiveup`, `conductprompt`, `conductrec`, `conductstop`, `epicdirty`, `epicstory`, `flowdone`,
-`flowend`, `flows`, `publishretry` and `retry`. Only `conductepic` imports it.
+`conductgiveup`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`,
+`epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `publishretry` and `retry`. Only
+`conductepic` imports it.
 """
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
-    conductrec, conductstop, epicdirty, epicstory, flowdone, flowend, flows, publishretry, retry)
+    conductpush, conductrec, conductstop, epicdirty, epicready, epicstory, flowdone, flowend, flows,
+    publishretry, retry)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, MERGED_PARTS, MERGED_REASON, TRY_AGAIN, UNPROVED,
     UNPROVED_REASON, epic_text)
@@ -109,6 +111,19 @@ def wait_epic(conductor, asked):
     note(flow, f'the answer to the driver question {qid} of the epic: {answer}',
          'the conductor goes on', question=qid)
     return None
+
+
+def read_proof(flow, info, pr, head):
+    """The last proof read of the request before the end (`epicready.prove`), as one try of the retry
+    rule (`publishretry.attempt`): a failed read and an older head wait for the delay of a new try."""
+    def call():
+        kind, found = epicready.prove(info, pr, head)
+        return (found, None) if kind == epicready.READY else (None, found)
+
+    return publishretry.attempt(
+        flow, EPIC, publishretry.proof_cause(head), call,
+        lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
+        own_only=True, what=None)
 
 
 def closed(conductor, info, saved):
