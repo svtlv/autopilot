@@ -151,16 +151,24 @@ def session_changes(repo, baseline):
     return {'move': move, 'keep': keep, 'state': now_}
 
 
-def worktree_of(repo, branch):
-    """Path of an existing worktree that has branch checked out, or None."""
-    _, listing = common.run_quiet(['git', 'worktree', 'list', '--porcelain'], cwd=repo)
-    path = None
+def worktrees(repo):
+    """[(path, branch or None)] of each worktree of the repository, the main checkout first; None
+    when Git cannot say it. A worktree whose folder is gone is in the list until it is pruned."""
+    code, listing = common.run_quiet(['git', 'worktree', 'list', '--porcelain'], cwd=str(repo))
+    if code != 0:
+        return None
+    rows = []
     for line in (listing or '').splitlines():
         if line.startswith('worktree '):
-            path = line[9:]
-        elif line == f'branch refs/heads/{branch}' and path:
-            return path
-    return None
+            rows.append((line[9:], None))
+        elif line.startswith('branch refs/heads/') and rows:
+            rows[-1] = (rows[-1][0], line[len('branch refs/heads/'):])
+    return rows
+
+
+def worktree_of(repo, branch):
+    """Path of an existing worktree that has branch checked out, or None."""
+    return next((path for path, found in worktrees(repo) or () if found == branch), None)
 
 
 def os_path(path):

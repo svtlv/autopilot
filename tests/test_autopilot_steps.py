@@ -736,18 +736,32 @@ class FlowCleanup(EpicRepo):
         with self.assertRaisesRegex(flows.FlowError, 'design merge removes'):
             cleanup.clean_flow(other)
 
-    def test_the_state_of_a_gitlab_request(self):
-        url = 'https://gitlab.com/o/r/-/merge_requests/11'
-        for answer, wanted in (({'state': 'opened', 'sha': 'a1'}, ('open', 'a1')),
-                               ({'state': 'merged', 'sha': 'b2'}, ('merged', 'b2'))):
-            with unittest.mock.patch.object(common, 'run_quiet',
-                                            return_value=(0, json.dumps(answer))) as run:
-                self.assertEqual(cleanup.pr_state(self.repo, 'gitlab', url), wanted)
-            self.assertEqual(run.call_args[0][0], [
-                'glab', 'mr', 'view', '11', '--repo', 'https://gitlab.com/o/r', '--output', 'json'])
+    def test_a_merged_request_counts_only_with_its_whole_identity(self):
+        """GitLab gives other field names. Each field of the record must fit the answer."""
+        url, remote = 'https://gitlab.com/o/r/-/merge_requests/11', 'https://gitlab.com/o/r.git'
+        good = {'web_url': url, 'state': 'merged', 'sha': 'b2', 'target_branch': 'main',
+                'source_project_id': 1, 'target_project_id': 1}
+        for change, state, why in (
+                ({}, 'merged', None), ({'state': 'opened'}, 'open', 'is open, not merged'),
+                ({'target_branch': 'dev'}, 'merged', 'is merged into dev, not into main'),
+                ({'source_project_id': 2}, 'merged', 'no request of a branch of origin'),
+                ({'web_url': url.replace('/r/', '/x/')}, 'merged', 'no request of a branch of')):
+            with self.subTest(change=change), unittest.mock.patch.object(
+                    common, 'run_quiet', return_value=(0, json.dumps({**good, **change}))) as run:
+                found, said = prhost.merged_request(self.repo, 'origin', remote,
+                                                    {'url': url, 'base': 'main'})
+                self.assertEqual((found['state'], found['head']), (state, 'b2'))
+                self.assertIn(why, said) if why else self.assertIsNone(said)
+                self.assertEqual(run.call_args_list[0][0][0], [
+                    'glab', 'mr', 'view', '11', '--repo', 'https://gitlab.com/o/r', '--output',
+                    'json'])
+        with unittest.mock.patch.object(common, 'run_quiet', return_value=(0, json.dumps(good))):
+            other = prhost.merged_request(self.repo, 'origin', 'https://gitlab.com/o/fork.git',
+                                          {'url': url, 'base': 'main'})
+        self.assertIn('no request of a branch of origin', other[1])
         with unittest.mock.patch.object(common, 'run_quiet', return_value=(1, '')):
-            with self.assertRaisesRegex(flows.FlowError, 'cannot look up the pull request'):
-                cleanup.pr_state(self.repo, 'gitlab', url)
+            with self.assertRaises(prhost.PrLookupError):
+                prhost.merged_request(self.repo, 'origin', remote, {'url': url, 'base': 'main'})
 
 
 class GitLabRequests(unittest.TestCase):

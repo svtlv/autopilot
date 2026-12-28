@@ -18,7 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import test_autopilot_side as base  # noqa: E402
-from autopilot_driver import cleanup, cli, common, flowcmd, flows, side  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    cleanup, cli, common, flowcmd, flows, mergeproof, removal, side)
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 git, Killed, BRIEF, RESULT = base.git, base.Killed, base.BRIEF, base.RESULT
@@ -100,8 +101,14 @@ class RemoveSide(CleanCase):
     def test_a_config_copy_that_cannot_be_deleted_keeps_the_worktree(self):
         sid, folder, branch = self.worktree_task()
         (folder / 'copy.cfg').write_text('x\n', encoding='utf-8')
-        with mock.patch.object(cleanup, 'folder_blockers', return_value=([], ['copy.cfg'])), \
-                mock.patch.object(Path, 'unlink', side_effect=PermissionError(13, 'locked')):
+        real = Path.unlink
+
+        def locked(path, *args, **kwargs):  # the lock files of the driver still go
+            if path.name == 'copy.cfg':
+                raise PermissionError(13, 'locked')
+            return real(path, *args, **kwargs)
+        with mock.patch.object(removal, 'folder_blockers', return_value=([], ['copy.cfg'])), \
+                mock.patch.object(Path, 'unlink', locked):
             out = self.clean(sid)  # no traceback: the file is the reason to keep everything
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (False, False, 'kept'))
@@ -116,13 +123,20 @@ class RemoveSide(CleanCase):
         out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (False, False, 'kept'))
-        self.assertIn('1 commit(s) that no other branch holds', out['kept'][0])
+        self.assertIn('has commits that are not merged into main', out['kept'][0])
         self.assertTrue(folder.is_dir())
         self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), tip)
 
     def test_a_branch_merged_into_another_branch_is_removed(self):
+        """Only a merge into a target counts: the base of the task, not some other branch."""
         sid, folder, branch = self.worktree_task()
-        commit(folder)
+        tip = commit(folder)
+        git(self.repo, 'branch', 'unrelated', branch)
+        out = self.clean(sid)
+        self.assertEqual((out['removed'], out['done'], out['local_branch']),
+                         (False, False, 'kept'))
+        self.assertIn('has commits that are not merged into main', out['kept'][0])
+        self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), tip)
         git(self.repo, 'merge', '-q', '--no-edit', branch)
         out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
@@ -134,9 +148,10 @@ class RemoveSide(CleanCase):
         sid, folder, branch = self.worktree_task()
         sdir = self.state / 'sessions' / 'sess-1'
         common.write_json(sdir / 'session.json', {'repo': str(folder), 'flow': self.flow})
-        alive = [{'session': 'sess-1', 'alive': True, 'step': None}]
-        with mock.patch.object(cleanup, 'flow_sessions', return_value=alive):
-            out = self.clean(sid)
+        out = self.clean(sid)
+        self.assertIn('the state of a session in it cannot be read (sess-1)', out['kept'])
+        common.write_json(sdir / 'state.json', {'status': 'running', 'pid': os.getpid()})
+        out = self.clean(sid)
         self.assertIn('a live session works in it (sess-1)', out['kept'])
         self.assertTrue(folder.is_dir())
         self.assertIn(branch, self.branches())
@@ -155,14 +170,15 @@ class RemoveSide(CleanCase):
         git(folder, 'checkout', '-q', '--detach')
         git(self.repo, 'checkout', '-q', branch)  # the branch moves into the checkout of the flow
         out = self.clean(sid)
-        self.assertIn('it is the checkout of the flow', out['kept'])
+        self.assertIn(f'{branch} is checked out in {self.repo.as_posix()}', out['kept'])
         self.assertTrue(self.repo.is_dir())
         self.assertIn(branch, self.branches())
         git(self.repo, 'checkout', '-q', 'main')
         plain = self.tmp / 'plain'
         plain.mkdir()
-        with side.edit(self.flow) as tasks:
-            tasks[sid]['work']['path'] = str(plain)
+        (plain / 'mine.txt').write_text('mine\n', encoding='utf-8')
+        with flows.edit_flow(self.flow) as info:
+            info['made'][0]['folder'] = str(plain)
         shutil.rmtree(folder)
         git(self.repo, 'worktree', 'prune')
         out = self.clean(sid)
@@ -171,19 +187,33 @@ class RemoveSide(CleanCase):
 
     def test_a_branch_that_moved_after_the_check_stays(self):
         sid, folder, branch = self.worktree_task()
-        real = cleanup.unique_commits
-        moved = []
+        real, moved = mergeproof.prove, []
 
-        def check_then_commit(*args, **kwargs):
-            count = real(*args, **kwargs)
-            moved.append(commit(folder, 'late.txt'))  # a commit made after the check
-            return count
-        with mock.patch.object(cleanup, 'unique_commits', check_then_commit):
+        def prove_then_commit(*args, **kwargs):
+            proof = real(*args, **kwargs)
+            moved.append(commit(folder, 'late.txt'))
+            return proof
+        with mock.patch.object(mergeproof, 'prove', prove_then_commit):
+            out = self.clean(sid)
+        self.assertEqual((out['removed'], out['done'], out['local_branch']),
+                         (False, False, 'kept'))
+        self.assertEqual(out['kept'], [f'the branch {branch} moved since the check'])
+        self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), moved[0])
+        self.assertTrue(folder.is_dir())
+
+    def test_a_branch_that_moves_during_the_removal_stays(self):
+        sid, folder, branch = self.worktree_task()
+        later = git(self.repo, 'commit-tree', '-m', 'late', '-p', branch, f'{branch}^{{tree}}')
+
+        def move(name):
+            if name == 'cleanup.pushed':  # after the worktree, before the branch
+                git(self.repo, 'update-ref', f'refs/heads/{branch}', later)
+        with mock.patch.object(common, 'crash_point', move):
             out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (True, False, 'kept'))
         self.assertIn('moved since the check', out['kept'][0])
-        self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), moved[0])
+        self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), later)
         self.assertFalse(folder.exists())
         task = side.tasks_of(self.flow)[sid]
         self.assertTrue(task['worktree_removed'])
@@ -191,18 +221,18 @@ class RemoveSide(CleanCase):
         out = self.clean(sid)  # the commit is on the branch: it stays
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (True, False, 'kept'))
-        self.assertIn('1 commit(s) that no other branch holds', out['kept'][0])
+        self.assertIn('has commits that are not merged into main', out['kept'][0])
         self.assertTrue(any('Kept the branch' in d['text'] for d in self.decisions()))
 
     def test_a_failed_worktree_remove_keeps_the_task_uncleaned(self):
         sid, folder, branch = self.worktree_task()
-        real = cleanup.git
+        real = removal.git
 
         def fail_remove(repo, *args, **kwargs):
             if args[:2] == ('worktree', 'remove'):
                 return 1, 'fatal: cannot remove'
             return real(repo, *args, **kwargs)
-        with mock.patch.object(cleanup, 'git', fail_remove):
+        with mock.patch.object(removal, 'git', fail_remove):
             out = self.clean(sid)
         self.assertEqual((out['removed'], out['done']), (False, False))
         self.assertIn('git worktree remove failed', out['kept'][0])
@@ -229,7 +259,7 @@ class RemoveSide(CleanCase):
         out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (True, False, 'kept'))
-        self.assertIn('1 commit(s)', out['kept'][0])
+        self.assertIn('has commits that are not merged', out['kept'][0])
         self.assertNotIn(str(folder), self.worktrees())
         self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), tip)
 
@@ -237,7 +267,7 @@ class RemoveSide(CleanCase):
         sid, folder, branch = self.worktree_task()
 
         def crash(name):
-            if name == 'cleanup.side-removed':
+            if name == 'cleanup.removed':
                 raise Killed(name)
         with mock.patch.object(common, 'crash_point', crash), self.assertRaises(Killed):
             self.clean(sid)

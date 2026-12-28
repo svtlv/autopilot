@@ -1,5 +1,5 @@
-"""The work place of a side task: the checks of `--dir` and `--repo`, the base of a new worktree,
-the worktree itself and the test of a branch that no other branch holds.
+"""The work place of a side task: the checks of `--dir` and `--repo`, the base of a new worktree and
+the worktree itself.
 
 A side task (`side`) has a work place of kind `none`, `worktree` or `dir`. This module makes
 and checks the last two. It starts only `git` and makes no network call.
@@ -7,15 +7,15 @@ and checks the last two. It starts only `git` and makes no network call.
     check_dir     a folder for `--dir`: the driver never makes it, never removes it
     check_repo    the repository for `--worktree --repo`
     resolve_base  the base ref of a new worktree, and its commit
+    target_of     the branch of this base: the clean-up looks for the merged work there
     make_worktree the sibling worktree `<parent of repo>/<repo name>-side-<id>` on the branch
                   `side/<flow>-<id>`
-    branch_tip, unique_commits   the facts that `cleanup.remove_side` checks before it deletes
-                  a branch
 
 `protected` lists the folders that `--dir` and `--repo` refuse: a side task never works in the
 state folder, in the checkout of the flow or in a worktree that a flow of the driver uses.
 
-Layer: it imports `common`, `flows`, `layout`, `backlog`, `creation` and `steps`. `side` imports it.
+Layer: it imports `common`, `flows`, `layout`, `backlog`, `creation`, `remotes` and `steps`. `side`
+imports it.
 """
 from pathlib import Path
 import re
@@ -24,7 +24,8 @@ from . import common, creation
 from .backlog import same_path
 from .flows import DONE, STOP_STATES, FlowError, abs_state_root, require_flow
 from .layout import inside
-from .steps import git, git_ok, tail
+from .remotes import git_remote
+from .steps import git, git_ok
 
 BRANCH_PREFIX = 'side/'
 SHA_RE = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?')
@@ -124,6 +125,20 @@ def resolve_base(repo, base, default):
     return ref, sha
 
 
+def target_of(repo, ref):
+    """The branch that the work of a side task with the base ref goes into, or None when nobody can
+    say it: a commit, a tag or a detached `HEAD`. For `HEAD`, the branch that it names now: the
+    checkout can move later. A remote-tracking ref counts only for the remote of the repository
+    (`git_remote`), because the clean-up reads the target there."""
+    code, out = git(repo, 'rev-parse', '--verify', '-q', '--symbolic-full-name', ref)
+    name = out.strip() if code == 0 else ''
+    remote = git_remote(repo)[0]
+    for prefix in ('refs/heads/', f'refs/remotes/{remote}/' if remote else None):
+        if prefix and name.startswith(prefix) and name != f'{prefix}HEAD':
+            return name[len(prefix):]
+    return None
+
+
 def branch_name(flow, sid):
     return f'{BRANCH_PREFIX}{flow}-{sid}'
 
@@ -147,23 +162,3 @@ def make_worktree(repo, flow, sid, base_sha):
         git_ok(repo, 'worktree', 'add', '-b', branch, str(path), base_sha, timeout=120,
                what='git worktree add')
     return {'path': str(path), 'branch': branch}
-
-
-def branch_tip(repo, branch):
-    """The commit of the local branch, or None when it has none."""
-    code, out = git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')
-    return out.strip() if code == 0 and SHA_RE.fullmatch(out.strip()) else None
-
-
-def unique_commits(repo, branch, tip=None):
-    """The number of commits of the local branch (up to `tip`: the commit that the caller read)
-    that no other branch holds, local or remote-tracking. A FlowError when Git cannot say.
-
-    `--exclude=<branch>` goes before `--branches` and leaves only that branch out of it; it
-    stays out of `--remotes`, so a remote-tracking copy of the branch counts as a holder.
-    """
-    code, out = git(repo, 'rev-list', '--count', tip or f'refs/heads/{branch}', '--not',
-                    f'--exclude={branch}', '--branches', '--remotes')
-    if code != 0 or not out.strip().isdigit():
-        raise FlowError(f'cannot count the commits of {branch} in {repo}: {tail(out)}')
-    return int(out.strip())

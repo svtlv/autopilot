@@ -1,4 +1,5 @@
-"""The Git locks of a flow: design merge, story publishes and story run launches."""
+"""The Git locks of a flow: design merge, story publishes and story run launches. `places_lock` is the
+one lock of all flows: the folders that the clean-up removes and that a side task takes."""
 import contextlib
 
 from . import common
@@ -42,6 +43,16 @@ def publish_lock(flow, step, wait=None, stale=None):
     """
     return common.file_lock(common.flow_dir(flow, create=True) / f'publish-{step_id(step)}.lock',
                             wait=wait, stale=stale)
+
+
+def places_lock(wait=None):
+    """One change of the work places of all flows at a time (`places.lock` of the state root).
+
+    `side.start` holds it from the check of `--dir` or `--repo` until the task is in the record, and
+    the clean-up holds it from its last look at the records to the end of the removal. So no task
+    takes a folder that goes away. Take it after git_lock and publish_lock, and before the lock of a
+    record (`flow.lock`, `side.lock`)."""
+    return common.file_lock(common.state_root() / 'places.lock', wait=wait)
 
 
 def require_launch(flow, info=None):

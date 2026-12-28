@@ -89,27 +89,27 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] Write the proof for one exact tip. The tip is in a target as fetched from the host, or in the head of the merged request. Else each other commit has its patch ID in the target (`git cherry`).
-- [ ] Before the head of a merged request counts, read the whole request (`prhost.request_of`). Its URL is the recorded one, its repository is the one of the recorded remote, and it is no fork request. Its target branch is the recorded base.
-- [ ] `git cherry` skips merge commits, so list each merge commit outside the target (`git rev-list --merges`). Each needs its own proof: the automatic merge of its parents is clean and gives the same tree. No proof for an octopus merge or an old Git.
-- [ ] Use the local branch as the target only for a repository with no remote. A checkout `HEAD` and a stale local base are no proof.
-- [ ] Check the local tip and the remote tip before the first removal. One failed proof keeps the worktree and both branches.
-- [ ] Remove only a resource with a `made` entry and the owner mark of the flow. A remote branch also needs the remote fact `made`.
-- [ ] Remove a worktree only when the recorded folder has the recorded branch checked out. Do not use the current checkout of the branch instead. When another folder has the branch, keep the folder and both branches.
-- [ ] Before each removal, read all flow records, all side-task records and all live sessions. Keep a folder that another record uses, also through `--dir` or `--repo`.
-- [ ] A claim of a taken-over flow on a folder and branch of its `moved` list does not count. Its other folders, its side tasks and its live sessions still count.
-- [ ] Add one lock for work places (`places.lock` of the state root, in `gitlock.py`). `side.start` holds it from the check of `--dir` or `--repo` until it saves the task. The clean-up holds it from its last scan to the end of the removal.
-- [ ] At the start of a side task, save `work.target`: the branch of its base. For `HEAD`, save the branch that `HEAD` names now. A commit, a tag or a detached `HEAD` gives no target, so the work stays.
-- [ ] Never touch the main checkout, the checkout of the flow or a `--dir` folder.
-- [ ] Resolve blockers first. End an own finished session after `agent_exit_wait` (`sessionstop.stop`), remove an empty folder and prune a missing one.
-- [ ] `sessionstop.stop` can stop a live runner, so read again after the wait: the saved result, the session identity (newest of its resume chain, same process tokens) and the process state. Keep the worktree when the runner child lives or a read is not clear.
-- [ ] Delete the local branch with `git update-ref -d <ref> <tip>`, then remove its `branch.<name>` config section. Delete the remote branch with a lease. Remove each use of `git branch -d`.
-- [ ] Save in the `made` entry, each apart: the merge proof with its target, the checked local and remote tips, and the result of each removal (worktree, remote branch, local branch): removed, gone, or a fixed reason code.
-- [ ] Save the proof and the tips before the first removal, and each result at once. A retry finishes the job after the remote branch is gone.
-- [ ] Use these rules in `clean_story` and `remove_side`. A side task takes its target from answer 5.
-- [ ] Write tests: merge commit, squash merge with a stale local base, local commit that is not on the remote, cherry-picked side branch, side branch with only a remote copy, worktree with changes, reused worktree, older flow with no record, `--dir` use by another flow, finished session, kill between the removals, a request merged into another base, a merge commit with its own conflict resolution, a replacement worktree on the same branch, a remote branch that the driver did not make, a retry after the remote branch is gone, another repository whose `HEAD` moved, a runner that works after the wait, a claim of a taken-over flow, `--dir` registration before and during a removal.
-- [ ] Update `test_a_branch_merged_into_another_branch_is_removed` of `tests/test_autopilot_side_clean.py`: a merge into an unrelated branch now keeps the side branch.
-- [ ] Run the tests of the changed modules. They must pass before task 3.
+- [x] Write the proof for one exact tip. The tip is in a target as fetched from the host, or in the head of the merged request. Else each other commit has its patch ID in the target (`git cherry`).
+- [x] Before the head of a merged request counts, read the whole request (`prhost.request_of`). Its URL is the recorded one, its repository is the one of the recorded remote, and it is no fork request. Its target branch is the recorded base.
+- [x] `git cherry` skips merge commits, so list each merge commit outside the target (`git rev-list --merges`). Each needs its own proof: the automatic merge of its parents is clean and gives the same tree. No proof for an octopus merge or an old Git.
+- [x] Use the local branch as the target only for a repository with no remote. A checkout `HEAD` and a stale local base are no proof.
+- [x] Check the local tip and the remote tip before the first removal. One failed proof keeps the worktree and both branches.
+- [x] Remove only a resource with a `made` entry and the owner mark of the flow. A remote branch also needs the remote fact `made`.
+- [x] Remove a worktree only when the recorded folder has the recorded branch checked out. Do not use the current checkout of the branch instead. When another folder has the branch, keep the folder and both branches.
+- [x] Before each removal, read all flow records, all side-task records and all live sessions. Keep a folder that another record uses, also through `--dir` or `--repo`.
+- [x] A claim of a taken-over flow on a folder and branch of its `moved` list does not count. Its other folders, its side tasks and its live sessions still count.
+- [x] Add one lock for work places (`places.lock` of the state root, in `gitlock.py`). `side.start` holds it from the check of `--dir` or `--repo` until it saves the task. The clean-up holds it from its last scan to the end of the removal.
+- [x] At the start of a side task, save `work.target`: the branch of its base. For `HEAD`, save the branch that `HEAD` names now. A commit, a tag or a detached `HEAD` gives no target, so the work stays.
+- [x] Never touch the main checkout, the checkout of the flow or a `--dir` folder.
+- [x] Resolve blockers first. End an own finished session after `agent_exit_wait` (`sessionstop.stop`), remove an empty folder and prune a missing one.
+- [x] `sessionstop.stop` can stop a live runner, so read again after the wait: the saved result, the session identity (newest of its resume chain, same process tokens) and the process state. Keep the worktree when the runner child lives or a read is not clear.
+- [x] Delete the local branch with `git update-ref -d <ref> <tip>`, then remove its `branch.<name>` config section. Delete the remote branch with a lease. Remove each use of `git branch -d`.
+- [x] Save in the `made` entry, each apart: the merge proof with its target, the checked local and remote tips, and the result of each removal (worktree, remote branch, local branch): removed, gone, or a fixed reason code.
+- [x] Save the proof and the tips before the first removal, and each result at once. A retry finishes the job after the remote branch is gone.
+- [x] Use these rules in `clean_story` and `remove_side`. A side task takes its target from answer 5.
+- [x] Write tests: merge commit, squash merge with a stale local base, local commit that is not on the remote, cherry-picked side branch, side branch with only a remote copy, worktree with changes, reused worktree, older flow with no record, `--dir` use by another flow, finished session, kill between the removals, a request merged into another base, a merge commit with its own conflict resolution, a replacement worktree on the same branch, a remote branch that the driver did not make, a retry after the remote branch is gone, another repository whose `HEAD` moved, a runner that works after the wait, a claim of a taken-over flow, `--dir` registration before and during a removal.
+- [x] Update `test_a_branch_merged_into_another_branch_is_removed` of `tests/test_autopilot_side_clean.py`: a merge into an unrelated branch now keeps the side branch.
+- [x] Run the tests of the changed modules. They must pass before task 3.
 
 ### Task 3: Clean-up of one whole flow
 

@@ -1,5 +1,5 @@
 """Story 3: the work place of a side task (`sideplace`): the `--dir` and `--repo` refusals, the base
-of a worktree, the sibling worktree and the count of commits that no other branch holds.
+of a worktree with its target branch, and the sibling worktree.
 
 Every test makes its own temporary folder with its own Git repositories and its own state folder.
 It starts no conductor: a flow is made in-process with `flows.start_flow`.
@@ -270,70 +270,24 @@ class MakeWorktree(PlaceCase):
         self.assertEqual(git(self.repo, 'branch', '--list', 'side/*'), '')
 
 
-class UniqueCommits(PlaceCase):
-    def side_branch(self):
-        git(self.repo, 'branch', 'side/x')
-        return 'side/x'
+class Target(PlaceCase):
+    def test_the_target_is_the_branch_of_the_base(self):
+        git(self.repo, 'branch', 'other')
+        git(self.repo, 'remote', 'add', 'origin', str(self.tmp / 'remote.git'))
+        for ref in ('refs/remotes/origin/dev', 'refs/remotes/fork/dev'):
+            git(self.repo, 'update-ref', ref, 'HEAD')
+        git(self.repo, 'tag', 'v1')
+        for ref, wanted in (('main', 'main'), ('other', 'other'), ('HEAD', 'main'),
+                            ('origin/dev', 'dev'),
+                            ('fork/dev', None),  # the clean-up reads the remote `origin` only
+                            ('v1', None), (git(self.repo, 'rev-parse', 'HEAD'), None),
+                            ('main~0', None)):
+            with self.subTest(ref=ref):
+                self.assertEqual(sideplace.target_of(str(self.repo), ref), wanted)
 
-    def test_a_branch_with_no_commit_of_its_own_has_none(self):
-        self.assertEqual(sideplace.unique_commits(str(self.repo), self.side_branch()), 0)
-
-    def test_a_commit_that_another_branch_holds_is_not_counted(self):
-        branch = self.side_branch()
-        git(self.repo, 'checkout', '-q', branch)
-        commit(self.repo, 'one.txt', '1\n', 'one')
-        git(self.repo, 'checkout', '-q', 'main')
-        git(self.repo, 'merge', '-q', '--ff-only', branch)
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch), 0)
-
-    def test_a_commit_that_only_the_branch_holds_is_counted(self):
-        branch = self.side_branch()
-        git(self.repo, 'checkout', '-q', branch)
-        commit(self.repo, 'one.txt', '1\n', 'one')
-        commit(self.repo, 'two.txt', '2\n', 'two')
-        git(self.repo, 'checkout', '-q', 'main')
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch), 2)
-
-    def test_a_branch_checked_out_in_a_worktree_is_counted_the_same_way(self):
-        made = sideplace.make_worktree(str(self.repo), self.flow, 's1',
-                                       git(self.repo, 'rev-parse', 'HEAD'))
-        commit(made['path'], 'one.txt', '1\n', 'one')
-        self.assertEqual(sideplace.unique_commits(str(self.repo), made['branch']), 1)
-
-    def test_a_remote_tracking_branch_holds_a_commit_too(self):
-        branch = self.side_branch()
-        git(self.repo, 'checkout', '-q', branch)
-        tip = commit(self.repo, 'one.txt', '1\n', 'one')
-        git(self.repo, 'checkout', '-q', 'main')
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch), 1)
-        git(self.repo, 'update-ref', 'refs/remotes/origin/elsewhere', tip)
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch), 0)
-
-    def test_a_remote_copy_of_the_same_branch_name_holds_it(self):
-        branch = self.side_branch()
-        git(self.repo, 'checkout', '-q', branch)
-        tip = commit(self.repo, 'one.txt', '1\n', 'one')
-        git(self.repo, 'checkout', '-q', 'main')
-        git(self.repo, 'update-ref', f'refs/remotes/origin/{branch}', tip)
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch), 0)
-
-    def test_the_count_stops_at_the_tip_that_the_caller_read(self):
-        branch = self.side_branch()
-        git(self.repo, 'checkout', '-q', branch)
-        first = commit(self.repo, 'one.txt', '1\n', 'one')
-        commit(self.repo, 'two.txt', '2\n', 'two')
-        git(self.repo, 'checkout', '-q', 'main')
-        self.assertEqual(sideplace.unique_commits(str(self.repo), branch, first), 1)
-
-    def test_a_branch_that_does_not_exist_is_an_error(self):
-        with self.assertRaises(FlowError):
-            sideplace.unique_commits(str(self.repo), 'side/none')
-
-    def test_branch_tip(self):
-        branch = self.side_branch()
-        self.assertEqual(sideplace.branch_tip(str(self.repo), branch),
-                         git(self.repo, 'rev-parse', branch))
-        self.assertIsNone(sideplace.branch_tip(str(self.repo), 'side/none'))
+    def test_a_detached_head_gives_no_target(self):
+        git(self.repo, 'checkout', '-q', '--detach')
+        self.assertIsNone(sideplace.target_of(str(self.repo), 'HEAD'))
 
 
 if __name__ == '__main__':

@@ -14,12 +14,19 @@ one entry for each repository and branch:
     intent          True from the intent to the fact. After a kill, nobody knows yet if Git ran
     remote          {name, state, sha, intent}: the branch on the remote `name`, after the first
                     push of this flow. `sha` is the commit of an open intent
+    cleanup         the removal of the merged work (`cleanup`), after its first try:
+                    {proof, remote_proof, local_tip, remote_tip} (the merge proof of each tip), and
+                    the result of `worktree`, `remote_branch` and `local_branch`, each apart:
+                    `removed`, `gone` (it was not there), the reason code why it stays, or None
+                    while the removal runs
 
 Rules:
 - `made` stays `made`: a rerun after a kill finds the worktree of its own intent in the same folder.
   A worktree in another folder is another one: `reused`. Its branch then keeps `made` only when the
   fact was there before.
 - A worktree that is made again from its branch is `made`. The state of its branch does not change.
+- A worktree that is made again starts with no `cleanup`, and it forgets a remote branch that the
+  clean-up removed.
 - A failed `git worktree add` that left no branch and no folder takes its intent back.
 - The remote branch is `made` only when a push of this flow made it (`git push --porcelain`). After
   a kill, an open intent is `made` only when the tip on the remote is the commit of that intent. An
@@ -47,6 +54,7 @@ from .worktree import branch_owner, owner_key
 FIELD = 'made'  # of flow.json and of the draft file
 DRAFT = 'made-intent.json'  # in the flow folder of a `flow rebuild` that has no flow.json yet
 MADE, REUSED = 'made', 'reused'
+REMOVED, GONE = 'removed', 'gone'  # the results of `cleanup` of a part that is not there any more
 EPIC, STORY, RUN, SIDE = 'epic', 'story', 'run', 'side'
 KEYS = ('kind', 'id', 'git_dir', 'branch', 'branch_state', 'folder', 'worktree_state')
 IDS = {EPIC: 'epic', RUN: 'simple'}  # the ids of conductor.json: `EPIC_ID` and `SIMPLE_ID`
@@ -72,6 +80,11 @@ def find(info, git_dir, branch):
     """The entry of the branch in the repository git_dir, or None."""
     return next((e for e in entries(info)
                  if (e['git_dir'], e['branch']) == (git_dir, branch)), None)
+
+
+def result(entry, part):
+    """The saved result of the clean-up of a part (`worktree`, `remote_branch`, `local_branch`)."""
+    return (entry.get('cleanup') or {}).get(part)
 
 
 def subject(info, branch):
@@ -127,7 +140,8 @@ class Record:
         """A new entry. It takes only the remote branch from the old one."""
         kind, sid = (self.kind, self.sid) if self.kind else \
             (old['kind'], old['id']) if old else subject(info, self.branch)
-        remote = {'remote': old['remote']} if old and old.get('remote') else {}
+        remote = {'remote': old['remote']} if old and old.get('remote') \
+            and result(old, 'remote_branch') not in (REMOVED, GONE) else {}
         return {'kind': kind, 'id': sid, 'repo': self.repo, 'git_dir': self.git_dir,
                 'branch': self.branch, 'branch_state': branch_state, 'folder': str(folder),
                 'worktree_state': worktree_state, **remote, **more}
@@ -181,6 +195,14 @@ class Record:
         old = self.entry()
         if old and new(old) != old.get('remote'):
             self._put(lambda old, info: old and {**old, 'remote': new(old)})
+
+    def cleaned(self, **fields):
+        """Save fields of the clean-up of the entry; it makes no entry."""
+        old = self.entry()
+        if old and any(key not in (old.get('cleanup') or {}) or old['cleanup'][key] != value
+                       for key, value in fields.items()):
+            self._put(lambda old, info: old and {
+                **old, 'cleanup': {**(old.get('cleanup') or {}), **fields}})
 
 
 def on_borrowed_branch(flow, repo, branch):

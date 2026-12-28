@@ -15,7 +15,7 @@ from pathlib import Path
 from . import common, creation, journal, openmerge
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
-from .cleanup import clean_story
+from .cleanup import clean_story, release_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
     CONFLICT_KEYS, NO_PROOF, FlowError, add_history, conflict_of, edit_flow, free_dependents,
@@ -330,7 +330,8 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     A conflict aborts the merge and blocks the story
     with the conflicting files; a story with a saved conflict (its stages ended) keeps the new one
     saved, because no fix cycle waits for it. After `done`, cleanup removes the story worktree and
-    branches (cleanup.clean_story); a second merge of a done story tries that again. Locks: the
+    branches (cleanup.clean_story); a second merge of a done story tries that again, and it first
+    ends a finished session that still holds the worktree (cleanup.release_story). Locks: the
     operation lock, git_lock, the story publish lock (a publish of the story in progress ends
     first). Before it, every other story's unfinished
     merge is rolled forward (settle_pending), and the new commits of the remote branch come in
@@ -338,6 +339,7 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     """
     sid = step_id(sid)
     require_step(require_flow(flow), sid)  # only a known story names a lock file
+    release_story(flow, sid)  # with no lock: a resume can wait for git_lock
     ops = journal.ops_dir(flow=flow)
     with journal.op_lock(ops, 'merge', sid), git_lock(flow) as held:
         info = require_flow(flow)
