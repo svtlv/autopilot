@@ -197,15 +197,47 @@ def find(flow, folder, host, branch, url):
     return max(later, key=lambda pair: pair[0])[1] if later else None
 
 
+def request_entry(branch, base, url):
+    """The record of the request of branch in `requests` of flow.json."""
+    number = url.rstrip('/').rsplit('/', 1)[-1]
+    return {'url': url, 'number': int(number) if number.isdigit() else None,
+            'branch': branch, 'base': base}
+
+
 def remember(flow, branch, base, url):
     """Record the request of branch in flow.json; nothing for a run with no flow.json."""
     if load_flow(flow) is None:
         return
-    number = url.rstrip('/').rsplit('/', 1)[-1]
     with edit_flow(flow) as info:
-        info.setdefault('requests', {})[branch] = {
-            'url': url, 'number': int(number) if number.isdigit() else None,
-            'branch': branch, 'base': base}
+        info.setdefault('requests', {})[branch] = request_entry(branch, base, url)
+
+
+def epic_requests(folder, host, branch, url, first):
+    """The requests of the epic branch, in each state, whose head is the commit first or comes
+    after it, oldest first. So a request of another branch that had the same name does not count.
+    The caller fetched the branch before. PrLookupError when the host cannot be read."""
+    found = [(at or 0, request) for request, at in listed(folder, host, branch, url)
+             if has_commit(folder, request['head'], first)]
+    return [request for _, request in sorted(found, key=lambda pair: pair[0])]
+
+
+def final_request_blocker(flow):
+    """Why no other flow can take over the final request of flow now, or None: the journal of its
+    guarded create (`final_request`) cannot be read, or a create that a killed command left at work
+    still runs."""
+    path = common.flow_dir(flow) / 'ops' / f'{FINAL_KIND}.json'
+    if not path.exists():
+        common.on_lost(path)
+    if not path.exists():
+        return None
+    record = common.read_json(path)
+    if not isinstance(record, dict):
+        return f'{path} cannot be read: it is kept for a manual check'
+    live = journal.Journal(path, record, resumed=True).live_children()
+    if live:
+        return (f"{', '.join(live)} of the final pull request of flow {flow} still runs: wait until "
+                'it ends, then run the same command again')
+    return None
 
 
 def pr_tool(folder, url):

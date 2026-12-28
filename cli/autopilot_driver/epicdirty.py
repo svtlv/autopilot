@@ -163,9 +163,12 @@ def pushed_request(flow, info):
     try:
         # `flow stop` ends only when no command holds git_lock and no create of the request runs
         with prhost.final_request(flow) as watch, gitlock.git_lock(flow):
-            state = (flows.load_flow(flow) or {}).get('state')
-            if state in flows.HELD_STATES:
-                return {}, f'the flow is {state}: no remote write'
+            fresh = flows.load_flow(flow) or {}
+            if fresh.get('state') in flows.HELD_STATES:
+                return {}, f"the flow is {fresh['state']}: no remote write"
+            why = steps.owner_problem(fresh)
+            if why:
+                return {}, why
             made = prhost.open_pr(wt, url, branch, base, title, body, True, strict=True, flow=flow,
                                   commit=sha, normal=True, final=True, watch=watch)
             if not made['pr']:

@@ -1123,7 +1123,7 @@ class SignedCommits(FlowRepo):
         self.assertEqual(publish.backlog_commit(self.repo, 'epic/x', table),
                          {'backlog': {'files': ['docs/backlog/item.md'], 'commit': backlog,
                                       'message': 'docs(backlog): add one item'}, 'tip': backlog})
-        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, base, 'epic/x')],
+        self.assertEqual([row[0] for row in rebuild.merge_commits(self.repo, merge, 'epic/x')],
                          [merge, table, backlog])
         self.assertEqual(
             report.git_summary(self.repo, 'epic/x', base, self.repo, [])['commits'],

@@ -65,8 +65,32 @@ def require_epic(info):
     if not epic.get('branch') or not epic.get('worktree'):
         raise FlowError(f"flow {info.get('flow')} has no integration branch: run design start "
                         'first')
+    why = owner_problem(info)
+    if why:
+        raise FlowError(why)
     require_owner(info, epic['branch'])
     return epic
+
+
+def owner_problem(info):
+    """Why the flow of info changes no branch of its epic any more, or None: another flow took it
+    over (`taken_over`), or the epic branch or the branch of a story that is not done has the owner
+    mark of another flow. A caller that writes reads it while it holds git_lock: a takeover
+    (`flow rebuild`) holds that lock too."""
+    flow, taker = info.get('flow'), info.get('taken_over')
+    if taker:
+        return (f'the flow {taker} took over flow {flow}, which changes nothing any more: '
+                f'continue the flow {taker}')
+    epic = (info.get('epic') or {}).get('branch')
+    if not epic:
+        return None
+    open_ = [s.get('branch') for s in (info.get('steps') or {}).values() if s.get('state') != 'done']
+    for branch in filter(None, [epic, *open_]):
+        owner = branch_owner(info['repo'], branch)
+        if owner and owner != flow:
+            return (f'the branch {branch} belongs to the flow {owner} now: flow {flow} changes '
+                    f'nothing on it; continue the flow {owner}')
+    return None
 
 
 def require_owner(info, branch):

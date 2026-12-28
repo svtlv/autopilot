@@ -124,35 +124,35 @@ Test rule: a test uses its own new folder from `mktemp -d` and never deletes or 
 
 Test rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Find the first own commit and the design as in "Settled questions". Remove the base diff of `find_design`. With no commit, write nothing and name the reason.
-- [ ] Read the story merges on the first-parent line from the first own commit, not from `base..epic`. The range includes that commit. So a merged request does not hide them.
-- [ ] `story_record` uses the first own commit, not `commits[0]`, to check that a story branch is of this epic.
-- [ ] Refuse the takeover while a child in the `final-request` journal of the old flow still runs, or when that journal cannot be read. Check this before the first read of the host.
-- [ ] Recover the request and the base as in "Settled questions". Fetch the epic branch before the check of the request heads. Do all reads before the first write.
-- [ ] Write the found request to `requests` of the new `flow.json`. In the same write, set `epic.pr`, an empty `epic.proof` and `published_all` False. Record the source (`record`, `mirror` or `host`).
-- [ ] Find the old flow first: search the flow records, also those of the mirror, for `taken_over` equal to the id of this call. With none, take the owner mark of the epic branch. So a call after a kill still finds the old base and request.
-- [ ] `live_owner` refuses a paused or stopped owner without `--take-over`, and names `flow resume`. Another live owner stays refused. An owner with no record does not block.
-- [ ] `find_epic` and `story_record` give `live_owner` the owner that this call takes over, and it accepts that owner. So done stories keep their worktrees, and other stories keep their state.
-- [ ] A takeover from a `done` flow is not possible: it stays refused. Correct the text, which now names `flow stop`. For an incomplete `done` flow, name the requeue command (`AP design step <sid> --flow <old> --state queued`). For a complete one, say that it is done.
-- [ ] Transfer under `steps.epic_lock`, the `git_lock` of the old flow and each story `publish_lock` of the old flow (no wait: a held lock refuses). Under these locks, read the old record again and check the `final-request` journal again.
-- [ ] Transfer order: `taken_over` into the old record, the story owner marks, the epic owner mark, the new `flow.json`. A second call after a kill completes it: an old record whose `taken_over` is this flow does not block.
-- [ ] `from_branches` does not call `own_worktree` before the transfer: that call writes the epic owner mark. Its reads run in the repository. The transfer calls `own_worktree` and `copy_configs` at the step of the epic owner mark.
-- [ ] Add `steps.owner_problem`: the flow has `taken_over`, or the epic branch or an open story branch has another owner. Each caller below checks it while it holds `git_lock`.
-- [ ] Resume: `resume_flow` holds `git_lock` from this check until `flow.json` is `active`. No function inside takes `git_lock` again.
-- [ ] Epic publish and merge: `require_epic` (in `publish_epic`, `merge_locked`, `epicsync`), `pushed_request` and `finalpr.write`, each inside its `git_lock`.
-- [ ] Story publish: take `git_lock`, then `publish_lock`, check, release `git_lock`, keep `publish_lock` to the end.
-- [ ] Clean-up: `clean_run`, `clean_sides` and `clean_side` check inside their `git_lock`. `clean_story` checks under the lock of its caller (`design merge` holds `git_lock`) and takes no new lock.
-- [ ] Change the "base branch" row of the table in `recovery.md` and the help text of `--base` in `cli.py` to the new order of the base. The current branch is no default.
-- [ ] Document `flow rebuild --take-over` in `recovery.md`, and add its `CONTRACT` entry. The document needs CLI 1.3.0: the instruction runs `AP --version` first. An older CLI (1.1.0 or 1.2.0) shows the upgrade step, and no takeover command is given. Follow the same check that Story 4 uses in `recovery.md`.
-- [ ] Update the rebuild tests that rely on the current branch as the base.
-- [ ] Tests: a stopped old flow needs the option. After the transfer, resume, publish, merge and clean-up of the old flow are refused, also when the transfer happens while the command waits for `git_lock`.
-- [ ] Test: a takeover from a paused flow keeps the state and the worktree of a story that is not done, and of a done story.
-- [ ] Test: a `done` owner is refused, and the text names no `flow stop`.
-- [ ] Tests: an older closed request blocks; an older merged one is named; an unrelated branch of the same name is ignored; a base that does not contain the first own commit is accepted.
-- [ ] Test: the design is committed on the base first. The rebuild finds the commit of `design start`, also when the design came to the branch through a merge. It lists each story merge and keeps the request.
-- [ ] Test: a running create of the old flow refuses the takeover, and nothing is written. After the child ends, the takeover works.
-- [ ] Tests: an unreadable host and two bases write nothing. A kill in the transfer is completed by the next call, also a kill after the epic owner mark: the old base and request stay.
-- [ ] run the test files of the changed modules - must pass before task 4
+- [x] Find the first own commit and the design as in "Settled questions". Remove the base diff of `find_design`. With no commit, write nothing and name the reason.
+- [x] Read the story merges on the first-parent line from the first own commit, not from `base..epic`. The range includes that commit. So a merged request does not hide them.
+- [x] `story_record` uses the first own commit, not `commits[0]`, to check that a story branch is of this epic.
+- [x] Refuse the takeover while a child in the `final-request` journal of the old flow still runs, or when that journal cannot be read. Check this before the first read of the host.
+- [x] Recover the request and the base as in "Settled questions". Fetch the epic branch before the check of the request heads. Do all reads before the first write.
+- [x] Write the found request to `requests` of the new `flow.json`. In the same write, set `epic.pr`, an empty `epic.proof` and `published_all` False. Record the source (`record`, `mirror` or `host`).
+- [x] Find the old flow first: search the flow records, also those of the mirror, for `taken_over` equal to the id of this call. With none, take the owner mark of the epic branch. So a call after a kill still finds the old base and request.
+- [x] `live_owner` refuses a paused or stopped owner without `--take-over`, and names `flow resume`. Another live owner stays refused. An owner with no record does not block.
+- [x] `find_epic` and `story_record` give `live_owner` the owner that this call takes over, and it accepts that owner. So done stories keep their worktrees, and other stories keep their state.
+- [x] A takeover from a `done` flow is not possible: it stays refused. Correct the text, which now names `flow stop`. For an incomplete `done` flow, name the requeue command (`AP design step <sid> --flow <old> --state queued`). For a complete one, say that it is done.
+- [x] Transfer under `steps.epic_lock`, the `git_lock` of the old flow and each story `publish_lock` of the old flow (no wait: a held lock refuses). Under these locks, read the old record again and check the `final-request` journal again.
+- [x] Transfer order: `taken_over` into the old record, the story owner marks, the epic owner mark, the new `flow.json`. A second call after a kill completes it: an old record whose `taken_over` is this flow does not block.
+- [x] `from_branches` does not call `own_worktree` before the transfer: that call writes the epic owner mark. Its reads run in the repository. The transfer calls `own_worktree` and `copy_configs` at the step of the epic owner mark.
+- [x] Add `steps.owner_problem`: the flow has `taken_over`, or the epic branch or an open story branch has another owner. Each caller below checks it while it holds `git_lock`.
+- [x] Resume: `resume_flow` holds `git_lock` from this check until `flow.json` is `active`. No function inside takes `git_lock` again.
+- [x] Epic publish and merge: `require_epic` (in `publish_epic`, `merge_locked`, `epicsync`), `pushed_request` and `finalpr.write`, each inside its `git_lock`.
+- [x] Story publish: take `git_lock`, then `publish_lock`, check, release `git_lock`, keep `publish_lock` to the end.
+- [x] Clean-up: `clean_run`, `clean_sides` and `clean_side` check inside their `git_lock`. `clean_story` checks under the lock of its caller (`design merge` holds `git_lock`) and takes no new lock.
+- [x] Change the "base branch" row of the table in `recovery.md` and the help text of `--base` in `cli.py` to the new order of the base. The current branch is no default.
+- [x] Document `flow rebuild --take-over` in `recovery.md`, and add its `CONTRACT` entry. The document needs CLI 1.3.0: the instruction runs `AP --version` first. An older CLI (1.1.0 or 1.2.0) shows the upgrade step, and no takeover command is given. Follow the same check that Story 4 uses in `recovery.md`.
+- [x] Update the rebuild tests that rely on the current branch as the base.
+- [x] Tests: a stopped old flow needs the option. After the transfer, resume, publish, merge and clean-up of the old flow are refused, also when the transfer happens while the command waits for `git_lock`.
+- [x] Test: a takeover from a paused flow keeps the state and the worktree of a story that is not done, and of a done story.
+- [x] Test: a `done` owner is refused, and the text names no `flow stop`.
+- [x] Tests: an older closed request blocks; an older merged one is named; an unrelated branch of the same name is ignored; a base that does not contain the first own commit is accepted.
+- [x] Test: the design is committed on the base first. The rebuild finds the commit of `design start`, also when the design came to the branch through a merge. It lists each story merge and keeps the request.
+- [x] Test: a running create of the old flow refuses the takeover, and nothing is written. After the child ends, the takeover works.
+- [x] Tests: an unreadable host and two bases write nothing. A kill in the transfer is completed by the next call, also a kill after the epic owner mark: the old base and request stay.
+- [x] run the test files of the changed modules - must pass before task 4
 
 ### Task 4: Prove the request before the flow is done
 

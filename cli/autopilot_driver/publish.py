@@ -12,8 +12,9 @@ from .place import default_branch, pr_title, run_work
 from .backlog import publish_backlog, same_path
 from .flowdone import close_run
 from .flows import FlowError, STOP_STATES, edit_flow, load_flow, record_step, step_id
-from .gitlock import git_guard, publish_lock
+from .gitlock import git_guard, git_lock, publish_lock
 from .remotes import git_remote, remote_read, remote_sha
+from .steps import owner_problem
 
 # the result line that record() of push_run logs
 RESULT_RE = re.compile(r'(Opened (draft )?|Updated )pull request|Pushed |Did not publish')
@@ -58,6 +59,9 @@ def story_target(meta, args):
     epic = (info.get('epic') or {}).get('branch')
     if not epic:
         die(f'flow {flow} has no integration branch: run design start first')
+    why = owner_problem(info)
+    if why:
+        die(why)
     if branch_owner(info['repo'], epic) != flow:
         die(f'the branch {epic} is not the one that flow {flow} made (it was deleted, or made '
             'again): start a new flow for the remaining work')
@@ -78,7 +82,8 @@ def publish_run(args):
     """Push the run's branch and open (or reuse) a pull request against its base branch.
 
     The operation lock comes first: flows/<flow>/ops/publish-<sid>.lock for a story (then its
-    story publish lock), sessions/<id>/ops/publish.lock for a single run.
+    story publish lock), sessions/<id>/ops/publish.lock for a single run. A story publish gets
+    its publish lock and checks the owner of the branches under git_lock (a takeover holds it).
     """
     sdir = session_dir(args.session)
     meta = read_json(sdir / 'session.json', {}) or {}
@@ -91,8 +96,13 @@ def publish_run(args):
         with journal.op_lock(ops, 'publish', story[1] if story else None):
             if not story:
                 return push_run(args, sdir, meta, st, None, ops)
-            with publish_lock(story[0], story[1]):  # read all again: a merge can end meanwhile
-                st = read_json(sdir / 'state.json', {}) or {}
+            with contextlib.ExitStack() as held:
+                with git_lock(story[0]):
+                    held.enter_context(publish_lock(story[0], story[1]))
+                    why = owner_problem(load_flow(story[0]) or {})
+                if why:
+                    die(why)
+                st = read_json(sdir / 'state.json', {}) or {}  # again: a merge can end meanwhile
                 push_run(args, sdir, meta, st, story_target(meta, args), ops)
     except (common.LockTimeout, journal.JournalError) as exc:  # OrphanRunning of a step
         die(str(exc))

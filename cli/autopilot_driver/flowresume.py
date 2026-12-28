@@ -37,17 +37,19 @@ The sessions of step 6 (`halt_sessions` gives them):
 Rules:
 - Only `flow resume` opens a held flow (`flows.HELD_STATES`): `flowreopen` refuses one.
 - A refusal writes nothing: a flow that is done, still pausing or stopping or not held, one with a
-  merged final request and one with a lost integration branch. Only the check before the process
-  lock reads the host and Git.
+  merged final request, one with a lost integration branch and one whose epic another flow took
+  over (`steps.owner_problem`). Only the check before the process lock reads the host and Git.
+- From the check of the owner until `flow.json` is `active`, it holds git_lock: a takeover holds
+  it too. Nothing inside takes git_lock again.
 - A stop or a pause that comes during a resume wins: the flow stays held. Before the flow opens,
   the resume fails. Later, it ends with no conductor.
 - No refused change request and no stopped side task starts again: the output names them.
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowhalt`, `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`,
-`side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and
-`conductor` import it.
+`flowhalt`, `flowreopen`, `flows`, `gitlock`, `guard`, `journal`, `qnudge`, `questions`, `retry`,
+`sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli`
+and `conductor` import it.
 """
 import contextlib
 import io
@@ -56,8 +58,8 @@ from pathlib import Path
 
 from . import (
     changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
-    conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
-    journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
+    conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, gitlock,
+    guard, journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
@@ -101,6 +103,7 @@ def resume_flow(flow):
     flowcmd.settle_stop(flow)
     info = flows.require_flow(flow)
     why, held = refusal(info), info.get('state') in flows.HELD_STATES
+    why = why or steps.owner_problem(info)
     if not why and held:  # before the lock: it reads the host
         why = flowreopen.final_request(info) or lost_branch(info)
     if why:
@@ -115,12 +118,17 @@ def resume_flow(flow):
                 raise flows.FlowError(f'the conductor of flow {flow} still works: run AP flow '
                                       f'resume --flow {flow} again in a moment') from None
             return report(flow, {'conductor': 'running'}, 'the conductor finishes the resume')
-        info = flows.require_flow(flow)  # again: another resume can come first
-        why = refusal(info)
-        if why:
-            raise flows.FlowError(why)
-        if info.get('state') in flows.HELD_STATES:
-            open_flow(flow)
+        try:
+            with gitlock.git_lock(flow):  # a takeover cannot come before the flow is `active`
+                info = flows.require_flow(flow)  # again: another resume can come first
+                why = refusal(info) or steps.owner_problem(info)
+                if why:
+                    raise flows.FlowError(why)
+                if info.get('state') in flows.HELD_STATES:
+                    open_flow(flow)
+        except flows.FlowError:
+            flowcmd.settle_stop(flow)  # a stop or a pause during the resume waited for git_lock
+            raise
         done = finish(flow)
     if flows.load_flow(flow)['state'] in flows.HELD_STATES:  # it came while the sessions resumed
         return report(flow, {'conductor': 'none'}, 'a new stop or pause holds the flow: run AP '

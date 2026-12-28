@@ -409,6 +409,15 @@ def _put_record(copy, path, flow, did):
         _busy.on = False
 
 
+def mirrored_flows(git_dir):
+    """{flow id: its flow.json} of the mirror of the common Git folder git_dir, with no restore."""
+    root = Path(git_dir) / MIRROR_DIR / 'flows'
+    if not _allowed(Path(git_dir)) or not root.is_dir():
+        return {}
+    return {folder.name: common.read_json(folder / MIRRORED['flows'][0])
+            for folder in sorted(root.iterdir())}
+
+
 def sessions(flow):
     """Restore each mirrored session of the flow that has no session.json: it was lost alone,
     or a kill stopped the restore of its flow."""

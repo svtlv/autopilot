@@ -36,7 +36,7 @@ Rules:
 - A flow that is stopping or stopped writes nothing.
 
 Layer: it imports `common`, `conductpr`, `conductprompt`, `conductpush`, `conductrec`, `epicstory`,
-`flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry` and `simplestory`.
+`flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `retry`, `simplestory` and `steps`.
 `flowend` and `conductepic` import it.
 """
 import functools
@@ -47,7 +47,7 @@ import time
 
 from . import (
     common, conductpr, conductprompt, conductpush, conductrec, epicstory, flowdone, flows,
-    gitlock, prhost, publishretry, retry, simplestory)
+    gitlock, prhost, publishretry, retry, simplestory, steps)
 
 START, END = '<!-- autopilot:problems -->', '<!-- /autopilot:problems -->'
 # the part with the empty line after it. A person who edits the text can change the line ends
@@ -234,6 +234,9 @@ def write(flow, url, problems, keep_draft):
             info = flows.require_flow(flow)
             if info.get('state') in flows.HELD_STATES:
                 return None, f"the flow is {info['state']}: no remote write"
+            why = steps.owner_problem(info)
+            if why:
+                return None, why
             if problems and (info.get(FIELD) or {}).get('url') != url:
                 save(flow, url, None)  # before the read: a later end then cleans up after a failure
             host, why = prhost.pr_tool(info['repo'], url)
