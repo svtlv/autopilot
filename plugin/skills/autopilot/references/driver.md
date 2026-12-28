@@ -1093,7 +1093,7 @@ classes exist now:
 | `conductor` | `flow`, and a hash of `restart_mark`: the watchdog starts the conductor no more. The driver writes it before the record gets `refused`. The action is `AP flow conduct --flow <flow>`, and from the start of the end pass the command after the end ("The end pass") | A conductor that is not `refused` ends (the record is `done` or `stopped`) |
 | `conductor` | `flow`, and `end`: each try of the end pass failed, so the driver ended the flow with no call of the host ("The end pass") | As the row before |
 | `story` | A story that did not end before this last try, and `end` | The story is merged |
-| `publish` | The story (or `simple`, or `epic`), and the cause of the publish: no try is left. For `simple`, the action names the command and the run branch | A later publish of this subject ends, also one by hand |
+| `publish` | The story (or `simple`, or `epic`), and the cause of the publish: no try is left. For `simple`, the action names the command and the run branch. For `epic`, also the cause `merged-<head>`: the merged final request lacks a part ("A merged final request") | A later publish of this subject ends, also one by hand. For `epic`, also the end of the flow when the request can merge |
 | `question` | `design`, `simple` or `epic`, and the question (or its key) that ended this part ("The end of a part with no reply") | For `simple`: the done run of the flow is published. The others stay open |
 | `change` | `simple`, and the question about a wanted plan change that got no reply ("The SIMPLE Stages") | The user answers the next implement question. The publish of the run does not solve it |
 | `worktree` | `epic`, and the merge commit of the last merged story: the epic worktree stayed dirty | The epic worktree is clean |
@@ -1401,9 +1401,11 @@ journal of the resume open: the same command goes on.
 
 **Note:** each row is one operation. A rerun of the same command skips the
 marked steps and continues at the first open step. `design publish` has no
-journal: `HEAD` of the integration worktree shows the moved epic, and its push
-and its pull request check the remote state. Its create of the request waits for
-a create that a kill left at work ("The final request" below). The account
+journal: `HEAD` of the integration worktree shows the moved epic, `epic.writes`
+of `flow.json` has the files of a write that a kill stopped ("A dirty epic
+worktree"), and its push and its pull request check the remote state. Its create
+of the request waits for a create that a kill left at work ("The final request"
+below). The account
 switch has its two steps for each session that it moves (`stop-<session>` and
 `resume-<session>`), and each poll is a rerun.
 
@@ -2961,8 +2963,9 @@ question waits, each pass reads the request again. When it can merge, the flow
 is `done` and the question is cancelled. A publish that has the last merge
 (`flowdone.epic_published`) does not run again, also after a restart.
 
-**Kill safety.** `publish`, `design merge` and `design publish` are journaled,
-and each pass reads `flow.json` again. A publish of the newest run that ended is
+**Kill safety.** `publish` and `design merge` are journaled. `design publish` has
+no journal: Git, the host and `epic.writes` ("A dirty epic worktree") hold its
+state. Each pass reads `flow.json` again. A publish of the newest run that ended is
 skipped, and a story that is `done` merges no more. The stage and the field `ci`
 of the story change in one write. The result, the errors and the runner tries of
 a commit are in `commits`, so a restart keeps them. The crash points of the last
@@ -3407,7 +3410,7 @@ not `done`, also after a kill.
 | Record | `requests[<branch>]` of `flow.json`, and `epic.pr` (an epic) or `publish` (a SIMPLE flow) |
 | Paths | `design publish` (by hand and by the conductor), the request from the pushed commits of a dirty epic worktree, and the publish of a run with no story of a SIMPLE flow (also by hand) |
 | Create | Inside `prhost.final_request`: one create at a time, after a create that a kill left at work ("The final request" in "Kill Safety"). `flow stop` and `flow pause` do not end while that create runs |
-| Closed or merged | "The publish and its request": the owner acts on the host, not with a publish by hand |
+| Closed or merged | "The publish and its request": the owner acts on the host, not with a publish by hand. The epic gate reads a merged epic request first ("A merged final request") |
 
 A story request is not a final request. Its publish by hand keeps its rules.
 
@@ -3458,6 +3461,7 @@ short time after a push. A merged request with an older head does not wait: it g
 | `publish_epic` and `push_run` | The result has `proof_problem`. A SIMPLE publish logs no `published` line and does not close the flow |
 | `conductepic.open_request` and `conductsimple.publish_run` | A failed try of the retry rule ("The publish and its request"): a temporary error gets new tries. After the last one, or at once for another result, a question: `epic-user` with a text about the proof, or `publish` |
 | `conductepic.ready` | It reads the proof again before the end. While a live session or a write that waits holds the end, the next read comes 60 seconds later. A failed read or an older head is a failed try of the retry rule: it waits for the delay, and after the last try it asks `epic-user`. Another result asks `epic-user` at once |
+| `mergedrequest.look` | It reads the proof of a merged epic request with no other missing part. The checked commit is the local head of the epic branch, or the merged head when that one comes after it ("A merged final request"). A temporary error is a failed read. Another result is the missing part "later work" |
 | `flowdone.publish_done`, `epic_published` and `close_epic` | False: the flow is not finished, also after a kill |
 
 **Note:** a failed read and an older head count as temporary errors (`prhost.temporary`).
@@ -3533,7 +3537,7 @@ new path.
 | Links to the epic | Corrected in `docs/designs/README.md`, the plans folder and `docs/backlog/` (`.md` files): a path from the repository root, or from the folder of the file. A URL stays |
 | Links in the epic | A relative link to a file or folder that exists gets its new path |
 | `flow.json` | The new path in `design`, `epic` and `accepted_design`. So a later `design start` takes only the new path |
-| An edit with no commit | In the epic, or in a file that names it: an `error` that lists the files. Commit or restore them, then publish again |
+| An edit with no commit | In the epic, or in a file that names it, or a file at the new path: an `error` that lists the files. Commit or restore them, then publish again |
 | After a stop | Run `design publish` again. With no commit yet, it takes the recorded changes of the stopped move back and moves again. After the commit, it only records the path |
 
 ## The Done State
@@ -4858,7 +4862,7 @@ entry file
         cleanup · decidecheck · conductprogress · plancmd · setupwrite
         side
         openmerge · sideplace
-        mergefiles
+        mergefiles · publish
         sessions · steps · setupcheck · setupdeps
         sessionlaunch
         routecheck
@@ -4867,7 +4871,7 @@ entry file
         gate · sessioncarry
         configwrite
         configchanges · userconfig
-        capabilities · publish · templates · configvalid · simpleexplain
+        capabilities · templates · configvalid · simpleexplain
         epicready
         readiness · conductci · conductpr
         flowreopen
@@ -5042,7 +5046,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `steps.py` | stories in Git: `design worktree` (the `design-worktree` journal), `design publish` (the final pull request; `publish_epic(..., close=False)` ends no flow: the gate of `conductepic` does it at `ready`; `draft=True` opens or keeps a draft while a problem of the flow is open); the Git helpers of the epic branch, which `designstart` and `epicmerge` use; the changes that are not committed (`dirty_files`, `refuse_dirty`, `HeldWorktree`); the owner check after a takeover (`owner_problem`, part of `require_epic`) |
 | `designstart.py` | `design start`: the integration branch and its worktree, the move of the flow changes to it, the restore of the source checkout (the `design-start` journal); `finished`: the epic of flow.json has the path and no `design-start` journal is open |
 | `cleanup.py` | the clean-up of merged work: the story worktree and branches (`clean_story`, after `design merge`) and the run worktree of a SIMPLE flow (`clean_flow`, `flow cleanup`), and the worktree and branch of a `done` side task (`remove_side`, `clean_side`, `clean_sides`: Story 3, "Side Work"; `clean_flow` runs `clean_sides` first) |
-| `epicmerge.py` | `design merge`: the journaled merge of a published story into `epic/<slug>` (`MERGE_STEPS`; `no_request`: a publish with no request tool needs no request here, but the conductor asks for its proof first; `check_run` takes a story that is blocked with `no_proof` only with the checked commit of the conductor; `take_remote`: a fast-forward to the integration branch on the remote first), the story table and the backlog items built from `HEAD`, and the completion of the unfinished merges of other stories (only the commit of their journal: a newer published commit is a refusal, and `expect` and `expect_pr` of the conductor refuse a commit or a request with no checks: `CommitChanged`; an open merge in the integration worktree goes to `openmerge.settle_epic` first, and a conflict is saved before its abort) |
+| `epicmerge.py` | `design merge`: the journaled merge of a published story into `epic/<slug>` (`MERGE_STEPS`; `no_request`: a publish with no request tool needs no request here, but the conductor asks for its proof first; `check_run` takes a story that is blocked with `no_proof` only with the checked commit of the conductor; `take_remote`: a fast-forward to the integration branch on the remote first; `require_no_newer`: a manual merge also reads the story branch on the remote and refuses newer commits, "The End Stages"), the story table and the backlog items built from `HEAD`, and the completion of the unfinished merges of other stories (only the commit of their journal: a newer published commit is a refusal, and `expect` and `expect_pr` of the conductor refuse a commit or a request with no checks: `CommitChanged`; an open merge in the integration worktree goes to `openmerge.settle_epic` first, and a conflict is saved before its abort) |
 | `mergedrequest.py` | the recorded final request that the host says is merged ("A merged final request"): `take` runs `look` (`prhost.find` on `requests[<epic branch>]`, `prhost.fetch_head`, then each missing part: the base, the `merged_sha` of each `done` story, the history of each backlog file, the design move, and later work through `prhost.proof`) and `accept` for a complete request (a merged verdict of `cicommit.look` with `force`, then the request, the publish fields and an empty `epic.proof` in one write under `git_lock`); `prove` saves the proof at an end with no result, and `report` writes the one problem of a missing part; a failed read is the answer `why`, which the retry rule of the caller counts; it imports `backlog`, `cicommit`, `common`, `conductpush`, `designmove`, `epicready`, `epicstory`, `flowdone`, `flows`, `gitlock`, `prhost`, `publishretry`, `remotes`, `retry` and `steps`; `epicdirty` and `conductepic` import it |
 | `epicsync.py` | the base branch into `epic/<slug>` (Story 14): `sync(flow, info)` runs under the Git lock of the flow, in the epic worktree. It fetches the base from the remote of the epic; when the base is already in the branch (`merge-base --is-ancestor`) the result is `current`, else it merges the commit of the base with a normal merge commit (`merge --no-ff`, no rebase) and pushes with `steps.push_branch` (a normal push, never forced): `merged`. A conflict stays open in the epic worktree and gives `conflict` with the unmerged files, and nothing is pushed; an open merge of the base gives `conflict` again with no new merge, because a decision works on it. Another open merge is saved and aborted first, and a new conflict gets the saved work of an earlier merge of the base back (`openmerge`). A branch that a kill left ahead of its remote is pushed (`current`, `pushed`). A remote epic branch that is ahead (a user updated the request on the host) is taken first as a fast-forward (`take_epic`), so the push is not refused for it. A dirty worktree with no open merge, or one where `git status` fails, is refused (`steps.HeldWorktree`); the files of the runner (`worktree.without_runner`) and the untracked copies of the repository configs (`steps.untracked_configs`) are no change. A lost network is `offline` (`conductpush.offline`), no failure. `base_merges` counts the merges of the base at the top of the first-parent chain of the branch, down to the first other commit or to `epic.base_since`, and `take_base=False` keeps the base out and only pushes. Git and the remote are the state, so a rerun after a kill merges once and pushes once (the test-only crash points `EPIC_SYNC_POINTS`: `epic-sync.merged`, `epic-sync.pushed`). The result has `result`, `merged`, `pushed`, `files` and `head`, the epic commit that the checks of the final request must belong to; it imports `common`, `conductpush`, `epicstory`, `flows`, `gitlock`, `openmerge`, `prhost`, `remotes` and `steps` |
 | `epicready.py` | is the final pull request of an epic ready to merge (Story 14): `read(flow, url, folder, sha, ci)` makes at most one read of the request (`cicommit.look` with `strict` and `with_state`, with the CI record of the head `sha`) and gives the verdict `{kind, why, ci, entry}`. `ready`: the request is open, the host says `clean` and the result of the head permits the merge, or the request is merged. `conflict`: the host says it conflicts with the base, also with no checks. `failed`: the checks failed. `wait` (no failure, no question): running checks, a merge state that is still `unknown` (the next read comes `host_retry_delay` later and counts as a failed one), a new head or an older commit on the host (a field `ci` of another head is dropped for a new one, `conductci.renew`), a lost network. `user`: `ciwait.NO_PROOF` (`closed`, `unavailable`, `unfinished`, `skip-refused`, `unknown`), also with no `gh` or `glab`. The caller keeps the `ci` of the verdict; `entry` is the CI record of the commit. No name of a check and no output of the tool is in `why`; `sync_due` says when the base is due again; it imports `cicommit`, `ciwait`, `conductci` and `epicstory`; `prove(info, url, sha)` reads the request one more time before the end of the flow and gives `ready`, `wait` or `user` with the proof (`prhost.proof`) |

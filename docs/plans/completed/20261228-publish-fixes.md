@@ -231,9 +231,9 @@ Test rule: each test uses its own new folder from `mktemp -d` and never deletes 
 
 Test rule: each test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] check the Code Layout of `driver.md` for the two new modules
-- [ ] check that `driver.md` agrees with the final code of tasks 1 to 4
-- [ ] move this plan to `docs/plans/completed/`
+- [x] check the Code Layout of `driver.md` for the two new modules
+- [x] check that `driver.md` agrees with the final code of tasks 1 to 4
+- [x] move this plan to `docs/plans/completed/`
 
 ## Post-Completion
 
