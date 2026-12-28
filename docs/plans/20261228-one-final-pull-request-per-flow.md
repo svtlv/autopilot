@@ -209,12 +209,12 @@ Test rule: a test uses its own new folder from `mktemp -d` and never deletes or 
 
 Test rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Update `driver.md`: the final request, the guarded create, the stop with a running create, the takeover, the proof.
-- [ ] Update `AGENTS.md`: the guarded create, the owner check under `git_lock`, the proof before `done`.
-- [ ] Raise the plugin version in both manifests, each `SKILL.md` and the table of `README.md`. Use the next free number at the merge.
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run the unit run once: `python3 scripts/run_tests.py`
-- [ ] check each "Done when" point of Story 2 against a passing test
+- [x] Update `driver.md`: the final request, the guarded create, the stop with a running create, the takeover, the proof.
+- [x] Update `AGENTS.md`: the guarded create, the owner check under `git_lock`, the proof before `done`.
+- [x] Raise the plugin version in both manifests, each `SKILL.md` and the table of `README.md`. Use the next free number at the merge.
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run the unit run once: `python3 scripts/run_tests.py`
+- [x] check each "Done when" point of Story 2 against a passing test
 
 ## Post-Completion
 - CI runs the full suite on the pull request, with the integration files.

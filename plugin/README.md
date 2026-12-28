@@ -58,6 +58,22 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.18.0
+
+Version 2.18.0 documents one final pull request for each flow. The driver records the
+request and uses it again after a stop, a resume or a restart. A closed request blocks
+a new one, also when you publish by hand: open it again on the host. The flow is `done`
+only after the driver reads the request and proves its base, its head and each story
+merge.
+
+`flow rebuild --take-over` lets a new flow continue the integration branch of a paused
+or stopped flow, with the same request. Do this only when you want a new flow. It needs
+CLI 1.3.0. The final report of a simple flow with no pull request gives the branch and
+the reason.
+
+The change is in the CLI, so it needs a CLI that has it. The minimum CLI version of
+the plugin stays 1.1.0.
+
 ## What Is New in 2.16.0
 
 Version 2.16.0 adds a pause and a resume of a flow. `flow pause` holds a flow: each
@@ -1315,7 +1331,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.16.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.18.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.2.0`): the Homebrew cask and the install scripts. The commands
