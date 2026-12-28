@@ -472,9 +472,11 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     design, the push (push_branch checks the remote) and the request (open_pr looks it up), so it
     moves the design once, pushes once and opens one request. With every story done and its
     request open, the flow is done (flowdone), unless close is false: the conductor (Story 14)
-    closes the flow itself, only when the request can merge (`conductepic`).
+    closes the flow itself, only when the request can merge (`conductepic`). The request is looked
+    up and created inside `prhost.final_request`, so a create that a killed command left at work
+    ends first.
     """
-    with git_lock(flow):
+    with prhost.final_request(flow) as watch, git_lock(flow):  # the operation lock first
         info = require_flow(flow)
         epic = require_epic(info)
         wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
@@ -514,7 +516,7 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
             made = prhost.open_pr(
                 wt, url, branch, base, title or epic.get('title') or branch,
                 body or epic_body(info), wanted, strict=True, flow=flow, commit=head,
-                normal=not close, final=True)
+                normal=not close, final=True, watch=watch)
         except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
             raise FlowError(str(exc))
         pr, skipped = made.pop('pr'), made.pop('skipped')

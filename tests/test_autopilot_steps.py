@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import time
 import unittest
 import unittest.mock
@@ -313,6 +314,30 @@ class EpicRepo(FlowRepo):
     def publish(self, name, wt, *args, ok=True, env=None):
         return self.ap('publish', name, *args, cwd=wt, ok=ok, env=env)
 
+    def slow_create(self, delay):
+        """The environment of a fake gh whose `pr create` takes delay seconds."""
+        return {'FAKE_PR_CREATE_DELAY': delay,
+                'FAKE_CHILD_LOG': str(Path(self.tmp.name) / 'children.log')}
+
+    def left_create(self, flow, branch, base, delay='3'):
+        """A `pr create` that a killed command of the flow left at work: a slow fake gh that the
+        journal `final-request` stores. It opens its request after delay seconds."""
+        argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', 't', '--body',
+                'b']
+        child = subprocess.Popen(**common.command_kwargs(argv), stdout=subprocess.DEVNULL,
+                                 env={**os.environ, **self.slow_create(delay)})
+        reaper = threading.Thread(target=child.wait)  # a zombie would still look alive
+        reaper.start()
+        self.addCleanup(reaper.join)
+        folder = journal.ops_dir(flow=flow)
+        with journal.op_lock(folder, prhost.FINAL_KIND):
+            journal.begin(folder, prhost.FINAL_KIND).watched(
+                lambda: common.child_started('pr-create', child.pid))
+        return child
+
+    def final_journal(self, flow):
+        return journal.ops_dir(flow=flow) / 'final-request.json'
+
 
 class Slots(EpicRepo):
     def test_a_full_limit_refuses_the_worktree_and_leaves_the_story_queued(self):
@@ -388,8 +413,8 @@ class FlowCleanup(EpicRepo):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def published(self):
-        """A simple flow with a run worktree, its run done and published."""
+    def ran(self):
+        """A simple flow with a run worktree and its run done: (flow, worktree, run record)."""
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
         wt = Path(self.tmp.name).resolve() / 'run-wt'
         git(self.repo, 'worktree', 'add', '-q', '-b', self.BRANCH, str(wt), self.branch)
@@ -397,11 +422,20 @@ class FlowCleanup(EpicRepo):
         with flows.edit_flow(flow) as info:
             info['run'] = record
         self.work(wt, {'cache.txt': 'c\n'}, 'the cache')
+        return flow, wt, record
+
+    def run_session(self, flow, wt, record):
         name = self.session(flow, None, wt)
         sdir = self.state / 'sessions' / name
         meta = json.loads((sdir / 'session.json').read_text(encoding='utf-8'))
         meta.update(step=None, design=None, worktree=record, source_repo=str(self.repo))
         (sdir / 'session.json').write_text(json.dumps(meta), encoding='utf-8')
+        return name
+
+    def published(self):
+        """A simple flow with a run worktree, its run done and published."""
+        flow, wt, record = self.ran()
+        name = self.run_session(flow, wt, record)
         url = self.publish(name, wt)['pr']['url']
         self.assertEqual(self.flow_json(flow)['publish'], {
             'pr': url, 'branch': self.BRANCH, 'base': self.branch, 'remote': 'origin',
@@ -447,6 +481,19 @@ class FlowCleanup(EpicRepo):
         out = self.publish(name, wt)
         self.assertEqual((out['pr']['url'], out['skipped'], self.creates()),
                          (request['url'], None, 1))
+
+    def test_a_second_session_waits_for_the_create_that_a_killed_publish_left(self):
+        flow, wt, record = self.ran()
+        second = self.run_session(flow, wt, record)
+        self.left_create(flow, self.BRANCH, self.branch)
+        with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
+            out, problem = conductpush.publish_story(flow, None, second, str(wt))
+        self.assertIn('pr-create', problem)
+        self.assertIn('still runs', problem)
+        out = self.publish(second, wt)  # it waits for the create and uses its request
+        [request] = self.requests()
+        self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))
+        self.assertFalse(self.final_journal(flow).exists())
 
     def test_a_merged_final_request_gives_the_step_of_the_owner(self):
         flow, wt = self.published()
@@ -875,6 +922,67 @@ class PublishRules(PublishRulesBase):
         self.assertEqual((out['pr'], out['request_state'], out['request_url'], self.creates()),
                          (None, 'closed', url, 1))
         self.assertTrue(problem.endswith(prhost.REOPEN), problem)
+
+
+class FinalRequestGuard(PublishRulesBase):
+    """The one guarded create of the final request: a create that a killed command left at work ends
+    before the next path looks the request up."""
+
+    def killed_publish(self):
+        """`design publish` killed when its slow `pr create` started: the pid of that create."""
+        env = {**self.env, **self.slow_create('3'), 'AUTOPILOT_LOCK_STALE': '1',
+               'AUTOPILOT_CRASH_AT': 'proc.pr-create.started'}
+        code, _ = self.ap('design', 'publish', '--flow', self.flow, env=env, ok=False)
+        self.assertEqual(code, 137)
+        [left] = journal.open_ops(journal.ops_dir(flow=self.flow), prhost.FINAL_KIND)
+        return left['children'][0]['pid']
+
+    def rerun(self):
+        """Run `design publish` again: one request, which the flow records, and no journal."""
+        out = self.ap('design', 'publish', '--flow', self.flow,
+                      env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
+        [request] = self.requests()
+        self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))
+        self.assertEqual(self.flow_json(self.flow)['epic']['pr'], request['url'])
+        self.assertFalse(self.final_journal(self.flow).exists())
+
+    def test_a_rerun_waits_for_the_create_that_still_runs(self):
+        self.assertTrue(common.pid_alive(self.killed_publish()))
+        self.rerun()
+
+    def test_a_rerun_after_the_create_ended_uses_its_request(self):
+        pid = self.killed_publish()
+        end = time.monotonic() + 30
+        while common.pid_alive(pid) and time.monotonic() < end:
+            time.sleep(0.1)
+        self.assertFalse(common.pid_alive(pid))
+        self.rerun()
+
+    def test_design_publish_waits_for_a_left_create(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        self.left_create(self.flow, branch, self.branch)
+        out = steps.publish_epic(self.flow, close=False)
+        self.assertEqual((out['pr']['url'], self.creates()), (self.requests()[0]['url'], 1))
+
+    def test_the_request_from_the_pushed_commits_waits_for_a_left_create(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        self.left_create(self.flow, branch, self.branch)
+        out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertIsNone(problem)
+        self.assertEqual((out['pr']['url'], self.creates()), (self.requests()[0]['url'], 1))
+
+    def test_a_create_that_still_runs_after_the_wait_refuses_each_path(self):
+        branch = self.flow_json(self.flow)['epic']['branch']
+        child = self.left_create(self.flow, branch, self.branch, delay='20')
+        self.addCleanup(child.kill)
+        with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
+            with self.assertRaisesRegex(flows.FlowError, 'pr-create .* still runs'):
+                steps.publish_epic(self.flow, close=False)
+            out, problem = epicdirty.pushed_request(self.flow, flows.load_flow(self.flow))
+        self.assertEqual(out, {})
+        self.assertRegex(problem, 'pr-create .* still runs')
+        self.assertEqual(self.creates(), 1)  # the left one only
+        self.assertTrue(self.final_journal(self.flow).exists())  # it keeps the child
 
 
 class StoppedMerge(PublishRulesBase):

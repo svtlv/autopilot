@@ -23,8 +23,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     backlog, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
     conductpr, conductpush, conductrec, decidecheck, epicdirty, epicstage, epicstory, epicsync,
-    finalpr, flowdone, flowend, flows, openmerge, prhost, publishretry, questions, remotes, retry,
-    steps)
+    finalpr, flowdone, flowend, flows, journal, openmerge, prhost, publishretry, questions, remotes,
+    retry, steps)
 import autopilot_epicgit  # noqa: E402
 import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
@@ -816,6 +816,30 @@ class Pushed(PushedCase):
         [row] = self.requests.rows
         self.assertEqual((self.requests.creates, flows.load_flow(self.flow)['epic']['pr']),
                          ([True], row['url']))
+
+    def test_a_create_that_a_killed_command_left_gets_no_second_one(self):
+        self.real_publish()
+        self.head_checks(run_check('SUCCESS'))
+        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        folder = journal.ops_dir(flow=self.flow)
+        with journal.op_lock(folder, prhost.FINAL_KIND):
+            journal.begin(folder, prhost.FINAL_KIND).watched(
+                lambda: common.child_started('pr-create', child.pid))
+        with mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
+            self.go(3)
+        why, q = self.epic_ask()
+        self.assertEqual((why, self.requests.creates), ('epic-publish', []))
+        self.assertIn('pr-create', (common.flow_dir(self.flow) / 'decisions.jsonl')
+                      .read_text(encoding='utf-8'))
+        child.kill()
+        child.wait()
+        self.answer(q, TRY_AGAIN)
+        self.go(3)
+        [row] = self.requests.rows
+        self.assertEqual((self.requests.creates, flows.load_flow(self.flow)['epic']['pr']),
+                         ([False], row['url']))
 
     def test_a_file_that_gets_dirty_before_the_publish_is_not_committed(self):
         self.real_publish()

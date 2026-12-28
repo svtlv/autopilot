@@ -497,23 +497,26 @@ def push_run(args, sdir, meta, st, story, ops):
         with held():
             j.store(pr_create=True)  # the intent: a rerun that finds the request knows it is ours
             pr, skipped = prhost.create_pr(folder, host, url, branch, base, title, body, draft,
-                                           normal=at_end)  # the work must be visible
+                                           normal=at_end, watch=watch)  # normal: visible work
         remember(pr)  # before the step ends: a kill from here finds it in flow.json or on the host
         return {'pr': pr, 'skipped': skipped}
 
     stored = j.mark('pull-request') is not None
     try:
-        made = j.step('pull-request', create, check=find_pr)
-        if stored and made['pr'] and not why:  # it can be closed or have a new base by now
-            first = made['pr']['url']
-            made = find_pr() or {'pr': None,
-                                 'skipped': f'{first} is not open any more: publish again'}
-            if made['pr'] and made['pr']['url'] != first:
-                made['pr']['created'] = False  # a replacement that this publish did not open
+        # a run with no story ends in the final request of its flow: every session of it waits for a
+        # create that a killed command left at work
+        with prhost.final_request(None if story else meta.get('flow')) as watch:
+            made = j.step('pull-request', create, check=find_pr)
+            if stored and made['pr'] and not why:  # it can be closed or have a new base by now
+                first = made['pr']['url']
+                made = find_pr() or {'pr': None,
+                                     'skipped': f'{first} is not open any more: publish again'}
+                if made['pr'] and made['pr']['url'] != first:
+                    made['pr']['created'] = False  # a replacement that this publish did not open
     except prhost.BaseMismatch as exc:  # only a story: an older record must not stay mergeable
         drop_pr()
         die(str(exc))
-    except prhost.PrLookupError as exc:
+    except (prhost.PrLookupError, FlowError) as exc:
         die(str(exc))
     pr, skipped, note = made['pr'], made['skipped'], None
     # after the step: a draft of an older run, also one that the journal stored, becomes ready

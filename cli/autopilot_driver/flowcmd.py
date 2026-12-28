@@ -252,10 +252,12 @@ def settle_pause(flow):
 
 
 def orphan_children(flow):
-    """True while a child of a killed publish is at work (its journal has the pid): the request
-    would open in a held flow."""
-    return any(journal.running_children(common.state_root() / 'sessions' / s['session'] / 'ops')
-               for s in flow_sessions(flow))
+    """True while a child of a killed publish is at work (a journal of a session, or of the flow for
+    its final request, has the pid): the request would open in a held flow."""
+    folders = [common.flow_dir(flow) / 'ops',
+               *(common.state_root() / 'sessions' / s['session'] / 'ops'
+                 for s in flow_sessions(flow))]
+    return any(journal.running_children(folder) for folder in folders)
 
 
 def settle_stop(flow):

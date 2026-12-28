@@ -161,20 +161,21 @@ def pushed_request(flow, info):
     base = info.get('base_branch') or epic.get('base')
     title, body = epic.get('title') or branch, conductpr.body(flow, info, sha)
     try:
-        with gitlock.git_lock(flow):  # `flow stop` ends only when no command holds it
+        # `flow stop` ends only when no command holds git_lock and no create of the request runs
+        with prhost.final_request(flow) as watch, gitlock.git_lock(flow):
             state = (flows.load_flow(flow) or {}).get('state')
             if state in flows.HELD_STATES:
                 return {}, f'the flow is {state}: no remote write'
             made = prhost.open_pr(wt, url, branch, base, title, body, True, strict=True, flow=flow,
-                                  commit=sha, normal=True, final=True)
+                                  commit=sha, normal=True, final=True, watch=watch)
             if not made['pr']:
                 return made, made['skipped']
             with flows.edit_flow(flow) as fresh:  # not the last state: the normal publish comes later
                 fresh['epic'].update(pr=made['pr']['url'], published_at=common.now(),
                                      published_all=False, published_waiting=None)
                 flowdone.opened_draft(fresh, made['pr'])
-    except (prhost.BaseMismatch, prhost.PrLookupError, common.LockTimeout) as exc:
-        return {}, str(exc)
+    except (prhost.BaseMismatch, prhost.PrLookupError, common.LockTimeout, flows.FlowError) as exc:
+        return {}, str(exc)  # FlowError: also a create that a killed command left at work
     return {**made, 'sha': sha}, None
 
 

@@ -274,6 +274,16 @@ class Journal:
         self.save()
         return data
 
+    def watched(self, do):
+        """do(), with each labelled child it starts stored as those of a step (`_watched`), with no
+        step marker: the next run waits for a child that a kill left at work (wait_orphans)."""
+        self._usable()
+        return self._watched(None, do)
+
+    def live_children(self):
+        """The labels of the stored children that still run."""
+        return _live(self.record)
+
     def _watched(self, name, do):
         """do(), while each labelled child it starts is stored (pid and start token) before
         the child can work: a rerun after a kill finds it with wait_orphans."""
@@ -321,12 +331,16 @@ class Journal:
         common.crash_point(f'{self.kind}.closed')
 
 
+def _live(record):
+    """The labels of the children that the journal record stores and that still run."""
+    return [child.get('label') or '?' for child in record.get('children') or ()
+            if isinstance(child, dict) and not common.owner_gone(child.get('pid'), child.get('token'))]
+
+
 def running_children(folder):
     """The labels of the children (an orphan git or gh) that a journal of folder stores and that
     still run: a killed command can leave one at work, with no lock held. folder may not exist."""
-    return [child.get('label') or '?'
-            for record in open_ops(folder) for child in record.get('children') or ()
-            if isinstance(child, dict) and not common.owner_gone(child.get('pid'), child.get('token'))]
+    return [label for record in open_ops(folder) for label in _live(record)]
 
 
 def open_ops(folder, kind=None):

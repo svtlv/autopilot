@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import threading
 import types
@@ -22,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
-    delivery, endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, loginwait, qnudge, questions,
-    recover, side, termreport, termwatch, watch)
+    delivery, endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, journal, loginwait,
+    prhost, qnudge, questions, recover, side, termreport, termwatch, watch)
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
 from test_autopilot_flowwatch import FlowState  # noqa: E402
@@ -405,6 +406,26 @@ class Settle(PauseCase):
         self.assertEqual(self.status(), 'pausing')
         journal.unlink()  # the publish ended
         self.assertEqual(self.status(), 'paused')
+
+    def test_a_create_of_the_final_request_keeps_a_held_flow_until_it_ends(self):
+        """A killed publish left its `pr create` at work: the journal `final-request` of the flow."""
+        folder = journal.ops_dir(flow=self.flow)
+        for halt, held, ended in ((flowcmd.pause_flow, 'pausing', 'paused'),
+                                  (flowcmd.stop_flow, 'stopping', 'stopped')):
+            with self.subTest(held):
+                child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+                self.addCleanup(child.wait)
+                self.addCleanup(child.kill)
+                with journal.op_lock(folder, prhost.FINAL_KIND):
+                    journal.begin(folder, prhost.FINAL_KIND).watched(
+                        lambda: common.child_started('pr-create', child.pid))
+                self.assertEqual(halt(self.flow)['state'], held)
+                self.assertEqual(self.status(), held)
+                child.kill()
+                child.wait()
+                self.assertEqual(self.status(), ended)
+                self.edit_flow_json(self.flow, state='active')
+                (folder / 'final-request.json').unlink()
 
     def test_the_conductor_makes_a_pausing_flow_paused(self):
         conductrec.update(self.flow)

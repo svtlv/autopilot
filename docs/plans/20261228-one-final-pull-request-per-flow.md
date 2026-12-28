@@ -98,21 +98,21 @@ Test rule: a test uses its own new folder from `mktemp -d` and never deletes or 
 
 Test rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Add one context manager in `prhost` for the final request. It uses one journal for each flow: kind `final-request`, no key, in `flows/<flow>/ops/`.
-- [ ] It takes the operation lock, then waits for a `pr-create` child that the journal holds. The caller then looks up the request, and creates only when there is none.
-- [ ] Add a public `Journal.watched` method: it records each labelled child of a call, with no step marker.
-- [ ] The context manager removes the journal when no child of it still runs. So only a kill or a live child leaves it.
-- [ ] Use it in `steps.publish_epic`, `epicdirty.pushed_request` and the final request of `publish.push_run` (each session of the flow). Take its lock before `git_lock`.
-- [ ] A run with no flow uses no guarded create: `ops_dir(flow=None)` is one global folder. The `publish` journal of its session already waits for its `pr-create` child.
-- [ ] Give `OrphanRunning` a clear refusal on each path, also in `pushed_request` and `design publish`.
-- [ ] `flowcmd.orphan_children` also reads the ops folder of the flow (`flows/<flow>/ops/`). So `flow stop` and `flow pause` do not end while a create of the epic request still runs.
-- [ ] Add `final-request` as the last kind of `recover.OPS`. `flow recover` ignores a readable journal of this kind: it has no step, and the next publish uses it. An unreadable one stays a `blocked` item and hides no other open operation. Update "Code Layout" in `driver.md` when the import level of `prhost` changes.
-- [ ] Remove the orphan backlog item and its index line, and keep the list numbers in sequence.
-- [ ] Test: kill `design publish` at `proc.pr-create.started` with a slow fake `gh`. Run it again while the child runs, and after it ends. The create count is 1.
-- [ ] Test: a create that one path left running is waited for by each other path (by-hand publish, pushed request, a second SIMPLE session).
-- [ ] Test: a left `final-request` journal gives no item of `flow recover`. With another open operation, that operation still gets its item.
-- [ ] Test: with that child running, `flow stop` stays `stopping` and `flow pause` stays `pausing`. Each ends after the child ends.
-- [ ] run the test files of the changed modules - must pass before task 3
+- [x] Add one context manager in `prhost` for the final request. It uses one journal for each flow: kind `final-request`, no key, in `flows/<flow>/ops/`.
+- [x] It takes the operation lock, then waits for a `pr-create` child that the journal holds. The caller then looks up the request, and creates only when there is none.
+- [x] Add a public `Journal.watched` method: it records each labelled child of a call, with no step marker.
+- [x] The context manager removes the journal when no child of it still runs. So only a kill or a live child leaves it.
+- [x] Use it in `steps.publish_epic`, `epicdirty.pushed_request` and the final request of `publish.push_run` (each session of the flow). Take its lock before `git_lock`.
+- [x] A run with no flow uses no guarded create: `ops_dir(flow=None)` is one global folder. The `publish` journal of its session already waits for its `pr-create` child.
+- [x] Give `OrphanRunning` a clear refusal on each path, also in `pushed_request` and `design publish`.
+- [x] `flowcmd.orphan_children` also reads the ops folder of the flow (`flows/<flow>/ops/`). So `flow stop` and `flow pause` do not end while a create of the epic request still runs.
+- [x] Add `final-request` as the last kind of `recover.OPS`. `flow recover` ignores a readable journal of this kind: it has no step, and the next publish uses it. An unreadable one stays a `blocked` item and hides no other open operation. Update "Code Layout" in `driver.md` when the import level of `prhost` changes.
+- [x] Remove the orphan backlog item and its index line, and keep the list numbers in sequence.
+- [x] Test: kill `design publish` at `proc.pr-create.started` with a slow fake `gh`. Run it again while the child runs, and after it ends. The create count is 1.
+- [x] Test: a create that one path left running is waited for by each other path (by-hand publish, pushed request, a second SIMPLE session).
+- [x] Test: a left `final-request` journal gives no item of `flow recover`. With another open operation, that operation still gets its item.
+- [x] Test: with that child running, `flow stop` stays `stopping` and `flow pause` stays `pausing`. Each ends after the child ends.
+- [x] run the test files of the changed modules - must pass before task 3
 
 ### Task 3: Takeover of an integration branch by `flow rebuild`
 

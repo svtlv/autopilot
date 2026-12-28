@@ -3,8 +3,11 @@ the text, and the record of each request in `flow.json`.
 
 `remember` keeps the identity of a request in `requests[<branch>]` of flow.json. `find` reads
 this record before anybody opens a request, so a closed or merged request is not opened again.
+`final_request` is the one guarded create of the final request of a flow: a create that a kill
+left at work ends before anybody looks the request up again.
 `temporary` says which error of the host or of Git can end with time.
 """
+import contextlib
 from datetime import datetime
 import json
 import math
@@ -12,11 +15,12 @@ import re
 import shutil
 from urllib.parse import quote
 
-from . import cihost, common
-from .flows import edit_flow, load_flow
+from . import cihost, common, journal
+from .flows import FlowError, edit_flow, load_flow
 from .ini import scrub
 from .remotes import remote_host, repo_args, safe_url, view_argv
 
+FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_request`)
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
 # the fixed start of the error of a failed read of `find`: `temporary` is true for it
 LOOKUP_FAILED = 'cannot read the requests of the branch'
@@ -224,13 +228,46 @@ def reuse_pr(existing, branch, base, strict=False):
             **({'draft': True} if existing.get('draft') else {})}
 
 
-def create_pr(folder, host, url, branch, base, title, body, draft, normal=False):
+@contextlib.contextmanager
+def final_request(flow):
+    """The guard of the one final request of flow, for each path that can open it: the lookup and
+    the create run inside. It yields `watch` for `open_pr` and `create_pr`, or None for a run with
+    no flow.json.
+
+    It holds the operation lock of the journal `final-request` in flows/<flow>/ops/ and waits for
+    the `pr-create` that a killed command of any path left at work. The caller then looks the
+    request up and creates one only when there is none. The journal stays only while such a child
+    runs. Take it before git_lock (`journal.op_lock`). FlowError when the child still runs after
+    the wait, or when the journal cannot be read.
+    """
+    if not flow or load_flow(flow) is None:
+        yield None
+        return
+    folder = journal.ops_dir(flow=flow)
+    with journal.op_lock(folder, FINAL_KIND):
+        try:
+            record = journal.begin(folder, FINAL_KIND)
+            record.wait_orphans()
+        except journal.JournalError as exc:
+            raise FlowError(f'no create of the final pull request: {exc}') from None
+        try:
+            yield record.watched
+        finally:
+            if not record.live_children():
+                record.finish()
+
+
+def create_pr(folder, host, url, branch, base, title, body, draft, normal=False, watch=None):
     """Open a new pull or merge request of branch into base: (pr, skipped reason). normal: a host or a
-    tool with no draft requests gets a normal one in place of the draft."""
-    pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
-    if normal and draft and not pr and no_drafts(skipped):
-        return _create(folder, host, url, branch, base, title, body, False)
-    return pr, skipped
+    tool with no draft requests gets a normal one in place of the draft. watch: of
+    `final_request`, it stores the `pr-create` child of the final request."""
+    def create():
+        pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
+        if normal and draft and not pr and no_drafts(skipped):
+            return _create(folder, host, url, branch, base, title, body, False)
+        return pr, skipped
+
+    return watch(create) if watch else create()
 
 
 def _create(folder, host, url, branch, base, title, body, draft):
@@ -298,13 +335,13 @@ def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False
 
 
 def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None,
-            normal=False, final=False):
+            normal=False, final=False, watch=None):
     """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
     that blocks a new one also 'request_state' and 'request_url' (and 'request_step').
 
     The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit,
-    strict and final). The request that is used or opened is recorded at once (`remember`). normal:
-    see `create_pr`.
+    strict and final). The request that is used or opened is recorded at once (`remember`). normal
+    and watch: see `create_pr`. A final request is opened inside `final_request`.
     """
     host, why = pr_tool(folder, url)
     if why:
@@ -314,7 +351,8 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
         return {'pr': None, **blocked}
     skipped = None
     if not pr:
-        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal)
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal,
+                                watch)
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}
