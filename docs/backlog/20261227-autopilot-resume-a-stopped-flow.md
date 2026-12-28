@@ -103,4 +103,3 @@ Four story clean-ups of this flow (Stories 6, 6b, 9 and 10) also kept the worktr
 
 - [Retry and continue until the final pull request is ready](../designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md): this finished epic works until the final request is ready, keeps the rule that a stopped flow stays stopped, and does not start it on a requeue. This item adds the explicit resume by the owner and the rule of one final request.
 - [Check the worktree of a requeued story for an open merge](../designs/completed/20261223-retry-and-continue-until-the-final-pull-request-is-ready.md): the same epic did this with `openmerge`, and a resumed story can have the same open merge
-- [Let the conductor continue a flow that `flow rebuild` made from the branches](20261211-autopilot-rebuild-has-no-conductor.md)

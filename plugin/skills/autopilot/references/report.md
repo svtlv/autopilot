@@ -112,6 +112,12 @@ final pull request.
 | `checks_unread` | true for a SIMPLE flow: the driver did not read its checks |
 | `required_left` | each required check and approval that a request with no merge still needs: `story`, `pr`, `name`, `state` (a check state, or `approval`) |
 
+A `stopping` or `stopped` flow takes no command but `flow resume`. So the
+`action` of each open problem is `when the flow is stopped, continue it: AP flow
+resume --flow <flow>`, and `owner_actions` has this line one time. The facts of
+the problems and the missing approvals stay. A flow that ended `incomplete`
+keeps its requeue command.
+
 Only a check with the state `passed` is passed. A choice of a timer is no
 problem: it is in `without_user`. A report with no `problems` field comes from an
 older CLI. It has no `owner_actions` either. Then write "The installed CLI is

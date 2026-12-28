@@ -183,9 +183,9 @@ def to_plan_ready(conductor, info, sid, left):
 
 
 def run_started(flow, sid, step, story):
-    """True when a run of this plan started, so the plan can have its ticks. The state of the story
-    is not enough: a run starts before its mark `running`, and it can fail or merge after it."""
-    return step.get('state') == 'running' \
+    """True when a run of this plan started, so the plan can have its ticks. A run starts before its
+    mark `running` and can fail or merge after it. A rebuilt story is `running` with no session."""
+    return bool(step.get('state') == 'running' and step.get('session')) \
         or bool(conductfail.newer_run(flow, sid, story['plan_session'] or ''))
 
 
@@ -365,10 +365,9 @@ def change_plan(work, view):
         if ref is None:
             if not work.path.is_file():
                 return refuse(work, cid, 'plan-check', PLAN_GONE, back=False)
-            lost = uncommitted.uncommitted_work(work.path) if work.commits else None
+            lost = uncommitted.lost_work(work.path) if work.commits else None
             if lost:
-                return refuse(work, cid, 'uncommitted', ', '.join(lost['tasks'])
-                              + ' has all its boxes ticked but no commit', back=False)
+                return refuse(work, cid, 'uncommitted', lost, back=False)
             # a decision that a kill hid is found above, so no model changed this plan yet
             common.atomic_write(copy_of(work, cid), work.path.read_bytes())
             ref = start(work, view, entry['answered'].get(cid))

@@ -84,7 +84,9 @@ NEW_KEYS = {
             'the files that hold the base merge and the publish of the epic (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',
         '.stories.simple.progress': 'the progress of each stage of a story',
-        '.stories.simple.allowance': 'the fix attempts that a timer answer added'},
+        '.stories.simple.allowance': 'the fix attempts that a timer answer added',
+        '.stories.simple.rebuilt': 'true for a story that `flow rebuild` found started',
+        '.stories.simple.review_only': 'true when a run of a rebuilt story got `--review`'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.requests': 'the identity of each request, by branch (driver.md)',

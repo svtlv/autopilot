@@ -3,7 +3,8 @@ from . import common
 from .common import clean_line, read_jsonl
 from .events import current_run
 from .patterns import ATTEMPT_RE, SECTION_RE
-from .uncommitted import changed_files, locate_plan, open_boxes, uncommitted_work
+from .uncommitted import (
+    changed_files, locate_plan, open_boxes, uncommitted_work, Unverified)
 
 
 def branch_tip(folder, branch):
@@ -92,7 +93,10 @@ def draft_reasons(meta, st, sdir, folder, branch, tip=None):
         else:
             if todo:
                 reasons.append(f'{len(todo)} open boxes ({names(todo)})')
-            found = uncommitted_work(plan)
+            try:
+                found = uncommitted_work(plan)
+            except Unverified as exc:
+                reasons.append(str(exc))
             if found:
                 reasons.append(f"uncommitted work: {names(found['tasks'])} "
                                f"({names(found['files'])})")

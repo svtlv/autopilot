@@ -74,7 +74,7 @@ The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `ta
 other modules call them here.
 
 Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
-`decidebudget`, `decidejob`, `decidelost`, `flows`, `promptkind`, `questions`, `retry`, `supervisor/` and
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `questions`, `retry`, `supervisor/` and
 `watch`.
 """
 import contextlib
@@ -82,7 +82,7 @@ import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, questions, retry)
+    decidelost, flows, ini, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
@@ -125,16 +125,22 @@ def error_of(output):
         with contextlib.suppress(ValueError):
             data = json.loads(line)
             if isinstance(data, dict) and data.get('error'):
-                return common.one_line(data['error'])[:ERROR_CHARS]
+                return shortened(data['error'])
     lines = output.strip().splitlines()
-    return common.one_line(lines[-1])[:ERROR_CHARS] if lines else 'no error text'
+    return shortened(lines[-1]) if lines else 'no error text'
+
+
+def shortened(text):
+    """text as one line of at most ERROR_CHARS. The secrets go first: a cut can end inside a
+    quoted value, which then nothing finds."""
+    return ini.scrub(common.one_line(text))[:ERROR_CHARS]
 
 
 def problem_of(exc, output):
     """The problem of a failed start: the error that `common.die` printed (output), else the
     text of the exception."""
     return error_of(output) if isinstance(exc, SystemExit) \
-        else common.one_line(exc)[:ERROR_CHARS] or type(exc).__name__
+        else shortened(exc) or type(exc).__name__
 
 
 def driver_question(flow, text, options, reason, about='', recommend=1, never=False):
