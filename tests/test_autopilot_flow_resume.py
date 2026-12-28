@@ -552,13 +552,14 @@ class Open(CommandCase):
                           restarts=3, restart_mark='m', taken={'simple': ['run-failed']},
                           given_up={'subject': 'simple', 'reason': 'r'})
         with flows.edit_flow(self.flow) as info:
-            info.update(result='incomplete', reported=1)
+            info.update(result='incomplete', reported=1, cleanup={'t': 1, 'next': 2})
         out = self.resume_flow()
         self.assertEqual((out['state'], out['conductor']), ('active', 'started'))
         info, rec = self.info(), self.record()
         self.assertEqual((info['state'], info['superseded']), ('active', [old]))
         self.assertIn('reopened', info)
-        self.assertEqual([k for k in ('stop', 'result', 'reported', 'resuming') if k in info], [])
+        self.assertEqual([k for k in ('stop', 'result', 'reported', 'resuming', 'cleanup')
+                          if k in info], [])
         self.assertEqual((rec['state'], rec['step'], rec['stage'], rec['design_session']),
                          ('running', 'story', 'run', 'd1'))
         self.assertEqual((rec['refused'], rec['restarts'], rec['restart_mark'], rec['given_up'],

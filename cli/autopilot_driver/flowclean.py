@@ -37,19 +37,25 @@ problem and no draft state. It does nothing after a stop answer of the user.
                          (`cli`), `flow done` and `design publish` (`flowcmd`)
     the last end pass    `endpass.end_here` runs `flow cleanup --no-host`: no call of the host
 
+After the end of the flow, the watchdog runs `flow cleanup` for a later merge, with no chat
+(`cleanwatch`). Each clean-up of a `done` flow says if a later one can remove more (`can_go`): the
+record `cleanup` of flow.json stays as long.
+
 The reason code of each part that stays is in its creation record. `cleanup.keep` there says that no
 try came at all: REQUEST, OPEN, DELIVERABLE, CLOSED, UNREAD or NO_HOST. The list `unrecorded` of
 flow.json has the work with no creation record: {kind, id, branch, folder, code}.
 
-Layer: it imports `cleanup`, `common`, `creation`, `endpass`, `flowreopen`, `flows`, `gitlock`,
-`layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and `steps`. `publish`, `epicdirty`,
-`flowend`, `conductepic`, `flowcmd` and `cli` import it.
+Layer: it imports `cleanup`, `cleanwatch`, `common`, `creation`, `endpass`, `flowreopen`, `flows`,
+`gitlock`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and `steps`. `publish`,
+`epicdirty`, `flowend`, `conductepic`, `flowcmd` and `cli` import it.
 """
 import json
 import os
 from typing import NamedTuple, Optional
 
-from . import cleanup, common, creation, endpass, flowreopen, placeuse, prhost, removal, side
+from . import (
+    cleanup, cleanwatch, common, creation, endpass, flowreopen, placeuse, prhost, removal, side)
+from .cleanwatch import recorded_final
 from .creation import DELIVERABLE, EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
 from .flows import DONE, HELD_STATES, FlowError, load_flow, require_flow
 from .gitlock import clean_locks
@@ -64,6 +70,9 @@ NO_HOST = 'no-host'  # of `keep` too: the last end pass makes no call of the hos
 NEEDS_HOST = 'it needs a read of the host, and the last end of the flow makes none'
 MERGED = 'merged'
 UNRECORDED = 'unrecorded'  # the field of flow.json
+# the codes of a part that no later clean-up removes: nobody knows that the flow made it, or where its
+# work goes
+FOR_GOOD = (removal.NO_RECORD, creation.REUSED, OTHER_OWNER, removal.CHECKOUT, removal.NO_TARGET)
 ORDER = (SIDE, STORY, RUN, EPIC)  # the work goes before the branch that holds its commits
 
 
@@ -78,18 +87,6 @@ class Work(NamedTuple):
 
 
 # the final request ---------------------------------------------------------------------------
-
-def recorded_final(info):
-    """The final request as flow.json records it: {url, branch, base, remote}. url: None for none."""
-    if info.get('kind') == 'complex':
-        epic = info.get('epic') or {}
-        return {'url': epic.get('pr'), 'branch': epic.get('branch'),
-                'base': info.get('base_branch') or epic.get('base'), 'remote': epic.get('remote')}
-    run, published = info.get('run') or {}, info.get('publish') or {}
-    return {'url': published.get('pr'), 'branch': published.get('branch'),
-            'base': published.get('base') or run.get('base') or info.get('base_branch'),
-            'remote': published.get('remote')}
-
 
 def read_final(info, host=True):
     """`recorded_final` with one read of the host: `state` (None with no request, `open`, `merged`,
@@ -230,6 +227,20 @@ def kept_by_state(info, tasks, final, work):
     return REQUEST, final['why'] or f"the flow is {info.get('state') or 'active'}"
 
 
+def can_go(info, tasks, final, work, why):
+    """True when a later clean-up can remove something of the work with no new work in the flow. why:
+    `kept_by`. A resource with uncertain ownership never can."""
+    entry, code = creation.find(info, work.git_dir, work.branch), why and why[0]
+    if not entry or code == DELIVERABLE \
+            or entry['worktree_state'] != creation.MADE and not creation.is_removed(entry):
+        return False
+    if code == OPEN and work.kind == SIDE:
+        return work.id in tasks  # `side done` can come
+    if code in (OPEN, REQUEST) and not final['url']:
+        return False  # only a requeue or a publish goes on with it, and each one makes a new record
+    return any(creation.result(entry, part) not in FOR_GOOD for part in creation.made_parts(entry))
+
+
 # the removal ---------------------------------------------------------------------------------
 
 def refusal(info, start=None):
@@ -309,6 +320,8 @@ def clean(flow, host=True):
     start, tasks = require_flow(flow), side.tasks_of(flow)
     out = {'flow': flow, 'refused': refusal(start), 'final': None, 'results': []}
     if out['refused']:
+        if out['refused'][0] == OTHER_OWNER:
+            cleanwatch.drop(flow)
         return out
     out['final'] = final = read_final(start, host)
     left = [(work, kept_by(start, tasks, final, work)) for work in works(start, tasks)
@@ -348,28 +361,39 @@ def mark(flow, info, tasks, work, removed, done):
         row.update(fields)
 
 
+def note(entry, fields):
+    """Set the fields of the clean-up of a creation record, and remove the ones with no value."""
+    kept = {name: value for name, value in {**(entry.get('cleanup') or {}), **fields}.items()
+            if name not in fields or value}
+    if kept or entry.get('cleanup'):
+        entry['cleanup'] = kept
+
+
 def save(flow, start, final, results):
     """Save the end of the clean-up. The marks of the records come from the creation records, so the
     next call completes them after a kill. The reasons of the work that stays are of this state of
-    the flow: a flow that changed gets none."""
+    the flow: a flow that changed gets none. A `done` flow gets its record of a later look too."""
     seen = {(row['kind'], row['id'], row['branch']): row for row in results}
+    held = {key: placeuse.workers(row['worktree'])[0] for key, row in seen.items()
+            if row['code'] == removal.SESSION}
     try:
         with common.file_lock(common.flow_dir(flow) / 'flow.lock'):
             info, tasks = require_flow(flow), side.tasks_of(flow)
-            old, lost, current = json.dumps(info), [], not refusal(info, start)
+            old, current = json.dumps(info), not refusal(info, start)
+            lost, later = [], False
             for work in works(info, tasks):
                 entry = creation.find(info, work.git_dir, work.branch)
-                row = seen.get((work.kind, work.id, work.branch)) or {}
+                key = work.kind, work.id, work.branch
+                row = seen.get(key) or {}
                 done = is_finished(info, tasks, work) or not entry and row.get('done')
                 removed = creation.is_removed(entry) if entry else row.get('removed')
                 mark(flow, info, tasks, work, done or removed, done)
                 why = None if done else kept_by(info, tasks, final, work)
                 if not current:
                     continue
-                if entry and why:
-                    entry['cleanup'] = {**(entry.get('cleanup') or {}), KEEP: why[0]}
-                elif entry:
-                    (entry.get('cleanup') or {}).pop(KEEP, None)
+                if entry:
+                    note(entry, {KEEP: why and why[0], creation.SESSIONS: held.get(key)})
+                    later = later or not done and can_go(info, tasks, final, work, why)
                 elif not done:
                     lost.append({'kind': work.kind, 'id': work.id, 'branch': work.branch,
                                  'folder': work.folder, 'code': why[0] if why else row.get('code')})
@@ -378,6 +402,7 @@ def save(flow, start, final, results):
                 info.pop(UNRECORDED, None)
                 if lost:
                     info[UNRECORDED] = lost
+                cleanwatch.settle(info, later, final['state'] == CLOSED)
             if json.dumps(info) != old:
                 creation.save(info)
     except common.LockTimeout:

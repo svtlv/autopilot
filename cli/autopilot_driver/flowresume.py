@@ -8,7 +8,7 @@ branches, worktrees, plans, sessions and decision log.
     2  conductor.json   the point before the stop, `running`, no old question, no old refusal
     3  decisions        their questions again (`decideask.reask`); retry: the restart entries
     4  questions        each open one counts its times from now
-    5  the watchdog, then flow.json: `active` and `reopened`, no `stop` and no `result`
+    5  the watchdog, then flow.json: `active` and `reopened`, no `stop`, `result` or `cleanup`
     6  sessions         `finish`: each session of the mark goes on one time (`control.resume_session`)
                   │  the lock is free
                   ▼
@@ -45,7 +45,7 @@ Rules:
   the resume fails. Later, it ends with no conductor.
 - No refused change request and no stopped side task starts again: the output names them.
 
-Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
+Layer: it imports `changeapply`, `changecheck`, `changes`, `cleanwatch`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
 `flowhalt`, `flowreopen`, `flows`, `gitlock`, `guard`, `journal`, `qnudge`, `questions`, `retry`,
 `sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli`
@@ -57,7 +57,7 @@ import os
 from pathlib import Path
 
 from . import (
-    changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
+    changeapply, changecheck, changes, cleanwatch, common, conductheal, conductlaunch, conductprompt,
     conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, gitlock,
     guard, journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
@@ -163,7 +163,7 @@ def open_flow(flow):
                 raise flows.FlowError(f'flow {flow} got a new stop or pause during its resume: it '
                                       'stays held')
             info.update(state='active', reopened=common.now())
-            for key in ('stop', 'result', 'reported'):
+            for key in ('stop', 'result', 'reported', cleanwatch.FIELD):
                 info.pop(key, None)
     common.crash_point('resume.opened')
     flowcmd.flow_note(flow, RESUMED_NOTE, 'the owner resumed it', by='user')

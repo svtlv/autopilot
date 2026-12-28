@@ -155,8 +155,9 @@ def _works(sid, st):
         or not common.owner_gone(st.get('pid'), st.get('pid_token')))
 
 
-def busy(folder):
-    """[(code, text)] of the sessions of each flow, and of no flow, that can work in folder."""
+def workers(folder):
+    """(the ids of the sessions of each flow, and of no flow, that can work in folder, and the ids of
+    the ones whose state nobody can read)."""
     works, unread = [], []
     for sid, meta in sessions_in(folder):
         st = sessions.read_state(sessionstop.folder_of(sid)) if meta else None
@@ -164,6 +165,12 @@ def busy(folder):
             unread.append(sid)
         elif _works(sid, st):
             works.append(sid)
+    return works, unread
+
+
+def busy(folder):
+    """[(code, text)] of the `workers` of folder."""
+    works, unread = workers(folder)
     return [(code, f"{text} ({', '.join(found)})") for code, text, found in (
         (SESSION, 'a live session works in it', works),
         (UNREAD, 'the state of a session in it cannot be read', unread)) if found]

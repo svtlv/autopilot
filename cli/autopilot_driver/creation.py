@@ -18,7 +18,8 @@ one entry for each repository and branch:
                     {proof, remote_proof, local_tip, remote_tip} (the merge proof of each tip), and
                     the result of `worktree`, `remote_branch` and `local_branch`, each apart:
                     `removed`, `gone` (it was not there), the reason code why it stays, or None
-                    while the removal runs. `keep` says why no try comes now (`flowclean`)
+                    while the removal runs. `keep` says why no try comes now, and `sessions` has the
+                    live sessions that hold the worktree (`flowclean`)
 
 Rules:
 - `made` stays `made`: a rerun after a kill finds the worktree of its own intent in the same folder.
@@ -39,7 +40,7 @@ Rules:
 A flow with no flow.json, or a run with no flow, has no record: each function then does nothing.
 
 Layer: it imports `backlog`, `common`, `flows`, `place` and `worktree`. `steps`, `sideplace`,
-`designstart`, `epicmerge`, `publish`, `runcmd`, `rebuild` and the supervisor import it.
+`designstart`, `epicmerge`, `publish`, `runcmd`, `rebuild`, `cleanwatch` and the supervisor import it.
 """
 import contextlib
 import re
@@ -56,6 +57,7 @@ DRAFT = 'made-intent.json'  # in the flow folder of a `flow rebuild` that has no
 MADE, REUSED = 'made', 'reused'
 REMOVED, GONE = 'removed', 'gone'  # the results of `cleanup` of a part that is not there any more
 KEEP, DELIVERABLE = 'keep', 'deliverable'  # of `cleanup`: no try, and the work is the result of the flow
+SESSIONS = 'sessions'  # of `cleanup`: the ids of the live sessions in a worktree with merged work
 EPIC, STORY, RUN, SIDE = 'epic', 'story', 'run', 'side'
 KEYS = ('kind', 'id', 'git_dir', 'branch', 'branch_state', 'folder', 'worktree_state')
 IDS = {EPIC: 'epic', RUN: 'simple'}  # the ids of conductor.json: `EPIC_ID` and `SIMPLE_ID`
@@ -86,6 +88,14 @@ def find(info, git_dir, branch):
 def result(entry, part):
     """The saved result of the clean-up of a part (`worktree`, `remote_branch`, `local_branch`)."""
     return (entry.get('cleanup') or {}).get(part)
+
+
+def made_parts(entry):
+    """The parts of the entry that the flow made and that the clean-up did not remove."""
+    states = {'worktree': entry['worktree_state'], 'local_branch': entry['branch_state'],
+              'remote_branch': (entry.get('remote') or {}).get('state')}
+    return [part for part, state in states.items()
+            if state == MADE and result(entry, part) not in (REMOVED, GONE)]
 
 
 def is_removed(entry):

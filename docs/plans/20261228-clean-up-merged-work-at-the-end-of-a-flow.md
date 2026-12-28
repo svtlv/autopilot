@@ -161,16 +161,16 @@ Test rule: use a new folder from `mktemp -d`. Never write the state folder, a fl
 
 Test rule: use a new folder from `mktemp -d`. Never write the state folder, a flow file or another worktree.
 
-- [ ] When a flow becomes `done`, save `cleanup` in `flow.json` in the same write if it has a final request or a `made` resource that is not removed. It holds the request (or none), base, remote, start time and next read. Start the watchdog.
-- [ ] When a live session holds merged work, also save its id in `cleanup`, with or without a request. The record is due when this session ends.
-- [ ] A requeue, a resume, a new run or a new question removes `cleanup` in the write that opens the flow.
-- [ ] Add a watchdog pass. A due record sets its next read first, then runs `AP flow cleanup` as a child. A pending record counts as work. The pass never resumes a flow.
-- [ ] Remove the record when nothing is left that a later try can remove. A resource with uncertain ownership does not hold it.
-- [ ] `flow cleanup` by hand does the same, and writes a missing record.
-- [ ] Add the step `final_check` to `retrykeys.py`, with the shipped wait `336h` and delay `1h`. The common `wait` range ends at 168h, so give `final_check_wait` its own range, 1m to 720h, and its reason text. `retry.parse` uses it.
-- [ ] Add the two keys to `EFFECTIVE` and `ABOUT`. Update both limit tables: the table of `driver.md` and the list of `AGENTS.md`.
-- [ ] Write tests: a merge with no chat, a merge after day 14 with a new watchdog, a requeue between the merge check and the removal, a `--dir` use while the check waits, a closed request, a flow with no request whose session ends later, the range of `final_check_wait`.
-- [ ] Run the tests of the changed modules. They must pass before task 6.
+- [x] When a flow becomes `done`, save `cleanup` in `flow.json` in the same write if it has a final request or a `made` resource that is not removed. It holds the request (or none), base, remote, start time and next read. Start the watchdog.
+- [x] When a live session holds merged work, also save its id in `cleanup`, with or without a request. The record is due when this session ends.
+- [x] A requeue, a resume, a new run or a new question removes `cleanup` in the write that opens the flow.
+- [x] Add a watchdog pass. A due record sets its next read first, then runs `AP flow cleanup` as a child. A pending record counts as work. The pass never resumes a flow.
+- [x] Remove the record when nothing is left that a later try can remove. A resource with uncertain ownership does not hold it.
+- [x] `flow cleanup` by hand does the same, and writes a missing record.
+- [x] Add the step `final_check` to `retrykeys.py`, with the shipped wait `336h` and delay `1h`. The common `wait` range ends at 168h, so give `final_check_wait` its own range, 1m to 720h, and its reason text. `retry.parse` uses it.
+- [x] Add the two keys to `EFFECTIVE` and `ABOUT`. Update both limit tables: the table of `driver.md` and the list of `AGENTS.md`.
+- [x] Write tests: a merge with no chat, a merge after day 14 with a new watchdog, a requeue between the merge check and the removal, a `--dir` use while the check waits, a closed request, a flow with no request whose session ends later, the range of `final_check_wait`.
+- [x] Run the tests of the changed modules. They must pass before task 6.
 
 ### Task 6: Report
 

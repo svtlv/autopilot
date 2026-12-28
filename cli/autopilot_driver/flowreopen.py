@@ -10,7 +10,8 @@ and a new run use it.
         2  retry.json      the entries of the marked stories, of `epic` and of the end pass go
         3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
                            timer (`taken`) and no part that was given up; `running`
-        4  flow.json       `active`, `reopened`, no mark and no result (the last write)
+        4  flow.json       `active`, `reopened`, no mark, no result and no record of a later
+                           clean-up (`cleanwatch`). It is the last write
 
 Note: the last write opens the flow. `reopening` stays in flow.json until then. So the next call does
 each write again after a kill. A story that is `queued` with no mark, in a flow and a record that are
@@ -39,14 +40,14 @@ Rules:
   title and its tasks. The stage `worktree` of a new story record never goes on. flow.json keeps
   the id of the run with the mark, so the call that ends a killed reopening has it too.
 
-Layer: it imports `cicommit`, `cihost`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
+Layer: it imports `cicommit`, `cihost`, `cleanwatch`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
 `layout`, `place`, `retry` and `simplestory`.
 """
 import contextlib
 from pathlib import Path
 
 from . import (
-    cicommit, cihost, common, conductrec, epicstory, flowdone, flows, layout, place, retry,
+    cicommit, cihost, cleanwatch, common, conductrec, epicstory, flowdone, flows, layout, place, retry,
     simplestory)
 
 MARK = 'reopening'  # the field of flow.json: the story ids, from the first write to the last one
@@ -155,7 +156,7 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
             _write_record(info, rec, marked)
             common.crash_point('reopen.record')
         info.update(state='active', reopened=common.now())
-        for key in (MARK, RUN, 'reported', 'result'):
+        for key in (MARK, RUN, 'reported', 'result', cleanwatch.FIELD):
             info.pop(key, None)
         _write(info)
         common.crash_point('reopen.flow')

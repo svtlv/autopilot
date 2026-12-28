@@ -61,15 +61,15 @@ MAX_NAMES = 50
 GAP_S = 30 * 60  # a longer time between two looks at a wait: the machine slept, or no conductor ran
 
 
-def parse(field, text):
-    """The number of a value of field (a count, or seconds), or None for a value that is not
+def parse(key, text):
+    """The number of a value of a key of KEYS (a count, or seconds), or None for a value that is not
     complete or is outside the range."""
-    text = text.strip().lower()
+    text, field = text.strip().lower(), KEYS[key]
     pattern = DURATION_RE if field in TIMES else COUNT_RE
     if len(text) > VALUE_CHARS or not pattern.fullmatch(text):
         return None
     number = parse_duration(text) if field in TIMES else int(text)
-    low, high = RANGES[field]
+    low, high = RANGES.get(key, RANGES[field])
     return number if low <= number <= high else None
 
 
@@ -109,13 +109,12 @@ def read(repo):
             bad.append((f'[{SECTION}]', label, UNREADABLE))
             continue
         for key, text in found.items():
-            field = KEYS.get(key)
-            if field is None:
+            if key not in KEYS:
                 bad.append((shown_key(key), label, UNKNOWN))
                 continue
-            number = parse(field, text)
+            number = parse(key, text)
             if number is None:
-                bad.append((key, label, REASONS[field]))
+                bad.append((key, label, REASONS.get(key, REASONS[KEYS[key]])))
                 values.pop(key, None)  # the later file has the say: its bad value is no value
             else:
                 values[key] = (number, label)
