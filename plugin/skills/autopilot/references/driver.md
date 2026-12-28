@@ -3320,6 +3320,10 @@ flow has two cases:
 
 **Note:** each row is one place of the run.
 
+The branch that the run branch was made from is its name in the reflog, without `refs/heads/`
+or the remote prefix. The own remote branch of the run branch is not a source, so the default
+branch is then the base.
+
 ### The Proof of the Request
 
 `prhost.proof` reads the request one time. It gives a proof only when all four are true:

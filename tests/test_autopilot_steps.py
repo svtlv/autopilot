@@ -19,7 +19,7 @@ from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductasks, conductepic, conductpush, designstart, epicdirty, epicmerge,
-    flowdone, flows, hostenv, journal, netwait, prhost, publish, publishrecord, rebuild, remotes,
+    flowdone, flows, hostenv, journal, netwait, place, prhost, publish, publishrecord, rebuild, remotes,
     report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
@@ -611,6 +611,16 @@ class FlowCleanup(EpicRepo):
         info = self.flow_json(flow)
         self.assertEqual((info['publish']['proof']['base'], info['state'], 'proof_problem' in out),
                          ('release', 'done', False))
+
+    def test_the_source_of_the_run_branch_is_a_branch_name_and_never_the_branch_itself(self):
+        meta = {'repo': str(self.repo), 'start_branch': self.BRANCH}
+        for source, base in ((self.BRANCH, self.branch), ('release', 'release')):
+            with self.subTest(source=source):
+                ref = f'refs/remotes/origin/{source}'
+                git(self.repo, 'update-ref', ref, self.branch)
+                git(self.repo, 'branch', '--no-track', self.BRANCH, ref)
+                self.assertEqual(place.run_work(meta)[2], base)
+                git(self.repo, 'branch', '-qD', self.BRANCH)
 
     def simple_run(self):
         """`ran` with its run session: (flow, worktree, session)."""

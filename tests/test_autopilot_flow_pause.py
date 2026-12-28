@@ -478,6 +478,24 @@ class Settle(PauseCase):
         self.assertEqual((out['conductor'], self.flow_state()), ('quiet', 'paused'))
 
 
+    def test_a_stop_after_the_task_settles_an_expired_session_question_of_a_lost_runner(self):
+        run = self.session(RUN)
+        st = common.read_json(run / 'state.json')
+        common.write_json(run / 'state.json', dict(st, status='waiting', waiting={
+            'id': 1, 'kind': 'question', 'question': 'Which?', 'options': ['SQLite', 'Files']}))
+        asked = questions.add(self.flow, 'driver', 'Which store?', 'fewer services', 'choice',
+                              recommend=1, session=RUN, prompt=1)['qid']
+        questions.shown(asked)
+        flowcmd.stop_flow(self.flow, after_task=True)
+        self.age(asked)
+        ended = subprocess.Popen([sys.executable, '-c', ''])
+        ended.wait()
+        common.write_json(run / 'state.json',
+                          dict(common.read_json(run / 'state.json'), pid=ended.pid))
+        flowcmd.settle_stop(self.flow)  # the settle takes an operation lock: not under git_lock
+        self.assertEqual(self.flow_state(), 'stopped')
+
+
 class Timers(PauseCase):
     def old_questions(self):
         shown, plain = self.add(), self.add('Go on?', recommend=None)
