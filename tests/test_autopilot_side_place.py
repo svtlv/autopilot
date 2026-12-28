@@ -123,6 +123,9 @@ class CheckDir(PlaceCase):
         self.record(old, run={'path': str(finished)}, state='done')
         self.refused(sideplace.check_dir, str(busy), text=f'the run worktree of flow {other}')
         self.assertEqual(sideplace.check_dir(self.flow, str(finished)), finished)
+        for state in flows.PAUSE_STATES:  # `flow resume` goes on in its worktrees
+            self.record(other, state=state)
+            self.refused(sideplace.check_dir, str(busy), text=f'the run worktree of flow {other}')
         self.record(other, state='stopping')
         self.assertEqual(sideplace.check_dir(self.flow, str(busy)), busy)
 

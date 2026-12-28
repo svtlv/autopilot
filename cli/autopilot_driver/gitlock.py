@@ -5,9 +5,10 @@ from . import common
 from .flows import FlowError, launch_problem, load_flow, step_id
 
 
-def git_lock(flow, wait=None):
+def git_lock(flow, wait=None, stale=None):
     """One Git change of the integration branch at a time: worktrees, merges, the final PR."""
-    return common.file_lock(common.flow_dir(flow, create=True) / 'git.lock', wait=wait)
+    return common.file_lock(common.flow_dir(flow, create=True) / 'git.lock', wait=wait,
+                            stale=stale)
 
 
 @contextlib.contextmanager
@@ -33,12 +34,14 @@ def git_guard(flow):
     return contextlib.nullcontext
 
 
-def publish_lock(flow, step):
+def publish_lock(flow, step, wait=None, stale=None):
     """One publish or merge of a story at a time, so the recorded commit is the last pushed one.
 
-    design merge takes it inside git_lock; a publish never takes git_lock.
+    design merge takes it inside git_lock. A publish takes git_lock only to get this lock and to
+    check the owner (`steps.owner_problem`), then it releases git_lock and keeps this one.
     """
-    return common.file_lock(common.flow_dir(flow, create=True) / f'publish-{step_id(step)}.lock')
+    return common.file_lock(common.flow_dir(flow, create=True) / f'publish-{step_id(step)}.lock',
+                            wait=wait, stale=stale)
 
 
 def require_launch(flow, info=None):

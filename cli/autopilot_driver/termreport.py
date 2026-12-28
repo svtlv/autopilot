@@ -277,6 +277,16 @@ def request_lines(data):
         f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
 
 
+def none_lines(data):
+    """Why the run of a SIMPLE flow has no request, with the branch that has the work
+    (`no_request`). No line with a request."""
+    found = data.get('no_request')
+    if not found:
+        return []
+    return [joined(f"No pull request for the branch {plain(found['branch'])}",
+                   f"publish choice {plain(found['mode'])}", brief(found['reason']))]
+
+
 def draft_lines(data):
     """Is the final request a draft, and why (`reportfacts.pull_request`). No line with no
     request."""
@@ -333,7 +343,7 @@ def work_lines(data, info):
         checks.append(UNREAD)
     return [*lines,
             *block('Sessions', session_lines(data.get('sessions') or [])),
-            *block('Pull request', [*request_lines(data), *draft_lines(data)]),
+            *block('Pull request', [*request_lines(data), *none_lines(data), *draft_lines(data)]),
             *block('Conflicts', [conflict_line(r) for r in data.get('conflicts') or []]),
             *block('CI retries', [retry_line(r) for r in data.get('ci_retries') or []]),
             *block('Checks', checks),

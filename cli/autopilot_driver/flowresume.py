@@ -37,17 +37,19 @@ The sessions of step 6 (`halt_sessions` gives them):
 Rules:
 - Only `flow resume` opens a held flow (`flows.HELD_STATES`): `flowreopen` refuses one.
 - A refusal writes nothing: a flow that is done, still pausing or stopping or not held, one with a
-  merged final request and one with a lost integration branch. Only the check before the process
-  lock reads the host and Git.
+  merged final request, one with a lost integration branch and one whose epic another flow took
+  over (`steps.owner_problem`). Only the check before the process lock reads the host and Git.
+- The write of `active` holds git_lock and checks the owner again: a takeover holds it too. The
+  steps before it hold no git_lock, because the queue sweep can take an operation lock.
 - A stop or a pause that comes during a resume wins: the flow stays held. Before the flow opens,
   the resume fails. Later, it ends with no conductor.
 - No refused change request and no stopped side task starts again: the output names them.
 
 Layer: it imports `changeapply`, `changecheck`, `changes`, `common`, `conductheal`, `conductlaunch`,
 `conductprompt`, `conductrec`, `control`, `decide`, `decideask`, `decidelaunch`, `flowcmd`,
-`flowhalt`, `flowreopen`, `flows`, `guard`, `journal`, `qnudge`, `questions`, `retry`, `sessions`,
-`side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli` and
-`conductor` import it.
+`flowhalt`, `flowreopen`, `flows`, `gitlock`, `guard`, `journal`, `qnudge`, `questions`, `retry`,
+`sessions`, `side`, `simplestory`, `steps`, `supervisor.pause`, `watch` and `watchdogjob`. `cli`
+and `conductor` import it.
 """
 import contextlib
 import io
@@ -56,13 +58,12 @@ from pathlib import Path
 
 from . import (
     changeapply, changecheck, changes, common, conductheal, conductlaunch, conductprompt,
-    conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, guard,
-    journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
+    conductrec, control, decide, decideask, decidelaunch, flowcmd, flowreopen, flows, gitlock,
+    guard, journal, qnudge, questions, retry, sessions, side, simplestory, steps, watchdogjob)
 from .flowhalt import halt_sessions, halt_time, RESUMED_NOTE, RESUMING
 from .supervisor.pause import PAUSE_WAIT
 from .watch import queue_lock
 
-MARK = RESUMING  # of flow.json: the sessions of a resume that is not complete
 ENDED_STEPS = ('done', 'failed', 'blocked')  # a story in one of these states takes no runner
 OLD_CONDUCTOR_S = 30  # the longest wait for an old conductor of a held flow: it ends at once
 WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}  # the state that a resume waits for
@@ -77,7 +78,7 @@ def refusal(info):
     if state in WAIT_STATES:
         return (f'flow {flow} is still {state}: a runner or a Git command works. Run AP flow '
                 f'status --flow {flow}, and resume it when it is {WAIT_STATES[state]}')
-    if state not in flows.HELD_STATES and MARK not in info:
+    if state not in flows.HELD_STATES and RESUMING not in info:
         return f'flow {flow} is {state}: only a paused or stopped flow can resume'
     return None
 
@@ -101,6 +102,7 @@ def resume_flow(flow):
     flowcmd.settle_stop(flow)
     info = flows.require_flow(flow)
     why, held = refusal(info), info.get('state') in flows.HELD_STATES
+    why = why or steps.owner_problem(info)
     if not why and held:  # before the lock: it reads the host
         why = flowreopen.final_request(info) or lost_branch(info)
     if why:
@@ -115,12 +117,16 @@ def resume_flow(flow):
                 raise flows.FlowError(f'the conductor of flow {flow} still works: run AP flow '
                                       f'resume --flow {flow} again in a moment') from None
             return report(flow, {'conductor': 'running'}, 'the conductor finishes the resume')
-        info = flows.require_flow(flow)  # again: another resume can come first
-        why = refusal(info)
-        if why:
-            raise flows.FlowError(why)
-        if info.get('state') in flows.HELD_STATES:
-            open_flow(flow)
+        try:
+            info = flows.require_flow(flow)  # again: another resume can come first
+            why = refusal(info) or steps.owner_problem(info)
+            if why:
+                raise flows.FlowError(why)
+            if info.get('state') in flows.HELD_STATES:
+                open_flow(flow)
+        except flows.FlowError:
+            flowcmd.settle_stop(flow)  # a stop or a pause can come during the resume
+            raise
         done = finish(flow)
     if flows.load_flow(flow)['state'] in flows.HELD_STATES:  # it came while the sessions resumed
         return report(flow, {'conductor': 'none'}, 'a new stop or pause holds the flow: run AP '
@@ -148,13 +154,17 @@ def open_flow(flow):
     common.crash_point('resume.times')
     watchdogjob.session_start(common.flow_dir(flow))  # it can end during a long pause
     common.crash_point('resume.watchdog')
-    with flows.edit_flow(flow) as info:
-        if halt_time(info) != halted:
-            raise flows.FlowError(f'flow {flow} got a new stop or pause during its resume: it '
-                                  'stays held')
-        info.update(state='active', reopened=common.now())
-        for key in ('stop', 'result', 'reported'):
-            info.pop(key, None)
+    with gitlock.git_lock(flow):  # a takeover cannot come before the flow is `active`
+        why = steps.owner_problem(flows.require_flow(flow))
+        if why:
+            raise flows.FlowError(why)
+        with flows.edit_flow(flow) as info:
+            if halt_time(info) != halted:
+                raise flows.FlowError(f'flow {flow} got a new stop or pause during its resume: it '
+                                      'stays held')
+            info.update(state='active', reopened=common.now())
+            for key in ('stop', 'result', 'reported'):
+                info.pop(key, None)
     common.crash_point('resume.opened')
     flowcmd.flow_note(flow, RESUMED_NOTE, 'the owner resumed it', by='user')
 
@@ -166,7 +176,7 @@ def mark(flow):
         with flows.edit_flow(flow) as info:
             halted = halt_sessions(info)
             info['superseded'] = list(dict.fromkeys([*(info.get('superseded') or []), *old]))
-            info[MARK] = list(dict.fromkeys([*(info.get(MARK) or []), *halted]))
+            info[RESUMING] = list(dict.fromkeys([*(info.get(RESUMING) or []), *halted]))
 
 
 def restore_record(flow):
@@ -248,7 +258,7 @@ def finish(flow):
     flow, or a flow with no mark: nothing. The working folder stays."""
     done = {'resumed': [], 'refused': []}
     revive_epic(flow)
-    for session in list((flows.load_flow(flow) or {}).get(MARK) or ()):
+    for session in list((flows.load_flow(flow) or {}).get(RESUMING) or ()):
         info = flows.load_flow(flow) or {}
         if info.get('state') in flows.HELD_STATES:  # a new stop or pause: it keeps the rest
             break
@@ -265,8 +275,8 @@ def finish(flow):
                                   common.one_line(line['reason']) if 'reason' in line else None)
         if not busy:
             with flows.edit_flow(flow) as info:
-                if session in (info.get(MARK) or ()):
-                    info[MARK] = [s for s in info[MARK] if s != session]
+                if session in (info.get(RESUMING) or ()):
+                    info[RESUMING] = [s for s in info[RESUMING] if s != session]
     return done
 
 
@@ -276,7 +286,7 @@ def revive_epic(flow):
     info = flows.load_flow(flow) or {}
     epic = info.get('epic') or {}
     folder, branch = epic.get('worktree'), epic.get('branch')
-    if MARK not in info or info.get('state') in flows.HELD_STATES \
+    if RESUMING not in info or info.get('state') in flows.HELD_STATES \
             or not folder or not branch or os.path.isdir(folder):
         return
     try:
@@ -439,11 +449,11 @@ def drop_mark(flow):
     """The resume of an open flow is complete: its mark goes. A held flow keeps it, and so does a
     flow with a session that is left (a busy one)."""
     info = flows.load_flow(flow) or {}
-    if MARK not in info or info[MARK] or info.get('state') in flows.HELD_STATES:
+    if RESUMING not in info or info[RESUMING] or info.get('state') in flows.HELD_STATES:
         return
     with flows.edit_flow(flow) as info:
-        if not info.get(MARK) and info.get('state') not in flows.HELD_STATES:
-            info.pop(MARK, None)
+        if not info.get(RESUMING) and info.get('state') not in flows.HELD_STATES:
+            info.pop(RESUMING, None)
 
 
 def settle(flow):
@@ -452,7 +462,7 @@ def settle(flow):
     finish(flow)  # before the drop: it reads the mark
     drop_mark(flow)
     info = flows.load_flow(flow) or {}
-    return bool(info.get(MARK)) and info.get('state') not in flows.HELD_STATES
+    return bool(info.get(RESUMING)) and info.get('state') not in flows.HELD_STATES
 
 
 def restart_nudges(flow):

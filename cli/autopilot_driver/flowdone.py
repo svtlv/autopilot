@@ -85,7 +85,13 @@ def flow_finished(info):
 
 def publish_done(saved):
     """True when the publish record of a simple flow (`publish` of flow.json) is of a done run. A
-    record of an older version has no `done`: its run session says (a missing one counts as done)."""
+    record of an older version has no `done`: its run session says (a missing one counts as done).
+    A record with a `proof` field needs a proof of its request and base: an empty one says that the
+    driver did not read the request yet."""
+    proof = saved.get('proof')
+    if proof is not None and (
+            not proof or (proof.get('url'), proof.get('base')) != (saved.get('pr'), saved.get('base'))):
+        return False
     if saved.get('done') is not None:
         return bool(saved['done'])
     session = saved.get('session')
@@ -218,9 +224,28 @@ def close(info, why, by='autopilot', published=None):
     return None
 
 
+def done_merges(info):
+    """{story id: `merged_sha`} of each done story of flow.json: what a proof of the epic holds."""
+    return {sid: step.get('merged_sha') for sid, step in (info.get('steps') or {}).items()
+            if step.get('state') == 'done'}
+
+
+def epic_proved(info):
+    """True when `epic.proof` (`prhost.proof`) agrees with the request, the base and the done
+    stories of flow.json. An empty or old proof is none. A record with no `proof` field, of an
+    older version, keeps the rule of its publish."""
+    epic = info.get('epic') or {}
+    if 'proof' not in epic:
+        return True
+    proof = epic.get('proof') or {}
+    return bool(proof) and proof.get('url') == epic.get('pr') \
+        and proof.get('base') == (info.get('base_branch') or epic.get('base')) \
+        and proof.get('stories') == done_merges(info)
+
+
 def epic_published(info):
     """True when the pull request of the epic has every merge: its last publish came after the last
-    merge. The request of an earlier publish can be a draft that misses the later stories, also when
+    merge, and the driver has its proof (`epic_proved`). The request of an earlier publish can be a draft that misses the later stories, also when
     a merge came before the save of the request (`published_all`: every story was done when the
     publish held git_lock). A draft that waited for stories (`published_waiting`) is the end when
     none of them is done now: a failed or blocked story ends the flow. A record with no such field
@@ -233,7 +258,8 @@ def epic_published(info):
             or any((steps.get(sid) or {}).get('state') == 'done'
                    for sid in epic['published_waiting'])):
         return False
-    return bool(epic.get('pr')) and (epic.get('published_at') or 0) >= merged
+    return bool(epic.get('pr')) and (epic.get('published_at') or 0) >= merged \
+        and epic_proved(info)
 
 
 def keep_open(flow, info):
@@ -248,9 +274,11 @@ def keep_open(flow, info):
 
 
 def close_epic(info):
-    """After a design publish, inside an edit_flow block: True when the epic is done now."""
+    """After a design publish, inside an edit_flow block: True when the epic is done now. It needs
+    the saved proof of its request (`epic_proved`)."""
     stories = (info.get('steps') or {}).values()
-    if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories):
+    if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories) \
+            or not epic_proved(info):
         return False
     return close(info, 'every story is merged and the pull request is open') is None
 

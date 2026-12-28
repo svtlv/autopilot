@@ -25,6 +25,7 @@ from .worktree import (
 
 DESIGN_START_STEPS = ('branch', 'files', 'commit', 'restore', 'push', 'record')
 ACCEPTED = 'accepted-design.md'  # in the flow folder: the bytes of the accepted revision
+SUBJECT = 'docs(design): add the epic '  # then the title: `flow rebuild` finds the commit by it
 LISTS = ('moved', 'removed', 'kept', 'stayed')
 
 
@@ -178,7 +179,7 @@ def start_epic(flow, design_file, cwd=None):
                         'flow on the branch the epic goes into (flow start --base B)')
     slug = design_slug(rel)
     branch, title = EPIC_PREFIX + slug, check['title'] or slug
-    message, remote = f'docs(design): add the epic {title}', access['remote']
+    message, remote = f'{SUBJECT}{title}', access['remote']
     ops = journal.ops_dir(flow=flow)
     with journal.op_lock(ops, 'design-start'), git_lock(flow):
         require_launch(flow)

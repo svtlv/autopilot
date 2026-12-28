@@ -295,7 +295,7 @@ CONTRACT = {
     ('flow', 'publish-choice'): parse('records the publish choice of a flow: the conductor reads '
                                       'it', ['--flow']),
     ('flow', 'rebuild'): parse(f'{LIVE}: rebuilds a lost flow from its Git branches',
-                               ['--base', '--epic', '--flow']),
+                               ['--base', '--epic', '--flow', '--take-over']),
     ('flow', 'recover'): parse('reads a lost flow: needs a killed flow', ['--flow']),
     ('flow', 'start'): run(['--kind', '--plan', '--task'], **{'': [
         'flow', 'kind', 'stage', 'repo', 'base_branch', 'state_root', 'flow_dir',

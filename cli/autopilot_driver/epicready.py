@@ -29,9 +29,14 @@ a conflict or a result with no proof that was read before it does not count.
 The verdict holds no output of the tool and no name of a check. `why` is a fixed word, and `entry` is
 the CI record of the commit.
 
-Layer: it imports `cicommit`, `ciwait`, `conductci` and `epicstory`. Its caller is `conductepic`.
+`prove` reads the request one more time before the end of the flow: it is `ready` only with a proof
+(`prhost.proof`) of the request for the head of the epic branch.
+
+Layer: it imports `cicommit`, `ciwait`, `conductci`, `epicstory`, `flowdone`, `prhost` and
+`remotes`. Its caller is `conductepic`.
 """
-from . import cicommit, ciwait, conductci, epicstory
+from . import cicommit, ciwait, conductci, epicstory, flowdone, prhost
+from .remotes import remote_host
 
 READY, CONFLICT, FAILED, WAIT, USER = 'ready', 'conflict', 'failed', 'wait', 'user'
 WHY = {'none': 'no-checks'}  # the word of a result that is not the result itself
@@ -70,6 +75,19 @@ def judge(entry):
     if result:
         return READY, WHY.get(result, result)
     return WAIT, cause if cause == ciwait.NO_MERGE_STATE else 'checks-run'
+
+
+def prove(info, url, sha):
+    """The proof of the final request at url for the head sha of the epic branch, before the end of
+    the flow: (READY, the proof), (WAIT, why) for a failed read or an older head, or (USER, why) for
+    a request that does not agree. info: flow.json."""
+    wt, epic = epicstory.worktree_of(info), info.get('epic') or {}
+    base = info.get('base_branch') or epic.get('base')
+    found, why = prhost.proof(wt, remote_host(url, wt), url, base, sha,
+                              flowdone.done_merges(info), epic.get('remote'))
+    if found:
+        return READY, found
+    return (WAIT if prhost.temporary(why) else USER), why
 
 
 def read(flow, url, folder, sha, ci):

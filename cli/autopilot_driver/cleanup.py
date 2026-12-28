@@ -23,7 +23,7 @@ from .layout import inside
 from .remotes import git_remote, remote_sha, view_argv
 from .routerlog import KEPT_LOG
 from .sideplace import branch_tip, unique_commits
-from .steps import git, is_ancestor, require_step, tail, untracked_configs
+from .steps import git, is_ancestor, owner_problem, require_step, tail, untracked_configs
 from .worktree import RUNNER_PROGRESS, branch_owner, porcelain_paths, worktree_of
 
 SHOWN = 5  # paths named in a reason
@@ -188,15 +188,24 @@ def remove_work(flow, repo, branch, recorded, remote, merged, home, label):
     return out
 
 
+def require_owned(flow):
+    """FlowError when another flow has the epic now (`steps.owner_problem`). Under git_lock."""
+    why = owner_problem(require_flow(flow))
+    if why:
+        raise FlowError(why)
+
+
 def clean_story(flow, sid):
     """The clean-up of a merged story (design merge): its worktree and branches. Records
-    worktree_removed in the step, and cleaned when nothing is left."""
+    worktree_removed in the step, and cleaned when nothing is left. It takes no lock: the caller
+    holds git_lock."""
     info = require_flow(flow)
     step, epic, repo = require_step(info, sid), info.get('epic') or {}, info['repo']
     branch = step.get('branch')
     if not branch or step.get('cleaned'):
         return {'removed': bool(step.get('worktree_removed')), 'done': True, 'already': True,
                 'branch': branch, 'kept': []}
+    require_owned(flow)
     wt = epic.get('worktree')
     on_epic = bool(wt) and Path(wt).is_dir() and \
         git(wt, 'symbolic-ref', '-q', 'HEAD') == (0, f"refs/heads/{epic['branch']}")
@@ -266,6 +275,7 @@ def clean_run(flow):
         raise FlowError(f'flow {flow} has no pull request of {branch}: publish the run first')
     repo, url = info['repo'], published['pr']
     with git_lock(flow):
+        require_owned(flow)
         remote, remote_url = git_remote(repo, published.get('remote'))
         if not remote_url:
             raise FlowError(f'the remote {remote} of the pull request is gone: add it again')
@@ -406,6 +416,7 @@ def clean_side(flow, sid):
         return {'flow': flow, **side_result(task, work.get('path'), done=True),
                 'note': 'nothing to remove: the task has no worktree of the driver'}
     with git_lock(flow):
+        require_owned(flow)
         return {'flow': flow, **remove_side(flow, side.get(flow, sid))}
 
 
@@ -419,4 +430,5 @@ def clean_sides(flow):
     if not todo():
         return []
     with git_lock(flow):
+        require_owned(flow)
         return [remove_side(flow, task) for task in todo()]

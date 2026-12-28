@@ -118,7 +118,6 @@ FAILED_STARTS = conductheal.FAILED_STARTS
 
 
 note, problem_of = conductprompt.note, conductprompt.problem_of
-ask_text = conductasks.stage_text
 state_of, plan_sessions = conductheal.state_of, conductheal.plan_sessions
 
 
@@ -481,7 +480,7 @@ def ask(conductor, sid, why, session=None, asks=ASKS):
         return conductgiveup.give_up(conductor, sid, f'{reason}; {conductgiveup.AGAIN}', why)
     held = why == RUN_STOPPED  # no recommended option and no timer: it waits for an answer
     qid = conductprompt.driver_question(
-        flow, ask_text(why, flow, sid, session), options,
+        flow, conductasks.stage_text(why, flow, sid, session), options,
         reason if held else conductstop.reason_of(flow, sid, reason), about=f' of {name_of(sid)}',
         recommend=None if held else recommended(flow, sid, options, on), never=held)
     if qid is None:

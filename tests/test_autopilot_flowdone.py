@@ -44,6 +44,24 @@ class Finished(unittest.TestCase):
                 self.assertFalse(flowdone.flow_finished(dict(info, reopened=1.0)))
 
 
+class Proof(unittest.TestCase):
+    """A saved proof counts only for the request, the base and the merges of flow.json."""
+
+    PROOF = {'url': PR, 'base': 'main', 'head': 'h', 'stories': {'1': 'a'}}
+
+    def test_a_proof_of_another_request_base_or_story_set_is_none(self):
+        steps = {'1': {'state': 'done', 'merged_sha': 'a'}, '2': {'state': 'failed'}}
+        for change, proved in (({}, True), ({'url': PR + '0'}, False), ({'base': 'release'}, False),
+                               ({'stories': {}}, False)):
+            with self.subTest(change=change):
+                proof = dict(self.PROOF, **change)
+                info = {'base_branch': 'main', 'epic': {'pr': PR, 'proof': proof}, 'steps': steps}
+                self.assertEqual(flowdone.epic_proved(info), proved)
+                if 'stories' not in change:  # a simple flow has no story
+                    saved = {'pr': PR, 'base': 'main', 'done': True, 'proof': proof}
+                    self.assertEqual(flowdone.publish_done(saved), proved)
+
+
 class Result(FlowState):
     """The field `result` of a flow that ends: `incomplete` while one of its problems is open."""
 
