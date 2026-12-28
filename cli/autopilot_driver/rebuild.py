@@ -7,11 +7,13 @@ conductor.json and the start of the conductor. So a run that a kill stops change
 next run cannot do again: a second call writes a missing conductor record and starts a conductor
 that nothing runs.
 """
+import os
 import re
+import subprocess
 import time
 from pathlib import Path
 
-from . import common, conductlaunch, conductover, conductrec, flowcmd
+from . import changecheck, common, conductlaunch, conductover, conductrec, flowcmd
 from .common import now
 from .design import blob_hash, check_design
 from .designstart import ACCEPTED, parsed
@@ -59,6 +61,15 @@ def in_main(folder, repo):
 def main_busy(branch, repo, base):
     return FlowError(f'{branch} is checked out in the main checkout {repo}: switch it to '
                      f'{base}, then run flow rebuild again')
+
+
+def holds(repo, folder, branch):
+    """True when folder is the worktree of branch in the repository repo."""
+    live = live_worktree(repo, branch)
+    try:
+        return bool(live) and os.path.samefile(live, folder)
+    except OSError:
+        return False
 
 
 def free_folder(info, sid):
@@ -126,34 +137,86 @@ def merge_commits(repo, base, branch):
             for sha, parents, t, subject in (line.split('\x1f', 3) for line in out.splitlines())]
 
 
-def ticked(text):
-    """True when a task section of the plan has a ticked box."""
-    return any(task['done'] for task in parse_plan(text)[0])
+def tasks_of(data):
+    """The task sections of the bytes of a plan file, or of None."""
+    return parse_plan((data or b'').decode('utf-8', errors='replace'))[0]
 
 
-def story_plan(repo, epic, branch, wt):
-    """(plan path or None, True when a plan has ticked boxes) of a story branch.
+def listed_bytes(repo, name, branch):
+    """The committed bytes of a plan that the diff of the branch lists. The branch has it, so no
+    bytes means that Git failed (a timeout): a FlowError, never a plan with no work."""
+    data = committed_bytes(repo, name, f'refs/heads/{branch}')
+    if data is None:
+        shown = changecheck.shown_text(name, repo)  # a file name can hold a secret
+        raise FlowError(f'git cannot read {shown} of the branch {branch}: try again')
+    return data
+
+
+def story_plans(repo, epic, branch, wt):
+    """({plan path: its task sections}, True when a plan that is gone, or that has an uncommitted
+    edit, has ticked boxes in its commit) of the plans of a story branch.
 
     Only the plans of the story count: those that the branch adds or changes since its fork from
     the epic, and the uncommitted ones of its worktree. docs/plans/completed/ is below the plans
-    folder, so it counts too.
+    folder, so it counts too. A plan that is gone from the worktree is no plan of the story. Its
+    committed ticks show that work started, also after an edit that takes them away. A rename
+    that is not committed leaves one plan, not two, also when only the case of its name changes. A
+    move out of the plans folder, or a new name that is gone, leaves a plan that is gone.
+    A `git status` that fails, or a committed plan that Git cannot read, is a FlowError: it can
+    hide a plan or its work.
     """
     plans = plans_dir(repo)[0]
     if Path(plans).is_absolute():
-        return None, False
+        return {}, False
     fork = git_ok(repo, 'merge-base', f'refs/heads/{epic}', f'refs/heads/{branch}')
     listing = parsed(repo, 'diff', '--name-only', '--no-renames', '--diff-filter=AM', '-z', fork,
                      f'refs/heads/{branch}', '--', plans)
-    texts = {p: None for p in listing.split('\0') if p.endswith('.md')}
-    if wt:
-        for name in porcelain_paths(wt):
-            if name.startswith(f'{plans}/') and name.endswith('.md') and (Path(wt) / name).is_file():
-                texts[name] = (Path(wt) / name).read_bytes()
-    for name, data in texts.items():
-        data = committed_bytes(repo, name, f'refs/heads/{branch}') if data is None else data
-        if data is not None and ticked(data.decode('utf-8', errors='replace')):
-            return name, True
-    return next(iter(texts), None), False
+    names = [p for p in listing.split('\0') if p.endswith('.md')]
+    committed = set(names)
+    renamed = {}
+    try:  # of a rename, only the new path is a changed one
+        changed = porcelain_paths(wt, strict=True, renamed=renamed) if wt else []
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise FlowError(f'git status failed in {wt}, so a plan can be hidden: try again '
+                        f'({common.one_line(exc)})') from exc
+    scanned = [n for n in changed if n.startswith(f'{plans}/') and n.endswith('.md')]
+    names += scanned
+    dirty = set(changed)
+    # where case does not count, the old name of a case-only rename is still a file. The old name
+    # stays when its new name is out of the plans folder or gone: it is the only trace of the plan
+    moved = {old for old, new in renamed.items() if new in scanned and (Path(wt) / new).is_file()}
+    names = [n for n in names if n in dirty or n not in moved]
+    found, lost = {}, False
+    for name in dict.fromkeys(names):
+        gone = bool(wt) and not (Path(wt) / name).is_file()
+        if gone and name not in committed:
+            continue
+        data = (Path(wt) / name).read_bytes() if name in dirty and not gone \
+            else listed_bytes(repo, name, branch)
+        tasks = tasks_of(data)
+        if gone:
+            lost = lost or any(task['done'] for task in tasks)
+            continue
+        found[name] = tasks
+        if name in dirty:  # the edit can take ticks away: the committed ones still count
+            before = [name, *(old for old, new in renamed.items() if new == name)]
+            lost = lost or any(
+                task['done'] for old in before if old in committed
+                for task in tasks_of(listed_bytes(repo, old, branch)))
+    return found, lost
+
+
+def story_plan(repo, epic, branch, wt):
+    """(plan path or None, True when a plan has ticked boxes, the plans when there are several)
+    of a story branch. A plan is a file with task sections: a file with none counts only when it
+    is the one file. With several plans, no rule says which one is the work of the story, so
+    none is taken: a complete one would hide the open tasks of another."""
+    found, lost = story_plans(repo, epic, branch, wt)
+    tasked = [name for name, tasks in found.items() if tasks]
+    several = tasked if len(tasked) > 1 else []
+    names = tasked or list(found)
+    started = lost or any(task['done'] for tasks in found.values() for task in tasks)
+    return names[0] if len(names) == 1 else None, started, several
 
 
 def story_record(flow, repo, stub, sid, commits, notes):
@@ -183,9 +246,13 @@ def story_record(flow, repo, stub, sid, commits, notes):
     if other or not is_ancestor(repo, commits[0][0], branch):
         notes.append(f'story {sid} stays queued: the branch {branch} is not of this epic')
         return step
-    plan, started = story_plan(repo, epic, branch, wt)
+    plan, started, several = story_plan(repo, epic, branch, wt)
+    if several:  # `running`: the conductor asks, and no new plan session adds one more
+        # the report shows this note, and a file name can hold a secret
+        names = changecheck.safe_reason(', '.join(several), repo)
+        notes.append(f'story {sid} has several plans: {names}')
     # with no worktree, the conductor makes it from the branch at this path
-    step.update(state='running' if started else 'planning', branch=branch, base=epic,
+    step.update(state='running' if started or several else 'planning', branch=branch, base=epic,
                 forked_from=git_ok(repo, 'merge-base', f'refs/heads/{epic}',
                                    f'refs/heads/{branch}'),
                 worktree=wt or free_folder(stub, sid), **({'plan': plan} if plan else {}))
@@ -211,8 +278,10 @@ def place_worktrees(flow):
         repo = info['repo']
         for sid, step in info['steps'].items():
             branch, wt = step.get('branch'), step.get('worktree')
-            if not branch or step['state'] == 'queued' or conductover.ended(step) \
-                    or wt and not in_main(wt, repo):
+            if not branch or step['state'] == 'queued' or conductover.ended(step):
+                continue
+            # a saved path stays when its worktree has the branch, or nothing is there yet
+            if wt and not in_main(wt, repo) and (holds(repo, wt, branch) or not Path(wt).exists()):
                 continue
             wt = live_worktree(repo, branch)
             if wt and in_main(wt, repo):
@@ -237,7 +306,7 @@ def write_record(flow, info):
                 stories[sid] = dict(conductrec.story(None, sid), stage='ended')
             elif step['state'] in ('running', 'planning'):
                 stories[sid] = dict(conductrec.story(None, sid), stage='worktree',
-                                    plan_file=step.get('plan'))
+                                    plan_file=step.get('plan'), rebuilt=True)
             elif step['state'] != 'queued' and not conductover.ended(step):
                 stories[sid] = dict(conductrec.story(None, sid), stage='merge',
                                     plan_file=step.get('plan'), run_session=step.get('session'))

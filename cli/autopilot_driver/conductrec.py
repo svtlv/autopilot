@@ -26,6 +26,9 @@ asks no answered prompt again:
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
                         limit_rule    the run that the rule `skip-review` started again
+                        rebuilt       true for a story that `flow rebuild` found started, until
+                                      it starts again or gets `Plan again`: its branch is read
+                                      before a plan session starts (`conductstart.continues`)
                         review_only   true when the conductor added `--review` to a run of
                                       this rebuilt story (`sessions.tasks_again`)
                         decision      the ref of the open decision of the story
@@ -176,7 +179,7 @@ STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish'
                 'ended')
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
                   'run_session': None, 'resume': False, 'superseded': [], 'ask': None,
-                  'limit_rule': None, 'review_only': False,
+                  'limit_rule': None, 'review_only': False, 'rebuilt': False,
                   'decision': None, 'failed': {}, 'ci': None, 'fix': {}, 'allowance': {},
                   'progress': {'conflict': None, 'publish': None, 'merge': None},
                   # of a SIMPLE flow only

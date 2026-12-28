@@ -365,10 +365,9 @@ def change_plan(work, view):
         if ref is None:
             if not work.path.is_file():
                 return refuse(work, cid, 'plan-check', PLAN_GONE, back=False)
-            lost = uncommitted.uncommitted_work(work.path) if work.commits else None
+            lost = uncommitted.lost_work(work.path) if work.commits else None
             if lost:
-                return refuse(work, cid, 'uncommitted', ', '.join(lost['tasks'])
-                              + ' has all its boxes ticked but no commit', back=False)
+                return refuse(work, cid, 'uncommitted', lost, back=False)
             # a decision that a kill hid is found above, so no model changed this plan yet
             common.atomic_write(copy_of(work, cid), work.path.read_bytes())
             ref = start(work, view, entry['answered'].get(cid))

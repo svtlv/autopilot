@@ -36,7 +36,7 @@ Rules:
 
 Layer: it imports `changes`, `common`, `conductend`, `conductfail`, `conductheal`, `conductover`,
 `conductprompt`, `conductrec`, `decide`, `flows`, `guard`, `openmerge`, `plancheck`, `readiness`,
-`simplestory` and `steps`. `conductstory` and `conductsimple` import it, and they give the question
+`rebuild`, `simplestory`, `steps` and `uncommitted`. `conductstory` and `conductsimple` import it, and they give the question
 function (`ask`).
 """
 import contextlib
@@ -47,7 +47,8 @@ import sys
 
 from . import (
     changes, common, conductend, conductfail, conductheal, conductover, conductprompt,
-    conductrec, decide, flows, guard, openmerge, plancheck, readiness, steps)
+    conductrec, decide, flows, guard, openmerge, plancheck, readiness, rebuild, steps,
+    uncommitted)
 from .simplestory import name_of
 
 # the stages of a story that left `queued` in flow.json
@@ -113,7 +114,7 @@ def begin(flow, sid, step, story, again, ready=True):
         'superseded': story['superseded'] + [s for s in olds if s not in story['superseded']]}
     story = conductrec.update_story(flow, sid, stage='worktree', resume=bool(run), ask=None,
                                     decision=None, limit_rule=None, review_only=False,
-                                    allowance={}, **work,
+                                    allowance={}, rebuilt=False, **work,
                                     **conductend.renewed(story))
     note(flow, f'the conductor starts story {sid}' + (' again' if again else ''),
          ('the story is ready: its dependencies are done and a slot is free' if ready
@@ -154,6 +155,11 @@ def worktree(flow, sid, step, story, ready, ask):
     ask."""
     state = step.get('state') or 'queued'
     if state != 'queued' and step.get('worktree'):  # planning: the worktree is open
+        # a rebuilt story has a saved path that no `design worktree` of this flow record proved
+        other = None if story['plan_session'] else wrong_folder(flow, sid, step['worktree'])
+        if other:  # before an open merge in it: that would be the merge of another branch
+            note(flow, f'the conductor could not prepare the worktree of story {sid}', other)
+            return ask()
         return ready_worktree(flow, sid, step['worktree'], story, ask)
     if state == 'queued' and sid not in ready:
         return None  # no free slot now: the next pass tries again
@@ -186,15 +192,37 @@ def plan_verdict(wt, path):
 
 
 def continues(flow, sid, wt, story):
-    """True for a rebuilt story that goes to its run with no plan stage: it is `running`, or its
-    plan is usable. A new story has no plan file, so it never is one."""
+    """True for a story that goes to its run with no plan stage: it is `running`, or it is rebuilt
+    and its branch has ticked work, several plans or a usable plan. The branch is read now, with
+    the rule of `flow rebuild`: the owner can restore a plan after the rebuild. `rebuilt_run`
+    then checks the run."""
     if story['plan_session']:
         return False
-    step = ((flows.load_flow(flow) or {}).get('steps') or {}).get(sid) or {}
+    info = flows.load_flow(flow) or {}
+    step = (info.get('steps') or {}).get(sid) or {}
     if step.get('state') == 'running':
         return True
-    rel = conductheal.inside(wt, story['plan_file'])
-    return rel is not None and plan_verdict(wt, Path(wt) / rel) in USABLE
+    if not story['rebuilt']:
+        return False
+    try:
+        found, started, several = rebuild.story_plan(info['repo'], info['epic']['branch'],
+                                                     step['branch'], wt)
+    except (flows.FlowError, OSError):
+        return True  # no new plan over work that nobody can read: the run checks say why
+    rel = conductheal.inside(wt, found)
+    return bool(started or several) \
+        or rel is not None and plan_verdict(wt, Path(wt) / rel) in USABLE
+
+
+def wrong_folder(flow, sid, wt):
+    """Why the folder wt is not the worktree of the branch of the story, or None. After a kill,
+    another branch can be in the saved path: no work starts there, and no merge is touched."""
+    info = flows.load_flow(flow) or {}
+    branch = ((info.get('steps') or {}).get(sid) or {}).get('branch')
+    if not branch or rebuild.holds(info['repo'], wt, branch):
+        return None
+    return (f'the folder {wt} is not the worktree of the branch {branch}: switch it back to the '
+            'branch, or remove that folder')
 
 
 def ready_worktree(flow, sid, wt, story, ask):
@@ -220,9 +248,43 @@ def ready_worktree(flow, sid, wt, story, ask):
     conductrec.update_story(flow, sid, resume=False, stage=stage)
     if stage == 'run':
         note(flow, f'story {sid} is rebuilt: it goes to its run with no new plan',
-             'its record has no plan session, and it is running or its plan is usable')
+             'it has no plan session, and it is running or its branch has ticked work, several '
+             'plans or a usable plan')
     if run:
         note(flow, f'story {sid} goes on with its done run {run}: no new plan and no new run',
              'a merge of the epic branch is open in its worktree: a fix attempt finishes it first'
              if kept else 'its publish comes next')
     return None
+
+
+def rebuilt_run(flow, sid, step, story, info, wt, again):
+    """The checks of the run of a rebuilt story (again: the answer that reads it again): (plan path, True when only the reviews are left,
+    None), or (None, False, why no run starts). A plan path that the branch gives is saved."""
+    other = wrong_folder(flow, sid, wt)
+    if other:
+        return None, False, f'{other}, then answer {again}.'
+    try:  # before each run: a second plan can come after the saved one
+        found, _, several = rebuild.story_plan(info['repo'], info['epic']['branch'],
+                                               step['branch'], wt)
+    except (flows.FlowError, OSError) as exc:
+        return None, False, f'the plans of the branch cannot be read: {common.one_line(exc)}'
+    if several:
+        return None, False, (f"the branch {step['branch']} has several plans of the story: "
+                             f"{', '.join(several)}. Keep only the plan of the work, commit "
+                             f'that, then answer {again}.')
+    # never the saved plan alone: it can be back at its old text, which is no plan of the story
+    if found is None:
+        return None, False, f"the branch {step['branch']} has no plan of the story"
+    rel = conductheal.inside(wt, found)
+    verdict = plan_verdict(wt, Path(wt) / rel if rel else None)
+    if rel and rel != conductheal.inside(wt, story['plan_file']):
+        conductrec.update_story(flow, sid, plan_file=rel)
+    if verdict not in USABLE:
+        return None, False, f'the plan {found} is not usable: plan check: {verdict}'
+    block = uncommitted.resume_block({'kind': 'run', 'repo': wt, 'target': rel, 'flow': flow})
+    if block:  # no session exists, so the text must not name `AP resume`
+        lines = block.removeprefix(uncommitted.RESUME_LOST).split('\n')
+        lines = [line for line in lines if line != uncommitted.RESUME_AGAIN]
+        return None, False, '\n'.join([*lines, f'Then answer {again}.'])
+    text = (Path(wt) / rel).read_text(encoding='utf-8', errors='replace')
+    return rel, not uncommitted.open_boxes(text), None

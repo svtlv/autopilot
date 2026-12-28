@@ -72,21 +72,25 @@ The end of a flow that nobody can go on with is in `simpleend`.
 
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
-Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
+Layer: it imports `changeapply`, `changecheck`, `changerun`, `changes`, `common`, `conductend`,
+`conductfail`,
 `conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstart`, `conductstory`,
 `control`, `decide`,
 `flowdone`, `flowend`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`,
 `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. `conductor` and
 `simpleend` import it.
 """
+import contextlib
 import functools
+import io
 import os
 from pathlib import Path
+import sys
 
 from . import (
-    changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstart, conductstory, control, decide, flowdone, flowend,
-    flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
+    changeapply, changecheck, changerun, changes, common, conductend, conductfail, conductheal,
+    conductprompt, conductpush, conductrec, conductstart, conductstory, control, decide, flowdone,
+    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
     simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
@@ -345,14 +349,19 @@ def start_again(conductor, info, extra):
 def launch(conductor, folder, rel, run_args, cli_args):
     """`AP run` of the plan rel in the folder: the session id, or None when it did not start (one
     driver question then)."""
-    flow = conductor.flow
+    flow, out = conductor.flow, io.StringIO()
     try:
-        with decide.in_folder(folder):
+        with contextlib.redirect_stdout(out), decide.in_folder(folder):
             started = runcmd.start_simple_run(flow, rel, run_args, cli_args)
     except conductheal.FAILED_STARTS as exc:
-        return not_started(conductor, conductprompt.problem_of(exc, ''))
+        # the error can quote the name of the plan or a heading of it
+        sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
+        return not_started(conductor, changecheck.shown_text(
+            conductprompt.problem_of(exc, ''), folder))
+    sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
     note(flow, f"the conductor started the run {started['session']} of the flow",
-         f'the plan {rel}' + (' (resumed)' if started.get('resumed') else ''))
+         f'the plan {changecheck.shown_text(rel, folder)}'
+         + (' (resumed)' if started.get('resumed') else ''))
     return started['session']
 
 

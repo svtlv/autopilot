@@ -14,7 +14,7 @@ from . import (
     account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
     retry, uncommitted)
 from .common import (
-    die, emit, now, read_json, ROUTER, SCRIPT,
+    die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
 from .findcli import find_cli
 from .timing import load_policy
@@ -247,11 +247,27 @@ def finish_launch(sdir, meta, flow):
             st = {k: v for k, v in st.items() if k != 'last_error'}
             st.update(status='starting', seq=st.get('seq') or 0, events=st.get('events') or [])
             write_json(sdir / 'state.json', st)
+            meta = tasks_of_now(sdir, meta)
     if not st.get('pid'):
         launch_supervisor(sdir, meta['repo'], flow)
         st = read_json(sdir / 'state.json', {}) or {}
         meta = read_json(sdir / 'session.json', meta)  # the supervisor wrote how it started
     return session_result(sdir, meta, st)
+
+
+def tasks_of_now(sdir, meta):
+    """meta of a session that has no supervisor yet, with the flags for its plan of now
+    (`tasks_again`): the plan can have got tasks after the kill that stopped the launch."""
+    runner, *rest = meta.get('argv') or ['']
+    rest, cli_args, changed = tasks_again(meta, rest, list(meta.get('cli_args') or []),
+                                          meta.get('repo'))
+    if not changed:
+        return meta
+    meta = dict(meta, argv=[runner, *rest], cli_args=cli_args)
+    write_json(sdir / 'session.json', meta)
+    for text, reason in changed:
+        log_decision(sdir, kind='recovery', by='autopilot', text=text, reason=reason)
+    return meta
 
 
 def new_command(cli, kind, target, cli_args, repo, prompt, mode, existing=False):
@@ -370,15 +386,17 @@ def tasks_again(old, rest, cli_args, repo):
         return same
     if not conductrec.story(conductrec.read(old['flow']), str(old['step']))['review_only']:
         return same
+    # the plan can have its other date form now, as for a change request (`changerun.work_of`)
+    paths = uncommitted.with_other_date(Path(repo) / old['target'])
     try:
-        text = (Path(repo) / old['target']).read_text(encoding='utf-8', errors='replace')
-    except OSError:
+        text = next(p for p in paths if p.is_file()).read_text(encoding='utf-8', errors='replace')
+    except (OSError, StopIteration):
         return same
     if not uncommitted.open_boxes(text):
         return same
     return ([a for a in rest if a != REVIEW_ONLY], [a for a in cli_args if a != REVIEW_ONLY],
             [(f'dropped the flag {REVIEW_ONLY}',
-              'the plan has open tasks now, so the resumed run does them')])
+              'the plan has open tasks now, so this run does them')])
 
 
 def runner_of(repo, argv):

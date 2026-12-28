@@ -512,6 +512,40 @@ class Rebuild(EpicRepo):
         self.assertEqual(flows.require_flow(flow)['steps']['3']['worktree'], path)
         self.check_record(flow)
 
+    def test_the_second_call_leaves_a_folder_that_another_branch_took(self):
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        taken = flows.require_flow(flow)['steps']['2']['worktree']
+        git(taken, 'checkout', '-qb', 'other')
+        self.rebuild(flow)
+        step = flows.require_flow(flow)['steps']['2']
+        self.assertNotEqual(step['worktree'], taken)
+        self.assertFalse(Path(step['worktree']).exists())  # the conductor makes it
+
+    def test_another_repository_at_a_stale_path_is_no_worktree(self):
+        """Git lists a removed worktree until a prune, also when a clone took its path."""
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        taken = flows.require_flow(flow)['steps']['2']['worktree']
+        branch = flows.require_flow(flow)['steps']['2']['branch']
+        shutil.rmtree(taken)
+        git(self.repo, 'init', '-q', taken)
+        self.assertIsNone(steps.live_worktree(self.repo, branch))
+        self.rebuild(flow)
+        self.assertNotEqual(flows.require_flow(flow)['steps']['2']['worktree'], taken)
+
+    def test_another_worktree_moved_to_a_stale_path_is_no_worktree(self):
+        """Both moves by hand: Git still lists the branch at the path, in the same repository."""
+        flow = self.states()
+        self.killed(flow, 'rebuild.flow')
+        step = flows.require_flow(flow)['steps']['2']
+        taken = Path(step['worktree'])
+        other = self.repo.parent / 'other-worktree'
+        git(self.repo, 'worktree', 'add', '-q', '-b', 'other', str(other))
+        taken.rename(self.repo.parent / 'moved-worktree')
+        other.rename(taken)
+        self.assertIsNone(steps.live_worktree(self.repo, step['branch']))
+
     def test_a_kill_after_the_record_leaves_the_conductor_to_the_second_call(self):
         flow = self.states()
         self.killed(flow, 'rebuild.conductor')

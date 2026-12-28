@@ -364,6 +364,9 @@ from its branch.
 | `running`, the plan has open tasks | starts a new run. The run skips the ticked tasks |
 | `running`, the plan has no open task | starts a new run with `--review`: only the reviews run |
 | `running`, no usable plan, or ticked work with no commit | starts no run and asks one question. `Try again` checks the branch again |
+| `running`, a plan with ticked boxes is gone from the story folder | starts no run and no new plan, and asks one question. Restore the plan, then answer `Try again` |
+| several plans with tasks on the story branch | starts no run and asks one question. Keep only the plan of the work, then answer `Try again` |
+| the story folder has another branch | starts nothing there and asks one question. Switch the folder back, then answer `Try again` |
 | `planning`, a usable plan | runs that plan. It makes no second plan |
 | `planning`, no usable plan | starts the normal plan session |
 | `queued` | starts the story when its dependencies are done |

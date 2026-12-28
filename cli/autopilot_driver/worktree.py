@@ -8,9 +8,10 @@ from . import common
 from .common import NO_WINDOW, read_json, state_root
 
 
-def porcelain_paths(repo, strict=False):
+def porcelain_paths(repo, strict=False, renamed=None):
     """Changed and untracked paths as the runner counts them (git status -uall), unquoted. A
-    `git status` that fails gives no path; strict: it raises, so it never reads as clean."""
+    `git status` that fails gives no path; strict: it raises, so it never reads as clean.
+    renamed: a dict that gets {old path: new path} of each rename."""
     try:
         out = subprocess.run(['git', 'status', '--porcelain', '-z', '--untracked-files=all'],
                              cwd=repo, capture_output=True, text=True, encoding='utf-8',
@@ -28,7 +29,9 @@ def porcelain_paths(repo, strict=False):
         if len(entry) < 4:
             continue
         paths.append(entry[3:])
-        if entry[0] in 'RC':
+        if 'R' in entry[:2] or 'C' in entry[:2]:  # also ` R`, after `git add -N`
+            if renamed is not None and 'R' in entry[:2]:
+                renamed[entries[i]] = entry[3:]
             i += 1  # -z puts a rename's source path in the next entry
     return paths
 
@@ -151,15 +154,32 @@ def session_changes(repo, baseline):
     return {'move': move, 'keep': keep, 'state': now_}
 
 
+def other_checkout(repo, folder, branch):
+    """True when folder is there and is not a checkout of branch in the repository repo."""
+    if not Path(folder).is_dir():
+        return False
+    theirs, ours = common.git_common_dir(folder), common.git_common_dir(repo)
+    try:
+        if not (theirs and ours and os.path.samefile(theirs, ours)):
+            return True
+    except OSError:
+        return True
+    code, head = common.run_quiet(['git', 'symbolic-ref', '-q', 'HEAD'], cwd=str(folder))
+    return code != 0 or head != f'refs/heads/{branch}'
+
+
 def worktree_of(repo, branch):
-    """Path of an existing worktree that has branch checked out, or None."""
+    """Path of the worktree that has branch checked out, or None. Its folder can be gone (deleted
+    by hand, not pruned). A folder that is there must have branch checked out, as a checkout of
+    repo: Git lists a removed or moved worktree until a prune, and a clone of another repository
+    or another worktree can be at its path."""
     _, listing = common.run_quiet(['git', 'worktree', 'list', '--porcelain'], cwd=repo)
     path = None
     for line in (listing or '').splitlines():
         if line.startswith('worktree '):
             path = line[9:]
         elif line == f'branch refs/heads/{branch}' and path:
-            return path
+            return None if other_checkout(repo, path, branch) else path
     return None
 
 

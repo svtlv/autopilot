@@ -78,6 +78,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `design merge` asks for a publish, and the publish records nothing.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
+- [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).
+  A committed removal of a ticked plan makes the story `planning`, so finished work can run again.
+- [Stop `flow rebuild` when a Git check of a story branch gives no answer](20261228-autopilot-rebuild-reads-a-git-timeout-as-no-branch.md) (P3).
+  A Git command that runs past its time limit reads as "no branch", so a story with work stays `queued`.
 
 ## Later (`worth: later`)
 
