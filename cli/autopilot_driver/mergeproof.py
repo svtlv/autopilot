@@ -15,6 +15,8 @@ Rules:
   parents again with no conflict and gets the same tree. An octopus merge and a Git with no
   `merge-tree --write-tree` (older than 2.38) give no proof.
 - What nobody can read now is `Unread`, never "merged" and never "not merged".
+- A target branch can lose the work after the proof (a force push). So a proof counts later only after
+  a new look at its target (`still_holds`). The head of a merged request does not change.
 
 Layer: it imports `common` and `remotes` only. `cleanup` imports it.
 """
@@ -118,3 +120,13 @@ def prove(repo, tip, found, request=None):
         if same_patches(repo, commit, tip):
             return {'by': PATCH, 'target': branch, 'commit': commit}
     return None
+
+
+def still_holds(repo, remote, proof):
+    """True while the target of an earlier proof has the work, False when it lost it, and None when
+    the target branch is gone. Unread when nobody can read it now."""
+    target = proof['target']
+    if ':' in target:  # the URL of a merged request: no branch name has a colon
+        return True
+    now = host_tip(repo, remote, target) if remote else local_tip(repo, target)
+    return holds(repo, now, proof['commit']) if now else None

@@ -10,7 +10,7 @@ Nothing goes that can hold work:
   mark of the flow. A remote branch also needs the fact `made` of its remote.
 - Only merged work: the local tip and the remote tip each have a proof (`mergeproof`). One tip with no
   proof keeps the worktree and both branches. The proof comes with no lock, so its target is read
-  again under the locks.
+  again under the locks. A saved proof counts only while its target has the work, or is gone.
 - What another clean-up removed since the read stays removed in the record.
 - Only the recorded folder with the recorded branch in it. With the branch in another folder, all of
   it stays. The main checkout and the checkout of a flow never go.
@@ -49,6 +49,7 @@ from .worktree import RUNNER_PROGRESS, branch_owner, porcelain_paths, worktrees
 SHOWN = 5  # paths named in a reason
 CLEANUP_POINTS = ('cleanup.removed', 'cleanup.pushed')  # test-only
 PARTS = ('worktree', 'remote_branch', 'local_branch')  # in the order of their removal
+TIPS = {'proof': 'local_tip', 'remote_proof': 'remote_tip'}  # each proof, and the tip that it proves
 # the reason codes of a part that stays, beside REUSED (the flow did not make it) and the ones of
 # `placeuse`: SESSION, USED and UNREAD (nobody can read it now)
 NO_RECORD, OTHER_OWNER, CHECKOUT = 'no-record', 'other-owner', 'checkout'
@@ -149,7 +150,7 @@ class Removal:
         # the recorded folder: its row of `git worktree list`, is it there (None: not known), ...
         self.row, self.there, self.empty, self.copies = None, None, False, []
         self.proofs, self.reasons, self.results = {}, [], {}
-        self.fresh = []  # the names of the proofs by a target branch, which can change
+        self.old = set()  # the names of the proofs that an earlier try saved
 
     def no(self, code, text, *parts):
         """A reason why the parts stay (with none given: all three)."""
@@ -178,18 +179,19 @@ class Removal:
             creation.on_remote(self.flow, self.repo, self.remote, self.branch, self.tip)
             self.entry = self.record.entry() or {}
         found, problem = mergeproof.targets(self.repo, self.remote, self.targets)
-        for tip, name, key, what in (
-                (self.local, 'proof', 'local_tip', f'the branch {self.branch}'),
-                (self.tip, 'remote_proof', 'remote_tip',
-                 f'the remote branch {self.remote}/{self.branch}')):
+        for tip, name, what in (
+                (self.local, 'proof', f'the branch {self.branch}'),
+                (self.tip, 'remote_proof', f'the remote branch {self.remote}/{self.branch}')):
             if not tip:
                 continue
             proof = mergeproof.prove(self.repo, tip, found, self.request)
-            if proof and not (self.request and proof['target'] == self.request[0]):
-                self.fresh.append(name)
-            proof = proof or self.old_proof(name, key, tip)
+            if not proof:
+                try:
+                    proof = self.old_proof(name, tip)
+                except mergeproof.Unread as exc:
+                    problem = problem or str(exc)
             if proof:
-                self.proofs.update({name: proof, key: tip})
+                self.proofs.update({name: proof, TIPS[name]: tip})
             elif problem:
                 self.no(UNREAD, problem)
             elif not self.targets:
@@ -198,30 +200,35 @@ class Removal:
                 self.no(UNMERGED, f"{what} has commits that are not merged into "
                                   f"{' or '.join(self.targets)} ({tip[:12]})")
 
-    def old_proof(self, name, key, tip):
-        """The saved proof of the same tip when a removal began with it, or None: its target can be
-        gone since then."""
+    def old_proof(self, name, tip):
+        """The saved proof of the same tip when a removal began with it, or None. Its target can be
+        gone since then. A target that is there must still have the work. Unread: see `still_holds`."""
+        proof = self.saved.get(name)
         began = any(self.saved.get(part, FAILED) in (None, REMOVED) for part in PARTS)
-        return self.saved.get(name) if began and self.saved.get(key) == tip else None
+        if not proof or not began or self.saved.get(TIPS[name]) != tip \
+                or mergeproof.still_holds(self.repo, self.remote, proof) is False:
+            return None
+        self.old.add(name)
+        return proof
 
     # the last look, under `places_lock` ------------------------------------------------------
 
     def confirm(self):
-        """Read the target branch of each proof again: a force push can take the work out of it
-        after `read`. The head of a merged request does not change, and the target of a saved proof
-        can be gone since its removal began."""
-        for name in self.fresh:
+        """Read the target of each proof again: a force push can take the work out of it after
+        `read`. Only the target of a saved proof can be gone. A proof that does not count any more
+        goes with its tip: the record never gets a tip beside the proof of another one."""
+        for name, tip in (('proof', self.local), ('remote_proof', self.tip)):
+            if not tip:  # another clean-up removed it (`settled`), or it was never there
+                continue
             proof = self.proofs[name]
             try:
-                now = mergeproof.host_tip(self.repo, self.remote, proof['target']) if self.remote \
-                    else mergeproof.local_tip(self.repo, proof['target'])
+                holds = mergeproof.still_holds(self.repo, self.remote, proof)
+                code, why = UNMERGED, f"{proof['target']} lost the work since the check"
             except mergeproof.Unread as exc:
-                del self.proofs[name]
-                self.no(UNREAD, str(exc))
-                continue
-            if not now or not mergeproof.holds(self.repo, now, proof['commit']):
-                del self.proofs[name]
-                self.no(UNMERGED, f"{proof['target']} lost the work since the check")
+                holds, code, why = False, UNREAD, str(exc)
+            if not (holds or holds is None and name in self.old):
+                del self.proofs[name], self.proofs[TIPS[name]]
+                self.no(code, why)
 
     def settled(self, saved):
         """Forget the tips that another clean-up removed since `read`: saved is what `read` saw."""
@@ -231,7 +238,6 @@ class Removal:
             self.local = ''
         if 'remote_branch' in done:
             self.tip = ''
-        self.fresh = [name for name in self.fresh if (self.local if name == 'proof' else self.tip)]
 
     def look(self):
         """Read each fact again that can change while nobody holds the lock."""

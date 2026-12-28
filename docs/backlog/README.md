@@ -77,6 +77,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   `design merge` asks for a publish, and the publish records nothing.
 - [Compare the whitespace of a cherry-picked commit in the merge proof](20261228-autopilot-patch-proof-ignores-whitespace.md) (P3).
   `git cherry` reads two commits that differ only in whitespace as equal, so the clean-up can remove such a side branch.
+- [Read the run branch of a SIMPLE flow that runs in the checkout as a target of side work](20261228-autopilot-side-target-misses-a-run-in-the-checkout.md) (P3).
+  Side work that is merged only into this branch stays, and the report calls it not merged.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 - [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).

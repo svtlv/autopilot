@@ -434,6 +434,77 @@ class Removals(RemovalCase):
         (self.wt / 'new.txt').unlink()
         self.stays('unmerged')
 
+    def refused_delete(self):
+        """A clean-up that removes the worktree, and the host refuses the delete of the branch."""
+        real = removal.git
+
+        def refused(repo, *args, **kwargs):
+            return (1, 'refused') if args[0] == 'push' else real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', refused):
+            self.clean()
+        self.assertEqual(self.codes(), (REMOVED, 'failed', 'failed'))
+
+    def branches_stay(self, code):
+        out = self.clean()
+        self.assertEqual((out['done'], self.codes()), (False, (REMOVED, code, code)), out)
+        self.assertTrue(self.local() and self.remote_sha(RUN_BRANCH))
+        return out
+
+    def test_a_saved_proof_does_not_count_when_its_target_lost_the_work(self):
+        base = git(self.repo, 'rev-parse', self.branch)
+        self.merge_on_host()
+        self.refused_delete()
+        merged = self.remote_sha(self.branch)
+        self.reset_base(base)
+        self.branches_stay('unmerged')
+        self.branches_stay('unmerged')  # a later try is no way around it
+        self.reset_base(merged)
+        self.assertTrue(self.clean()['done'])
+
+    def test_a_saved_proof_does_not_count_while_nobody_can_read_its_target(self):
+        self.merge_on_host()
+        self.refused_delete()
+        real = mergeproof.host_tip
+
+        def unread(repo, remote, branch):
+            if branch == self.branch:
+                raise mergeproof.Unread('cannot read it')
+            return real(repo, remote, branch)
+        with mock.patch.object(mergeproof, 'host_tip', unread):
+            self.branches_stay('unread')
+        self.assertTrue(self.clean()['done'])
+
+    def test_a_target_that_comes_back_without_the_work_keeps_the_branches(self):
+        """The target of the saved proof is gone at the read, and it is there again at the look."""
+        base = git(self.repo, 'rev-parse', self.branch)
+        self.merge_on_host()
+        self.refused_delete()
+        git(self.remote, 'update-ref', '-d', f'refs/heads/{self.branch}')
+        job = self.job()
+        self.assertEqual(job.reasons, [])
+        self.reset_base(base)
+        with gitlock.places_lock():
+            out = job.run()
+        self.assertEqual((out['done'], self.codes()), (False, (REMOVED, 'unmerged', 'unmerged')))
+        self.assertTrue(self.local() and self.remote_sha(RUN_BRANCH))
+
+    def test_a_refused_proof_leaves_no_new_tip_beside_an_old_proof(self):
+        base, first = git(self.repo, 'rev-parse', self.branch), self.local()
+        self.merge_on_host()
+        self.refused_delete()
+        self.on_host(('commit', '-q', '--allow-empty', '-m', 'later'), branch=RUN_BRANCH)
+        git(self.repo, 'fetch', '-q', 'origin')
+        git(self.repo, 'update-ref', f'refs/heads/{RUN_BRANCH}', self.remote_sha(RUN_BRANCH))
+        self.merge_on_host()
+        job = self.job()
+        self.assertEqual(job.reasons, [])
+        self.reset_base(base)
+        with gitlock.places_lock():
+            job.run()
+        self.assertEqual((self.saved()['local_tip'], self.saved()['remote_tip']), (first, first))
+        git(self.remote, 'update-ref', '-d', f'refs/heads/{self.branch}')
+        self.branches_stay('unmerged')
+
     def test_a_removal_that_another_one_overtook_keeps_the_record(self):
         self.merge_on_host()
         job = self.job()

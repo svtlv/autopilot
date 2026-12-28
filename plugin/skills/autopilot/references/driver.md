@@ -3617,6 +3617,9 @@ each need one of these proofs:
   it has the recorded URL, it is in the repository of the recorded remote, and it comes from no fork.
 - The proofs come with no lock. So under `places.lock`, the driver reads the target branch of each
   proof again. A target that lost the proved commit keeps the work with the code `unmerged`.
+- A removal that stopped partway leaves its proof in the record. The next try uses it only for the same
+  tip, and only while the target has the proved commit or is gone. A target that nobody can read keeps
+  the work with the code `unread`.
 - `git cherry` leaves out merge commits, and a merge commit can hold the resolution of a conflict. So
   each merge commit outside the target needs its own proof. Git merges its two parents again with no
   conflict and gets the same tree. An octopus merge and a Git older than 2.38 give no proof.
