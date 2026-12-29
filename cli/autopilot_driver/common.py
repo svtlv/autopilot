@@ -116,19 +116,18 @@ def crash_point(name):
 def fsync_file(fh):
     """Flush fh to the disk: F_FULLFSYNC on macOS, where a plain fsync stops at the drive cache."""
     fh.flush()
-    if getattr(fcntl, 'F_FULLFSYNC', None) is not None:
-        try:
-            fcntl.fcntl(fh.fileno(), fcntl.F_FULLFSYNC)
-            return
-        except OSError:
-            pass
+    if os.environ.get('AUTOPILOT_FSYNC') == 'off':  # test only: a kill needs no sync
+        return
+    with contextlib.suppress(AttributeError, OSError):  # a system with no F_FULLFSYNC
+        fcntl.fcntl(fh.fileno(), fcntl.F_FULLFSYNC)
+        return
     os.fsync(fh.fileno())
 
 
 def fsync_dir(folder):
     """Make a new entry or a rename in folder durable. Windows has no folder fsync: skipped
     there, and also when the folder cannot be opened."""
-    if WINDOWS:
+    if WINDOWS or os.environ.get('AUTOPILOT_FSYNC') == 'off':
         return
     try:
         fd = os.open(str(folder), os.O_RDONLY)

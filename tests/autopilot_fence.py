@@ -24,6 +24,10 @@ The wake fence: AUTOPILOT_WAKE=off (test only) stops the driver from typing a li
 `orca agent send` or showing a desktop notice, in every test and every child process. A test of a
 line mocks `wake.deliver` and sets the mode itself.
 
+The sync fence: AUTOPILOT_FSYNC=off (test only) makes the driver skip each disk sync, in every test
+and every child process. On macOS one sync takes about 6 ms, and a test makes many. A test of the
+sync itself removes it with `mock.patch.dict`.
+
 The home: `temp_home` gives the test process and its children a temporary home folder. It also sets
 `AGROUTER_CONFIG_DIR`, `RALPHEX_CONFIG_DIR`, `AUTOPILOT_CONFIG` and `CODEX_HOME` to paths below that
 home (with `HOME` and `USERPROFILE`, six variables). The fence imports it, so each fenced test module
@@ -50,6 +54,7 @@ os.environ['AUTOPILOT_NET_CHECK'] = 'on'
 os.environ['AUTOPILOT_DESIGN'] = '1'
 os.environ['AUTOPILOT_END_STAGES'] = 'off'
 os.environ['AUTOPILOT_WAKE'] = 'off'
+os.environ['AUTOPILOT_FSYNC'] = 'off'
 atexit.register(shutil.rmtree, FENCE, True)
 
 

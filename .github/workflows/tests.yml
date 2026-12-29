@@ -15,11 +15,33 @@ concurrency:
 
 jobs:
   tests:
-    name: ${{ matrix.os }}
+    name: ${{ matrix.os }} ${{ matrix.part }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # A pull request into another branch than master (a story of an epic) runs the full set on
+        # Ubuntu and the unit run on Windows. It uses no macOS runner: the wait for a free one can
+        # take an hour. The pull request into master and the push to master run the full set on all
+        # three systems. The parts of one system together run each test one time.
+        include: >-
+          ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != 'master') && '[
+            {"os": "ubuntu-latest", "part": "1/3", "args": "--all --shard 1/3"},
+            {"os": "ubuntu-latest", "part": "2/3", "args": "--all --shard 2/3"},
+            {"os": "ubuntu-latest", "part": "3/3", "args": "--all --shard 3/3"},
+            {"os": "windows-latest", "part": "unit", "args": ""}
+          ]' || '[
+            {"os": "ubuntu-latest", "part": "1/3", "args": "--all --shard 1/3"},
+            {"os": "ubuntu-latest", "part": "2/3", "args": "--all --shard 2/3"},
+            {"os": "ubuntu-latest", "part": "3/3", "args": "--all --shard 3/3"},
+            {"os": "windows-latest", "part": "1/5", "args": "--all --shard 1/5"},
+            {"os": "windows-latest", "part": "2/5", "args": "--all --shard 2/5"},
+            {"os": "windows-latest", "part": "3/5", "args": "--all --shard 3/5"},
+            {"os": "windows-latest", "part": "4/5", "args": "--all --shard 4/5"},
+            {"os": "windows-latest", "part": "5/5", "args": "--all --shard 5/5"},
+            {"os": "macos-latest", "part": "1/3", "args": "--all --shard 1/3"},
+            {"os": "macos-latest", "part": "2/3", "args": "--all --shard 2/3"},
+            {"os": "macos-latest", "part": "3/3", "args": "--all --shard 3/3"}
+          ]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75  # A file that hangs fails after 20 minutes, also in each of its two retries.
     env:
@@ -51,5 +73,5 @@ jobs:
           else
             echo "AUTOPILOT_REQUIRE_HOSTS=1" >> "$GITHUB_ENV"
           fi
-      - name: Run all tests
-        run: python scripts/run_tests.py --all --retries 2
+      - name: Run the tests
+        run: python scripts/run_tests.py ${{ matrix.args }} --retries 2
