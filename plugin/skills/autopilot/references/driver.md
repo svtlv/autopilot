@@ -3853,8 +3853,10 @@ the table says something else.
 A flow that another flow took over, or an epic with the owner mark of another flow, is an error of the
 command ("Take Over an Epic").
 
-An empty folder and the entry of a missing folder hold nothing. They go first, also when the branch
-has no proof. `git worktree remove` drops the one entry of a missing folder. The driver never runs
+A folder with no file and the entry of a missing folder hold nothing. They go first, also when the
+branch has no proof. A folder with empty folders only has no file, such as a leftover `.remember/logs/`.
+The driver removes it with `rmdir` only, and a link counts as a file. `git worktree remove` drops the
+one entry of a missing folder. The driver never runs
 `git worktree prune`, because it drops the entries of other flows too.
 
 The local branch goes with `git update-ref -d <ref> <tip>`: Git fails the delete when the tip moved.

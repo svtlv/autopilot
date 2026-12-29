@@ -110,20 +110,20 @@ This plan documents the pause, the resume, the one final request and the clean-u
 - Delete: `docs/backlog/20261227-autopilot-resume-a-stopped-flow.md`
 - Delete: `docs/backlog/20261225-autopilot-report-reference-names-log-dir.md`
 
-- [ ] In `report.md` and in "End the Flow" of `orchestrator.md`, document the "what is left" line. Use the same conditions as in Task 1.
-- [ ] Make the clean-up part short. Its columns are Work, Made for, Removed, Merged and State.
-- [ ] The part lists each removed worktree and branch, with why the flow made it and whether it was merged.
-- [ ] For a `kept` row, use `cleanup.left`: the parts in `left` remain, and the other parts are removed. A row can have only a remote branch left. Do not call a remote branch removed only because `left` does not name it.
-- [ ] Write an unknown merge status (`merged` is null) as "not known".
-- [ ] Each worktree or branch that stays is in "Problems", with its reason and the step of the owner. The only exception is the expected final work of Task 1.
-- [ ] Correct the **Worktree** line for a report with no `cleanup` field. A SIMPLE flow keeps `AP flow cleanup`. An epic gets the upgrade step and no clean-up command.
-- [ ] Add the `AP --version` check to each instruction there that needs 1.3.0.
-- [ ] Name only two causes of `router_log.found` false: no agrouter, or no log file.
-- [ ] Before you delete the P1 item, check each of its criteria against a test or a document text. Fix each small gap in scope, with its test.
-- [ ] When a gap is too large for this story, record it as one backlog item, keep the P1 item and tell the owner.
-- [ ] When all criteria are complete, remove the P1 file with `git rm` and its index line, in the commit that satisfies its last criterion.
-- [ ] Remove the log-dir backlog file and its index line in the commit of this task.
-- [ ] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout`, and the test file of each module that a gap fix changes. They must pass.
+- [x] In `report.md` and in "End the Flow" of `orchestrator.md`, document the "what is left" line. Use the same conditions as in Task 1.
+- [x] Make the clean-up part short. Its columns are Work, Made for, Removed, Merged and State.
+- [x] The part lists each removed worktree and branch, with why the flow made it and whether it was merged.
+- [x] For a `kept` row, use `cleanup.left`: the parts in `left` remain, and the other parts are removed. A row can have only a remote branch left. Do not call a remote branch removed only because `left` does not name it.
+- [x] Write an unknown merge status (`merged` is null) as "not known".
+- [x] Each worktree or branch that stays is in "Problems", with its reason and the step of the owner. The only exception is the expected final work of Task 1.
+- [x] Correct the **Worktree** line for a report with no `cleanup` field. A SIMPLE flow keeps `AP flow cleanup`. An epic gets the upgrade step and no clean-up command.
+- [x] Add the `AP --version` check to each instruction there that needs 1.3.0.
+- [x] Name only two causes of `router_log.found` false: no agrouter, or no log file.
+- [x] Before you delete the P1 item, check each of its criteria against a test or a document text. Fix each small gap in scope, with its test.
+- [x] When a gap is too large for this story, record it as one backlog item, keep the P1 item and tell the owner. (Not needed: the one gap was small, a folder with only empty folders.)
+- [x] When all criteria are complete, remove the P1 file with `git rm` and its index line, in the commit that satisfies its last criterion.
+- [x] Remove the log-dir backlog file and its index line in the commit of this task.
+- [x] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout`, and the test file of each module that a gap fix changes. They must pass.
 
 ### Task 5: The test for an older accepted CLI
 

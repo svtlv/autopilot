@@ -590,6 +590,20 @@ A `complete` flow can have entries of the class `cleanup` in `problems`: work th
 stays. They do not change the result. Put their actions in **Owner actions**. Do not
 run these commands: the user decides.
 
+When only the final request is left, the report has one "what is left" line
+below **Owner actions** ("The Left Line" in `report.md`):
+
+`**Left:** the final pull request <url> and its worktree <path>. Nothing else of the flow is left.`
+
+Write it only when all of these are true:
+
+- `result` is `complete`, `pull_request` is set and the request is not merged.
+- No entry of `problems` has the class `cleanup`.
+- Only one `cleanup` row is not `removed`. It is `epic` or `simple`, it has the
+  branch of the final request, and `worktree` is in its `left`.
+
+Write no line when `cleanup` is empty or absent.
+
 | Flow | `complete` | `incomplete` |
 |---|---|---|
 | Epic | Each story is merged, and the final request can merge: the base is in `epic/<slug>`, no conflict, and its checks permit the merge. `flow next` shows `◆ ready to merge: <request>`. A line that ends in `: merged` means that the owner merged the request already: ask for no merge | The final request is a draft with the list of the open problems. No request when no story is merged, or when the request cannot open |

@@ -61,10 +61,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A publish of a stopped run writes the names of files that are not committed into the request body.
 - [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md) (P2).
   Without the rule `skip-review`, a weekly Codex limit stops a run with a question.
-- [Name no `log_dir` as a cause of an agrouter log that is not found](20261225-autopilot-report-reference-names-log-dir.md) (P3).
-  Correct `report.md` after the default log folder of agrouter is in the branch.
-- [Continue a stopped flow, end with one pull request, and clean up after the merge](20261227-autopilot-resume-a-stopped-flow.md) (P1).
-  Critical: a successful flow ends with exactly one pull request into the base of the owner, also after a stop. Today a continued epic needs a second epic and a second final request.
 - [Stop the publish of a SIMPLE run from writing in a paused flow](20261227-autopilot-simple-publish-writes-in-a-paused-flow.md) (P3).
   A conductor that read the flow as `active` can push after the flow became `paused`.
 - [Keep the timers of the other questions when the first one has no end](20261227-autopilot-question-with-no-end-holds-the-queue.md) (P2).

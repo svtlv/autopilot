@@ -583,11 +583,11 @@ class Removals(RemovalCase):
         self.assertTrue(other.is_dir() and self.local() and self.remote_sha(RUN_BRANCH))
 
     def test_an_empty_and_a_missing_folder_go_and_the_branches_stay(self):
-        for empty in (True, False):
-            with self.subTest(empty=empty):
+        for empty, inside in ((True, ''), (True, '.remember/logs'), (False, '')):
+            with self.subTest(empty=empty, inside=inside):
                 shutil.rmtree(self.wt)
                 if empty:
-                    self.wt.mkdir()
+                    (self.wt / inside).mkdir(parents=True)
                 out = self.clean()  # not merged
                 self.assertEqual((out['removed'], out['done'], self.codes()),
                                  (True, False, (REMOVED if empty else GONE, 'unmerged', 'unmerged')))
@@ -597,6 +597,16 @@ class Removals(RemovalCase):
                 self.assertNotIn('cleanup', self.entry(self.flow, RUN_BRANCH))  # a new worktree
         self.merge_on_host()
         self.goes()
+
+    def test_a_file_in_a_folder_of_a_leftover_keeps_it(self):
+        self.merge_on_host()
+        shutil.rmtree(self.wt)
+        git(self.repo, 'worktree', 'prune')  # no entry: the folder is what is left of the worktree
+        note = self.wt / '.remember' / 'logs' / 'note.log'
+        note.parent.mkdir(parents=True)
+        note.write_text('mine\n', encoding='utf-8')
+        self.stays('other-branch', f'does not have {RUN_BRANCH} checked out')
+        self.assertEqual(note.read_text(encoding='utf-8'), 'mine\n')
 
     def test_a_host_that_cannot_be_read_keeps_all(self):
         self.merge_on_host()
