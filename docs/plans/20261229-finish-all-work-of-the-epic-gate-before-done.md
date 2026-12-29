@@ -114,35 +114,39 @@ news `ready to merge` ──► flow `done`
 ### Task 3: The last look before `done`
 
 **Files:**
+- Create: `cli/autopilot_driver/conductepicend.py`
 - Modify: `cli/autopilot_driver/conductepic.py`, `cli/autopilot_driver/conductrec.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`
 - Modify: `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_conductor_end.py`, `tests/autopilot_epicgit.py`
 
-- [ ] In `conductepic.ready`, before `read_proof`, look at the base and at `epic/<slug>` on the remote with `epicstory.ahead`
-- [ ] A new commit on `epic/<slug>` clears `epic.synced`, so the gate takes it and reads its checks
-- [ ] No answer of the remote also clears `epic.synced`, so the step `base` applies its network rules
-- [ ] A moved base under the limit clears `epic.synced`, so the step `base` merges it
-- [ ] A moved base at the limit clears `epic.synced` and sets `epic.last_merge` to `{end: <ends of flow.json>, due: true}`
-- [ ] Make `base` merge one time for a due `last_merge`, then set `due` to false
-- [ ] When this end used its extra merge, continue and judge the conflict state and the checks
-- [ ] After `read_proof`, call `epicready.last_read`; a `conflict` or `failed` starts `merge-conflict` or `ci-failed` as `checks` does
-- [ ] A `user` verdict calls `no_proof`; a `wait` writes `waiting for the host` and holds the next read for `POLL_S`
-- [ ] While the epic question is open, each result that is not clean keeps the question and waits
-- [ ] Skip the last look for the verdict `merged`
-- [ ] Solve the problems and write `ready to merge` only after the last look
-- [ ] Update the docstrings of `conductepic` and `conductrec`, and "The epic step" in `driver.md`
-- [ ] In `EndCase` of `tests/test_autopilot_conductor_end.py`, patch `epicstory.ahead` to give False: its epic worktree is false (`/wt/epic`) and its `fake_remote_sha` has no base branch
-- [ ] Add a test with two epic branches: the owner merges the first one while a story of the second one still runs
-- [ ] In that test, the second one merges the base, a model corrects the conflict, and the flow ends `ready to merge` with no answer
-- [ ] Add a test: the base moves after the ready result and before `done`; the gate merges it and reads the new checks
-- [ ] Add a test with `retries = 0` and two changes of the base: one extra merge, then `done` with no third merge
-- [ ] Add a test: the host gives no answer at the last look; the flow is not `done`, no question opens, and a later pass ends it
-- [ ] Add a test: the checks read never answers after the ready result, and the proof read passes; after the retries, `epic-user` asks
-- [ ] Add a test: a failed check at the last look gives no `ready to merge`; after the fix, the lines are correct
-- [ ] Add a test: a conflict at the last look starts `merge-conflict`
-- [ ] Change `test_the_driver_judges_the_last_head_after_the_limit` to expect the one extra merge
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_end tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_kill tests.test_autopilot_epic_scenario tests.test_autopilot_publish_retry tests.test_autopilot_answer_wait tests.test_autopilot_conductor_stop tests.test_autopilot_decision_ends tests.test_autopilot_conductor_resume`; all must pass
+Note: `conductepic.py` had 600 lines, the limit of the layout test. So `ready` and the last look are in
+the new module `conductepicend.py`. `conductepic.py` has 562 lines now.
+
+- [x] In `conductepic.ready`, before `read_proof`, look at the base and at `epic/<slug>` on the remote with `epicstory.ahead`
+- [x] A new commit on `epic/<slug>` clears `epic.synced`, so the gate takes it and reads its checks
+- [x] No answer of the remote also clears `epic.synced`, so the step `base` applies its network rules
+- [x] A moved base under the limit clears `epic.synced`, so the step `base` merges it
+- [x] A moved base at the limit clears `epic.synced` and sets `epic.last_merge` to `{end: <ends of flow.json>, due: true}`
+- [x] Make `base` merge one time for a due `last_merge`, then set `due` to false
+- [x] When this end used its extra merge, continue and judge the conflict state and the checks
+- [x] After `read_proof`, call `epicready.last_read`; a `conflict` or `failed` starts `merge-conflict` or `ci-failed` as `checks` does
+- [x] A `user` verdict calls `no_proof`; a `wait` writes `waiting for the host` and holds the next read for `POLL_S`
+- [x] While the epic question is open, each result that is not clean keeps the question and waits
+- [x] Skip the last look for the verdict `merged`
+- [x] Solve the problems and write `ready to merge` only after the last look
+- [x] Update the docstrings of `conductepic` and `conductrec`, and "The epic step" in `driver.md`
+- [x] In `EndCase` of `tests/test_autopilot_conductor_end.py`, patch `epicstory.ahead` to give False: its epic worktree is false (`/wt/epic`) and its `fake_remote_sha` has no base branch
+- [x] Add a test with two epic branches: the owner merges the first one while a story of the second one still runs
+- [x] In that test, the second one merges the base, a model corrects the conflict, and the flow ends `ready to merge` with no answer
+- [x] Add a test: the base moves after the ready result and before `done`; the gate merges it and reads the new checks
+- [x] Add a test with `retries = 0` and two changes of the base: one extra merge, then `done` with no third merge
+- [x] Add a test: the host gives no answer at the last look; the flow is not `done`, no question opens, and a later pass ends it
+- [x] Add a test: the checks read never answers after the ready result, and the proof read passes; after the retries, `epic-user` asks
+- [x] Add a test: a failed check at the last look gives no `ready to merge`; after the fix, the lines are correct
+- [x] Add a test: a conflict at the last look starts `merge-conflict`
+- [x] Change `test_the_driver_judges_the_last_head_after_the_limit` to expect the one extra merge
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_end tests.test_autopilot_conductor_end_git tests.test_autopilot_conductor_kill tests.test_autopilot_epic_scenario tests.test_autopilot_publish_retry tests.test_autopilot_answer_wait tests.test_autopilot_conductor_stop tests.test_autopilot_decision_ends tests.test_autopilot_conductor_resume`; all must pass
 
 ### Task 4: A push of the user to the epic branch starts no fix model
 

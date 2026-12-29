@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    backlog, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
+    backlog, cihost, ciwait, common, conductasks, conductend, conductepic, conductepicask, conductfix,
     conductpr, conductpush, conductrec, decidecheck, epicdirty, epicready, epicstage, epicstory,
     epicsync, finalpr, flowdone, flowend, flows, journal, mergedrequest, openmerge, prhost,
     publishretry, publishwrites, questions, remotes, reportfacts, retry, steps)
@@ -30,7 +30,8 @@ import autopilot_fakegh  # noqa: E402
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_end import EPIC_PR, TRY_AGAIN, run_check  # noqa: E402
 
-REAL_SYNC, REAL_REMOTE_SHA = epicsync.sync, remotes.remote_sha  # before `EndCase` patches them
+# before `EndCase` patches them
+REAL_SYNC, REAL_REMOTE_SHA, REAL_AHEAD = epicsync.sync, remotes.remote_sha, epicstory.ahead
 REAL_PUBLISH = steps.publish_epic
 CI, MERGE, EPIC = conductfix.CI, conductfix.MERGE, epicstory.EPIC_ID
 DONE = {'flow': None, 'conductor': 'done'}
@@ -43,7 +44,8 @@ class GateCase(end_tests.EndCase):
         super().setUp()
         self.git = autopilot_epicgit.build(self, pr=None)
         for target, name, value in ((epicsync, 'sync', REAL_SYNC),
-                                    (remotes, 'remote_sha', REAL_REMOTE_SHA)):
+                                    (remotes, 'remote_sha', REAL_REMOTE_SHA),
+                                    (epicstory, 'ahead', REAL_AHEAD)):
             patcher = mock.patch.object(target, name, value)  # real Git for the gate
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -1708,8 +1710,12 @@ class BaseLimit(GateCase):
         [note] = self.notes(conductepic.LAST_HEAD)  # one note for the head
         self.assertEqual(note['reason'], last)
         self.head_checks(run_check('SUCCESS'))
+        self.go(2)  # the last look finds the moved base: one more merge, with new checks
+        self.assertEqual(self.merge_commits(), 3)
+        self.is_open()
+        self.head_checks(run_check('SUCCESS'))
         self.is_done(self.settle())
-        self.assertEqual(self.merge_commits(), 2)
+        self.assertEqual(self.merge_commits(), 3)
 
     def test_with_no_retries_the_base_comes_in_one_time(self):
         autopilot_fence.limits(self, retries=0)
@@ -1777,6 +1783,282 @@ class BaseLimit(GateCase):
         self.assertEqual([self.move() for _ in range(3)], [1, 2, 2])
         self.git.work({'user.txt': 'x\n'}, 'a push of the user')
         self.assertEqual([self.move() for _ in range(3)], [3, 4, 4])
+
+
+class LastLook(GateCase):
+    """The gate reads the remote, the conflict state and the checks again before the flow is `done`."""
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, decision_retry_delay='0s', host_retries=1)
+        self.head_checks(run_check('SUCCESS'))
+
+    def after_ready(self, *acts):
+        """Each read of the gate that says `ready` runs the next one of acts: it comes after the ready
+        result and before the last look. The list of the acts that are left: a test can add one."""
+        read, left = epicready.read, list(acts)
+
+        def call(*args):
+            verdict = read(*args)
+            if verdict['kind'] == epicready.READY and left:
+                left.pop(0)()
+            return verdict
+        patcher = mock.patch.object(epicready, 'read', call)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return left
+
+    def silent_host(self):
+        """The host gives no answer to a read of the checks. The proof read gets its answer. The patch
+        that ends it with `stop`."""
+        patcher = mock.patch.object(cihost, 'read', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return patcher
+
+    def stages(self):
+        return [d['epic_stage'] for d in epicstage.entries(self.flow)]
+
+    def not_ready(self):
+        """The flow is open, with no news `ready to merge` and no question."""
+        self.is_open()
+        self.assertNotIn(epicstage.READY, self.stages())
+
+    def last_merge(self):
+        return self.record()['epic'].get('last_merge')
+
+    def test_a_base_that_moves_after_the_ready_result_is_merged_and_its_checks_are_read(self):
+        self.after_ready(lambda: self.git.move_base({'late.txt': 'x\n'}))
+        self.go(2)
+        self.not_ready()
+        self.assertIsNone(self.step())
+        self.assertEqual((self.merge_commits(), self.git.remote_head()), (1, self.git.head()))
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(2)
+        self.not_ready()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.merge_commits(), self.last_merge()), (1, None))  # below the limit
+        self.assertEqual(self.stages(),
+                         ['final-checks', 'waiting', 'base-merged', 'waiting', 'ready'])
+
+    def at_the_limit(self):
+        """With `retries = 0`, the gate merged the base one time, and the checks of this head pass."""
+        autopilot_fence.limits(self, retries=0)
+        self.git.move_base({'first.txt': 'x\n'})
+        self.assertIsNone(self.step())
+        self.assertEqual(self.merge_commits(), 1)
+        self.head_checks(run_check('SUCCESS'))
+
+    def test_with_no_retries_an_end_gets_one_more_merge_and_no_third_one(self):
+        self.at_the_limit()
+        self.after_ready(lambda: self.git.move_base({'second.txt': 'x\n'}),
+                         lambda: self.git.move_base({'third.txt': 'x\n'}))
+        self.assertIsNone(self.step())
+        self.assertEqual(self.last_merge(), {'end': 0, 'due': True})
+        self.assertIsNone(self.step())
+        self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 0, 'due': False}))
+        self.not_ready()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.step())  # the base moved again: the state and the checks of the head decide
+        self.assertEqual(self.merge_commits(), 2)
+
+    def test_the_next_end_of_the_flow_gets_its_own_merge(self):
+        self.at_the_limit()
+        with conductrec.edit(self.flow) as rec:
+            rec['epic']['last_merge'] = {'end': 0, 'due': False}  # of the end before
+        with flows.edit_flow(self.flow) as info:
+            info['ends'] = 1
+        self.after_ready(lambda: self.git.move_base({'second.txt': 'x\n'}))
+        self.go(2)
+        self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 1, 'due': False}))
+
+    def test_a_kill_in_the_one_more_merge_makes_no_second_one(self):
+        def crash(point):
+            if point == 'epic-sync.merged':
+                raise end_tests.Killed(point)
+        self.at_the_limit()
+        self.after_ready(lambda: self.git.move_base({'second.txt': 'x\n'}))
+        self.assertIsNone(self.step())
+        with mock.patch.object(common, 'crash_point', crash), \
+                self.assertRaises(end_tests.Killed):
+            self.step()
+        self.restart()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 0, 'due': False}))
+        self.assertEqual(self.git.remote_head(), self.git.head())
+
+    def test_a_conflict_of_the_one_more_merge_starts_a_decision(self):
+        self.git.work({'README.md': 'epic text\n'})
+        self.at_the_limit()
+        self.after_ready(lambda: self.git.move_base({'README.md': 'base text\n'}))
+        self.go(2)
+        ref = self.ref(MERGE)
+        self.assertEqual((self.git.merge_open(), self.last_merge()),
+                         (True, {'end': 0, 'due': False}))
+        self.git.model_merges(resolve={'README.md': 'both\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base and pushed'})
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.stages()[-2:], ['conflict-fixed', 'ready'])
+
+    def test_a_push_of_the_user_after_the_ready_result_is_taken_and_its_checks_are_read(self):
+        pushed = []
+        self.after_ready(lambda: pushed.append(self.git.clone_pushes({'user.txt': 'x\n'})))
+        self.go(3)
+        self.not_ready()
+        self.assertEqual((self.git.head(), self.epic_ci()['sha'], self.merge_commits()),
+                         (pushed[0], pushed[0], 0))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+
+    def test_a_remote_that_gives_no_answer_waits_and_a_later_pass_ends_the_flow(self):
+        away = self.git.remote.with_name('away.git')
+        self.after_ready(lambda: self.git.remote.rename(away))
+        with mock.patch.dict('os.environ', {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.go(3)
+        self.not_ready()
+        self.assertEqual(len(self.network_waits()), 1)  # the wait of the step `base`
+        away.rename(self.git.remote)
+        self.is_done(self.settle())
+        self.assertEqual(self.network_waits(), {})
+
+    def test_a_base_that_cannot_be_fetched_at_the_limit_follows_the_retry_rule_of_the_sync(self):
+        self.at_the_limit()
+        autopilot_fence.limits(self, retries=0, publish_retries=1, publish_retry_delay='0s')
+        # a commit that the repository of the flow does not have yet
+        self.after_ready(lambda: self.git.clone_pushes({'second.txt': 'x\n'}, branch=self.branch))
+        with mock.patch.object(remotes, 'fetch_pushed',
+                               return_value=(1, 'HTTP 502: Bad Gateway')) as fetch:
+            self.assertIsNone(self.step())
+            self.assertEqual((self.last_merge(), fetch.call_count), ({'end': 0, 'due': True}, 1))
+            self.go(2)
+            self.assertEqual((self.epic_ask()[0], fetch.call_count), ('epic-publish', 3))
+        self.assertNotIn(epicstage.READY, self.stages())
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.go(2)
+        self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 0, 'due': False}))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+
+    def test_no_answer_of_the_host_waits_and_a_later_pass_ends_the_flow(self):
+        hosts = []
+        self.after_ready(lambda: hosts.append(self.silent_host()))
+        self.go(2)
+        self.not_ready()
+        self.assertEqual(self.head_record()['result'], None)  # the old `passed` does not count
+        self.assertEqual(self.notes(conductepic.WAITING)[-1]['text'], conductepic.WAITING)
+        self.assertEqual(self.conductor.end_held[0], (EPIC_PR, self.git.head()))
+        hosts[0].stop()
+        self.is_done(self.settle())
+        self.assertEqual(self.stages(), ['final-checks', 'waiting', 'ready'])
+
+    def test_a_host_that_never_answers_after_the_ready_result_asks_the_user(self):
+        hosts = []
+        self.after_ready(lambda: hosts.append(self.silent_host()))
+        self.go(3)
+        self.not_ready()  # the first failed read has a retry
+        self.assertIsNone(self.step())
+        self.assertEqual((self.epic_ask()[0], self.head_record()['result']),
+                         ('epic-user', 'unknown'))
+        self.assertNotIn(epicstage.READY, self.stages())
+        hosts[0].stop()
+        self.answer(self.epic_ask()[1], TRY_AGAIN)
+        self.is_done(self.settle())
+
+    def test_a_check_that_fails_after_the_ready_result_is_corrected_before_the_news(self):
+        self.after_ready(lambda: self.head_checks(run_check('FAILURE')))
+        self.go(2)
+        ref = self.ref(CI)
+        self.not_ready()
+        self.git.work({'fix.txt': 'fixed\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.stages(), ['final-checks', 'waiting', 'checks-fixed', 'ready'])
+        self.assertEqual(self.decisions(CI), [ref])
+
+    def test_a_conflict_after_the_ready_result_starts_a_decision(self):
+        self.after_ready(lambda: self.head_checks(run_check('SUCCESS'), merge='conflict'))
+        self.go(2)
+        ref = self.ref(MERGE)
+        self.not_ready()
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base'})
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual(self.stages(), ['final-checks', 'waiting', 'conflict-fixed', 'ready'])
+
+    def test_a_check_that_only_the_user_can_change_asks_at_the_last_look(self):
+        self.after_ready(lambda: self.head_checks(state='CLOSED'))
+        self.go(2)
+        self.assertEqual(self.epic_ask()[0], 'epic-user')
+        self.assertNotIn(epicstage.READY, self.stages())
+
+    def test_an_open_question_stays_while_the_last_look_is_not_clean(self):
+        def ask():
+            self.assertIsNone(conductepicask.ask_epic(self.conductor, 'epic-publish'))
+            return self.epic_ask()[1]
+
+        def stays(q):
+            why, found = self.epic_ask()  # the timer of the question runs
+            self.assertEqual((why, found['qid']), ('epic-publish', q['qid']))
+
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.go(2)
+        q, hosts = ask(), []
+        acts = self.after_ready(lambda: hosts.append(self.silent_host()))
+        self.head_checks(run_check('SUCCESS'))
+        self.assertIsNone(self.step())  # no answer of the host
+        stays(q)
+        hosts[0].stop()
+        before = self.record()['epic']
+        acts.append(lambda: self.git.move_base({'late.txt': 'x\n'}))
+        self.go(3)  # the base moved
+        self.assertEqual(acts, [])
+        stays(q)
+        self.assertEqual((self.record()['epic'], self.merge_commits()), (before, 0))
+        self.answer(q, TRY_AGAIN)
+        self.go(2)  # the answer, then the base merge
+        self.assertEqual(self.merge_commits(), 1)
+        q = ask()
+        self.head_checks(run_check('SUCCESS'))
+        acts.append(lambda: self.head_checks(run_check('FAILURE')))
+        self.go(3)  # a check failed
+        stays(q)
+        self.assertEqual((self.decisions(CI), self.head_record()['result']), ([], 'failed'))
+        self.assertNotIn(epicstage.READY, self.stages())
+
+
+class TwoEpics(GateCase):
+    """The owner merges another epic while this one still runs."""
+
+    def test_the_merge_of_the_other_epic_is_taken_and_its_conflict_is_corrected(self):
+        self.edit_step('3', state='running')
+        live = self.session('20261229-230000-run-live', 'run', '3', self.repo)
+        self.git.work({'README.md': 'epic text\n'})
+        self.git.other_epic({'README.md': 'other text\n'})
+        self.go(1)
+        base = self.git.owner_merges()
+        self.go(2)
+        self.assertEqual((self.epics, self.merge_commits(), self.git.merge_open()),
+                         ([], 0, False))  # a story runs: the gate did not start
+        self.end(live)
+        self.set_done(self.flow, '3')
+        self.assertIsNone(self.step())  # the merge of the base stops on the conflict
+        ref = self.ref(MERGE)
+        self.git.model_merges(resolve={'README.md': 'both\n'})
+        self.model_ends(ref, {'outcome': 'fixed', 'summary': 'merged the base and pushed'})
+        self.go(2)
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        autopilot_epicgit.git(self.git.worktree, 'merge-base', '--is-ancestor', base,
+                              self.git.remote_head())
+        self.assertEqual((flows.load_flow(self.flow)['result'], flows.flow_questions(self.flow)),
+                         ('complete', []))  # no question at all, so no answer
+        lines = [d['epic_stage'] for d in epicstage.entries(self.flow)]
+        self.assertEqual((lines[0], lines[-1], lines.count('conflict-fixed')),
+                         ('final-checks', 'ready', 1))
 
 
 class Checks(GateCase):

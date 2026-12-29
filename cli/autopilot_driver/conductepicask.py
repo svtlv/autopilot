@@ -13,7 +13,7 @@
 Note: `give_up` writes only the record field `given_up`. So a kill after it changes nothing.
 
 Rules:
-- The questions are in the record field `epic` ({pr, ask, synced, base_since}). `conductasks.EPIC_ASKS`
+- The questions are in the record field `epic` (`conductrec` has its fields). `conductasks.EPIC_ASKS`
   has their options and the option that each one recommends. `epic-user` recommends none: no option lets
   the flow go on with no owner.
 - A timer takes the recommended option one time for each question (`taken` of the record). When the
@@ -28,7 +28,7 @@ Rules:
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`,
 `epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `mergedrequest`, `publishretry` and
-`retry`. Only `conductepic` imports it.
+`retry`. `conductepic` and `conductepicend` import it.
 """
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
@@ -46,13 +46,13 @@ note = conductprompt.note
 
 
 def epic_record(flow):
-    """The record field `epic` ({pr, ask, synced, base_since, refused}), with the first two
-    fields. refused: the question of the last publish with no try left."""
+    """The record field `epic` ({pr, ask, synced, base_since, last_merge, refused}), with the first
+    two fields. refused: the question of the last publish with no try left."""
     return {'pr': None, 'ask': None, **((conductrec.read(flow) or {}).get('epic') or {})}
 
 
 def save_epic(flow, **fields):
-    """Set fields of the record field `epic`: {pr, ask, base_since}."""
+    """Set fields of the record field `epic`."""
     with conductrec.edit(flow) as rec:
         rec.update(epic={'pr': None, 'ask': None, **(rec.get('epic') or {}), **fields},
                    state='running')

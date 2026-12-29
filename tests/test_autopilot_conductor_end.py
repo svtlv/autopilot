@@ -102,6 +102,8 @@ class EndCase(fail_tests.FailCase):
                 mock.patch.object(prhost, 'has_commit', self.fake_has_commit),
                 mock.patch.object(epicsync, 'sync', self.fake_sync),
                 mock.patch.object(remotes, 'remote_sha', self.fake_remote_sha),
+                # `/wt/epic` is no worktree, and the fake remote has no base branch
+                mock.patch.object(epicstory, 'ahead', return_value=False),
                 mock.patch.object(wake, 'deliver', self.deliver),
                 mock.patch.object(sys, 'stdout', io.StringIO())):  # the log of the conductor
             patcher.start()

@@ -37,7 +37,7 @@ the stored result (`fresh` of `cicommit.look`). A read with no answer is `wait` 
 the stored result is gone, so the next pass reads the host again.
 
 Layer: it imports `cicommit`, `ciwait`, `conductci`, `epicstory`, `flowdone`, `prhost` and
-`remotes`. Its caller is `conductepic`.
+`remotes`. `conductepic`, `conductepicend`, `conductepicask` and `mergedrequest` import it.
 """
 from . import cicommit, ciwait, conductci, epicstory, flowdone, prhost
 from .remotes import remote_host

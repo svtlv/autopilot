@@ -8,12 +8,15 @@ fake the host checks (`cihost.read`) and the work of the decision model by hand.
 
     epic = autopilot_epicgit.build(self)
     epic.move_base({'base.txt': 'x\\n'})             # a commit on the base, pushed
+    epic.other_epic(files); epic.owner_merges()     # another epic that the owner merges
+    epic.clone_pushes(files)                        # a push of the user to the epic branch
     epic.model_merges()                             # what a fix does: merge the base and push
 
 Every Git call is `check=True`: a failed set-up fails the test where it happens.
 """
 from pathlib import Path
 import subprocess
+import tempfile
 
 import autopilot_fence  # noqa: F401  (the fences of every autopilot test)
 from autopilot_driver import flows, worktree as worktrees
@@ -48,6 +51,33 @@ class Epic:
         git(self.case.repo, 'commit', '-qm', message)
         git(self.case.repo, 'push', '-q', 'origin', self.case.branch)
         return git(self.case.repo, 'rev-parse', 'HEAD')
+
+    def other_epic(self, files, branch='epic/other'):
+        """A second epic branch from the base with one commit, pushed: the work of another flow."""
+        git(self.case.repo, 'checkout', '-q', '-b', branch)
+        for name, text in files.items():
+            (self.case.repo / name).write_text(text, encoding='utf-8')
+        git(self.case.repo, 'add', '--', *files)
+        git(self.case.repo, 'commit', '-qm', 'work on the other epic')
+        git(self.case.repo, 'push', '-q', 'origin', branch)
+        git(self.case.repo, 'checkout', '-q', self.case.branch)
+
+    def owner_merges(self, branch='epic/other'):
+        """The owner merges the final request of that epic: a merge commit on the base, pushed."""
+        git(self.case.repo, 'merge', '-q', '--no-ff', '-m', 'merge the other epic', branch)
+        git(self.case.repo, 'push', '-q', 'origin', self.case.branch)
+        return git(self.case.repo, 'rev-parse', 'HEAD')
+
+    def clone_pushes(self, files, message='a push of the user', branch=BRANCH):
+        """A commit on branch that another clone pushes: the repository of the flow does not have it."""
+        clone = Path(tempfile.mkdtemp(prefix='clone-', dir=self.case.tmp.name))
+        git(clone, 'clone', '-q', '-b', branch, str(self.remote), '.')
+        for name, text in files.items():
+            (clone / name).write_text(text, encoding='utf-8')
+        git(clone, 'add', '--', *files)
+        git(clone, '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', message)
+        git(clone, 'push', '-q', 'origin', branch)
+        return git(clone, 'rev-parse', 'HEAD')
 
     def work(self, files, message='work on the epic', push=True):
         """A commit on the epic branch (pushed by default); its commit."""

@@ -74,8 +74,11 @@ asks no answered prompt again:
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
                     question of the epic step, {qid, why}, synced: {head, t} of the last sync of the
                     base, base_since: the head where the count of the base merges starts
-                    (`epicsync.base_merges`), dirty: the files that hold the gate (`epicdirty`),
-                    refused: the question of the last publish with no try left}
+                    (`epicsync.base_merges`), last_merge: {end: the count `ends` of flow.json, due}
+                    of the one more base merge that the last look of this end gets at the limit
+                    (`conductepicend`; due: `base` did not make it yet), dirty: the files that
+                    hold the gate (`epicdirty`), refused: the question of the last publish with no
+                    try left}
     changes         story id: how far the conductor is with the change requests of the story
                     (Story 13, `change`; the changes are in `changes.jsonl`):
                         wanted        the change ids that the story has to get. A change for the
