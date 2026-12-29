@@ -76,7 +76,8 @@ MERGED = 'merged'
 UNRECORDED = 'unrecorded'  # the field of flow.json
 # the codes of a part that no later clean-up removes: nobody knows that the flow made it, or where its
 # work goes
-FOR_GOOD = (removal.NO_RECORD, creation.REUSED, OTHER_OWNER, removal.CHECKOUT, removal.NO_TARGET)
+FOR_GOOD = (removal.NO_RECORD, creation.REUSED, OTHER_OWNER, removal.CHECKOUT, removal.NO_TARGET,
+            removal.INTERRUPTED)
 ORDER = (SIDE, STORY, RUN, EPIC)  # the work goes before the branch that holds its commits
 
 
@@ -283,8 +284,10 @@ def read_job(flow, info, tasks, final, work):
     epic, run, over = info.get('epic') or {}, info.get('run') or {}, is_over(info, final)
     label = {EPIC: 'the epic', STORY: f'story {work.id}', SIDE: f'side task {work.id}'}.get(
         work.kind, 'the run' if work.branch in final_branches(info) else 'an older run')
+    start = None
     if work.kind == SIDE:
         targets = cleanup.side_targets(info, tasks[work.id]['work'])
+        start = cleanup.side_start(tasks[work.id]['work'])
     else:
         targets = {STORY: [epic.get('branch')], RUN: [run.get('branch')]}.get(work.kind, [])
         if work.kind != STORY or over:
@@ -292,7 +295,7 @@ def read_job(flow, info, tasks, final, work):
     home = work.git_dir == creation.repository(info['repo'])
     job = Removal(flow, work.repo, work.branch, label, work.folder,
                   final['remote'] if home else None, targets,
-                  (final['url'], final['head']) if home and over and not final['why'] else None)
+                  (final['url'], final['head']) if home and over and not final['why'] else None, start)
     job.read()
     return job
 

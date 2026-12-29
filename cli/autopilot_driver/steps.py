@@ -35,8 +35,8 @@ def tail(text):
     return ((text or '').strip().splitlines() or ['?'])[-1][:300]
 
 
-def git(cwd, *argv, timeout=60):
-    return common.run_quiet(['git', *argv], cwd=str(cwd), timeout=timeout)
+def git(cwd, *argv, timeout=60, env=None):
+    return common.run_quiet(['git', *argv], cwd=str(cwd), timeout=timeout, env=env)
 
 
 def git_ok(cwd, *argv, timeout=60, what=None):

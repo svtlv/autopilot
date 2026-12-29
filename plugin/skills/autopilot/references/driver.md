@@ -3618,8 +3618,8 @@ each need one of these proofs:
 - The proofs come with no lock. So under `places.lock`, the driver reads the target branch of each
   proof again. A target that lost the proved commit keeps the work with the code `unmerged`.
 - A removal that stopped partway leaves its proof in the record. The next try uses it only for the same
-  tip, and only while the target has the proved commit or is gone. A target that nobody can read keeps
-  the work with the code `unread`.
+  tip in the same repository (`place`), and only while the target has the proved commit or is gone. A
+  target that nobody can read keeps the work with the code `unread`.
 - `git cherry` leaves out merge commits, and a merge commit can hold the resolution of a conflict. So
   each merge commit outside the target needs its own proof. Git merges its two parents again with no
   conflict and gets the same tree. An octopus merge and a Git older than 2.38 give no proof.
@@ -3629,7 +3629,7 @@ each need one of these proofs:
 | a story | the epic branch. After the merge of the final request, also the base and the request |
 | the epic | the base of the final request, and the request |
 | the run of a SIMPLE flow | the base of its request, and the request. An older run: also the branch of the current run |
-| a side task in the repository of the flow | the epic branch, the run branch, the base, and the branch that the task started from. After the merge of the final request, also the request |
+| a side task in the repository of the flow | the epic branch, the run branch and the base. After the merge of the final request, also the request |
 | a side task in another repository | the branch that the task started from (`work.target`) |
 
 **The reasons to keep a part.** With one of them, the worktree and both branches stay, except where
@@ -3645,7 +3645,10 @@ the table says something else.
 | `moved` | a tip moved after its check |
 | `elsewhere`, `other-branch` | another folder has the branch, or the recorded folder does not have it |
 | `checkout` | the folder is the checkout of the flow or the main checkout |
-| `changes` | the worktree has changes or untracked files |
+| `changes` | the worktree has changes or untracked files, also an untracked or ignored config that differs from the one of the checkout. The driver looks again right before it removes the folder |
+| `push-urls` | the remote has more than one push URL. A delete goes to each one, and the driver reads the first one only, so both branches stay |
+| `repointed` | the flow made the branch in a repository that the push URL of the remote does not name now. All three parts stay, also when the branch is not there: the driver read another repository. With several such repositories in the record, a try deletes the branch at the named one and keeps the other ones for a next try |
+| `interrupted` | a delete of the remote branch began, nobody saw its end, and the branch is there. Somebody can have made it again, so the remote branch stays. No later try deletes it. The local branch goes |
 | `session`, `inside` | a session works in the worktree, or the command itself runs there |
 | `used` | another record uses the folder ("The Users of a Folder") |
 | `busy`, `failed` | the lock of the places was not free, or Git refused the removal |
@@ -3870,8 +3873,8 @@ this folder, or this commit on the remote, and it does not record its own work a
 | `branch`, `branch_state` | the branch, and `made` or `reused` |
 | `folder`, `worktree_state` | the folder of the worktree, and `made` or `reused` |
 | `intent` | `true` from the intent to the fact |
-| `remote` | `name`, `state` (`made` or `reused`), and `sha` with `intent` while a push is open. It is there after the first push of the flow |
-| `cleanup` | the clean-up, after its first try: `proof` and `remote_proof` (`by`, `target`, `commit`), the checked `local_tip` and `remote_tip`, and the result of `worktree`, `remote_branch` and `local_branch`: `removed`, `gone` (it was not there), a reason code ("Clean-up of Merged Work"), or `null` while the removal runs. `keep` says why no try came ("The Clean-up of a Whole Flow"). `sessions` has the live sessions that hold the worktree of merged work |
+| `remote` | `name` and `state` (`made` or `reused`). It is there after the first push of the flow. A `made` one names each repository that can have the branch, in one of three fields, until the clean-up looked there. `urls`: a push made the branch there, as the output of Git says. `open`: the commit of each push that nobody saw end, by its repository. It joins `urls` only when that repository has this commit, and a look at another repository keeps it. `deleting`: the clean-up began a delete there, and nobody saw its end. The names have no login. A local path is a full path. SSH and HTTPS give the same text for github.com and gitlab.com only: another server keeps its exact path, and another SSH server also its user and port. After a kill, only the first push URL is known. After the clean-up saw that the branch is gone from each repository, `state` is `reused` |
+| `cleanup` | the clean-up, after its first try: `proof` and `remote_proof` (`by`, `target`, `commit`, and `place`: the repository of the target), the checked `local_tip` and `remote_tip`, and the result of `worktree`, `remote_branch` and `local_branch`: `removed`, `gone` (it was not there), a reason code ("Clean-up of Merged Work"), or `null` while the removal runs. `keep` says why no try came ("The Clean-up of a Whole Flow"). `sessions` has the live sessions that hold the worktree of merged work |
 
 | Case | Record |
 |---|---|
@@ -4904,8 +4907,10 @@ remove, and a `--dir` folder is never touched. The checks, the proof and the rem
 "Clean-up of Merged Work", under the Git lock of the flow.
 
 A side branch is merged when each of its commits is in a target, or has its patch there. In the
-repository of the flow, the targets are the epic branch, the run branch, the base of the flow and the
-branch that the task started from. A branch that is merged into some other branch stays.
+repository of the flow, the targets are the epic branch, the run branch and the base of the flow. A
+branch that is merged into some other branch stays, also into the branch that the task started from.
+One exception: a tip that is still the commit of the start has no work of the task, so the branch of
+the start can prove it (`cleanup.side_start`).
 
 At its start, a task saves the branch of its base as `work.target` (`sideplace.target_of`). For
 `HEAD`, this is the branch that `HEAD` names at that time: the checkout can move later. In another

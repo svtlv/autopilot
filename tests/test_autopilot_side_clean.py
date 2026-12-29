@@ -128,10 +128,12 @@ class RemoveSide(CleanCase):
         self.assertEqual(git(self.repo, 'rev-parse', f'refs/heads/{branch}'), tip)
 
     def test_a_branch_merged_into_another_branch_is_removed(self):
-        """Only a merge into a target counts: the base of the task, not some other branch."""
-        sid, folder, branch = self.worktree_task()
+        """Only a merge into a target counts: not some other branch, also not the one that the task
+        started from."""
+        git(self.repo, 'branch', 'scratch')
+        sid, folder, branch = self.worktree_task(base='scratch')
         tip = commit(folder)
-        git(self.repo, 'branch', 'unrelated', branch)
+        git(self.repo, 'branch', '-f', 'scratch', branch)
         out = self.clean(sid)
         self.assertEqual((out['removed'], out['done'], out['local_branch']),
                          (False, False, 'kept'))
@@ -143,6 +145,16 @@ class RemoveSide(CleanCase):
                          (True, True, 'deleted'))
         self.assertEqual(self.branches(), [])
         self.assertTrue((self.repo / 'work.txt').is_file())
+
+    def test_the_base_of_the_published_request_is_a_target(self):
+        """A run in the checkout can publish into a branch that no other record names."""
+        sid, folder, branch = self.worktree_task()
+        commit(folder)
+        git(self.repo, 'branch', 'release', branch)
+        with flows.edit_flow(self.flow) as info:
+            info['publish'] = {'branch': 'feature', 'base': 'release'}
+        out = self.clean(sid)
+        self.assertEqual((out['removed'], out['done']), (True, True), out)
 
     def test_a_live_session_in_the_folder_keeps_it(self):
         sid, folder, branch = self.worktree_task()

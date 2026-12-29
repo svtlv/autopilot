@@ -61,6 +61,10 @@ REASONS = {
     removal.UNMERGED: 'it has commits that are not merged',
     removal.NO_TARGET: 'no record says where its work goes',
     removal.MOVED: 'the branch moved during the clean-up',
+    removal.SEVERAL: 'the remote has more than one push URL',
+    removal.REPOINTED: 'the flow made it in a repository that the remote does not push to now',
+    removal.INTERRUPTED: 'a delete of the branch was interrupted, and the branch that is there now can be '
+                         'a new one',
     removal.SESSION: 'a live session works in the worktree',
     removal.USED: 'another flow or side task uses the worktree',
     removal.BUSY: 'another command held a lock',
@@ -87,6 +91,11 @@ STEPS = {
     removal.INSIDE: 'go to a folder outside {folder}, then run {again}',
     removal.UNMERGED: 'look at the commits with {log}. When you need them, merge them into {target} and '
                       'run {again}. When you do not, run {remove}, then {again}',
+    removal.SEVERAL: 'look at the branch at each URL that {urls} shows, and delete it by hand where nobody '
+                     'needs it. Leave the remote one push URL, then run {again}',
+    removal.REPOINTED: 'set the push URL of the remote back to the repository where the flow made the branch: '
+                       'the log of the flow names it, and {urls} shows the one of now. Then run {again}',
+    removal.INTERRUPTED: BY_HAND + ', then {again}',
     removal.SESSION: 'wait for the end of the session, or run {stop}. Then run {again}',
     removal.USED: 'run {again}: it names the flow or the side task that uses the worktree. End that one, '
                   'then run it again',
@@ -239,7 +248,8 @@ def words(info, tasks, piece):
         if piece.kind == SIDE and piece.code == flowclean.CLOSED else f'AP flow cleanup --flow {flow}'
     return {'again': again, 'url': final['url'], 'folder': folder, 'target': target or 'its base',
             'remove': ', then '.join(remove), 'log': ', then '.join(logs),
-            'list': f'{git} worktree list', 'status': f'git -C {folder} status',
+            'list': f'{git} worktree list', 'status': f'git -C {folder} status --ignored',
+            'urls': f"{git} remote get-url --push --all {quote(piece.remote or '')}",
             'switch': f'git -C {folder} switch {branch}',
             'close': f'AP side done --flow {flow} --id {piece.id}',
             'stop': ' and '.join(f'AP stop {quote(sid)}' for sid in piece.sessions)}

@@ -4,8 +4,8 @@ which branch can hold the merged work, and it records the end of the clean-up in
 task. `flowclean` cleans a whole flow.
 
     a story       the epic branch on the remote of the epic
-    a side task   in the repository of the flow: the epic branch, the run branch, the base, or the
-                  branch that the task started from. In another repository: this last one only
+    a side task   in the repository of the flow: the epic branch, the run branch or the base. In
+                  another repository: the branch that the task started from
 
 A finished session can still hold a worktree. `release_story` and `release_side` end it
 (`placeuse.end_finished`) before they take a lock of Git: a resume can wait for this lock.
@@ -67,14 +67,20 @@ def has_worktree(task):
 
 def side_targets(info, work):
     """The branches that can hold the merged work of a side task. In the repository of the flow: the
-    epic branch, the run branch, the base and the branch that the task started from. In another
-    one, only the last: the flow merges nothing there."""
-    own = work.get(side.TARGET)
+    epic branch, the run branch and the base. In another one, only the branch that the task started
+    from: the flow merges nothing there."""
     if creation.repository(work['repo']) != creation.repository(info['repo']):
-        return [own]
+        return [work.get(side.TARGET)]
     epic, run = info.get('epic') or {}, info.get('run') or {}
-    return [epic.get('branch'), run.get('branch'), epic.get('base'), run.get('base'),
-            info.get('base_branch'), own]
+    published = info.get('publish') or {}  # a run in the checkout has its branch here only
+    return [epic.get('branch'), run.get('branch'), published.get('branch'), epic.get('base'),
+            run.get('base'), info.get('base_branch'), published.get('base')]
+
+
+def side_start(work):
+    """(commit, branch) that a side task started from. A tip that is still this commit holds no
+    work of the task, so this branch can prove it (`removal`)."""
+    return work.get('base_sha'), work.get(side.TARGET)
 
 
 def release_side(flow, task):
@@ -101,7 +107,7 @@ def remove_side(flow, task):
     remote = (info.get('epic') or {}).get('remote') or (info.get('publish') or {}).get('remote') \
         if creation.repository(work['repo']) == creation.repository(info['repo']) else None
     out = remove_work(flow, work['repo'], work['branch'], f"side task {task['id']}",
-                      work.get('path'), remote, side_targets(info, work))
+                      work.get('path'), remote, side_targets(info, work), side_start(work))
     if out['removed']:
         side.update_task(flow, task['id'], worktree_removed=True,
                          **({'cleaned': common.now()} if out['done'] else {}))

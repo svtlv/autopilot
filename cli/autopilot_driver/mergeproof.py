@@ -40,8 +40,10 @@ def has_commit(repo, sha):
 
 
 def local_tip(repo, branch):
-    """The commit of the local branch, '' for no such branch."""
+    """The commit of the local branch, '' for no such branch. Unread when Git cannot say it."""
     code, out = _git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')
+    if code not in (0, 1):  # 1: `-q` found no such branch
+        raise Unread(f'Git cannot read the branch {branch}')
     return out.strip() if code == 0 else ''
 
 
@@ -54,26 +56,27 @@ def remote_of(repo, recorded=None):
     return name
 
 
-def host_tip(repo, remote, branch):
-    """The commit of branch on the remote now, with its history in repo; '' for no such branch."""
-    sha, _ = remote_read(repo, remote, branch)
+def host_tip(repo, remote, branch, url=None):
+    """The commit of branch on the remote now, with its history in repo; '' for no such branch.
+    url: read this push URL of the remote, also when its name means another one now."""
+    sha, _ = remote_read(repo, remote, branch, url)
     if sha is None:
         raise Unread(f'cannot read the branches of {remote}')
     if sha and not has_commit(repo, sha):
-        fetch_pushed(repo, remote, branch)
+        fetch_pushed(repo, remote, branch, url=url)
         if not has_commit(repo, sha):
             raise Unread(f'cannot fetch {branch} of {remote}')
     return sha
 
 
-def targets(repo, remote, branches):
+def targets(repo, remote, branches, url=None):
     """([(branch, commit)], problem): the branches that can hold the work, as the remote has them.
     With no remote, the local branches. A branch that is not there is no target. problem: the text
-    of the first one that nobody can read now, or None."""
+    of the first one that nobody can read now, or None. url: see `host_tip`."""
     found, problem = [], None
     for branch in dict.fromkeys(filter(None, branches)):
         try:
-            sha = host_tip(repo, remote, branch) if remote else local_tip(repo, branch)
+            sha = host_tip(repo, remote, branch, url) if remote else local_tip(repo, branch)
         except Unread as exc:
             problem = problem or str(exc)
             continue
@@ -122,11 +125,11 @@ def prove(repo, tip, found, request=None):
     return None
 
 
-def still_holds(repo, remote, proof):
+def still_holds(repo, remote, proof, url=None):
     """True while the target of an earlier proof has the work, False when it lost it, and None when
-    the target branch is gone. Unread when nobody can read it now."""
+    the target branch is gone. Unread when nobody can read it now. url: see `host_tip`."""
     target = proof['target']
     if ':' in target:  # the URL of a merged request: no branch name has a colon
         return True
-    now = host_tip(repo, remote, target) if remote else local_tip(repo, target)
+    now = host_tip(repo, remote, target, url) if remote else local_tip(repo, target)
     return holds(repo, now, proof['commit']) if now else None

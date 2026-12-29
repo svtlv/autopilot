@@ -2143,7 +2143,7 @@ class StoryOperations(KillCase):
         self.assertEqual(end['made'], [{
             'kind': 'epic', 'id': 'epic', 'branch': EPIC, 'branch_state': 'made',
             'worktree_state': 'made', 'intent': None,
-            'remote': {'name': 'origin', 'state': 'made'}}])
+            'remote': {'name': 'origin', 'state': 'made', 'urls': ['https://github.com/o/r']}}])
         [commit] = end['commits']
         self.assertTrue(commit.startswith('docs(design): add the epic '), commit)
         self.assertEqual((end['committed'], end['dirty']), (

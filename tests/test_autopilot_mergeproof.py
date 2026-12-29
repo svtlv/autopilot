@@ -28,7 +28,7 @@ from test_autopilot_side import GIT_ID, make_repo  # noqa: E402
 from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cleanfacts, cleanup, common, conductlaunch, creation, epicmerge, flowclean, flows, gitlock,
-    mergeproof, placeuse, rebuild, removal, sessionstop, side, sideplace, steps, worktree)
+    mergeproof, placeuse, rebuild, remotes, removal, sessionstop, side, sideplace, steps, worktree)
 
 REMOVED, GONE = creation.REMOVED, creation.GONE
 ALL_REMOVED = (REMOVED, REMOVED, REMOVED)
@@ -250,7 +250,8 @@ class Removals(RemovalCase):
         self.goes()
         self.assertEqual(self.local(self.branch), base)  # nobody pulled it: the host counts
         saved, target = self.saved(), self.remote_sha(self.branch)
-        self.assertEqual(saved['proof'], {'by': 'ancestor', 'target': self.branch, 'commit': target})
+        self.assertEqual(saved['proof'], {'by': 'ancestor', 'target': self.branch, 'commit': target,
+                                          'place': remotes.push_places(self.repo, 'origin')[0]})
         self.assertEqual((saved['remote_proof'], saved['local_tip'], saved['remote_tip']),
                          (saved['proof'], tip, tip))
         code, _ = common.run_quiet(['git', 'config', '--get-regexp', rf'branch\.{RUN_BRANCH}\.'],
@@ -271,6 +272,257 @@ class Removals(RemovalCase):
         self.merge_on_host()
         self.on_host(('commit', '-q', '--allow-empty', '-m', 'of a reviewer'), branch=RUN_BRANCH)
         self.stays('unmerged', f'the remote branch origin/{RUN_BRANCH} has commits')
+
+    def test_a_remote_with_several_push_urls_keeps_the_branches(self):
+        self.merge_on_host()
+        was = git(self.repo, 'config', '--get', 'remote.origin.url')
+        for url in (was, self.base_dir / 'mirror.git'):
+            git(self.repo, 'remote', 'set-url', '--add', '--push', 'origin', str(url))
+        out = self.branches_stay('push-urls')
+        self.assertIn('has 2 push URLs', '; '.join(out['kept']))
+        git(self.repo, 'config', '--unset-all', 'remote.origin.pushurl')
+        self.assertTrue(self.clean()['done'])
+
+    def mirror(self):
+        """A second bare repository with the branches of the remote."""
+        mirror = self.base_dir / 'mirror.git'
+        git(self.base_dir, 'clone', '-q', '--mirror', str(self.remote), str(mirror))
+        return mirror
+
+    def test_a_remote_that_pushes_to_another_repository_keeps_the_branches(self):
+        self.merge_on_host()
+        mirror, was = self.mirror(), git(self.repo, 'config', '--get', 'remote.origin.url')
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        self.stays('repointed')
+        self.assertNotIn('proof', self.saved())  # it is of another repository
+        self.assertTrue(git(mirror, 'for-each-ref', f'refs/heads/{RUN_BRANCH}'))
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        self.goes()
+
+    def test_a_saved_proof_does_not_count_in_another_repository(self):
+        self.merge_on_host()
+        mirror = self.mirror()
+        git(mirror, 'update-ref', '-d', f'refs/heads/{self.branch}')
+        with flows.edit_flow(self.flow) as info:
+            entry = next(e for e in info['made'] if e['branch'] == RUN_BRANCH)
+            entry['remote']['urls'].append(remotes.push_place(str(mirror)))
+        self.assertFalse(self.clean()['done'])  # it removed the branch of origin
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        self.assertEqual((self.clean()['done'], self.codes()),
+                         (False, (REMOVED, 'unmerged', 'unmerged')))
+        self.assertTrue(git(mirror, 'for-each-ref', f'refs/heads/{RUN_BRANCH}') and self.local())
+
+    def test_a_branch_that_the_first_push_url_does_not_have_is_not_gone(self):
+        self.merge_on_host()
+        mirror = self.mirror()
+        git(mirror, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+        for url in (mirror, git(self.repo, 'config', '--get', 'remote.origin.url')):
+            git(self.repo, 'remote', 'set-url', '--add', '--push', 'origin', str(url))
+        self.stays('repointed')
+
+    def test_the_delete_goes_to_the_push_url_that_the_check_saw(self):
+        self.merge_on_host()
+        mirror, real = self.mirror(), removal.git
+
+        def repointed(repo, *args, **kwargs):
+            if args[0] == 'push':
+                git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+            return real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', repointed):
+            out = self.clean()
+        self.assertEqual((out['done'], out['remote_branch']), (True, 'deleted'), out)
+        self.assertTrue(git(mirror, 'for-each-ref', f'refs/heads/{RUN_BRANCH}'))
+        self.assertFalse(git(self.remote, 'for-each-ref', f'refs/heads/{RUN_BRANCH}'))
+        # origin fetches from the mirror now, and the branch is there
+        self.assertTrue(git(self.repo, 'for-each-ref', f'refs/remotes/origin/{RUN_BRANCH}'))
+
+    def test_the_tracking_ref_goes_only_when_it_is_of_the_repository_of_the_delete(self):
+        self.merge_on_host()
+        was, ref = git(self.repo, 'config', '--get', 'remote.origin.url'), \
+            f'refs/remotes/origin/{RUN_BRANCH}'
+        git(self.repo, 'remote', 'set-url', '--push', 'origin', was)
+        git(self.repo, 'remote', 'set-url', 'origin', str(self.mirror()))
+        self.goes()
+        self.assertTrue(git(self.repo, 'for-each-ref', ref))
+        place = remotes.push_place(was, self.repo)
+        self.assertIsNone(remotes.tracking_ref(self.repo, 'origin', RUN_BRANCH, place))
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        for specs, found in ((['+refs/heads/*:refs/remotes/origin/*'], ref),
+                             (['refs/heads/*:refs/remotes/up/x/*'], f'refs/remotes/up/x/{RUN_BRANCH}'),
+                             ([f'refs/heads/{self.branch}:refs/remotes/origin/{self.branch}'], None),
+                             (['+refs/*:refs/*'], None),  # a mirror: this is the local branch
+                             (['+refs/heads/*:refs/remotes/origin/*', f'^refs/heads/{RUN_BRANCH}'], None)):
+            git(self.repo, 'config', '--unset-all', 'remote.origin.fetch')
+            for spec in specs:
+                git(self.repo, 'config', '--add', 'remote.origin.fetch', spec)
+            self.assertEqual(remotes.tracking_ref(self.repo, 'origin', RUN_BRANCH, place), found, specs)
+
+    def test_a_branch_that_is_there_after_an_interrupted_delete_stays(self):
+        self.merge_on_host()
+        tip = self.local()
+        with self.killed('cleanup.pushed'):
+            self.clean()
+        git(self.remote, 'update-ref', f'refs/heads/{RUN_BRANCH}', tip)  # somebody makes it again
+        for _ in range(2):
+            out = self.clean()
+            self.assertEqual((out['done'], self.codes()), (False, (REMOVED, 'interrupted', REMOVED)), out)
+            self.assertEqual(self.remote_sha(RUN_BRANCH), tip)
+        git(self.remote, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+        self.assertTrue(self.clean()['done'])
+
+    def test_a_branch_made_in_two_repositories_stays_until_each_one_was_looked_at(self):
+        self.merge_on_host()
+        mirror, was = self.mirror(), git(self.repo, 'config', '--get', 'remote.origin.url')
+        with flows.edit_flow(self.flow) as info:
+            entry = next(e for e in info['made'] if e['branch'] == RUN_BRANCH)
+            entry['remote']['urls'].append(remotes.push_place(str(mirror)))
+        out = self.clean()
+        self.assertEqual((out['done'], out['remote_branch'], out['local_branch']),
+                         (False, 'kept', 'kept'), out)
+        self.assertEqual(self.codes(), (REMOVED, 'repointed', 'repointed'))
+        self.assertFalse(git(self.remote, 'for-each-ref', f'refs/heads/{RUN_BRANCH}'))
+        self.assertEqual(self.clean()['remote_branch'], 'kept')  # not there is not `gone`
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        self.assertTrue(self.clean()['done'])
+        self.assertFalse(git(mirror, 'for-each-ref', f'refs/heads/{RUN_BRANCH}'))
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+
+    def test_a_branch_that_is_back_after_its_removal_needs_the_same_repository(self):
+        self.merge_on_host()
+        mirror, tip = self.mirror(), self.local()
+        with self.killed('cleanup.pushed'):
+            self.clean()
+        with flows.edit_flow(self.flow) as info:
+            entry = next(e for e in info['made'] if e['branch'] == RUN_BRANCH)
+            entry['cleanup']['remote_branch'] = REMOVED  # as if the try ended after the delete
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        out = self.clean()
+        self.assertEqual((out['done'], self.codes()[1]), (False, 'repointed'), out)
+        self.assertEqual(git(mirror, 'rev-parse', f'refs/heads/{RUN_BRANCH}'), tip)
+
+    def test_a_branch_that_is_back_after_it_was_gone_is_not_of_the_flow(self):
+        self.merge_on_host()
+        tip, real = self.local(), removal.git
+
+        def locked(repo, *args, **kwargs):
+            if args[:3] == ('update-ref', '-d', f'refs/heads/{RUN_BRANCH}'):
+                return 1, 'locked'
+            return real(repo, *args, **kwargs)
+        for deleted_by_hand in (False, True):
+            with self.subTest(deleted_by_hand=deleted_by_hand):
+                if deleted_by_hand:  # a new push of the flow, and somebody else deletes it
+                    steps.push_branch(self.flow, str(self.repo), 'origin', RUN_BRANCH)
+                    git(self.remote, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+                with mock.patch.object(removal, 'git', locked):
+                    self.assertEqual(self.clean()['local_branch'], 'kept')
+                git(self.remote, 'update-ref', f'refs/heads/{RUN_BRANCH}', tip)
+                self.assertEqual(self.clean()['remote_branch'], 'kept')
+                self.assertEqual(self.codes()[1], 'reused')
+                self.assertEqual(self.remote_sha(RUN_BRANCH), tip)
+            git(self.remote, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+            git(self.repo, 'branch', '-f', RUN_BRANCH, tip)
+            git(self.repo, 'config', f'branch.{RUN_BRANCH}.autopilotflow', self.flow)
+
+    def test_a_push_url_that_changes_after_the_read_does_not_make_the_branch_gone(self):
+        self.merge_on_host()
+        mirror, was = self.mirror(), git(self.repo, 'config', '--get', 'remote.origin.url')
+        git(mirror, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        job = self.job()
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        with gitlock.places_lock():
+            out = job.run()
+        self.assertEqual((out['done'], out['local_branch'], self.codes()[1]),
+                         (False, 'kept', 'repointed'), out)
+        self.assertTrue(self.local() and self.remote_sha(RUN_BRANCH))
+
+    def test_a_clean_up_with_no_lock_does_not_say_that_the_branch_is_gone(self):
+        self.merge_on_host()
+        mirror, was = self.mirror(), git(self.repo, 'config', '--get', 'remote.origin.url')
+        git(mirror, 'update-ref', '-d', f'refs/heads/{RUN_BRANCH}')
+        git(self.repo, 'remote', 'set-url', 'origin', str(mirror))
+        with mock.patch.object(removal, 'places_lock', side_effect=common.LockTimeout('held')):
+            self.clean()
+        self.assertEqual((self.codes()[1], self.entry(self.flow, RUN_BRANCH)['remote']['state']),
+                         ('busy', 'made'))
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        self.goes()
+
+    def test_a_tracking_ref_that_moved_during_the_delete_stays(self):
+        self.merge_on_host()
+        ref, real = f'refs/remotes/origin/{RUN_BRANCH}', removal.git
+        other = git(self.repo, 'rev-parse', self.branch)
+
+        def fetched(repo, *args, **kwargs):
+            if args[0] == 'push':
+                git(self.repo, 'update-ref', ref, other)
+            return real(repo, *args, **kwargs)
+        with mock.patch.object(removal, 'git', fetched):
+            self.assertTrue(self.clean()['done'])
+        self.assertEqual(git(self.repo, 'rev-parse', ref), other)
+
+    def test_an_ssh_server_on_another_port_or_of_another_user_is_another_repository(self):
+        def address(alias, user=None, port=None, folder=None):
+            return alias, port or '22'
+        with mock.patch.object(remotes, 'ssh_address', address):
+            place = remotes.push_place
+            self.assertEqual(len({place(url) for url in (
+                'ssh://git@host.test:2222/org/repo.git', 'ssh://git@host.test:2223/org/repo.git',
+                'git@host.test:org/repo.git', 'other@host.test:org/repo.git',
+                'git@host.test:/org/repo.git')}), 5)
+            self.assertEqual(place('git@host.test:org/repo.git'),
+                             place('ssh://git@host.test:22/~/org/repo.git/'))
+            for url in ('ssh://git@host.test:2222/srv/project', 'git@host.test:org/repo',
+                        'https://host.test/srv/project'):
+                self.assertNotEqual(place(url), place(f'{url}.git'), url)
+            self.assertEqual({place(url) for url in (
+                'git@github.com:org/repo.git', 'https://x@github.com/org/repo',
+                'ssh://git@ssh.github.com:443/org/repo.git')}, {'https://github.com/org/repo'})
+
+    def test_an_ignored_config_that_differs_from_the_checkout_stays(self):
+        self.merge_on_host()
+        with open(self.repo / '.git' / 'info' / 'exclude', 'a', encoding='utf-8') as file:
+            file.write('.agrouter/config\n')
+        for folder in (self.repo, self.wt):
+            (folder / '.agrouter').mkdir(exist_ok=True)
+            (folder / '.agrouter/config').write_text('a = 1\n', encoding='utf-8')
+        copy = self.wt / '.agrouter/config'
+        copy.write_text('a = mine\n', encoding='utf-8')
+        self.stays('changes', '.agrouter/config')
+        copy.write_text('a = 1\n', encoding='utf-8')
+        self.goes()
+
+    def test_a_config_copy_that_changes_during_the_last_read_stays(self):
+        self.merge_on_host()
+        name = '.ralphex/scripts/own.sh'  # a runner script that Git does not track
+        for folder in (self.repo, self.wt):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text('a\n', encoding='utf-8')
+        copy, real = self.wt / name, mergeproof.still_holds
+
+        def edit(*args):
+            copy.write_text('mine\n', encoding='utf-8')
+            return real(*args)
+        with mock.patch.object(mergeproof, 'still_holds', edit):
+            self.stays('changes', name)
+        self.assertEqual(copy.read_text(encoding='utf-8'), 'mine\n')
+
+    def test_a_local_branch_that_git_cannot_read_is_not_gone(self):
+        self.merge_on_host()
+        real = common.run_quiet
+
+        def slow(argv, *args, **kwargs):
+            if argv[1:4] == ['rev-parse', '--verify', '-q'] and RUN_BRANCH in argv[-1]:
+                return None, common.TIMED_OUT
+            return real(argv, *args, **kwargs)
+        with mock.patch.object(common, 'run_quiet', slow):
+            self.stays('unread', f'Git cannot read the branch {RUN_BRANCH}')
+        job = self.job()  # it can be read at the first look, and not at the second one
+        with mock.patch.object(common, 'run_quiet', slow), gitlock.places_lock():
+            out = job.run()
+        self.assertEqual((out['done'], out['local_branch'], self.codes()),
+                         (False, 'kept', ('unread',) * 3))
+        self.goes()
 
     def test_changes_and_untracked_files_stay(self):
         self.merge_on_host()
@@ -466,10 +718,10 @@ class Removals(RemovalCase):
         self.refused_delete()
         real = mergeproof.host_tip
 
-        def unread(repo, remote, branch):
+        def unread(repo, remote, branch, url=None):
             if branch == self.branch:
                 raise mergeproof.Unread('cannot read it')
-            return real(repo, remote, branch)
+            return real(repo, remote, branch, url)
         with mock.patch.object(mergeproof, 'host_tip', unread):
             self.branches_stay('unread')
         self.assertTrue(self.clean()['done'])
@@ -567,6 +819,8 @@ class Removals(RemovalCase):
             out = self.clean()
         self.assertEqual((out['done'], self.codes()), (False, (REMOVED, 'failed', 'failed')))
         self.assertTrue(self.local() and self.remote_sha(RUN_BRANCH))
+        self.assertEqual((self.clean()['done'], self.codes()[1]), (False, 'interrupted'))
+        self.assertTrue(self.remote_sha(RUN_BRANCH))
 
 
 class Users(RemovalCase):

@@ -369,7 +369,7 @@ class Facts(FlowRepo):
 AP_RE = re.compile(r'\bAP (.+?)(?=,|\.(?: |$)|:| again\b| and (?:AP|run)\b|$)')
 CODES = {value for module, names in (
     (removal, 'NO_RECORD OTHER_OWNER CHECKOUT ELSEWHERE OTHER_BRANCH CHANGES INSIDE UNMERGED NO_TARGET '
-              'MOVED BUSY FAILED REUSED SESSION USED UNREAD'),
+              'MOVED BUSY FAILED REUSED SESSION USED UNREAD SEVERAL REPOINTED INTERRUPTED'),
     (flowclean, 'REQUEST OPEN CLOSED UNREAD NO_HOST DELIVERABLE BUSY'), (cleanfacts, 'TAKEN'))
     for value in (getattr(module, name) for name in names.split())}
 

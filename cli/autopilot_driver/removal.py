@@ -7,14 +7,24 @@
 
 Nothing goes that can hold work:
 - Only what the flow made: a creation record says `made` (`creation`), and the branch has the owner
-  mark of the flow. A remote branch also needs the fact `made` of its remote.
+  mark of the flow. A remote branch also needs the fact `made` of its remote. The push URL must name a
+  repository where the flow made the branch: else nothing goes, because nobody read the branch of the
+  flow, and a branch that is not there is not `gone` either. With more than one push URL, the branches
+  stay: a delete goes to each URL, and the checks read the first one only.
+  One try reads the remote and deletes at the URL that it saw first, not at the name of the remote.
+  With more than one such repository in the record, the branch stays until a try looked at each one.
+  A branch that is gone is no longer `made`: a later one with this name stays. The record says that a
+  delete began before Git runs. When nobody saw its end and the branch is there, it stays: somebody
+  can have made it again.
 - Only merged work: the local tip and the remote tip each have a proof (`mergeproof`). One tip with no
   proof keeps the worktree and both branches. The proof comes with no lock, so its target is read
-  again under the locks. A saved proof counts only while its target has the work, or is gone.
+  again under the locks. A saved proof counts only in the repository where it was made, and only
+  while its target has the work, or is gone.
 - What another clean-up removed since the read stays removed in the record.
 - Only the recorded folder with the recorded branch in it. With the branch in another folder, all of
   it stays. The main checkout and the checkout of a flow never go.
-- No folder with changes or untracked files, with a session that works, that another record uses
+- No folder with changes or untracked files (also an ignored config that somebody wrote), with a
+  session that works, that another record uses
   (`placeuse`) or that this command runs in.
 
 An empty folder and the entry of a missing folder hold nothing, so they go first, also when the branch
@@ -41,7 +51,7 @@ from .gitlock import places_lock
 from .ini import router_log_path
 from .layout import inside
 from .placeuse import SESSION, UNREAD, USED  # noqa: F401  (the reason codes are all here)
-from .remotes import remote_sha
+from .remotes import pinned_target, push_place, push_urls, remote_sha, tracking_ref
 from .routerlog import KEPT_LOG
 from .steps import git, tail, untracked_configs
 from .worktree import RUNNER_PROGRESS, branch_owner, porcelain_paths, worktrees
@@ -56,6 +66,7 @@ NO_RECORD, OTHER_OWNER, CHECKOUT = 'no-record', 'other-owner', 'checkout'
 ELSEWHERE, OTHER_BRANCH = 'elsewhere', 'other-branch'  # the branch, or the folder, is not as recorded
 CHANGES, INSIDE = 'changes', 'inside'
 UNMERGED, NO_TARGET, MOVED = 'unmerged', 'no-target', 'moved'
+SEVERAL, REPOINTED, INTERRUPTED = 'push-urls', 'repointed', 'interrupted'
 BUSY, FAILED = 'busy', 'failed'
 
 
@@ -71,6 +82,17 @@ def config_copies(source, folder, dirty):
     for name in dirty:
         copy, original = Path(folder) / name, Path(source) / name
         if name in configs and untracked(folder, name) and copy.is_file() and copy.read_bytes() == original.read_bytes():
+            found.append(name)
+    return found
+
+
+def changed_configs(source, folder):
+    """The untracked configs of folder, also ignored ones, that are no byte copy of the one of
+    source. Somebody wrote them, and `git worktree remove` deletes an ignored file with no word."""
+    found = []
+    for name in untracked_configs(folder):
+        copy, original = Path(folder) / name, Path(source) / name
+        if not (original.is_file() and copy.read_bytes() == original.read_bytes()):
             found.append(name)
     return found
 
@@ -108,12 +130,13 @@ def folder_blockers(repo, folder):
         reasons.append((INSIDE, 'this command runs inside it: run it from another folder'))
     try:
         dirty = porcelain_paths(str(folder), strict=True)
+        changed = changed_configs(repo, folder)
+        copies = config_copies(repo, folder, dirty)
     except (OSError, subprocess.SubprocessError):
         return [*reasons, (UNREAD, 'Git cannot read its changes')], []
-    copies = config_copies(repo, folder, dirty)
     # a repository with no ignore rule for the runner logs: they are no work of the story
     copies += [p for p in dirty if p.startswith(RUNNER_PROGRESS) and untracked(folder, p)]
-    left = [p for p in dirty if p not in copies]
+    left = list(dict.fromkeys([*(p for p in dirty if p not in copies), *changed]))
     if left:
         more = f' and {len(left) - SHOWN} more' if len(left) > SHOWN else ''
         reasons.append((CHANGES, f"it has changes or untracked files: {', '.join(left[:SHOWN])}"
@@ -137,9 +160,9 @@ class Removal:
     """One try to remove the worktree and the branches of merged work: `read`, and then `run` under
     `places_lock`. The arguments: see `remove_work`. `results` has the code of each part."""
 
-    def __init__(self, flow, repo, branch, label, recorded, remote, targets, request):
+    def __init__(self, flow, repo, branch, label, recorded, remote, targets, request, start=None):
         self.flow, self.repo, self.branch, self.label = flow, str(repo), branch, label
-        self.remote, self.request = remote, request
+        self.remote, self.request, self.start = remote, request, start or (None, None)
         self.targets = [name for name in dict.fromkeys(targets) if name and name != branch]
         self.record = creation.Record(flow, repo, branch)
         self.record.settle()  # a kill can have stopped the creation before its fact
@@ -148,8 +171,12 @@ class Removal:
         self.folder = self.entry.get('folder') or recorded
         self.local, self.tip = '', ''  # the local and the remote tip; None: nobody can read it
         # the recorded folder: its row of `git worktree list`, is it there (None: not known), ...
-        self.row, self.there, self.empty, self.copies = None, None, False, []
+        self.row, self.there, self.empty = None, None, False
         self.proofs, self.reasons, self.results = {}, [], {}
+        self.away = None  # (code, text) why the push URL is no place to read or delete the branch
+        self.urls = None  # the push URLs that `read` saw
+        self.url = self.place = None  # the first one, for each read and the delete; its repository
+        self.others = []  # the repositories of the record that this URL does not name
         self.old = set()  # the names of the proofs that an earlier try saved
 
     def no(self, code, text, *parts):
@@ -163,12 +190,18 @@ class Removal:
 
     def read(self):
         """Read the tips, and prove that each one is merged."""
-        self.local = mergeproof.local_tip(self.repo, self.branch)
+        self.local, self.tip = None, None
         try:
+            self.local = mergeproof.local_tip(self.repo, self.branch)
+            self.tip = ''
             self.remote = mergeproof.remote_of(
                 self.repo, (self.entry.get('remote') or {}).get('name') or self.remote)
             if self.remote:
-                self.tip = mergeproof.host_tip(self.repo, self.remote, self.branch)
+                self.urls = push_urls(self.repo, self.remote)
+                if self.urls:
+                    self.url = self.urls[0]
+                    self.place = push_place(self.url, self.repo)
+                self.tip = mergeproof.host_tip(self.repo, self.remote, self.branch, self.url)
         except mergeproof.Unread as exc:
             self.tip = None
             self.no(UNREAD, str(exc))
@@ -176,22 +209,26 @@ class Removal:
         if not self.entry:
             return
         if self.tip:  # it can be an own push that a kill stopped before its fact
-            creation.on_remote(self.flow, self.repo, self.remote, self.branch, self.tip)
+            creation.on_remote(self.flow, self.repo, self.remote, self.branch, self.tip, self.url)
             self.entry = self.record.entry() or {}
-        found, problem = mergeproof.targets(self.repo, self.remote, self.targets)
+        found, problem = mergeproof.targets(self.repo, self.remote, self.targets, self.url)
         for tip, name, what in (
                 (self.local, 'proof', f'the branch {self.branch}'),
                 (self.tip, 'remote_proof', f'the remote branch {self.remote}/{self.branch}')):
             if not tip:
                 continue
-            proof = mergeproof.prove(self.repo, tip, found, self.request)
+            own = []  # a tip with no work of its own: the branch of the start holds it too
+            if tip == self.start[0]:
+                own, unread = mergeproof.targets(self.repo, self.remote, [self.start[1]], self.url)
+                problem = problem or unread
+            proof = mergeproof.prove(self.repo, tip, [*found, *own], self.request)
             if not proof:
                 try:
                     proof = self.old_proof(name, tip)
                 except mergeproof.Unread as exc:
                     problem = problem or str(exc)
-            if proof:
-                self.proofs.update({name: proof, TIPS[name]: tip})
+            if proof:  # `place`: the target is a branch of this repository only
+                self.proofs.update({name: {**proof, 'place': self.place}, TIPS[name]: tip})
             elif problem:
                 self.no(UNREAD, problem)
             elif not self.targets:
@@ -202,11 +239,13 @@ class Removal:
 
     def old_proof(self, name, tip):
         """The saved proof of the same tip when a removal began with it, or None. Its target can be
-        gone since then. A target that is there must still have the work. Unread: see `still_holds`."""
+        gone since then. A target that is there must still have the work. A proof of another
+        repository says nothing here. Unread: see `still_holds`."""
         proof = self.saved.get(name)
         began = any(self.saved.get(part, FAILED) in (None, REMOVED) for part in PARTS)
         if not proof or not began or self.saved.get(TIPS[name]) != tip \
-                or mergeproof.still_holds(self.repo, self.remote, proof) is False:
+                or proof.get('place') != self.place \
+                or mergeproof.still_holds(self.repo, self.remote, proof, self.url) is False:
             return None
         self.old.add(name)
         return proof
@@ -222,7 +261,7 @@ class Removal:
                 continue
             proof = self.proofs[name]
             try:
-                holds = mergeproof.still_holds(self.repo, self.remote, proof)
+                holds = mergeproof.still_holds(self.repo, self.remote, proof, self.url)
                 code, why = UNMERGED, f"{proof['target']} lost the work since the check"
             except mergeproof.Unread as exc:
                 holds, code, why = False, UNREAD, str(exc)
@@ -256,10 +295,15 @@ class Removal:
             self.there = False
         else:
             self.row = next((row for row in rows if same_path(row[0], self.folder)), None)
-        if mergeproof.local_tip(self.repo, self.branch) != self.local:
-            self.no(MOVED, f'the branch {self.branch} moved since the check')
+        try:
+            if self.local is not None and \
+                    mergeproof.local_tip(self.repo, self.branch) != self.local:
+                self.no(MOVED, f'the branch {self.branch} moved since the check')
+        except mergeproof.Unread as exc:
+            self.no(UNREAD, str(exc))
         owner = branch_owner(self.repo, self.branch)
-        if owner != self.flow and (self.local or self.tip and self.own_remote()):
+        if owner != self.flow and (
+                self.local or self.tip and self.own_remote() and not self.interrupted()):
             self.no(OTHER_OWNER, f'another flow owns the branch {self.branch}' if owner else
                     f'the branch {self.branch} has no owner mark of a flow')
         for path in holders:
@@ -270,6 +314,28 @@ class Removal:
 
     def own_remote(self):
         return (self.entry.get('remote') or {}).get('state') == MADE
+
+    def interrupted(self):
+        """True when an earlier delete of the remote branch began, and nobody saw its end."""
+        return self.place in ((self.entry.get('remote') or {}).get('deleting') or ())
+
+    def wrong_place(self):
+        """(code, text) why the push URL that `read` saw says nothing about the branch that the
+        flow made, or None."""
+        if not (self.remote and self.own_remote()) or self.urls is None or \
+                self.saved.get('remote_branch') == REMOVED and not self.tip:
+            return None
+        if not self.urls:
+            return UNREAD, f'Git cannot read the push URL of {self.remote}'
+        made = creation.places_of(self.entry['remote'])
+        if self.place not in made:
+            return (REPOINTED, f"the flow made {self.branch} at {' and '.join(made) or 'no known URL'}, "
+                               f'and {self.remote} pushes to {self.place} now')
+        if len(self.urls) > 1:
+            return (SEVERAL, f'the remote {self.remote} has {len(self.urls)} push URLs: a delete of '
+                             f'{self.branch} goes to each one')
+        self.others = [one for one in made if one != self.place]
+        return None
 
     def look_at_folder(self, main):
         """The reasons to keep the recorded folder. main: the main checkout of the repository."""
@@ -291,8 +357,7 @@ class Removal:
             return
         found = placeuse.claims(self.folder, self.flow, self.branch)
         if self.there and not self.empty:
-            blockers, self.copies = folder_blockers(checkout, self.folder)
-            found += blockers
+            found += folder_blockers(checkout, self.folder)[0]
         for code, text in found:
             self.no(code, text)
 
@@ -307,6 +372,11 @@ class Removal:
             self.saved = self.entry.get('cleanup') or {}
             self.folder = self.entry.get('folder') or self.folder
             self.settled(saved)
+        self.away = self.wrong_place()
+        if self.away and self.tip == '':
+            self.tip = None  # no branch there is no proof that the one of the flow is gone
+        if self.away and self.away[0] != SEVERAL:  # `read` proved a branch of another repository
+            self.no(*self.away)
         unproved = len(self.reasons)
         self.look()
         if self.entry and not self.reasons:
@@ -328,6 +398,9 @@ class Removal:
 
     def gone(self, part, did):
         """The part is not there any more: save it at once. did: this call removed it."""
+        name = (self.entry.get('remote') or {}).get('name')
+        if part == 'remote_branch' and name:  # a later branch of this name is not of this push
+            self.record.remote(name, lambda old: {'name': name, 'state': REUSED})
         old = self.saved.get(part, FAILED)  # None: a kill stopped its removal
         self.results[part] = REMOVED if did or old in (None, REMOVED) else GONE
         self.record.cleaned(**{part: self.results[part]})
@@ -341,7 +414,13 @@ class Removal:
                 problem = f'cannot delete the empty folder: {exc.strerror or exc}'
         elif self.there:
             keep_router_logs(self.folder)
-            problem = drop_copies(self.folder, self.copies)
+            # a new look: the owner can change a file while `confirm` reads the host
+            blockers, copies = folder_blockers(require_flow(self.flow)['repo'], self.folder)
+            if blockers:
+                for code, text in blockers:
+                    self.no(code, text)
+                return False
+            problem = drop_copies(self.folder, copies)
         if self.row and not problem:  # also for a missing folder: it drops this one entry only
             code, msg = git(self.repo, 'worktree', 'remove', self.row[0], timeout=120)
             problem = None if code == 0 else f'git worktree remove failed: {tail(msg)}'
@@ -357,18 +436,54 @@ class Removal:
             self.no(REUSED, f'the flow did not make the remote branch {self.remote}/{self.branch}',
                     'remote_branch')
             return True
-        if self.tip:  # the lease: a branch that moved since the check stays
-            code, msg = git(self.repo, 'push', f'--force-with-lease=refs/heads/{self.branch}:'
-                            f'{self.tip}', self.remote, '--delete', f'refs/heads/{self.branch}',
-                            timeout=300)
-            now = remote_sha(self.repo, self.remote, self.branch) if code != 0 else ''
-            if now != '':
-                self.no(MOVED if now and now != self.tip else FAILED,
-                        f'git push {self.remote} --delete {self.branch} failed: {tail(msg)}',
-                        'remote_branch', 'local_branch')
-                return False
+        if self.away:  # the local branch stays too: its owner mark is needed for a later delete
+            self.no(*self.away, 'remote_branch', 'local_branch')
+            return False
+        if self.tip and self.interrupted():
+            self.no(INTERRUPTED, f'a delete of {self.remote}/{self.branch} was interrupted: the branch '
+                    'that is there now can be a new one', 'remote_branch',
+                    *(['local_branch'] if self.others else []))  # its owner mark is needed there
+            return not self.others
+        if self.tip and not self.delete_remote():
+            return False
         common.crash_point('cleanup.pushed')
+        if self.others:  # the flow made the branch there too: the record keeps them for a next try
+            self.move(None)
+            self.tip = None  # not gone: it can be at the other ones
+            self.no(REPOINTED, f"the flow also made {self.branch} at {' and '.join(self.others)}, "
+                               f'and {self.remote} does not push there now',
+                    'remote_branch', 'local_branch')
+            return False
         self.gone('remote_branch', bool(self.tip))
+        return True
+
+    def move(self, field):
+        """Save the repository that this try looks at in this field of the remote (`creation.at`)."""
+        self.record.remote(self.remote, lambda old: creation.at(old, self.remote, self.place,
+                                                                field=field))
+
+    def delete_remote(self):
+        """Delete the remote branch at the URL that `read` saw: the name of the remote can mean
+        another one now. False with the reason when the branch is still there."""
+        target, env = pinned_target(self.url)
+        self.move('deleting')  # a kill leaves this: then nobody knows if the delete arrived
+        # the lease: a branch that moved since the check stays
+        code, msg = git(self.repo, 'push', f'--force-with-lease=refs/heads/{self.branch}:'
+                        f'{self.tip}', target, '--delete', f'refs/heads/{self.branch}',
+                        timeout=300, env=env)
+        now = remote_sha(self.repo, self.remote, self.branch, self.url) if code != 0 else ''
+        if now != '':
+            if now and code is not None:  # Git ended, and the branch is there: nothing deleted it
+                self.move('urls')
+            self.no(MOVED if now and now != self.tip else FAILED,
+                    f'git push {self.remote} --delete {self.branch} failed: {tail(msg)}',
+                    'remote_branch', 'local_branch')
+            return False
+        # a push to a URL leaves the tracking ref of the remote. It goes only when it is of this
+        # repository, and only with the deleted commit
+        ref = tracking_ref(self.repo, self.remote, self.branch, self.place)
+        if ref:
+            git(self.repo, 'update-ref', '-d', ref, self.tip)
         return True
 
     def drop_local(self):
@@ -382,8 +497,7 @@ class Removal:
                 # the lease: Git deletes the branch only while its tip is the proved commit
                 code, msg = git(self.repo, 'update-ref', '-d', f'refs/heads/{self.branch}',
                                 self.local)
-                why = code != 0 and mergeproof.local_tip(self.repo, self.branch) and (
-                    MOVED, f'the branch {self.branch} moved since the check: {tail(msg)}')
+                why = code != 0 and self.not_deleted(msg)
             if why:
                 self.no(*why, 'local_branch')
                 return
@@ -391,13 +505,23 @@ class Removal:
             git(self.repo, 'config', '--remove-section', f'branch.{self.branch}')
         self.gone('local_branch', bool(self.local))
 
+    def not_deleted(self, msg):
+        """(code, text) after a failed `update-ref -d`, or None when the branch is not there."""
+        try:
+            if not mergeproof.local_tip(self.repo, self.branch):
+                return None
+        except mergeproof.Unread as exc:
+            return UNREAD, str(exc)
+        return MOVED, f'the branch {self.branch} moved since the check: {tail(msg)}'
+
     # the result ------------------------------------------------------------------------------
 
     def result(self):
         """The output, with a reason code of each part that stays in the creation record. A part
         that was never there does not stay."""
         for part, here in (('worktree', self.there is not False or self.row),
-                           ('remote_branch', self.tip != ''), ('local_branch', self.local)):
+                           ('remote_branch', self.tip != '' or self.others),
+                           ('local_branch', self.local != '')):
             if not here and self.results.get(part) != REMOVED:
                 self.gone(part, False)
         self.record.cleaned(**self.results)
@@ -417,22 +541,24 @@ class Removal:
                 'local_branch': words['local_branch'], 'kept': self.reasons}
 
 
-def remove_work(flow, repo, branch, label, recorded, remote, targets):
+def remove_work(flow, repo, branch, label, recorded, remote, targets, start=None):
     """Remove the worktree, the remote branch and the local branch of merged work of the flow.
 
     label: the name of the work in the flow log. recorded: its folder, for a flow with no creation
     record. remote: the remote of the record, or None for the one of the repository. targets: the
-    branches that can hold the work.
+    branches that can hold the work. start: (commit, branch) where the work began: a tip that is still
+    this commit is also merged when that branch holds it.
 
     Returns {removed (the worktree is gone), done (nothing is left), worktree, branch,
     remote_branch, local_branch ('deleted', 'gone' or 'kept'), kept: [reasons]}. It never
     raises for a refusal. The caller holds git_lock.
     """
-    job = Removal(flow, repo, branch, label, recorded, remote, targets, None)
+    job = Removal(flow, repo, branch, label, recorded, remote, targets, None, start)
     job.read()
     try:
         with places_lock():
             return job.run()
     except common.LockTimeout as exc:
         job.no(BUSY, f'another command changes the work places now: {exc}')
+        job.tip = job.tip or None  # no last look: a branch that `read` did not find is not `gone`
         return job.result()

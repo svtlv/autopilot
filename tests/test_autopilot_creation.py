@@ -20,7 +20,7 @@ from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_steps import EPIC, PLAN, EpicRepo  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     common, conductlaunch, creation, epicmerge, epicstory, epicsync, flows, place, rebuild,
-    sideplace, simplestory, steps, supervisor, worktree)
+    remotes, sideplace, simplestory, steps, supervisor, worktree)
 from autopilot_driver.supervisor import launch  # noqa: E402
 
 NEW = 'flow-20261228-100000-take'
@@ -55,9 +55,9 @@ class CreationCase(EpicRepo):
                       bool(e.get('intent')))
 
     def remote_state(self, flow, branch):
-        """(name, state, is the intent open) of the branch on the remote, or None."""
+        """(name, state, is a push open) of the branch on the remote, or None."""
         found = (self.entry(flow, branch) or {}).get('remote')
-        return found and (found['name'], found['state'], bool(found.get('intent')))
+        return found and (found['name'], found['state'], bool(found.get('open')))
 
     def forget(self, flow, branch, remote_only=False):
         """Take the entry of the branch, or only its remote part, out of flow.json."""
@@ -315,7 +315,7 @@ class RemoteBranches(CreationCase):
     def test_the_start_of_the_epic_makes_the_branch_and_each_later_push_keeps_it(self):
         flow, _ = self.start()
         self.assertEqual(self.remote_state(flow, EPIC), ('origin', MADE, False))
-        self.assertNotIn('sha', self.entry(flow, EPIC)['remote'])
+        self.assertNotIn('open', self.entry(flow, EPIC)['remote'])
         self.story(flow, '1', {'1.txt': '1\n'})
         epicmerge.merge_step(flow, '1')
         steps.publish_epic(flow, close=False)
@@ -378,6 +378,8 @@ class RemoteBranches(CreationCase):
                 self.assertEqual(bool(self.remote_sha(RUN_BRANCH)), there)
                 self.publish(name, wt, env={**self.env, 'AUTOPILOT_LOCK_STALE': '1'})
                 self.assertEqual(self.remote_state(flow, RUN_BRANCH), ('origin', MADE, False))
+                self.assertEqual(self.entry(flow, RUN_BRANCH)['remote']['urls'],
+                                 remotes.push_places(wt, 'origin'))
 
     def test_a_kill_of_a_merge_after_the_push_keeps_made(self):
         flow, _ = self.start()
@@ -414,6 +416,117 @@ class RemoteBranches(CreationCase):
         with mock.patch.object(steps, 'remote_sha', return_value=''):
             self.assertTrue(steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH))
         self.assertEqual(self.remote_state(flow, RUN_BRANCH), ('origin', REUSED, False))
+
+    def test_a_kill_of_a_push_to_several_urls_records_the_first_one_only(self):
+        flow, wt, _ = self.simple_run()
+        mirror = self.remote.with_name('mirror.git')
+        git(self.base_dir, 'init', '-q', '--bare', str(mirror))
+        for url in (self.remote, mirror):
+            git(self.repo, 'remote', 'set-url', '--add', '--push', 'origin', str(url))
+        first = remotes.push_places(wt, 'origin')[:1]
+        with self.killed('creation.pushed'):
+            steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)  # the next look: no push
+        self.assertEqual(self.remote_state(flow, RUN_BRANCH), ('origin', MADE, False))
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote']['urls'], first)
+
+    def test_a_push_that_makes_the_branch_at_another_url_keeps_the_first_one(self):
+        flow, wt, _ = self.simple_run()
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        first = remotes.push_places(wt, 'origin')
+        other = self.remote.with_name('other.git')
+        git(self.base_dir, 'init', '-q', '--bare', str(other))
+        git(self.repo, 'remote', 'set-url', 'origin', str(other))
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote']['urls'],
+                         first + remotes.push_places(wt, 'origin'))
+
+    def test_a_failed_push_to_another_url_loses_no_earlier_one(self):
+        flow, wt, _ = self.simple_run()
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        first = remotes.push_places(wt, 'origin')
+        was, other = git(self.repo, 'config', '--get', 'remote.origin.url'), \
+            self.remote.with_name('other.git')
+        git(self.repo, 'remote', 'set-url', 'origin', str(other))  # it is not there yet
+        code, _ = creation.push(flow, str(wt), 'origin', RUN_BRANCH, RUN_BRANCH, 'a' * 40, '')
+        self.assertNotEqual(code, 0)
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)  # the next look: no push
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote'], {
+            'name': 'origin', 'state': MADE, 'urls': first,
+            'open': {remotes.push_place(str(other)): 'a' * 40}})  # nobody could read it
+        git(self.repo, 'remote', 'set-url', 'origin', str(other))
+        for _ in range(2):  # a failed push, and then one that arrives
+            creation.push(flow, str(wt), 'origin', RUN_BRANCH, RUN_BRANCH, 'a' * 40, '')
+            git(self.base_dir, 'init', '-q', '--bare', str(other))
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote']['urls'],
+                         first + remotes.push_places(wt, 'origin'))
+
+    def other(self):
+        """(the URL of origin, a second and empty bare repository)."""
+        other = self.remote.with_name('other.git')
+        git(self.base_dir, 'init', '-q', '--bare', str(other))
+        return git(self.repo, 'config', '--get', 'remote.origin.url'), other
+
+    def test_a_look_at_one_repository_keeps_the_open_push_to_another_one(self):
+        flow, wt, _ = self.simple_run()
+        steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        first, (was, other) = remotes.push_places(wt, 'origin'), self.other()
+        place, tip = remotes.push_place(str(other)), git(wt, 'rev-parse', 'HEAD')
+        git(self.repo, 'remote', 'set-url', 'origin', str(other))
+        with self.killed('creation.pushed'):
+            steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        git(self.repo, 'remote', 'set-url', 'origin', was)
+        for commits in (False, True):  # a look, and then a push
+            if commits:
+                self.work(wt, {'more.txt': 'm\n'}, 'more')
+            self.assertEqual(steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH), commits)
+            self.assertEqual(self.entry(flow, RUN_BRANCH)['remote'], {
+                'name': 'origin', 'state': MADE, 'urls': first, 'open': {place: tip}})
+        creation.on_remote(flow, str(wt), 'origin', RUN_BRANCH, tip, str(other))
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote'],
+                         {'name': 'origin', 'state': MADE, 'urls': [*first, place]})
+
+    def test_a_url_that_changes_before_the_push_gives_the_branch_to_the_real_repository(self):
+        flow, wt, _ = self.simple_run()
+        (_, other), real = self.other(), common.run_quiet
+
+        def repointed(argv, *args, **kwargs):
+            if argv[:2] == ['git', 'push']:
+                git(self.repo, 'remote', 'set-url', 'origin', str(other))
+            return real(argv, *args, **kwargs)
+        with mock.patch.object(common, 'run_quiet', repointed):
+            steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        self.assertEqual(self.entry(flow, RUN_BRANCH)['remote'],
+                         {'name': 'origin', 'state': MADE, 'urls': [remotes.push_place(str(other))]})
+
+    def test_a_push_that_the_host_refuses_is_not_open(self):
+        flow, wt, _ = self.simple_run()
+        _, other = self.other()
+        hook = other / 'hooks' / 'pre-receive'
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
+        hook.chmod(0o755)
+        git(self.repo, 'remote', 'set-url', 'origin', str(other))
+        with self.assertRaises(flows.FlowError):
+            steps.push_branch(flow, str(wt), 'origin', RUN_BRANCH)
+        self.assertEqual(self.remote_state(flow, RUN_BRANCH), ('origin', REUSED, False))
+
+    def test_a_relative_url_is_another_repository_in_each_worktree(self):
+        flow, wt, _ = self.simple_run()
+        (Path(wt) / 'sub').mkdir()
+        here, there, below = (remotes.push_place('./up.git', folder)
+                              for folder in (self.repo, wt, Path(wt) / 'sub'))
+        self.assertEqual(here, os.path.realpath(self.repo / 'up.git'))
+        self.assertEqual((there, below), (os.path.realpath(Path(wt) / 'up.git'),) * 2)
+        self.assertNotEqual(here, there)
+
+    def test_a_push_to_several_urls_makes_the_branch_only_when_each_one_was_new(self):
+        new, had = ('*', '[new branch]'), (' ', '1a2b..3c4d')
+        for rows, made in (((new, new), True), ((new, had), False), ((had, new), False)):
+            out = ''.join(f'To url\n{flag}\tHEAD:refs/heads/b\t{said}\nDone\n'
+                          for flag, said in rows)
+            self.assertEqual(creation._made_by_push(out, 'b'), ['url'] * 2 if made else [], rows)
 
     def test_a_failed_push_keeps_its_intent_for_the_next_look(self):
         flow, wt, _ = self.simple_run()

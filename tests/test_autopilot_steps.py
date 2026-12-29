@@ -129,6 +129,8 @@ def created(calls, url_of, head, base, body):
         with open(os.environ['FAKE_CHILD_LOG'], 'a') as f:
             f.write(f'{os.getpid()}\\n')
         time.sleep(float(os.environ['FAKE_PR_CREATE_DELAY']))
+        while os.path.exists(os.environ.get('FAKE_PR_CREATE_GATE') or ''):  # the test ends the wait
+            time.sleep(0.05)
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
     if '--draft' in args:
         no_drafts()
@@ -340,13 +342,15 @@ class EpicRepo(FlowRepo):
         return {'FAKE_PR_CREATE_DELAY': delay,
                 'FAKE_CHILD_LOG': str(Path(self.tmp.name) / 'children.log')}
 
-    def left_create(self, flow, branch, base, delay='3'):
+    def left_create(self, flow, branch, base, delay='3', gate=None):
         """A `pr create` that a killed command of the flow left at work: a slow fake gh that the
-        journal `final-request` stores. It opens its request after delay seconds."""
+        journal `final-request` stores. It opens its request after delay seconds, and not while the
+        file gate is there."""
         argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', 't', '--body',
                 'b']
         child = subprocess.Popen(**common.command_kwargs(argv), stdout=subprocess.DEVNULL,
-                                 env={**os.environ, **self.slow_create(delay)})
+                                 env={**os.environ, **self.slow_create(delay),
+                                      'FAKE_PR_CREATE_GATE': str(gate or '')})
         reaper = threading.Thread(target=child.wait)  # a zombie would still look alive
         reaper.start()
         self.addCleanup(reaper.join)
@@ -561,11 +565,15 @@ class FlowCleanup(EpicRepo):
     def test_a_second_session_waits_for_the_create_that_a_killed_publish_left(self):
         flow, wt, record = self.ran()
         second = self.run_session(flow, wt, record)
-        self.left_create(flow, self.BRANCH, self.branch)
+        gate = Path(self.tmp.name) / 'create.gate'
+        gate.touch()
+        self.left_create(flow, self.BRANCH, self.branch, delay='1', gate=gate)
+        self.addCleanup(gate.unlink, missing_ok=True)  # before the wait for the create
         with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
             out, problem = conductpush.publish_story(flow, None, second, str(wt))
         self.assertIn('pr-create', problem)
         self.assertIn('still runs', problem)
+        gate.unlink()
         out = self.publish(second, wt)  # it waits for the create and uses its request
         [request] = self.requests()
         self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))

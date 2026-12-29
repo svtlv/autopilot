@@ -12,8 +12,12 @@ one entry for each repository and branch:
     folder          the folder of the worktree
     worktree_state  `made` or `reused`
     intent          True from the intent to the fact. After a kill, nobody knows yet if Git ran
-    remote          {name, state, sha, intent}: the branch on the remote `name`, after the first
-                    push of this flow. `sha` is the commit of an open intent
+    remote          {name, state, urls, open, deleting}: the branch on the remote `name`, after the
+                    first push of this flow. The name of a remote is no proof: its URL can change.
+                    So a `made` one names each repository (`remotes.push_place`) in one of three
+                    fields, until the clean-up looked there. `urls`: a push made the branch there.
+                    `open`: {repository: commit} of each push that nobody saw end. `deleting`: the
+                    clean-up began to delete it, and nobody saw the end
     cleanup         the removal of the merged work (`cleanup`), after its first try:
                     {proof, remote_proof, local_tip, remote_tip} (the merge proof of each tip), and
                     the result of `worktree`, `remote_branch` and `local_branch`, each apart:
@@ -29,9 +33,17 @@ Rules:
 - A worktree that is made again starts with no `cleanup`, and it forgets a remote branch that the
   clean-up removed.
 - A failed `git worktree add` that left no branch and no folder takes its intent back.
-- The remote branch is `made` only when a push of this flow made it (`git push --porcelain`). After
-  a kill, an open intent is `made` only when the tip on the remote is the commit of that intent. An
-  equal tip with no intent proves nothing: `reused`.
+- The remote branch is `made` only when a push of this flow made it (`git push --porcelain`), in the
+  repository that the output of this push names: the URL can change after the intent. After a kill,
+  an open push is `made` only when the tip in its repository is the commit of that push, and only at
+  the first push URL: nobody read the other ones. An equal tip with no open push proves nothing:
+  `reused`.
+- An open push stays open until somebody reads its own repository. A look at another one, or a later
+  push to it, keeps `urls` and `open`. A failed push reads its repository at once: with no branch
+  there, it made nothing.
+- A branch that is there after an open delete can be a new one of somebody else. So it stays.
+- After the clean-up saw that the branch is gone from each repository, it is `reused`: a later
+  branch of this name needs a new push of this flow.
 - A branch with no entry gets none at a push: nobody knows who made it, so it stays. A flow of an
   older version has no entry, and neither has a branch that the runner made in the main checkout.
 - `flow rebuild` makes the epic worktree before flow.json is there. Its entries go into the file
@@ -39,7 +51,7 @@ Rules:
 
 A flow with no flow.json, or a run with no flow, has no record: each function then does nothing.
 
-Layer: it imports `backlog`, `common`, `flows`, `place` and `worktree`. `steps`, `sideplace`,
+Layer: it imports `backlog`, `common`, `flows`, `place`, `remotes` and `worktree`. `steps`, `sideplace`,
 `designstart`, `epicmerge`, `publish`, `runcmd`, `rebuild`, `cleanwatch` and the supervisor import it.
 """
 import contextlib
@@ -50,6 +62,7 @@ from . import common
 from .backlog import same_path
 from .flows import FlowError, edit_flow, flow_file, load_flow
 from .place import has_local_branch
+from .remotes import push_place, push_places, push_urls, remote_sha, shown_url
 from .worktree import branch_owner, owner_key
 
 FIELD = 'made'  # of flow.json and of the draft file
@@ -274,43 +287,99 @@ def owner_mark(flow, repo, branch):
 
 # the branch on the remote --------------------------------------------------------------------
 
-def _seen(old, name, tip):
-    """The record of a branch that is on the remote with the commit tip, before a push."""
-    if old and not old.get('intent'):
-        return old
-    own = bool(old) and old['state'] == MADE and old.get('sha') == tip
-    return {'name': name, 'state': MADE if own else REUSED}
+def _remote(name, urls=(), pushes=None, deleting=()):
+    """The record of the remote branch. It is `made` while one repository can have it of this flow."""
+    places = {'urls': list(dict.fromkeys(urls)), 'open': dict(pushes or {}),
+              'deleting': list(deleting)}
+    places = {key: value for key, value in places.items() if value}
+    return {'name': name, 'state': MADE if places else REUSED, **places}
+
+
+def places_of(remote):
+    """Each repository of the record remote that can have the branch of this flow."""
+    remote = remote or {}
+    return list(dict.fromkeys([*(remote.get('urls') or ()), *(remote.get('open') or ()),
+                               *(remote.get('deleting') or ())]))
+
+
+def at(old, name, *places, field=None, sha=None):
+    """The record old with these repositories in one field only: `urls`, `deleting` or `open` (a push
+    of the commit sha). With no field, it forgets them."""
+    old = old or {}
+    urls, deleting = ([one for one in old.get(key) or () if one not in places]
+                      for key in ('urls', 'deleting'))
+    pushes = {one: tip for one, tip in (old.get('open') or {}).items() if one not in places}
+    if field == 'open':
+        pushes.update(dict.fromkeys(places, sha))
+    elif field:
+        {'urls': urls, 'deleting': deleting}[field].extend(places)
+    return _remote(name, urls, pushes, deleting)
+
+
+def _seen(old, name, tip, place):
+    """The record of a branch that is in the repository place with the commit tip, before a push. It
+    says nothing about an open push to another repository."""
+    pushes = (old or {}).get('open') or {}
+    if place not in pushes:
+        return old or _remote(name)
+    return at(old, name, place, field='urls' if pushes[place] == tip else None)
 
 
 def _made_by_push(out, branch):
-    """True when the output of `git push --porcelain` says that the push made the branch."""
-    return bool(re.search(rf'^\*\t[^\t\n]*:refs/heads/{re.escape(branch)}\t', out or '', re.M))
+    """The URLs, as Git shows them, where `git push --porcelain` made the branch. [] when one of them
+    had the branch: that leaves no proof of the owner."""
+    flag, url, found = re.compile(rf'(.)\t[^\t]*:refs/heads/{re.escape(branch)}\t'), None, []
+    for line in (out or '').splitlines():
+        row = flag.match(line)
+        if row:
+            found.append((url, row.group(1)))
+        elif line.startswith('To '):
+            url = line[3:]
+    return [url for url, _ in found] if all(url and new == '*' for url, new in found) else []
 
 
-def on_remote(flow, folder, name, branch, tip):
+def _made_at(folder, name, urls, shown):
+    """The repositories of the URLs shown (`_made_by_push`): of urls, which name had before the push,
+    or of the ones of now. [] when none fits, or when both fit and are not the same."""
+    found = {tuple(push_place(url, folder) for url in known)
+             for known in {tuple(urls), tuple(push_urls(folder, name))}
+             if [shown_url(url) for url in known] == [shown_url(url) for url in shown]}
+    return found.pop() if shown and len(found) == 1 else ()
+
+
+def on_remote(flow, folder, name, branch, tip, url=None):
     """The remote has the commit tip already, and this command pushes nothing: the fact of an own
-    push that a kill stopped before its fact, or a branch that was there."""
-    Record(flow, folder, branch).remote(name, lambda old: _seen(old, name, tip))
+    push that a kill stopped before its fact, or a branch that was there. url: the push URL where
+    tip was read, else the first one of now."""
+    here = [push_place(url, folder)] if url else push_places(folder, name)
+    Record(flow, folder, branch).remote(
+        name, lambda old: _seen(old, name, tip, next(iter(here), None)))
 
 
 def push(flow, folder, name, branch, source, sha, there, label=None):
     """`git push -u` of source (it names the commit sha) to branch on the remote `name`, never
     forced, with its record: (exit code, output). there: the tip of the branch on the remote
-    before the push, '' for no such branch, None when nobody could read it. A failed push keeps
-    its intent: the remote can have the commit, and the next look says it."""
-    record = Record(flow, folder, branch)
+    before the push, '' for no such branch, None when nobody could read it. A failed push stays
+    open, because the remote can have the commit: the next look says it. Only when Git ended and the
+    branch is not there, the push made nothing.
+
+    The push goes to the name of the remote, not to a pinned URL: `-u` and the hook `pre-push` (Git
+    LFS) need the name. So the output of Git says where the branch was made."""
+    record, urls = Record(flow, folder, branch), push_urls(folder, name)
+    place = push_place(urls[0], folder) if urls else None
 
     def intent(old):
         if there:
-            return _seen(old, name, there)
-        if there is None:
-            return old or {'name': name, 'state': REUSED, 'intent': True}
-        return {'name': name, 'state': MADE, 'sha': sha, 'intent': True}
+            return _seen(old, name, there, place)
+        if there is None or not place:
+            return old or _remote(name)
+        # the branch is not there, so an older fact about this repository is over
+        return at(old, name, place, field='open', sha=sha)
 
     def fact(old):
-        if _made_by_push(out, branch):
-            return {'name': name, 'state': MADE}
-        return old if old and not old.get('intent') else {'name': name, 'state': REUSED}
+        if place in ((old or {}).get('open') or {}):
+            old = at(old, name, place)
+        return at(old, name, *made, field='urls') if made else old or _remote(name)
 
     record.remote(name, intent)
     common.crash_point('creation.pushing')
@@ -319,7 +388,11 @@ def push(flow, folder, name, branch, source, sha, there, label=None):
         cwd=str(folder), timeout=300, label=label)
     if code == 0:
         common.crash_point('creation.pushed')
+        made = _made_at(folder, name, urls, _made_by_push(out, branch))
         record.remote(name, fact)
+    elif code is not None and place and there == '' \
+            and remote_sha(folder, name, branch, urls[0]) == '':
+        record.remote(name, lambda old: at(old, name, place))
     return code, out
 
 
