@@ -158,7 +158,7 @@ The supervisor now acts before a run fails, with a wait line or with no wait lin
 
 ### Task 5: Verify acceptance criteria
 
-- [ ] Confirm that a test passes for each case: a short limit with the rule, a long limit with no rule, a Claude limit in the review phase and a later run after the reset.
-- [ ] Confirm that the tests with no wait line pass, with the rule and with a long limit and no rule.
-- [ ] Confirm that `AP report` gives the runs with no external review, with a test.
-- [ ] Run the full suite: `python3 scripts/run_tests.py --all`.
+- [x] Confirm that a test passes for each case: a short limit with the rule, a long limit with no rule, a Claude limit in the review phase and a later run after the reset.
+- [x] Confirm that the tests with no wait line pass, with the rule and with a long limit and no rule.
+- [x] Confirm that `AP report` gives the runs with no external review, with a test.
+- [x] Run the full suite: `python3 scripts/run_tests.py --all`. (All 147 files pass. The machine was busy, so the first run stopped at a 1-hour limit after 60 files, and a second run did the other 87. `test_autopilot_epic_scenario` reached its 900 s limit in that run and passed alone: see `docs/backlog/20261213-autopilot-epic-scenario-repeated-prompt.md`.)
