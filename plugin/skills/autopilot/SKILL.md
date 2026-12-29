@@ -110,8 +110,9 @@ First run `AP flow list`, with no `--active`. When a flow of this repository
 is `active` there, offer to continue it with `AP flow next --flow <flow>`.
 A `paused` or `stopped` flow (`state`) continues only when the user says
 "continue": run `AP --version` first, and with CLI 1.3.0 or newer run
-`AP flow resume` (Step 5). Start a new flow only when the owner asks. A continued
-flow has no gate, also after a wake line. For new work, follow
+`AP flow resume` (Step 5). With an older CLI, give the upgrade step of
+[install.md](../autopilot-setup/references/install.md). Start a new flow only when
+the owner asks. A continued flow has no gate, also after a wake line. For new work, follow
 `references/preflight.md` before anything else, even before asking for a
 task. A required item waits for setup with no time limit. After "Setup is
 complete", continue with the original request and arguments.

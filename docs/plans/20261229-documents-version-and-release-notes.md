@@ -132,17 +132,17 @@ This plan documents the pause, the resume, the one final request and the clean-u
 - Modify: `plugin/skills/autopilot/references/recovery.md`
 - Modify (only if the test finds a gap): the other documents of `plugin/skills/`
 
-- [ ] Add 1.2.0 to the test of a CLI inside the range. The finder must accept 1.1.0 and 1.2.0.
-- [ ] Add a test that reads each section of each `.md` file in `plugin/skills/` and finds each instruction in order: `flow pause`, `flow resume`, `flow cleanup`, `flow rebuild` and `--take-over`.
-- [ ] Find each one with or without `AP`, also when a line break splits the command.
-- [ ] `AP --version` and `1.3.0` must stand before the instruction in the same section. A check after the command does not count.
-- [ ] Test the test: a check after the command fails, a wrapped command is found and a bare `flow resume` is found.
-- [ ] For 1.1.0 and 1.2.0, check that each version rule covers that version, and that the upgrade step (`install.md`) is there.
-- [ ] For both versions, check that `recovery.md` keeps "A CLI Older Than 1.3.0" with the manual rebuild steps, and that no text gives an epic clean-up command for an older CLI.
-- [ ] Give the test a small exception table for text that is no instruction, with one reason for each entry. An entry names the file, the section and the command. Examples: `driver.md` is the command reference, and `report.md` quotes a driver action.
-- [ ] Make the test fail on an exception entry that no instruction uses.
-- [ ] Add the version check before each bare `flow resume` instruction of `recovery.md`, and correct each other instruction that the test finds.
-- [ ] Run `python3 -m unittest tests.test_plugin_find_cli tests.test_plugin_contract`. It must pass.
+- [x] Add 1.2.0 to the test of a CLI inside the range. The finder must accept 1.1.0 and 1.2.0.
+- [x] Add a test that reads each section of each `.md` file in `plugin/skills/` and finds each instruction in order: `flow pause`, `flow resume`, `flow cleanup`, `flow rebuild` and `--take-over`.
+- [x] Find each one with or without `AP`, also when a line break splits the command.
+- [x] `AP --version` and `1.3.0` must stand before the instruction in the same section. A check after the command does not count.
+- [x] Test the test: a check after the command fails, a wrapped command is found and a bare `flow resume` is found.
+- [x] For 1.1.0 and 1.2.0, check that each version rule covers that version, and that the upgrade step (`install.md`) is there.
+- [x] For both versions, check that `recovery.md` keeps "A CLI Older Than 1.3.0" with the manual rebuild steps, and that no text gives an epic clean-up command for an older CLI.
+- [x] Give the test a small exception table for text that is no instruction, with one reason for each entry. An entry names the file, the section and the command. Examples: `driver.md` is the command reference, and `report.md` quotes a driver action.
+- [x] Make the test fail on an exception entry that no instruction uses.
+- [x] Add the version check before each bare `flow resume` instruction of `recovery.md`, and correct each other instruction that the test finds.
+- [x] Run `python3 -m unittest tests.test_plugin_find_cli tests.test_plugin_contract`. It must pass.
 
 ### Task 6: Versions and release notes
 

@@ -39,7 +39,8 @@ resume) is only the fallback: for a run with no flow, or when `change add`
 refuses and says to use it.
 
 A pause or a resume of a whole flow needs CLI 1.3.0 or newer. Run
-`AP --version` first ("Pause and Resume a Flow").
+`AP --version` first ("Pause and Resume a Flow"). With an older CLI, give the
+upgrade step of [install.md](../../autopilot-setup/references/install.md).
 
 | User asks | Action |
 |---|---|
@@ -448,6 +449,8 @@ claim and no live session is left. Then write the final report.
 
 A stopped flow can continue. Run `AP --version` first. With CLI 1.3.0 or
 newer, `AP flow resume --flow <flow>` continues it ("Pause and Resume a
-Flow"). Start a new flow only when the owner asks. A new flow takes the
+Flow"). With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI".
+Start a new flow only when the owner asks. A new flow takes the
 `epic/<slug>` branch only through a takeover ("Take Over an Epic" in
 `recovery.md`), which needs CLI 1.3.0.
