@@ -77,6 +77,8 @@ wrapper pair, Python selection and review-skip recovery.
 | `flow watch --flow ID` | The watcher of a flow in a terminal ("The Terminal Flow"): it prints the questions, takes the typed replies, shows the progress and ends with the final report, which it marks as reported (`mark-reported --flow`). It takes the watcher lease at once from a chat or from another terminal; one line names a live watcher that it replaces. A `pending` flow gets the triage question, when its queue has none yet. A flow that ended takes no lease: the command prints the final report again. `Ctrl+C` ends the watch only, and the flow goes on. Its output is text; only an error is JSON. Exit code: 0 for a done flow, for `Ctrl+C` and for a takeover; 1 for a stopped flow, a refused epic and an error |
 | `flow kind --flow ID --kind simple\|complex [--reason T]` | Record the triage result of a `pending` flow, once: the kind and its first stage (`plan` or `design`), logged as a flow note. Prints `flow`, `kind` and `stage`. For both kinds, it writes the record `conductor.json` first and then starts the conductor ("The Conductor", "The SIMPLE Stages"); it also prints `conductor` (`flow`, `by`, `method`, `pid`, `log`). A launch that fails is no `error`: `conductor` has `error`, the flow log has a note and the watchdog starts the conductor. A second call is an `error`, except for a flow that has the same kind but no record `conductor.json` (the first call stopped between the two writes): it starts the conductor now. `complex` is an `error` with the item `epic_runner` when the runner has no design step; the flow stays `pending` ("The Gate for New Work"). `plan`, `plan-review`, `design create`, `design review`, `run`, `resume`, `design start` and `design worktree` refuse a `pending` flow. |
 | `flow conduct --flow ID [--by flow-kind\|flow-start\|watchdog\|user\|requeue\|end-pass\|flow-resume\|flow-rebuild]` | The conductor of a flow (Story 4). `flow kind` and `flow start --kind simple\|complex` start it detached through `conductlaunch` (output in `<flow folder>/conductor/conductor.log`). A simple flow goes to `conductsimple` (Story 15, "The SIMPLE Stages"): the plan or the check of the given plan file, the explanation, the implement question, the run and the publish, which ends the flow. For a complex flow it runs the design stage with no subagent and no chat: the design session, its prompts, `design check`, a `design-format` decision for a not-ready epic, `epic-explain.md`, the design-review question and `design start` on a yes. Then it runs the story stages in the same process (Story 11): the worktree, the plan session and the run of each ready story ("The Story Stages"). The end stages follow (Story 12): the publish, the CI wait and the merge of each story, then the pull request of the epic and the end of the flow ("The End Stages"). It then ends when each story is `done`, `failed` or `blocked` with no merge conflict. Its record is `conductor.json` in the flow folder. A second conductor of the flow prints `conductor: busy` and exits; a pending or quiet flow, or a record that is `done` or `stopped`, prints `conductor: idle`. A flow that is due opens again before these checks ("How an ended flow opens again"). Only `--by requeue` waits for a live conductor to end. `--by end-pass` only ends a flow whose conductor the watchdog gave up ("The end pass"). It prints one JSON line at its end (`done`, `stopped` or `quiet`). |
+| `flow pause --flow ID [--by WHO] [--reason T]` | Needs CLI 1.3.0. Hold an `active` flow with no loss of work ("Pause and Resume a Flow"). The flow becomes `pausing` at once. It becomes `paused` when no runner session and no Git command of it is left. `--by` (default `user`) names the author. Each other state is an `error`, and nothing is written. Returns `flow`, `sessions` (the result of each pause request), `state` and `next`. |
+| `flow resume --flow ID` | Needs CLI 1.3.0. Continue a `paused` or `stopped` flow, only when the owner asks ("Pause and Resume a Flow"). A refusal is an `error`, and it writes nothing. Returns `flow`, `state`, `conductor` (`started`, `not started` with `error`, `running` or `none`), `resumed_sessions`, `refused_sessions`, `changed_worktrees`, `refused_changes`, `stopped_side_tasks` and `next`. |
 | `flow stop --flow ID [--after-task] [--by user\|agent] [--reason T]` | Stop a whole flow. The flow becomes `stopping` at once, and every runner launch of it is refused (the check sits in the one place that starts a runner, `start_session`, and in `design start` and `design worktree`). `design start` and `design worktree` check again while they hold `git.lock`, and `design start` checks once more before its push; the flow does not become `stopped` while a command holds that lock. A launch checks again and registers its supervisor under the flow lock, so a stop either sees the session or the launch starts nothing. The supervisor records its pid and then checks the flow again before it starts the runner, so this also holds when the launcher was interrupted. Without `--after-task`: cancel every open question (a `question wait` gets `cancelled`), stop every live session with the v1 `stop`, mark the active claims `stopped`. With `--after-task`: send the v1 `stop --after-task` to every live session and keep the questions and claims, so the questions that a runner needs to reach the task boundary can still get an answer. A claim ends (`stopped`, its open questions `cancelled`) when no live session of the flow is left; the flow becomes `stopped` when no active claim, no live session, no holder of `git.lock` and no `pr-create` of a killed publish or of a killed create of the final request is left (`flow next` and `flow status` check it; a pause waits in the same way). Returns `sessions` (each stop result with its `step`), `cancelled`, `stopped_claims` and `state`. `halt.models` of `flow.json` lists the decision model sessions that it stops: such a model gets its retry. In both forms, a `starting` or `running` side task becomes `stopped` ("Side Work"), at the latest before the flow becomes `stopped`; the command does not stop the subagent, and the result file stays readable. No question of a `stopping` or `stopped` flow takes its recommendation by itself. The one exception is a session question after `--after-task` (`flows.takes_auto`). It is then the head of the queue, also behind an older question that has no answer (`flows.queue_of`; `flow status`, `flow list` and `question list` use this order). The conductor stays while a live runner waits on such a question, and starts its timer when no chat watches. `flow stop` writes `stopping` under the queue lock. A `stopped` flow is an `error`. |
 | `flow done --flow ID` | Make a flow `done` by hand ("The Done State"), for example one that ended with no publish. Refused: a flow with a live session or an unanswered question, and a `pausing`, `paused`, `stopping` or `stopped` flow. A `done` flow stays `done`. After the end, the driver removes the merged work of the flow ("The Clean-up of a Whole Flow"). Returns `flow`, `state` and `next`. |
 | `flow cleanup --flow ID [--no-host]` | The clean-up of a whole flow by hand ("The Clean-up of a Whole Flow"), for a SIMPLE and for a COMPLEX flow. The driver starts the same clean-up itself, before the final request opens and at each end of the flow. `--no-host` makes no call of the Git host, so it removes only work that needs none: the last end pass uses it. The command asks `gh` or `glab` for the state of the recorded final request. Before the merge, only `done` stories, `done` side tasks and older runs go. After the merge, the epic or the run goes too. A closed request, or one that nobody can read, removes nothing. Each removal needs a merge proof and a creation record, as in "Clean-up of Merged Work". A COMPLEX flow gives `pr`, `state` (`open`, `merged`, `closed`, `unread`, `no-host` or `null`), `done`, and one result for each part that was left: `epic`, `stories`, `side`, `runs`. A SIMPLE flow gives the result of its current run (`removed`, `done`, `worktree`, `branch`, `kept`) with `pr` and `state`. `side` has the `done` side tasks, and `runs` the older runs. When such a flow has no run worktree or no recorded request, or its host cannot be read, the command prints `run_error` beside them with exit code 0, and with none of them it is an `error`. With the publish choice `push` or `off`, the run stays as the result of the flow (`code: deliverable`, `done: true`). A paused or stopped flow, a flow that opens again and a flow that another flow took over ("Take Over an Epic") are an `error`. A flow that changes during the clean-up keeps the rest: the output has the reason in `refused`. The watchdog runs the same command for a `done` flow when a later merge can come ("The Later Merge") |
@@ -3420,6 +3422,86 @@ carry and the wake-up arming. To add an operation:
 7. Call `j.finish()` inside the lock.
 8. Add the operation to the kill matrix with `journal.crash_points(kind, STEPS)`.
 
+## Pause and Resume a Flow
+
+`flow pause` and `flow stop` hold a flow, and `flow resume` continues it. All three keep the flow
+ID, the epic, the branches, the worktrees, the plans and the decision log. `flow pause` and
+`flow resume` need CLI 1.3.0. [control.md](control.md), "Pause and Resume a Flow", gives the rules
+of the chat.
+
+```
+active ─ flow pause ─► pausing ── no runner, no Git command ──► paused ──┐
+active ─ flow stop ──► stopping ─ no claim, no runner, no Git ─► stopped ─┤
+   ▲                                                                      │
+   └──────────────────────────── flow resume ─────────────────────────────┘
+```
+**Note:** `pausing`, `paused`, `stopping` and `stopped` are held states. Nothing restarts, moves
+or wakes a held flow. Only `flow resume` opens it.
+
+### The Pause
+
+| Part | Rule |
+|---|---|
+| Start | Only an `active` flow. One write sets `halt` of `flow.json` (kind, time, author, reason and sessions) and the state `pausing`. The sessions are the live runner sessions, with no decision model, and the stopped runs that a batch of change requests holds |
+| Point | The conductor record saves `halt_point`: the stage and step of the flow, and the stage of each story |
+| Runners | Each live runner session gets a stop after its task, with the pause mark. It stops after its current task (during a review, the current review round). A runner that waits stops at once: for an answer, a usage limit, a login, the network or a restart. It keeps the open prompt |
+| `paused` | `flow next`, `flow status`, the conductor and `flow resume` check it, and they send a missing stop request again. The flow stays `pausing` while a runner session lives, a command holds `git.lock`, or a create of a request that a kill left still runs |
+| No new work | No new runner, story or side task starts, and the conductor process ends. A running side task can end, and `side done` records it |
+| Kept | The open questions (no timer ends one), the change requests and batches, and the side tasks |
+| Stop | `flow stop` turns a pause into a stop. The sessions of the pause stay in `halt` |
+
+**Note:** a pause discards no work and cancels no question.
+
+### The Resume
+
+```
+refusals ─► `superseded`, `resuming` ─► conductor record ─► questions ─► `active`
+        ─► resume the sessions ─► start the conductor ─► remove `resuming`
+```
+**Note:** each write repeats without harm. After a kill, the same command does the steps that are
+left.
+
+A refusal writes nothing. `flow resume` refuses in these cases:
+
+- The flow is `done`, or it is still `pausing` or `stopping`.
+- The flow is not held. An `active` flow with the mark `resuming` is the one exception: the command
+  completes a resume that a kill stopped.
+- Another flow took over the flow, or owns one of its branches ("Take Over an Epic").
+- The final request is merged, or the driver cannot read it now.
+- The integration branch of an epic is gone.
+- An old conductor of the held flow still works. Run the command again.
+
+| Step | What it writes |
+|---|---|
+| 1 | `superseded` of `flow.json`: the ids of the answers that count no more (cancelled questions, stop answers, `Keep the flow paused`, a rejected draft, a design review that is not `yes`). `resuming`: the sessions of `halt` |
+| 2 | `conductor.json`: the point of `halt_point` again, `running` (a record that was `done` stays `done`), the restart counts and the timer marks start again. It forgets each superseded question, so the conductor asks it again. A rebuilt flow with no record gets one first |
+| 3 | A new question for each decision whose answer counts no more, and new tries of the end pass |
+| 4 | Each open question counts its times from now |
+| 5 | The watchdog, then, under `git.lock`, `flow.json`: `active` and `reopened`, with no `stop`, `result`, `reported` or `cleanup` |
+| 6 | The sessions of `resuming` |
+
+**Note:** step 5 opens the flow. A stop or a pause that comes during a resume wins: the flow stays
+held.
+
+**The sessions.** Each stopped or lost runner session of `resuming` goes on one time, as with
+`AP resume`, with a new session ID. A flow that an older CLI stopped has no list. Its sessions are
+the runner sessions that ended `stopped` at or after the stop.
+
+- These sessions do not go on: one that the user stopped with `AP stop`, one that a newer session
+  replaced, and a decision model.
+- A session of a `done`, `failed` or `blocked` story does not go on.
+- A session that a batch of change requests owns does not go on: the batch resumes it. One case is
+  different: a pause cut a task of the batch. Then the session goes on here.
+- Before the resume, the folder of the session must be a worktree of the flow repository, on the
+  recorded branch. The driver makes a removed worktree again from its branch, also the epic one.
+- Each check of `AP resume` stays. A refusal is in `refused_sessions`, and it changes no file of
+  the run folder.
+- A busy session stays in `resuming`. The conductor tries it on each pass, and it runs no stage
+  until `resuming` is empty.
+- The command discards no uncommitted change. `changed_worktrees` lists each worktree that has one.
+- A refused change request and a stopped side task do not start again. `refused_changes` and
+  `stopped_side_tasks` list them.
+
 ## The Final Pull Request
 
 Each flow with the publish choice `pr` has one final request. An epic has the request
@@ -3442,6 +3524,9 @@ pushed commit ─► guarded create ─► read the recorded request ─┬─ o
 ```
 **Note:** each path that can create the request uses this order. With no proof, the flow is
 not `done`, also after a kill.
+
+`flow pause` and `flow stop` do not end while a create runs. `flow resume` uses the same request
+again, and it refuses a flow with a merged one ("Pause and Resume a Flow").
 
 | Part | Rule |
 |---|---|
@@ -3848,8 +3933,8 @@ can name it.
 **The deliverable.** A SIMPLE flow with the publish choice `push` or `off` has no request. Its current
 run is the result of the flow, so it stays with the code `deliverable`. This is no failure.
 
-**The refusals.** A held flow, a flow with the mark `reopening` and a flow that another flow took over
-lose nothing. A flow whose state, `ends` count or final request changed since the start loses nothing
+**The refusals.** A held flow ("Pause and Resume a Flow"), a flow with the mark `reopening` and a
+flow that another flow took over lose nothing. A flow whose state, `ends` count or final request changed since the start loses nothing
 more. `flowclean.clean` gives this as `refused` and raises no error. `flow cleanup` makes an `error` of
 it when there is no result of any work, else it prints `refused` beside the results.
 

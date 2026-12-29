@@ -94,12 +94,12 @@ This plan documents the pause, the resume, the one final request and the clean-u
 - Modify: `plugin/skills/autopilot/references/driver.md`
 - Modify (only if the check finds an error): `plugin/skills/autopilot/references/recovery.md`
 
-- [ ] Add the command rows `flow pause` and `flow resume`. Each row says that it needs CLI 1.3.0.
-- [ ] Add one short section on pause and resume, from the code of `flowcmd.pause_flow` and `flowresume.py`. Include a diagram with a **Note:**.
-- [ ] Check that "The Final Pull Request" and "Clean-up of Merged Work" match the code. Link them to the new section.
-- [ ] Check the manual merge rule of `design merge` against `epicmerge.py` (Story 5).
-- [ ] Check the rebuild text of `recovery.md` against `rebuild.py` (Story 4).
-- [ ] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout`. It must pass.
+- [x] Add the command rows `flow pause` and `flow resume`. Each row says that it needs CLI 1.3.0.
+- [x] Add one short section on pause and resume, from the code of `flowcmd.pause_flow` and `flowresume.py`. Include a diagram with a **Note:**.
+- [x] Check that "The Final Pull Request" and "Clean-up of Merged Work" match the code. Link them to the new section.
+- [x] Check the manual merge rule of `design merge` against `epicmerge.py` (Story 5).
+- [x] Check the rebuild text of `recovery.md` against `rebuild.py` (Story 4).
+- [x] Run `python3 -m unittest tests.test_plugin_contract tests.test_autopilot_layout`. It must pass.
 
 ### Task 4: The final report documents and the backlog
 
