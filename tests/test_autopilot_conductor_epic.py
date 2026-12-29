@@ -1358,7 +1358,8 @@ class Proof(ProofCase):
         info = flows.load_flow(self.flow)
         self.assertEqual((info['result'], self.requests.creates), ('incomplete', []))
         facts = reportfacts.facts(self.flow, info)
-        [found] = [row for row in facts['problems'] if row['state'] == retry.OPEN]
+        [found] = [row for row in facts['problems']
+                   if row['state'] == retry.OPEN and row['class'] != 'cleanup']
         self.assertIn('install and log in to gh', found['what'])
         self.assertIn(f'AP design publish --flow {self.flow}', found['action'])
         self.assertIn(found['action'], facts['owner_actions'])

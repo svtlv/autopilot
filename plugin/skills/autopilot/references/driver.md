@@ -77,6 +77,8 @@ wrapper pair, Python selection and review-skip recovery.
 | `flow watch --flow ID` | The watcher of a flow in a terminal ("The Terminal Flow"): it prints the questions, takes the typed replies, shows the progress and ends with the final report, which it marks as reported (`mark-reported --flow`). It takes the watcher lease at once from a chat or from another terminal; one line names a live watcher that it replaces. A `pending` flow gets the triage question, when its queue has none yet. A flow that ended takes no lease: the command prints the final report again. `Ctrl+C` ends the watch only, and the flow goes on. Its output is text; only an error is JSON. Exit code: 0 for a done flow, for `Ctrl+C` and for a takeover; 1 for a stopped flow, a refused epic and an error |
 | `flow kind --flow ID --kind simple\|complex [--reason T]` | Record the triage result of a `pending` flow, once: the kind and its first stage (`plan` or `design`), logged as a flow note. Prints `flow`, `kind` and `stage`. For both kinds, it writes the record `conductor.json` first and then starts the conductor ("The Conductor", "The SIMPLE Stages"); it also prints `conductor` (`flow`, `by`, `method`, `pid`, `log`). A launch that fails is no `error`: `conductor` has `error`, the flow log has a note and the watchdog starts the conductor. A second call is an `error`, except for a flow that has the same kind but no record `conductor.json` (the first call stopped between the two writes): it starts the conductor now. `complex` is an `error` with the item `epic_runner` when the runner has no design step; the flow stays `pending` ("The Gate for New Work"). `plan`, `plan-review`, `design create`, `design review`, `run`, `resume`, `design start` and `design worktree` refuse a `pending` flow. |
 | `flow conduct --flow ID [--by flow-kind\|flow-start\|watchdog\|user\|requeue\|end-pass\|flow-resume\|flow-rebuild]` | The conductor of a flow (Story 4). `flow kind` and `flow start --kind simple\|complex` start it detached through `conductlaunch` (output in `<flow folder>/conductor/conductor.log`). A simple flow goes to `conductsimple` (Story 15, "The SIMPLE Stages"): the plan or the check of the given plan file, the explanation, the implement question, the run and the publish, which ends the flow. For a complex flow it runs the design stage with no subagent and no chat: the design session, its prompts, `design check`, a `design-format` decision for a not-ready epic, `epic-explain.md`, the design-review question and `design start` on a yes. Then it runs the story stages in the same process (Story 11): the worktree, the plan session and the run of each ready story ("The Story Stages"). The end stages follow (Story 12): the publish, the CI wait and the merge of each story, then the pull request of the epic and the end of the flow ("The End Stages"). It then ends when each story is `done`, `failed` or `blocked` with no merge conflict. Its record is `conductor.json` in the flow folder. A second conductor of the flow prints `conductor: busy` and exits; a pending or quiet flow, or a record that is `done` or `stopped`, prints `conductor: idle`. A flow that is due opens again before these checks ("How an ended flow opens again"). Only `--by requeue` waits for a live conductor to end. `--by end-pass` only ends a flow whose conductor the watchdog gave up ("The end pass"). It prints one JSON line at its end (`done`, `stopped` or `quiet`). |
+| `flow pause --flow ID [--by WHO] [--reason T]` | Needs CLI 1.3.0. Hold an `active` flow with no loss of work ("Pause and Resume a Flow"). The flow becomes `pausing` at once. It becomes `paused` when no runner session and no Git command of it is left. `--by` (default `user`) names the author. Each other state is an `error`, and nothing is written. Returns `flow`, `sessions` (the result of each pause request), `state` and `next`. |
+| `flow resume --flow ID` | Needs CLI 1.3.0. Continue a `paused` or `stopped` flow, only when the owner asks ("Pause and Resume a Flow"). A refusal is an `error`, and it writes nothing. Returns `flow`, `state`, `conductor` (`started`, `not started` with `error`, `running` or `none`), `resumed_sessions`, `refused_sessions`, `changed_worktrees`, `refused_changes`, `stopped_side_tasks` and `next`. |
 | `flow stop --flow ID [--after-task] [--by user\|agent] [--reason T]` | Stop a whole flow. The flow becomes `stopping` at once, and every runner launch of it is refused (the check sits in the one place that starts a runner, `start_session`, and in `design start` and `design worktree`). `design start` and `design worktree` check again while they hold `git.lock`, and `design start` checks once more before its push; the flow does not become `stopped` while a command holds that lock. A launch checks again and registers its supervisor under the flow lock, so a stop either sees the session or the launch starts nothing. The supervisor records its pid and then checks the flow again before it starts the runner, so this also holds when the launcher was interrupted. Without `--after-task`: cancel every open question (a `question wait` gets `cancelled`), stop every live session with the v1 `stop`, mark the active claims `stopped`. With `--after-task`: send the v1 `stop --after-task` to every live session and keep the questions and claims, so the questions that a runner needs to reach the task boundary can still get an answer. A claim ends (`stopped`, its open questions `cancelled`) when no live session of the flow is left; the flow becomes `stopped` when no active claim, no live session, no holder of `git.lock` and no `pr-create` of a killed publish or of a killed create of the final request is left (`flow next` and `flow status` check it; a pause waits in the same way). Returns `sessions` (each stop result with its `step`), `cancelled`, `stopped_claims` and `state`. `halt.models` of `flow.json` lists the decision model sessions that it stops: such a model gets its retry. In both forms, a `starting` or `running` side task becomes `stopped` ("Side Work"), at the latest before the flow becomes `stopped`; the command does not stop the subagent, and the result file stays readable. No question of a `stopping` or `stopped` flow takes its recommendation by itself. The one exception is a session question after `--after-task` (`flows.takes_auto`). It is then the head of the queue, also behind an older question that has no answer (`flows.queue_of`; `flow status`, `flow list` and `question list` use this order). The conductor stays while a live runner waits on such a question, and starts its timer when no chat watches. `flow stop` writes `stopping` under the queue lock. A `stopped` flow is an `error`. |
 | `flow done --flow ID` | Make a flow `done` by hand ("The Done State"), for example one that ended with no publish. Refused: a flow with a live session or an unanswered question, and a `pausing`, `paused`, `stopping` or `stopped` flow. A `done` flow stays `done`. After the end, the driver removes the merged work of the flow ("The Clean-up of a Whole Flow"). Returns `flow`, `state` and `next`. |
 | `flow cleanup --flow ID [--no-host]` | The clean-up of a whole flow by hand ("The Clean-up of a Whole Flow"), for a SIMPLE and for a COMPLEX flow. The driver starts the same clean-up itself, before the final request opens and at each end of the flow. `--no-host` makes no call of the Git host, so it removes only work that needs none: the last end pass uses it. The command asks `gh` or `glab` for the state of the recorded final request. Before the merge, only `done` stories, `done` side tasks and older runs go. After the merge, the epic or the run goes too. A closed request, or one that nobody can read, removes nothing. Each removal needs a merge proof and a creation record, as in "Clean-up of Merged Work". A COMPLEX flow gives `pr`, `state` (`open`, `merged`, `closed`, `unread`, `no-host` or `null`), `done`, and one result for each part that was left: `epic`, `stories`, `side`, `runs`. A SIMPLE flow gives the result of its current run (`removed`, `done`, `worktree`, `branch`, `kept`) with `pr` and `state`. `side` has the `done` side tasks, and `runs` the older runs. When such a flow has no run worktree or no recorded request, or its host cannot be read, the command prints `run_error` beside them with exit code 0, and with none of them it is an `error`. With the publish choice `push` or `off`, the run stays as the result of the flow (`code: deliverable`, `done: true`). A paused or stopped flow, a flow that opens again and a flow that another flow took over ("Take Over an Epic") are an `error`. A flow that changes during the clean-up keeps the rest: the output has the reason in `refused`. The watchdog runs the same command for a `done` flow when a later merge can come ("The Later Merge") |
@@ -131,7 +133,7 @@ wrapper pair, Python selection and review-skip recovery.
 | `mark-reported (SESSION \| --flow ID)` | The final report was posted: the hooks and the chat wake cron stop asking for it. `--flow` marks every session of the flow, also of a run with no `flow.json`, and writes the time (`reported`) in `flow.json`, also for a flow with no session. |
 | `hook prompt\|stop\|session-start` | Plugin hook entry (stdin: hook input JSON). See `control.md`. The hooks also look up the flows of the checkout (`flow list`, any worktree of the repository): a flow that still runs, has unseen session updates or a lost session, and that no `flow next` watches, is described once (its sessions are not described one by one). A `done` flow is not described. Each lost session that needs a resume is named with its last write, its open limit and the command that continues it: `resume SESSION`, in a flow `flow recover --flow ID`. A live session that resumed another one names it. The Stop hook blocks the flow owner's turn with `start flow next --flow ID in the background`, and checks the update lines of `flow next` (`flows/<flow>/to-post.json`: every line of the update block, not only the update lines) as it checks those of `next`. It checks the layout too: each line must be in the last message and inside a fenced code block of it (a message may hold more than one block). A line that is missing, or present but outside a block, stops the turn once; the check clears the list first, so it never blocks in a loop. A line outside a block gets its own reason: post the lines again in one `text` block, as the last message, with no tool call after it. A new chat finds a flow in triage or design before any runner session exists. On `session-start` and `prompt` (never `stop`) the hook also records the account of the chat for each flow and each session with no flow that the chat owns, in any repository (`chat_account`, "The Account Record"): a light scan of the 20 newest flows and the 40 newest sessions, a write only when the record changed, and an error gives no output. When that account changed, the hook adds an `ACCOUNT CHANGED` line with the command that moves the work, until `flow next` (or `next` of a session with no flow) reports the switch. For work of another chat that no chat watches, it only compares the account and offers that command. The hook moves nothing. |
 | (supervisor) | Records the owner's terminal tab (`tab` in `session.json`). Unwatched for 10 min with news (for a flow session no routine event is news), it sends the wake line to the chat ("The Wake Targets"), every 20 min; after the end it lingers up to 6 h until reported. A session of a `done` flow sends no line and does not linger. Event `wake` (`how`, `why`). For a session of a flow with `flow.json` only the flow watcher lease counts, the targets are the flow's (`flow.json`, which `flow next` updates for a new chat), the line is `autopilot: reattach to flow <flow> (<why> in run <session>): run flow next --flow <flow>, then post the missed updates`, and one wake line serves all sessions of the flow (`flows/<flow>/woke.json`, every 20 min); the event adds `flow`. After an idle line of the watchdog, it sends none for an ended run ("The Idle Wake-up"). |
-| `report [SESSION] [--flow ID]` | Every session of a flow (with executor, `models_used` call counts, `steps`: each step's section, model and `how`, and `router_log`: every selection in agrouter's log during the session, matched to its step by time, the report's only source for models and efforts), the merged decision log, `timeouts` (every choice taken without a reply: question, chosen, `waited_min`, `recommended` false when the driver fell back to the first option or a blind accept, reason; `decide = 0` decisions are not timeouts), `without_user` (every decision the user did not make: by `auto`, `agent`, `autopilot`, `agrouter` or `ralphex`, notes, account switches and wake-ups left out), `waits` (the waits for a usage limit, one for each armed wake-up of the flow: `reason`, `armed`, `fired`, `waited_min`; `fired` and `waited_min` are null for one that did not fire; a wake time that the chat armed again after the watchdog is one wait, from the first arm), `switches` (each account switch once: `switch`, `t`, `old`, `new`, `stage`, `story`, and the newest outcome of each session), `decision_starts` (one row for each start of a decision model, oldest first, from `decideroute.start_rows`: `time`, `decision`, `event`, `story`, `session`, `host`, `model`, `effort`, `source` (`agrouter`, `default`, `config` or `rule`), `reason`, `reused`; a `model` or `effort` that agrouter did not choose is the text `host default`; empty with no decision), and the branch's commits and diffstat: input for the final report. `side` has one row for each side task of the flow (`[]` with none): fixed fields only, no brief and no result text ("Side Work"). `limits` has one row for each effective retry limit (`key`, `value`, `source`). The route of a side task is also in `subagents`, with `role` `side-<id>` and `type` `side`. `checks` has one row for each CI check of a published commit whose wait ended, for each story and for the final request (`story` `epic`): `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, `unfinished`) and `required`. The report also has `result`, `pull_request`, `no_request`, `problems`, `owner_actions`, `conflicts`, `ci_retries`, `checks_unread` and `required_left` (`reportfacts`; "The Final Report" in `report.md`). `cleanup` has one row for each branch of the flow with its worktree: is it removed, and why it stays. Work that only the owner can bring to its end is also in `problems` (class `cleanup`) and in `owner_actions` ("The Clean-up in the Report"). In a `stopping` or `stopped` flow, the action of each open problem row is `when the flow is stopped, continue it: AP flow resume --flow <flow>`: the flow takes no other command. For a flow that another flow took over, the action names that flow. The missing approvals stay, and a flow that ended `incomplete` keeps its requeue command. |
+| `report [SESSION] [--flow ID]` | Every session of a flow (with executor, `models_used` call counts, `steps`: each step's section, model and `how`, and `router_log`: every selection in agrouter's log during the session, matched to its step by time, the report's only source for models and efforts), the merged decision log, `timeouts` (every choice taken without a reply: question, chosen, `waited_min`, `recommended` false when the driver fell back to the first option or a blind accept, reason; `decide = 0` decisions are not timeouts), `without_user` (every decision the user did not make: by `auto`, `agent`, `autopilot`, `agrouter` or `ralphex`, notes, account switches and wake-ups left out), `waits` (the waits for a usage limit, one for each armed wake-up of the flow: `reason`, `armed`, `fired`, `waited_min`; `fired` and `waited_min` are null for one that did not fire; a wake time that the chat armed again after the watchdog is one wait, from the first arm), `switches` (each account switch once: `switch`, `t`, `old`, `new`, `stage`, `story`, and the newest outcome of each session), `decision_starts` (one row for each start of a decision model, oldest first, from `decideroute.start_rows`: `time`, `decision`, `event`, `story`, `session`, `host`, `model`, `effort`, `source` (`agrouter`, `default`, `config` or `rule`), `reason`, `reused`; a `model` or `effort` that agrouter did not choose is the text `host default`; empty with no decision), and the branch's commits and diffstat: input for the final report. `side` has one row for each side task of the flow (`[]` with none): fixed fields only, no brief and no result text ("Side Work"). `limits` has one row for each effective retry limit (`key`, `value`, `source`). The route of a side task is also in `subagents`, with `role` `side-<id>` and `type` `side`. `checks` has one row for each CI check of a published commit whose wait ended, for each story and for the final request (`story` `epic`): `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, `unfinished`) and `required`. The report also has `result`, `pull_request`, `no_request`, `problems`, `owner_actions`, `conflicts`, `ci_retries`, `checks_unread` and `required_left` (`reportfacts`; "The Final Report" in `report.md`). `cleanup` has one row for each branch of the flow with its worktree: is it removed, and why it stays. In a `done` or stopped flow, each branch that stays, except the expected final work, is also in `problems` (class `cleanup`) and in `owner_actions` ("The Clean-up in the Report"). In a `stopping` or `stopped` flow, the action of each open problem row is `when the flow is stopped, continue it: AP flow resume --flow <flow>`: the flow takes no other command. For a flow that another flow took over, the action names that flow. The missing approvals stay, and a flow that ended `incomplete` keeps its requeue command. |
 | `stop SESSION` | Interrupt the CLI gracefully, then kill its process tree. It signals a recorded pid only when its start token is still the recorded one. A lost session gets the status `stopped`: no `resume` restores its state, and its open question becomes stale. It holds `move.lock` of the session, so neither the watchdog nor an account switch resumes a session that the user stops; it waits up to 15 minutes while one of them holds that lock, and a move that does not end in time is an error. When one of them moved the session, or a batch of change requests resumed it (`restart_by: changes` in `session.json`), it stops the newest one: `session` in the output names it, and the status `stop queued` says that its supervisor has not registered yet. |
 | `watchdog status` | The watchdog of this state folder. It reads only: `running`, `pid`, `started`, `last_check`, `last_work`, `sessions` (each session that the last check did not leave alone: `action` and `reason`; also each conductor under the key `conductor <flow>`: `restarted`, `retry`, `refused`, `error`, or `skip` while it is live; also each flow that waits for its clean-up under `clean-up <flow>`: `wait`, `clean-up` or `error`), `job` (`python`, `driver`, `version` = always `2.2.1` for a job of the CLI, `cli` = the version of the CLI, `method` = `launchd`, `systemd`, `schtasks` or `detached`, and `refused`: why there is no job), `start_error` (the last start that failed; null after a start that worked), `state_root` and `log`. See "The Watchdog". |
 | `watchdog stop` | Remove the user job of the watchdog and end the watchdog: `stopped` and `pid`. The supervisors continue. The next session start, `flow start` or `flow next` can start the watchdog again; the `note` in the output says so. |
@@ -3420,6 +3422,86 @@ carry and the wake-up arming. To add an operation:
 7. Call `j.finish()` inside the lock.
 8. Add the operation to the kill matrix with `journal.crash_points(kind, STEPS)`.
 
+## Pause and Resume a Flow
+
+`flow pause` and `flow stop` hold a flow, and `flow resume` continues it. All three keep the flow
+ID, the epic, the branches, the worktrees, the plans and the decision log. `flow pause` and
+`flow resume` need CLI 1.3.0. [control.md](control.md), "Pause and Resume a Flow", gives the rules
+of the chat.
+
+```
+active ─ flow pause ─► pausing ── no runner, no Git command ──► paused ──┐
+active ─ flow stop ──► stopping ─ no claim, no runner, no Git ─► stopped ─┤
+   ▲                                                                      │
+   └──────────────────────────── flow resume ─────────────────────────────┘
+```
+**Note:** `pausing`, `paused`, `stopping` and `stopped` are held states. Nothing restarts, moves
+or wakes a held flow. Only `flow resume` opens it.
+
+### The Pause
+
+| Part | Rule |
+|---|---|
+| Start | Only an `active` flow. One write sets `halt` of `flow.json` (kind, time, author, reason and sessions) and the state `pausing`. The sessions are the live runner sessions, with no decision model, and the stopped runs that a batch of change requests holds |
+| Point | The conductor record saves `halt_point`: the stage and step of the flow, and the stage of each story |
+| Runners | Each live runner session gets a stop after its task, with the pause mark. It stops after its current task (during a review, the current review round). A runner that waits stops at once: for an answer, a usage limit, a login, the network or a restart. It keeps the open prompt |
+| `paused` | `flow next`, `flow status`, the conductor and `flow resume` check it, and they send a missing stop request again. The flow stays `pausing` while a runner session lives, a command holds `git.lock`, or a create of a request that a kill left still runs |
+| No new work | No new runner, story or side task starts, and the conductor process ends. A running side task can end, and `side done` records it |
+| Kept | The open questions (no timer ends one), the change requests and batches, and the side tasks |
+| Stop | `flow stop` turns a pause into a stop. The sessions of the pause stay in `halt` |
+
+**Note:** a pause discards no work and cancels no question.
+
+### The Resume
+
+```
+refusals ─► `superseded`, `resuming` ─► conductor record ─► questions ─► `active`
+        ─► resume the sessions ─► start the conductor ─► remove `resuming`
+```
+**Note:** each write repeats without harm. After a kill, the same command does the steps that are
+left.
+
+A refusal writes nothing. `flow resume` refuses in these cases:
+
+- The flow is `done`, or it is still `pausing` or `stopping`.
+- The flow is not held. An `active` flow with the mark `resuming` is the one exception: the command
+  completes a resume that a kill stopped.
+- Another flow took over the flow, or owns one of its branches ("Take Over an Epic").
+- The final request is merged, or the driver cannot read it now.
+- The integration branch of an epic is gone.
+- An old conductor of the held flow still works. Run the command again.
+
+| Step | What it writes |
+|---|---|
+| 1 | `superseded` of `flow.json`: the ids of the answers that count no more (cancelled questions, stop answers, `Keep the flow paused`, a rejected draft, a design review that is not `yes`). `resuming`: the sessions of `halt` |
+| 2 | `conductor.json`: the point of `halt_point` again, `running` (a record that was `done` stays `done`), the restart counts and the timer marks start again. It forgets each superseded question, so the conductor asks it again. A rebuilt flow with no record gets one first |
+| 3 | A new question for each decision whose answer counts no more, and new tries of the end pass |
+| 4 | Each open question counts its times from now |
+| 5 | The watchdog, then, under `git.lock`, `flow.json`: `active` and `reopened`, with no `stop`, `result`, `reported` or `cleanup` |
+| 6 | The sessions of `resuming` |
+
+**Note:** step 5 opens the flow. A stop or a pause that comes during a resume wins: the flow stays
+held.
+
+**The sessions.** Each stopped or lost runner session of `resuming` goes on one time, as with
+`AP resume`, with a new session ID. A flow that an older CLI stopped has no list. Its sessions are
+the runner sessions that ended `stopped` at or after the stop.
+
+- These sessions do not go on: one that the user stopped with `AP stop`, one that a newer session
+  replaced, and a decision model.
+- A session of a `done`, `failed` or `blocked` story does not go on.
+- A session that a batch of change requests owns does not go on: the batch resumes it. One case is
+  different: a pause cut a task of the batch. Then the session goes on here.
+- Before the resume, the folder of the session must be a worktree of the flow repository, on the
+  recorded branch. The driver makes a removed worktree again from its branch, also the epic one.
+- Each check of `AP resume` stays. A refusal is in `refused_sessions`, and it changes no file of
+  the run folder.
+- A busy session stays in `resuming`. The conductor tries it on each pass, and it runs no stage
+  until `resuming` is empty.
+- The command discards no uncommitted change. `changed_worktrees` lists each worktree that has one.
+- A refused change request and a stopped side task do not start again. `refused_changes` and
+  `stopped_side_tasks` list them.
+
 ## The Final Pull Request
 
 Each flow with the publish choice `pr` has one final request. An epic has the request
@@ -3442,6 +3524,9 @@ pushed commit ─► guarded create ─► read the recorded request ─┬─ o
 ```
 **Note:** each path that can create the request uses this order. With no proof, the flow is
 not `done`, also after a kill.
+
+`flow pause` and `flow stop` do not end while a create runs. `flow resume` uses the same request
+again, and it refuses a flow with a merged one ("Pause and Resume a Flow").
 
 | Part | Rule |
 |---|---|
@@ -3768,8 +3853,10 @@ the table says something else.
 A flow that another flow took over, or an epic with the owner mark of another flow, is an error of the
 command ("Take Over an Epic").
 
-An empty folder and the entry of a missing folder hold nothing. They go first, also when the branch
-has no proof. `git worktree remove` drops the one entry of a missing folder. The driver never runs
+A folder with no file and the entry of a missing folder hold nothing. They go first, also when the
+branch has no proof. A folder with empty folders only has no file, such as a leftover `.remember/logs/`.
+The driver removes it with `rmdir` only, and a link counts as a file. `git worktree remove` drops the
+one entry of a missing folder. The driver never runs
 `git worktree prune`, because it drops the entries of other flows too.
 
 The local branch goes with `git update-ref -d <ref> <tip>`: Git fails the delete when the tip moved.
@@ -3848,8 +3935,8 @@ can name it.
 **The deliverable.** A SIMPLE flow with the publish choice `push` or `off` has no request. Its current
 run is the result of the flow, so it stays with the code `deliverable`. This is no failure.
 
-**The refusals.** A held flow, a flow with the mark `reopening` and a flow that another flow took over
-lose nothing. A flow whose state, `ends` count or final request changed since the start loses nothing
+**The refusals.** A held flow ("Pause and Resume a Flow"), a flow with the mark `reopening` and a
+flow that another flow took over lose nothing. A flow whose state, `ends` count or final request changed since the start loses nothing
 more. `flowclean.clean` gives this as `refused` and raises no error. `flow cleanup` makes an `error` of
 it when there is no result of any work, else it prints `refused` beside the results.
 
@@ -3885,25 +3972,42 @@ creation records, `unrecorded`, states of the stories and side tasks
       │
       ├─► `cleanup`: one row for each branch ── removed, kept, or the deliverable
       │
-      └─► does it stay, and can only the owner end it? ── yes ─► `problems` ─► `owner_actions`
+      └─► does it stay in a `done` or stopped flow, and is it not the expected final work?
+              ── yes ─► `problems` ─► `owner_actions`
 ```
 **Note:** the problem is a row of the report only. It is no problem record of the flow, so it changes no
 `result` and no draft state. A later removal ends the row.
 
 | Work that stays | Problem |
 |---|---|
-| in a flow that is not `done` | no |
-| the branch and worktree of the final request, before its merge | no |
+| in an active, `pausing` or `paused` flow | no |
+| the expected final work: the branch of the recorded final request with the code `request`, before its merge | no |
 | the same, after the merge (`final_merge`) | yes |
-| a story that is not `done`, before the merge: a requeue needs it | no |
-| the same, after the merge | yes |
-| the deliverable (`push` or `off`) | no |
+| the branch of a final request that the flow never opened | yes |
+| a story that is not `done`: it waits for a requeue | yes |
+| the branch of an older or a later run with no request of its own | yes |
+| the deliverable (`push` or `off`) | yes |
 | all other work, also a side task that is not `done` | yes |
 
 Each reason code has one fixed text and one step with its command. When a new clean-up can remove the
 work, the step ends with `AP flow cleanup`. When the driver can never prove its right to remove it, such
 as with no creation record, the step gives the Git commands. A row of side work has its id and fixed
 text only.
+
+| Work that stays | Step of the owner |
+|---|---|
+| a story that waits | `AP design step <id> --flow <flow> --state queued`, first for each failed or blocked story that it needs. A `running` or `merging` story gets `--state failed` before it. The Git commands remove work that nobody wants. No requeue after the merge of the final request |
+| a final branch with no request | `AP design publish --flow <flow>` (an epic) or `AP publish <session>` (the newest started run of a SIMPLE flow, when it works on this branch) |
+| a run branch that the request of the flow does not cover | look at its commits, then remove it with Git |
+| a result branch | look at its commits, then remove it with Git |
+| work of a `stopping` or `stopped` flow | `AP flow resume --flow <flow>`, as for each open problem |
+
+The terminal report (`termreport.py`) lists in its clean-up block each removed branch and the removed
+parts of each kept one, with why the flow made it. A kept branch with a row in "Problems" shows only
+its removed parts. An unknown merge status shows as `merge not known`. Below the actions of the user,
+it prints one "what is left" line (`Left: ...`) only when all of this is true: `result` is `complete`,
+there is a final request with no merge, no problem has the class `cleanup`, and the only `cleanup` row
+that is not `removed` is `epic` or `simple`, with the branch of the request and `worktree` in `left`.
 
 ### The Later Merge
 
@@ -5318,7 +5422,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `flowlist.py` | `flow list` (`cmd_flow_list`, `flow_list`: the flows of a repository, with the time of the last activity, `flow_activity`); `hooks` uses the two functions too; it imports `common`, `flowdone` and `flows` |
 | `endpass.py` | the end of a flow whose conductor the watchdog gave up ("The end pass"): `due` is the test, `go_on` makes one look (`look` is the same for a command, and it never raises): it starts the detached process `flow conduct --by end-pass`, waits for the delay, or runs `last_end` after the last try, with no host call (`clean_up` runs `flow cleanup --no-host` as a subprocess); the tries are the entry `conductor`, `flow`, `end` of `retry`; `begin` writes the field `given_up` of the record in the process of the end pass, so each pass of it does the end only; `take_back` gives the flow back to the conductor of the owner, also while `last_end` stops the sessions: it then ends nothing; `stop_answer` finds a stop answer of the user among the questions of the flow, and `stop_on_answer` stops the flow for it (the record `stopped`, then `flow stop` as a subprocess): then `begin` returns `STOPPED` and `end_here` returns `(STOPPED, why)`; `next_command`, `run_command` (the newest run of a SIMPLE flow, `newest_run`) and `name_action` give the problem of the lost conductor the command after the end; it imports `common`, `conductlaunch`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and `simplestory`; `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowclean`, `flowwatch` and `recovertext` import it |
 | `termlease.py` | the flow watcher lease of a terminal: its owner id `terminal:<pid>` (`owner_id`, `is_terminal`), the comparison of two leases by process and owner (`same_lease`), the test for a lease that another watcher took (`lost`), who holds the lease (`holder`), and the texts for a takeover (`attach_text`, `takeover_text`, `chat_takeover_text`) and for a flow that nobody watches (`go_on_text`); imports only `common` and `flows`; `flowwatch`, `termwatch`, `idlewake`, `wakeplan`, `wakecmd`, `watchdog`, `conductwatch` and `supervisor/` import it |
-| `termreport.py` | the final report of a flow for a terminal, a fixed template with no model call: `render` makes the text from the dict of `report.report_data` and flow.json (the result and the actions of the user, one line each (`action_lines`); the decisions made without the user, each one once; the problems as a table with the tries, the skipped work and the action of each one (`problem_lines`); the goal and what was done; the pull requests, with `ready to merge` or the last news line of the epic gate (`epic_state`), and the draft state with its reason (`draft_lines`); the conflicts, the CI retries, the CI checks (`check_line`), the required items and the clean-up (`cleanup_line`); the backlog items that wait; the retry limits, one line for each source), `plain` and `safe` take out each character that can control a terminal, and no action is cut; imports `cleanfacts`, `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`, `flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing` |
+| `termreport.py` | the final report of a flow for a terminal, a fixed template with no model call: `render` makes the text from the dict of `report.report_data` and flow.json (the result and the actions of the user, one line each (`action_lines`); the decisions made without the user, each one once; the problems as a table with the tries, the skipped work and the action of each one (`problem_lines`); the goal and what was done; the pull requests, with `ready to merge` or the last news line of the epic gate (`epic_state`), and the draft state with its reason (`draft_lines`); the conflicts, the CI retries, the CI checks (`check_line`), the required items and the clean-up (`cleanup_lines`); the backlog items that wait; the retry limits, one line for each source), `plain` and `safe` take out each character that can control a terminal, and no action is cut; `left_lines` gives the "what is left" line; imports `cleanfacts`, `cleanwatch`, `conductrec`, `creation`, `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`, `flowreopen`, `flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing` |
 | `termwatch.py` | the terminal watcher of a flow (`Watcher`): a poll thread that calls `flowwatch.flow_next` with the lease owner `terminal:<pid>`, a reader thread for the typed lines, and the main loop that prints the questions (`questions.shown` starts the timer), sends each reply to the question that it was typed for, shows the news and ends with the final report; its end at `Ctrl+C`, after a takeover, for a flow that ended and for an epic that ended with a story that is not done (`unfinished`), with the exit code (1 for each `incomplete` flow); the triage of a flow with no kind (`triage_step`, from the triage items of the queue); reads `AUTOPILOT_TERM_POLL_S`; imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`, `questions`, `report`, `termlease` and `termreport` |
 | `termcmd.py` | the commands of a terminal: `flow watch` and `flow start` (with `--watch` the start, its header and the watch; else the command of `flowcmd`); imports `flowcmd`, `flows` and `termwatch`; only `cli` imports it |
 | `flowtext.py` | the text of a `flow next` report: `flow_text`, the update block (`progress_lines`: the lines that the chat posts as one block, and the lines that the Stop hook checks), the head question with its commands and its form, the lines of a wake-up (`wake_lines`), the story and kind tag of a session (`tag`), and the parts that a terminal shows too: the place of the flow (`place_parts`) and the news (`news_lines`, with the fixed `SIDE` lines); `flowwatch` imports `flow_text`, `progress_lines` and `tag`, `termwatch` the parts for a terminal |
@@ -5373,7 +5477,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `designstart.py` | `design start`: the integration branch and its worktree, the move of the flow changes to it, the restore of the source checkout (the `design-start` journal); `finished`: the epic of flow.json has the path and no `design-start` journal is open |
 | `cleanup.py` | the clean-up of one piece of merged work: a story (`clean_story`, after `design merge`) and a `done` side task (`remove_side`, `clean_side`). It names the targets of the proof (`side_targets`) and records the end; `removal` does the work. `release_story` and `release_side` end a finished session before a Git lock. `flowclean`, `epicmerge` and `sidecli` import it |
 | `cleanwatch.py` | the look for a merge of the final request after the end of the flow ("The Later Merge"): the record `cleanup` of `flow.json` (`begin` in the write of `done`, `settle` after each clean-up, `drop` for a flow that another one took over, `pending`), its times (`next_read`, `is_late`, with the limits of the step `final_check`) and `is_due`; the pass of the watchdog (`watch_pass`, `has_work`), which saves the next read (`take`) and then runs `AP flow cleanup` as a child (`clean_child`); and `recorded_final`, the final request as `flow.json` records it. It imports `common`, `creation`, `flows`, `hostenv`, `retry` and `watchdogjob`; `flowdone`, `flowreopen`, `flowresume`, `flowclean` and `watchdog` import it |
-| `cleanfacts.py` | the clean-up in the final report ("The Clean-up in the Report"), from saved records only: `pieces` (each branch with its worktree, from the creation records and `unrecorded`), `rows` (the field `cleanup`), `problems` (the rows of the class `cleanup`; `needs_owner` says which work gets one), the fixed text of each reason code (`REASONS`) and the step of the owner (`STEPS`, with the commands of `words`). It imports `backlog`, `cleanwatch`, `creation`, `flowclean`, `flowreopen`, `flows`, `removal`, `retry` and `side`; `reportfacts` and `termreport` import it |
+| `cleanfacts.py` | the clean-up in the final report ("The Clean-up in the Report"), from saved records only: `pieces` (each branch with its worktree, from the creation records and `unrecorded`), `rows` (the field `cleanup`), `problems` (the rows of the class `cleanup`; `needs_owner` says which work gets one), the fixed text of each reason code (`REASONS`) and the step of the owner (`step_text`: `STEPS`, `REQUEUE` and `PUBLISH`, with the commands of `words`). It imports `backlog`, `cleanwatch`, `creation`, `endpass`, `flowclean`, `flowreopen`, `flows`, `guard`, `removal`, `retry` and `side`; `reportfacts` and `termreport` import it |
 | `flowclean.py` | the clean-up of a whole flow ("The Clean-up of a Whole Flow"): `clean` (the read of the final request in `read_final`, the list of the work in `works`, the rule of what stays in `kept_by`, the refusals of the flow in `refusal`, one removal under `gitlock.clean_locks` in `attempt`, the marks and the reasons in `save`, which also says if a later clean-up can remove more: `can_go`), which never raises for a refusal; `tidy` is the clean-up that the driver starts itself: it never raises, and `leave_folder` first takes the process out of a folder that can go; `clean_flow` is `flow cleanup`. It imports `cleanup`, `cleanwatch`, `conductrec`, `creation`, `endpass`, `epicstory`, `flowreopen`, `flows`, `gitlock`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and `steps`; `publish`, `epicdirty`, `flowend`, `conductepic`, `flowcmd`, `cleanfacts` and `cli` import it |
 | `removal.py` | the removal of a merged worktree, its remote branch and its local branch (`remove_work`, `Removal`): the reads and the proofs, the last look under `places.lock`, the three removals and the saved results. It holds the reason codes, the checks of a folder (`folder_blockers`) and the test-only points `CLEANUP_POINTS`; `cleanup` imports it |
 | `mergeproof.py` | the proof that one exact commit is merged (`prove`: `ancestor`, `request` or `patch`), the targets as the host has them (`targets`, `host_tip`) and `Unread` for what nobody can read now; it imports `common` and `remotes`; `removal` imports it |

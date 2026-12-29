@@ -27,8 +27,8 @@ Nothing goes that can hold work:
   session that works, that another record uses
   (`placeuse`) or that this command runs in.
 
-An empty folder and the entry of a missing folder hold nothing, so they go first, also when the branch
-stays. The worktree goes without --force. The remote branch goes with a lease, and the local one with
+A folder with no file (empty, or with empty folders only) and the entry of a missing folder hold
+nothing, so they go first, also when the branch stays. The worktree goes without --force. The remote branch goes with a lease, and the local one with
 `git update-ref -d <ref> <tip>`: each stays when its tip moved. A kill between two of the parts is
 finished by the same command, also when the target of the proof is gone: the entry of the creation
 record keeps the proof and the tips.
@@ -40,6 +40,7 @@ Layer: it imports `common`, `creation`, `mergeproof`, `placeuse`, `backlog`, `fl
 `layout`, `remotes`, `routerlog`, `steps` and `worktree`. `cleanup` imports it.
 """
 import os
+import stat
 import subprocess
 from pathlib import Path
 
@@ -155,6 +156,31 @@ def log_once(flow, kind, branch, text, reason):
 
 
 # the removal ---------------------------------------------------------------------------------
+
+def real_folder(path):
+    """True for a folder that is no link and no junction."""
+    found = os.lstat(path)
+    reparse = getattr(found, 'st_file_attributes', 0) & 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
+    return stat.S_ISDIR(found.st_mode) and not reparse
+
+
+def holds_no_file(folder):
+    """True when the folder holds folders only, at any depth. A link counts as a file."""
+    with os.scandir(folder) as found:
+        inside = [entry.path for entry in found]
+    # the files of this level first: a worktree has `.git` here, so no walk goes into its tree
+    return all(map(real_folder, inside)) and all(map(holds_no_file, inside))
+
+
+def remove_folders(folder):
+    """Remove a folder that holds no file, with `rmdir` only: a file that comes now stays."""
+    with os.scandir(folder) as found:
+        inside = [entry.path for entry in found]
+    for path in inside:
+        if real_folder(path):
+            remove_folders(path)
+    os.rmdir(folder)
+
 
 class Removal:
     """One try to remove the worktree and the branches of merged work: `read`, and then `run` under
@@ -348,7 +374,8 @@ class Removal:
             self.no(REUSED, 'the flow did not make the worktree')
             return
         try:
-            self.empty = os.path.isdir(self.folder) and not os.listdir(self.folder)
+            self.empty = os.path.isdir(self.folder) and real_folder(self.folder) \
+                and holds_no_file(self.folder)
         except OSError as exc:
             self.no(UNREAD, f'cannot read the folder: {exc.strerror or exc}')
             return
@@ -409,7 +436,7 @@ class Removal:
         did, problem = self.there, None
         if self.there and self.empty:
             try:
-                os.rmdir(self.folder)
+                remove_folders(self.folder)
             except OSError as exc:
                 problem = f'cannot delete the empty folder: {exc.strerror or exc}'
         elif self.there:

@@ -38,17 +38,23 @@ the next safe point, and a decision model revises the plan
 resume) is only the fallback: for a run with no flow, or when `change add`
 refuses and says to use it.
 
+A pause or a resume of a whole flow needs CLI 1.3.0 or newer. Run
+`AP --version` first ("Pause and Resume a Flow"). With an older CLI, give the
+upgrade step of [install.md](../../autopilot-setup/references/install.md).
+
 | User asks | Action |
 |---|---|
 | "What is it doing?", "how far is it?" | Answer from the last report: `tasks`, the last `updates`, and `activity` in plain words |
 | "What did it build so far?", "explain task 3" | Read the run branch and the plan. Explain and summarize the changes ("Reports for the User" in `report.md`). The run continues |
-| "Run the tests", "does it build?" | Not in the working tree while the runner uses it. Say what the last task's tests reported (from the log), or pause after the task and run them |
-| "Fix X", "change this code" | In a flow: `AP change add`, then post its update lines. The fallback: add X as a new task at the end of the plan (the runner builds it; plan edits wait for a safe point), or pause after this task, fix it on the branch, commit, resume |
-| "Change task N", "skip task N", "add a task" | In a flow: `AP change add`, then post its update lines. The fallback: pause after this task, revise per `plan-revision.md` (mark a skipped task's boxes done with a note, never delete finished work), show the diff, resume |
+| "Run the tests", "does it build?" | Not in the working tree while the runner uses it. Say what the last task's tests reported (from the log), or stop after the task and run them |
+| "Fix X", "change this code" | In a flow: `AP change add`, then post its update lines. The fallback: add X as a new task at the end of the plan (the runner builds it; plan edits wait for a safe point), or stop after this task, fix it on the branch, commit, resume the run |
+| "Change task N", "skip task N", "add a task" | In a flow: `AP change add`, then post its update lines. The fallback: stop after this task, revise per `plan-revision.md` (mark a skipped task's boxes done with a note, never delete finished work), show the diff, resume the run |
 | A task that is not a step and not a plan change ("look into this warning", "fix it in the other repository") | Side work: `AP side start`, then a background subagent ("Side Work" in `orchestrator.md`). The chat edits no file of the flow, and the watch of the flow goes on |
-| "Use another model for the rest" | Pause after this task, change the router or runner setting (`autopilot-setup` reconfigure, or a runner flag on resume), resume |
-| "Pause", "stop after this task" | `AP stop <session> --after-task`; "never mind" → `AP stop <session> --cancel` |
-| "Resume", "continue" | `AP resume <session>` (a run or a plan session), then watch the new session |
+| "Use another model for the rest" | Stop after this task, change the router or runner setting (`autopilot-setup` reconfigure, or a runner flag on resume), resume the run |
+| "Stop after this task" | `AP stop <session> --after-task`; "never mind" → `AP stop <session> --cancel` |
+| "Pause" (the whole flow) | `AP flow pause --flow <flow>` ("Pause and Resume a Flow") |
+| "Resume", "continue": a paused or stopped flow | `AP flow resume --flow <flow>` ("Pause and Resume a Flow"), then `AP flow next --flow <flow>` |
+| "Resume", "continue": one stopped run of an active flow, or a run with no flow | `AP resume <session>` (a run or a plan session), then watch it |
 | "I changed the account", "I logged in again" | Start `AP next <session> --catch-up` (a flow: `AP flow next --flow <flow>`) in the background. It moves the work to the new account ("After an Account Change") |
 | "Stop now" | `AP stop <session>`: immediate; the current task may be left half done (the next resume redoes it) |
 | "Skip the external review" | `AP skip-review <session>` |
@@ -319,6 +325,101 @@ Only `flow next` counts as a watching chat. A stop or a resume of one story
 goes through the same commands as in v1 (`stop <session> --after-task`,
 `resume`), run by the chat.
 
+## One Final Pull Request
+
+Each flow has one final pull request. The owner merges only that request into
+the base branch. The driver merges each story request into `epic/<slug>`. So
+do not ask the owner to merge a story request. A SIMPLE flow has only the
+request of its run.
+
+## Pause and Resume a Flow
+
+Run `AP --version` first. A pause and a resume of a flow need CLI 1.3.0 or
+newer. For an older CLI (1.1.0 and 1.2.0), give the user the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI".
+Give no other command for a pause of the whole flow:
+`AP stop <session> --after-task` stops one run only, and the conductor can
+start other stories.
+
+```
+active ── flow pause ──► pausing ──► paused ───┐
+active ── flow stop ───► stopping ─► stopped ──┤
+   ▲                                           │
+   └─────────────── flow resume ───────────────┘
+```
+**Note:** `pausing` and `stopping` wait for the runners. Only the owner
+resumes a `paused` or `stopped` flow. The flow keeps its ID.
+
+`AP flow pause --flow <flow> [--reason T]` pauses an `active` flow. No new
+runner, story or side task starts. Each runner finishes its current task
+(during a review, the current review round). `flow next` then shows
+`FLOW ... → paused`.
+
+| The flow keeps | After `flow pause` | After `flow stop` |
+|---|---|---|
+| Branches, worktrees, plans, sessions, decision log | yes | yes |
+| Open questions | yes, and no timer ends one | no, they are cancelled |
+| Change requests | yes | no, the open ones are refused |
+| Side tasks | yes | no, the running ones are stopped |
+
+**Note:** a pause loses no work. A stop ends the questions, the changes and
+the side tasks.
+
+`AP flow resume --flow <flow>` continues a `paused` or `stopped` flow. Run it
+only when the owner asks. Then watch with `AP flow next --flow <flow>`.
+
+- Each runner session that the pause or the stop ended goes on one time,
+  with a new session ID. A removed worktree of the flow is made again.
+- These sessions do not go on: a run that the user stopped with `AP stop`, a
+  decision model, and a session of a story that is done, failed or blocked.
+- The conductor asks again each question whose old answer does not count,
+  such as the answer that stopped the flow. Each timer starts again.
+- It discards no uncommitted change.
+- Tell the user each entry of `refused_sessions`, `changed_worktrees`,
+  `refused_changes` and `stopped_side_tasks` of the output. A refused change
+  and a stopped side task do not start again.
+
+| The flow is | `flow resume` |
+|---|---|
+| `paused` or `stopped` | continues it |
+| `pausing` or `stopping` | refuses: wait, then run it again |
+| `active` | refuses: watch it with `flow next` |
+| `done` | refuses: start a new flow only when the owner asks |
+| with a merged final request, one that the driver cannot read now, a lost `epic/<slug>` branch, or taken over by another flow | refuses and gives the reason |
+
+**Note:** a refusal changes nothing.
+
+## Clean-up of Merged Work
+
+The driver removes worktrees and branches that a merge made useless. Run
+`AP --version` first: the sequence below needs CLI 1.3.0 or newer ("Clean-up
+of Merged Work" in `driver.md`).
+
+```
+story merged into epic/<slug> ──► the story worktree and branches go      (design merge)
+side work merged ───────────────► the side worktree and branches go       (before the final
+      │                                                                    request and at each end)
+      ▼
+final request opens ──► its branch and worktree stay
+      │  the owner merges it
+      ▼
+the epic branch and worktree go (SIMPLE: those of the run)                (watchdog, or flow cleanup)
+```
+**Note:** each removal needs a merge proof of the exact commit, and a record
+that the flow made the work. All other work stays. The final report gives the
+reason and the step of the owner.
+
+- Before the merge of the final request, a story that is not `done` stays.
+- A side task that is not `done` always stays.
+- A stop answer of the user, `flow stop` and `flow pause` start no clean-up.
+- A closed final request, or one that nobody can read, removes nothing more.
+- After the merge of the final request, run `AP --version`. With CLI 1.3.0 or
+  newer, run `AP flow cleanup --flow <flow>`, or let the watchdog do it. With
+  an older CLI, a SIMPLE flow keeps `AP flow cleanup`. An epic gets the
+  upgrade step of
+  [install.md](../../autopilot-setup/references/install.md), and no clean-up
+  command ("After the Merge of the Final Request" in `orchestrator.md`).
+
 ## Stop a Whole Flow
 
 ```
@@ -345,7 +446,12 @@ Both forms report `stopping` while a Git command of the flow still runs.
 
 After `flow stop`, the chat has nothing more to stop: the conductor stops its
 sessions and ends. `flow next` reports `FLOW stopping → stopped` when no
-claim and no live session is left. Then write the final report. A stopped
-flow does not start again: start a new flow for the remaining work. A new flow does not take over the
-`epic/<slug>` branch: merge its finished stories first, then write the
-remaining stories as an epic with another slug.
+claim and no live session is left. Then write the final report.
+
+A stopped flow can continue. Run `AP --version` first. With CLI 1.3.0 or
+newer, `AP flow resume --flow <flow>` continues it ("Pause and Resume a
+Flow"). With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI".
+Start a new flow only when the owner asks. A new flow takes the
+`epic/<slug>` branch only through a takeover ("Take Over an Epic" in
+`recovery.md`), which needs CLI 1.3.0.

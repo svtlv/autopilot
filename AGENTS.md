@@ -61,6 +61,7 @@ These rules apply to all skills in `plugin/skills/`:
 - **Worker path:** No document under `plugin/skills/` names the old worker path: the conductor runs each step.
 - **CLI calls:** A skill finds the CLI only through the finder: it runs `find_cli.py where` once, from the active skill folder, and then runs the printed absolute path as `AP`. No skill or document of `plugin/` names `cli/autopilot.py` or any other `python3 <path>` form. A hook runs only the path of the finder (`find_cli.py run hook <event>`). Read the accepted CLI versions only through the finder.
 - **Contract:** Each CLI command or option that a document of `plugin/` uses has an entry in `CONTRACT` of `tests/test_plugin_contract.py`. Add the entry in the same change as the document. The test fails on a use with no entry and on an entry with no use.
+- **Older CLI:** A command of CLI 1.3.0 (`flow pause`, `flow resume`, `flow cleanup`, `flow rebuild`, `--take-over`) needs `AP --version` and `1.3.0` before it in the same section. The section names the upgrade step of `install.md`. Text that is no instruction gets an entry with its reason in `EXCEPTIONS` of `tests/test_plugin_find_cli.py`. The test fails on a late check and on an entry with no use.
 - **Host capabilities:** Resolve helper paths from the active skill location. Use the host-native shell, file, question and asynchronous-process tools. Do not assume that Claude background-task notifications exist in Codex.
 
 ## Plan Rules

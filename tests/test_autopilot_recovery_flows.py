@@ -72,14 +72,22 @@ class RecoveryFlows(EndGitCase):
     def report(self):
         return self.ap('report', '--flow', self.flow)
 
+    def notes_of(self, report):
+        """The problem rows of the report but the ones of the clean-up, which have no tries."""
+        return [row for row in report['problems'] if row['class'] != 'cleanup']
+
+    def kept_of(self, report):
+        """The subjects of the problem rows of the clean-up."""
+        return sorted(row['subject'] for row in report['problems'] if row['class'] == 'cleanup')
+
     def problems_of(self, report):
-        """[(class, story, state)] of the problems of the report. Each one has its tries and its
-        action, and the action of an open one is a line of the owner."""
-        for row in report['problems']:
+        """[(class, story, state)] of `notes_of`. Each one has its tries and its action, and the
+        action of an open one is a line of the owner."""
+        for row in self.notes_of(report):
             self.assertTrue(row['tries'] and row['count'] and row['action'], row)
             if row['state'] == retry.OPEN:
                 self.assertIn(row['action'], report['owner_actions'])
-        return sorted((row['class'], row['subject'], row['state']) for row in report['problems'])
+        return sorted((row['class'], row['subject'], row['state']) for row in self.notes_of(report))
 
     def assert_final_request(self, report, draft):
         """The report names the one request of the epic, with its draft state."""
@@ -157,8 +165,9 @@ class RecoveryFlows(EndGitCase):
         self.assertEqual(len(FlowCI(self.ci_state).sent), 2)
         self.assertEqual((report['result'], self.problems_of(report)),
                          ('incomplete', [('ci', '1', 'open'), ('runner', '1', 'open')]))
-        for row in report['problems']:
+        for row in self.notes_of(report):
             self.assertIn(one['pr'], row['action'])
+        self.assertEqual(self.kept_of(report), ['1'])  # story 1 waits for a requeue
         [job] = report['ci_retries']
         self.assertEqual((job['story'], job['count'], job['result']), ('1', 3, None))
         self.assertEqual(self.checks_of(report), [
@@ -237,7 +246,8 @@ class RecoveryFlows(EndGitCase):
         report = self.report()
         self.assertEqual((report['pull_request'], self.problems_of(report)),
                          (None, [('publish', '1', 'open')]))
-        [problem] = report['problems']
+        [problem] = self.notes_of(report)
+        self.assertIn('epic', self.kept_of(report))  # a stopped flow keeps its work
         self.assertEqual((problem['count'], report['owner_actions']), (1, [problem['action']]))
         self.assertEqual(problem['action'], reportfacts.RESUME.format(self.flow))
 

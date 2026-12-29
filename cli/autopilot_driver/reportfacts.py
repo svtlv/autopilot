@@ -19,8 +19,9 @@ Rules:
 - The driver has no CI wait for a SIMPLE flow (`checks_unread`). After the end of the flow, it looks
   at the final request only for the clean-up (`cleanwatch`). So an approval that came later is not here.
 - A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
-  problem is that command. The fact of the problem and each missing approval stay. `flow resume`
-  refuses a flow that another one took over (`taken_over`): then the action names that flow.
+  problem is that command, also of a row of the clean-up. The fact of the problem and each missing
+  approval stay. `flow resume` refuses a flow that another one took over (`taken_over`): then the
+  action names that flow.
 - The rows of the clean-up (`cleanfacts`) are in `problems` of the report only. They are no note of
   `retry`, so they change no result and no draft state.
 
@@ -64,14 +65,14 @@ def facts(flow, info):
     notes = retry.problems(flow) if info else {}
     info = info or {}
     problems, left = problem_rows(notes), required_left(rec, info)
+    if info:  # before the next lines: a stopped flow takes no step of the clean-up
+        problems += cleanfacts.problems(info)
     if info.get('state') in flows.STOP_STATES:
         taker = info.get('taken_over')
         action = TAKEN.format(taker) if taker else RESUME.format(flow)
         for row in problems:
             if row['state'] == retry.OPEN:
                 row['action'] = action
-    if info:  # rows of a done flow only: a stopped one gets none
-        problems += cleanfacts.problems(info)
     request = pull_request(info, notes)
     none = None if request else info.get('no_request')
     return {'result': info.get('result'), 'pull_request': request, 'no_request': none,

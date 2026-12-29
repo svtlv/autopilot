@@ -68,7 +68,9 @@ no step: the conductor continues at the step of its record.
 
 A requeue starts the conductor again. When `AP design step <id> --flow <flow>
 --state queued` runs after the conductor ended, the driver opens the flow and
-starts a new conductor. It refuses a paused or stopped flow (use `flow resume` first), a final request that is
+starts a new conductor. It refuses a paused or stopped flow: continue that flow first. For this, run
+`AP --version`. With CLI 1.3.0 or newer, use `flow resume`. With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md). The driver also refuses a final request that is
 merged or cannot be read, and a story that waits for a `failed` or `blocked`
 story. For a request that cannot be read, check the network and the `gh` or
 `glab` login, then run the command again. When a kill stops this, or a
@@ -407,13 +409,15 @@ the rebuilt flow. The upgrade step is in
 ### Take Over an Epic
 
 A new flow can continue the integration branch of an old flow. It keeps the
-same final request. Do this only when the owner asks for it. Else continue a
-paused or stopped flow with `flow resume`.
+same final request. Do this only when the owner asks for it.
 
-The takeover needs CLI 1.3.0. So run `AP --version` first. For a version older
-than 1.3.0, give the user the upgrade step of
+The commands of this part need CLI 1.3.0 or newer. So run `AP --version` first.
+For a version older than 1.3.0, give the user the upgrade step of
 [install.md](../../autopilot-setup/references/install.md), "Autopilot CLI",
 and give no takeover command.
+
+With no request for a takeover, continue a paused or stopped flow with
+`flow resume`.
 
 ```
 AP flow rebuild --flow <new ID> --epic epic/<slug> --take-over [--base B]

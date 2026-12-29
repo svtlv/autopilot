@@ -193,6 +193,27 @@ Made by an autopilot run (<session>), <executor> through <router or direct>.
 Leave out the logs and the model table. A run that did not finish says
 which task stopped and why, at the top.
 
+## The Left Line
+
+A complete flow can end with only its final request left. Then write one line
+below **Owner actions**, with `pull_request.url` and the `worktree` of the row:
+
+`**Left:** the final pull request <url> and its worktree <path>. Nothing else of the flow is left.`
+
+Write it only when all of these are true:
+
+- `result` is `complete`.
+- `pull_request` is set.
+- The request is not merged: `merged` of the row below is not true, and nothing
+  said that the owner merged it.
+- No entry of `problems` has the class `cleanup`.
+- Only one `cleanup` row has a `state` that is not `removed`. Its `subject` is
+  `epic` or `simple`. Its `branch` is the branch of the final request
+  (`design.branch` of an epic, `git.branch` of a SIMPLE flow). Its `worktree` is
+  set, and `worktree` is in its `left`.
+
+Write no line when `cleanup` is empty or absent.
+
 ## Layout
 
 ```
@@ -200,9 +221,15 @@ which task stopped and why, at the top.
 
 **Result:** done | partly done | failed | stopped · <branch> · <N> commits · <duration> · `complete` or `incomplete` (`result`; omit when null)
 **Owner actions:** one line for each entry of `owner_actions`, none skipped, with its full command or link; "None." when the list is empty
+**Left:** only when "The Left Line" permits it
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
 **Pull request:** <link> into <base> (a draft or ready, with `pull_request.reason`) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
-**Worktree:** <path> (kept for review), then what removes it: for a flow with a pull request, "the driver removes it after the merge" when the report has the field `cleanup`, else `AP flow cleanup --flow <flow>` after the merge; for each other run, `git worktree remove <path>`. Only for a run in a new worktree
+**Worktree:** <path> (kept for review), then what removes it. Only for a run in a new worktree:
+  - a flow with a pull request, report with the field `cleanup`: "the driver removes it after the merge"
+  - a flow with a pull request, report with no field `cleanup`: run `AP --version`, the CLI is older than 1.3.0.
+    A SIMPLE flow gets `AP flow cleanup --flow <flow>` after the merge. An epic gets the upgrade step
+    ("Autopilot CLI" in `../../autopilot-setup/references/install.md`) and no clean-up command
+  - each other run: `git worktree remove <path>`
 **Account change:** <time> · <old> → <new> · <stage>, <stories> · <N> sessions moved; one line for each entry of `switches`, none when the list is empty
 **Limit wait:** <waited_min> min · <armed> → <fired> · <reason>; one line for each entry of `waits` ("did not fire" in place of the minutes and the fire time when `fired` is null), none when the list is empty
 **Decided without you:** <N> decisions. Review them below.
@@ -260,8 +287,8 @@ iteration) lists each distinct model in time order, for example
 "Chosen by" is `how`: agrouter, the config key and file, a run flag, or the
 CLI default; a selection with `fallback` says "router fallback" and why.
 A step with no selection says "no agrouter selection logged"; never guess
-a model. Only when `router_log.found` is false (no agrouter, or no
-`log_dir`) take the models from `task_log` and `steps`, and say once
+a model. Only when `router_log.found` is false (no agrouter, or no log
+file) take the models from `task_log` and `steps`, and say once
 "models from the runner output: agrouter log not found".
 
 Take Status, Minutes and Commit from each run session's `task_log`. "What
@@ -299,10 +326,24 @@ When `required_left` is not empty, add this table. An entry with the state
 `approval` is a missing approval.
 | Story | Missing item | State |
 
-When `cleanup` is not empty, add this table. Work is the subject with the names of
-"Problems". Merged is "yes", "no" or "not known". State is "removed", "kept" or "the
-result of the flow". A kept row that needs the user is also in "Problems".
-| Work | Branch | Merged | State | Reason |
+When `cleanup` is not empty, add this short table, one row for each entry.
+| Work | Made for | Removed | Merged | State |
+Work is the subject, as in "Problems", with the `branch`. Made for is
+`made_for`: why the flow made it. Merged is "yes", "no" or "not known"
+(`merged` is null). State is "removed", "kept" or "the result of the flow".
+Removed names the parts that are gone:
+- a `removed` row: the worktree with its path (when the row has one) and the
+  local branch
+- a `kept` or `deliverable` row: the parts in `left` remain. Name the worktree
+  only when the row has one and `left` does not name it. Name the local branch
+  only when `left` does not name it. With no part to name, write "nothing"
+Do not call a remote branch removed only because `left` does not name it. A row
+can have only the remote branch left.
+
+Each worktree or branch that stays is in "Problems", with its reason and the
+step of the owner (for a `done` or stopped flow). The only exception is the
+expected final work: the branch of the recorded final request that the request
+still needs, before its merge. Give its `reason` in State.
 
 ## Decision models
 One row for each entry of `decision_starts`, oldest first:

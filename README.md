@@ -7,15 +7,15 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.2.0 | Tag `v1.2.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.20.0 | No tag. A merged version bump is a release. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.3.0 | Tag `v1.3.0`. Install it with Homebrew or an install script. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.21.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.20.0 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.21.0 (skills) ──calls─┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.2.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.3.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.20.0 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.21.0 |
 
 ### [autopilot](./plugin/)
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.2.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.2.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.3.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.3.0`.
 
 ### Install the Plugin
 
@@ -111,7 +111,7 @@ You can run a flow from a terminal or from a chat. Both use the same CLI and the
 
 **Note:** in a chat, the setup is part of the first task. In a terminal, you run it first. A flow that a chat started can move to a terminal with `autopilot flow watch --flow <id>`, and back.
 
-**Terminal:** run `autopilot setup` once for the repository. A terminal start does not open the setup: when a required item is missing, it starts nothing and names each fix. After the setup, `autopilot flow start --watch --task "<task>"` starts a flow and asks its questions in the terminal. `autopilot flow watch --flow <id>` watches a flow that exists, also one that a chat started. `Ctrl+C` ends the watch only, and the flow goes on. To hold a flow, run `autopilot flow pause --flow <id>` (each runner finishes its current task) or `autopilot flow stop --flow <id>`. To continue it, run `autopilot flow resume --flow <id>`: the flow keeps its branches, worktrees and sessions. These two new commands need a CLI that has them. In a checkout, `autopilot` is [`cli/autopilot`](./cli/autopilot). See [The Terminal Path](./plugin/README.md#the-terminal-path).
+**Terminal:** run `autopilot setup` once for the repository. A terminal start does not open the setup: when a required item is missing, it starts nothing and names each fix. After the setup, `autopilot flow start --watch --task "<task>"` starts a flow and asks its questions in the terminal. `autopilot flow watch --flow <id>` watches a flow that exists, also one that a chat started. `Ctrl+C` ends the watch only, and the flow goes on. To hold a flow, run `autopilot flow pause --flow <id>` (each runner finishes its current task) or `autopilot flow stop --flow <id>`. To continue it, run `autopilot flow resume --flow <id>`: the flow keeps its branches, worktrees and sessions. `flow pause` and `flow resume` need CLI 1.3.0 or newer. In a checkout, `autopilot` is [`cli/autopilot`](./cli/autopilot). See [The Terminal Path](./plugin/README.md#the-terminal-path).
 
 **Chat:** run `/autopilot:autopilot <task>` in Claude Code, or `$autopilot <task>` in Codex. You do not have to run the setup first. Autopilot checks it before each new task. When a required item is missing, it offers to run the setup, and then it continues with your task. When the setup is complete, the task starts.
 

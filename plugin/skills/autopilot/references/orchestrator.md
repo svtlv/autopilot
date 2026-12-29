@@ -139,7 +139,8 @@ local", "open it as a draft"), record it at once with
 
 Run `AP flow next --flow <flow>` in the background (Bash timeout
 7200000 ms) and end the turn. Run it again after each return. It holds
-the flow watcher lease and returns when the flow needs the chat. Routine
+the flow watcher lease and returns when the flow needs the chat. Do not run
+it again after `FLOW done` or after a `FLOW ... → paused` line. Routine
 updates (task, review and plan rounds, commits) come together: with the next
 important event, or after 30 minutes ("Grouped Updates" in `driver.md`).
 
@@ -184,6 +185,7 @@ sentences are below it. The question is the last part.
 | `LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). Ask nothing, also for a far reset: the driver waits and goes on at the reset. The line is outside the block. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
+| `FLOW ... → paused` | The flow is paused, and the watch ends: do not run `flow next` again. Tell the user that "continue" resumes the flow. When the owner asks, run `AP --version` first. With CLI 1.3.0 or newer, run `AP flow resume --flow <flow>`, then start the watch again ("Pause and Resume a Flow" in `control.md`). With an older CLI, give the upgrade step of [install.md](../../autopilot-setup/references/install.md). A side task that still runs gives its result through the notification of its subagent. The line is outside the block. |
 | `FLOW stopping → stopped` | The flow stopped. Write the final report, with the `owner_actions` and the `problems` of `AP report` ("End the Flow"). The line is outside the block. |
 | `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
 | `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases, with the `owner_actions` and the `problems` of `AP report`. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
@@ -467,7 +469,7 @@ runs the command of an item or asks the user. A lost conductor gives a
 | `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. Run `flow next` again until `FLOW done` or `FLOW stopping → stopped`. To continue the flow before its end, read `conductor.log` (the line names it), fix the cause, then run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. For a lost conductor, and for an ended flow that must open again (a queued story, or a reopening that a kill stopped), the command is `AP flow conduct --flow <flow>`: run it in the background, like the `refused` row. A second start is harmless (the process lock). |
 | `BLOCKED` | The reason is `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. Do the step below it. It needs the user ("Exact Resume Lost" in `recovery.md`). |
-| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or a CLI older than 1.3.0 rebuilt it. No conductor runs it, and no chat worker starts. With CLI 1.3.0 or newer (`AP --version`), run `AP flow rebuild --flow <flow>` first. For a rebuilt flow, it writes the record and starts the conductor (result key `conductor`): run `flow next` again. For each other flow, it changes nothing. Then tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand ("A CLI Older Than 1.3.0" in `recovery.md`). |
+| `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or a CLI older than 1.3.0 rebuilt it. No conductor runs it, and no chat worker starts. With CLI 1.3.0 or newer (`AP --version`), run `AP flow rebuild --flow <flow>` first. For a rebuilt flow, it writes the record and starts the conductor (result key `conductor`): run `flow next` again. For each other flow, it changes nothing. Then tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand ("A CLI Older Than 1.3.0" in `recovery.md`). With an older CLI, also give the upgrade step of [install.md](../../autopilot-setup/references/install.md). |
 
 On `nothing to recover` with another reason, run `flow next` again: it
 reports a lost session after 3 minutes. Write no command by hand and add no
@@ -588,6 +590,20 @@ A `complete` flow can have entries of the class `cleanup` in `problems`: work th
 stays. They do not change the result. Put their actions in **Owner actions**. Do not
 run these commands: the user decides.
 
+When only the final request is left, the report has one "what is left" line
+below **Owner actions** ("The Left Line" in `report.md`):
+
+`**Left:** the final pull request <url> and its worktree <path>. Nothing else of the flow is left.`
+
+Write it only when all of these are true:
+
+- `result` is `complete`, `pull_request` is set and the request is not merged.
+- No entry of `problems` has the class `cleanup`.
+- Only one `cleanup` row is not `removed`. It is `epic` or `simple`, it has the
+  branch of the final request, and `worktree` is in its `left`.
+
+Write no line when `cleanup` is empty or absent.
+
 | Flow | `complete` | `incomplete` |
 |---|---|---|
 | Epic | Each story is merged, and the final request can merge: the base is in `epic/<slug>`, no conflict, and its checks permit the merge. `flow next` shows `◆ ready to merge: <request>`. A line that ends in `: merged` means that the owner merged the request already: ask for no merge | The final request is a draft with the list of the open problems. No request when no story is merged, or when the request cannot open |
@@ -640,6 +656,19 @@ On "stop", run `AP flow stop --flow <flow>`. On "stop after the current
 task", add `--after-task`. The conductor stops its sessions and ends. See
 "Stop a Whole Flow" in `control.md`.
 
+For "pause" or "continue" of the whole flow, run `AP --version` first. Both
+need CLI 1.3.0 or newer:
+
+| The user says | Do |
+|---|---|
+| "pause" | `AP flow pause --flow <flow>`, then watch until `FLOW ... → paused` |
+| "continue", for a paused or stopped flow | `AP flow resume --flow <flow>`, then `AP flow next --flow <flow>` |
+
+**Note:** with an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI",
+and no other command. Start a new flow only when the owner asks. See "Pause
+and Resume a Flow" in `control.md`.
+
 ## Reattach
 
 A new chat finds the flows of the repository with `AP flow list --active`
@@ -652,6 +681,13 @@ after a lost network: run `AP flow recover --flow <flow>` first ("Sleep and
 Network Loss" in `recovery.md`). The line `(its conductor stopped)` comes
 after `conductor_retries` (5 by default) restarts of the conductor with no
 progress. The driver then ends the flow ("Recover the Flow").
+
+The `--active` list has no paused or stopped flow. `AP flow list` without
+`--active` shows each flow with its `state`. Do nothing with a `paused` or
+`stopped` flow until the owner says "continue". Then run `AP --version` first.
+With CLI 1.3.0 or newer, run `AP flow resume --flow <flow>`, then
+`AP flow next --flow <flow>`. With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md).
 
 When a flow that must exist is not in the list, its state can be lost.
 Follow "A Lost State Folder" in `recovery.md`: a flow command with its ID
