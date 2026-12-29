@@ -4,7 +4,7 @@
 
 This plan adds two commands: `flow pause` and `flow resume`. `flow resume` continues a paused or stopped flow. The flow keeps its ID, epic, branches, worktrees, plans, sessions and decision log.
 
-This is Story 1 of `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`.
+This is Story 1 of `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`.
 
 ```
 flow pause ─► pausing ─► paused ──┐

@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan corrects three publish problems. Source: "### Story 5" of `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`.
+This plan corrects three publish problems. Source: "### Story 5" of `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`.
 
 1. A kill between a publish write and its commit leaves files that hold the epic gate.
 2. The owner merges a request while a publish or a fix is still open.

@@ -16,7 +16,7 @@ story or side work merged ──► before the final request ──► end of th
 
 ## Context
 
-- Epic: `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`, "Story 3", sections 3, 5 and 7.
+- Epic: `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`, "Story 3", sections 3, 5 and 7.
 - Files involved: `cli/autopilot_driver/cleanup.py`, `steps.py`, `designstart.py`, `runcmd.py`, `side.py`, `sideplace.py`, `supervisor/launch.py`, `rebuild.py`, `epicmerge.py`, `conductepic.py`, `conductsimple.py`, `flowend.py`, `flowdone.py`, `flowreopen.py`, `flowresume.py`, `publish.py`, `prhost.py`, `epicdirty.py`, `endpass.py`, `conductgiveup.py`, `gitlock.py`, `watchdog.py`, `retrykeys.py`, `retry.py`, `reportfacts.py`, `termreport.py`, the plugin documents, `AGENTS.md`.
 - Related patterns: `remove_work` and `remove_side` (checks first, then removal), `git_lock`, `steps.owner_problem`, `prhost.proof`, `sessionstop.stop`, the watchdog child command.
 - Size limit: a module has at most 600 lines. `flows.py`, `steps.py`, `watchdog.py`, `conductor.py` and `cli.py` are near it. Put new code in new modules.

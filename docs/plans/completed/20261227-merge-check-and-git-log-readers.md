@@ -2,7 +2,7 @@
 
 ## Overview
 
-This plan is Story 6 of the epic `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`. It fixes two backlog items.
+This plan is Story 6 of the epic `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`. It fixes two backlog items.
 
 1. `publish` saves the readiness of the published commit in the story record. `design merge` then takes a stopped story that is ready.
 2. Each `git log` call that the driver parses passes `--no-show-signature`.

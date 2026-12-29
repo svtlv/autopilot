@@ -2,7 +2,7 @@
 
 ## Overview
 
-This is Story 4 of `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`. It closes three backlog items.
+This is Story 4 of `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`. It closes three backlog items.
 
 - `flow rebuild` writes a conductor record and starts the conductor. The conductor continues each story.
 - The end pass of a lost conductor stops the flow after a rejected design review.

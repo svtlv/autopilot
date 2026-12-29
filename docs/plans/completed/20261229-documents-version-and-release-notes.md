@@ -6,7 +6,7 @@ This plan documents the pause, the resume, the one final request and the clean-u
 
 ## Context
 
-- Design: `docs/designs/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`, "### Story 7".
+- Design: `docs/designs/completed/20261227-resume-a-stopped-flow-with-one-final-pull-request.md`, "### Story 7".
 - Plugin documents: `plugin/skills/autopilot/SKILL.md`, and `control.md`, `orchestrator.md`, `driver.md`, `report.md`, `recovery.md` in its `references/`.
 - Code: `termreport.py`, `cleanfacts.py`, `reportfacts.py` and `data/VERSION` in `cli/autopilot_driver/`.
 - Tests: `tests/test_autopilot_report.py`, `tests/test_autopilot_mergeproof.py`, `tests/test_plugin_contract.py`, `tests/test_plugin_find_cli.py`.
