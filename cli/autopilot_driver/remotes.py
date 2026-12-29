@@ -277,11 +277,12 @@ def git_remote(folder, recorded=None):
     return remote, remote_url(folder, remote)
 
 
-def git_config_env(key, value):
+def git_config_env(key, value, env=None):
     """The environment that adds one config entry to a Git command (Git 2.31 or newer)."""
-    count = os.environ.get('GIT_CONFIG_COUNT') or ''
+    env = os.environ if env is None else env
+    count = env.get('GIT_CONFIG_COUNT') or ''
     n = int(count) if count.isdigit() else 0
-    return {**os.environ, 'GIT_CONFIG_COUNT': str(n + 1), f'GIT_CONFIG_KEY_{n}': key,
+    return {**env, 'GIT_CONFIG_COUNT': str(n + 1), f'GIT_CONFIG_KEY_{n}': key,
             f'GIT_CONFIG_VALUE_{n}': value}
 
 
@@ -293,6 +294,16 @@ def pinned_target(url):
     # in the process list and splits at the first `=`.
     target = f'autopilot-push-{secrets.token_hex(8)}:'
     return target, git_config_env(f'url.{url}.insteadOf', target)
+
+
+def untracked_target(url):
+    """`pinned_target` for a push that changes no remote-tracking ref. After a push to a URL, Git
+    2.56 changes the ref of the one configured remote that pushes there, whatever its value. With
+    two matching remotes it changes none, so the environment adds two."""
+    target, env = pinned_target(url)
+    for n in (1, 2):
+        env = git_config_env(f'remote.{target[:-1]}-{n}.url', target, env)
+    return target, env
 
 
 def push_target(folder, remote):

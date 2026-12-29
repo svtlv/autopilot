@@ -96,7 +96,7 @@ class RemoveSide(CleanCase):
                 before = len(self.decisions())
                 self.clean(sid)  # the same result adds no second line
                 self.assertEqual(len(self.decisions()), before)
-                self.assertIn(f'Kept the worktree {folder.as_posix()}', self.decisions()[-1]['text'])
+                self.assertIn(f'Kept the worktree {folder}', self.decisions()[-1]['text'])
 
     def test_a_config_copy_that_cannot_be_deleted_keeps_the_worktree(self):
         sid, folder, branch = self.worktree_task()

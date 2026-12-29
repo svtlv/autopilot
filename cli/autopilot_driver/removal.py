@@ -51,7 +51,7 @@ from .gitlock import places_lock
 from .ini import router_log_path
 from .layout import inside
 from .placeuse import SESSION, UNREAD, USED  # noqa: F401  (the reason codes are all here)
-from .remotes import pinned_target, push_place, push_urls, remote_sha, tracking_ref
+from .remotes import push_place, push_urls, remote_sha, tracking_ref, untracked_target
 from .routerlog import KEPT_LOG
 from .steps import git, tail, untracked_configs
 from .worktree import RUNNER_PROGRESS, branch_owner, porcelain_paths, worktrees
@@ -465,7 +465,7 @@ class Removal:
     def delete_remote(self):
         """Delete the remote branch at the URL that `read` saw: the name of the remote can mean
         another one now. False with the reason when the branch is still there."""
-        target, env = pinned_target(self.url)
+        target, env = untracked_target(self.url)
         self.move('deleting')  # a kill leaves this: then nobody knows if the delete arrived
         # the lease: a branch that moved since the check stays
         code, msg = git(self.repo, 'push', f'--force-with-lease=refs/heads/{self.branch}:'
@@ -479,7 +479,7 @@ class Removal:
                     f'git push {self.remote} --delete {self.branch} failed: {tail(msg)}',
                     'remote_branch', 'local_branch')
             return False
-        # a push to a URL leaves the tracking ref of the remote. It goes only when it is of this
+        # this push leaves the tracking ref of the remote. It goes only when it is of this
         # repository, and only with the deleted commit
         ref = tracking_ref(self.repo, self.remote, self.branch, self.place)
         if ref:
