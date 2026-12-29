@@ -46,6 +46,14 @@ class SyncCase(EpicRepo):
         git(self.repo, 'push', '-q', 'origin', self.branch)
         return git(self.repo, 'rev-parse', 'HEAD')
 
+    def push_from_clone(self, branch):
+        """A commit on the branch of the remote that this repository does not have."""
+        clone = Path(self.tmp.name) / f'clone-{branch.replace("/", "-")}'
+        git(self.repo, 'clone', '-q', '-b', branch, str(self.remote), str(clone))
+        tip = self.work(clone, {f'{clone.name}.txt': 'x\n'}, 'from a clone')
+        git(clone, 'push', '-q', 'origin', branch)
+        return tip
+
     def head(self):
         return git(self.wt, 'rev-parse', 'HEAD')
 
@@ -121,14 +129,6 @@ class Ahead(SyncCase):
         """(the base, the epic branch)."""
         return tuple(epicstory.ahead(self.info(), name) for name in (self.branch, EPIC))
 
-    def push_from_clone(self, branch):
-        """A commit on the branch of the remote that this repository does not have."""
-        clone = Path(self.tmp.name) / f'clone-{branch.replace("/", "-")}'
-        git(self.repo, 'clone', '-q', '-b', branch, str(self.remote), str(clone))
-        tip = self.work(clone, {f'{clone.name}.txt': 'x\n'}, 'from a clone')
-        git(clone, 'push', '-q', 'origin', branch)
-        return tip
-
     def test_a_branch_with_nothing_new_is_not_ahead_and_needs_no_fetch(self):
         self.work(self.wt, {'more.txt': 'more\n'}, 'not pushed')
         with mock.patch.object(remotes, 'fetch_pushed') as fetch:
@@ -160,6 +160,76 @@ class Ahead(SyncCase):
         with mock.patch.object(remotes, 'fetch_pushed', return_value=(1, 'no route')):
             self.assertEqual(self.ahead(), (False, None))  # the new commit is not here
         self.assertIsNone(epicstory.ahead({}, EPIC))
+
+
+class Push(SyncCase):
+    """A push of the user to the epic branch: `epicstory.new_push`, `epicstory.push_ends_conflict` and
+    `epicsync.take_push`."""
+
+    def solves(self, known=()):
+        return epicstory.push_ends_conflict(self.info(), known)
+
+    def push_with_the_base(self):
+        """A clone merges the base into the epic branch and pushes it."""
+        clone = Path(self.tmp.name) / 'clone-solution'
+        git(self.repo, 'clone', '-q', '-b', EPIC, str(self.remote), str(clone))
+        git(clone, 'merge', '-q', '--no-ff', '-m', 'merge the base', f'origin/{self.branch}')
+        git(clone, 'push', '-q', 'origin', EPIC)
+        return git(clone, 'rev-parse', 'HEAD')
+
+    def test_a_head_that_the_driver_knows_is_no_push(self):
+        head = self.head()
+        self.assertFalse(epicstory.new_push(self.info(), {head}))
+        self.assertFalse(epicstory.new_push(self.info(), None))
+        self.assertTrue(epicstory.new_push(self.info(), {'another'}))
+        self.work(self.wt, {'mine.txt': 'mine\n'}, 'not pushed')
+        self.assertFalse(epicstory.new_push(self.info(), {head}))
+        self.assertFalse(epicstory.new_push({}, set()))
+
+    def test_only_a_push_with_the_base_and_the_local_head_ends_a_conflict(self):
+        self.move_base({'base.txt': 'base\n'})
+        self.assertFalse(self.solves())  # equal heads, and the base is not in the branch
+        self.push_from_clone(EPIC)
+        self.assertFalse(self.solves())  # a push with no base
+        self.push_with_the_base()
+        self.assertTrue(self.solves())
+        self.work(self.wt, {'mine.txt': 'mine\n'}, 'not pushed')
+        self.assertFalse(self.solves())  # the push does not have this commit
+
+    def test_a_solution_in_the_epic_worktree_counts_only_with_a_new_head(self):
+        self.move_base({'base.txt': 'base\n'})
+        self.sync()
+        self.assertTrue(self.solves())
+        self.assertFalse(self.solves({self.head()}))
+        self.assertFalse(self.solves(None))
+
+    def test_a_failed_read_ends_no_conflict(self):
+        self.move_base({'base.txt': 'base\n'})
+        self.push_with_the_base()
+        with mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')):
+            self.assertFalse(self.solves())
+        with mock.patch.object(remotes, 'fetch_pushed', return_value=(1, 'no route')):
+            self.assertFalse(self.solves())
+        self.assertFalse(epicstory.push_ends_conflict({}))
+
+    def test_a_push_goes_in_as_a_fast_forward_only(self):
+        tip = self.push_from_clone(EPIC)
+        self.assertTrue(epicsync.take_push(self.flow, self.info()))
+        self.assertEqual(self.head(), tip)
+        self.assertTrue(epicsync.take_push(self.flow, self.info()))  # it is there already
+        git(self.wt, 'reset', '-q', '--hard', 'HEAD~1')
+        mine = self.work(self.wt, {'mine.txt': 'mine\n'}, 'my own work')
+        with self.assertRaisesRegex(flows.FlowError, 'cannot go into'):
+            epicsync.take_push(self.flow, self.info())
+        self.assertEqual((self.head(), self.remote_sha(EPIC)), (mine, tip))
+
+    def test_a_flow_that_another_one_took_over_takes_no_push(self):
+        before = self.head()
+        self.push_from_clone(EPIC)
+        self.edit_flow_json(self.flow, taken_over='another-flow')
+        with self.assertRaisesRegex(flows.FlowError, 'took over'):
+            epicsync.take_push(self.flow, self.info())
+        self.assertEqual(self.head(), before)
 
 
 class Conflict(SyncCase):

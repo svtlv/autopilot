@@ -10,6 +10,7 @@ fake the host checks (`cihost.read`) and the work of the decision model by hand.
     epic.move_base({'base.txt': 'x\\n'})             # a commit on the base, pushed
     epic.other_epic(files); epic.owner_merges()     # another epic that the owner merges
     epic.clone_pushes(files)                        # a push of the user to the epic branch
+    epic.clone_pushes(files, base=True)             # the same, with the base merged into it
     epic.model_merges()                             # what a fix does: merge the base and push
 
 Every Git call is `check=True`: a failed set-up fails the test where it happens.
@@ -68,10 +69,14 @@ class Epic:
         git(self.case.repo, 'push', '-q', 'origin', self.case.branch)
         return git(self.case.repo, 'rev-parse', 'HEAD')
 
-    def clone_pushes(self, files, message='a push of the user', branch=BRANCH):
-        """A commit on branch that another clone pushes: the repository of the flow does not have it."""
+    def clone_pushes(self, files, message='a push of the user', branch=BRANCH, base=False):
+        """A commit on branch that another clone pushes: the repository of the flow does not have it.
+        base: the commit is a merge of the base, and files has the solution of its conflicts."""
         clone = Path(tempfile.mkdtemp(prefix='clone-', dir=self.case.tmp.name))
         git(clone, 'clone', '-q', '-b', branch, str(self.remote), '.')
+        if base:
+            git(clone, '-c', 'user.name=t', '-c', 'user.email=t@example.org', 'merge', '--no-ff',
+                '--no-commit', f'origin/{self.case.branch}', check=False)
         for name, text in files.items():
             (clone / name).write_text(text, encoding='utf-8')
         git(clone, 'add', '--', *files)

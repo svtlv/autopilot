@@ -50,8 +50,8 @@ Rules:
   question. Only an answer of the owner adds the starts of one attempt to it.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
-- `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
-  a fix of the user). Then the cause is gone, and no model starts.
+- `Try the decision again` first asks `gone`, and then it checks the real state again: the checks can
+  pass now (slow checks, a fix of the user). Then the cause is gone, and no model starts.
 - A decision that gave up can have its commit all the same: a time limit after the commit. So
   `gave_up` reads the real state (`conductprogress`) before it waits for the question, and also for
   a `fixed` that is not merged or has a new request. TAKEN cancels the question. The caller writes
@@ -66,9 +66,9 @@ Rules:
   (`decidecheck.NOT_FINAL`: a lost network). LATER gives the checks back to the CI wait of the caller,
   in the same cycle. A field `ci` that is newer than the start of the model shows that the caller read
   them again.
-- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
-  a delayed retry of its model and before the limit question, and never while a model runs or a
-  question waits. A stop answer comes first.
+- The user can end the cause: `gone` of the caller (a push to the branch). The cycle asks it before
+  each attempt, after an answer that accepts a retry, before a delayed retry of its model and before
+  the limit question, and never while a model runs or a question waits. A stop answer comes first.
 - The model of a conflict only makes and publishes the resolution. It never merges the story: FIXED
   says that the resolution is published (`decidecheck.resolved`), not that its checks pass.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
@@ -375,7 +375,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
     if view.get('state') == decide.UNRECOVERED:
         return conductstop.unrecovered(
             conductor, sid, ref, view, f'{event} decision stopped',
-            lambda found: replied(conductor, sid, event, entry, found, attempt)) or WAIT
+            lambda found: replied(conductor, sid, event, entry, found, attempt, gone)) or WAIT
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':
@@ -387,7 +387,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:
         return attempt() if read_after(story, view) else LATER
-    return gave_up(conductor, sid, event, entry, view, attempt)
+    return gave_up(conductor, sid, event, entry, view, attempt, gone)
 
 
 def newest_record(story, event):
@@ -540,7 +540,7 @@ def takes(flow, sid, event, entry, view):
     return True
 
 
-def gave_up(conductor, sid, event, entry, view, attempt):
+def gave_up(conductor, sid, event, entry, view, attempt, gone=None):
     """The decision gave up. When its commit is there, the caller goes on with it (TAKEN), also when
     a timer answered the question. A fix that the driver found wrong has no question: the next attempt
     starts. Checks that need the user now: USER. Else its driver question decides (`replied`)."""
@@ -554,14 +554,14 @@ def gave_up(conductor, sid, event, entry, view, attempt):
         return TAKEN
     if problem in decidecheck.REFUTED or problem == decidecheck.COMMITTED:
         return attempt()
-    return replied(conductor, sid, event, entry, view, attempt)
+    return replied(conductor, sid, event, entry, view, attempt, gone)
 
 
-def replied(conductor, sid, event, entry, view, attempt):
+def replied(conductor, sid, event, entry, view, attempt, gone=None):
     """Wait for the driver question of the view. `Try the decision again` is the next attempt, or
-    FIXED when the cause is gone now, or TAKEN when the commit is there; each other answer runs the
-    stop path (the user stops the flow, a timer blocks story sid only). A lost decision has no record
-    for the checked commit: CLOSED, so the caller reads the real state."""
+    FIXED when the cause is gone now (first `gone`, see `handle`), or TAKEN when the commit is there;
+    each other answer runs the stop path (the user stops the flow, a timer blocks story sid only). A
+    lost decision has no record for the checked commit: CLOSED, so the caller reads the real state."""
     flow = conductor.flow
     q = conductprompt.find_question(flow, view.get('driver_question'))
     state = fixtries.fail(flow, sid, event, entry)  # the delay counts from here, not the answer
@@ -571,6 +571,8 @@ def replied(conductor, sid, event, entry, view, attempt):
         return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     if state == 'waiting':  # no lookup of the host before the next attempt is due
         return WAIT
+    if gone and gone():
+        return FIXED
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
     if fixed or problem in decidecheck.NEEDS_USER:

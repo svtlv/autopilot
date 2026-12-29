@@ -49,6 +49,8 @@ Rules:
 - A fix model that ended with no result can have made its commit (`conductfix.TAKEN`). The driver
   goes on with it in the same cycle: `land` pushes a merge that the model did not push, and the next
   sync pushes a fix of the checks. A new conflict or failed checks start the next attempt.
+- A push of the user to `epic/<slug>` ends a fix cycle with no model (`conductepicpush`): the driver
+  takes the commit, and the gate reads its checks. For `merge-conflict`, it must end the conflict.
 - `wait` is no failure and no question: an unknown conflict state, checks that still run, a result
   of an older commit, a `none` read during a conflict, and a lost network. A sync or a publish that
   has no network for `network_wait` asks `epic-publish` (`conductpush.offline`).
@@ -81,19 +83,19 @@ Rules:
 - No text holds repository text (only ids, the request, fixed words). None uses `wake.deliver`.
 
 Layer: it imports `ciwait`, `common`, `conductasks`, `conductci`, `conductend`, `conductepicask`,
-`conductepicend`, `conductfix`, `conductpr`, `conductprogress`, `conductprompt`, `conductpush`,
-`conductrec`, `epicdirty`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`, `flowclean`,
-`flowdone`, `flowend`, `flows`, `mergedrequest`, `openmerge`, `publishretry` and `steps`. Only
-`conductstory` imports it.
+`conductepicend`, `conductepicpush`, `conductfix`, `conductpr`, `conductprogress`, `conductprompt`,
+`conductpush`, `conductrec`, `epicdirty`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`,
+`flowclean`, `flowdone`, `flowend`, `flows`, `mergedrequest`, `openmerge`, `publishretry` and `steps`.
+Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
 
 from . import (
-    ciwait, common, conductci, conductend, conductepicask, conductepicend, conductfix, conductpr,
-    conductprogress, conductprompt, conductpush, conductrec, epicdirty, epicready, epicstage,
-    epicstory, epicsync, finalpr, flowclean, flowdone, flowend, flows, mergedrequest, openmerge,
-    publishretry, steps)
+    ciwait, common, conductci, conductend, conductepicask, conductepicend, conductepicpush,
+    conductfix, conductpr, conductprogress, conductprompt, conductpush, conductrec, epicdirty,
+    epicready, epicstage, epicstory, epicsync, finalpr, flowclean, flowdone, flowend, flows,
+    mergedrequest, openmerge, publishretry, steps)
 from .conductasks import (
     CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, UNPROVED, proof_key, write_problem)
 from .conductepicask import ask_epic, epic_record, save_epic, wait_epic
@@ -231,12 +233,21 @@ def cycle(conductor, event, info, files=None, ask=None):
     facts = epicstory.facts(
         info, checks=conductrec.commit(rec, (story['ci'] or {}).get('sha')) if event == CI else None,
         conflicts=conflict_files(info, files) if event == MERGE else None)
+    pushed = []
+
+    def gone():
+        if not pushed and conductepicpush.user_pushed(event, story, info):
+            pushed.append(event)
+        return bool(pushed)
+
     out = conductfix.handle(
         conductor, EPIC, story, event, epicstory.subject(event, info),
-        functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask,
+        functools.partial(conductfix.event_text, event, flow, EPIC, facts), ask, gone,
         prepare=functools.partial(prepare, flow) if event == MERGE else None)
     if out == conductfix.WAIT:
         return None
+    if out == conductfix.FIXED and pushed:  # no decision made this commit, and nobody checked it
+        return conductepicpush.take(conductor, story, info, ask)
     if out == conductfix.TAKEN:  # a new CI record: the sync pushes the commit, then its checks run
         ci = conductci.new(epicstory.pr_of(info), epicstory.head_of(info)) if event == CI \
             else story['ci']

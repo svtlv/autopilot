@@ -156,41 +156,45 @@ the new module `conductepicend.py`. `conductepic.py` has 562 lines now.
 - Modify: `tests/test_autopilot_conductor_epic.py`
 - Delete: `docs/backlog/20261224-autopilot-user-push-to-the-epic-before-try-again.md`
 
-- [ ] In `conductepic.cycle`, give `conductfix.handle` a `gone` for each event of the epic
-- [ ] For `ci-failed`, `gone` is true when `epicstory.ahead(info, branch)` is True (a push from a clone)
-- [ ] It is also true when `epicstory.head_of` equals `epicstory.pushed_head` and differs from `story['ci']['sha']` (a push from the epic worktree, or a manual `AP design publish`)
-- [ ] In that second case, the head must also differ from `end_head` of the newest decision of the cycle: a commit of the model is no push of the user
-- [ ] With no head, no `ci` field or an unreadable decision record, the second case is false
-- [ ] Add `epicstory.push_ends_conflict(info)` for `merge-conflict`: fetch the base and the epic branch
-- [ ] For a push from a clone, make it true only when the pushed tip is ahead, contains the remote base and contains the local head
-- [ ] For a push from the epic worktree (equal heads), make it true when `epicstory.fixed(info)` is ok
-- [ ] For each other push, or a failed read, keep the rules of today for `merge-conflict`
-- [ ] Give `conductfix.replied` and `conductfix.gave_up` the parameter `gone`; the `unrecovered` lambda in `handle` passes it too
-- [ ] In `conductfix.replied`, after a retry answer, return `FIXED` when `gone()` is true, before the check of the fix
-- [ ] Add `epicsync.take_push`: under `git_lock`, check the owner of the flow, end an open merge, then fast-forward
-- [ ] End the open merge only with `openmerge.save_and_abort`, which saves the work, verifies the copy, then aborts
-- [ ] When the save fails, keep the merge, start no model and ask `epic-publish`
-- [ ] When the fast-forward fails after `save_and_abort`, the saved work stays, no model starts and the driver asks `epic-publish`
-- [ ] In `conductepic.cycle`, make each True answer of `gone` set a flag of this pass
-- [ ] With this flag, `FIXED` means a push: `cycle` reads the remote no second time and does not call `fixed`
-- [ ] For a push, take it, renew the cycle, drop `ci` and clear `epic.synced`
-- [ ] Write one note with fixed text for this push, and no line `checks corrected` or `conflict corrected`
-- [ ] Keep the stop answer of the user stronger than the push
-- [ ] Update "An open merge" and "The epic step" in `driver.md`, and the table of `openmerge`
-- [ ] Add a test with a bare remote for `ci-failed`: push from a clone, answer `Try the decision again`; no new decision starts
-- [ ] In that test, the gate takes the pushed commit, reads its checks and ends the flow
-- [ ] Add a test with a bare remote for `merge-conflict`: a merge is open, and a clone pushes a commit with the base and the solution
-- [ ] In that test, no new decision starts, the saved copy exists, no merge is open and the gate reads the checks of the push
-- [ ] In that test, a later conflict does not get the saved work back, because its base commit is in the branch
-- [ ] Add a test: a push from the epic worktree, then `Try the decision again`; no new decision starts and no line `checks corrected` comes
-- [ ] Add a test: a commit of the model with failed checks still starts the next attempt
-- [ ] Add a test: a push that does not end the conflict starts a model, as today
-- [ ] Add a test: a failed save keeps the merge open and starts no model
-- [ ] Add a test: a failed fast-forward keeps the saved work, starts no model and asks `epic-publish`
-- [ ] Add tests: a push before the first attempt starts no model; a stop answer after a push stops the flow
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Remove the fixed backlog file and its index line
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_end tests.test_autopilot_openmerge tests.test_autopilot_epic_sync`; all must pass
+Note: `conductepic.py` passed 600 lines, the limit of the layout test. So the check for a push and the
+step that takes it are in the new module `conductepicpush.py`. For `merge-conflict` with equal heads, the
+head must also be new: a host can report a conflict that Git does not have, and that is no push.
+
+- [x] In `conductepic.cycle`, give `conductfix.handle` a `gone` for each event of the epic
+- [x] For `ci-failed`, `gone` is true when `epicstory.ahead(info, branch)` is True (a push from a clone)
+- [x] It is also true when `epicstory.head_of` equals `epicstory.pushed_head` and differs from `story['ci']['sha']` (a push from the epic worktree, or a manual `AP design publish`)
+- [x] In that second case, the head must also differ from `end_head` of the newest decision of the cycle: a commit of the model is no push of the user
+- [x] With no head, no `ci` field or an unreadable decision record, the second case is false
+- [x] Add `epicstory.push_ends_conflict(info)` for `merge-conflict`: fetch the base and the epic branch
+- [x] For a push from a clone, make it true only when the pushed tip is ahead, contains the remote base and contains the local head
+- [x] For a push from the epic worktree (equal heads), make it true when `epicstory.fixed(info)` is ok
+- [x] For each other push, or a failed read, keep the rules of today for `merge-conflict`
+- [x] Give `conductfix.replied` and `conductfix.gave_up` the parameter `gone`; the `unrecovered` lambda in `handle` passes it too
+- [x] In `conductfix.replied`, after a retry answer, return `FIXED` when `gone()` is true, before the check of the fix
+- [x] Add `epicsync.take_push`: under `git_lock`, check the owner of the flow, end an open merge, then fast-forward
+- [x] End the open merge only with `openmerge.save_and_abort`, which saves the work, verifies the copy, then aborts
+- [x] When the save fails, keep the merge, start no model and ask `epic-publish`
+- [x] When the fast-forward fails after `save_and_abort`, the saved work stays, no model starts and the driver asks `epic-publish`
+- [x] In `conductepic.cycle`, make each True answer of `gone` set a flag of this pass
+- [x] With this flag, `FIXED` means a push: `cycle` reads the remote no second time and does not call `fixed`
+- [x] For a push, take it, renew the cycle, drop `ci` and clear `epic.synced`
+- [x] Write one note with fixed text for this push, and no line `checks corrected` or `conflict corrected`
+- [x] Keep the stop answer of the user stronger than the push
+- [x] Update "An open merge" and "The epic step" in `driver.md`, and the table of `openmerge`
+- [x] Add a test with a bare remote for `ci-failed`: push from a clone, answer `Try the decision again`; no new decision starts
+- [x] In that test, the gate takes the pushed commit, reads its checks and ends the flow
+- [x] Add a test with a bare remote for `merge-conflict`: a merge is open, and a clone pushes a commit with the base and the solution
+- [x] In that test, no new decision starts, the saved copy exists, no merge is open and the gate reads the checks of the push
+- [x] In that test, a later conflict does not get the saved work back, because its base commit is in the branch
+- [x] Add a test: a push from the epic worktree, then `Try the decision again`; no new decision starts and no line `checks corrected` comes
+- [x] Add a test: a commit of the model with failed checks still starts the next attempt
+- [x] Add a test: a push that does not end the conflict starts a model, as today
+- [x] Add a test: a failed save keeps the merge open and starts no model
+- [x] Add a test: a failed fast-forward keeps the saved work, starts no model and asks `epic-publish`
+- [x] Add tests: a push before the first attempt starts no model; a stop answer after a push stops the flow
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Remove the fixed backlog file and its index line
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_conductor_fix tests.test_autopilot_conductor_end tests.test_autopilot_openmerge tests.test_autopilot_epic_sync`; all must pass
 
 ### Task 5: Read a newer merged final request
 

@@ -243,6 +243,20 @@ class Waiting(FixCase):
         self.assertEqual(self.decision(ref)['outcome'], 'gave-up')
         self.assertEqual(len(self.cycle(MERGE)['refs']), 1)
 
+    def test_try_again_after_a_push_of_the_user_reads_no_checks_and_starts_no_model(self):
+        ref = self.first()
+        self.gives_up(ref, RETRY)
+        with mock.patch.object(decidecheck, 'check') as check:
+            self.assertEqual(self.handle(gone=lambda: True), FIXED)
+        check.assert_not_called()
+        self.assertEqual(self.cycle()['refs'], [ref])
+
+    def test_the_stop_answer_of_the_user_comes_before_a_push(self):
+        ref, asked = self.first(), []
+        self.gives_up(ref, STOP)
+        self.assertEqual(self.handle(gone=lambda: asked.append(1) or True)['conductor'], 'stopped')
+        self.assertEqual(asked, [])
+
     def test_a_cause_that_stays_starts_the_retry(self):
         ref = self.waiting(MERGE)
         with self.later():
