@@ -27,8 +27,8 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductlaunch, conductpush, conductrec, decidestore, epicdirty, epicmerge,
-    epicsync, finalpr, flowresume, flows, gitlock, guard, mirror, prhost, publish, rebuild, retry,
-    side, steps, supervisor, takeover, watch, worktree)
+    epicsync, finalpr, flowdone, flowresume, flows, gitlock, guard, mirror, prhost, publish,
+    rebuild, retry, side, steps, supervisor, takeover, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -160,6 +160,28 @@ class OwnerStopMark(MirrorRepo):
         flows.load_flow(flow)  # the flow and its sessions come back from the mirror
         self.assertEqual((guard.owner_stopped(kept), guard.owner_stopped(cancelled)),
                          (True, False))
+
+
+class ConductorRecord(MirrorRepo):
+    """A lost `conductor.json` comes back before a publish by hand asks if the flow has one."""
+
+    def test_a_publish_by_hand_does_not_end_a_flow_whose_record_was_lost(self):
+        flow = flows.start_flow('complex', 'build it', str(self.repo))['flow']
+
+        def close():  # the end of a publish: each story is done and the request is open
+            with flows.edit_flow(flow) as info:
+                info.update(epic={'pr': 'https://github.com/o/r/pull/1'}, steps={})
+                return flowdone.close_epic(info), info['state']
+
+        path = conductrec.path(flow)
+        conductrec.update(flow, step='publish')
+        path.unlink()  # only this file is lost
+        with unittest.mock.patch.object(common, 'LOCK_WAIT_S', 1):  # a lock taken twice fails
+            self.assertEqual(close(), (False, 'active'))
+        self.assertEqual(conductrec.read(flow)['step'], 'publish')
+        path.unlink()
+        common.on_removed(path)  # no record in the mirror too
+        self.assertEqual(close(), (True, 'done'))
 
 
 class FlowLog(MirrorRepo):
@@ -785,7 +807,8 @@ class Takeover(EpicRepo):
         self.merged_story(NEW, '3')
         made = self.ap('design', 'publish', '--flow', NEW)
 
-        self.assertEqual((made['pr']['url'], made['draft'], made['flow_done']), (url, False, True))
+        # the conductor of the new flow ends it: the publish by hand does not
+        self.assertEqual((made['pr']['url'], made['draft'], made['flow_done']), (url, False, False))
         [row] = [r for r in self.requests() if r['head'] == EPIC]
         self.assertEqual((row['url'], row['state'], row['draft'], row['base']),
                          (url, 'open', False, self.branch))
@@ -794,7 +817,7 @@ class Takeover(EpicRepo):
         info = self.flow_json(NEW)
         proof = info['epic']['proof']
         self.assertEqual((info['state'], proof['head'], proof['stories']),
-                         ('done', self.remote_sha(EPIC),
+                         ('active', self.remote_sha(EPIC),
                           {sid: info['steps'][sid]['merged_sha'] for sid in ('1', '2', '3')}))
         for sha in proof['stories'].values():  # the head (the pushed branch) holds each story
             self.assertTrue(steps.is_ancestor(self.repo, sha, EPIC))

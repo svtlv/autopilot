@@ -67,8 +67,9 @@ Rules:
 - The flow is `done` only with a proof of the final request (`prhost.proof`): the publish saves it
   (`steps.publish_epic`), and the last look reads it again. A publish with no proof is a failed try, also
   when it has a request, and the last one asks `epic-user` with a text about the proof.
-- A manual `design publish` closes the flow as before (`steps.publish_epic` has `close=True`). The
-  conductor passes `close=False` and closes the flow itself (`conductepicask.closed`, `flowend`).
+- No publish ends a flow with a conductor record. The conductor passes `close=False` and closes the
+  flow itself (`conductepicask.closed`, `flowend`). A manual `design publish` (`close=True`) only
+  publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow.
 - While a problem of the flow is open, such as a blocked story, the request is a draft with the list of
   the problems (`flowend.blocking`). This draft is a success, and its checks are read as for a normal
   request. The driver never marks it ready before the last problem is solved.

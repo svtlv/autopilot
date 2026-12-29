@@ -12,7 +12,8 @@ from pathlib import Path
 from . import common, creation, journal, prhost, publishwrites
 from .common import now
 from .designmove import complete
-from .flowdone import FINAL, READY, close_epic, done_merges, opened_draft
+from .flowdone import (
+    FINAL, READY, close_epic, conducted, done_merges, keep_open, opened_draft)
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
@@ -497,8 +498,10 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     the writes of the stopped publish (`publishwrites`), then finds the moved
     design, the push (push_branch checks the remote) and the request (open_pr looks it up), so it
     moves the design once, pushes once and opens one request. With every story done and its
-    request open, the flow is done (flowdone), unless close is false: the conductor (Story 14)
-    closes the flow itself, only when the request can merge (`conductepic`). The request is looked
+    request open, a flow with no conductor record is done (`flowdone.close_epic`). A flow with one
+    stays open, also by hand: its conductor closes it, only when the request can merge
+    (`conductepic`). Such a publish by hand marks the flow `reopened` before it saves the request
+    (`flowdone.keep_open`), so the watchdog keeps the conductor, also after a kill. The request is looked
     up and created inside `prhost.final_request`, so a create that a killed command left at work
     ends first.
 
@@ -557,6 +560,8 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
         common.crash_point('design-publish.opened')
         done, unproved = False, None
         if pr:
+            if close and conducted(flow):  # before the proof: with it, the flow counts as finished
+                keep_open(flow, info)
             with edit_flow(flow) as info:
                 # the conductor: a request that stays a draft is no publish, so a later try runs
                 stays = not close and not wanted and bool(pr.get('draft'))

@@ -18,9 +18,10 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cicommit, ciwait, common, conductasks, conductci, conductepic, conductpush, decidecheck,
-    designstart, epicdirty, epicmerge, flowclean, flowdone, flows, hostenv, journal, netwait, place,
-    prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps, termreport)
+    cicommit, ciwait, common, conductasks, conductci, conductepic, conductpush, conductrec,
+    decidecheck, designstart, epicdirty, epicmerge, flowclean, flowdone, flows, hostenv, journal,
+    netwait, place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps,
+    termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -1284,6 +1285,18 @@ class HandProof(PublishRulesBase):
         self.assertEqual((out['flow_done'], info['state']), (True, 'done'))
         self.assertEqual((info['epic']['proof']['url'], info['epic']['proof']['stories']),
                          (info['epic']['pr'], dict.fromkeys(('1', '2', '3'), self.merge)))
+
+    def test_only_a_flow_with_no_conductor_record_is_done(self):
+        conductrec.update(self.flow)
+        out, info = self.publish_with(), self.flow_json(self.flow)
+        self.assertEqual((out['flow_done'], info['state'], info['epic']['proof']['url']),
+                         (False, 'active', out['pr']['url']))
+        self.assertTrue(info['reopened'])  # the watchdog keeps the conductor
+        self.assertFalse(flowdone.flow_finished(info))
+        conductrec.path(self.flow).unlink()  # the mirror is off here: the record is gone
+        out, info = self.publish_with(), self.flow_json(self.flow)
+        self.assertEqual((out['flow_done'], info['state'], info['result'], self.creates()),
+                         (True, 'done', 'complete', 1))
 
 
 class FinalRequestGuard(PublishRulesBase):

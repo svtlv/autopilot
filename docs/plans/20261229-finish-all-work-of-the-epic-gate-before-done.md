@@ -224,23 +224,27 @@ head must also be new: a host can report a conflict that Git does not have, and 
 **Files:**
 - Modify: `cli/autopilot_driver/flowdone.py`, `cli/autopilot_driver/steps.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `AGENTS.md`
-- Modify: `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_steps.py`
+- Modify: `tests/test_autopilot_conductor_epic.py`, `tests/test_autopilot_steps.py`, `tests/test_autopilot_mirror.py`
+- Modify: `plugin/README.md` (one sentence)
 
-- [ ] Make `flowdone.close_epic` return False when the flow has a `conductor.json`
-- [ ] Call `common.on_lost` for an absent `conductor.json` before this test
-- [ ] In `steps.publish_epic` with `close=True` and a conductor record, call `flowdone.keep_open`, so the watchdog keeps the conductor
-- [ ] Call it outside each `edit_flow` block (the flow lock is not reentrant) and before the write of the proof
-- [ ] So a kill after the proof leaves the `reopened` mark, `flow_finished` is false and the watchdog restarts the conductor
-- [ ] Correct the docstring of `steps.publish_epic` ("the flow is done (flowdone), unless close is false")
-- [ ] Correct the module docstring of `flowdone` ("active ──► done design publish")
-- [ ] Correct the rule in `AGENTS.md` ("the conductor makes an epic `complete` only through its gate")
-- [ ] Correct `driver.md`: the row `design publish`, step 3 of "The epic step" and the row in "The Done State"
-- [ ] Correct the matching rule in the docstring of `conductepic`
-- [ ] Add a test: with a conductor, the manual publish leaves the flow open; the gate ends it after the last look
-- [ ] Add a test: with no conductor record, the manual publish makes the flow `done`, as today
-- [ ] Add a test: a manual publish while the epic question is open does not end the flow
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_steps tests.test_autopilot_flowclean tests.test_autopilot_flow_end`; all must pass
+Note: a flow that `flow rebuild` made has a conductor record too. So the takeover test of
+`tests/test_autopilot_mirror.py` now expects that the manual publish leaves this flow open.
+
+- [x] Make `flowdone.close_epic` return False when the flow has a `conductor.json`
+- [x] Call `common.on_lost` for an absent `conductor.json` before this test
+- [x] In `steps.publish_epic` with `close=True` and a conductor record, call `flowdone.keep_open`, so the watchdog keeps the conductor
+- [x] Call it outside each `edit_flow` block (the flow lock is not reentrant) and before the write of the proof
+- [x] So a kill after the proof leaves the `reopened` mark, `flow_finished` is false and the watchdog restarts the conductor
+- [x] Correct the docstring of `steps.publish_epic` ("the flow is done (flowdone), unless close is false")
+- [x] Correct the module docstring of `flowdone` ("active ──► done design publish")
+- [x] Correct the rule in `AGENTS.md` ("the conductor makes an epic `complete` only through its gate")
+- [x] Correct `driver.md`: the row `design publish`, step 3 of "The epic step" and the row in "The Done State"
+- [x] Correct the matching rule in the docstring of `conductepic`
+- [x] Add a test: with a conductor, the manual publish leaves the flow open; the gate ends it after the last look
+- [x] Add a test: with no conductor record, the manual publish makes the flow `done`, as today
+- [x] Add a test: a manual publish while the epic question is open does not end the flow
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic tests.test_autopilot_steps tests.test_autopilot_flowclean tests.test_autopilot_flow_end`; all must pass
 
 ### Task 7: Update the documents and the plugin version
 

@@ -1224,9 +1224,11 @@ class Proof(ProofCase):
             self.assertIsNone(self.go(2))
         self.assertEqual(published.call_count, 1)
         first, again = steps.publish_epic(self.flow), steps.publish_epic(self.flow)  # by hand
-        self.assertEqual((first['pr']['url'], again['pr']['url'], first['flow_done']),
-                         (row['url'], row['url'], True))
+        self.assertEqual((first['pr']['url'], again['pr']['url'], again['flow_done']),
+                         (row['url'], row['url'], False))
         self.restart()
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
         self.assertEqual(self.go(2)['conductor'], 'quiet')  # a pass after the end
         self.assertEqual((self.requests.rows, len(self.requests.creates)), ([row], 1))
         state, proof = self.flow_proof()
@@ -2746,10 +2748,78 @@ class Stages(GateCase):
         self.assertEqual((shown['news'], shown['ready']), ('ready to merge', True))
 
 
+class ManualPublish(ProofCase):
+    """`design publish` by hand in a flow with a conductor: it publishes, and the gate ends the flow."""
+
+    def left_open(self, out):
+        """The publish out opened or used a request with its proof, and the conductor has work left:
+        the watchdog starts a lost one again."""
+        info = flows.load_flow(self.flow)
+        self.assertEqual((out['flow_done'], info['state'], info['epic']['pr'], 'result' in info),
+                         (False, 'active', out['pr']['url'], False))
+        self.assertTrue(flowdone.epic_published(info))
+        self.assertTrue(info['reopened'])
+        self.assertIsNotNone(conductrec.pending(self.flow, flowdone.flow_finished(info), info))
+
+    def test_a_failed_check_after_the_publish_still_starts_its_fix(self):
+        self.assertIsNone(flows.load_flow(self.flow).get('reopened'))
+        self.left_open(steps.publish_epic(self.flow))
+        self.head_checks(run_check('FAILURE'))
+        self.assertIsNone(self.go(3))  # the gate reads the checks
+        self.assertEqual((len(self.decisions(CI)), self.flow_proof()[0]), (1, 'active'))
+
+    def test_the_gate_ends_the_flow_after_its_last_look_and_a_later_publish_keeps_the_end(self):
+        self.left_open(steps.publish_epic(self.flow))
+        with mock.patch.object(epicready, 'last_read', wraps=epicready.last_read) as look:
+            self.is_proven()
+        self.assertEqual(look.call_count, 1)
+        ended = flows.load_flow(self.flow)
+        out = steps.publish_epic(self.flow)  # a done flow stays done
+        info = flows.load_flow(self.flow)
+        self.assertEqual((out['flow_done'], info['state'], info['ends'], info.get('reopened')),
+                         (True, 'done', ended['ends'], ended['reopened']))
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def test_a_kill_of_the_publish_leaves_the_conductor_its_work(self):
+        def point(name):
+            if name == 'design-publish.recorded':
+                raise end_tests.Killed(name)
+
+        with mock.patch.object(common, 'crash_point', point), \
+                self.assertRaises(end_tests.Killed):
+            steps.publish_epic(self.flow)
+        info = flows.load_flow(self.flow)
+        self.assertTrue(info['reopened'])  # before the proof: a later kill leaves it too
+        self.assertEqual((info['epic']['proof'], flowdone.flow_finished(info)), ({}, False))
+        self.restart()
+        self.is_proven()
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def test_a_publish_while_the_epic_question_is_open_does_not_end_the_flow(self):
+        self.merge_on_host()
+        self.merged(self.git.work({'late.txt': 'x\n'}), '3')
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        q = self.asks_for_parts()  # its text names `AP design publish` and a new request
+        url = f'{Requests.GH}200'
+        self.requests.add(url)
+        self.requests.rows[-1]['base'] = self.branch
+        out = steps.publish_epic(self.flow)
+        self.assertEqual(out['pr']['url'], url)
+        self.left_open(out)
+        self.assertIsNone(self.step())
+        self.assertEqual((self.flow_proof()[0], self.epic_ask()[1]['qid']), ('active', q['qid']))
+        self.answer(q, TRY_AGAIN)
+        self.head_checks(run_check('SUCCESS'))
+        self.go(2)  # the answer, then the base merge
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.flow_proof()[1]['url'], len(self.requests.creates)), (url, 1))
+
+
 class Manual(unittest.TestCase):
-    def test_the_manual_design_publish_keeps_its_close_and_the_conductor_passes_none(self):
+    def test_the_manual_design_publish_can_close_and_the_conductor_passes_no_close(self):
         params = inspect.signature(steps.publish_epic).parameters
-        self.assertIs(params['close'].default, True)  # `design publish` closes a ready epic
+        self.assertIs(params['close'].default, True)  # it ends a flow with no conductor record
         self.assertEqual(list(inspect.signature(conductepic.open_request).parameters),
                          ['flow', 'info'])
 
