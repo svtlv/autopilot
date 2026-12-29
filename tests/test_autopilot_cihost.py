@@ -217,9 +217,12 @@ class GithubRead(HostCase):
         self.assertIn('reviewDecision', self.host.calls()[0][-1])  # the lookup asks for it
 
     def test_a_request_that_is_not_open(self):
-        for state in ('MERGED', 'CLOSED'):
-            self.view['state'] = state
-            self.assertEqual(self.read(), cihost.Read(state.lower()))
+        self.view['state'] = 'MERGED'
+        self.assertEqual(self.read(), cihost.Read('merged', head=self.view['headRefOid']))
+        self.view['headRefOid'] = 'not a commit'  # the host shows none that can be used
+        self.assertEqual(self.read(), cihost.Read('merged'))
+        self.view['state'] = 'CLOSED'
+        self.assertEqual(self.read(), cihost.Read('closed'))
 
     def test_a_failed_read(self):
         self.api[JOBS] = http_error(502)
@@ -387,6 +390,14 @@ class GitlabRead(HostCase):
         self.load('gitlab-fork')
         self.jobs = self.api[FORK_JOBS]
         self.pipeline = self.view['head_pipeline']
+
+    def test_the_head_of_a_merged_merge_request(self):
+        self.view['state'] = 'merged'
+        head = self.view['sha']
+        self.assertEqual(self.read(), cihost.Read('merged', head=head))
+        del self.view['sha']
+        self.view['diff_refs'] = {'head_sha': head}
+        self.assertEqual(self.read(), cihost.Read('merged', head=head))
 
     def one_job(self, pipeline='running', **job):
         """The checks when the pipeline has this status and one job with these fields."""

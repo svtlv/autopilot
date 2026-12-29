@@ -3,20 +3,19 @@
 `design start` (designstart) and the merge of a story (`design merge`, epicmerge) take their
 helpers from here.
 """
+import functools
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from . import common, creation, journal, prhost
+from . import common, creation, journal, prhost, publishwrites
 from .common import now
-from .backlog import README, land_items
-from .designmove import complete, take_back
+from .designmove import complete
 from .flowdone import FINAL, READY, close_epic, done_merges, opened_draft
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
-from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
 from .remotes import (
     git_remote, remote_host, remote_read, remote_sha, repo_url, safe_url, url_hostname)
@@ -28,7 +27,6 @@ DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened',
                          'design-publish.recorded')  # test-only
 SLUG_LIMIT = 40  # characters of a story title in its branch name
 SHOWN = 5  # file names in a refusal
-NAV = f'{BACKLOG_DIR}/{README}'
 
 
 def tail(text):
@@ -495,7 +493,8 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     items of stories that did not merge are written and committed first. With every story done,
     the design moves to the completed folder before the push (designmove). The base is the
     recorded one; it must be on the remote, and an open request of the branch must go into it. No
-    journal: a rerun after a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) finds the moved
+    journal: a rerun after a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) first finishes
+    the writes of the stopped publish (`publishwrites`), then finds the moved
     design, the push (push_branch checks the remote) and the request (open_pr looks it up), so it
     moves the design once, pushes once and opens one request. With every story done and its
     request open, the flow is done (flowdone), unless close is false: the conductor (Story 14)
@@ -513,19 +512,14 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
         wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
         base = info.get('base_branch') or epic.get('base')
         require_checkout(wt, branch)
-        take_back(wt, info['design']['path'])
+        held = publishwrites.finish(flow, wt, commit_paths)  # a publish that a kill stopped
+        if held:
+            raise HeldWorktree(f'files of a stopped publish changed after it in {wt} '
+                               f"({', '.join(held[:SHOWN])}): commit or restore them")
         if not close:  # under the lock: a file can change after the look of the conductor
             refuse_dirty(wt, 'the conductor publishes the epic only from a clean worktree')
-        landed = land_items(flow, wt, steps=info.get('steps') or {})
-        # A failed commit leaves the landed items `merged` but untracked: a retry lands nothing
-        # new, so it also takes every dirty file of the backlog folder.
-        left = [p for p in porcelain_paths(str(wt))
-                if close and p.startswith(f'{BACKLOG_DIR}/')]  # the conductor: its own files only
-        files = [i['file'] for i in landed] + left
-        written = [i for i in landed if i['written']] or [p for p in left if p != NAV]
-        message = (f'docs(backlog): add {len(written)} item(s) of stories that did not merge'
-                   if written else 'docs(backlog): update the navigation')
-        backlog = commit_paths(wt, [NAV] + files, message)
+        landed, backlog = publishwrites.land(flow, wt, info.get('steps') or {}, close,
+                                             commit_paths)
         there, why = remote_read(wt, remote, base)
         if there is None:  # the server error line comes first: the conductor keeps the start only
             raise FlowError(f'cannot read the branches of {remote}: '
@@ -537,7 +531,9 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
                             'publish again')
         waiting = [k for k, s in info['steps'].items() if s.get('state') != 'done']
         wanted = draft or bool(waiting)
-        design = None if waiting else complete(flow, info)
+        design = None if waiting else complete(flow, info,
+                                              functools.partial(publishwrites.record, flow, wt))
+        publishwrites.clear(flow)
         info = require_flow(flow)  # with the new path of the design
         pushed = push_branch(flow, wt, remote, branch)
         common.crash_point('design-publish.pushed')  # a rerun finds the push and the request

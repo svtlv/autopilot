@@ -6,6 +6,7 @@ Each test calls `look` as the passes of the conductor do, with its own clock and
 """
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -539,6 +540,77 @@ class NextRead(CommitCase):
             self.look()
         self.assertEqual((self.entry['offline'], self.entry['next'], self.notes()),
                          (True, None, []))
+
+
+class MergedRequest(CommitCase):
+    """A merged request permits the merge of a commit only with proof that its merged head contains
+    the commit. The repository is real: `published` is the commit, `later` comes after it and
+    `other` does not have it. `origin` holds the heads of two requests that the repository does not
+    have."""
+
+    URL = 'https://github.com/o/r/pull/7'
+
+    def setUp(self):
+        super().setUp()
+        autopilot_fence.limits(self, host_retries=1, host_retry_delay='1m')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.repo, origin, clone = root / 'repo', root / 'origin.git', root / 'clone'
+        self.git(root, 'init', '-q', '--bare', str(origin))
+        self.git(root, 'init', '-q', str(self.repo))
+        base = self.commit(self.repo, 'base')
+        self.published = self.commit(self.repo, 'published')
+        self.later = self.commit(self.repo, 'later')
+        self.git(self.repo, 'checkout', '-q', base)
+        self.other = self.commit(self.repo, 'other')
+        self.git(self.repo, 'remote', 'add', 'origin', str(origin))
+        self.git(root, 'clone', '-q', str(self.repo), str(clone))
+        self.host_only = {}
+        for number, start in ((7, self.published), (8, self.other)):
+            self.git(clone, 'checkout', '-q', start)
+            self.host_only[number] = self.commit(clone, f'only on the host {number}')
+            self.git(clone, 'push', '-q', str(origin), f'HEAD:refs/pull/{number}/head')
+        common.write_json(common.flow_dir(FLOW) / 'flow.json',
+                          {'flow': FLOW, 'repo': str(self.repo)})
+
+    def git(self, folder, *argv):
+        done = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.org', *argv],
+                              cwd=folder, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def commit(self, folder, message):
+        self.git(folder, 'commit', '-q', '--allow-empty', '-m', message)
+        return self.git(folder, 'rev-parse', 'HEAD')
+
+    def read(self, head, number=7, folder=True, again=False):
+        """(result, cause, errors) after one read of a merged request that shows head. folder:
+        the worktree of the story is there. again: one more read of the same record."""
+        url = self.URL[:-1] + str(number)
+        if not again:
+            cicommit.reset(FLOW, '1', url, self.published)
+        self.now += MINUTE
+        with mock.patch.object(cihost, 'read', return_value=cihost.Read('merged', head=head)):
+            entry = cicommit.look(FLOW, '1', url, self.published,
+                                  str(self.repo) if folder else str(self.repo) + '-gone')
+        return entry['result'], entry['cause'], entry['errors']
+
+    def test_a_merged_head_that_has_the_commit_permits_the_merge(self):
+        for name, head in (('the commit', self.published), ('after it', self.later),
+                           ('only on the host', self.host_only[7])):
+            with self.subTest(name):
+                self.assertEqual(self.read(head), ('merged', '', 0))
+        self.assertEqual(self.read(self.later, folder=False), ('merged', '', 0))  # the flow repo
+
+    def test_a_merged_head_that_lacks_the_commit_reads_as_closed(self):
+        self.assertEqual(self.read(self.other), ('closed', '', 0))
+        self.assertEqual(self.read(self.host_only[8], number=8), ('closed', '', 0))
+
+    def test_no_head_and_an_unreadable_head_never_permit_the_merge(self):
+        for name, head in (('no head', ''), ('a head that nobody has', 'f' * 40)):
+            with self.subTest(name):
+                self.assertEqual(self.read(head), (None, ciwait.NO_ANSWER, 1))
+                self.assertEqual(self.read(head, again=True), ('unknown', ciwait.NO_ANSWER, 2))
 
 
 class Gitlab(Shared, CommitCase):

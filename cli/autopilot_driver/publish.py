@@ -249,10 +249,10 @@ def push_run(args, sdir, meta, st, story, ops):
         url = (out['pr'] or {}).get('url')
         draft = bool((out['pr'] or {}).get('draft'))  # the state of the request, not the decision
         if story and out['pushed']:
-            # a fix model keeps a closed request on the story: the check of its fix reads `closed`
-            # at once, and the story waits for the user
+            # a fix model keeps a closed or merged request on the story: the check of its fix reads
+            # `closed` at once, and the story waits for the user
             kept = url or (out.get('request_url') if by_model
-                           and out.get('request_state') == 'closed' else None)
+                           and out.get('request_state') in ('closed', 'merged') else None)
             try:  # no request now: an older one must not make the new commit mergeable
                 record_step(story[0], story[1], published_sha=out.get('published_sha'), pr=kept,
                             drop=('pr_skipped',) if kept else ('pr',) if no_tool else NO_PR,

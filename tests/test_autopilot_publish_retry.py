@@ -294,8 +294,8 @@ class EpicPublish(end_tests.EpicHead):
         q = self.asked_epic('epic-user')
         self.assertEqual(q['options'], [STOP_FLOW, TRY_AGAIN])
         [problem] = publish_problems(self.flow)
-        self.assertEqual(problem['action'], 'open the pull request again, or run the publish '
-                                            f'command by hand: {EPIC_PR}')
+        self.assertEqual(problem['action'], 'open the request again or a new one, or run the '
+                                            f'publish command by hand: {EPIC_PR}')
 
 
 class PushedPublish(end_tests.EpicHead):
