@@ -111,6 +111,7 @@ final pull request.
 | `checks` | one row for each CI check of the published commits: `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, or `unfinished`), `required` |
 | `checks_unread` | true for a SIMPLE flow: the driver did not read its checks |
 | `required_left` | each required check and approval that a request with no merge still needs: `story`, `pr`, `name`, `state` (a check state, or `approval`) |
+| `no_external_review` | each run session with no external review, from CLI 1.4.0: `session`, `story` (null for a run of no story) and `reason`. An older CLI has no such field |
 | `cleanup` | one row for each branch that the flow made or used, with its worktree: `subject`, `made_for` (why it was made), `branch`, `worktree`, `merged` (true, false, or null when no record says it), `state` (`removed`, `kept`, or `deliverable`: the result of a flow with the publish choice `push` or `off`), `left` (the parts that stay: `worktree`, `remote_branch`, `local_branch`) and `reason` (null for a removed one) |
 
 A `subject` is a story ID, `epic`, `simple` (the run of a SIMPLE flow) or
@@ -321,6 +322,10 @@ When `checks` is not empty, add this table. State is the `state`; call only the
 state `passed` passed.
 | Story | Check | State | Required |
 When `checks_unread` is true, say that the driver did not read the checks.
+
+When `no_external_review` is not empty, name each of these runs with its story (or
+its session when `story` is null) and its `reason`. Such a run had one check fewer.
+An older CLI has no such field: then name each `review-skipped` line that you got.
 
 When `required_left` is not empty, add this table. An entry with the state
 `approval` is a missing approval.

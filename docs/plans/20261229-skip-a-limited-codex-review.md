@@ -146,15 +146,15 @@ The supervisor now acts before a run fails, with a wait line or with no wait lin
 - Modify: `AGENTS.md`, `docs/backlog/README.md`, `docs/backlog/20261229-autopilot-chat-is-only-a-relay.md`
 - Delete: `docs/backlog/20261225-autopilot-review-with-claude-when-codex-is-limited.md`
 
-- [ ] `driver.md`: correct the rules table, the failed run table, the state keys, the `report` row and the module table rows. Name both runner lines.
-- [ ] `limits.md` and `reviews.md`: give the new behavior for CLI 1.4.0 in "Long Limits" and in "External Code Review".
-- [ ] `recovery.md`: in the row for category `limit`, correct the choice "skip the limited external review". The driver now does this for Codex.
-- [ ] `report.md`: add the field `no_external_review`. Tell the chat to name these runs in part 3. An older CLI has no such field.
-- [ ] `plugin/README.md`: correct the "Usage limit" row and add a "What Is New" section.
-- [ ] Set the plugin to the next free version (2.22.0 now): both manifests, each `metadata.version` and the table of `README.md`. Do not change `VERSION`, because this story adds no command and no option.
-- [ ] `AGENTS.md`: add one rule. A new path that runs with no external review sets `no_review`.
-- [ ] Remove the backlog item with `git rm` and remove its index line. In the chat relay item, replace the link to it with plain text.
-- [ ] Run `python3 scripts/run_tests.py`, `python3 -m unittest tests.test_plugin_contract` and `python3 scripts/validate_plugins.py`. They must pass before task 5.
+- [x] `driver.md`: correct the rules table, the failed run table, the state keys, the `report` row and the module table rows. Name both runner lines.
+- [x] `limits.md` and `reviews.md`: give the new behavior for CLI 1.4.0 in "Long Limits" and in "External Code Review".
+- [x] `recovery.md`: in the row for category `limit`, correct the choice "skip the limited external review". The driver now does this for Codex.
+- [x] `report.md`: add the field `no_external_review`. Tell the chat to name these runs in part 3. An older CLI has no such field.
+- [x] `plugin/README.md`: correct the "Usage limit" row and add a "What Is New" section.
+- [x] Set the plugin to the next free version (2.22.0 now): both manifests, each `metadata.version` and the table of `README.md`. Do not change `VERSION`, because this story adds no command and no option.
+- [x] `AGENTS.md`: add one rule. A new path that runs with no external review sets `no_review`.
+- [x] Remove the backlog item with `git rm` and remove its index line. In the chat relay item, replace the link to it with plain text.
+- [x] Run `python3 scripts/run_tests.py`, `python3 -m unittest tests.test_plugin_contract` and `python3 scripts/validate_plugins.py`. They must pass before task 5. (All tests pass. The unit run exits 1 only for the known process limit: see `docs/backlog/20261229-unit-run-process-limit-flow-tests.md`.)
 
 ### Task 5: Verify acceptance criteria
 

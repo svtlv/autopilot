@@ -59,8 +59,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   GitHub says `BLOCKED` for a missing review too, so the driver reads the skip as refused. The owner must change the rule.
 - [Keep the names of local files out of the "Draft because" section](20261225-autopilot-draft-reasons-name-local-files.md) (P3).
   A publish of a stopped run writes the names of files that are not committed into the request body.
-- [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md) (P2).
-  Without the rule `skip-review`, a weekly Codex limit stops a run with a question.
 - [Stop the publish of a SIMPLE run from writing in a paused flow](20261227-autopilot-simple-publish-writes-in-a-paused-flow.md) (P3).
   A conductor that read the flow as `active` can push after the flow became `paused`.
 - [Keep the timers of the other questions when the first one has no end](20261227-autopilot-question-with-no-end-holds-the-queue.md) (P2).
@@ -88,7 +86,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
 - [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md) (P1).
-  After `done`, the chat still corrects conflicts, writes the final report and skips a limited Codex review.
+  After `done`, the chat still corrects conflicts and writes the final report.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
 

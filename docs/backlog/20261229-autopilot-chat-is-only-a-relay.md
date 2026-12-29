@@ -52,6 +52,6 @@ The design must say how a `done` flow does this work: a new state after `done`, 
 
 ## Related work
 
-- [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md)
+- Go on with a Claude review when Codex resets after `usage_wait` (done: the driver skips the limited review)
 - [Wake the chat for a done flow with no final report](20261209-autopilot-done-flow-report-no-wake-up.md)
 - [Apply recommendations to routine questions throughout a flow](20261215-autopilot-answer-routine-questions.md)

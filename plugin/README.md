@@ -58,6 +58,29 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.22.0
+
+Version 2.22.0 documents how the driver skips a limited Codex review. A usage limit of
+the reviewer no longer stops a run with a question.
+
+```
+Codex limit in the external review ─► reset after `usage_wait`, or `rule: skip-review`?
+                                          │ yes                         │ no
+                                          ▼                             ▼
+                              the run goes on, no review      the run waits, then reviews
+```
+**Note:** only Codex limits count. A Claude limit never skips the review.
+
+| Topic | Before | Now |
+|---|---|---|
+| A short limit with `rule: skip-review` | The run waited | The review ends at once |
+| A reset after `usage_wait`, no rule | The run failed, and you got a question | The same run goes on with no external review |
+| A Claude limit in the review phase, with the rule | A long one skipped the review | The review is never skipped |
+| The report | It did not name these runs | It names each run with no external review |
+
+The change is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of the plugin
+stays 1.1.0. An older CLI keeps its old behavior.
+
 ## What Is New in 2.21.0
 
 Version 2.21.0 completes the documents of the pause, the resume, the one final pull
@@ -863,7 +886,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | A long step | Every 30 minutes without news, a step gets a "still running" line with the time since the last output and since the agent last wrote its transcript. A run is stalled only when both are old. |
 | Only Codex is available | Setup recommends Codex. Under the Codex executor, ralphex offers no External reviewer, so the plan review is a same-agent review. Claude availability includes login and router checks. A Claude-configured session can fall back to Codex when its sandbox and routing support execution; otherwise setup explains what to change. |
 | You want to skip a plan review | Say "skip the Claude review", "skip the Codex review", or "skip the plan review". The plan is kept as written and the skip is logged. A missing or logged-out reviewer is skipped automatically. |
-| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. A planning or design session that fails gets its usual question instead: try again, or stop. With no flow, the chat also offers Codex (this costs the exact session resume) or a run with no external review. |
+| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. From CLI 1.4.0, a Codex limit in the external review can end only the review: the run goes on with no external review when the reset comes after the end of the wait, or at once with `rule: skip-review`. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. A planning or design session that fails gets its usual question instead: try again, or stop. With no flow, the chat also offers Codex (this costs the exact session resume), and with an older CLI a run with no external review. |
 | An agent process hangs | Autopilot looks at the `claude` or `codex` process of the run. It ends a process that does not exit 10 minutes after its session, and one with no sign of work for 4 hours, also in a long command. The run goes on with its finished tasks. You get one line. Each end uses one restart. The keys are `agent_exit_wait` and `agent_wait` in `[limits]`. |
 | A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. After 24 hours with no login (`login_wait` in `[limits]`), the run is `failed`: log in, then `AP resume <session>` continues it. |
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
@@ -1431,7 +1454,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.21.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.22.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.3.0`): the Homebrew cask and the install scripts. The commands
