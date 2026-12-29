@@ -210,7 +210,9 @@ class Epic(EpicCase):
         self.assertIn('story 2 is blocked: a requeue needs its work', said['2'])
         self.assertIn(f'side task {task} is stopped: close it with side done', said[task])
         self.assertEqual(self.kept(self.flow, two[1]), 'open')
-        self.assertEqual(list(self.problems()), [f'side-{task}'])  # a requeue needs story 2
+        found = self.problems()
+        self.assertEqual(list(found), ['2', f'side-{task}'])
+        self.assertIn(f'AP design step 2 --flow {self.flow} --state queued', found['2'])
         self.merged_on_host()
         out = flowclean.clean(self.flow)
         self.assertEqual(self.rows(out), {'2': (False, 'unmerged'), task: (False, 'open'),
@@ -723,8 +725,8 @@ class Simple(CleanCase):
                                  {'keep': 'deliverable'})
                 self.assertFalse(folder.is_dir())
                 rows = {row['subject']: row['state'] for row in report.report_data(self.flow)['cleanup']}
-                self.assertEqual((rows, self.problems()),
-                                 ({'simple': 'deliverable', f'side-{sid}': 'removed'}, {}))
+                self.assertEqual((rows, list(self.problems())),
+                                 ({'simple': 'deliverable', f'side-{sid}': 'removed'}, ['simple']))
                 with flows.edit_flow(self.flow) as info:  # with no publish, the choice counts
                     info.pop('no_request', None)
                     info['publish_choice']['mode'] = 'off'

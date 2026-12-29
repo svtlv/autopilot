@@ -6,34 +6,37 @@ what the owner must do for the rest.
     the stories and the side tasks ─────► their states ────────────────────┤
                                                                            ▼
         `rows`      the field `cleanup`: one row for each branch, removed or kept
-        `problems`  a row for each one that only the owner can bring to its end (class `cleanup`)
+        `problems`  a row for each worktree or branch that stays in a `done` or stopped flow (class
+                    `cleanup`)
 
 Note: each fact comes from a record that the clean-up saved. This module reads no host and no Git, and
 it writes nothing. So a later removal ends the row, and no row is in `retry`: a kept branch changes no
 result and no draft state of the flow (`finalpr` never sees it).
 
 Rules:
-- Only a flow that is `done` has problems here. A held or active flow keeps its files.
-- The branch of the final request gets a problem only after the merge (`flowreopen.FINAL_MERGE`), and so
-  does a story that is not `done`: a requeue needs it before.
-- The result of a flow with the publish choice `push` or `off` is the deliverable, never a problem.
+- Only a `done`, `stopping` or `stopped` flow has problems here. A paused or active flow keeps its files.
+- Each worktree or branch that stays is a problem: also a story that waits for a requeue, and the result
+  of a flow with the publish choice `push` or `off`.
+- The one exception is the expected final work: the branch of the recorded final request that stays with
+  the code `flowclean.REQUEST`, before the clean-up saw the merge (`flowreopen.saw_merge`).
 - Each action has a command that the driver or Git accepts. The driver removes only what it can prove,
   so the owner looks at the commits first when a branch has no merge proof.
+- After the merge of the final request, no action queues a story again.
 - A row of side work holds its id and fixed text only: never a brief or a result.
 - The branches that another flow took over are in the report of that flow.
 
-Layer: it imports `backlog`, `cleanwatch`, `creation`, `flowclean`, `flowreopen`, `flows`, `removal`,
-`retry` and `side`. `reportfacts` imports it.
+Layer: it imports `backlog`, `cleanwatch`, `creation`, `flowclean`, `flowreopen`, `flows`, `guard`,
+`removal`, `retry` and `side`. `reportfacts` and `termreport` import it.
 """
 from pathlib import Path
 from shlex import quote
 from typing import NamedTuple, Optional
 
-from . import creation, flowclean, flowreopen, removal, retry, side
+from . import creation, flowclean, flowreopen, guard, removal, retry, side
 from .backlog import same_path
 from .cleanwatch import recorded_final
 from .creation import EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
-from .flows import DONE
+from .flows import DONE, STOP_STATES, requeue_command
 
 CLASS = 'cleanup'  # the class of a problem of this module
 KEPT, DELIVERABLE = 'kept', creation.DELIVERABLE  # the states of a row, beside REMOVED
@@ -96,12 +99,20 @@ STEPS = {
     removal.REPOINTED: 'set the push URL of the remote back to the repository where the flow made the branch: '
                        'the log of the flow names it, and {urls} shows the one of now. Then run {again}',
     removal.INTERRUPTED: BY_HAND + ', then {again}',
+    DELIVERABLE: 'look at the commits with {log} and take what you need. When nobody needs the branch '
+                 'any more, run {remove}',
     removal.SESSION: 'wait for the end of the session, or run {stop}. Then run {again}',
     removal.USED: 'run {again}: it names the flow or the side task that uses the worktree. End that one, '
                   'then run it again',
     removal.FAILED: 'run {again}: it says why the removal failed. Correct that, then run it again',
     TAKEN: BY_HAND,
 }
+# the steps that no reason code gives alone: a story that waits, and a final branch with no request
+REQUEUE = ('to go on with the story, run {queue}. When you do not want its work, look at the commits with '
+           '{log}, then run {remove}')
+PUBLISH = ('open the final pull request with {publish}. When you do not want the work, look at the commits '
+           'with {log}, then run {remove}')
+WAITS = ('queued', 'failed', 'blocked')  # the states of a story that a requeue takes
 
 
 class Piece(NamedTuple):
@@ -211,11 +222,12 @@ def rows(info):
 # the problems --------------------------------------------------------------------------------
 
 def needs_owner(info, piece):
-    """True when the piece stays and no requeue and no merge of the final request can need it."""
-    if info.get('state') != DONE or not piece.left or piece.code == DELIVERABLE:
+    """True when the piece stays in a `done` or stopped flow and it is not the expected final work: the
+    branch that the recorded final request still needs."""
+    if info.get('state') not in (DONE, *STOP_STATES) or not piece.left:
         return False
-    waits = is_final(info, piece) or piece.kind == STORY and step_of(info, piece).get('state') != 'done'
-    return flowreopen.saw_merge(info) or not waits
+    return not (is_final(info, piece) and piece.code == flowclean.REQUEST and recorded_final(info)['url']
+                and not flowreopen.saw_merge(info))
 
 
 def words(info, tasks, piece):
@@ -255,20 +267,69 @@ def words(info, tasks, piece):
             'stop': ' and '.join(f'AP stop {quote(sid)}' for sid in piece.sessions)}
 
 
-def step_text(tasks, piece):
-    """The text of the step of the owner for a piece that stays, with the names of `words`."""
+def queue_order(info, sid, found=None):
+    """The ids of the stories to queue for the story sid, in order: first each failed or blocked one that
+    it needs, because `flowreopen` refuses a story before them."""
+    found, steps = [] if found is None else found, info.get('steps') or {}
+    for dep in steps[sid].get('depends_on') or []:
+        if dep not in found and (steps.get(dep) or {}).get('state') in flowreopen.HELD_UP:
+            queue_order(info, dep, found)
+    found.append(sid)
+    return found
+
+
+def waits_for_requeue(info, piece):
+    """True for the work of a story that only a requeue goes on with."""
+    step = step_of(info, piece)
+    return bool(step) and piece.code in (None, flowclean.OPEN) and not flowreopen.saw_merge(info) \
+        and (step.get('state') or 'queued') in WAITS
+
+
+def has_no_request(info, piece):
+    """True for the branch of a final request that the flow never opened."""
+    return is_final(info, piece) and piece.code in (None, flowclean.REQUEST) \
+        and not recorded_final(info)['url'] and not flowclean.deliverable(info)
+
+
+def publish_command(info, piece):
+    """The command that opens the missing final request of the piece, or None when a part of the branch
+    that the publish needs is gone."""
+    if 'local_branch' not in piece.left or piece.folder and 'worktree' not in piece.left:
+        return None
+    if piece.kind == EPIC:
+        return f"AP design publish --flow {info['flow']}"
+    metas = guard.session_metas()
+    runs = [sid for sid, meta in metas.items()
+            if meta.get('flow') == info['flow'] and meta.get('kind') == 'run' and meta.get('step') is None]
+    return f'AP publish {max(runs, key=lambda sid: guard.age_key(sid, metas[sid]))}' if runs else None
+
+
+def step_text(info, tasks, piece):
+    """The step of the owner for a piece that stays."""
+    names = words(info, tasks, piece)
     if piece.kind == SIDE and piece.code != TAKEN:
         state = (tasks.get(piece.id) or {}).get('state')
         if state in ('running', 'ended', 'stopped'):
             wait = 'wait for the result of the side task, then ' if state == 'running' else ''
-            return wait + 'run {close}, then {again}'
+            return (wait + 'run {close}, then {again}').format(**names)
         if state != 'done':  # a kill stopped its start, or it has no record: no command closes it
-            return STEPS[removal.NO_RECORD]
+            return STEPS[removal.NO_RECORD].format(**names)
         if piece.code == flowclean.CLOSED:  # `side clean` needs no request
-            return 'run {again}'
+            return 'run {again}'.format(**names)
+    if waits_for_requeue(info, piece):
+        queue = ', then '.join(requeue_command(info['flow'], sid) for sid in queue_order(info, piece.id))
+        return REQUEUE.format(queue=queue, **names)
+    if has_no_request(info, piece):
+        publish = publish_command(info, piece)
+        return PUBLISH.format(publish=publish, **names) if publish else BY_HAND.format(**names)
     if piece.code == removal.SESSION and not piece.sessions:
-        return 'wait until no session works in {folder}, then run {again}'
-    return STEPS.get(piece.code, 'run {again}')
+        return 'wait until no session works in {folder}, then run {again}'.format(**names)
+    return STEPS.get(piece.code, 'run {again}').format(**names)
+
+
+def problem_id(subject_, branch):
+    """The id of the problem row of a row of `rows`."""
+    return f'{CLASS}:{subject_}:{branch}'
 
 
 def problems(info):
@@ -278,11 +339,11 @@ def problems(info):
         *first, last = [PARTS[part] for part in piece.left]
         parts = f"{', '.join(first)} and {last} of" if first else f'{last} of'
         out.append({
-            'id': f'{CLASS}:{subject(piece)}:{piece.branch}', 'class': CLASS,
+            'id': problem_id(subject(piece), piece.branch), 'class': CLASS,
             'subject': subject(piece), 'state': retry.OPEN,
             'what': f"{parts} {made_for(info, tasks, piece)} {'stay' if first else 'stays'}: "
                     f'{reason(info, piece)}',
             'names': [piece.branch, *([piece.folder] if 'worktree' in piece.left else [])],
             'tries': [], 'count': 0, 'skipped': '', 'solved_by': None,
-            'action': step_text(tasks, piece).format(**words(info, tasks, piece))})
+            'action': step_text(info, tasks, piece)})
     return out

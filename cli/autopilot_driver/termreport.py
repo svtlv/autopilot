@@ -4,6 +4,8 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
 
     Result                        the state of an ended flow, and `complete` or `incomplete`
     Owner actions                 each line of `owner_actions`
+    Left                          the final request with its worktree, when nothing else of the
+                                  flow is left (`left_lines`)
     1. Decided without you        each decision of `without_user`, one line each
     2. Problems                   a table of `problems`, with the tries, the skipped work and the
                                   action of each row below it
@@ -17,15 +19,18 @@ The text is for the user, so it names no step of a chat. Titles, questions, reas
 checks come from the repository and from models: `plain` takes out each character that can control a
 terminal. An action of the user is never cut, because it can end with a command.
 
-Layer: this module imports `cleanfacts`, `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`,
-`epicstory`, `flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing`.
+Layer: this module imports `cleanfacts`, `cleanwatch`, `conductrec`, `creation`, `decidelaunch`,
+`epicexplain`, `epicstage`, `epicstory`, `flowreopen`, `flows`, `report`, `reportfacts`, `retry`,
+`simplestory` and `timing`.
 """
 import re
 
-from . import cleanfacts, conductrec, epicstage, reportfacts, retry, simplestory
+from . import cleanfacts, conductrec, epicstage, flowreopen, reportfacts, retry, simplestory
+from .cleanwatch import recorded_final
+from .creation import REMOVED
 from .decidelaunch import is_decide
 from .epicexplain import short
-from .epicstory import is_epic
+from .epicstory import EPIC_ID, is_epic
 from .flows import PAUSE_STATES, QUIET_STATES
 from .report import COMMITS_SHOWN
 from .timing import NOT_ASKED
@@ -45,7 +50,7 @@ CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
 DRAFTS = {True: 'a draft', False: 'not a draft', None: 'draft state not known'}
 # what each state of a row of `cleanfacts.rows` says to the user
 CLEANUP = {'removed': 'removed', 'kept': 'kept', 'deliverable': 'the result of the flow'}
-MERGED = {True: 'merged', False: 'not merged', None: ''}
+MERGED = {True: 'merged', False: 'not merged', None: 'merge not known'}
 UNREAD = 'The driver did not read the checks.'  # a SIMPLE flow has no CI wait
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
@@ -178,6 +183,22 @@ def action_lines(data):
     if not actions:
         return ['Owner actions: none']
     return ['Owner actions:', *(f'- {plain(line)}' for line in actions)]
+
+
+def left_lines(data, info):
+    """The one line that says what is left of a complete flow: its final request, not merged, with its
+    worktree. No line when anything else stays or a fact of this is not in the records."""
+    found = data.get('pull_request')
+    if data.get('result') != 'complete' or not found or flowreopen.saw_merge(info) \
+            or any(row['class'] == cleanfacts.CLASS for row in data.get('problems') or []):
+        return []
+    stays = [row for row in data.get('cleanup') or [] if row['state'] != REMOVED]
+    if len(stays) != 1 or stays[0]['subject'] not in (EPIC_ID, simplestory.SIMPLE_ID) \
+            or stays[0]['branch'] != recorded_final(info)['branch'] \
+            or 'worktree' not in stays[0]['left'] or not stays[0]['worktree']:
+        return []
+    return [f"Left: the final pull request {plain(found['url'])} and its worktree "
+            f"{plain(stays[0]['worktree'])}. Nothing else of the flow is left."]
 
 
 def happened(problem):
@@ -328,10 +349,30 @@ def required_line(row):
                                                  CHECKS[row['state']])
 
 
-def cleanup_line(row):
-    """One branch with its worktree: is it removed, is its work merged, and why it stays."""
-    return f"- {where(row['subject'])}: " + joined(
-        brief(row['branch']), CLEANUP[row['state']], MERGED[row['merged']], plain(row['reason']))
+def removed_parts(row):
+    """The parts of a kept row that are removed: a part in `left` stays. Never the remote branch: a
+    branch that no remote has is not in `left` also."""
+    return [cleanfacts.PARTS[part] for part in ('worktree', 'local_branch')
+            if part not in row['left'] and (part != 'worktree' or row['worktree'])]
+
+
+def cleanup_lines(data):
+    """The clean-up, one line for each branch: why the flow made it, what is removed, is its work
+    merged, and why it stays. A kept one with a row in "Problems" shows only its removed parts."""
+    told, lines = {row.get('id') for row in data.get('problems') or []}, []
+    for row in data.get('cleanup') or []:
+        gone, kept = [], row['state'] != REMOVED
+        if kept:
+            gone = removed_parts(row)
+            kept = cleanfacts.problem_id(row['subject'], row['branch']) not in told
+            if not (kept or gone):
+                continue
+        state = CLEANUP[row['state']] if kept or row['state'] == REMOVED else ''
+        lines.append(f"- {where(row['subject'])}: " + joined(
+            brief(row['branch']), f"made for {plain(row['made_for'])}", state,
+            f"removed: {', '.join(gone)}" if gone else '', MERGED[row['merged']],
+            plain(row['reason']) if kept else ''))
+    return lines
 
 
 def block(title, lines):
@@ -360,7 +401,7 @@ def work_lines(data, info):
             *block('Checks', checks),
             *block('Required before the merge',
                    [required_line(r) for r in data.get('required_left') or []]),
-            *block('Clean-up', [cleanup_line(r) for r in data.get('cleanup') or []])]
+            *block('Clean-up', cleanup_lines(data))]
 
 
 def backlog_lines(pending):
@@ -390,7 +431,8 @@ def render(data, info):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
     if data.get('limits'):
         parts.append(('Limits', limit_lines(data['limits'])))
-    lines = [f'Autopilot report: {flow}', '', *result_lines(data, info), *action_lines(data)]
+    lines = [f'Autopilot report: {flow}', '', *result_lines(data, info), *action_lines(data),
+             *left_lines(data, info)]
     for number, (title, body) in enumerate(parts, 1):
         lines += ['', f'{number}. {title}', *body]
     lines += ['', f'All details: autopilot report --flow {flow}']

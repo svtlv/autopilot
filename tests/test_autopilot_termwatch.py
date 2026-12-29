@@ -159,7 +159,8 @@ EPIC = {
         {'story': 'epic', 'pr': f'{PR}9', 'name': None, 'state': 'approval'}],
     'cleanup': [
         {'subject': 'epic', 'made_for': 'the integration branch of the epic', 'branch': 'epic/users',
-         'worktree': '/work/users', 'merged': False, 'state': 'kept', 'left': ['worktree'],
+         'worktree': '/work/users', 'merged': False, 'state': 'kept',
+         'left': ['worktree', 'remote_branch', 'local_branch'],
          'reason': 'the final pull request or a requeue needs it'},
         {'subject': '1', 'made_for': 'story 1', 'branch': 'feature/users-1', 'worktree': '/work/1',
          'merged': True, 'state': 'removed', 'left': [], 'reason': None},
@@ -227,9 +228,11 @@ Required before the merge:
 - Epic: approval is missing · {PR}9
 
 Clean-up:
-- Epic: epic/users · kept · not merged · the final pull request or a requeue needs it
-- Story 1: feature/users-1 · removed · merged
-- Side task s1: side/s1 · kept · the flow did not make it
+- Epic: epic/users · made for the integration branch of the epic · kept · not merged · the final \
+pull request or a requeue needs it
+- Story 1: feature/users-1 · made for story 1 · removed · merged
+- Side task s1: side/s1 · made for side task s1 (worktree) · kept · removed: the worktree · merge \
+not known · the flow did not make it
 
 4. Backlog items that wait
 These items are in no branch:
