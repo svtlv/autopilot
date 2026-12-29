@@ -163,11 +163,11 @@ This plan documents the pause, the resume, the one final request and the clean-u
 
 ### Task 7: Verify the acceptance criteria
 
-- [ ] Check each point of "### Story 7" and the change c2 against the files.
-- [ ] Check that the P1 item and its index line are gone, as Task 4 says.
-- [ ] Run `python3 scripts/run_tests.py`. It must pass.
-- [ ] Run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin`. Both must pass.
-- [ ] Check `AGENTS.md`. Change it only if a repository rule changed.
+- [x] Check each point of "### Story 7" and the change c2 against the files.
+- [x] Check that the P1 item and its index line are gone, as Task 4 says.
+- [x] Run `python3 scripts/run_tests.py`. It must pass.
+- [x] Run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin`. Both must pass.
+- [x] Check `AGENTS.md`. Change it only if a repository rule changed.
 
 ## Post-Completion
 
