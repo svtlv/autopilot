@@ -1151,6 +1151,9 @@ not late for this reason. The rule does not end the review at once for `429 Too
 Many Requests` or `at capacity`: these are short errors, so they count only when
 the limit is late.
 
+A rule or `AP skip-review` that comes while the driver waits for this limit ends
+the wait at once. Then the runner starts with no external review.
+
 A session allows `<step>_retries` restarts: `plan_retries` 2, `design_retries` 2
 and `run_retries` 5 by default. With no `--max-restarts`, `session.json` keeps
 `retry_step` (`plan`, `run` or `design`), and the supervisor reads the limit at
@@ -2138,8 +2141,8 @@ no newer run replaced. A `stopped` run is in the last row.
 The supervisor itself waits for a usage limit and starts the run again at the
 reset, with no conductor, no chat and no model ("Restart Policy"). So the
 conductor sees a long limit only after the end of `usage_wait`, or at once when the
-reset comes after that end ("Long Limits" in `limits.md`). Such a limit of another
-kind needs the user: the job text of `run-failed` asks with the recommendation
+reset comes after that end ("Long Limits" in `limits.md`). A long limit that fails
+a run needs the user: the job text of `run-failed` asks with the recommendation
 `Resume after the reset` and never waits in the model. `AP resume <session>` after
 the reset continues the run, and the conductor follows it. A plan session that
 fails after `usage_wait` gets the `plan` question, as each other failed plan

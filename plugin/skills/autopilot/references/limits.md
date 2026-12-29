@@ -374,8 +374,8 @@ it is known, the reset time. Who acts depends on the session:
 ### The Codex Limit of an External Review
 
 From CLI 1.4.0, the driver ends an external review that stops on a Codex usage
-limit. The run goes on with no external review. So this limit gives no failed run
-and no question.
+limit. The run goes on with no external review. A skipped review gives no failed
+run and no question.
 
 | Codex limit in the external review | `rule: skip-review` | Effect |
 |---|---|---|
@@ -391,6 +391,9 @@ and no question.
   (`wait_on_limit = 0`).
 - `429 Too Many Requests` and `at capacity` are short errors. The rule does not
   end the review at once for them.
+- A rule or `AP skip-review` that comes while the driver waits ends the wait at
+  once.
+- With no restart left, a limit that is not late can still fail the run.
 - A later run uses the reviewer again.
 - `AP report` names each run with no external review (`no_external_review`).
 

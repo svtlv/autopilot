@@ -46,7 +46,7 @@ The design must say how a `done` flow does this work: a new state after `done`, 
 - [ ] `flow next` shows this work as update lines, also after `done`. It tells the user when the request is ready again and when it needs an action of the user.
 - [ ] The driver makes the complete text of the final report. One command prints it, and the chat shows it with no change.
 - [ ] One command prints the status of all stories in the layout of `monitoring.md`, for one flow and for several flows.
-- [ ] With `rule: skip-review`, the driver also ends the wait of an external review for a short usage limit, and it uses the reviewer again after the reset.
+- [x] With `rule: skip-review`, the driver also ends the wait of an external review for a short usage limit, and it uses the reviewer again after the reset.
 - [ ] `orchestrator.md` gives the chat only these steps: run an `AP` command, show its text, relay a question or an answer. The section "A `complete` epic" has no correction work for the chat.
 - [ ] A test epic runs from the approval to the merged request with a chat model at low reasoning effort, and the log shows only `AP` commands from the chat.
 

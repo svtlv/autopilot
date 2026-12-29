@@ -7,6 +7,7 @@ waits in place (`wait_on_limit`) keeps its own retries. Each wait ends at `usage
 
 One limit does not wait: the Codex limit of the external review of a run. The run goes on with no
 external review when `rule: skip-review` is on, or when the limit is late (`review_skip_reason`).
+A rule or `AP skip-review` that comes during a wait of the driver ends the wait (`skip_in_wait`).
 """
 import math
 import os
@@ -39,6 +40,8 @@ def reset_margin():
 
 class LimitMixin:
     """One rate-limit episode at a time, from the first limit line to the resumed work."""
+
+    limit_sleep = False  # True while the driver sleeps for a limit: the user can drop the review
 
     def new_limit(self):
         """A new rate-limit episode, with the model the step ran on when it started."""
@@ -203,7 +206,7 @@ class LimitMixin:
         self.state['status'] = 'restarting'
         self.state['next_attempt_at'] = self.state['limit']['next_retry_at']
         self.save()
-        return self.sleep_interruptible(rest)
+        return self.sleep_for_limit(rest)
 
     def reset_ahead(self, limit):
         """The reset time of this episode while it is still to come, else None.
@@ -231,11 +234,15 @@ class LimitMixin:
         end = self.wait_end('usage')
         return now() >= end if reset is None else reset > end
 
+    def review_limit(self, limit):
+        """True for the Codex limit of the external review of a run."""
+        return self.meta.get('kind') == 'run' and limit.get('tool') == 'codex' \
+            and limit.get('phase') == 'external review'
+
     def review_skip_reason(self, limit, late):
         """Why the run goes on with no external review in place of a wait for this limit, else
-        None: only for the Codex limit of the external review of a run."""
-        if self.meta.get('kind') != 'run' or limit.get('tool') != 'codex' \
-                or limit.get('phase') != 'external review':
+        None: only for a `review_limit`."""
+        if not self.review_limit(limit):
             return None
         if late:
             return 'the codex limit lasts past usage_wait'
@@ -255,6 +262,30 @@ class LimitMixin:
         log_decision(self.sdir, kind='recovery', by='autopilot',
                      text=f'the run goes on with no external review: {reason}',
                      reason=limit.get('pattern'))
+
+    def sleep_for_limit(self, delay):
+        """The sleep of a limit wait of the driver; False as `sleep_interruptible`."""
+        self.limit_sleep = True
+        try:
+            return self.sleep_interruptible(delay)
+        finally:
+            self.limit_sleep = False
+
+    def skip_in_wait(self):
+        """True when the user drops the review during the wait for its limit (`AP skip-review`
+        or `rule: skip-review`): the wait ends, and the runner starts with no review."""
+        limit = self.state.get('limit') or {}
+        if not self.review_limit(limit):
+            return False
+        if self.state.get('skip_external'):
+            reason = self.state.get('no_review') or 'asked by the user'
+        else:
+            reason = self.review_skip_reason(limit, False)
+        if not reason:
+            return False
+        self.skip_limited_review(limit, reason)
+        self.event('review-skipped', how='restart without external review')
+        return True
 
     def wait_out_limit(self, err):
         """The CLI exited on a limit: wait, then start the runner again. True to start it. A limit
@@ -297,15 +328,14 @@ class LimitMixin:
         self.state['next_attempt_at'] = now() + delay
         self.event('limit', tool=limit.get('tool'), pattern=err, wait_s=delay,
                    resets=limit.get('resets'), handled_by='autopilot')
-        return self.sleep_interruptible(delay)
+        return self.sleep_for_limit(delay)
 
     def give_up_limit(self, limit, err, reset=None, most=None):
         """The limit takes too long: the run failed, and the agent has it now. False.
 
         reset: its known reset time; most: the restarts of the session, when all are used.
         """
-        # no_try: the reset is inside the wait, so `rule: skip-review` does not apply
-        limit.update(handled_by='agent', no_try=most is not None)
+        limit['handled_by'] = 'agent'
         action = f'AP resume {self.sdir.name}'
         if reset is None:
             return self.end_wait('usage', err, self.no_return('usage', 'reset of the usage limit'),

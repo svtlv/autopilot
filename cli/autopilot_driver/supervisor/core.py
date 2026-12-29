@@ -551,7 +551,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                 return False
             if self.switching:
                 return False
-            if now() >= end:
+            if now() >= end or (self.limit_sleep and self.skip_in_wait()):
                 return True
             self.check_wake()
             time.sleep(0.5)

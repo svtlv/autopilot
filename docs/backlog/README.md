@@ -160,8 +160,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 
 76. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
-77. [Make the unit run pass with the two flow test files on Linux](20261229-unit-run-process-limit-flow-tests.md) (P3).
-    Both files start more processes than the unit limit, and CI does not check this limit.
 
 ## Not worth doing now (`worth: no`)
 

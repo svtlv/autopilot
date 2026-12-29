@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     changeresume, common, conductfail, conductheal, conductor, conductprompt, conductrec,
-    conductstop, conductstory, decide, flows, journal, questions, retry, simplestory)
+    conductstop, conductstory, decide, flows, journal, questions, retry, sessions, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
@@ -403,6 +403,16 @@ class LongLimit(FailCase):
         self.advance()
         self.assertEqual((self.story('1')['run_session'], len(self.refs(run))), (run, 1))
         self.assertIsNone(conductfail.newer_run(self.flow, '1', run))
+
+    def test_a_recovery_of_a_limit_rule_run_of_an_older_cli_keeps_its_flag(self):
+        self.to_run('1')
+        opened = {'data': {'cli_args': [sessions.NO_REVIEW]}}
+        with mock.patch.object(conductstory, 'start_run', return_value='r9') as start:
+            conductstory.recover_run(mock.Mock(flow=self.flow), '1', {}, self.story('1'),
+                                     {}, opened, None)
+        self.assertEqual(start.call_args[0][5], [sessions.NO_REVIEW])
+        self.assertEqual((self.story('1')['run_session'], self.story('1')['limit_rule']),
+                         ('r9', 'r9'))
 
 
 if __name__ == '__main__':

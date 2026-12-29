@@ -60,8 +60,8 @@ these sessions: you do not start them.
 
 ## What Is New in 2.22.0
 
-Version 2.22.0 documents how the driver skips a limited Codex review. A usage limit of
-the reviewer no longer stops a run with a question.
+Version 2.22.0 documents how the driver skips a limited Codex review. A late usage
+limit of the reviewer no longer stops a run with a question.
 
 ```
 Codex limit in the external review ─► reset after `usage_wait`, or `rule: skip-review`?

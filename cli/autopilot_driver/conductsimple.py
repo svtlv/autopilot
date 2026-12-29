@@ -325,18 +325,14 @@ def adopt(conductor, info, session):
 
 
 def start(conductor, story, info):
-    """Start the run in the place of the story record: its session id, or None."""
-    return launch(conductor, info['repo'], story['plan_file'],
-                  (story['place'] or {}).get('run_args') or (), info.get('cli_args') or ())
-
-
-def launch(conductor, folder, rel, run_args, cli_args):
-    """`AP run` of the plan rel in the folder: the session id, or None when it did not start (one
-    driver question then)."""
+    """`AP run` of the plan in the place of the story record: the session id, or None when it did
+    not start (one driver question then)."""
     flow, out = conductor.flow, io.StringIO()
+    folder, rel = info['repo'], story['plan_file']
+    run_args = (story['place'] or {}).get('run_args') or ()
     try:
         with contextlib.redirect_stdout(out), decide.in_folder(folder):
-            started = runcmd.start_simple_run(flow, rel, run_args, cli_args)
+            started = runcmd.start_simple_run(flow, rel, run_args, info.get('cli_args') or ())
     except conductheal.FAILED_STARTS as exc:
         # the error can quote the name of the plan or a heading of it
         sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
