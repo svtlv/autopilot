@@ -131,12 +131,12 @@ The supervisor now acts before a run fails, with a wait line or with no wait lin
 - Modify: `cli/autopilot_driver/conductfail.py`, `conductstory.py`, `conductsimple.py`, `conductheal.py`
 - Modify: `tests/test_autopilot_conductor_fail.py`
 
-- [ ] Remove `limit_rule`, its call and the `restart` argument of `handle` and `watch_run`. Remove `conductsimple.start_again` if it has no other caller.
-- [ ] Keep the record field `limit_rule`, `sessions.limit_run` and `recover_run`. A flow from an older CLI can hold such a run.
-- [ ] In `recover_run`, use `sessions.NO_REVIEW` in place of `conductfail.NO_REVIEW`. Then remove the unused import from `conductfail`.
-- [ ] Correct the module docstrings that name the limit rule.
-- [ ] Replace the `LimitRule` tests: a failed run on a long limit, also with the rule, gets the `run-failed` decision and no new run.
-- [ ] Run `python3 -m unittest tests.test_autopilot_conductor_fail tests.test_autopilot_conductor_story tests.test_autopilot_conductor_simple tests.test_autopilot_flow_resume` and `python3 scripts/run_tests.py`. They must pass before task 4.
+- [x] Remove `limit_rule`, its call and the `restart` argument of `handle` and `watch_run`. Remove `conductsimple.start_again` if it has no other caller.
+- [x] Keep the record field `limit_rule`, `sessions.limit_run` and `recover_run`. A flow from an older CLI can hold such a run.
+- [x] In `recover_run`, use `sessions.NO_REVIEW` in place of `conductfail.NO_REVIEW`. Then remove the unused import from `conductfail`.
+- [x] Correct the module docstrings that name the limit rule.
+- [x] Replace the `LimitRule` tests: a failed run on a long limit, also with the rule, gets the `run-failed` decision and no new run.
+- [x] Run `python3 -m unittest tests.test_autopilot_conductor_fail tests.test_autopilot_conductor_story tests.test_autopilot_conductor_simple tests.test_autopilot_flow_resume` and `python3 scripts/run_tests.py`. They must pass before task 4. (All tests pass. The unit run exits 1 only for the known process limit: see `docs/backlog/20261229-unit-run-process-limit-flow-tests.md`.)
 
 ### Task 4: Update the documents and remove the backlog item
 

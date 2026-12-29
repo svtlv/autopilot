@@ -88,8 +88,9 @@ def other_branch(flow, session, wt):
 def launched(flow, session):
     """True when the supervisor of the run session runs or has ended, or its launch is finished
     now. A kill between `session.json` and the supervisor leaves a session that no watchdog
-    restarts: the limit rule makes its replacement with no journal, and `flowreopen` records a new
-    run of a SIMPLE flow before its supervisor starts. The command of the user can still start it:
+    restarts: the limit rule of an older CLI made its replacement with no journal, and
+    `flowreopen` records a new run of a SIMPLE flow before its supervisor starts. The command of
+    the user can still start it:
     `sessionlaunch.launch_supervisor` waits for that launch and starts no second supervisor."""
     folder = conductprompt.session_folder(session)
     meta = common.read_json(folder / 'session.json', {}) or {}
@@ -130,7 +131,8 @@ def open_run_journal(flow, sid):
     """The record of the run-step journal of story sid when it is still open (a kill came
     before the journal ended: before or after `running` was marked), else None. The journal
     names the run that a start made, also one that no supervisor registered yet or one that a
-    replacement (the limit rule) made. So the conductor finishes it before it adopts a run."""
+    replacement (the limit rule of an older CLI) made. So the conductor finishes it before it
+    adopts a run."""
     return next((rec for rec in journal.open_ops(journal.ops_dir(flow=flow), 'run-step')
                  if rec.get('key') == sid), None)
 

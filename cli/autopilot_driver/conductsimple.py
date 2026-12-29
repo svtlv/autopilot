@@ -37,10 +37,7 @@ Rules of the run:
   first: an open new-worktree journal (the same start goes on), the run of the record, and a run
   session of the flow that a kill left with no record (`conductheal.last_run`).
 - The watch of the run is the one of an epic story (`conductstory.watch_run`): the prompts, a
-  resume, a stopped run (a driver question) and a failed run (`conductfail`: `run-failed`, the limit
-  rule).
-- The limit rule starts the run again in the folder of the run (`start_again`), never in a second
-  worktree.
+  resume, a stopped run (a driver question) and a failed run (`conductfail`: `run-failed`).
 - A kill can leave a recorded run with no supervisor (`flowreopen` records the new run of an ended
   flow first). Before the conductor finishes such a start, it reads the final request (`unstarted`).
   A merged request: nothing starts, and the flow and the record end (`end_merged`). A request that
@@ -94,7 +91,7 @@ from . import (
     conductprompt, conductpush, conductrec, conductstart, conductstory, control, decide, flowdone,
     flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
     simpledecide, simpleexplain, simplestory)
-from .place import implementation_place, run_work
+from .place import run_work
 from .simplestory import given_plan, SIMPLE_ID
 
 PLAN_FILE = 'plan-file'  # the driver question of a given plan file that the runner cannot use
@@ -260,8 +257,7 @@ def run(conductor, story, rec, info):
             return None  # the driver question waits
         conductrec.update_story(flow, SIMPLE_ID, run_session=first)
     return conductstory.watch_run(conductor, SIMPLE_ID, story, rec, first,
-                                  functools.partial(ran, flow),
-                                  functools.partial(start_again, conductor, info))
+                                  functools.partial(ran, flow))
 
 
 def unstarted(flow, session):
@@ -332,20 +328,6 @@ def start(conductor, story, info):
     """Start the run in the place of the story record: its session id, or None."""
     return launch(conductor, info['repo'], story['plan_file'],
                   (story['place'] or {}).get('run_args') or (), info.get('cli_args') or ())
-
-
-def start_again(conductor, info, extra):
-    """Start the run of the same plan again with more runner flags (extra), in the folder of the
-    run: its worktree, or the flow repository. A run that made its branch is on it, so `AP place`
-    gives the arguments that fit now."""
-    folder, plan = simplestory.worktree_of(info, SIMPLE_ID), simplestory.plan_path(info)
-    if plan is None:
-        return not_started(conductor, 'the plan file of the run is gone')
-    here = next(option for option in implementation_place(folder, plan=plan)['options']
-                if option['option'] == 'here')
-    flags = [arg for arg in info.get('cli_args') or () if arg != '--worktree']
-    return launch(conductor, folder, layout.repo_relative(folder, str(plan)), here['run_args'],
-                  runcmd.with_flags(flags, extra))
 
 
 def launch(conductor, folder, rel, run_args, cli_args):
