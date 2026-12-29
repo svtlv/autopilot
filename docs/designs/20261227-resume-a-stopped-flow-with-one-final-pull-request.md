@@ -17,7 +17,7 @@
 | 4 | Rebuilt flow, rejected design and stopped report | 1 | done | `docs/plans/20261228-rebuilt-flow-rejected-design-and-stopped-report.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-4-rebuilt-flow-rejected-design-and-stopped` | [#45](https://github.com/svtlv/autopilot/pull/45) |
 | 5 | Publish fixes | 2 | done | `docs/plans/20261228-publish-fixes.md` | `bugfix/resume-a-stopped-flow-with-one-final-pull-request-5-publish-fixes` | [#47](https://github.com/svtlv/autopilot/pull/47) |
 | 6 | Merge check and git log readers | none | done | `docs/plans/20261227-merge-check-and-git-log-readers.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-6-merge-check-and-git-log-readers` | [#43](https://github.com/svtlv/autopilot/pull/43) |
-| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | blocked | — | — | — |
+| 7 | Documents, version and release notes | 1, 3, 4, 5, 6 | done | `docs/plans/20261229-documents-version-and-release-notes.md` | `feature/resume-a-stopped-flow-with-one-final-pull-request-7-documents-version-and-release-notes` | [#49](https://github.com/svtlv/autopilot/pull/49) |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
