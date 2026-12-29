@@ -15,6 +15,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -23,13 +24,15 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    changeapply, changes, common, conductrec, conductstart, conductstory, control, flows, journal,
-    plancmd, procinfo, questions, runcmd, sessionlaunch, steps, timing)
+    askdeadline, changeapply, changes, common, conductlaunch, conductprompt, conductrec,
+    conductstart, conductstop, conductstory, control, decidebudget, flowcmd, flowresume, flows,
+    journal, plancmd, procinfo, questions, runcmd, sessionlaunch, steps, timing)
 import test_autopilot_conductor as conductor_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, timer_answer  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 
 EPIC = conductor_tests.EPIC
+DAY = 24 * 3600
 # A (1) and C (3) have no dependency; B (2) needs A
 STORIES = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
 **Depends on:** none
@@ -175,6 +178,36 @@ class StoryCase(conductor_tests.ConductCase):
 
     def answer(self, q, option):
         questions.answer(q['qid'], choice=q['options'].index(option) + 1)
+
+    def flow_resume(self):
+        """`flow resume`, with no resume of a session (test_autopilot_flow_resume has it)."""
+        done = {'resumed': [], 'refused': []}
+        with mock.patch.object(flowresume, 'finish', return_value=done), \
+                mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(flowresume.resume_flow(self.flow)['state'], 'active')
+
+
+class AfterResume(StoryCase):
+    """An epic that `flow stop` held, after `flow resume`."""
+
+    def test_a_queued_story_starts_when_its_dependency_is_done(self):
+        run = self.to_run('1')  # story 3 plans, story 2 needs story 1
+        plan = self.story('3')['plan_session']
+        with mock.patch.object(flowcmd, 'stop_session', self.fake_stop), \
+                contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.stop_flow(self.flow)
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'stopped')
+        self.flow_resume()
+        self.resume(run, 'run')  # as `flowresume.finish` does
+        self.resume(plan, 'plan')
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states(), {'1': 'running', '2': 'queued', '3': 'planning'})
+        with flows.edit_flow(self.flow) as info:  # what `design merge` writes
+            info['steps']['1']['state'] = 'done'
+        self.advance()
+        self.assertEqual(self.states()['2'], 'planning')
+        self.assertEqual([self.opens.count(sid) for sid in '123'], [1, 1, 1])
 
 
 class Restarts(StoryCase):
@@ -478,6 +511,109 @@ class Questions(StoryCase):
         [entry] = self.flow_entries(
             kind='note', text='the conductor could not start the plan session of story 1')
         self.assertEqual(entry['reason'], 'the flow is stopping')
+
+
+class StoppedRun(StoryCase):
+    """A run that `AP stop` ended: its question has no end, and only the owner pauses the flow."""
+
+    def stop_run(self):
+        """The run of story 1 is stopped, and story 3 plans: the run and the question about it."""
+        run = self.to_run('1')
+        self.end(run, status='stopped')
+        self.assertIsNone(self.advance())
+        [q] = [q for q in self.story_asks() if flows.unanswered(q)]
+        return run, q
+
+    def state_of_flow(self):
+        return flows.load_flow(self.flow)['state']
+
+    def later(self):
+        """The clock of the driver is 30 days later."""
+        return mock.patch.object(common, 'now', lambda: time.time() + 30 * DAY)
+
+    def assert_new_question(self, old):
+        self.assertIsNone(self.advance())
+        asked = self.story('1')['ask']
+        self.assertEqual(asked['why'], conductstory.RUN_STOPPED)
+        self.assertNotEqual(asked['qid'], old['qid'])
+
+    def test_the_question_stays_open_and_the_other_story_goes_on(self):
+        _, q = self.stop_run()
+        self.assertEqual(q['options'], [conductstory.STOP_FLOW, conductstory.RESUMED,
+                                        conductstory.KEEP_PAUSED])
+        self.assertEqual((q['recommend'], q['never']), (None, True))
+        self.assertIn(f'continue later with AP flow resume --flow {self.flow}.', q['question'])
+        self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
+        self.assertNotIn(decidebudget.NO_REPLY, q['reason'])
+        questions.shown(q['qid'])
+        questions.answer_reply(q['qid'], 'wait')  # more time of the owner gives it no end
+        with self.later():
+            self.assertEqual(askdeadline.expire(self.flow), [])
+        self.end_plan('3')
+        self.advance()  # the plan check of story 3
+        self.advance()  # its run
+        self.assertEqual(self.states(), {'1': 'running', '2': 'queued', '3': 'running'})
+        self.assertEqual((self.state_of_flow(), self.story('1')['ask']['qid']),
+                         ('active', q['qid']))
+
+    def test_the_answer_of_the_owner_pauses_the_whole_flow(self):
+        run, q = self.stop_run()
+        plan = self.story('3')['plan_session']
+        self.answer(q, conductstory.KEEP_PAUSED)
+        out = self.advance()
+        self.assertEqual((out['conductor'], self.state_of_flow()), ('quiet', 'paused'))
+        self.assertIsNone(self.story('1')['ask'])
+        halt = flows.load_flow(self.flow)['halt']
+        self.assertEqual((halt['kind'], halt['by']), ('pause', 'user'))
+        self.assertIn(plan, halt['sessions'])  # also the runner of the other story
+        self.assertNotIn(run, halt['sessions'])
+        status = common.read_json(self.state / 'sessions' / plan / 'state.json')['status']
+        self.assertEqual(status, 'stopped')
+
+    def test_only_the_owner_pauses_and_another_sender_gets_the_question_again(self):
+        _, q = self.stop_run()
+        questions.answer(q['qid'], choice=3, by='agent')
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.state_of_flow(), self.story('1')['ask']), ('active', None))
+        self.assert_new_question(q)
+
+    def test_a_refused_pause_asks_again(self):
+        _, q = self.stop_run()
+        self.answer(q, conductstory.KEEP_PAUSED)
+        with mock.patch.object(flowcmd, 'pause_flow', side_effect=common.LockTimeout('busy')):
+            self.assertIsNone(self.advance())
+        self.assertEqual(self.state_of_flow(), 'active')
+        self.assert_new_question(q)
+
+    def test_a_resume_asks_a_new_question_for_the_stopped_run(self):
+        _, q = self.stop_run()
+        self.answer(q, conductstory.KEEP_PAUSED)
+        self.advance()
+        self.flow_resume()
+        self.assert_new_question(q)
+        self.assertEqual(self.state_of_flow(), 'active')
+
+    def test_an_old_pause_answer_does_not_pause_the_resumed_flow(self):
+        _, q = self.stop_run()
+        self.answer(q, conductstory.KEEP_PAUSED)
+        with contextlib.redirect_stdout(io.StringIO()):
+            flowcmd.pause_flow(self.flow)  # a pause came before the conductor read the answer
+        self.flow_resume()
+        self.assert_new_question(q)
+        self.assertEqual(self.state_of_flow(), 'active')
+
+    def test_a_kill_right_after_the_question_leaves_it_without_an_end(self):
+        run = self.to_run('1')
+        self.end(run, status='stopped')
+        with mock.patch.object(conductprompt, 'note', side_effect=Killed('asked')), \
+                self.assertRaises(Killed):
+            self.advance()
+        [q] = [q for q in self.story_asks() if flows.unanswered(q)]
+        self.assertIsNone(self.story('1')['ask'])
+        with self.later():
+            self.assertEqual(askdeadline.expire(self.flow), [])
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.story('1')['ask']['qid'], q['qid'])  # the same question
 
 
 if __name__ == '__main__':

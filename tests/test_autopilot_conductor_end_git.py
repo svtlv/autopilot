@@ -43,9 +43,10 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    ciwait, common, conductasks, conductci, conductend, conductor, conductrec, decide,
-    epicmerge, flows, flowtext, jobs, prhost, publish, questions, retry, sessions, steps,
+    ciwait, common, conductasks, conductci, conductend, conductor, conductrec, creation, decide,
+    epicmerge, flows, flowtext, jobs, prhost, publish, questions, retry, sessions, side, steps,
     wake)
+import autopilot_route  # noqa: E402
 from autopilot_endtoend import EndToEnd  # noqa: E402
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -554,6 +555,72 @@ class Scenario(EndGitCase):
             self.assert_story_ended(sid)
         self.assertEqual((self.decisions(), flows.flow_questions(self.flow)), ([], []))
         self.assert_flow_done()
+
+
+class CleanUp(EndGitCase):
+    """The end of the flow removes the merged work that is still there."""
+
+    def side_task(self):
+        """A `done` side task with a worktree, whose work is in the epic branch: (folder, branch)."""
+        autopilot_route.no_router(self)
+        out = side.start(self.flow, 'write it', 'claude', worktree=True)
+        with side.edit(self.flow) as tasks:
+            tasks[out['id']]['state'] = 'done'
+        return Path(out['work']['path']), out['work']['branch']
+
+    def dirty_story(self):
+        """Story 1 merges with a file in its worktree that is not committed: the path of the file."""
+        self.passes(lambda: self.story_record('1')['stage'] == 'ci')
+        path = Path(self.step_info('1')['worktree']) / 'notes.txt'
+        path.write_text('mine\n', encoding='utf-8')
+        self.passes(lambda: self.story_record('1')['stage'] == 'ended')
+        self.assertTrue(path.is_file())
+        return path
+
+    def worktrees(self):
+        return {Path(line.partition(' ')[2]).resolve() for line
+                in git(self.repo, 'worktree', 'list', '--porcelain').splitlines()
+                if line.startswith('worktree ')}
+
+    def branches(self):
+        """(the local branches, the branches of the remote)."""
+        return tuple(set(git(folder, 'for-each-ref', '--format=%(refname:short)',
+                             'refs/heads').split()) for folder in (self.repo, self.remote))
+
+    def assert_complete(self):
+        info, [final] = self.flow_json(self.flow), [
+            row for row in json.loads(Path(self.env['FAKE_PR_STATE']).read_text(encoding='utf-8'))
+            if row['head'] == EPIC]
+        self.assertEqual((info['result'], final['draft'], final['state']), ('complete', False, 'open'))
+        self.assert_flow_done()
+
+    def test_a_successful_epic_leaves_only_the_request_and_its_branch_and_worktree(self):
+        self.begin({'1': CATALOG, '2': SETUPS})
+        folder, branch = self.side_task()
+        self.dirty_story().unlink()  # the owner removes the file before the end
+        self.assertIn(branch, self.branches()[0])
+        self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
+        self.assertEqual(self.worktrees(), {self.repo.resolve(), self.epic.resolve()})
+        self.assertEqual(self.branches(), ({self.branch, EPIC},) * 2)
+        self.assertFalse(folder.exists())
+        for sid in ('1', '2'):
+            self.assert_story_ended(sid)
+        self.assert_complete()
+
+    def test_a_dirty_story_worktree_stays_and_the_request_is_ready(self):
+        self.begin({'1': CATALOG, '2': SETUPS})
+        path = self.dirty_story()
+        self.assertEqual(self.passes(), {'flow': self.flow, 'conductor': 'done'})
+        one = self.step_info('1')
+        self.assertEqual(path.read_text(encoding='utf-8'), 'mine\n')
+        self.assertEqual(self.worktrees(), {self.repo.resolve(), self.epic.resolve(),
+                                            Path(one['worktree']).resolve()})
+        self.assertEqual(self.branches(), ({self.branch, EPIC, one['branch']},) * 2)
+        [entry] = [e for e in creation.entries(self.flow_json(self.flow))
+                   if e['branch'] == one['branch']]
+        self.assertEqual(entry['cleanup']['worktree'], 'changes')
+        self.assertEqual(retry.problems(self.flow), {})
+        self.assert_complete()
 
 
 class KilledWithRealGit(EndGitCase):

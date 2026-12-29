@@ -16,7 +16,7 @@ A decision whose record is lost has no outcome. `over(rec)` says from the real s
 is done already, and `at_start(rec)` gives the facts of its start that `over` compares.
 
 `asked` is allowed for every event (`question_open`): the question belongs to the flow, it is
-open, it has a recommendation and it is newer than the start of the model.
+open or answered, it has a recommendation and it is newer than the start of the model.
 
 A relative subject `file` is a path in the folder of the event (`rec['folder']`). `plan-change`
 compares the plan with `rec['file_sha']`, which `decide` writes at the first start (`file_sha`).
@@ -115,18 +115,27 @@ def started(rec):
 
 
 def question_open(rec, result):
-    """`asked`: the question of qid is in the queue of the flow, open, with a recommendation,
-    and the model added it after its start."""
+    """`asked`: the question of qid is in the queue of the flow, open or answered, with a
+    recommendation, and the model added it after its start. The answer can come first: the
+    conductor of a paused flow reads the result only after the resume. A flow question that a stop
+    cancelled before this read counts too: `decideask.ask_again` asks it again. A draft review is
+    on the prompt of its session, or on the session that resumes it now."""
     qid = result.get('qid')
     q = next((q for q in flows.flow_questions(rec['flow']) if q.get('qid') == qid), None)
     if q is None or q.get('flow') != rec['flow']:
         return False, 'question'
     subject = rec['subject']
     draft = decidejob.draft_review(rec['event'], subject)
-    if draft and (q.get('kind'), q.get('question'), q.get('decision'), q.get('session'),
-                  str(q.get('prompt_id'))) != ('draft', *draft, subject['session'], subject['prompt']):
-        return False, 'question'
-    if not flows.unanswered(q) and not (draft and q['state'] == 'answered'):
+    if draft:
+        if (q.get('kind'), q.get('question'), q.get('decision')) != ('draft', *draft):
+            return False, 'question'
+        own = (q.get('session'), str(q.get('prompt_id'))) == (subject['session'], subject['prompt'])
+        newest = guard.newest(subject['session'])  # a resume moved the question, with a new prompt
+        if not own and not (newest != subject['session'] and q.get('session') == newest):
+            return False, 'question'
+    stopped = q.get('state') == 'cancelled' and qid in conductrec.superseded(rec['flow']) \
+        and not (q.get('session') or q.get('design_review'))
+    if q.get('state') not in ('open', 'answered') and not stopped:  # cancelled or stale
         return False, 'question-closed'
     if not q.get('recommend'):
         return False, 'no-recommendation'

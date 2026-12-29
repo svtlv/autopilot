@@ -9,7 +9,7 @@ This module imports nothing from the package.
 
 STEPS = ('decision', 'fix', 'runner', 'ci', 'no_checks', 'host', 'publish', 'worktree', 'record',
          'plan', 'design', 'run', 'agent', 'agent_exit', 'conductor', 'network', 'login', 'usage',
-         'answer')
+         'answer', 'final_check')
 FIELDS = ('retries', 'retry_delay', 'wait')  # also the three common keys
 STORY_STARTS = 'story_decision_starts'  # a budget of all decision starts of one story
 TIMES = ('retry_delay', 'wait')  # these fields hold seconds; the others hold a count
@@ -32,13 +32,17 @@ SHIPPED = {
     'login': {'retries': 0, 'wait': 24 * HOUR},
     'usage': {'retries': 0, 'wait': 24 * HOUR},
     'answer': {'retries': 0, 'wait': 24 * HOUR},
+    'final_check': {'retry_delay': HOUR, 'wait': 14 * 24 * HOUR},
 }
+FINAL_WAIT = 'final_check_wait'  # the owner can merge weeks later, so it has its own range
+# the range and its text of each field, and of each key with its own one
 RANGES = {'retries': (0, 50), 'retry_delay': (0, 24 * HOUR), 'wait': (60, 168 * HOUR),
-          STORY_STARTS: (1, 200)}
+          STORY_STARTS: (1, 200), FINAL_WAIT: (60, 720 * HOUR)}
 REASONS = {'retries': 'not a whole number from 0 to 50',
            'retry_delay': 'not a time from 0 to 24h',
            'wait': 'not a time from 1m to 168h',
-           STORY_STARTS: 'not a whole number from 1 to 200'}
+           STORY_STARTS: 'not a whole number from 1 to 200',
+           FINAL_WAIT: 'not a time from 1m to 720h'}
 UNKNOWN = 'unknown key'
 UNREADABLE = 'the file cannot be read'
 # each key of [limits] and the field that says what its value is
@@ -53,7 +57,7 @@ EFFECTIVE = ('retries', 'retry_delay', 'wait', STORY_STARTS, 'decision_retries',
              'plan_retries', 'design_retries', 'run_retries', 'agent_wait', 'agent_exit_wait',
              'conductor_retries', 'conductor_retry_delay', 'network_wait', 'login_wait',
              'usage_wait', 'publish_retries', 'publish_retry_delay', 'worktree_retries',
-             'worktree_retry_delay', 'answer_wait')
+             'worktree_retry_delay', 'answer_wait', FINAL_WAIT, 'final_check_retry_delay')
 # the keys that the config template shows, each with its reason. A step with no row here has no
 # value of its own: it uses the common keys
 ABOUT = {
@@ -97,4 +101,7 @@ ABOUT = {
     'usage_wait': 'longest wait for a usage limit',
     'answer_retries': 'no second wait for an answer',
     'answer_wait': 'longest wait for an answer to a question of a flow, from the time of the question',
+    FINAL_WAIT: 'how long the driver looks often for the merge of the final request of a done flow; '
+                'then once a day',
+    'final_check_retry_delay': 'time between two such looks',
 }

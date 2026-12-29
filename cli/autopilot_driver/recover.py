@@ -16,6 +16,9 @@ nothing. The first that fits counts:
 
 The chat runs the command of each item itself: no chat worker runs a part of a flow.
 
+The journal `final-request` (`prhost.final_request`) has no step and gives no item: the next publish
+uses it. An unreadable one is a `blocked` item; it is last of `OPS`, so it hides no other item.
+
 After an account switch (switchreport.FlowSwitch) the chat gets one more item, for the sessions
 that still must move: their parts get none. The chat also gets the items of a kill in the question
 queue or in `flow wake`, of a lost decision model, and of a side task (recoverchat). A decision
@@ -29,8 +32,8 @@ live or given up conductor gives no item at all: the end pass ends a flow of the
 conductor (a `running` or `waiting` record, no live process: `conductrec.restart_due`) gives one
 `continue` item for the flow itself: `AP flow conduct --flow <flow>`. The watchdog starts it too, and a second start is harmless (the process
 lock). Only the items of the chat stay. A flow with work and no conductor (no conductor record:
-autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or `flow rebuild` made it)
-gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
+autopilot 2.1.0 started it, 2.2.1 started it with `driver_steps = off`, or a CLI older than 1.3.0
+rebuilt it) gets no item either: `NO_CONDUCTOR` tells the chat to ask the user.
 
 While the epic gate runs (`epicstage`), the text of that item and the reason of a live conductor
 name the stage: `final checks of the epic: <the last news line>`. The item is the same: no chat
@@ -49,7 +52,7 @@ from pathlib import Path
 
 from . import (
     common, conductlaunch, conductrec, decidelaunch, epicstage, flowdone, flowreopen, guard,
-    journal, recoverchat, simplestory, switchreport)
+    journal, prhost, recoverchat, simplestory, switchreport)
 from .common import one_line, read_json
 from .flowcmd import answered_kind
 from .flows import (
@@ -64,13 +67,14 @@ from .watch import lease_live
 # the journaled operations, the first to finish first; the stage of each (None: of its session)
 OPS = {'answer': None, 'resume': None, 'account-switch': None, 'design-start': 'plan',
        'design-worktree': 'plan', 'run-step': 'run', 'new-worktree': 'run', 'publish': 'publish',
-       'merge': 'merge', 'wake': None}
+       'merge': 'merge', 'wake': None, prhost.FINAL_KIND: None}
 CHAT_OPS = ('account-switch', 'wake')  # the chat finishes them (switch_item, wake_item)
 STORY_OPS = ('design-worktree', 'run-step', 'publish', 'merge')  # the key is the story id
 JOURNAL_RE = re.compile(f"({'|'.join(OPS)})(?:-(.+))?")  # <kind>[-<key>], a journal file name
 DESIGN_LABELS = {'design': 'design session', 'design-review': 'design review session'}
-NO_CONDUCTOR = ('no conductor runs it and it has work left: tell the user, who runs and publishes '
-                'each story that is not done by hand')
+NO_CONDUCTOR = ('no conductor runs it and it has work left: for a rebuilt flow, run AP flow '
+                'rebuild again; if no conductor starts, tell the user, who runs and publishes each '
+                'story that is not done by hand')
 
 # what a part does next
 Step = collections.namedtuple('Step', 'stage why command folder', defaults=(None, None))
@@ -125,6 +129,9 @@ class Flow:
         self.sessions.sort(key=lambda s: (created(s), s['session']))
         self.metas = {s['session']: s['meta'] for s in self.sessions}
         self.ops = [self.op(op) for op in journal.open_ops(common.flow_dir(flow) / 'ops')]
+        # a readable journal of the final request has no step: the next publish uses it
+        self.ops = [op for op in self.ops
+                    if op['kind'] != prhost.FINAL_KIND or op.get('error')]
         for s in self.sessions:
             self.ops += [self.op(op, s) for op in journal.open_ops(s['dir'] / 'ops')]
 
@@ -405,14 +412,14 @@ def plan(flow):
     info, state = data.info, data.info.get('state') or 'active'
     out = {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'), 'state': state,
            'items': [], 'why': None}
-    if state in ('stopped', DONE) and not data.due:
+    if state in ('stopped', 'paused', DONE) and not data.due:
         return dict(out, why=f'it is {state}')
     parts = [Part(data)] + [Part(data, sid) for sid in data.steps]
     found = [(part, part.recover()) for part in parts]
     items = recoverchat.items(data, Part(data)) + [x for _, x in found if isinstance(x, dict)]
-    if state == 'stopping':  # it starts nothing, but a runner that ends its task can still ask
+    if state in ('stopping', 'pausing'):  # it starts nothing, but an ending runner can still ask
         items = [i for i in items if i['action'] == 'watch']
-        return dict(out, items=items, why=None if items else 'it is stopping')
+        return dict(out, items=items, why=None if items else f'it is {state}')
     out['items'] = items
     if not items:
         out['why'] = '; '.join(text for _, text in found if isinstance(text, str) and text) or \

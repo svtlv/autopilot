@@ -62,10 +62,9 @@ Rules:
 
 Layer: it imports `changecheck`, `changeresume`, `changes`, `common`, `conductanswer`, `conductfail`,
 `conductheal`, `conductprompt`, `conductrec`, `conductstop`, `control`, `decide`, `decidejob`,
-`decidelost`, `designmove`, `flows`, `guard`, `simplestory`, `uncommitted`, `watch`, `watchdog` and
-`worktree`. `changeapply` imports it,
-`simpledecide` for the decision of a revision and the start of a batch (`find_decision`, `start`,
-`begin`, `run_started`), and `conductsimple` for its end (`release`).
+`decidelost`, `designmove`, `flows`, `guard`, `simplestory`, `supervisor.pause`, `uncommitted`,
+`watch`, `watchdog` and `worktree`. `changeapply` imports it, `simpledecide` for a revision and a
+batch start (`find_decision`, `start`, `begin`, `run_started`), `conductsimple` for `release`.
 """
 from pathlib import Path
 from typing import NamedTuple
@@ -76,6 +75,7 @@ from . import (
     guard, simplestory, uncommitted, watchdog, worktree)
 from .changeresume import end_decisions, release
 from .simplestory import name_of, SIMPLE_ID
+from .supervisor.pause import PAUSE_WAIT
 from .watch import answer_pending
 
 EVENT = 'plan-change'
@@ -183,9 +183,9 @@ def to_plan_ready(conductor, info, sid, left):
 
 
 def run_started(flow, sid, step, story):
-    """True when a run of this plan started, so the plan can have its ticks. The state of the story
-    is not enough: a run starts before its mark `running`, and it can fail or merge after it."""
-    return step.get('state') == 'running' \
+    """True when a run of this plan started, so the plan can have its ticks. A run starts before its
+    mark `running` and can fail or merge after it. A rebuilt story is `running` with no session."""
+    return bool(step.get('state') == 'running' and step.get('session')) \
         or bool(conductfail.newer_run(flow, sid, story['plan_session'] or ''))
 
 
@@ -308,7 +308,9 @@ def wait_stop(flow, sid, left, entry, rec):
         conductrec.update_change(flow, sid, session=session)
     st = conductheal.state_of(session)
     status = st.get('status')
-    if status == 'stopped' and st.get('stopped_after') and not changeresume.user_stopped(session):
+    # a task that a pause cut gets no plan change
+    if status == 'stopped' and st.get('stopped_after') not in (None, PAUSE_WAIT) \
+            and not changeresume.user_stopped(session):
         conductrec.update_change(flow, sid, phase='revising')
         note(flow, f'the run {session} of {name_of(sid)} stopped after its task',
              'its plan gets the change requests now')
@@ -363,10 +365,9 @@ def change_plan(work, view):
         if ref is None:
             if not work.path.is_file():
                 return refuse(work, cid, 'plan-check', PLAN_GONE, back=False)
-            lost = uncommitted.uncommitted_work(work.path) if work.commits else None
+            lost = uncommitted.lost_work(work.path) if work.commits else None
             if lost:
-                return refuse(work, cid, 'uncommitted', ', '.join(lost['tasks'])
-                              + ' has all its boxes ticked but no commit', back=False)
+                return refuse(work, cid, 'uncommitted', lost, back=False)
             # a decision that a kill hid is found above, so no model changed this plan yet
             common.atomic_write(copy_of(work, cid), work.path.read_bytes())
             ref = start(work, view, entry['answered'].get(cid))
@@ -577,8 +578,8 @@ def made_before(work, cid):
     if not work.commits:
         return None
     message = message_of(work, cid)
-    code, out = designmove.git(work.wt, 'log', '--format=%H%x09%s', '--fixed-strings',
-                               f'--grep={message}', 'HEAD', '--', work.rel)
+    code, out = designmove.git(work.wt, 'log', '--no-show-signature', '--format=%H%x09%s',
+                               '--fixed-strings', f'--grep={message}', 'HEAD', '--', work.rel)
     found = [line.partition('\t') for line in out.splitlines()] if code == 0 else []
     return next((sha for sha, _, subject in found if subject == message), None)
 

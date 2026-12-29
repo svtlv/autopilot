@@ -18,7 +18,7 @@ import time
 
 from .. import common, loginwait
 from ..common import log_decision, now
-from ..flows import load_flow, STOP_STATES
+from ..flows import HELD_STATES, load_flow
 from ..wake import notify, wake_mode
 
 CHECK_S = float(os.environ.get('AUTOPILOT_LOGIN_CHECK_S', 60))  # from one status check to the next
@@ -124,8 +124,9 @@ class LoginMixin:
                 return False
             # last, so a stop or a switch that came meanwhile wins: no runner starts then
             self.process_inbox()
-            if self.stop_requested:
+            if not self.pause_stop() and self.stop_requested:  # a pause keeps the login question
                 self.leave_login('its run is stopped')
+            if self.stop_requested:
                 self.state['status'] = 'stopped'
                 self.report_stop(self.state.get('stopped_after'))
                 return False
@@ -150,7 +151,7 @@ class LoginMixin:
         found = loginwait.answered(flow, login['qid'])
         if found == 'answered':
             return ANSWERED
-        if found and load_flow(flow).get('state') not in STOP_STATES:
+        if found and load_flow(flow).get('state') not in HELD_STATES:
             self.ask_login()
         return None
 

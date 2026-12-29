@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot-run" or "
 argument-hint: "<plan file> [-- extra runner flags such as --tasks-only]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.14.0"
+  version: "2.21.0"
 ---
 
 # Autopilot Run
@@ -151,7 +151,8 @@ moves the plan and the files that the flow changed into it, and commits them
 there. This checkout gets those files back as in HEAD and never changes its
 branch. The runner's own `--worktree` is not used. The worktree stays after
 the run for review: `AP flow cleanup` removes it after the merge of its pull
-request (with no flow: `git worktree remove <path>`).
+request, and a CLI of 1.3.0 or newer also does this itself (with no flow:
+`git worktree remove <path>`).
 
 `names` of `place` holds the proposed branch and folder (`{type}/{slug}`): do
 not ask for a ticket or an issue key. When the user names a branch, run `AP

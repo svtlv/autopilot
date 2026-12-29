@@ -1,5 +1,5 @@
-"""The work place of a side task: the checks of `--dir` and `--repo`, the base of a new worktree,
-the worktree itself and the test of a branch that no other branch holds.
+"""The work place of a side task: the checks of `--dir` and `--repo`, the base of a new worktree and
+the worktree itself.
 
 A side task (`side`) has a work place of kind `none`, `worktree` or `dir`. This module makes
 and checks the last two. It starts only `git` and makes no network call.
@@ -7,24 +7,27 @@ and checks the last two. It starts only `git` and makes no network call.
     check_dir     a folder for `--dir`: the driver never makes it, never removes it
     check_repo    the repository for `--worktree --repo`
     resolve_base  the base ref of a new worktree, and its commit
+    target_of     the branch of this base: the clean-up looks for the merged work there
     make_worktree the sibling worktree `<parent of repo>/<repo name>-side-<id>` on the branch
                   `side/<flow>-<id>`
-    branch_tip, unique_commits   the facts that `cleanup.remove_side` checks before it deletes
-                  a branch
 
 `protected` lists the folders that `--dir` and `--repo` refuse: a side task never works in the
-state folder, in the checkout of the flow or in a worktree that a flow of the driver uses.
+state folder, in the checkout of the flow or in a worktree that a flow of the driver uses. A stopped
+flow uses its worktrees too (`flow resume`), and so does a `done` flow while the clean-up can still
+remove them.
 
-Layer: it imports `common`, `flows`, `layout`, `backlog` and `steps`. `side` imports it.
+Layer: it imports `common`, `flows`, `layout`, `backlog`, `creation`, `remotes` and `steps`. `side`
+imports it.
 """
 from pathlib import Path
 import re
 
-from . import common
+from . import common, creation
 from .backlog import same_path
-from .flows import QUIET_STATES, FlowError, abs_state_root, require_flow
+from .flows import DONE, FlowError, abs_state_root, require_flow
 from .layout import inside
-from .steps import git, git_ok, tail
+from .remotes import git_remote
+from .steps import git, git_ok
 
 BRANCH_PREFIX = 'side/'
 SHA_RE = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?')
@@ -34,37 +37,42 @@ def _dict(value):
     return value if isinstance(value, dict) else {}
 
 
-def active_flows(skip=None):
-    """(flow id, flow.json) of each flow in the state root that is not done, stopping or stopped,
-    but the flow `skip`."""
-    for path in sorted((common.state_root() / 'flows').glob('*/flow.json')):
-        info = common.read_json(path)
-        if path.parent.name != skip and isinstance(info, dict) \
-                and (info.get('state') or 'active') not in QUIET_STATES:
-            yield path.parent.name, info
-
-
 def worktrees_of(flow, info):
-    """[(folder, label)] of the epic, story and run worktrees that flow.json records."""
-    found = [((_dict(info.get('epic'))).get('worktree'), f'the epic worktree of flow {flow}'),
-             ((_dict(info.get('run'))).get('path'), f'the run worktree of flow {flow}')]
-    for sid, step in _dict(info.get('steps')).items():
-        found.append((_dict(step).get('worktree'), f'the worktree of story {sid} of flow {flow}'))
-    return [(Path(path), label) for path, label in found if path and isinstance(path, str)]
+    """[(folder, label)] of the epic, story and run worktrees that flow.json records and that are not
+    removed. Not the ones that another flow took over: they are in its own record."""
+    rows = [(_dict(info.get('epic')), 'worktree', 'the epic worktree'),
+            (_dict(info.get('run')), 'path', 'the run worktree'),
+            *((_dict(step), 'worktree', f'the worktree of story {sid}')
+              for sid, step in _dict(info.get('steps')).items())]
+    return [(Path(row[key]), f'{label} of flow {flow}') for row, key, label in rows
+            if row.get(key) and isinstance(row[key], str) and not row.get('worktree_removed')
+            and not creation.has_moved(info, row[key], row.get('branch'))]
+
+
+def left_worktrees(flow, info):
+    """[(folder, label)] of the epic, story and run worktrees of a `done` flow that the clean-up can
+    still remove: the flow made them, and they are not its result (`creation.DELIVERABLE`)."""
+    return [(Path(entry['folder']), f"the {entry['kind']} worktree of flow {flow}, which its clean-up "
+                                    'removes')
+            for entry in creation.entries(info)
+            if entry['kind'] != creation.SIDE and entry['worktree_state'] == creation.MADE
+            and not creation.is_removed(entry)
+            and creation.result(entry, creation.KEEP) != creation.DELIVERABLE]
 
 
 def work_folders(flow):
-    """The worktrees of the flow and of every active flow: [(folder, label)]."""
+    """The worktrees of the flow and of each other flow that uses them: [(folder, label)]."""
     found = worktrees_of(flow, require_flow(flow))
-    for other, info in active_flows(skip=flow):
-        found += worktrees_of(other, info)
+    for path in sorted((common.state_root() / 'flows').glob('*/flow.json')):
+        info, other = common.read_json(path), path.parent.name
+        if other != flow and isinstance(info, dict):
+            found += (left_worktrees if info.get('state') == DONE else worktrees_of)(other, info)
     return found
 
 
 def protected(flow):
     """The folders that `--dir` and `--repo` refuse: [(folder, label)]. The state folder, the
-    checkout of the flow, and the epic, story and run worktrees of the flow and of every active
-    flow."""
+    checkout of the flow, and the worktrees of `work_folders`."""
     info = require_flow(flow)
     return [(abs_state_root(), 'the state folder'),
             (Path(info['repo']), f'the checkout of flow {flow}'), *work_folders(flow)]
@@ -87,7 +95,7 @@ def check_dir(flow, path):
 def check_repo(flow, path):
     """The top folder of a Git work tree for `--repo`, as a path text. A FlowError when it is
     relative, is no top folder of a work tree, is inside the state folder or is, or is inside, a
-    worktree of an active flow. The checkout of the flow itself is allowed; a folder inside it is
+    worktree of `work_folders`. The checkout of the flow itself is allowed; a folder inside it is
     not, because the sibling worktree would land in the checkout."""
     folder = Path(path)
     if not folder.is_absolute():
@@ -124,6 +132,20 @@ def resolve_base(repo, base, default):
     return ref, sha
 
 
+def target_of(repo, ref):
+    """The branch that the work of a side task with the base ref goes into, or None when nobody can
+    say it: a commit, a tag or a detached `HEAD`. For `HEAD`, the branch that it names now: the
+    checkout can move later. A remote-tracking ref counts only for the remote of the repository
+    (`git_remote`), because the clean-up reads the target there."""
+    code, out = git(repo, 'rev-parse', '--verify', '-q', '--symbolic-full-name', ref)
+    name = out.strip() if code == 0 else ''
+    remote = git_remote(repo)[0]
+    for prefix in ('refs/heads/', f'refs/remotes/{remote}/' if remote else None):
+        if prefix and name.startswith(prefix) and name != f'{prefix}HEAD':
+            return name[len(prefix):]
+    return None
+
+
 def branch_name(flow, sid):
     return f'{BRANCH_PREFIX}{flow}-{sid}'
 
@@ -132,7 +154,8 @@ def make_worktree(repo, flow, sid, base_sha):
     """Make the worktree of side task sid on a new branch `side/<flow>-<sid>` at base_sha:
     {'path', 'branch'}. The folder is `<parent of repo>/<repo name>-side-<sid>`, with `-2`, `-3`
     and so on when the name is taken (like a story worktree). A branch that exists is an error:
-    the driver never takes over a branch."""
+    the driver never takes over a branch. The flow gets its creation record, also in another
+    repository, and the branch gets the owner mark of the flow."""
     branch = branch_name(flow, sid)
     if git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] == 0:
         raise FlowError(f'the branch {branch} exists already in {repo}: delete or rename it, '
@@ -142,26 +165,7 @@ def make_worktree(repo, flow, sid, base_sha):
     while path.exists() or path.is_symlink():
         path = target.with_name(f'{target.name}-{n}')
         n += 1
-    git_ok(repo, 'worktree', 'add', '-b', branch, str(path), base_sha, timeout=120,
-           what='git worktree add')
+    with creation.Record(flow, repo, branch, creation.SIDE, sid).adding(path, new=True):
+        git_ok(repo, 'worktree', 'add', '-b', branch, str(path), base_sha, timeout=120,
+               what='git worktree add')
     return {'path': str(path), 'branch': branch}
-
-
-def branch_tip(repo, branch):
-    """The commit of the local branch, or None when it has none."""
-    code, out = git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')
-    return out.strip() if code == 0 and SHA_RE.fullmatch(out.strip()) else None
-
-
-def unique_commits(repo, branch, tip=None):
-    """The number of commits of the local branch (up to `tip`: the commit that the caller read)
-    that no other branch holds, local or remote-tracking. A FlowError when Git cannot say.
-
-    `--exclude=<branch>` goes before `--branches` and leaves only that branch out of it; it
-    stays out of `--remotes`, so a remote-tracking copy of the branch counts as a holder.
-    """
-    code, out = git(repo, 'rev-list', '--count', tip or f'refs/heads/{branch}', '--not',
-                    f'--exclude={branch}', '--branches', '--remotes')
-    if code != 0 or not out.strip().isdigit():
-        raise FlowError(f'cannot count the commits of {branch} in {repo}: {tail(out)}')
-    return int(out.strip())

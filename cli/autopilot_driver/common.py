@@ -19,7 +19,7 @@ from .patterns import (  # noqa: F401
 from .procinfo import (  # noqa: F401
     alive_by_api as win_pid_alive, detect_host, own_token, powershell_command, process_token,
     run_child)
-from .readers import read_json, read_jsonl  # noqa: F401
+from .readers import read_json, read_jsonl, temp_path  # noqa: F401
 
 try:
     import fcntl
@@ -165,7 +165,7 @@ def atomic_write(path, data):
     path = Path(path)
     make_dirs(path.parent)
     raw = data.encode('utf-8') if isinstance(data, str) else data
-    tmp = path.with_name(f'.{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
+    tmp = temp_path(path)
     try:
         with open(tmp, 'wb') as fh:
             fh.write(raw)

@@ -26,18 +26,21 @@ no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of 
 opened the flow again, turns that older rule off: the record is of the work before. A merge
 conflict that a conductor still handles (`conflict_open`) is work left too.
 
+`close` also writes the record `cleanup` (`cleanwatch`): the watchdog then finds a later merge of the
+final request with no chat. A flow that opens again loses it.
+
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
-Layer: it imports only `common`, `conductrec`, `flows`, `retry` and `simplestory`.
+Layer: it imports only `cleanwatch`, `common`, `conductrec`, `flows`, `retry` and `simplestory`.
 """
 import hashlib
 
-from . import common, conductrec, retry, simplestory
+from . import cleanwatch, common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
-    DONE, edit_flow, flow_file, flow_sessions, FlowError, load_flow, queue_summary, QUIET_STATES,
-    requeue_command, run_flow_command, set_step, STOP_STATES)
+    DONE, edit_flow, flow_file, flow_sessions, FlowError, HELD_STATES, load_flow, PAUSE_STATES,
+    queue_summary, QUIET_STATES, requeue_command, run_flow_command, set_step)
 
 WORK_LEFT = ('queued', 'planning', 'running', 'merging')  # a story with work left
 COMPLETE, INCOMPLETE = 'complete', 'incomplete'  # the field `result` of a done flow
@@ -85,7 +88,13 @@ def flow_finished(info):
 
 def publish_done(saved):
     """True when the publish record of a simple flow (`publish` of flow.json) is of a done run. A
-    record of an older version has no `done`: its run session says (a missing one counts as done)."""
+    record of an older version has no `done`: its run session says (a missing one counts as done).
+    A record with a `proof` field needs a proof of its request and base: an empty one says that the
+    driver did not read the request yet."""
+    proof = saved.get('proof')
+    if proof is not None and (
+            not proof or (proof.get('url'), proof.get('base')) != (saved.get('pr'), saved.get('base'))):
+        return False
     if saved.get('done') is not None:
         return bool(saved['done'])
     session = saved.get('session')
@@ -204,8 +213,9 @@ def open_problems(info, published=None):
 def close(info, why, by='autopilot', published=None):
     """Make the flow of `info` done with its result, inside an edit_flow block: None, or why it stays
     as it is. published: see `open_problems`."""
-    if info.get('state') in STOP_STATES:
-        return f"it is {info['state']} (flow stop)"
+    if info.get('state') in HELD_STATES:
+        by = 'flow pause' if info['state'] in PAUSE_STATES else 'flow stop'
+        return f"it is {info['state']} ({by})"
     live = live_sessions(info['flow'])
     if live:
         return f"it has a live session ({', '.join(live)})"
@@ -213,13 +223,33 @@ def close(info, why, by='autopilot', published=None):
         # ends: `questions.sweep` cancels each open question that was asked before this end
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
                     result=INCOMPLETE if open_problems(info, published) else COMPLETE)
+        cleanwatch.begin(info)
         note(info['flow'], 'the flow is done', why, by)
     return None
 
 
+def done_merges(info):
+    """{story id: `merged_sha`} of each done story of flow.json: what a proof of the epic holds."""
+    return {sid: step.get('merged_sha') for sid, step in (info.get('steps') or {}).items()
+            if step.get('state') == 'done'}
+
+
+def epic_proved(info):
+    """True when `epic.proof` (`prhost.proof`) agrees with the request, the base and the done
+    stories of flow.json. An empty or old proof is none. A record with no `proof` field, of an
+    older version, keeps the rule of its publish."""
+    epic = info.get('epic') or {}
+    if 'proof' not in epic:
+        return True
+    proof = epic.get('proof') or {}
+    return bool(proof) and proof.get('url') == epic.get('pr') \
+        and proof.get('base') == (info.get('base_branch') or epic.get('base')) \
+        and proof.get('stories') == done_merges(info)
+
+
 def epic_published(info):
     """True when the pull request of the epic has every merge: its last publish came after the last
-    merge. The request of an earlier publish can be a draft that misses the later stories, also when
+    merge, and the driver has its proof (`epic_proved`). The request of an earlier publish can be a draft that misses the later stories, also when
     a merge came before the save of the request (`published_all`: every story was done when the
     publish held git_lock). A draft that waited for stories (`published_waiting`) is the end when
     none of them is done now: a failed or blocked story ends the flow. A record with no such field
@@ -232,7 +262,8 @@ def epic_published(info):
             or any((steps.get(sid) or {}).get('state') == 'done'
                    for sid in epic['published_waiting'])):
         return False
-    return bool(epic.get('pr')) and (epic.get('published_at') or 0) >= merged
+    return bool(epic.get('pr')) and (epic.get('published_at') or 0) >= merged \
+        and epic_proved(info)
 
 
 def keep_open(flow, info):
@@ -247,9 +278,11 @@ def keep_open(flow, info):
 
 
 def close_epic(info):
-    """After a design publish, inside an edit_flow block: True when the epic is done now."""
+    """After a design publish, inside an edit_flow block: True when the epic is done now. It needs
+    the saved proof of its request (`epic_proved`)."""
     stories = (info.get('steps') or {}).values()
-    if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories):
+    if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories) \
+            or not epic_proved(info):
         return False
     return close(info, 'every story is merged and the pull request is open') is None
 
@@ -284,7 +317,8 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
-        info.pop('result', None)  # it was of the end before this question
+        for key in ('result', cleanwatch.FIELD):  # they were of the end before this question
+            info.pop(key, None)
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
 
@@ -294,7 +328,7 @@ def note(flow, text, reason, by='autopilot'):
 
 
 def done_by_hand(flow):
-    """`flow done`."""
+    """The end of the flow in `flow done` (`flowcmd.finish_flow`)."""
     with edit_flow(flow) as info:
         if queue_summary(flow)['open']:  # a done flow shows no question
             why = 'a question waits for the user'
@@ -325,10 +359,6 @@ def mark_session(sdir):
     write_json(sdir / 'reported.json', {'t': now()})
 
 
-def cmd_flow_done(args):
-    run_flow_command(done_by_hand, args.flow)
-
-
 def cmd_mark_reported(args):
     if bool(args.session) == bool(args.flow):
         die('give a session or --flow ID')
@@ -339,8 +369,9 @@ def cmd_mark_reported(args):
     emit({'ok': True})
 
 
-def add_parsers(sub, flow):
-    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`."""
+def add_parsers(sub, flow, cmd_done):
+    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`. cmd_done:
+    `flowcmd.cmd_flow_done`, which also cleans up the merged work of the flow."""
     s = sub.add_parser('mark-reported')
     s.add_argument('session', nargs='?')
     s.add_argument('--flow', help='every session of this flow')
@@ -348,4 +379,4 @@ def add_parsers(sub, flow):
     s = flow.add_parser('done', help='the work of the flow is finished: its watcher ends, and '
                                      'nothing wakes its chat')
     s.add_argument('--flow', required=True)
-    s.set_defaults(fn=cmd_flow_done)
+    s.set_defaults(fn=cmd_done)

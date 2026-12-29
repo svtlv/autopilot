@@ -10,7 +10,8 @@ and a new run use it.
         2  retry.json      the entries of the marked stories, of `epic` and of the end pass go
         3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
                            timer (`taken`) and no part that was given up; `running`
-        4  flow.json       `active`, `reopened`, no mark and no result (the last write)
+        4  flow.json       `active`, `reopened`, no mark, no result and no record of a later
+                           clean-up (`cleanwatch`). It is the last write
 
 Note: the last write opens the flow. `reopening` stays in flow.json until then. So the next call does
 each write again after a kill. A story that is `queued` with no mark, in a flow and a record that are
@@ -22,11 +23,13 @@ watchdog for the mark only). `ended` says when a runner launch must open the flo
 is finished, or its record is `done`.
 
 Rules:
-- A stopped flow (state `stopping` or `stopped`, or a record `stopped`) never opens.
+- A held flow (`flows.HELD_STATES`, or a record `stopped`) never opens here: only `flow resume`
+  (`flowresume`) opens it.
 - A requeue refuses a story that cannot go to `queued`, and a story with a dependency that is
   `failed` or `blocked`: the conductor would wait for it with no end.
 - A flow whose final request is `merged`, or cannot be read, does not open. Only `blocker` reads the
-  host: no read of a request comes under a lock.
+  host: no read of a request comes under a lock. Before the clean-up removes the last work of a flow,
+  it saves the merge (`FINAL_MERGE`). So a requeue that waits for the flow lock is refused after it.
 - The allowances come from the ids of the mark, not from the queued stories: `set_step` also queues
   the dependent stories, and their counts stay. `story_decision_starts` stays: it is a budget.
 - A record leaves `done` only when a new run of a SIMPLE flow or a queued story gives the conductor
@@ -37,14 +40,14 @@ Rules:
   title and its tasks. The stage `worktree` of a new story record never goes on. flow.json keeps
   the id of the run with the mark, so the call that ends a killed reopening has it too.
 
-Layer: it imports `cicommit`, `cihost`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
+Layer: it imports `cicommit`, `cihost`, `cleanwatch`, `common`, `conductrec`, `epicstory`, `flowdone`, `flows`,
 `layout`, `place`, `retry` and `simplestory`.
 """
 import contextlib
 from pathlib import Path
 
 from . import (
-    cicommit, cihost, common, conductrec, epicstory, flowdone, flows, layout, place, retry,
+    cicommit, cihost, cleanwatch, common, conductrec, epicstory, flowdone, flows, layout, place, retry,
     simplestory)
 
 MARK = 'reopening'  # the field of flow.json: the story ids, from the first write to the last one
@@ -52,6 +55,8 @@ RUN = 'reopening_run'  # the field of flow.json next to it: the new run of a SIM
 HELD_UP = ('failed', 'blocked')  # the states of a dependency that a requeue cannot wait for
 MERGE = 'merge-conflict'  # the event whose open cycle of the epic holds an open merge
 MERGED = 'is merged: start a new flow for more work'  # the end of the reason of a merged request
+# the field of flow.json with the merged final request that the clean-up saw: {url, head, t}
+FINAL_MERGE = 'final_merge'
 
 
 def blocker(flow, sid=None):
@@ -68,7 +73,7 @@ def due(flow, info):
     """True when a conductor must open the flow before it goes on: a reopening that a kill stopped,
     or a queued story of a flow or a record that is `done`. info: its flow.json. False for a stopped
     flow or record, and for a flow with no record."""
-    if not info or info.get('state') in flows.STOP_STATES:
+    if not info or info.get('state') in flows.HELD_STATES:
         return False
     rec = conductrec.read(flow)
     if rec is None or rec.get('state') == 'stopped':
@@ -151,7 +156,7 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
             _write_record(info, rec, marked)
             common.crash_point('reopen.record')
         info.update(state='active', reopened=common.now())
-        for key in (MARK, RUN, 'reported', 'result'):
+        for key in (MARK, RUN, 'reported', 'result', cleanwatch.FIELD):
             info.pop(key, None)
         _write(info)
         common.crash_point('reopen.flow')
@@ -163,10 +168,14 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
 def _refusal(info, rec, sid):
     """The refusals that the records give: they are checked again under the locks."""
     flow = info['flow']
-    if info.get('state') in flows.STOP_STATES:
-        return f"flow {flow} is {info['state']} (flow stop): it does not open again"
+    if info.get('state') in flows.HELD_STATES:
+        by = 'flow pause' if info['state'] in flows.PAUSE_STATES else 'flow stop'
+        return (f"flow {flow} is {info['state']} ({by}): it does not open again until AP flow "
+                f'resume --flow {flow}')
     if (rec or {}).get('state') == 'stopped':
         return f'the conductor of flow {flow} is stopped: the flow does not open again'
+    if saw_merge(info):
+        return f"the final pull request {cleanwatch.recorded_final(info)['url']} {MERGED}"
     if sid is None:
         return None
     steps = info.get('steps') or {}
@@ -183,10 +192,16 @@ def _refusal(info, rec, sid):
     return None
 
 
+def saw_merge(info):
+    """True when the clean-up saved that the recorded final request of the flow is merged."""
+    url = cleanwatch.recorded_final(info)['url']
+    return bool(url) and (info.get(FINAL_MERGE) or {}).get('url') == url
+
+
 def final_request(info):
     """Why the recorded final request of the flow keeps it closed, or None. One read of the host, and
     none for a flow with no request. A reason that ends with MERGED is for good."""
-    url = (info.get('epic') or {}).get('pr') or (info.get('publish') or {}).get('pr')
+    url = cleanwatch.recorded_final(info)['url']
     if not url:
         return None
     seen = cihost.read(url, info.get('repo'))

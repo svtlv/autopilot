@@ -21,7 +21,8 @@ question ─┬─ a reply ─────────────────�
 **Note:** the diagram shows a driver question with no other story to go on. Only the
 answer `Stop the flow` of the user stops the flow.
 
-No question holds a flow with no end. `answer_wait` of `[limits]` (24 h) is the last
+No question holds a flow with no end, except `run-stopped`. No question ends in a
+paused or stopped flow, and `flow resume` starts each time again. `answer_wait` of `[limits]` (24 h) is the last
 deadline of each open question, from the time that it was asked. It needs no chat and
 no shown question, and it also works with `recovery = never`. These questions still
 wait for the user: a login (`login_wait` ends it), a question with `--never`, and a
@@ -191,10 +192,11 @@ question is asked, and it also ends a question that nobody saw.
   recommends the option that lets the flow go on, such as `Try again`. The timer
   takes it one time. When the same thing fails again, the driver asks no second
   question: it writes a problem and ends the flow `incomplete`.
-- A question that only the user can solve has no recommendation, such as `epic-user`
-  or a run that the user stopped. Its reason says that the driver records a problem
-  and goes on with no reply.
-- Each open question also ends after `answer_wait`, at each place in the queue
+- A question that only the user can solve has no recommendation, such as `epic-user`.
+  Its reason says that the driver records a problem and goes on with no reply.
+- The question of a run that the user stopped (`run-stopped`) has no recommendation
+  and no timer. It waits for the user. Only that story waits.
+- Each other open question also ends after `answer_wait`, at each place in the queue
   ("The Retry Limits" in `driver.md`).
 - `question extend <qid> --by 30m` gives more time; `--never` turns the
   auto-answer off.

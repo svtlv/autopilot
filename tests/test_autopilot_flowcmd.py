@@ -200,7 +200,7 @@ class Claims(FlowRepo):
         self.assertEqual((claims['chat-worker']['state'], claims['driver']['state']),
                          ('released', 'active'))
         self.assertIn('ended', claims['chat-worker'])
-        status = flows.status(self.flow)
+        status = waiting.status(self.flow)
         self.assertEqual(status['active_claims'], ['driver'])
         self.assertEqual(status['stage'], 'run')
         working = [c['worker'] for c in waiting.status_view(self.flow)['claims']
@@ -210,7 +210,7 @@ class Claims(FlowRepo):
     def test_the_claim_and_the_status_hold_no_step(self):
         flows.claim(self.flow, 'driver', 'plan')
         self.assertNotIn('step', self.flow_json(self.flow)['workers']['driver'])
-        for claim in flows.status(self.flow)['claims']:
+        for claim in waiting.status(self.flow)['claims']:
             self.assertNotIn('step', claim)
 
     def test_the_same_label_with_the_same_stage_renews_its_claim(self):

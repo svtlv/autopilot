@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 import autopilot_route  # noqa: E402
 import test_autopilot_side as base  # noqa: E402
-from autopilot_driver import cleanup, cli, flows, side  # noqa: E402
+from autopilot_driver import cli, flowclean, flows, side  # noqa: E402
 
 git, make_repo, GIT_ID = base.git, base.make_repo, base.GIT_ID
 # one word of each text that must reach only `brief.md` and `result.txt`
@@ -266,7 +266,7 @@ class Scenario(unittest.TestCase):
         self.assertEqual(git(self.a, 'rev-list', '--count', ahead['work']['branch'], '--not',
                              'main'), '1')
         self.assertEqual(self.watched(), before)  # flow cleanup left the run and the story alone
-        self.assertEqual([r['done'] for r in cleanup.clean_sides(self.flow)], [False, False])
+        self.assertEqual([r['done'] for r in flowclean.clean(self.flow)['results']], [False, False])
 
 
 if __name__ == '__main__':

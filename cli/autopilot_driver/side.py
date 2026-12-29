@@ -11,7 +11,9 @@ The brief and the result are text of the user. They stay in files of the task fo
                 └──► `stopped` ◄── `flow stop` marks a `starting` or `running` task
 
     id        `s<N>`, counted under the lock of the record
-    work      the work place: kind `none`, `worktree` (path, repo, base, base_sha, branch) or `dir`
+    work      the work place: kind `none`, `worktree` (path, repo, base, base_sha, branch, target)
+              or `dir`. `target` is the branch of the base at the start: the clean-up looks for the
+              merged work there. With no target (a commit, a tag or a detached `HEAD`), it stays
     route     `{host, model, effort, source}`: fixed words only, never the text of agrouter. `start`
               routes the brief (type `side`) after the task is `running`; a kill during the call
               leaves a `running` task with the host only (the host default)
@@ -24,8 +26,8 @@ with the worktree that `flow stop`, `done` and `clean` find again. The driver ne
 `side.json` or a folder `side/<id>/`: a task that cannot start is taken out of the record only.
 `done` keeps a worktree; `cleanup.remove_side` removes it.
 
-Layer: it imports `common`, `flows`, `routing`, `sideplace`, `worktree`, `decidejob` and `ini`. `cleanup`,
-`flowcmd` and `sidecli` import it, so it never imports them.
+Layer: it imports `common`, `flows`, `gitlock`, `routing`, `sideplace`, `worktree`, `decidejob` and
+`ini`. `placeuse`, `cleanup`, `flowcmd` and `sidecli` import it, so it never imports them.
 """
 import contextlib
 import json
@@ -34,7 +36,8 @@ import re
 
 from . import common, decidejob, ini, routing, sideplace
 from .backlog import same_path
-from .flows import PENDING, QUIET_STATES, FlowError, require_flow
+from .flows import PENDING, QUIET_STATES, STOP_STATES, FlowError, require_flow
+from .gitlock import places_lock
 from .worktree import bytes_state, dirty_snapshot, without_runner
 
 RECORD = 'side.json'
@@ -54,6 +57,7 @@ CUT = ' ... (cut)'
 STALE_S = 6900
 QUIET_S = 5  # a result file that changed more recently is still being written
 WORK_KEYS = ('kind', 'path', 'repo', 'base', 'base_sha', 'branch')
+TARGET = 'target'  # of `work`, for the clean-up only: no output shows it
 OUT_KEYS = ('id', 'state', 'work', 'route', 'started', 'ended', 'done', 'result_size', 'secret',
             'checkout_changed', 'cleaned', 'worktree_removed')
 CHECKOUT_NOTE = ('the task has no work place: its brief must tell the subagent to change no file '
@@ -181,7 +185,7 @@ def check_options(host, worktree, repo, base, dir_):
 
 def plan_place(flow, info, worktree, repo, base, dir_):
     """The checked work place of a new task, with nothing made: the `work` fields."""
-    work = dict.fromkeys(WORK_KEYS)
+    work = dict.fromkeys((*WORK_KEYS, TARGET))
     work['kind'] = 'none'
     if dir_:
         work.update(kind='dir', path=str(sideplace.check_dir(flow, dir_)))
@@ -189,7 +193,8 @@ def plan_place(flow, info, worktree, repo, base, dir_):
         top = sideplace.check_repo(flow, repo) if repo else str(info['repo'])
         own = same_path(top, info['repo'])
         ref, sha = sideplace.resolve_base(top, base, info.get('base_branch') if own else None)
-        work.update(kind='worktree', repo=top, base=ref, base_sha=sha)
+        work.update(kind='worktree', repo=top, base=ref, base_sha=sha,
+                    target=sideplace.target_of(top, ref))
     return work
 
 
@@ -216,14 +221,15 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
     check_flow(flow, info)
     check_options(host, worktree, repo, base, dir_)
     text = check_brief(brief_text, info['repo'])
-    work = plan_place(flow, info, worktree, repo, base, dir_)
     checkout = checkout_state(info)
-    with edit(flow) as tasks:
-        check_flow(flow, require_flow(flow))  # `flow stop` marks the tasks after it sets the state
-        sid = f's{max(map(_number, tasks), default=0) + 1}'
-        if work['kind'] == 'worktree':
-            work['branch'] = sideplace.branch_name(flow, sid)
-        tasks[sid] = _new_task(sid, host, dict(work), checkout)
+    with places_lock():  # no clean-up removes the folder between its check and the record
+        work = plan_place(flow, info, worktree, repo, base, dir_)
+        with edit(flow) as tasks:
+            check_flow(flow, require_flow(flow))  # `flow stop` sets the state, then marks the tasks
+            sid = f's{max(map(_number, tasks), default=0) + 1}'
+            if work['kind'] == 'worktree':
+                work['branch'] = sideplace.branch_name(flow, sid)
+            tasks[sid] = _new_task(sid, host, dict(work), checkout)
     try:
         folder = task_dir(flow, sid)
         common.make_dirs(folder)
@@ -240,7 +246,11 @@ def start(flow, brief_text, host, worktree=False, repo=None, base=None, dir_=Non
         task = tasks[sid]
         task['work'] = dict(work)
         if task['state'] == 'starting':
-            task['state'] = 'running'
+            # `flow stop` can have set the state and not marked the task yet
+            if require_flow(flow).get('state') in STOP_STATES:
+                task.update(state='stopped', ended=common.now())
+            else:
+                task['state'] = 'running'
     if task['state'] != 'running':  # `flow stop` came while the work place was made
         raise FlowError(f'flow {flow} stopped while side task {sid} started: the task is '
                         f"{task['state']}; start no subagent for it")
@@ -485,15 +495,20 @@ def list_tasks(flow):
     return [public(flow, task, now) for task in tasks_of(flow).values()]
 
 
-def mark_stopped(flow):
+def mark_stopped(flow, wanted=None):
     """`flow stop`: each `starting` or `running` task becomes `stopped`. It does not stop the
-    subagent (the chat does that), and a result file stays readable. The ids marked."""
-    if not any(t.get('state') in OPEN for t in tasks_of(flow).values()):
-        return []
-    stopped = []
-    with edit(flow) as tasks:
+    subagent (the chat does that), and a result file stays readable. wanted: asked under
+    `side.lock`, False when a resume overtook the stop; no task changes then. The ids marked."""
+    folder, stopped = common.flow_dir(flow), []
+    # the lock first: a `start` that passed `check_flow` under it has not saved its task yet
+    with common.file_lock(folder / LOCK):
+        if wanted and not wanted():
+            return []
+        tasks = tasks_of(flow)
         for sid, task in tasks.items():
             if task.get('state') in OPEN:
                 task.update(state='stopped', ended=common.now())
                 stopped.append(sid)
+        if stopped:
+            common.write_json(folder / RECORD, {'tasks': tasks})
     return stopped

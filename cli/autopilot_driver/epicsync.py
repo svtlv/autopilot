@@ -126,7 +126,7 @@ def fetched(flow, wt, remote, base):
 
 def locked(flow, info, take_base):
     """`sync` while it holds the Git lock of the flow."""
-    epic = steps.require_epic(info)
+    epic = steps.require_epic(flows.require_flow(flow))  # read under the lock: a takeover
     wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
     base = info.get('base_branch') or epic.get('base')
     steps.require_checkout(wt, branch)
@@ -147,7 +147,7 @@ def locked(flow, info, take_base):
         merged = True
         common.crash_point('epic-sync.merged')  # a rerun finds the merge commit and pushes it
     try:
-        pushed = steps.push_branch(wt, remote, branch)
+        pushed = steps.push_branch(flow, wt, remote, branch)
     except flows.FlowError as exc:
         if conductpush.offline(flow, 'merge', common.one_line(exc), what=WHAT):
             return result(OFFLINE, wt, branch, merged=merged)

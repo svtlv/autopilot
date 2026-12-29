@@ -12,7 +12,7 @@ import json
 import os
 from pathlib import Path
 
-from . import common, flowreopen, guard, journal, sessions
+from . import common, creation, flowreopen, guard, journal, sessions
 from .backlog import mark_written, write_pending
 from .common import die, emit, read_json, session_active, state_root
 from .flows import FlowError, edit_flow, load_flow, set_step, step_id
@@ -249,11 +249,16 @@ def kept_flag(args, j):
     return j.data.get('max_restarts') if args.max_restarts is None else args.max_restarts
 
 
+def reserved_session(record):
+    """The session id that a run-step journal record reserved, or None."""
+    return (((record.get('done') or {}).get('reserve') or {}).get('data') or {}).get('session')
+
+
 def has_session(record):
     """True when a run-step journal record has a session to continue: its launch is marked, or
     the reserved id has a session.json (a supervisor of it may run or still start)."""
     done = record.get('done') or {}
-    run = ((done.get('reserve') or {}).get('data') or {}).get('session')
+    run = reserved_session(record)
     return 'launch' in done or bool(run) and (
         state_root() / 'sessions' / run / 'session.json').exists()
 
@@ -348,7 +353,8 @@ def run_in_new_worktree(args, cli_args):
                                         flow_baseline(args.flow)))
             moved = move_to_worktree(
                 j.step, repo, branch, j.data, git_guard(args.flow),
-                extra=(lambda target: write_pending(args.flow, target)) if args.flow else None)
+                extra=(lambda target: write_pending(args.flow, target)) if args.flow else None,
+                record=creation.Record(args.flow, repo, branch, creation.RUN))
             record_run(args.flow, moved)
             wt = dict(moved, op_id=j.op_id)
             os.chdir(wt['path'])

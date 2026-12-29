@@ -93,7 +93,7 @@ class Check(NamedTuple):
 
 
 class Read(NamedTuple):
-    """One read of a request. A request that is not open has its `state` only."""
+    """One read of a request. A closed one has its `state` only, a merged one its `head` too."""
     state: str  # `open`, `closed` or `merged`
     merge: str = 'unknown'  # `merge_state`
     head: str = ''  # '' when the host shows none: then no check was read
@@ -208,7 +208,7 @@ def read(url, folder=None):
             return None
         state = str(found['state']).lower()
         if state in ('closed', 'merged'):
-            return Read(state)
+            return Read(state, head=head_of(found, host.tool) if state == 'merged' else '')
         return read_github(host, found) if host.tool == 'gh' else read_gitlab(host, found)
     except ReadError:
         return None

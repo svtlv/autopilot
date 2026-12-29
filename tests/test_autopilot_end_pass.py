@@ -209,8 +209,15 @@ class EachTryFails(Epic):
             tick(6)
             self.assertEqual((self.check()[0], self.ends()), (endpass.STARTED, count + 1))
         self.assertTrue(conductwatch.has_work())
-        with mock.patch.object(common, 'run_quiet', side_effect=AssertionError('no process')):
+        calls = []
+
+        def run_quiet(argv, timeout, cwd=None):
+            calls.append((argv[2:], cwd))
+            return 1, 'the clean-up failed'  # it holds no end
+        with mock.patch.object(common, 'run_quiet', run_quiet):
             self.assertEqual(self.check(), (endpass.ENDED, endpass.WHY, False))
+        self.assertEqual(calls, [(['flow', 'cleanup', '--flow', self.flow, '--no-host'],
+                                  self.info()['repo'])])  # its one process
         self.assertEqual((self.requests.creates, self.requests.rows, self.ends()), ([], [], 3))
         self.assertEqual(self.states(), {'1': 'done', '2': 'done', '3': 'blocked', '4': 'blocked'})
         found = self.lost_problems()[endpass.ENTRY[2]]
@@ -384,6 +391,14 @@ class StopAnswer(Epic):
         self.assertEqual(self.check(), (endpass.STOPPED, endpass.stop_answer(self.flow), False))
         self.assert_stopped()
 
+    def test_an_answer_during_the_last_clean_up_stops_the_flow(self):
+        self.lose(dies=True, conductor_retries=0)
+        self.give_up()
+        with mock.patch.object(endpass, 'clean_up', side_effect=lambda *args: self.answer()) as clean:
+            self.assertEqual(self.check()[0], endpass.STOPPED)
+        self.assertEqual(clean.call_count, 1)
+        self.assert_stopped()
+
     def test_an_answer_during_the_end_stops_the_flow(self):
         cases = (('giveup.stopped', 1, 0), ('giveup.published', 1, 1),  # after the writes
                  ('endpass.problem', 0, 0))  # in the last end
@@ -447,6 +462,43 @@ class StopAnswer(Epic):
         self.assertEqual(conductentry.conduct(self.flow, END)['conductor'], 'done')
         self.assert_over()
         self.assert_draft()
+
+
+class DesignReview(Epic):
+    """The dead conductor left the design-review question of the epic."""
+
+    def ask(self, recommend=1):
+        path = Path(self.info()['repo']) / 'epic-review.md'
+        path.write_text('# Epic\n')
+        return questions.add(self.flow, 'driver', f'Start the stories? {recommend}', 'why', 'design',
+                             recommend=recommend, approve_design=str(path))['qid']
+
+    def test_a_no_of_the_user_stops_the_flow(self):
+        self.lose(dies=True)
+        self.give_up()
+        qid = self.ask()
+        questions.answer(qid, choice=2)
+        self.assertEqual(conductentry.conduct(self.flow, END)['conductor'], 'idle')
+        self.assertEqual((self.info()['state'], self.record()['state'], self.requests.creates),
+                         ('stopped', 'stopped', []))
+        self.assertIn(qid, self.record()['stop_reason'])
+
+    def test_a_yes_a_timer_answer_and_a_superseded_no_stop_no_flow(self):
+        questions.answer(self.ask(), choice=1)
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        timed = self.ask(recommend=2)
+        questions.shown(timed)
+        with mock.patch.object(questions, 'now', return_value=common.now() + 10**6):
+            questions.list_questions(self.flow)
+        answer = flows.flow_questions(self.flow)[-1]['answer']
+        self.assertEqual((answer['by'], answer['summary']), ('auto', 'no'))
+        self.assertIsNone(endpass.stop_answer(self.flow))
+        refused = self.ask(recommend=1)
+        questions.answer(refused, choice=2)
+        self.assertIn(refused, endpass.stop_answer(self.flow))
+        with flows.edit_flow(self.flow) as info:
+            info['superseded'] = [refused]
+        self.assertIsNone(endpass.stop_answer(self.flow))
 
 
 class NoWatchdog(Epic):
@@ -567,6 +619,9 @@ class Simple(Lost, simple_tests.FailedCase):
     def last_end(self, stops=True):
         """The last end of a flow with a live run. stops: `AP stop` can end the run."""
         def run_quiet(argv, *args, **kwargs):
+            if argv[2:4] == ['flow', 'cleanup']:
+                self.assertEqual(argv[-1], '--no-host')
+                return 0, ''
             self.assertEqual(argv[:4], [sys.executable, str(common.SCRIPT), 'stop', self.RUN])
             if stops:
                 self.fake_stop(self.sdir)

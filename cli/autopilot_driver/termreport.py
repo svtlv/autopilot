@@ -4,12 +4,14 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
 
     Result                        the state of an ended flow, and `complete` or `incomplete`
     Owner actions                 each line of `owner_actions`
+    Left                          the final request with its worktree, when nothing else of the
+                                  flow is left (`left_lines`)
     1. Decided without you        each decision of `without_user`, one line each
     2. Problems                   a table of `problems`, with the tries, the skipped work and the
                                   action of each row below it
     3. Goal and what was done     the task, the Git summary, the epic, the stories, the sessions, the
                                   pull requests with the draft state and its reason, the conflicts,
-                                  the CI retries, the checks and the required items
+                                  the CI retries, the checks, the required items and the clean-up
     4. Backlog items that wait    only when an item is in no branch
     5. Limits                     the values of `[limits]`, one line for each source
 
@@ -17,16 +19,19 @@ The text is for the user, so it names no step of a chat. Titles, questions, reas
 checks come from the repository and from models: `plain` takes out each character that can control a
 terminal. An action of the user is never cut, because it can end with a command.
 
-Layer: this module imports `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`,
-`flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing`.
+Layer: this module imports `cleanfacts`, `cleanwatch`, `conductrec`, `creation`, `decidelaunch`,
+`epicexplain`, `epicstage`, `epicstory`, `flowreopen`, `flows`, `report`, `reportfacts`, `retry`,
+`simplestory` and `timing`.
 """
 import re
 
-from . import conductrec, epicstage, reportfacts, retry, simplestory
+from . import cleanfacts, conductrec, epicstage, flowreopen, reportfacts, retry, simplestory
+from .cleanwatch import recorded_final
+from .creation import REMOVED
 from .decidelaunch import is_decide
 from .epicexplain import short
-from .epicstory import is_epic
-from .flows import QUIET_STATES
+from .epicstory import EPIC_ID, is_epic
+from .flows import PAUSE_STATES, QUIET_STATES
 from .report import COMMITS_SHOWN
 from .timing import NOT_ASKED
 
@@ -43,6 +48,9 @@ CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
           'unavailable': 'did not run (no runner, or it was cancelled)',
           'unfinished': 'did not end'}
 DRAFTS = {True: 'a draft', False: 'not a draft', None: 'draft state not known'}
+# what each state of a row of `cleanfacts.rows` says to the user
+CLEANUP = {'removed': 'removed', 'kept': 'kept', 'deliverable': 'the result of the flow'}
+MERGED = {True: 'merged', False: 'not merged', None: 'merge not known'}
 UNREAD = 'The driver did not read the checks.'  # a SIMPLE flow has no CI wait
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
@@ -78,9 +86,11 @@ def clocks(times):
 
 
 def where(sid):
-    """The story of a row of the report, or the other subject of a problem."""
+    """The story of a row of the report, the side task, or the other subject of a problem."""
     if sid is None:
         return 'No story'
+    if sid.startswith(cleanfacts.SIDE_SUBJECT):
+        return f'Side task {plain(sid[len(cleanfacts.SIDE_SUBJECT):])}'
     if is_epic(sid):
         return 'Epic'
     if sid == conductrec.DESIGN:
@@ -158,10 +168,11 @@ def decision_lines(data):
 
 def result_lines(data, info):
     """The result of a flow that ended: its state, `complete` or `incomplete`, and why a stopped
-    one stopped. No line for other flows."""
+    or paused one stopped. No line for other flows."""
     if info.get('state') not in QUIET_STATES:
         return []
-    reason = brief((info.get('stop') or {}).get('reason'))
+    held = info.get('halt' if info['state'] in PAUSE_STATES else 'stop') or {}
+    reason = brief(held.get('reason'))
     found = joined(f"Result: {info['state']}", plain(data.get('result')))
     return [found + (f' ({reason})' if reason else '')]
 
@@ -172,6 +183,22 @@ def action_lines(data):
     if not actions:
         return ['Owner actions: none']
     return ['Owner actions:', *(f'- {plain(line)}' for line in actions)]
+
+
+def left_lines(data, info):
+    """The one line that says what is left of a complete flow: its final request, not merged, with its
+    worktree. No line when anything else stays or a fact of this is not in the records."""
+    found = data.get('pull_request')
+    if data.get('result') != 'complete' or not found or flowreopen.saw_merge(info) \
+            or any(row['class'] == cleanfacts.CLASS for row in data.get('problems') or []):
+        return []
+    stays = [row for row in data.get('cleanup') or [] if row['state'] != REMOVED]
+    if len(stays) != 1 or stays[0]['subject'] not in (EPIC_ID, simplestory.SIMPLE_ID) \
+            or stays[0]['branch'] != recorded_final(info)['branch'] \
+            or 'worktree' not in stays[0]['left'] or not stays[0]['worktree']:
+        return []
+    return [f"Left: the final pull request {plain(found['url'])} and its worktree "
+            f"{plain(stays[0]['worktree'])}. Nothing else of the flow is left."]
 
 
 def happened(problem):
@@ -276,6 +303,16 @@ def request_lines(data):
         f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
 
 
+def none_lines(data):
+    """Why the run of a SIMPLE flow has no request, with the branch that has the work
+    (`no_request`). No line with a request."""
+    found = data.get('no_request')
+    if not found:
+        return []
+    return [joined(f"No pull request for the branch {plain(found['branch'])}",
+                   f"publish choice {plain(found['mode'])}", brief(found['reason']))]
+
+
 def draft_lines(data):
     """Is the final request a draft, and why (`reportfacts.pull_request`). No line with no
     request."""
@@ -312,6 +349,31 @@ def required_line(row):
                                                  CHECKS[row['state']])
 
 
+def removed_parts(row):
+    """The parts of a kept row that are removed: a part in `left` stays. Never the remote branch: a
+    branch that no remote has is not in `left` also."""
+    return [cleanfacts.PARTS[part] for part in ('worktree', 'local_branch')
+            if part not in row['left'] and (part != 'worktree' or row['worktree'])]
+
+
+def cleanup_lines(data):
+    """The clean-up, one line for each branch: why the flow made it, what is removed, is its work
+    merged, and why it stays. A kept one with a row in "Problems" shows only its removed parts."""
+    told, lines = {row.get('id') for row in data.get('problems') or []}, []
+    for row in data.get('cleanup') or []:
+        removed = row['state'] == REMOVED
+        gone = [] if removed else removed_parts(row)
+        shown = removed or cleanfacts.problem_id(row['subject'], row['branch']) not in told
+        if not (shown or gone):
+            continue
+        state = CLEANUP[row['state']] if shown else ''
+        lines.append(f"- {where(row['subject'])}: " + joined(
+            brief(row['branch']), f"made for {plain(row['made_for'])}", state,
+            f"removed: {', '.join(gone)}" if gone else '', MERGED[row['merged']],
+            plain(row['reason']) if shown else ''))
+    return lines
+
+
 def block(title, lines):
     """A part of "Goal and what was done" with its title; nothing when it has no line."""
     return ['', f'{title}:', *lines] if lines else []
@@ -332,12 +394,13 @@ def work_lines(data, info):
         checks.append(UNREAD)
     return [*lines,
             *block('Sessions', session_lines(data.get('sessions') or [])),
-            *block('Pull request', [*request_lines(data), *draft_lines(data)]),
+            *block('Pull request', [*request_lines(data), *none_lines(data), *draft_lines(data)]),
             *block('Conflicts', [conflict_line(r) for r in data.get('conflicts') or []]),
             *block('CI retries', [retry_line(r) for r in data.get('ci_retries') or []]),
             *block('Checks', checks),
             *block('Required before the merge',
-                   [required_line(r) for r in data.get('required_left') or []])]
+                   [required_line(r) for r in data.get('required_left') or []]),
+            *block('Clean-up', cleanup_lines(data))]
 
 
 def backlog_lines(pending):
@@ -367,7 +430,8 @@ def render(data, info):
         parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
     if data.get('limits'):
         parts.append(('Limits', limit_lines(data['limits'])))
-    lines = [f'Autopilot report: {flow}', '', *result_lines(data, info), *action_lines(data)]
+    lines = [f'Autopilot report: {flow}', '', *result_lines(data, info), *action_lines(data),
+             *left_lines(data, info)]
     for number, (title, body) in enumerate(parts, 1):
         lines += ['', f'{number}. {title}', *body]
     lines += ['', f'All details: autopilot report --flow {flow}']

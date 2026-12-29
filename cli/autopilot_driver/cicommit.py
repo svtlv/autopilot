@@ -36,6 +36,10 @@ a runner that long. It starts one job of a run in each read, after the run ended
 starts one job alone. No request goes out in these cases: a check failed (a fix makes a new commit),
 `ci_wait` ended, a forced read. A check with no job of the host gets no try.
 
+**A merged request** permits the merge of a commit only with proof that its merged head is that
+commit or contains it (`of_merged`). A head that surely lacks it reads as `closed`. No head, or a
+head that Git cannot compare after a fetch, is a failed read. So no unchecked commit is merged.
+
 **A kill.** Before each request, the record gets an intent: {op, job, try, shown, refused}. `shown`
 is what the host showed then: the attempt of the GitHub run, or the id of the GitLab job.
 
@@ -51,14 +55,15 @@ A refused request counts only when that read shows no effect.
 ended last (`result`) and the time of each try (`tries`). `retry.json` loses the tries at a reset,
 so the record holds its own copy. A reset moves the copy to `earlier`.
 
-Layer: above `cihost`, `ciwait`, `conductrec`, `netwait` and `retry`; below `conductci`,
-`decidecheck` and `epicready`.
+Layer: above `cihost`, `ciwait`, `conductrec`, `flows`, `netwait`, `prhost` and `retry`; below
+`conductci`, `decidecheck` and `epicready`.
 """
 import hashlib
 import os
 
-from . import cihost, ciwait, common, conductrec, netwait, retry
+from . import cihost, ciwait, common, conductrec, flows, netwait, prhost, retry
 from .cihost import CANCELLED, FAILED, NO_RUNNER, OPEN, PASSED, QUEUED
+from .remotes import git_remote, remote_host
 
 STEP = 'runner'  # the step of the retry rule, and the class of its problem
 LOST = (NO_RUNNER, CANCELLED)  # the job ended with no result of its own
@@ -105,6 +110,8 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
         return entry
     folder = folder if folder and os.path.isdir(folder) else None
     seen = cihost.read(url, folder)
+    if seen is not None and seen.state == 'merged':
+        seen = of_merged(flow, seen, url, sha, folder)
     mine = seen is not None and seen.state == 'open' and seen.head == sha
     rules = cihost.rules(url, seen, folder) if mine else None
     answered = rules is not None if mine else seen is not None
@@ -127,6 +134,32 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     if waits:  # a host retry has no entry in the retry rule, so its note is here
         retry.note_next(flow, 'host', sid, sha, found['next'])
     return saved
+
+
+def of_merged(flow, seen, url, sha, folder):
+    """The read `seen` of a merged request for the commit sha: `merged` only with proof that the
+    merged head is sha or contains it, and `closed` when it surely lacks sha. None, a failed read:
+    the host shows no head, or Git cannot compare it, also after a fetch. folder: where Git runs,
+    else the repository of the flow."""
+    if sha and seen.head == sha:
+        return seen
+    info = flows.load_flow(flow) or {}
+    folder = folder or info.get('repo')
+    if not (sha and seen.head and folder and os.path.isdir(folder)):
+        return None
+    has = prhost.ancestry(folder, seen.head, sha)
+    if has is None:  # the host can keep a head that no branch has any more
+        remote = git_remote(folder, (info.get('epic') or {}).get('remote'))[0]
+        try:
+            if remote:
+                prhost.fetch_head(folder, remote_host(url, folder), remote,
+                                  {'url': url, 'head': seen.head})
+                has = prhost.ancestry(folder, seen.head, sha)
+        except prhost.PrLookupError:
+            return None
+    if has is None:
+        return None
+    return seen if has else cihost.Read('closed')
 
 
 def lost_network(flow, entry, found, now):

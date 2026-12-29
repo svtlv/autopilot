@@ -685,7 +685,6 @@ class InboxMessages(TempDir):
 # the raw writes that stay: not state files, or files that Git tracks in a worktree
 ALLOWED_RAW_WRITES = {
     ('backlog.py', 'add_item'): 'a backlog item file in a worktree (Git tracks it)',
-    ('backlog.py', 'land_items'): 'backlog item files in a worktree (Git tracks them)',
     ('control.py', 'cmd_shim'): "the runner's own editor file, not a state file",
     ('docsconfig.py', 'set_docs'): 'a config file of the repository',
     ('ini.py', 'config_set'): 'the folder of a config file',

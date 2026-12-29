@@ -14,6 +14,7 @@ from .hooks import iso_epoch
 from .flows import flow_questions, FlowError, load_flow, run_flow_command
 from .timing import NOT_ASKED
 from .backlog import load_record, pending_path
+from .changecheck import shown_text
 from .layout import inside
 from .publish import RESULT_RE
 from .reportfacts import clock
@@ -141,8 +142,10 @@ def session_report(d, home=None):
         # clean-up removed the worktree: read its configs here
         meta = dict(meta, repo=home, removed=True)
     return meta, {
-        'session': d.name, 'kind': meta.get('kind'), 'target': meta.get('target'),
-        'status': st.get('status'), 'plan_file': st.get('plan_file'),
+        'session': d.name, 'kind': meta.get('kind'),
+        'target': shown_text(meta.get('target'), meta.get('repo')),
+        'status': st.get('status'),
+        'plan_file': shown_text(st.get('plan_file'), meta.get('repo')),
         'started': meta.get('created_iso'),
         'minutes': round(((st.get('ended') or now()) - meta.get('created', now())) / 60, 1),
         'attempts': st.get('attempt'), 'tasks': st.get('tasks'),
@@ -163,8 +166,8 @@ def git_summary(repo, branch, base, folder, decisions):
     if published:
         git['published'] = published[-1]['text']
     if base and branch and branch != base.split('/')[-1]:
-        code, commits = common.run_quiet(['git', 'log', '--oneline', '--no-decorate',
-                                          f'{base}..{branch}'], cwd=folder)
+        code, commits = common.run_quiet(['git', 'log', '--no-show-signature', '--oneline',
+                                          '--no-decorate', f'{base}..{branch}'], cwd=folder)
         if code != 0:  # flow cleanup deleted the branch: no error text as commits
             return git
         _, stat = common.run_quiet(['git', 'diff', '--stat', f'{base}...{branch}'], cwd=folder)
@@ -219,7 +222,8 @@ def flow_parts(flow, info, sessions):
               'base': info.get('base_branch') or epic.get('base'),
               'pr': epic.get('pr')} if found else None
     steps = [{'id': sid, 'title': st.get('title'), 'state': st.get('state'),
-              'depends_on': st.get('depends_on') or [], 'plan': st.get('plan'),
+              'depends_on': st.get('depends_on') or [],
+              'plan': shown_text(st.get('plan'), info.get('repo')),
               'branch': st.get('branch'), 'pr': st.get('pr'),
               'worktree_removed': bool(st.get('worktree_removed')),
               'reason': st.get('reason'),

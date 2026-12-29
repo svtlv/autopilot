@@ -59,7 +59,7 @@ SPEC.loader.exec_module(find_cli)
 FENCE_RE = re.compile(r'^([ \t]*)(`{3,}|~{3,})[^\n]*\n(.*?)^\1\2[`~]*[ \t]*$', re.M | re.S)
 INLINE_RE = re.compile(r'`([^`\n]+(?:\n[^`\n]+)*)`')
 AP_RE = re.compile(r'(?<![\w/.$-])AP[ \t]+(?=[a-z-])')
-VERSION_RE = re.compile(r'`(?:AP|autopilot) (--version)`')
+VERSION_RE = re.compile(r'`autopilot (--version)`')
 # the end of a command in a line: a closing bracket, a pipe, a list of commands, a comment or a
 # character of a diagram or of prose (the arrows, the dashes and the dots of the documents)
 CUT_RE = re.compile(r'\)|;|&&|\|\||[ \t]\|[ \t]|[^\x00-\x7f]|\s#\s')
@@ -142,6 +142,9 @@ def scan_text(text, parser):
     for code in code_texts(text):
         for command in command_texts(code):
             words, options = split_command(command)
+            if not words and options == {'--version'}:  # an option of `AP`, with no command
+                found.setdefault(('--version',), set())
+                continue
             path = command_path(words, parser)
             if path and not subparsers(leaf(parser, path)):
                 found.setdefault(path, set()).update(options)
@@ -202,10 +205,10 @@ def parse(why, options=()):
 # the commands that the test runs: a `parse` entry for one of them is refused
 RUN_COMMANDS = {
     ('--version',), ('flow', 'start'), ('flow', 'list'), ('flow', 'next'), ('flow', 'kind'),
-    ('flow', 'stop'), ('flow', 'status'), ('question', 'add'), ('question', 'shown'),
-    ('question', 'answer'), ('question', 'list'), ('question', 'extend'), ('change', 'add'),
-    ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'), ('side', 'show'),
-    ('side', 'done'), ('side', 'clean'),
+    ('flow', 'pause'), ('flow', 'stop'), ('flow', 'status'), ('question', 'add'),
+    ('question', 'shown'), ('question', 'answer'), ('question', 'list'), ('question', 'extend'),
+    ('change', 'add'), ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'),
+    ('side', 'show'), ('side', 'done'), ('side', 'clean'),
     ('backlog', 'add'), ('design', 'check'), ('config-show',), ('config-summary',),
     ('config-init',), ('config-set',), ('config-unset',), ('config-changes',), ('layout',),
     ('place',), ('policy',), ('catalog',), ('plan-rev',), ('list',), ('log',), ('watch-status',),
@@ -264,7 +267,8 @@ CONTRACT = {
                                      'steps[].done_when']}),
     ('design', 'create'): parse(f'{LIVE}: starts the design step of the runner'),
     ('design', 'merge'): parse(f'{LIVE}: merges a story branch and pushes the epic branch'),
-    ('design', 'publish'): parse(f'{LIVE}: pushes a branch and opens the pull request of an epic'),
+    ('design', 'publish'): parse(f'{LIVE}: pushes a branch and opens the pull request of an epic',
+                                 ['--flow']),
     ('design', 'review'): parse(f'{LIVE}: starts the design review of the runner'),
     ('design', 'step'): parse('sets the state of a story of a flow: the conductor owns it',
                               ['--flow', '--state']),
@@ -273,7 +277,9 @@ CONTRACT = {
         'host', 'os', 'python', 'cli', 'router', 'tools', 'repo', 'docs_layout', 'setup_gate',
         'setup_case', 'state_dir']}),
     ('extend',): run(['--by', '--never', '--prompt'], **{'': ['ok', 'auto_answer_in_s']}),
-    ('flow', 'cleanup'): parse(f'{LIVE}: removes the run worktree and branch', ['--flow']),
+    ('flow', 'cleanup'): parse(
+        f'{LIVE}: reads the final request on the host and removes the merged worktrees and branches',
+        ['--flow']),
     ('flow', 'conduct'): parse(f'{LIVE}: the conductor process of a flow', ['--by', '--flow']),
     ('flow', 'done'): parse('ends a flow after its final report: needs a finished flow',
                             ['--flow']),
@@ -289,11 +295,15 @@ CONTRACT = {
                                 'question', 'closed', 'steps_changed', 'lost', 'lapsed',
                                 'wake_due', 'wake_to_arm', 'waiting_for_you', 'open_questions'],
                           text=['flow {flow} · simple · stage plan', 'NO NEWS']),
+    ('flow', 'pause'): run(['--flow', '--reason'], **{'': [
+        'flow', 'sessions', 'state', 'next']}),
     ('flow', 'publish-choice'): parse('records the publish choice of a flow: the conductor reads '
                                       'it', ['--flow']),
     ('flow', 'rebuild'): parse(f'{LIVE}: rebuilds a lost flow from its Git branches',
-                               ['--base', '--epic', '--flow']),
+                               ['--base', '--epic', '--flow', '--take-over']),
     ('flow', 'recover'): parse('reads a lost flow: needs a killed flow', ['--flow']),
+    ('flow', 'resume'): parse(f'{LIVE}: opens a held flow and starts its conductor',
+                              ['--flow']),
     ('flow', 'start'): run(['--kind', '--plan', '--task'], **{'': [
         'flow', 'kind', 'stage', 'repo', 'base_branch', 'state_root', 'flow_dir',
         'baseline_files', 'env']}),
@@ -331,7 +341,8 @@ CONTRACT = {
     ('policy',): run(**{'': ['policy']}),
     ('probe',): parse(f'{LIVE}: the probes start processes and model calls and write session '
                       'files', ['--cli', '--from', '--report', '--stop', '--to']),
-    ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request', ['--body-file']),
+    ('publish',): parse(f'{LIVE}: pushes a branch and opens a pull request',
+                        ['--body-file', '--step']),
     ('question', 'add'): run(['--decision', '--details-file', '--flow', '--from', '--option',
                               '--question', '--reason', '--recommend'],
                              **{'': ['qid', 'flow', 'state', 'from', 'kind', 'question', 'options',
@@ -520,6 +531,9 @@ STEPS = [
     ap_step(('flow', 'list'), '', lambda s: ['flow', 'list']),
     ap_step(('hook',), 'session_start', lambda s: ['hook', 'session-start'], stdin=True,
             before=lambda test, s: test.unwatched_flow(s)),
+    # the second flow, which has a claim and no session: the first one goes on with the steps
+    ap_step(('flow', 'pause'), '', lambda s: ['flow', 'pause', '--flow', s.hooked, '--reason',
+                                              'the contract test pauses it']),
     ap_step(('side', 'start'), '', lambda s: ['side', 'start', '--flow', s.flow, '--brief-file',
                                               str(s.brief), '--host', 'claude']),
     ap_step(('side', 'list'), '', lambda s: ['side', 'list', '--flow', s.flow]),
@@ -661,7 +675,8 @@ class ScannerRules(unittest.TestCase):
         self.assertEqual(unknown, ['flow', 'commands', 'flow nextt'])
 
     def test_the_version_option_of_the_command(self):
-        self.assertEqual(self.scan('`autopilot --version` prints it'), {('--version',): set()})
+        for form in ('`autopilot --version` prints it', 'run `AP --version` first'):
+            self.assertEqual(scan_text(form, self.parser), ({('--version',): set()}, []))
 
     def test_text_outside_code_is_not_read(self):
         self.assertEqual(self.scan('The AP flow next command and AP log are plain words.'), {})

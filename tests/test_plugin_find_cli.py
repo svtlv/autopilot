@@ -2,7 +2,9 @@
 
 The finder keeps the safety rules of `toolcheck.lookup`: it never starts a file of the checkout. The
 first class runs one table of cases through both lookups. The second class runs the finder as a
-process with a fake `autopilot` in a temporary folder.
+process with a fake `autopilot` in a temporary folder. The class `OlderCli` reads the documents of
+`plugin/skills/`: the finder accepts a CLI older than 1.3.0, so each instruction for a command of
+1.3.0 checks the version first.
 
 Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` line, or an
 `autopilot.cmd` on Windows. No test starts a real CLI of the user: the process of the finder has a
@@ -11,6 +13,7 @@ temporary `HOME` and a `PATH` of folders that a test names.
 import importlib.util
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -315,7 +318,7 @@ class Commands(TreeCase):
             self.assertIn(text, old.stderr)
 
     def test_where_with_a_cli_inside_the_range_prints_its_path(self):
-        for version in ('1.1.0', '1.2.3'):
+        for version in (*OLDER, '1.2.3'):
             with self.subTest(version=version):
                 fake = fake_cli(self.bin, version=f'autopilot {version}')
                 done = self.finder('where', folders=[self.bin])
@@ -454,6 +457,176 @@ class Commands(TreeCase):
         self.assertIsNotNone(version, done.stdout)
         _, clauses = find_cli.read_range(str(RANGE_FILE))
         self.assertEqual(find_cli.state_of(version, clauses), 'inside')
+
+SKILLS = ROOT / 'plugin/skills'
+# The accepted versions that have no command of 1.3.0.
+OLDER = ('1.1.0', '1.2.0')
+INSTRUCTION = re.compile(r'\bflow\s+(?:pause|resume|cleanup|rebuild)\b|--take-over\b')
+CHECK = (re.compile(r'\bAP\s+--version\b'), re.compile(r'\b1\.3\.0\b'))
+# The version that a rule names: "1.3.0 or newer", "older than 1.3.0", "CLI 1.3.0".
+GATE = re.compile(r'(\d+\.\d+\.\d+)\s+or\s+newer|older\s+than\s+(\d+\.\d+\.\d+)'
+                  r'|CLI\s+(?:of\s+)?(\d+\.\d+\.\d+)')
+OLDER_BRANCH = re.compile(r'\bolder\b|\bElse\b')
+
+REFERENCE = 'driver.md is the command reference: it says what the commands of this release do'
+DRIVER_SECTIONS = {
+    'Commands': ('flow pause', 'flow resume', 'flow cleanup', 'flow rebuild', '--take-over'),
+    'The Retry Limits': ('flow resume',),
+    'Children That Outlive a Kill': ('flow pause', 'flow cleanup'),
+    'The Watchdog': ('flow cleanup',),
+    'The Conductor': ('flow rebuild', 'flow cleanup'),
+    'The Story Stages': ('flow pause', 'flow resume'),
+    'The SIMPLE Stages': ('flow cleanup',),
+    'Pause and Resume a Flow': ('flow pause', 'flow resume'),
+    'The Pause': ('flow resume',),
+    'The Resume': ('flow resume',),
+    'The Final Pull Request': ('flow pause', 'flow resume'),
+    'Take Over an Epic': ('flow rebuild', '--take-over', 'flow resume', 'flow cleanup'),
+    'The Done State': ('flow cleanup',),
+    'How an ended flow opens again': ('flow resume',),
+    'Clean-up of Merged Work': ('flow cleanup',),
+    'The Clean-up of a Whole Flow': ('flow pause', 'flow cleanup'),
+    'The Clean-up in the Report': ('flow resume', 'flow cleanup'),
+    'The Later Merge': ('flow resume', 'flow cleanup'),
+    'The Creation Records': ('flow resume', 'flow rebuild'),
+    'The Decision Model': ('flow resume',),
+    'Change Requests': ('flow pause', 'flow resume'),
+    'The Clean-up of a Side Worktree': ('flow cleanup',),
+    'Code Layout': ('flow pause', 'flow resume', 'flow cleanup', 'flow rebuild'),
+}
+# Text that is no instruction: (file, section) to each command and its reason.
+EXCEPTIONS = {
+    **{('autopilot/references/driver.md', section): dict.fromkeys(commands, REFERENCE)
+       for section, commands in DRIVER_SECTIONS.items()},
+    ('autopilot/references/control.md', 'The Watchdog'): {
+        'flow cleanup': 'a diagram of what the watchdog does itself'},
+    ('autopilot/references/recovery.md', 'A CLI Older Than 1.3.0'): {
+        'flow rebuild': 'says what the command of an older CLI does not do'},
+    ('autopilot/references/report.md', 'Gather'): {
+        'flow resume': 'quotes the action that a driver of 1.3.0 writes'},
+    ('autopilot/references/response-times.md', 'Response Times'): {
+        'flow resume': 'says what the driver does with the times of a question'},
+    ('autopilot-run/SKILL.md', 'Where the Run Works'): {
+        'flow cleanup': 'the run of one plan: each accepted CLI cleans a SIMPLE flow'},
+}
+
+
+def sections(text):
+    """[(title, body)] of a Markdown text. A `#` line inside a code block is no heading."""
+    found, fence = [('', [])], None
+    for line in text.split('\n'):
+        mark = re.match(r'\s*(`{3,}|~{3,})', line)
+        heading = re.match(r'#{1,6}\s+(.*)', line)
+        if mark and fence is None:
+            fence = mark.group(1)
+        elif mark and mark.group(1).startswith(fence):
+            fence = None
+        elif heading and fence is None:
+            found.append((heading.group(1).strip(), []))
+        found[-1][1].append(line)
+    return [(title, '\n'.join(lines)) for title, lines in found]
+
+
+def instructions(body):
+    """[(command, offset)] for each command of 1.3.0, in order, also over a line break."""
+    return [(' '.join(m.group().split()), m.start()) for m in INSTRUCTION.finditer(body)]
+
+
+def is_checked(body, offset):
+    """True when `AP --version` and `1.3.0` both stand before the offset."""
+    return all(pattern.search(body, 0, offset) for pattern in CHECK)
+
+
+def documents():
+    return [(path.relative_to(SKILLS).as_posix(), path.read_text(encoding='utf-8'))
+            for path in sorted(SKILLS.rglob('*.md'))]
+
+
+def instruction_sections():
+    """[(file, title, body, [(command, offset)])] without the text of the exception table."""
+    found = []
+    for name, text in documents():
+        for title, body in sections(text):
+            excepted = EXCEPTIONS.get((name, title), {})
+            left = [(c, o) for c, o in instructions(body) if c not in excepted]
+            if left:
+                found.append((name, title, body, left))
+    return found
+
+
+class OlderCli(unittest.TestCase):
+    """The documents with a CLI that the finder accepts and that is older than 1.3.0."""
+
+    def test_each_instruction_has_its_version_check_before_it(self):
+        found = instruction_sections()
+        self.assertTrue(found)
+        late = [f'{name} | {title} | {command}' for name, title, body, commands in found
+                for command, offset in commands if not is_checked(body, offset)]
+        self.assertEqual(late, [], 'put `AP --version` and 1.3.0 before the command')
+
+    def test_each_version_rule_covers_the_older_accepted_versions(self):
+        for name, title, body, _ in instruction_sections():
+            gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
+            for version in OLDER:
+                with self.subTest(file=name, section=title, version=version):
+                    self.assertTrue(gates)
+                    parsed = find_cli.parse_version(f'autopilot {version}')
+                    for gate in gates:
+                        clauses = find_cli.parse_range(f'>={gate}')
+                        self.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
+                    self.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
+                    self.assertIn('install.md', body, 'no upgrade step')
+
+    def test_each_exception_entry_is_used(self):
+        used = {(name, title, command) for name, text in documents()
+                for title, body in sections(text) for command, _ in instructions(body)}
+        entries = {(*place, command) for place, commands in EXCEPTIONS.items()
+                   for command in commands}
+        self.assertEqual(sorted(entries - used), [])
+
+    def test_recovery_keeps_the_manual_rebuild_of_an_older_cli(self):
+        text = (SKILLS / 'autopilot/references/recovery.md').read_text(encoding='utf-8')
+        body = ' '.join(dict(sections(text))['A CLI Older Than 1.3.0'].split())
+        for step in ('install.md', 'design merge', 'AP run --plan <plan> --flow <flow> --step <id>',
+                     'design step <id> --state failed', '--state queued', 'design worktree <id>'):
+            self.assertIn(step, body)
+
+    def test_no_text_gives_an_epic_clean_up_command_to_an_older_cli(self):
+        checked = older = 0
+        for name, title, body, commands in instruction_sections():
+            if 'flow cleanup' not in dict(commands):
+                continue
+            # One paragraph, one list or one table row.
+            blocks = [part for block in body.split('\n\n') for part in
+                      (block.split('\n') if block.lstrip().startswith('|') else [block])]
+            for block in blocks:
+                if not re.search(r'\bolder\b', block):
+                    continue
+                for sentence in re.split(r'(?<=\.)\s+', ' '.join(block.split())):
+                    if not re.search(r'\bflow cleanup\b', sentence):
+                        continue
+                    with self.subTest(file=name, section=title, sentence=sentence):
+                        checked += 1
+                        self.assertRegex(sentence, r'SIMPLE|1\.3\.0 or newer')
+                        if re.search(r'\bolder\b', sentence):
+                            older += 1
+                            self.assertNotRegex(sentence, r'(?i)\bepic\b')
+        self.assertTrue(checked and older, 'the test found no sentence to check')
+
+    def test_the_reader_finds_a_late_check_a_wrapped_command_and_a_bare_one(self):
+        def late(body):
+            return [c for c, o in instructions(body) if not is_checked(body, o)]
+
+        check = 'Run `AP --version`. With CLI 1.3.0 or newer, '
+        self.assertEqual(late(check + 'run `AP flow resume`.'), [])
+        self.assertEqual(late('Run `AP flow resume`. Then ' + check), ['flow resume'])
+        self.assertEqual(late('Run `AP flow\n  cleanup --flow F`.'), ['flow cleanup'])
+        self.assertEqual(late('Use `flow resume` first.'), ['flow resume'])
+        self.assertEqual(late('Add `--take-over`.'), ['--take-over'])
+        # A check in the section before does not count. A `#` line in a code block is no heading.
+        text = f'## One\n{check}go.\n## Two\n```\n# flow pause\n```\n'
+        self.assertEqual([(title, late(body)) for title, body in sections(text) if late(body)],
+                         [('Two', ['flow pause'])])
 
 
 if __name__ == '__main__':

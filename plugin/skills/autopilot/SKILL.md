@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot" or "$aut
 argument-hint: "[task description | path to an existing plan file] [-- extra runner flags]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Skill, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.14.0"
+  version: "2.21.0"
 ---
 
 # Autopilot
@@ -106,9 +106,13 @@ waits for the user.
 
 ## Step 0 — Setup Gate
 
-First run `AP flow list --active`. When a flow of this repository is still
-active, offer to continue it with `AP flow next --flow <flow>`. A continued
-flow has no gate, also after a wake line. For new work, follow
+First run `AP flow list`, with no `--active`. When a flow of this repository
+has `"active": true` there, offer to continue it with `AP flow next --flow <flow>`.
+A `paused` or `stopped` flow (`state`) continues only when the user says
+"continue": run `AP --version` first, and with CLI 1.3.0 or newer run
+`AP flow resume` (Step 5). With an older CLI, give the upgrade step of
+[install.md](../autopilot-setup/references/install.md). Start a new flow only when
+the owner asks. A continued flow has no gate, also after a wake line. For new work, follow
 `references/preflight.md` before anything else, even before asking for a
 task. A required item waits for setup with no time limit. After "Setup is
 complete", continue with the original request and arguments.
@@ -187,6 +191,12 @@ flow or have it changed at any time: a change of the plan goes to
 `AP change add` ("Change Requests" there), "stop" gives `AP flow stop`, and
 each other request follows `references/control.md`. Answer a status request in
 the layout of "The Status of All Stories" in `references/monitoring.md`.
+
+For "pause" or "continue" of the whole flow, run `AP --version` first. With
+CLI 1.3.0 or newer, "pause" gives `AP flow pause`, and "continue" of a paused
+or stopped flow gives `AP flow resume`, then `flow next`. Else give the
+upgrade step of [install.md](../autopilot-setup/references/install.md). A
+`FLOW ... → paused` line ends the watch.
 
 A task that is not a step and not a plan change (a fix in another repository, a
 search for a cause) is side work: the chat sends it to a background subagent

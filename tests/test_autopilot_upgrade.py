@@ -79,22 +79,30 @@ NEW_KEYS = {
         '.commits': 'the CI record of each commit (driver.md)',
         '.taken': 'the recommended answers that a timer took (`conductrec`)',
         '.given_up': 'the part that nobody can go on with (`conductgiveup`)',
+        '.halt_point': 'where the flow was before a stop or a pause, for `flow resume`',
         '.epic.dirty .epic.dirty.files .epic.dirty.files[] .epic.dirty.stage':
             'the files that hold the base merge and the publish of the epic (driver.md)',
         '.stories.simple.resume': 'a queued story whose run is done goes on',
         '.stories.simple.progress': 'the progress of each stage of a story',
-        '.stories.simple.allowance': 'the fix attempts that a timer answer added'},
+        '.stories.simple.allowance': 'the fix attempts that a timer answer added',
+        '.stories.simple.rebuilt': 'true for a story that `flow rebuild` found started',
+        '.stories.simple.review_only': 'true when a run of a rebuilt story got `--review`'},
     FLOW + 'flow.json': {
         '.chat_account .chat_account_at .chat_account_owner': '`flow next` records the account',
         '.requests': 'the identity of each request, by branch (driver.md)',
+        '.final_create': 'the branch, base and host of a create of the final request (driver.md)',
+        '.publish.proof': 'the proof of the final request (driver.md)',
         '.result': 'complete or incomplete, at the end of a flow (`flowdone.close`)',
+        '.unrecorded': 'the work with no creation record: the clean-up keeps it (driver.md)',
+        '.cleanup': 'the record of the look for a later merge (`cleanwatch`)',
         '.workers.planner.ended': 'the first claim of the conductor ends the old claim of a chat '
                                   'worker (`flows.claim`)'},
     FLOW + 'questions/q<N>.json': {
         '.rebound_from_prompt .rebound_prompt': 'the question moves to the resumed session',
         '.stale_reason': 'the resumed session asked another question',
         '.kept_answer': 'its time ended while its session was lost',
-        '.delivered': 'the answer went to its session'},
+        '.delivered': 'the answer went to its session',
+        '.no_end': 'a question with `never` from its start: more time gives it no end'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',
         '.retry_step .limits_repo': 'the restart limit of the retry rule (driver.md)',
@@ -179,7 +187,9 @@ class UpgradeCase(scenario.ScenarioCase):
         self.repo, self.state, self.remote = self.old.repo, self.old.state, self.old.remote
         self.branch = legacy_state.BRANCH
         git(self.repo, 'remote', 'set-url', 'origin', 'git@github.com:o/r.git')
-        extra = {'AUTOPILOT_STATE_DIR': str(self.state), **fake_ssh(base / 'bin', self.remote)}
+        # FAKE_REMOTE: the fake gh shows the head of a request from this remote
+        extra = {'AUTOPILOT_STATE_DIR': str(self.state), 'FAKE_REMOTE': str(self.remote),
+                 **fake_ssh(base / 'bin', self.remote)}
         self.env.update(extra)
         patcher = mock.patch.dict(os.environ, extra)
         patcher.start()

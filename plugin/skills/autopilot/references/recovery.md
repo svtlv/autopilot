@@ -68,7 +68,9 @@ no step: the conductor continues at the step of its record.
 
 A requeue starts the conductor again. When `AP design step <id> --flow <flow>
 --state queued` runs after the conductor ended, the driver opens the flow and
-starts a new conductor. It refuses a stopped flow, a final request that is
+starts a new conductor. It refuses a paused or stopped flow: continue that flow first. For this, run
+`AP --version`. With CLI 1.3.0 or newer, use `flow resume`. With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md). The driver also refuses a final request that is
 merged or cannot be read, and a story that waits for a `failed` or `blocked`
 story. For a request that cannot be read, check the network and the `gh` or
 `glab` login, then run the command again. When a kill stops this, or a
@@ -313,7 +315,12 @@ The line then says when the flow record is lost.
 ## A Lost State Folder and Mirror
 
 When the state folder and the mirror are both gone, the Git branches still
-hold the flow. Run this in the repository:
+hold the flow. Run `AP --version` first.
+
+| CLI version | Do |
+|---|---|
+| 1.3.0 or newer | Run `flow rebuild` in the repository. Then watch with `AP flow next --flow ID`. |
+| older | Give the user the upgrade step of [install.md](../../autopilot-setup/references/install.md), "Autopilot CLI". After the upgrade, run the finder again and use the row above. With no upgrade, see "A CLI Older Than 1.3.0". |
 
 ```
 AP flow rebuild --flow ID [--epic epic/<slug>] [--base B]
@@ -323,10 +330,17 @@ AP flow rebuild --flow ID [--epic epic/<slug>] [--base B]
 mirror ──yes──► restore it, stop
    │ no
    ▼
-epic/<slug> ──► design ──► flow.json ──► one state for each story
+epic/<slug> ──► design ──► story branches ──► base and request ──► flow.json
+──► conductor record ──► conductor
 ```
 **Note:** the command uses the mirror when it can. Else it reads the epic
-branch, its design and the story branches.
+branch, its design, the story branches and the requests on the host. Then it
+starts the conductor.
+
+A flow that `flow rebuild` writes from its branches has no proof that it made them.
+So the clean-up keeps these branches, also after the merge. The final report names
+them with the Git commands for the user. A restore from the mirror and a takeover
+keep the creation records.
 
 When you do not know the flow ID, read the owner mark of the epic branch:
 `git config branch.epic/<slug>.autopilotflow`.
@@ -334,27 +348,102 @@ When you do not know the flow ID, read the owner mark of the epic branch:
 | What | Where it comes from |
 |---|---|
 | epic branch | the owner mark of the flow, else `--epic` |
-| base branch | `--base`, else the branch of the main checkout |
-| design | the file in `docs/designs/` or its `completed/` folder with the slug of the branch that the epic changes |
-| story `done` | a `Merge story N:` commit of the epic |
+| base branch | `--base`, else the base of the old record, else the one base of the requests of the epic branch. The current branch is no default |
+| design | the file of the first own commit of the epic, in `docs/designs/` or its `completed/` folder. That commit is the one of `design start`, else the one that added the design |
+| final request | the request of the old record, else a request of the epic branch on the host whose head has the first own commit. An open one comes first, else the newest one |
+| story `done` | a `Merge story N:` commit of the epic, from its first own commit on |
 | story `running` | a story branch with a plan that has ticked boxes |
 | story `planning` | a story branch with no ticked box |
 | story `queued` | no story branch |
 
 - It reuses the epic and story worktrees and sets the owner marks. It makes
   only the epic worktree when that one is gone.
+- When the base is not certain or the host cannot be read, the command writes
+  nothing. Its message names `--base` or the failed read.
+- A closed request of the epic then blocks a new one. A merged one blocks it
+  too, unless it has the commit that the flow publishes.
 - The accepted design is now the committed one. It holds the story table, so
   it differs from the first approved revision.
 - It logs one `recovery` decision. `flow next` posts it as one update line.
-- Claims, questions, runner sessions and the record of the conductor do not
-  come back, so no conductor runs the rebuilt flow (backlog item
-  `20261211-autopilot-rebuild-has-no-conductor.md`). Before `design merge`,
-  run and publish each story that is not done again: the runner skips the
-  ticked tasks.
-- A `running` story takes no `design worktree`. Start `AP run --plan <plan>
-  --flow <flow> --step <id>` in the story worktree. With no worktree, first run `design step <id> --state failed`,
-  then `--state queued`, then `design worktree <id>`.
+- Claims, questions and runner sessions do not come back. The command writes
+  a new conductor record and starts the conductor (result key `conductor`).
 - A SIMPLE flow has no epic branch. Start a new flow for it.
+
+The conductor continues each story. It makes a removed story worktree again
+from its branch.
+
+| Story of the rebuilt flow | The conductor |
+|---|---|
+| `done` | does nothing |
+| `running`, the plan has open tasks | starts a new run. The run skips the ticked tasks |
+| `running`, the plan has no open task | starts a new run with `--review`: only the reviews run |
+| `running`, no usable plan, or ticked work with no commit | starts no run and asks one question. `Try again` checks the branch again |
+| `running`, a plan with ticked boxes is gone from the story folder | starts no run and no new plan, and asks one question. Restore the plan, then answer `Try again` |
+| several plans with tasks on the story branch | starts no run and asks one question. Keep only the plan of the work, then answer `Try again` |
+| the story folder has another branch | starts nothing there and asks one question. Switch the folder back, then answer `Try again` |
+| `planning`, a usable plan | runs that plan. It makes no second plan |
+| `planning`, no usable plan | starts the normal plan session |
+| `queued` | starts the story when its dependencies are done |
+
+**Note:** a usable plan is a plan in the story worktree that `plan check`
+accepts.
+
+After a stop or a kill, run the same `flow rebuild` again. It writes a missing
+conductor record and starts a conductor when none runs. Do this also for a
+flow that an older CLI rebuilt. First let each run that was started by hand
+end.
+
+### A CLI Older Than 1.3.0
+
+`flow rebuild` of an older CLI writes no conductor record, so no conductor runs
+the rebuilt flow. The upgrade step is in
+[install.md](../../autopilot-setup/references/install.md). With no upgrade:
+
+- Before `design merge`, run and publish each story that is not done again:
+  the runner skips the ticked tasks.
+- A `running` story takes no `design worktree`. Start `AP run --plan <plan>
+  --flow <flow> --step <id>` in the story worktree. With no worktree, first run
+  `design step <id> --state failed`, then `--state queued`, then `design
+  worktree <id>`.
+
+### Take Over an Epic
+
+A new flow can continue the integration branch of an old flow. It keeps the
+same final request. Do this only when the owner asks for it.
+
+The commands of this part need CLI 1.3.0 or newer. So run `AP --version` first.
+For a version older than 1.3.0, give the user the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI",
+and give no takeover command.
+
+With no request for a takeover, continue a paused or stopped flow with
+`flow resume`.
+
+```
+AP flow rebuild --flow <new ID> --epic epic/<slug> --take-over [--base B]
+```
+
+```
+old flow ─► `taken_over` in its record ─► owner marks ─► new flow.json
+```
+**Note:** the command moves the epic and story branches to the new flow. After
+it, the old flow refuses resume, publish, merge and clean-up.
+
+| The old flow | The command |
+|---|---|
+| paused or stopped | takes over, only with `--take-over` |
+| active, pausing or stopping | refuses: continue it, or stop it and wait until it is stopped |
+| done, `incomplete` | refuses: queue its story again (`AP design step <id> --flow <old> --state queued`) |
+| done, `complete` | refuses: its work is complete |
+| no record | takes over, with no option |
+
+**Note:** each row is one state of the old flow.
+
+- The new ID is one that no flow uses, for example
+  `flow-20260101-120000-take`.
+- A create of the final request that a kill left at work refuses the takeover.
+  Wait until it ends, then run the command again.
+- When a kill stops the takeover, run the command again with the same new ID.
 
 ## Known Problems
 

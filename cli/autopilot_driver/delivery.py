@@ -16,15 +16,18 @@ receipt (supervisor/prompts.py).
 
 A prompt of a lost session is pending until the session that resumes it asks the same prompt
 again (open_prompt_of). An answer in this gap is not sent: the question record keeps it
-(kept_answer), and the sweep sends it through the journal when the prompt is open again.
+(kept_answer), and the sweep sends it through the journal when the prompt is open again. The same
+is true for a session that stopped in a held flow, that the mark `resuming` of `flow resume`
+names, or that a batch of change requests resumes later: its `held_prompt` (a pause) is the prompt
+of a lost session.
 """
 import contextlib
 from pathlib import Path
 
-from . import common, journal
+from . import common, conductrec, journal
 from .common import log_decision, now, read_json, read_jsonl, write_json
 from .answers import post_answer, prompt_key, to_runner
-from .flows import accept_design, FlowError, load_flow, STOP_STATES
+from .flows import accept_design, FlowError, HELD_STATES, load_flow
 from .sessions import ENDED, session_lost
 from .watch import answer_lock, answer_pending
 
@@ -54,9 +57,10 @@ def open_prompt_of(q):
 
     OPEN: the session waits on it (detail: the prompt). PENDING: it can come back, so an answer
     is kept: its session is lost (detail: the prompt), or the session that resumes it has asked
-    nothing yet (detail: None). STALE: it is gone (folder: None, detail: why). A resumed session
-    that asks the same prompt gives q the new prompt id; hold the queue lock for such a q. The
-    end of a session closes its question, but flow stop cancels the questions itself.
+    nothing yet (detail: None), or it stopped and a resume continues it (detail: the prompt that
+    a pause kept for q, or None). STALE: it is gone (folder: None, detail: why). A resumed
+    session that asks the same prompt gives q the new prompt id; hold the queue lock for such a q.
+    The end of a session closes its question, but flow stop cancels the questions itself.
     """
     sdir = find_session(q['session'])
     if sdir is None:
@@ -64,8 +68,8 @@ def open_prompt_of(q):
     st = read_json(sdir / 'state.json', {}) or {}
     w = st.get('waiting') or {}
     if st.get('status') in ENDED:
-        if (load_flow(q.get('flow')) or {}).get('state') in STOP_STATES:
-            return PENDING, sdir, None  # flow stop cancels it
+        if resumable(q.get('flow'), sdir.name):  # flow stop cancels it, flow pause keeps it
+            return stopped_prompt_of(q, sdir, st.get('held_prompt'))
         return STALE, None, f"the session ended ({st['status']})"
     if q.get('rebound_from_prompt') is not None:
         if not w:
@@ -83,6 +87,32 @@ def open_prompt_of(q):
     if answer_pending(sdir, st):
         return STALE, None, 'the session prompt was answered outside the queue'
     return OPEN, sdir, w
+
+
+def stopped_prompt_of(q, sdir, held):
+    """open_prompt_of for a stopped session that a resume continues. held: the prompt that a pause
+    kept, or None. It counts only when it is the prompt of q: an answer of one prompt never goes to
+    another."""
+    if held is None:
+        return PENDING, sdir, None
+    if q.get('rebound_from_prompt') is not None:
+        own = prompt_key(held) == q.get('rebound_prompt')
+    elif q.get('prompt_id') is not None:
+        own = held.get('id') == q['prompt_id']
+    else:  # q has no prompt that it can be compared with
+        return PENDING, sdir, None
+    return (PENDING, sdir, held) if own else (STALE, None, 'the session stopped at another prompt')
+
+
+def resumable(flow, session):
+    """True when a `flow resume` can continue the session: its flow is held, the mark of a resume
+    that is not complete names it, or a batch of change requests stopped it and resumes it later."""
+    info = load_flow(flow) or {}
+    if info.get('state') in HELD_STATES or session in (info.get('resuming') or ()):
+        return True
+    batches = (conductrec.read(flow) or {}).get('changes') if flow else None
+    return any(entry.get('phase') and entry.get('session') == session
+               for entry in (batches or {}).values())
 
 
 def edited_draft(q):
@@ -111,12 +141,13 @@ def bind(q, w):
 
 def unsent(q):
     """True when the lost session of the answered question q never sent the answer: its saved
-    state still waits on the prompt."""
+    state still waits on the prompt, or a pause stopped it at that prompt (`held_prompt`)."""
     sent = q.get('delivered') or {}
     sdir = find_session(sent['session']) if sent.get('session') else None
     st = (read_json(sdir / 'state.json', {}) or {}) if sdir else {}
-    w = st.get('waiting')
-    return bool(w) and w.get('id') == sent.get('prompt_id') and session_lost(st)
+    held = st.get('held_prompt') if st.get('status') in ENDED else None
+    w = held or st.get('waiting')
+    return bool(w) and w.get('id') == sent.get('prompt_id') and (bool(held) or session_lost(st))
 
 
 def lineage(session):
@@ -142,11 +173,16 @@ def move(q, new):
         q.pop('delivered')
     if q['state'] != 'open':
         return
-    state, _, w = open_prompt_of(q)
+    state, sdir, w = open_prompt_of(q)
     if state == STALE:
         return  # the sweep marks it
     if w:
         q.update(rebound_from_prompt=w['id'], rebound_prompt=prompt_key(w))
+    elif q.get('rebound_from_prompt') is None:
+        # a pause came before the new runner asked again: only the prompt key is left
+        restored = (read_json(sdir / 'state.json', {}) or {}).get('restored_prompt') or {}
+        if restored.get('prompt_id') == q.get('prompt_id') is not None:
+            q.update(rebound_from_prompt=q['prompt_id'], rebound_prompt=restored['key'])
     q.update(session=new, prompt_id=None)
     save(q)
 

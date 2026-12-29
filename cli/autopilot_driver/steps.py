@@ -3,39 +3,38 @@
 `design start` (designstart) and the merge of a story (`design merge`, epicmerge) take their
 helpers from here.
 """
+import functools
 import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from . import common, journal, prhost
+from . import common, creation, journal, prhost, publishwrites
 from .common import now
-from .backlog import README, land_items
-from .designmove import complete, take_back
-from .flowdone import FINAL, READY, close_epic, opened_draft
+from .designmove import complete
+from .flowdone import FINAL, READY, close_epic, done_merges, opened_draft
 from .flows import (
     FlowError, edit_flow, record_step, require_flow, run_flow_command, set_step, step_id)
 from .gitlock import git_lock, require_launch
-from .layout import BACKLOG_DIR
 from .place import REPO_CONFIGS, change_type, sibling_path
 from .remotes import (
     git_remote, remote_host, remote_read, remote_sha, repo_url, safe_url, url_hostname)
-from .worktree import branch_owner, owner_key, porcelain_paths, without_runner, worktree_of
+from .worktree import branch_owner, porcelain_paths, without_runner, worktree_of
 
 EPIC_PREFIX = 'epic/'
 DESIGN_WORKTREE_STEPS = ('reserve', 'worktree', 'record')
-DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened')  # test-only
+DESIGN_PUBLISH_POINTS = ('design-publish.pushed', 'design-publish.opened',
+                         'design-publish.recorded')  # test-only
 SLUG_LIMIT = 40  # characters of a story title in its branch name
 SHOWN = 5  # file names in a refusal
-NAV = f'{BACKLOG_DIR}/{README}'
 
 
 def tail(text):
     return ((text or '').strip().splitlines() or ['?'])[-1][:300]
 
 
-def git(cwd, *argv, timeout=60):
-    return common.run_quiet(['git', *argv], cwd=str(cwd), timeout=timeout)
+def git(cwd, *argv, timeout=60, env=None):
+    return common.run_quiet(['git', *argv], cwd=str(cwd), timeout=timeout, env=env)
 
 
 def git_ok(cwd, *argv, timeout=60, what=None):
@@ -65,8 +64,32 @@ def require_epic(info):
     if not epic.get('branch') or not epic.get('worktree'):
         raise FlowError(f"flow {info.get('flow')} has no integration branch: run design start "
                         'first')
+    why = owner_problem(info)
+    if why:
+        raise FlowError(why)
     require_owner(info, epic['branch'])
     return epic
+
+
+def owner_problem(info):
+    """Why the flow of info changes no branch of its epic any more, or None: another flow took it
+    over (`taken_over`), or the epic branch or the branch of a story that is not done has the owner
+    mark of another flow. A caller that writes reads it while it holds git_lock: a takeover
+    (`flow rebuild`) holds that lock too."""
+    flow, taker = info.get('flow'), info.get('taken_over')
+    if taker:
+        return (f'the flow {taker} took over flow {flow}, which changes nothing any more: '
+                f'continue the flow {taker}')
+    epic = (info.get('epic') or {}).get('branch')
+    if not epic:
+        return None
+    open_ = [s.get('branch') for s in (info.get('steps') or {}).values() if s.get('state') != 'done']
+    for branch in filter(None, [epic, *open_]):
+        owner = branch_owner(info['repo'], branch)
+        if owner and owner != flow:
+            return (f'the branch {branch} belongs to the flow {owner} now: flow {flow} changes '
+                    f'nothing on it; continue the flow {owner}')
+    return None
 
 
 def require_owner(info, branch):
@@ -171,13 +194,21 @@ def refuse_dirty(wt, rule):
                            f'{rule}; commit or remove them')
 
 
-def copy_configs(source, target):
-    """Copy the untracked configs of source into the worktree target (no commit)."""
+def copy_configs(source, target, keep=False):
+    """Copy the untracked configs of source into the worktree target (no commit). keep: a file
+    that the target has stays as it is. FlowError before a write through a symbolic link of the
+    target, or into a folder at the path of the file (the copy would go into it): the branch can
+    hold a link that leads out of the worktree."""
     copied = []
     for name in untracked_configs(source):
         src, dst = Path(source) / name, Path(target) / name
-        if dst.is_file() and dst.read_bytes() == src.read_bytes():
+        if dst.is_file() and (keep or dst.read_bytes() == src.read_bytes()):
             continue
+        parts = Path(name).parts
+        if dst.is_dir() or any(Path(target, *parts[:n]).is_symlink()
+                               for n in range(1, len(parts) + 1)):
+            raise FlowError(f'the config {name} is not copied to {target}: its path there is a '
+                            'folder or has a symbolic link; remove it')
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
         copied.append(name)
@@ -190,10 +221,12 @@ def live_worktree(repo, branch):
     return str(Path(existing)) if existing and Path(existing).is_dir() else None
 
 
-def add_worktree(repo, branch, target, start):
-    """(path, reused): the worktree of branch, or a new one (a new branch from start)."""
+def add_worktree(repo, branch, target, start, record):
+    """(path, reused): the worktree of branch, or a new one (a new branch from start). record: the
+    creation record of the branch (`creation.Record`)."""
     existing = worktree_of(str(repo), branch)
     if existing and Path(existing).is_dir():  # Git lists C:/x on Windows: the form of a new one
+        record.found(Path(existing))
         return str(Path(existing)), True
     if existing:  # the folder was deleted by hand: forget it and make the worktree again
         git(repo, 'worktree', 'prune')
@@ -204,7 +237,8 @@ def add_worktree(repo, branch, target, start):
         n += 1
     argv = ['worktree', 'add', str(path), branch] if has else \
         ['worktree', 'add', '-b', branch, str(path), start]
-    git_ok(repo, *argv, timeout=120, what='git worktree add')
+    with record.adding(path, new=not has):
+        git_ok(repo, *argv, timeout=120, what='git worktree add')
     return str(path), False
 
 
@@ -232,7 +266,7 @@ def commit_on(folder, before, message):
     None: the check of a journal commit step (a kill after the commit, before its marker)."""
     if not before:
         return None
-    code, out = git(folder, 'log', '-1', '--format=%H %P%n%s', 'HEAD')
+    code, out = git(folder, 'log', '--no-show-signature', '-1', '--format=%H %P%n%s', 'HEAD')
     lines = out.splitlines() if code == 0 else []
     if len(lines) == 2 and lines[0].split()[1:] == [before] and lines[1] == message:
         return {'commit': lines[0].split()[0]}
@@ -247,12 +281,14 @@ def begin_op(ops, kind, key=None, **kw):
         raise FlowError(str(exc))
 
 
-def push_branch(folder, remote, branch):
+def push_branch(flow, folder, remote, branch):
     """Push branch when the remote does not have its commit; True when it pushed. Never forced."""
     local = git_ok(folder, 'rev-parse', f'refs/heads/{branch}')
-    if remote_sha(folder, remote, branch) == local:
+    there = remote_sha(folder, remote, branch)
+    if there == local:
+        creation.on_remote(flow, folder, remote, branch, there)
         return False
-    code, out = git(folder, 'push', '-u', remote, f'{branch}:{branch}', timeout=300)
+    code, out = creation.push(flow, folder, remote, branch, f'refs/heads/{branch}', local, there)
     if code != 0:
         raise FlowError(f'git push failed (never forced): {prhost.error_line(out, 200)} '
                         f'(branch {branch})')
@@ -268,20 +304,11 @@ def write_text(path, text):
         fh.write(text)
 
 
-def own_worktree(flow, repo, branch, target, start):
-    """add_worktree for a branch that flow owns; the owner is recorded before the branch.
-
-    So a failed or interrupted start never leaves a branch that no flow owns.
-    """
-    owned = branch_owner(repo, branch) == flow
-    if not owned:
-        git_ok(repo, 'config', owner_key(branch), flow)
-    try:
-        return add_worktree(repo, branch, target, start)
-    except Exception:
-        if not owned and git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] != 0:
-            git(repo, 'config', '--unset', owner_key(branch))
-        raise
+def own_worktree(flow, repo, branch, target, start, record):
+    """add_worktree for a branch that flow owns: with its owner mark, also on a branch that is
+    there, and its creation record."""
+    with creation.owner_mark(flow, repo, branch):
+        return add_worktree(repo, branch, target, start, record)
 
 
 def check_epic_branch(flow, repo, remote, branch):
@@ -322,6 +349,34 @@ def check_story_branch(flow, repo, branch, recorded):
                     f'with the same slug): rename it (git branch -m {branch} <new-name>), or '
                     f'delete it when nobody needs its work{used} (git branch -D {branch}), then '
                     'run design worktree again')
+
+
+class BranchGone(FlowError):
+    """The branch of a removed worktree is gone, so nothing can make the worktree again."""
+
+
+def revive_worktree(flow, repo, path, branch, owned=False):
+    """Make the removed worktree path of branch again from the branch, with the repository
+    configs. owned: the branch must have the owner mark of the flow (the epic branch); else a
+    branch with no mark counts too. A folder that is there stays as it is. BranchGone when the
+    branch is gone; FlowError when it is of another flow or Git does not make the worktree."""
+    with git_lock(flow):
+        require_launch(flow)
+        if git(repo, 'rev-parse', '--verify', '-q', f'refs/heads/{branch}')[0] != 0:
+            raise BranchGone(f'the branch {branch} of the removed worktree {path} is gone')
+        owner = branch_owner(repo, branch)
+        if owner != flow and (owned or owner is not None
+                              and not creation.on_borrowed_branch(flow, repo, branch)):
+            raise FlowError(f'the branch {branch} is not the one of flow {flow}: the worktree '
+                            f'{path} is not made again')
+        record = creation.Record(flow, repo, branch)
+        record.settle()  # a kill can have come after the last `git worktree add`
+        if not Path(path).is_dir():
+            git(repo, 'worktree', 'prune')  # forgets only a worktree with no folder
+            with record.adding(path, new=False):
+                git_ok(repo, 'worktree', 'add', str(path), branch, timeout=120,
+                       what='git worktree add')
+        copy_configs(repo, path, keep=True)
 
 
 def step_names(info, sid):
@@ -386,8 +441,10 @@ def open_step(flow, sid):
                 require_launch(flow)
                 # before the step: its check accepts any worktree of the branch
                 check_story_branch(flow, repo, branch, step.get('branch'))
+                creating = creation.Record(flow, repo, branch, creation.STORY, sid)
                 made = j.step('worktree', lambda: head(own_worktree(
-                    flow, repo, branch, target, epic['branch'])[0]), check=there)
+                    flow, repo, branch, target, epic['branch'], creating)[0]), check=there)
+                creating.found(made['worktree'])  # the check found it, after a kill or a reuse
                 configs = copy_configs(repo, made['worktree'])
         except Exception as exc:  # the slot is free again: the story waits for a new try
             reserved_here = j.mark('reserve') is not None
@@ -427,40 +484,42 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     """`design publish`: the final pull request from epic/<slug> into the flow's base branch.
 
     It opens as a draft while a story is not done, and a reused draft becomes ready when
-    every story is done. close false is the mode of the conductor: then a closed or merged
-    request of the branch counts too (`prhost.existing_pr`), and the result names one that blocks
-    a new request (`request_state`, `request_url`). draft, of the conductor only: a problem of the
-    flow is open and body lists it. Then the request opens as a draft (as a normal one when the
-    host has no drafts), and a reused draft stays one. The field `final` of flow.json says what the
-    driver opened (`flowdone.opened_draft`). The stored backlog items of stories that did
-    not merge are written and committed first. With every story done, the design moves to the
-    completed folder before the push (designmove). The base is the recorded one; it must be on
-    the remote, and an open request of the branch must go into it. No journal: a rerun after
-    a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) finds the moved design, the push
-    (push_branch checks the remote) and the request (open_pr looks it up), so it moves the
-    design once, pushes once and opens one request. With every story done and its request open,
-    the flow is done (flowdone), unless close is false: the conductor (Story 14) closes the flow
-    itself, only when the request can merge (`conductepic`).
+    every story is done. A closed or merged request of the branch counts too, also by hand
+    (`prhost.existing_pr`), and the result names one that blocks a new request (`request_state`,
+    `request_url`, `request_step`). close false is the mode of the conductor. draft, of the
+    conductor only: a problem of the flow is open and body lists it. Then the request opens as a
+    draft (as a normal one when the host has no drafts), and a reused draft stays one. The field
+    `final` of flow.json says what the driver opened (`flowdone.opened_draft`). The stored backlog
+    items of stories that did not merge are written and committed first. With every story done,
+    the design moves to the completed folder before the push (designmove). The base is the
+    recorded one; it must be on the remote, and an open request of the branch must go into it. No
+    journal: a rerun after a kill (DESIGN_PUBLISH_POINTS, designmove.MOVE_POINTS) first finishes
+    the writes of the stopped publish (`publishwrites`), then finds the moved
+    design, the push (push_branch checks the remote) and the request (open_pr looks it up), so it
+    moves the design once, pushes once and opens one request. With every story done and its
+    request open, the flow is done (flowdone), unless close is false: the conductor (Story 14)
+    closes the flow itself, only when the request can merge (`conductepic`). The request is looked
+    up and created inside `prhost.final_request`, so a create that a killed command left at work
+    ends first.
+
+    The request is saved with an empty `epic.proof`, and then one read of it must prove it
+    (`prhost.proof`): the proof is saved. With no proof, the result has `proof_problem`, and the
+    flow is not done. All of this runs inside git_lock, so no story merge comes between.
     """
-    with git_lock(flow):
+    with prhost.final_request(flow) as watch, git_lock(flow):  # the operation lock first
         info = require_flow(flow)
         epic = require_epic(info)
         wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
         base = info.get('base_branch') or epic.get('base')
         require_checkout(wt, branch)
-        take_back(wt, info['design']['path'])
+        held = publishwrites.finish(flow, wt, commit_paths)  # a publish that a kill stopped
+        if held:
+            raise HeldWorktree(f'files of a stopped publish changed after it in {wt} '
+                               f"({', '.join(held[:SHOWN])}): commit or restore them")
         if not close:  # under the lock: a file can change after the look of the conductor
             refuse_dirty(wt, 'the conductor publishes the epic only from a clean worktree')
-        landed = land_items(flow, wt, steps=info.get('steps') or {})
-        # A failed commit leaves the landed items `merged` but untracked: a retry lands nothing
-        # new, so it also takes every dirty file of the backlog folder.
-        left = [p for p in porcelain_paths(str(wt))
-                if close and p.startswith(f'{BACKLOG_DIR}/')]  # the conductor: its own files only
-        files = [i['file'] for i in landed] + left
-        written = [i for i in landed if i['written']] or [p for p in left if p != NAV]
-        message = (f'docs(backlog): add {len(written)} item(s) of stories that did not merge'
-                   if written else 'docs(backlog): update the navigation')
-        backlog = commit_paths(wt, [NAV] + files, message)
+        landed, backlog = publishwrites.land(flow, wt, info.get('steps') or {}, close,
+                                             commit_paths)
         there, why = remote_read(wt, remote, base)
         if there is None:  # the server error line comes first: the conductor keeps the start only
             raise FlowError(f'cannot read the branches of {remote}: '
@@ -472,17 +531,19 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
                             'publish again')
         waiting = [k for k, s in info['steps'].items() if s.get('state') != 'done']
         wanted = draft or bool(waiting)
-        design = None if waiting else complete(flow, info)
+        design = None if waiting else complete(flow, info,
+                                              functools.partial(publishwrites.record, flow, wt))
+        publishwrites.clear(flow)
         info = require_flow(flow)  # with the new path of the design
-        pushed = push_branch(wt, remote, branch)
+        pushed = push_branch(flow, wt, remote, branch)
         common.crash_point('design-publish.pushed')  # a rerun finds the push and the request
         _, url = git_remote(wt, remote)  # the request goes where the branch was pushed
-        head = None if close else git_ok(wt, 'rev-parse', f'refs/heads/{branch}')
+        head = git_ok(wt, 'rev-parse', f'refs/heads/{branch}')  # the pushed commit
         try:
             made = prhost.open_pr(
                 wt, url, branch, base, title or epic.get('title') or branch,
                 body or epic_body(info), wanted, strict=True, flow=flow, commit=head,
-                normal=not close)
+                normal=not close, final=True, watch=watch)
         except (prhost.BaseMismatch, prhost.PrLookupError) as exc:
             raise FlowError(str(exc))
         pr, skipped = made.pop('pr'), made.pop('skipped')
@@ -494,32 +555,29 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
             skipped = prhost.mark_ready(wt, remote_host(url, wt), pr['url'])
             pr['draft'] = bool(skipped)
         common.crash_point('design-publish.opened')
-    done = False
-    with edit_flow(flow) as info:
+        done, unproved = False, None
         if pr:
-            # `waiting` was read under git_lock: a merge in the gap before this write cannot make a
-            # draft count as the publish of every story
-            # the conductor: a request that stays a draft is no publish, so a later try runs
-            stays = not close and not wanted and bool(pr.get('draft'))
-            info['epic'].update(pr=pr['url'], published_at=now(),
-                               published_all=not waiting and not stays,
-                               published_waiting=None if stays else waiting)
-            if wanted and not close:
-                opened_draft(info, pr)
-            done = close and not waiting and close_epic(info)
+            with edit_flow(flow) as info:
+                # the conductor: a request that stays a draft is no publish, so a later try runs
+                stays = not close and not wanted and bool(pr.get('draft'))
+                info['epic'].update(pr=pr['url'], published_at=now(), proof={},
+                                   published_all=not waiting and not stays,
+                                   published_waiting=None if stays else waiting)
+                if wanted and not close:
+                    opened_draft(info, pr)
+            common.crash_point('design-publish.recorded')  # the flow is not done with no proof
+            proof, unproved = prhost.proof(wt, remote_host(url, wt), pr['url'], base, head,
+                                           done_merges(info), epic.get('remote'))
+            if proof:
+                with edit_flow(flow) as info:
+                    info['epic']['proof'] = proof
+                    done = close and not waiting and close_epic(info)
     return {**made, 'flow': flow, 'epic': branch, 'base': base, 'pushed': pushed, 'pr': pr,
             'skipped': skipped, 'not_done': waiting, 'flow_done': done, 'design': design,
             'draft': bool(pr.get('draft')) if pr else bool(waiting),
-            'backlog': {'items': landed, 'commit': backlog}}
+            'backlog': {'items': landed, 'commit': backlog},
+            **({'proof_problem': unproved} if unproved else {})}
 
 
 def cmd_design_worktree(args):
     run_flow_command(open_step, args.flow, args.step)
-
-
-def cmd_design_publish(args):
-    try:
-        body = Path(args.body_file).read_text(encoding='utf-8') if args.body_file else None
-    except OSError as exc:
-        common.die(f'cannot read --body-file: {exc}')
-    run_flow_command(publish_epic, args.flow, body=body, title=args.title)

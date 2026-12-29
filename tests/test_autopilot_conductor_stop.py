@@ -10,6 +10,7 @@ fixtures of test_autopilot_conductor_story (the stages of a story) and test_auto
 (the end stages, with a fake `gh`). The timer is `timer_answer`: the answer `by auto`.
 """
 import sys
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -19,8 +20,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductanswer, conductend, conductepic, conductfix, conductheal, conductprompt,
-    conductrec, conductstop, decidebudget, finalpr, flows, questions, retry)
+    askdeadline, common, conductanswer, conductend, conductepic, conductfix, conductheal,
+    conductprompt, conductrec, conductstop, decidebudget, finalpr, flows, questions, retry)
 import test_autopilot_conductor_end as end_tests  # noqa: E402  (no test runs twice)
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402
 import test_autopilot_conductor_story as story_tests  # noqa: E402
@@ -169,7 +170,11 @@ class RunEnds(fail_tests.FailCase):
         self.end(run, status='stopped')
         self.assertIsNone(self.advance())
         [q] = self.story_asks()
-        timer_answer(self.flow, q['qid'])
+        with mock.patch.object(common, 'now', lambda: time.time() + 30 * 24 * 3600):
+            self.assertEqual(askdeadline.expire(self.flow), [])  # no timer and no last deadline
+        self.assertIsNone(self.advance())
+        self.assertEqual(self.states()['1'], 'running')  # not blocked: the question waits
+        questions.cancel(self.flow, 'the user cancelled it', qid=q['qid'])
         self.assert_blocked([f'AP resume {run}'])
 
     def test_a_text_prompt_with_no_reply_stops_the_run(self):

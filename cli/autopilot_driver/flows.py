@@ -18,8 +18,10 @@ from .worktree import dirty_snapshot
 KINDS = ('simple', 'complex')
 PENDING = 'pending'  # a flow in triage: its kind comes with flow kind
 STOP_STATES = ('stopping', 'stopped')
+PAUSE_STATES = ('pausing', 'paused')  # of `flow pause`
+HELD_STATES = (*STOP_STATES, *PAUSE_STATES)  # the owner holds the flow: nothing starts in it
 DONE = 'done'  # its work is finished (flowdone)
-QUIET_STATES = (*STOP_STATES, DONE)  # a flow that nothing restarts, moves or wakes
+QUIET_STATES = (*HELD_STATES, DONE)  # a flow that nothing restarts, moves or wakes
 STAGES = ('triage', 'design', 'design-review', 'plan', 'explain', 'decide', 'run', 'publish',
           'merge', 'report')
 FIRST_STAGE = {'simple': 'plan', 'complex': 'design', PENDING: 'triage'}
@@ -38,10 +40,6 @@ SETTABLE = tuple(s for s in MOVES if s not in ('done', 'merging'))  # what `desi
 HISTORY = 50  # state changes kept per step
 # of one block, `set_step` drops them: no proof for the merge (commit, `last_look`), the question
 NO_PROOF = ('no_proof', 'last_look', 'block_cause')
-# the step fields that flow status shows
-STATUS_STEP_KEYS = ('title', 'state', 'depends_on', 'blocked_by', 'reason', 'plan', 'session',
-                    'pr', 'branch', 'worktree', 'published_sha', 'merged_sha', 'conflicts',
-                    'saved_conflict', 'worktree_removed')
 # the merge conflict of a step: active in these fields, or `saved_conflict` holds both of them
 CONFLICT_KEYS = ('conflicts', 'conflict_sha')
 
@@ -173,8 +171,9 @@ def launch_problem(flow, info=None):
     if info.get('kind') == PENDING:
         return (f'flow {flow} waits for triage: record the result first with flow kind --flow '
                 f'{flow} --kind simple|complex')
-    if info.get('state') in STOP_STATES:
-        return f"flow {flow} is {info['state']} (flow stop): it starts no new runner"
+    if info.get('state') in HELD_STATES:
+        by = 'flow pause' if info['state'] in PAUSE_STATES else 'flow stop'
+        return f"flow {flow} is {info['state']} ({by}): it starts no new runner"
     return None
 
 
@@ -222,8 +221,7 @@ def claim(flow, worker, stage):
 
 
 def release(flow, worker):
-    """End the claim of worker (the conductor ends its claim `driver`); a second call changes
-    nothing."""
+    """End the claim of worker (the conductor: `driver`); a second call changes nothing."""
     with edit_flow(flow) as info:
         mine = (info.get('workers') or {}).get(worker)
         if not mine:
@@ -446,32 +444,34 @@ def unanswered(q):  # an open question that waits for the user: no answer is kep
     return q.get('state') == 'open' and not q.get('kept_answer')
 
 
+def takes_auto(info, q):
+    """True when q can take its recommendation by itself in the flow of the flow.json info. No time
+    of a question runs in a held flow. The one exception is a session question after
+    `flow stop --after-task`: its runner needs the answer to finish its task."""
+    state = info.get('state')
+    if state not in HELD_STATES:
+        return True
+    after_task = (info.get('stop') or {}).get('after_task')
+    return bool(state == 'stopping' and after_task and q.get('session'))
+
+
+def queue_of(questions):
+    """The unanswered questions of a flow in the order of its queue: the oldest first. A question
+    that can take an answer by itself goes before one that cannot (`takes_auto`). So after
+    `flow stop --after-task` a session question, which its runner waits for, is the head."""
+    waiting = [q for q in questions if unanswered(q)]
+    if not waiting:
+        return []
+    info = load_flow(waiting[0]['flow']) or {}
+    return sorted(waiting, key=lambda q: not takes_auto(info, q))  # a stable sort
+
+
 def queue_summary(flow):
-    """The unanswered questions of the flow and its head (the oldest of them)."""
-    open_ = [q for q in flow_questions(flow) if unanswered(q)]
+    """The unanswered questions of the flow and its head (`queue_of`)."""
+    open_ = queue_of(flow_questions(flow))
     head = open_[0] if open_ else None
     return {'open': len(open_), 'head': head['qid'] if head else None,
             'head_shown': bool(head and head.get('shown'))}
-
-
-def status(flow):
-    """What a new chat needs to carry on: the stage, the claims and the steps."""
-    info = require_flow(flow)
-    workers = info.get('workers') or {}
-    return {'flow': flow, 'kind': info.get('kind'), 'stage': info.get('stage'),
-            'state': info.get('state') or 'active', 'task': info.get('task'),
-            'repo': info.get('repo'), 'accepted_design': info.get('accepted_design'),
-            'base_branch': info.get('base_branch'), 'owner': info.get('owner'),
-            'state_root': str(abs_state_root()), 'design': info.get('design'),
-            'claims': [{k: w.get(k) for k in ('worker', 'stage', 'state', 'claimed_iso')}
-                       for w in workers.values()],
-            'active_claims': sorted(k for k, w in workers.items() if w.get('state') == 'active'),
-            'epic': info.get('epic'), 'run': info.get('run'), 'publish': info.get('publish'),
-            'steps': {sid: {k: s.get(k) for k in STATUS_STEP_KEYS if s.get(k) not in (None, [])}
-                      for sid, s in (info.get('steps') or {}).items()},
-            'ready': ready_steps(info) if info.get('steps') else [], 'result': info.get('result'),
-            'baseline_files': len(info.get('baseline') or {}), 'questions': queue_summary(flow),
-            'sessions': flow_sessions(flow)}
 
 
 def step_text(flow, sid, repo=None):

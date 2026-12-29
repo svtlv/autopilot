@@ -16,7 +16,7 @@ DRIVER = ROOT / 'cli/autopilot.py'
 sys.path.insert(0, str(DRIVER.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_ready  # noqa: E402
-from autopilot_driver import changes, flowdone, flows, layout  # noqa: E402
+from autopilot_driver import changes, flowdone, flows, layout, waiting  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_v2 import Repo  # noqa: E402
 
@@ -129,7 +129,7 @@ class SavedConflict(FlowRepo):
                 flows.set_step(self.flow, '1', state, reason='the timer')
                 self.assertEqual(self.fields(), {'saved_conflict': self.CONFLICT})
                 self.assertFalse(flowdone.conflicted(self.flow_json(self.flow)['steps']['1']))
-        self.assertEqual(flows.status(self.flow)['steps']['1']['saved_conflict'], self.CONFLICT)
+        self.assertEqual(waiting.status(self.flow)['steps']['1']['saved_conflict'], self.CONFLICT)
         for state in ('queued', 'planning', 'running'):
             flows.set_step(self.flow, '1', state)
             self.assertEqual(self.fields(), self.CONFLICT)

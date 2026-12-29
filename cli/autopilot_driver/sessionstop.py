@@ -16,7 +16,8 @@ A lost state gives this error only while a process of the session can run, or wh
 is lost too: so a caller does not wait for ever for a session that is over.
 
 `conductheal.stop_old` stops the old sessions of a story with it, and `decidelost` the old models of a
-decision whose record is lost.
+decision whose record is lost. `placeuse.end_finished` ends a session whose result is saved, because
+it holds a merged worktree.
 
 Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard`, `procinfo`,
 `sessionlaunch` and `sessions`.

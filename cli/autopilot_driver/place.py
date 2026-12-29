@@ -1,4 +1,5 @@
 """Where a run works: branch names, the default branch, worktree paths and setup."""
+import contextlib
 import re
 import shutil
 from pathlib import Path
@@ -45,12 +46,15 @@ def run_work(meta):
         return wt['branch'], wt['path'], wt['base'], f"the worktree was created from {wt['base']}"
     if start and not on_default_branch(repo, start):
         branch, base, why = start, None, None
-        _, log = common.run_quiet(['git', 'reflog', 'show', '--format=%gs', f'refs/heads/{start}'], cwd=repo)
+        _, log = common.run_quiet(['git', 'reflog', 'show', '--no-show-signature', '--format=%gs',
+                                   f'refs/heads/{start}'], cwd=repo)
         created = re.findall(r'branch: Created from (\S+)', log or '')
         source = created[-1] if created else None
-        if source and source not in ('HEAD', start) and \
+        # the reflog can hold a full ref name; the own remote branch of start is no source
+        name = re.sub(r'^(?:(?:refs/)?remotes/[^/]+/|refs/heads/|origin/)', '', source or '')
+        if name not in ('', 'HEAD', start) and \
                 common.run_quiet(['git', 'rev-parse', '--verify', '-q', source], cwd=repo)[0] == 0:
-            base, why = source.removeprefix('origin/'), f'{start} was created from {source}'
+            base, why = name, f'{start} was created from {source}'
         if not base:
             base, why = default.removeprefix('origin/'), 'the default branch (the source of ' \
                 f'{start} is not known)'
@@ -322,7 +326,7 @@ def has_local_branch(repo, branch):
 WORKTREE_STEPS = ('worktree', 'copy', 'commit', 'restore')
 
 
-def move_to_worktree(step, repo, branch, data, guard, extra=None):
+def move_to_worktree(step, repo, branch, data, guard, extra=None, record=None):
     """The Git steps of run --new-worktree (WORKTREE_STEPS) on a worktree_plan.
 
     step(name, do, check) runs each step once: Journal.step, so a kill between two steps
@@ -333,6 +337,7 @@ def move_to_worktree(step, repo, branch, data, guard, extra=None):
     (items, paths); items comes back as `pending` in the result. It must be safe to run again.
     The copy stores the content of each file: the restore keeps a file that has other changes
     by then (made after a kill), because the commit does not hold them.
+    record: the creation record of the branch and its worktree (`creation.Record`).
     """
     repo, target, rel = Path(repo), Path(data['target']), data['plan_rel']
 
@@ -348,16 +353,19 @@ def move_to_worktree(step, repo, branch, data, guard, extra=None):
         if target.exists():
             die(f'{target} exists and is not a worktree of {branch}')
         # the live check: a killed run may have made the branch already
-        argv = ['git', 'worktree', 'add', str(target), branch] \
-            if has_local_branch(repo, branch) else \
+        there = has_local_branch(repo, branch)
+        argv = ['git', 'worktree', 'add', str(target), branch] if there else \
             ['git', 'worktree', 'add', '-b', branch, str(target), data['base']]
-        with guard():  # a labelled child: a kill leaves it at work, and a rerun waits for it
+        with guard(), record.adding(target, new=not there) if record else contextlib.nullcontext():
+            # a labelled child: a kill leaves it at work, and a rerun waits for it
             code, out = common.run_quiet(argv, cwd=repo, timeout=120, label='worktree-add')
-        if code != 0:
-            die(f'git worktree add failed: {out[-300:]}')
+            if code != 0:
+                die(f'git worktree add failed: {out[-300:]}')
         return {'path': str(target)}
 
     step('worktree', add, check=at_target)
+    if record:
+        record.found(target)  # the check found it: after a kill, or a worktree that was there
 
     def copy():
         copied, removed = copy_into_worktree(repo, target, data)

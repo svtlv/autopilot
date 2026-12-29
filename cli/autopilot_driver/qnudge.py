@@ -19,7 +19,9 @@ import time
 
 from . import common, qshow, questions, timing
 from .common import now, read_json, write_json
-from .flows import DONE, FlowError, flow_questions, load_flow, run_flow_command, watcher_state
+from .flows import (
+    DONE, FlowError, flow_questions, load_flow, PAUSE_STATES, run_flow_command, takes_auto,
+    watcher_state)
 from .wake import deliver, notify, own_agent, own_tab, reach_chat, wake_mode
 from .watch import queue_lock
 
@@ -95,9 +97,12 @@ def unwatched(flow):
         return None
     try:
         with queue_lock(flow, wait=0):
+            info = load_flow(flow) or {}  # read under the lock
+            if info.get('state') in PAUSE_STATES:
+                return None
             listed = questions.sweep(flow)
             head = questions.head_of(listed)
-            if head is None:
+            if head is None or not takes_auto(info, head):  # a stopped flow starts no timer
                 return None
             if head.get('shown'):
                 # a mark of an earlier pass that stopped before its notice: send it now
@@ -174,8 +179,8 @@ def run(flow, qid):
     while True:
         questions.list_questions(flow)  # the sweep: a shown head past its deadline is answered
         q = record_of(flow, qid)
-        if q is None:
-            return
+        if q is None or (load_flow(flow) or {}).get('state') in PAUSE_STATES:
+            return  # a paused flow reminds nobody
         if q['state'] != 'open':
             if q['state'] == 'stale' or (q.get('answer') or {}).get('by') == 'auto':
                 if not chat_knows(flow, q):  # the closed question is news for the chat

@@ -30,6 +30,8 @@ Rules of the plan:
   the pull request text needs them.
 
 Rules of the run:
+- A removed worktree of the run is made again from its branch before the stages `run` and `publish`
+  (`conductstart.folder_again`). A gone branch gives the driver question `branch-gone`.
 - `run` starts `AP run` in this process (`runcmd.start_simple_run`) with the place that the user,
   the timer or `decide = 0` chose and the runner flags of `flow start`. It looks for earlier work
   first: an open new-worktree journal (the same start goes on), the run of the record, and a run
@@ -57,6 +59,8 @@ Rules of the publish:
   no remote.
 - `published` in the story record is the guard. A publish that a kill left with no record is found
   in `flow.json` or in the log of the run session (`publish.ended_publish`).
+- A request of the flow needs a proof (`prhost.proof`, saved by `publish`): a publish with no proof
+  is a failed try, and the record of the request does not end the flow (`flowdone.publish_done`).
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
   pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
@@ -70,19 +74,26 @@ The end of a flow that nobody can go on with is in `simpleend`.
 
 No runner gate: only an epic needs a new runner (`gate.require_epic`).
 
-Layer: it imports `changeapply`, `changerun`, `changes`, `common`, `conductend`, `conductfail`,
-`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstory`, `control`, `decide`,
+Layer: it imports `changeapply`, `changecheck`, `changerun`, `changes`, `common`, `conductend`,
+`conductfail`,
+`conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstart`, `conductstory`,
+`control`, `decide`,
 `flowdone`, `flowend`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`,
 `questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. `conductor` and
 `simpleend` import it.
 """
+import contextlib
 import functools
+import io
+import os
 from pathlib import Path
+import sys
 
 from . import (
-    changeapply, changerun, changes, common, conductend, conductfail, conductheal, conductprompt,
-    conductpush, conductrec, conductstory, control, decide, flowdone, flowend, flowreopen, flows, guard,
-    layout, publish, publishretry, questions, remotes, runcmd, simpledecide, simpleexplain, simplestory)
+    changeapply, changecheck, changerun, changes, common, conductend, conductfail, conductheal,
+    conductprompt, conductpush, conductrec, conductstart, conductstory, control, decide, flowdone,
+    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
+    simpledecide, simpleexplain, simplestory)
 from .place import implementation_place, run_work
 from .simplestory import given_plan, SIMPLE_ID
 
@@ -95,6 +106,10 @@ ASKS = {PLAN_FILE: ([conductstory.STOP_FLOW, conductstory.PLAN_AGAIN],
         PUBLISH: ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
                   'the publish of the run did not end; the flow decision log has the reason',
                   conductstory.ON),
+        'worktree': ([conductstory.STOP_FLOW, conductstory.TRY_AGAIN],
+                     'the worktree of the run did not open; the flow decision log has the reason',
+                     conductstory.ON),
+        'branch-gone': (*conductstory.ASKS['branch-gone'][:2], conductstory.ON),
         **simpledecide.ASKS}
 PUBLISHED = 'its run is done and published'  # why the flow is done
 NO_REQUEST = f'{PUBLISHED} with no pull request'
@@ -146,6 +161,14 @@ def visit(conductor, story, rec, info):
         if story['ask'].get('why') == PUBLISH:  # `Try again`: before the question clears
             publishretry.renew_on_retry(flow, story['ask'], SIMPLE_ID, story['run_session'])
         return conductstory.wait_ask(conductor, SIMPLE_ID, story, (info.get('plan'),))
+    run_made = info.get('run') or {}
+    if story['stage'] in ('run', 'publish') and run_made.get('path') and run_made.get('branch') \
+            and not os.path.isdir(run_made['path']):
+        there, out = conductstart.folder_again(
+            flow, SIMPLE_ID, run_made['path'], run_made['branch'],
+            functools.partial(conductstory.ask, conductor, SIMPLE_ID, asks=ASKS))
+        if not there:
+            return out
     if story['stage'] == 'plan':
         return plan(conductor, story, rec, info)
     if story['stage'] == 'explain':
@@ -194,8 +217,8 @@ def check(conductor, info, rel, done, why, session=None):
     else the driver question `why` (session: the plan session that it names). A usable plan goes to
     the next stage, and the log gets the line `done`."""
     flow, path = conductor.flow, Path(info['repo']) / rel if rel else None
-    verdict = conductstory.plan_verdict(info['repo'], path)
-    if verdict not in conductstory.USABLE:
+    verdict = conductstart.plan_verdict(info['repo'], path)
+    if verdict not in conductstart.USABLE:
         note(flow, 'the plan of the flow fails plan check', f'plan check: {verdict}')
         return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS})
     title, goal = simpleexplain.head_of(path)
@@ -328,14 +351,19 @@ def start_again(conductor, info, extra):
 def launch(conductor, folder, rel, run_args, cli_args):
     """`AP run` of the plan rel in the folder: the session id, or None when it did not start (one
     driver question then)."""
-    flow = conductor.flow
+    flow, out = conductor.flow, io.StringIO()
     try:
-        with decide.in_folder(folder):
+        with contextlib.redirect_stdout(out), decide.in_folder(folder):
             started = runcmd.start_simple_run(flow, rel, run_args, cli_args)
     except conductheal.FAILED_STARTS as exc:
-        return not_started(conductor, conductprompt.problem_of(exc, ''))
+        # the error can quote the name of the plan or a heading of it
+        sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
+        return not_started(conductor, changecheck.shown_text(
+            conductprompt.problem_of(exc, ''), folder))
+    sys.stdout.write(changecheck.shown_text(out.getvalue(), folder))
     note(flow, f"the conductor started the run {started['session']} of the flow",
-         f'the plan {rel}' + (' (resumed)' if started.get('resumed') else ''))
+         f'the plan {changecheck.shown_text(rel, folder)}'
+         + (' (resumed)' if started.get('resumed') else ''))
     return started['session']
 
 
@@ -412,6 +440,8 @@ def publish_run(flow, story, info, failed=False):
         flow, None, story['run_session'], simplestory.worktree_of(info, SIMPLE_ID),
         title=story['title'], body_file=simpleexplain.pr_body(flow, info),
         at_end=failed)
+    if problem is None:
+        problem = out.get('proof_problem')  # a request with no proof is no publish
     # the user must repeat a publish of a done run that did not end the flow
     if problem is None and (unpublished(out) if failed else 'flow_done' not in out):
         problem = common.one_line(out.get('skipped')) or 'the publish did not end'

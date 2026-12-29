@@ -28,8 +28,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    changecheck, changerun, changes, common, conductrec, control, decide, flows, plancheck, questions,
-    sessions, supervisor)
+    changecheck, changerun, changes, common, conductrec, conductstory, control, decide, flows,
+    plancheck, questions, sessions, supervisor)
+from autopilot_driver.supervisor.pause import PAUSE_WAIT  # noqa: E402
 import test_autopilot_change_apply as apply_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed  # noqa: E402
 from test_autopilot_conductor_story import PLAN_REL  # noqa: E402
@@ -319,6 +320,18 @@ class Resume(RunCase):
         self.assertNotIn('abc123def', json.dumps(self.flow_entries()))
 
 
+class Paused(RunCase):
+    """A pause stops a run at a wait, in the middle of a task."""
+
+    def test_a_run_that_a_pause_cut_in_a_task_gets_no_plan_change(self):
+        run = self.running()
+        changes.add(self.flow, '1', CHANGE)
+        self.passes()
+        self.end(run, status='stopped', stopped_after=PAUSE_WAIT, paused=True)
+        self.passes()
+        self.assertEqual((self.entry()['phase'], self.text()), (None, DONE))
+
+
 class PlanReady(RunCase):
     """A plan that is ready and no run: no stop, no resume, and the run starts after the batch."""
 
@@ -340,6 +353,58 @@ class PlanReady(RunCase):
         self.passes(2)
         self.assertEqual((self.entry()['phase'], self.entry()['session']), ('stopping', run))
         self.assertEqual((len(self.inbox_of(run)), self.text()), (1, ticked))
+
+
+class Rebuilt(RunCase):
+    """A story of a rebuilt flow: it has no plan session, and its run can come with no plan."""
+
+    def rebuilt(self):
+        self.advance()  # the worktrees
+        with flows.edit_flow(self.flow) as info:
+            info['rebuilt'] = {'text': 'rebuilt', 'reason': 'the state folder was lost'}
+
+    def test_a_change_waits_until_the_stage_after_the_worktree_is_known(self):
+        self.rebuilt()
+        conductrec.update_story(self.flow, '1', stage='worktree')
+        cid = self.add('1')
+        self.passes()
+        self.assertEqual(self.line(cid)[0], 'recorded')
+        self.passes()  # no usable plan: the plan stage, so the plan gets the text
+        self.assertEqual(self.line(cid)[0], 'applied')
+
+    def test_a_change_of_a_running_story_with_no_session_keeps_its_batch(self):
+        self.rebuilt()
+        self.plan.parent.mkdir(parents=True, exist_ok=True)
+        self.write_plan(DONE)
+        git(self.wt, 'add', '-A')
+        git(self.wt, 'commit', '-qm', 'feat: one')
+        flows.set_step(self.flow, '1', 'running')
+        conductrec.update_story(self.flow, '1', stage='run', plan_file=PLAN_REL)
+        cid = self.add('1')
+        self.passes()
+        refs = self.entry()['refs']
+        self.passes(2)
+        self.assertEqual((self.entry()['phase'], self.entry()['refs'], self.line(cid)[0]),
+                         ('revising', refs, 'applying'))
+        self.assertIn(cid, refs)
+
+    def test_a_change_waits_while_no_run_of_the_story_can_start(self):
+        self.rebuilt()
+        self.plan.parent.mkdir(parents=True, exist_ok=True)
+        self.write_plan(OPEN)
+        git(self.wt, 'add', '-A')
+        git(self.wt, 'commit', '-qm', 'docs: plan')
+        self.write_plan(DONE)  # ticked work with no commit
+        flows.set_step(self.flow, '1', 'running')
+        cid = self.add('1')
+        for plan in (None, PLAN_REL):  # no one plan, then work that a revision must not touch
+            conductrec.update_story(self.flow, '1', stage='run', plan_file=plan)
+            with mock.patch.object(conductstory, 'start_run', return_value=None):
+                self.passes(2)
+            self.assertEqual((self.entry()['phase'], self.line(cid)[0]), (None, 'recorded'))
+        git(self.wt, 'commit', '-qam', 'feat: one')
+        self.passes()
+        self.assertEqual(self.line(cid)[0], 'applying')
 
 
 class Parts(RunCase):

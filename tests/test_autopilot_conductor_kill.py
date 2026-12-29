@@ -677,6 +677,9 @@ class EpicKill(StoryCase):
         os.environ.pop(conductend.SWITCH)  # the patch of os.environ puts it back
         self.epic = autopilot_epicgit.build(self, pr=None)
         self.merged('1', '2', '3')
+        with flows.edit_flow(self.flow) as info:  # the proof of the request needs each merge
+            for step in info['steps'].values():
+                step['merged_sha'] = self.epic.head()
 
     def merge_commits(self):
         return int(autopilot_epicgit.git(self.epic.worktree, 'rev-list', '--merges', '--count',
@@ -701,7 +704,8 @@ class EpicKill(StoryCase):
         self.kill_at(point)
         self.restart()  # the real watchdog pass: no crash point in its environment
         common.atomic_write(self.answer_file, host_answer(run_check('SUCCESS'),
-                                                          head=self.epic.head()))
+                                                          head=self.epic.head(),
+                                                          baseRefName=self.branch))
         self.wait_for(lambda: flows.load_flow(self.flow)['state'] == 'done', 'the end of the flow')
         self.wait_for(lambda: self.record()['state'] == 'done', 'the record `done`')
         self.assertEqual((self.merge_commits(), self.epic.remote_head()), (1, self.epic.head()))

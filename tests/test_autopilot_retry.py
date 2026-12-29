@@ -179,10 +179,28 @@ class Ranges(Case):
 
     def test_each_end_of_a_range_is_a_good_value(self):
         for field, texts in (('retries', ('0', '50')), ('retry_delay', ('0s', '24h')),
-                             ('wait', ('1m', '168h')), (retry.STORY_STARTS, ('1', '200'))):
+                             ('wait', ('1m', '168h')), (retry.STORY_STARTS, ('1', '200')),
+                             ('final_check_wait', ('1m', '720h'))):
             for text in texts:
                 with self.subTest(field=field, text=text):
                     self.assertIsNotNone(retry.parse(field, text))
+
+
+    def test_the_final_check_wait_has_its_own_range_and_no_other_key_gets_it(self):
+        self.assertEqual((self.value('final_check', 'wait'), self.value('final_check', 'retry_delay')),
+                         ((336 * H, 'shipped'), (H, 'shipped')))
+        self.user_config('final_check_wait = 720h', 'final_check_retry_delay = 25h', 'wait = 720h',
+                         'answer_wait = 169h')
+        self.assertEqual(self.value('final_check', 'wait'), (720 * H, 'user file'))
+        self.assertEqual(self.value('final_check', 'retry_delay'), (H, 'shipped'))
+        self.assertEqual([(key, reason) for key, _file, reason in retry.read(None)[1]],
+                         [('final_check_retry_delay', retry.REASONS['retry_delay']),
+                          ('wait', retry.REASONS['wait']), ('answer_wait', retry.REASONS['wait'])])
+        for text in ('59s', '721h'):
+            self.user_config(f'final_check_wait = {text}')
+            self.assertEqual(self.value('final_check', 'wait'), (336 * H, 'shipped'))
+            self.assertEqual(retry.read(None)[1],
+                             [('final_check_wait', 'user file', 'not a time from 1m to 720h')])
 
 
 class BadKeys(Case):

@@ -3,23 +3,33 @@ the text, and the record of each request in `flow.json`.
 
 `remember` keeps the identity of a request in `requests[<branch>]` of flow.json. `find` reads
 this record before anybody opens a request, so a closed or merged request is not opened again.
+`final_request` is the one guarded create of the final request of a flow: a create that a kill
+left at work ends before anybody looks the request up again.
+`proof` reads a request once and says if it proves the final request of a flow: the flow is done
+only with this proof.
+`merged_request` reads the recorded request of merged work: its head commit is a merge proof of the
+clean-up (`mergeproof`).
 `temporary` says which error of the host or of Git can end with time.
 """
+import contextlib
 from datetime import datetime
 import json
 import math
 import re
 import shutil
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
-from . import cihost, common
-from .flows import edit_flow, load_flow
+from . import cihost, common, journal
+from .flows import FlowError, edit_flow, load_flow
 from .ini import scrub
-from .remotes import remote_host, repo_args, safe_url, view_argv
+from .remotes import (
+    fetch_pushed, fetch_ref, remote_host, remote_read, repo_args, repo_url, safe_url, view_argv)
 
+FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_request`)
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
 # the fixed start of the error of a failed read of `find`: `temporary` is true for it
 LOOKUP_FAILED = 'cannot read the requests of the branch'
+NO_PROOF = 'no proof of the final pull request'  # the start of the text of a wrong `proof`
 TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
@@ -27,6 +37,8 @@ TEMPORARY_RE = re.compile(
 # the error of a host with no draft requests (gh), and of an old gh or glab with no such option
 NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft',
              'unknown flag: --undo')
+# the step of the owner for a closed final request: a publish by hand opens no new one
+REOPEN = 'open the pull request again on the host'
 # the state words of gh and glab; a `locked` merge request is one that GitLab merges now
 STATES = {'open': 'open', 'opened': 'open', 'locked': 'open', 'merged': 'merged',
           'closed': 'closed'}
@@ -191,15 +203,80 @@ def find(flow, folder, host, branch, url):
     return max(later, key=lambda pair: pair[0])[1] if later else None
 
 
+def request_entry(branch, base, url):
+    """The record of the request of branch in `requests` of flow.json."""
+    number = url.rstrip('/').rsplit('/', 1)[-1]
+    return {'url': url, 'number': int(number) if number.isdigit() else None,
+            'branch': branch, 'base': base}
+
+
 def remember(flow, branch, base, url):
-    """Record the request of branch in flow.json; nothing for a run with no flow.json."""
+    """Record the request of branch in flow.json; nothing for a run with no flow.json. A recorded
+    request removes `no_request`, the reason of a run with none."""
     if load_flow(flow) is None:
         return
-    number = url.rstrip('/').rsplit('/', 1)[-1]
     with edit_flow(flow) as info:
-        info.setdefault('requests', {})[branch] = {
-            'url': url, 'number': int(number) if number.isdigit() else None,
-            'branch': branch, 'base': base}
+        info.setdefault('requests', {})[branch] = request_entry(branch, base, url)
+        info.pop('no_request', None)
+
+
+def epic_requests(folder, host, branch, url, first, remote):
+    """The requests of the epic branch, in each state, whose head is the commit first or comes
+    after it, oldest first. So a request of another branch that had the same name does not count.
+    The caller fetched the branch before. PrLookupError when the host cannot be read."""
+    found = []
+    for request, at in listed(folder, host, branch, url):
+        fetch_head(folder, host, remote, request)
+        later = ancestry(folder, request['head'], first)
+        if later is None:  # only a sure answer can drop a request: a closed one must count
+            raise PrLookupError(f"Git cannot compare the head of {request['url']} with "
+                                f'{first[:12]}: run the same command again')
+        if later:
+            found.append((at or 0, request))
+    return [request for _, request in sorted(found, key=lambda pair: pair[0])]
+
+
+def fetch_head(folder, host, remote, request):
+    """Take the head of the request from remote when the repository does not have it: the host can
+    keep a commit that no branch has any more. PrLookupError when it cannot: else a closed request
+    would not count."""
+    head = request['head']
+    if not head:  # its history is not known: a closed request must not drop out
+        raise PrLookupError(f"the host gives no head commit of {request['url']}: look at the "
+                            'request on the host, then run the same command again')
+    def here():
+        return common.run_quiet(['git', 'cat-file', '-e', f'{head}^{{commit}}'], cwd=folder)[0] == 0
+
+    if here():
+        return
+    number = request['url'].rstrip('/').rsplit('/', 1)[-1]
+    kind = 'pull' if host == 'github' else 'merge-requests'
+    code, out = fetch_ref(folder, remote, f'refs/{kind}/{number}/head')
+    if code != 0:
+        raise PrLookupError(f"cannot read the head of {request['url']}: {error_line(out, 160)}: "
+                            'check the network and the login, then run the same command again')
+    if not here():  # the request moved after the lookup: the fetch gave another head
+        raise PrLookupError(f"the head of {request['url']} changed and {head[:12]} is not here: "
+                            'run the same command again')
+
+
+def final_request_blocker(flow):
+    """Why no other flow can take over the final request of flow now, or None: the journal of its
+    guarded create (`final_request`) cannot be read, or a create that a killed command left at work
+    still runs."""
+    path = common.flow_dir(flow) / 'ops' / f'{FINAL_KIND}.json'
+    if not path.exists():
+        common.on_lost(path)
+    if not path.exists():
+        return None
+    record = common.read_json(path)
+    if not isinstance(record, dict):
+        return f'{path} cannot be read: it is kept for a manual check'
+    live = journal.Journal(path, record, resumed=True).live_children()
+    if live:
+        return (f"{', '.join(live)} of the final pull request of flow {flow} still runs: wait until "
+                'it ends, then run the same command again')
+    return None
 
 
 def pr_tool(folder, url):
@@ -222,13 +299,46 @@ def reuse_pr(existing, branch, base, strict=False):
             **({'draft': True} if existing.get('draft') else {})}
 
 
-def create_pr(folder, host, url, branch, base, title, body, draft, normal=False):
+@contextlib.contextmanager
+def final_request(flow):
+    """The guard of the one final request of flow, for each path that can open it: the lookup and
+    the create run inside. It yields `watch` for `open_pr` and `create_pr`, or None for a run with
+    no flow.json.
+
+    It holds the operation lock of the journal `final-request` in flows/<flow>/ops/ and waits for
+    the `pr-create` that a killed command of any path left at work. The caller then looks the
+    request up and creates one only when there is none. The journal stays only while such a child
+    runs. Take it before git_lock (`journal.op_lock`). FlowError when the child still runs after
+    the wait, or when the journal cannot be read.
+    """
+    if not flow or load_flow(flow) is None:
+        yield None
+        return
+    folder = journal.ops_dir(flow=flow)
+    with journal.op_lock(folder, FINAL_KIND):
+        try:
+            record = journal.begin(folder, FINAL_KIND)
+            record.wait_orphans()
+        except journal.JournalError as exc:
+            raise FlowError(f'no create of the final pull request: {exc}') from None
+        try:
+            yield record.watched
+        finally:
+            if not record.live_children():
+                record.finish()
+
+
+def create_pr(folder, host, url, branch, base, title, body, draft, normal=False, watch=None):
     """Open a new pull or merge request of branch into base: (pr, skipped reason). normal: a host or a
-    tool with no draft requests gets a normal one in place of the draft."""
-    pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
-    if normal and draft and not pr and no_drafts(skipped):
-        return _create(folder, host, url, branch, base, title, body, False)
-    return pr, skipped
+    tool with no draft requests gets a normal one in place of the draft. watch: of
+    `final_request`, it stores the `pr-create` child of the final request."""
+    def create():
+        pr, skipped = _create(folder, host, url, branch, base, title, body, draft)
+        if normal and draft and not pr and no_drafts(skipped):
+            return _create(folder, host, url, branch, base, title, body, False)
+        return pr, skipped
+
+    return watch(create) if watch else create()
 
 
 def _create(folder, host, url, branch, base, title, body, draft):
@@ -247,23 +357,38 @@ def _create(folder, host, url, branch, base, title, body, draft):
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
+def ancestry(folder, head, commit):
+    """True when the head of a request is commit or comes after it, False when it does not, and
+    None when Git cannot tell (an error or a time limit)."""
+    if not head:
+        return False
+    if head == commit:
+        return True
+    code = common.run_quiet(['git', 'merge-base', '--is-ancestor', commit, head], cwd=folder)[0]
+    return code == 0 if code in (0, 1) else None
+
+
 def has_commit(folder, head, commit):
-    """True when the head of a request is commit or comes after it; False when Git cannot tell."""
-    return bool(head) and (head == commit or common.run_quiet(
-        ['git', 'merge-base', '--is-ancestor', commit, head], cwd=folder)[0] == 0)
+    """`ancestry` for a caller that refuses on each doubt: False when Git cannot tell."""
+    return ancestry(folder, head, commit) is True
 
 
-def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False):
+def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False,
+                final=False):
     """The request of branch that a publish has to respect: (pr, None) to use it, (None, None)
     when a new one may open, (None, blocked) when no new one may open. PrLookupError when the
     host cannot be read.
 
-    By hand (commit None) only an open request counts. The conductor gives the commit that it
-    pushed, and the request of `find` counts in each state: an open one is used, a merged one is
-    used when its head has the commit, and a closed one or a merged one without it blocks.
-    strict (the requests of a design): BaseMismatch for an open request into another base, and a
-    merged request into another base blocks, because base does not have its work.
-    blocked: {'skipped' (the reason), 'request_state', 'request_url'}.
+    With no commit (a story or a run with no flow, published by hand) only an open request
+    counts. With the pushed commit (the conductor, and each publish of a final request), the
+    request of `find` counts in each state: an open one is used, a merged one is used when its
+    head has the commit, and a closed one or a merged one without it blocks. strict (the requests
+    of a design): BaseMismatch for an open request into another base.
+    final (the one final request of a flow): the owner acts on the host, not with a publish by
+    hand. A merged request into another base blocks when strict or final: base does not have its
+    work.
+    blocked: {'skipped' (the reason), 'request_state', 'request_url'}, and for a final request
+    'request_step' (the step of the owner).
     """
     found = open_pr_of(folder, host, branch, url) if commit is None \
         else find(flow, folder, host, branch, url)
@@ -272,37 +397,43 @@ def existing_pr(flow, folder, host, branch, url, base, commit=None, strict=False
     state = found.get('state', 'open')  # `open_pr_of` gives only open requests
     if state == 'open':
         return reuse_pr(found, branch, base, strict), None
-    what = f'is {state}: open it again, or run the publish command by hand'
+    what = f'is {state}'
+    step = REOPEN if final else 'open it again, or run the publish command by hand'
     if state == 'merged':
         if not has_commit(folder, found['head'], commit):
-            what = f'is merged without the commit {commit[:12]}: run the publish command by hand'
-        elif strict and found['base'] != base:
-            what = f"is merged into {found['base']}, not into {base}: run the publish command by hand"
+            what = f'is merged without the commit {commit[:12]}'
+        elif (strict or final) and found['base'] != base:
+            what = f"is merged into {found['base']}, not into {base}"
         else:
             return reuse_pr(found, branch, base), None
+        # a merged request cannot open again: `find` takes the new open one in its place
+        step = f'open a new request of {branch} into {base} on the host, then run the publish ' \
+            'command again' if final else 'run the publish command by hand'
     # the URL comes first: the conductor keeps only the start of a long message
-    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}",
-                  'request_state': state, 'request_url': found['url']}
+    return None, {'skipped': f"no new pull request: {found['url']} of {branch} {what}: {step}",
+                  'request_state': state, 'request_url': found['url'],
+                  **({'request_step': step} if final else {})}
 
 
 def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=None, commit=None,
-            normal=False):
+            normal=False, final=False, watch=None):
     """Open (or reuse) the pull request of branch into base: {'pr', 'skipped'}, and for a request
-    that blocks a new one also 'request_state' and 'request_url'.
+    that blocks a new one also 'request_state' and 'request_url' (and 'request_step').
 
-    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit
-    and strict). The request that is used or opened is recorded at once (`remember`). normal: see
-    `create_pr`.
+    The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit,
+    strict and final). The request that is used or opened is recorded at once (`remember`). normal
+    and watch: see `create_pr`. A final request is opened inside `final_request`.
     """
     host, why = pr_tool(folder, url)
     if why:
         return {'pr': None, 'skipped': why}
-    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict)
+    pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict, final)
     if blocked:
         return {'pr': None, **blocked}
     skipped = None
     if not pr:
-        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal)
+        pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal,
+                                watch)
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}
@@ -333,6 +464,108 @@ def request_at(folder, host, url):
     item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS + ',body'), dict)
     return {**request_of(host, item),
             'text': item.get('body' if host == 'github' else 'description') or ''}
+
+
+def merged_request(folder, remote, url, record):
+    """The recorded request of work that may be merged: (request, None) when its head commit proves a
+    merge, or (request, why). The merge proof of the clean-up reads the head; it is in folder then.
+
+    record: {'url', 'base'}. url: the push URL of the remote of the record. The request is merged
+    into the recorded base, it has the recorded URL, it is one of the repository of the remote and it
+    comes from no fork. PrLookupError when the host cannot be read.
+    """
+    host, wanted = remote_host(url, folder), record['url']
+    item = read_host(folder, f'request {wanted}',
+                     view_argv(host, wanted, GH_FIELDS + ',isCrossRepository'), dict)
+    found = request_of(host, item)
+    if not found['state']:
+        raise PrLookupError(f'{LOOKUP_FAILED}: the host gives no state of {wanted}: run the same '
+                            'command again')
+    if found['state'] != 'merged':
+        return found, f"the pull request {wanted} is {found['state']}, not merged"
+    if found['base'] != record['base']:
+        return found, (f"the pull request {wanted} is merged into {found['base']}, not into "
+                       f"{record['base']}")
+    repo = urlsplit((repo_url(url, folder) or '').lower())
+    known, shown = (cihost.host_of(one, folder) for one in (wanted, found['url']))
+    if not known or not shown or forked(host, item) \
+            or [known.name.lower(), known.project.lower(), known.number] \
+            != [shown.name.lower(), shown.project.lower(), shown.number] \
+            or (known.name.lower(), known.project.lower()) != (repo.hostname, repo.path.strip('/')):
+        return found, f'the pull request {wanted} is no request of a branch of {remote}'
+    fetch_head(folder, host, remote, found)
+    return found, None
+
+
+def proof(folder, host, url, base, head, merged=None, remote=None):
+    """The proof of the final request at url, from one read of it: (proof, None), or (None, why).
+
+    The request is open or merged, it goes into base, its head is head (the checked commit), and
+    head holds each commit of merged: {story id: `merged_sha` of a done story}. A done story with
+    no commit gives no proof. The proof is {'url', 'base', 'head', 'stories'}.
+    `temporary` is true for why of a failed read, and of an open request whose head is an ancestor
+    of head (the host can show it for a short time after a push). Each other why is a problem for
+    the owner. The head of a merged request never moves: an epic (merged) accepts an older head
+    when only the merges of the base came after it (`only_base_merges`, with its remote), and
+    checks the stories against it.
+    """
+    merged = dict(merged or {})
+    try:
+        item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS), dict)
+    except PrLookupError as exc:
+        return None, str(exc)
+    found = request_of(host, item)
+    shown, why = found['head'] or '', None
+    if found['state'] not in ('open', 'merged'):
+        why = f"it is {found['state'] or 'in no known state'}"
+    elif found['base'] != base:
+        why = f"it goes into {found['base']}, not into {base}"
+    elif shown != head:
+        older = has_commit(folder, head, shown) if shown else False
+        if older and found['state'] == 'open':
+            return None, (f'{LOOKUP_FAILED}: the host still shows the older head {shown[:12]} of '
+                          f'{url}, not {head[:12]}: run the same command again')
+        only = older and merged and only_base_merges(folder, remote, base, shown, head)
+        if only is None:
+            return None, (f'{LOOKUP_FAILED}: cannot read the base {base} of {remote} for {url}: '
+                          'run the same command again')
+        if only:
+            head = shown  # what the host merged
+        else:
+            why = f"its head is {shown[:12] or 'not known'}, not the checked commit {head[:12]}"
+    if why is None:
+        unmerged = [sid for sid, sha in merged.items() if not sha]
+        missing = unmerged or [sid for sid, sha in merged.items()
+                               if not has_commit(folder, head, sha)]
+        if not missing:
+            return {'url': url, 'base': base, 'head': head, 'stories': merged}, None
+        why = ('these done stories have no merged commit' if unmerged
+               else 'its head does not have the merge of these stories') + f": {', '.join(missing)}"
+    return None, f'{NO_PROOF} {url}: {why}: look at the request on the host'
+
+
+def only_base_merges(folder, remote, base, since, head):
+    """True when no other work than base on remote came after since: each commit that head has
+    after since is a merge or a commit of base, and a merge of head into base changes no file (a
+    merge commit can hold a change of its own). False also with no base on the remote, and with a
+    Git before 2.38, which has no such trial merge. None when the base cannot be read."""
+    tip, _ = remote_read(folder, remote, base)
+    if not tip:
+        return None if tip is None else False
+    fetch_pushed(folder, remote, base)  # a failure shows below: Git does not have the tip
+    code, out = common.run_quiet(
+        ['git', 'rev-list', '--no-merges', '--max-count=1', head, f'^{since}', f'^{tip}'],
+        cwd=folder, stderr=False)
+    if code != 0:
+        return None
+    if out.strip():
+        return False
+    code, merged = common.run_quiet(['git', 'merge-tree', '--write-tree', '--no-messages', tip,
+                                     head], cwd=folder, timeout=300, stderr=False)
+    if code != 0:  # 1: a conflict; 129: an old Git
+        return False if code in (1, 129) else None
+    code, tree = common.run_quiet(['git', 'rev-parse', f'{tip}^{{tree}}'], cwd=folder, stderr=False)
+    return merged.split()[:1] == tree.split() if code == 0 else None
 
 
 def set_text(folder, url, text):

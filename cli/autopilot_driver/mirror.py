@@ -39,7 +39,8 @@ MIRRORED = {
                             'retry.json'),
               ('questions', 'ops', 'backlog')),
     'sessions': ('session.json', ('session.json', 'state.json', 'decisions.jsonl', 'guard.json',
-                                  'switch.json', 'chat-account.json', 'draft.md'), ('ops',)),
+                                  'switch.json', 'chat-account.json', 'draft.md',
+                                  'owner-stop.json'), ('ops',)),
 }
 # kind: the folders whose subfolders hold plain files, each one mirrored (decisions/<id>/job.md,
 # changes/<id>/<story>.md), and plain folders of plain files one level deeper
@@ -421,6 +422,15 @@ def _put_record(copy, path, flow, did):
         return why
     finally:
         _busy.on = False
+
+
+def mirrored_flows(git_dir):
+    """{flow id: its flow.json} of the mirror of the common Git folder git_dir, with no restore."""
+    root = Path(git_dir) / MIRROR_DIR / 'flows'
+    if not _allowed(Path(git_dir)) or not root.is_dir():
+        return {}
+    return {folder.name: common.read_json(folder / MIRRORED['flows'][0])
+            for folder in sorted(root.iterdir())}
 
 
 def sessions(flow):

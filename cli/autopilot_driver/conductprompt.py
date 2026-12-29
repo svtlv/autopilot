@@ -74,7 +74,7 @@ The helpers `session_folder`, `short`, `remember`, `logged`, `prompt_state`, `ta
 other modules call them here.
 
 Layer: it imports `answers`, `common`, `conductanswer`, `conductrec`, `conductrules`, `decide`,
-`decidebudget`, `decidejob`, `decidelost`, `flows`, `promptkind`, `questions`, `retry`, `supervisor/` and
+`decidebudget`, `decidejob`, `decidelost`, `flows`, `ini`, `promptkind`, `questions`, `retry`, `supervisor/` and
 `watch`.
 """
 import contextlib
@@ -82,12 +82,12 @@ import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, questions, retry)
+    decidelost, flows, ini, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
 from .supervisor.prompts import fallback_answer
-from .watch import answer_lock
+from .watch import answer_lock, queue_lock
 
 SENDER = decide.DRIVER          # the sender of the draft question: the conductor is the driver
 STOP, RETRY = decide.OPTIONS    # the answers of the driver question of a decision that gave up
@@ -125,23 +125,30 @@ def error_of(output):
         with contextlib.suppress(ValueError):
             data = json.loads(line)
             if isinstance(data, dict) and data.get('error'):
-                return common.one_line(data['error'])[:ERROR_CHARS]
+                return shortened(data['error'])
     lines = output.strip().splitlines()
-    return common.one_line(lines[-1])[:ERROR_CHARS] if lines else 'no error text'
+    return shortened(lines[-1]) if lines else 'no error text'
+
+
+def shortened(text):
+    """text as one line of at most ERROR_CHARS. The secrets go first: a cut can end inside a
+    quoted value, which then nothing finds."""
+    return ini.scrub(common.one_line(text))[:ERROR_CHARS]
 
 
 def problem_of(exc, output):
     """The problem of a failed start: the error that `common.die` printed (output), else the
     text of the exception."""
     return error_of(output) if isinstance(exc, SystemExit) \
-        else common.one_line(exc)[:ERROR_CHARS] or type(exc).__name__
+        else shortened(exc) or type(exc).__name__
 
 
-def driver_question(flow, text, options, reason, about='', recommend=1):
+def driver_question(flow, text, options, reason, about='', recommend=1, never=False):
     """The qid of the open driver question of the conductor with this text, else of a new one
     (with a note; about ends its text). recommend: the number of the recommended option, or None: then
     its reason says what no reply does. Only a question that recommends its first option (a stop
-    answer) takes no free text. None in a quiet flow: questions.add reopens a done flow."""
+    answer) takes no free text. never: the question has no end, so its reason says nothing about no
+    reply. None in a quiet flow: questions.add reopens a done flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -149,10 +156,10 @@ def driver_question(flow, text, options, reason, about='', recommend=1):
         return found[0]['qid']
     if decide.flow_quiet(flow):
         return None
-    reason = reason if recommend else decidebudget.no_option(reason)
+    reason = reason if recommend or never else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
                         kind='choice' if recommend == 1 else 'question',
-                        recommend=recommend)['qid']
+                        recommend=recommend, never=never)['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
 
@@ -366,6 +373,12 @@ def decision(flow, sid, waiting, rec, key, ref, kind=DESIGN):
     start left for the story, none starts: `ask_no_start`."""
     if ref is None:
         ref = find_decision(flow, sid, waiting, kind=kind)
+        if ref is None:
+            with queue_lock(flow):  # the sweep binds the question of a session that resumed
+                q = questions.prompt_question(questions.sweep(flow), sid, waiting)
+            if q:  # a pause kept it: no second model for this prompt
+                remember(flow, rec, key, q['qid'])
+                return {'did': 'asked', 'key': key, 'qid': q['qid']}
         if ref is None and not decidebudget.session_has_start(flow, sid):
             return ask_no_start(flow, sid, waiting, rec, key, kind)
         ref = ref or start(flow, sid, waiting, kind)
@@ -408,9 +421,12 @@ def follow(flow, sid, waiting, rec, key, ref, kind=DESIGN):
 
 
 def find_question(flow, qid):
-    """The question qid of the flow, or None."""
-    return next((q for q in flows.flow_questions(flow) if q.get('qid') == qid), None) \
-        if qid else None
+    """The question qid of the flow, or None. A superseded one (`flow resume`) is cancelled, with no
+    answer: nobody acts on it again."""
+    q = next((q for q in flows.flow_questions(flow) if q.get('qid') == qid), None) if qid else None
+    if q and qid in conductrec.superseded(flow):
+        return dict(q, state='cancelled', answer=None, kept_answer=None)
+    return q
 
 
 def unrecovered(flow, sid, waiting, rec, key, ref, view, kind=DESIGN):

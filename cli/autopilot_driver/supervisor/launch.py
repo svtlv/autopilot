@@ -1,14 +1,32 @@
 """The command and the folder of the next attempt, also for a worktree run that goes on."""
 from pathlib import Path
 
-from .. import common
+from .. import common, creation
 from ..common import log_decision
+from ..flows import FlowError
 from ..ini import cli_config_paths, is_true, runner_settings
 from ..place import plan_branch
 
 
 class ResumeBlocked(Exception):
     """Restarting this worktree run would lose its progress."""
+
+
+def add_run_worktree(meta, repo, branch, wt):
+    """Make the worktree wt of the run branch again, with its creation record in the flow. The
+    runner made the branch, so a new entry says `reused` for it."""
+    common.run_quiet(['git', 'worktree', 'prune'], cwd=repo)
+    step = meta.get('step')
+    record = creation.Record(meta.get('flow'), repo, branch,
+                             creation.STORY if step else creation.RUN, step)
+    try:
+        with record.adding(wt, new=False):
+            code, out = common.run_quiet(['git', 'worktree', 'add', str(wt), branch], cwd=repo,
+                                         timeout=60)
+            if code != 0:
+                raise ResumeBlocked(f'cannot check out {branch} in {wt}: {out}')
+    except (FlowError, OSError) as exc:  # OSError: also a flow lock that another command holds
+        raise ResumeBlocked(f'cannot record the worktree {wt} of {branch}: {exc}') from exc
 
 
 class LaunchMixin:
@@ -50,10 +68,7 @@ class LaunchMixin:
             return repo, argv  # first start: the runner creates the branch and commits the plan
         wt = Path(repo) / '.ralphex' / 'worktrees' / branch
         if not wt.is_dir():
-            common.run_quiet(['git', 'worktree', 'prune'], cwd=repo)
-            code, out = common.run_quiet(['git', 'worktree', 'add', str(wt), branch], cwd=repo, timeout=60)
-            if code != 0:
-                raise ResumeBlocked(f'cannot check out {branch} in {wt}: {out}')
+            add_run_worktree(self.meta, repo, branch, wt)
         paths = [cli_config_paths(None)[0], wt / '.ralphex/config']
         if mode == 'config' or is_true(runner_settings(paths).get('use_worktree')):
             raise ResumeBlocked(

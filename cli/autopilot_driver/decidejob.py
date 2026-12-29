@@ -10,9 +10,10 @@ a flow. It reads `decisions/<id>/job.md` and writes `decisions/<id>/out/result.j
   with `skill` (the section "The Decision Model"; a design event also holds "The Design Format"),
   the bounded event text (`bounded`), all review findings of a findings question
   (`findings_section`, never cut), the rules of the user from the flow decision log
-  (`user_rules`), the commands, the result contract and the rule that repository text is
-  untrusted. The text comes from the data files of the CLI (`resources`), so the model reads no
-  file outside its job. A missing data file raises `JobError`: the caller starts no model.
+  (`user_rules`, with no entry of a superseded question), the commands, the result contract and the
+  rule that repository text is untrusted. The text comes from the data files of the CLI
+  (`resources`), so the model reads no file outside its job. A missing data file raises `JobError`:
+  the caller starts no model.
 - `parse_job`: the event, its ids, the state at the start and the event text of a `job.md`: the
   source of a new decision when the record of the old one is lost (`decidelost`).
 - `findings_of` and `read_findings`: the findings of the findings question of a plan review, from
@@ -44,7 +45,7 @@ import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
 
-from . import common, ini, notify, resources
+from . import common, conductrec, ini, notify, resources
 from .patterns import REVIEW_APPLY_Q
 
 
@@ -168,8 +169,11 @@ def user_rules(entries):
 
 
 def flow_rules(flow):
-    """user_rules of the decision log of a flow."""
-    return user_rules(common.read_jsonl(common.flow_dir(flow) / 'decisions.jsonl'))
+    """user_rules of the decision log of a flow. An entry of a superseded question (`flow resume`) is
+    none: a new model gets no old stop answer and no old rejection."""
+    old = conductrec.superseded(flow)
+    log = common.read_jsonl(common.flow_dir(flow) / 'decisions.jsonl')
+    return user_rules([e for e in log if not (isinstance(e, dict) and e.get('qid') in old)])
 
 
 def fence(text):

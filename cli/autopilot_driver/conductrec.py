@@ -26,6 +26,11 @@ asks no answered prompt again:
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
                         limit_rule    the run that the rule `skip-review` started again
+                        rebuilt       true for a story that `flow rebuild` found started, until
+                                      it starts again or gets `Plan again`: its branch is read
+                                      before a plan session starts (`conductstart.continues`)
+                        review_only   true when the conductor added `--review` to a run of
+                                      this rebuilt story (`sessions.tasks_again`)
                         decision      the ref of the open decision of the story
                         failed        failed run session id: {refs: its `run-failed`
                                       decisions, answered: the follow-up of the answer started,
@@ -108,6 +113,8 @@ asks no answered prompt again:
                     pass (`endpass`) writes it with the cause `conductor`, and for a SIMPLE flow with
                     `run`: the run that it publishes, or null
     stop_reason     why the stop path ran (state `stopped`)
+    halt_point      where the flow was before a stop or a pause, for `flow resume` (`save_point`):
+                    {stage, step, state, stories: story id: its stage}
     restarts        the watchdog starts with no progress in the record (`count_restart`)
     restart_mark    the step fields at the last watchdog start (`progress_mark`)
     refused         why the watchdog starts the conductor no more: the end pass ends the flow
@@ -117,6 +124,9 @@ asks no answered prompt again:
 
 The record is in the state mirror (`mirror.MIRRORED`). Each change reads it again under its own
 lock and writes it with `write_json`.
+
+`flow resume` makes old answers count no more (`superseded` of flow.json, the rule `obsolete`). Each
+reader of an old answer skips these questions. It changes no question, no answer and no log.
 
 The watchdog (`conductwatch`) starts a lost conductor again: `pending` (work is left) and
 `restart_due` (work is left and no conductor lives). `simplestory.has_work` is the rule for the
@@ -152,8 +162,8 @@ DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
             'explain': None, 'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
             'changes': {}, 'commits': {}, 'taken': {}, 'given_up': None,
-            'stop_reason': None, 'restarts': 0, 'restart_mark': None, 'refused': None,
-            'updated': None}
+            'stop_reason': None, 'halt_point': None, 'restarts': 0, 'restart_mark': None,
+            'refused': None, 'updated': None}
 # the step fields: a start of the conductor that changes none of them made no progress
 PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled', 'check',
             'explain', 'review_qid', 'ask', 'stories', 'epic', 'changes', 'commits', 'taken',
@@ -161,12 +171,15 @@ PROGRESS = ('state', 'stage', 'step', 'design_session', 'superseded', 'handled',
 DESIGN = 'design'  # the subject of the design stage in `taken` and `given_up`: it has no story
 STOPS = ('stop the story', 'stop the flow', 'stop here', 'stop')  # the replies that stop the flow
 MODEL_STOPS = STOPS[:2]  # the answers to a model question that stop the flow
+REJECT = 'reject'  # the action of a draft that the user rejects
+KEEP_PAUSED = 'Keep the flow paused'  # the answer that pauses the flow (a stopped run)
+YES = 'yes'  # the only answer of a design review that approves the epic
 # `explain`, `decide` and `publish` are stages of a SIMPLE flow only
 STORY_STAGES = ('worktree', 'plan', 'explain', 'decide', 'run', 'ran', 'publish', 'ci', 'merge',
                 'ended')
 STORY_DEFAULTS = {'stage': 'worktree', 'plan_session': None, 'plan_file': None,
                   'run_session': None, 'resume': False, 'superseded': [], 'ask': None,
-                  'limit_rule': None,
+                  'limit_rule': None, 'review_only': False, 'rebuilt': False,
                   'decision': None, 'failed': {}, 'ci': None, 'fix': {}, 'allowance': {},
                   'progress': {'conflict': None, 'publish': None, 'merge': None},
                   # of a SIMPLE flow only
@@ -232,6 +245,19 @@ def update(flow, **fields):
     return dict(rec)
 
 
+def save_point(flow):
+    """Save the continuation point `halt_point` before a stop or a pause: the step of the record
+    and the stage of each story. A record whose step is `stop` already keeps the point that it has,
+    and a flow with no record gets none."""
+    if (read(flow) or {}).get('step', 'stop') == 'stop':
+        return
+    with edit(flow) as rec:
+        if rec.get('step') != 'stop':  # again under the lock
+            rec['halt_point'] = {
+                'stage': rec.get('stage'), 'step': rec.get('step'), 'state': rec.get('state'),
+                'stories': {sid: story(rec, sid)['stage'] for sid in rec.get('stories') or {}}}
+
+
 def story(rec, sid):
     """The story record of the story sid in the record rec, with each field (a new copy)."""
     data = ((rec or {}).get('stories') or {}).get(sid)
@@ -274,6 +300,25 @@ def is_stop(answer):
 def user_stops(q):
     """True when the user answered the question q with a stop word: the flow stops."""
     return by_of(q) == 'user' and is_stop(summary_of(q))
+
+
+def obsolete(q):
+    """True when a resume makes the answer of the question q count no more: a cancelled question, and
+    an answered one with a stop word, `Keep the flow paused`, a rejected draft or a design review
+    that is not `yes`. An open question never: the flow still needs it."""
+    state = q.get('state')
+    if state != 'answered':
+        return state == 'cancelled'
+    summary, answer = summary_of(q), q.get('answer') or {}
+    if is_stop(summary) or summary == KEEP_PAUSED \
+            or q.get('kind') == 'draft' and answer.get('action') == REJECT:
+        return True
+    return bool(q.get('design_review')) and summary != YES
+
+
+def superseded(flow):
+    """The ids of the questions whose answers count no more: `superseded` of flow.json."""
+    return set((flows.load_flow(flow) or {}).get('superseded') or ())
 
 
 # the marks of a timer -------------------------------------------------------------------------

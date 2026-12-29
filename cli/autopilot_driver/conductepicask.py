@@ -21,17 +21,22 @@ Rules:
 - A reply that is no option counts as `Try again`. It renews the tries and the cycles, and an answer of
   the owner also starts the wait of the head again.
 - `closed` ends the flow at the `ready` of the gate. A live session holds it, with one note and no
-  question.
+  question. `read_proof` reads the proof of the request before that end.
+- `read_merged` reads a merged request for the gate under the retry rule.
 - The texts hold ids and fixed words only. None uses `wake.deliver`.
 
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
-`conductgiveup`, `conductprompt`, `conductrec`, `conductstop`, `epicdirty`, `epicstory`, `flowdone`,
-`flowend`, `flows`, `publishretry` and `retry`. Only `conductepic` imports it.
+`conductgiveup`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`,
+`epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `mergedrequest`, `publishretry` and
+`retry`. Only `conductepic` imports it.
 """
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
-    conductrec, conductstop, epicdirty, epicstory, flowdone, flowend, flows, publishretry, retry)
-from .conductasks import CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, TRY_AGAIN, epic_text
+    conductpush, conductrec, conductstop, epicdirty, epicready, epicstory, flowdone, flowend, flows,
+    mergedrequest, publishretry, retry)
+from .conductasks import (
+    CI, EPIC_ASKS, EPIC_USER, FINISH, MERGE, MERGED_PARTS, MERGED_REASON, TRY_AGAIN, UNPROVED,
+    UNPROVED_REASON, epic_text)
 
 EPIC = epicstory.EPIC_ID
 FINISHED = f'the answer to the question of the epic is `{FINISH}`'
@@ -53,10 +58,13 @@ def save_epic(flow, **fields):
                    state='running')
 
 
-def ask_epic(conductor, why):
+def ask_epic(conductor, why, parts=''):
     """Ask the driver question `why` of the epic step once; its id goes to the record. With no question
-    when a timer took its option before: the epic step has no result."""
+    when a timer took its option before: the epic step has no result. why `UNPROVED` and
+    `MERGED_PARTS` ask `epic-user` with their own text; parts: the missing parts of the second one."""
+    text, why = why, EPIC_USER if why in (UNPROVED, MERGED_PARTS) else why
     flow, (options, reason, recommend) = conductor.flow, EPIC_ASKS[why]
+    reason = {UNPROVED: UNPROVED_REASON, MERGED_PARTS: MERGED_REASON}.get(text, reason)
     if conductrec.is_taken(conductrec.read(flow), EPIC, why):
         return conductgiveup.give_up(conductor, EPIC, f'{reason}; {conductgiveup.AGAIN}', why)
     with flows.edit_flow(flow) as info:
@@ -64,7 +72,7 @@ def ask_epic(conductor, why):
         # question, and no watchdog would start a lost conductor that waits for the answer
         if info.get('state') not in flows.QUIET_STATES and flowdone.flow_finished(info):
             info['reopened'] = common.now()
-    qid = conductprompt.driver_question(flow, epic_text(why, flow), options, reason,
+    qid = conductprompt.driver_question(flow, epic_text(text, flow, parts), options, reason,
                                         about=' of the epic', recommend=recommend)
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
@@ -92,7 +100,8 @@ def wait_epic(conductor, asked):
     conductrec.note_answer(flow, EPIC, asked.get('why'), conductanswer.by_of(q))
     info = flows.load_flow(flow)
     why, head = asked.get('why'), epicstory.head_of(info)
-    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info)):
+    for cause in (publishretry.epic_cause(info), publishretry.sync_cause(info),
+                  publishretry.proof_cause(head)):
         retry.renew(flow, publishretry.STEP, EPIC, cause)  # before the clear
     epicdirty.renew(flow, info)
     if why in (CI, MERGE, EPIC_USER):
@@ -103,6 +112,29 @@ def wait_epic(conductor, asked):
     note(flow, f'the answer to the driver question {qid} of the epic: {answer}',
          'the conductor goes on', question=qid)
     return None
+
+
+def read_proof(flow, info, pr, head):
+    """The last proof read of the request before the end (`epicready.prove`), as one try of the retry
+    rule (`publishretry.attempt`): a failed read and an older head wait for the delay of a new try."""
+    def call():
+        kind, found = epicready.prove(info, pr, head)
+        return (found, None) if kind == epicready.READY else (None, found)
+
+    return publishretry.attempt(
+        flow, EPIC, publishretry.proof_cause(head), call,
+        lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
+        own_only=True, what=None)
+
+
+def read_merged(flow):
+    """`mergedrequest.take` as one try of the retry rule of the base sync: `base` does not read the
+    request while a fix cycle is due."""
+    info = flows.load_flow(flow) or {}
+    return publishretry.attempt(
+        flow, EPIC, publishretry.sync_cause(info), lambda: mergedrequest.take(flow),
+        lambda problem: conductpush.offline(flow, 'publish', problem), 'the end of the flow',
+        own_only=True, **publishretry.epic_words(info, 'the read of the request of {} did not end'))
 
 
 def closed(conductor, info, saved):

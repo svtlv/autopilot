@@ -6,7 +6,7 @@ of the epic branch, and the source checkout gets it back as in HEAD.
 import os
 from pathlib import Path
 
-from . import common, journal
+from . import common, creation, journal
 from .backlog import mark_landed, write_pending
 from .common import now
 from .design import (
@@ -25,6 +25,7 @@ from .worktree import (
 
 DESIGN_START_STEPS = ('branch', 'files', 'commit', 'restore', 'push', 'record')
 ACCEPTED = 'accepted-design.md'  # in the flow folder: the bytes of the accepted revision
+SUBJECT = 'docs(design): add the epic '  # then the title: `flow rebuild` finds the commit by it
 LISTS = ('moved', 'removed', 'kept', 'stayed')
 
 
@@ -178,7 +179,7 @@ def start_epic(flow, design_file, cwd=None):
                         'flow on the branch the epic goes into (flow start --base B)')
     slug = design_slug(rel)
     branch, title = EPIC_PREFIX + slug, check['title'] or slug
-    message, remote = f'docs(design): add the epic {title}', access['remote']
+    message, remote = f'{SUBJECT}{title}', access['remote']
     ops = journal.ops_dir(flow=flow)
     with journal.op_lock(ops, 'design-start'), git_lock(flow):
         require_launch(flow)
@@ -196,7 +197,8 @@ def start_epic(flow, design_file, cwd=None):
                 check_epic_branch(flow, repo, remote, branch)
                 require_launch(flow)  # a stop can come during the network check
                 target = sibling_path(str(repo), branch, {'summary': title})
-                return {'worktree': own_worktree(flow, repo, branch, target, base)[0]}
+                creating = creation.Record(flow, repo, branch, creation.EPIC)
+                return {'worktree': own_worktree(flow, repo, branch, target, base, creating)[0]}
 
         wt = Path(j.step('branch', make_branch)['worktree'])
         files = j.step('files', lambda: write_files(flow, j, repo, wt, rel, data, changes, info))
@@ -224,7 +226,7 @@ def start_epic(flow, design_file, cwd=None):
         def push():
             require_launch(flow)
             j.store(pushing=True)  # a rerun that finds the branch there knows it pushed it
-            return {'pushed': push_branch(wt, remote, branch)}
+            return {'pushed': push_branch(flow, wt, remote, branch)}
 
         def on_remote():
             there = remote_sha(wt, remote, branch)
@@ -232,7 +234,10 @@ def start_epic(flow, design_file, cwd=None):
                 raise FlowError(f'cannot read the branches of {remote}: check the network and '
                                 'the login, then start again')
             local = git_ok(wt, 'rev-parse', f'refs/heads/{branch}')
-            return {'pushed': bool(j.data.get('pushing'))} if there == local else None
+            if there != local:
+                return None
+            creation.on_remote(flow, wt, remote, branch, there)
+            return {'pushed': bool(j.data.get('pushing'))}
 
         pushed = j.step('push', push, check=on_remote)['pushed']
 

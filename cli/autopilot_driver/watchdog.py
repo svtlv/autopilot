@@ -12,8 +12,9 @@ It is a plain process. It calls no model and spends no tokens: a check reads fil
 
 `check` does it for all sessions, then the start of each lost conductor of a flow (`conductwatch`),
 then the two wake passes of the flows: the wake-up of a chat after a usage limit (`wakeplan`), and
-of a flow that no chat watches (`idlewake`). A restart is the
-child `AP resume <session> --by watchdog`. It ends as one of these:
+of a flow that no chat watches (`idlewake`). Last comes the look for a later merge of the final
+request of each `done` flow (`cleanwatch`). A restart is the child `AP resume <session> --by
+watchdog`. It ends as one of these:
 
     restarted        another session goes on
     retry            a lock was busy, or the child crashed: the next check tries again
@@ -35,11 +36,11 @@ import time
 import traceback
 
 from . import (
-    account, chataccount, common, conductwatch, decidelaunch, decidelegacy, guard, hostenv,
-    idlewake, termlease, wakeplan, watchdogjob)
+    account, chataccount, cleanwatch, common, conductwatch, decidelaunch, decidelegacy, guard,
+    hostenv, idlewake, termlease, wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
-from .flows import load_flow, QUIET_STATES, step_id, STOP_STATES
+from .flows import HELD_STATES, load_flow, QUIET_STATES, step_id
 from .sessions import ENDED, launched, session_lost
 from .wake import deliver, wake_mode
 
@@ -168,7 +169,7 @@ def not_allowed(s, everyone, resuming=None):
         if o.meta.get('restore_from') == s.id:
             return f'{o.id} resumes it'
     info = load_flow(s.meta.get('flow')) or {}
-    if info.get('state') in STOP_STATES:
+    if info.get('state') in HELD_STATES:
         return f"its flow is {info['state']}"
     if flow_finished(info):
         return 'its flow is finished'
@@ -238,6 +239,8 @@ def check(t=None):
         found[flow] = Decision(*outcome)
     for flow, outcome in idlewake.watch_pass(t, everyone.values()).items():
         found.setdefault(flow, Decision(*outcome))
+    for name, outcome in cleanwatch.watch_pass(t).items():  # last: its children can take minutes
+        found[name] = Decision(*outcome)
     return found
 
 
@@ -511,7 +514,8 @@ def new_work(t, failed):
                 return True
     return conductwatch.has_work(failed) \
         or wakeplan.has_work(t, everyone.values(), flow_finished, failed) \
-        or idlewake.has_work(t, everyone.values(), failed)
+        or idlewake.has_work(t, everyone.values(), failed) \
+        or cleanwatch.has_work(failed)
 
 
 def save(started, t, worked, found):
