@@ -113,15 +113,15 @@ skip_external ──► the run continues with no review ──► record `no_re
 - Modify: `cli/autopilot_driver/report.py`, `reportfacts.py`, `termreport.py`
 - Modify: `tests/test_autopilot_report.py`, `tests/test_autopilot_waits.py`
 
-- [ ] In `scan_line`, for a `run` session, set `no_review` on the exact line `external review disabled, skipping...`.
-- [ ] Set `no_review` also for `AP skip-review` (`prompts.py`) and for the restart after a Codex failure (`core.py`). Keep the first reason.
-- [ ] Add `no_review` to `RESTORED_KEYS`.
-- [ ] In `session_report` (`report.py`), add `no_review` from the state and `story` from the step of the meta to the entry.
-- [ ] Add `reportfacts.unreviewed`, a pure function of the session entries. It returns `{session, story, reason}` for each run session with `no_review`.
-- [ ] In `report_data`, call `unreviewed` and put the result in the field `no_external_review`.
-- [ ] In `termreport.session_line`, add `no external review: <reason>`.
-- [ ] Add tests: the report lists a limited run and a run with the runner line. It does not list a run with a review.
-- [ ] Run `python3 -m unittest tests.test_autopilot_report tests.test_autopilot_waits tests.test_autopilot_termwatch` and `python3 scripts/run_tests.py`. They must pass before task 3.
+- [x] In `scan_line`, for a `run` session, set `no_review` on the exact line `external review disabled, skipping...`.
+- [x] Set `no_review` also for `AP skip-review` (`prompts.py`) and for the restart after a Codex failure (`core.py`). Keep the first reason. (The state key `external_over` marks a review that ended: a later skip or runner line sets nothing.)
+- [x] Add `no_review` to `RESTORED_KEYS`.
+- [x] In `session_report` (`report.py`), add `no_review` from the state and `story` from the step of the meta to the entry.
+- [x] Add `reportfacts.unreviewed`, a pure function of the session entries. It returns `{session, story, reason}` for each run session with `no_review`.
+- [x] In `report_data`, call `unreviewed` and put the result in the field `no_external_review`.
+- [x] In `termreport.session_line`, add `no external review: <reason>`.
+- [x] Add tests: the report lists a limited run and a run with the runner line. It does not list a run with a review.
+- [x] Run `python3 -m unittest tests.test_autopilot_report tests.test_autopilot_waits tests.test_autopilot_termwatch` and `python3 scripts/run_tests.py`. They must pass before task 3. (All tests pass. The unit run exits 1 only for the known process limit: see `docs/backlog/20261229-unit-run-process-limit-flow-tests.md`.)
 
 ### Task 3: Remove the old limit rule of the conductor
 

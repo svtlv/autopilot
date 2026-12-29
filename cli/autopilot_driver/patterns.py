@@ -110,6 +110,8 @@ REVIEW_APPLY_Q = 'Which findings should be applied?'
 REVIEW_EXTERNAL, REVIEW_SAME, REVIEW_SKIP = 'External reviewer', 'Same agent', 'Skip review'
 REVIEW_ALL, REVIEW_NONE = 'All findings', 'None'
 PLAN_REVIEW_MIN = (1, 7, 0, 4)
+# what the runner prints when a run has no external review, also with the Codex executor
+NO_REVIEW_LINE = 'external review disabled, skipping...'
 # the design step that writes an epic (ralphex.windows v1.7.0-windows.7+)
 DESIGN_MIN = (1, 7, 0, 7)
 # a retried review round resumes its own session (ralphex.windows v1.7.0-windows.5+)

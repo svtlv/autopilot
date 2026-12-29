@@ -26,7 +26,7 @@ from .pause import PAUSE
 RESTORED_KEYS = ('restarts', 'attempt', 'skip_external', 'stop_after', 'review_rounds',
                  'review_revised', 'review_reviewer', 'task_log', 'steps', 'limit',
                  'router_warned', 'login', 'network', 'lost', 'lost_at', 'epic_file',
-                 'repo_draft')
+                 'repo_draft', 'no_review', 'external_over')
 # what a new start in the folder of an ended session must not keep
 ENDED_KEYS = ('stop_after', 'stopped_after', 'limit', 'restored_prompt', 'router_warned',
               'login', 'network', 'lost', 'lost_at', 'paused', 'held_prompt')

@@ -693,6 +693,66 @@ class RestoredReview(ReviewCase):
         self.assert_not_skipped(sup)
 
 
+class NoReviewMark(ReviewCase):
+    """Each way a run has no external review sets `no_review`; the first reason stays."""
+
+    LINE = 'external review disabled, skipping...'
+
+    def ran(self, *lines, message=None, fails=False, **meta):
+        """A run whose first attempt prints these lines; with `fails`, it then exits with 1."""
+        def action(sup):
+            say(sup, *lines)
+        script = [('', 1, action), ('', 0, lambda _sup: None)] if fails else [('', 0, action)]
+        sup = self.usage(*script, **meta)
+        if message:
+            common.write_json(sup.sdir / 'inbox' / '1.json', message)
+        sup.run()
+        return sup
+
+    def test_the_line_of_the_runner_marks_a_run_only(self):
+        for line, kind, expected in (
+                (self.LINE, 'run', 'the runner ran with no external review'),
+                (f'the log says "{self.LINE}"', 'run', None),
+                (self.LINE, 'plan', None)):
+            with self.subTest(line=line, kind=kind):
+                self.attempts = []
+                sup = self.ran(line, kind=kind)
+                self.assertEqual(sup.state.get('no_review'), expected)
+
+    def test_a_failure_of_codex_marks_the_run_and_the_next_runner_keeps_that_reason(self):
+        sup = self.ran(f'--- {REVIEW} ---', 'codex: not logged in, please run codex login',
+                       fails=True, account=None)
+        self.assertEqual(sup.state['status'], 'done')
+        say(sup, self.LINE)
+        self.assertEqual((sup.state.get('skip_external'), sup.state.get('no_review')),
+                         (True, 'codex failed during the external review'))
+
+    def test_skip_review_marks_the_run_unless_the_review_is_over(self):
+        skip = {'skip_external': True, 'by': 'user', 'reason': 'no time'}
+        for lines, expected in (
+                ((), 'no time'),
+                ((f'--- {REVIEW} ---',), 'no time'),
+                ((f'--- {REVIEW} ---', '--- claude review 1: critical ---'), None)):
+            with self.subTest(lines=lines):
+                self.attempts = []
+                sup = self.usage(('', 0, lambda _sup: None))
+                say(sup, *lines)
+                common.write_json(sup.sdir / 'inbox' / '1.json', skip)
+                with mock.patch.object(sup, 'break_external_review'):
+                    sup.process_inbox()
+                self.assertEqual((sup.state.get('skip_external'), sup.state.get('no_review')),
+                                 (True, expected))
+
+    def test_a_runner_that_starts_after_the_review_marks_nothing(self):
+        sup = self.ran(f'--- {REVIEW} ---', '--- claude review 1: critical ---', self.LINE)
+        self.assertNotIn('no_review', sup.state)
+
+    def test_a_new_supervisor_keeps_the_mark(self):
+        sup = self.usage(state=dict(status='running', pid=self.gone.pid, attempt=1, restarts=[],
+                                    seq=0, no_review='no time'))
+        self.assertEqual(sup.state.get('no_review'), 'no time')
+
+
 class Usage(UsageCase):
     """A runner that exits on a usage limit."""
 

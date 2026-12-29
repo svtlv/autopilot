@@ -396,9 +396,12 @@ class PromptMixin:
             if msg.get('skip_external'):
                 if not self.state.get('skip_external'):
                     self.state['skip_external'] = True
+                    reason = msg.get('reason') or 'asked by the user'
                     log_decision(self.sdir, kind='decision', by=msg.get('by', 'user'),
-                                 text='skip the external code review',
-                                 reason=msg.get('reason') or 'asked by the user')
+                                 text='skip the external code review', reason=reason)
+                    if not self.state.get('external_over') \
+                            or self.state.get('phase') == 'external review':
+                        self.state.setdefault('no_review', reason)
                 if self.state.get('phase') == 'external review':
                     self.break_external_review()
                 else:

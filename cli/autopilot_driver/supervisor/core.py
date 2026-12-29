@@ -449,6 +449,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
             if self.state.get('phase') == 'external review' and codex_down \
                     and not self.state.get('skip_external') and self.meta.get('executor') != 'codex':
                 self.state['skip_external'] = True
+                self.state.setdefault('no_review', 'codex failed during the external review')
                 log_decision(self.sdir, kind='recovery', by='autopilot',
                              text='codex failed during the external review: restarted without it',
                              reason=err)

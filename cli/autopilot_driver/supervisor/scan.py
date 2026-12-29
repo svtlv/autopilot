@@ -9,9 +9,9 @@ import time
 from ..patterns import (
     BANNER_RE, DESIGN_EPIC_WRITTEN_RE, DESIGN_FINDINGS_END_RE, DESIGN_RESULT_RE,
     DESIGN_REVIEW_DONE_RE, DESIGN_REVIEW_LINE_RE, DRAFT_PROBLEMS_BACK, DRAFT_PROBLEMS_HEAD,
-    DRAFT_READY, EPIC_PROBLEMS_HEAD, ERROR_RE, FINDINGS_END_RE, PHASES, REVIEW_FINDING_RE,
-    REVIEW_LINE_RE, ROUTER_WARNING_RE, SECTION_RE, SELECTION_RE, TRANSIENT_RE, TS_RE, continues_wrapped,
-    wrap_width)
+    DRAFT_READY, EPIC_PROBLEMS_HEAD, ERROR_RE, FINDINGS_END_RE, NO_REVIEW_LINE, PHASES,
+    REVIEW_FINDING_RE, REVIEW_LINE_RE, ROUTER_WARNING_RE, SECTION_RE, SELECTION_RE, TRANSIENT_RE,
+    TS_RE, continues_wrapped, wrap_width)
 from ..common import clean_line, log_decision, now, write_text_atomic
 from ..ini import router_log_path
 from ..events import DESIGN_MODES, fallback_values, selection_model
@@ -87,10 +87,18 @@ class ScanMixin:
         if self.meta['kind'] == 'plan' and self.scan_review(line, raw if raw is not None else line):
             return
         sessioncarry.log_not_found(self.sdir, self.meta, line)
+        if line == NO_REVIEW_LINE and self.meta['kind'] == 'run' \
+                and not self.state.get('external_over'):
+            with self.state_lock:
+                self.state.setdefault('no_review', 'the runner ran with no external review')
+                self.save()
+            return
         m = SECTION_RE.match(line)
         if m:
             label = m.group(1)
             phase = next((p for rx, p in PHASES if rx.search(label)), label)
+            if phase != 'external review' and (self.step or {}).get('phase') == 'external review':
+                self.state['external_over'] = True  # this runner went on: a later skip is no news
             self.state.update({'section': label, 'phase': phase})
             self.limit_kept = False  # the work starts: what comes now tells about a limit
             self.event('section', section=label, phase=phase)
