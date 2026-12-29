@@ -25,14 +25,14 @@ Rules:
 - A row of side work holds its id and fixed text only: never a brief or a result.
 - The branches that another flow took over are in the report of that flow.
 
-Layer: it imports `backlog`, `cleanwatch`, `creation`, `flowclean`, `flowreopen`, `flows`, `guard`,
-`removal`, `retry` and `side`. `reportfacts` and `termreport` import it.
+Layer: it imports `backlog`, `cleanwatch`, `creation`, `endpass`, `flowclean`, `flowreopen`, `flows`,
+`guard`, `removal`, `retry` and `side`. `reportfacts` and `termreport` import it.
 """
 from pathlib import Path
 from shlex import quote
 from typing import NamedTuple, Optional
 
-from . import creation, flowclean, flowreopen, guard, removal, retry, side
+from . import creation, endpass, flowclean, flowreopen, guard, removal, retry, side
 from .backlog import same_path
 from .cleanwatch import recorded_final
 from .creation import EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
@@ -112,7 +112,7 @@ REQUEUE = ('to go on with the story, run {queue}. When you do not want its work,
            '{log}, then run {remove}')
 PUBLISH = ('open the final pull request with {publish}. When you do not want the work, look at the commits '
            'with {log}, then run {remove}')
-WAITS = ('queued', 'failed', 'blocked')  # the states of a story that a requeue takes
+UNDER_WAY = ('running', 'merging')  # a requeue takes such a story only after it is `failed`
 
 
 class Piece(NamedTuple):
@@ -226,8 +226,9 @@ def needs_owner(info, piece):
     branch that the recorded final request still needs."""
     if info.get('state') not in (DONE, *STOP_STATES) or not piece.left:
         return False
-    return not (is_final(info, piece) and piece.code == flowclean.REQUEST and recorded_final(info)['url']
-                and not flowreopen.saw_merge(info))
+    final = recorded_final(info)
+    expected = piece.kind in (EPIC, RUN) and piece.branch == final['branch'] and final['url']
+    return not (expected and piece.code == flowclean.REQUEST and not flowreopen.saw_merge(info))
 
 
 def words(info, tasks, piece):
@@ -282,7 +283,16 @@ def waits_for_requeue(info, piece):
     """True for the work of a story that only a requeue goes on with."""
     step = step_of(info, piece)
     return bool(step) and piece.code in (None, flowclean.OPEN) and not flowreopen.saw_merge(info) \
-        and (step.get('state') or 'queued') in WAITS
+        and step.get('state') != 'done'
+
+
+def requeue_commands(info, sid):
+    """The commands that queue the story sid again, after the ones that it needs."""
+    flow = info['flow']
+    found = [requeue_command(flow, one) for one in queue_order(info, sid)]
+    if info['steps'][sid].get('state') in UNDER_WAY:
+        found.insert(-1, f'AP design step {sid} --flow {flow} --state failed')
+    return found
 
 
 def has_no_request(info, piece):
@@ -298,10 +308,9 @@ def publish_command(info, piece):
         return None
     if piece.kind == EPIC:
         return f"AP design publish --flow {info['flow']}"
-    metas = guard.session_metas()
-    runs = [sid for sid, meta in metas.items()
-            if meta.get('flow') == info['flow'] and meta.get('kind') == 'run' and meta.get('step') is None]
-    return f'AP publish {max(runs, key=lambda sid: guard.age_key(sid, metas[sid]))}' if runs else None
+    run = endpass.newest_run(info)  # a run with no pid never started
+    work = (guard.session_metas().get(run) or {}).get('worktree') or {}
+    return f'AP publish {run}' if run and work.get('branch') in (None, piece.branch) else None
 
 
 def step_text(info, tasks, piece):
@@ -317,11 +326,12 @@ def step_text(info, tasks, piece):
         if piece.code == flowclean.CLOSED:  # `side clean` needs no request
             return 'run {again}'.format(**names)
     if waits_for_requeue(info, piece):
-        queue = ', then '.join(requeue_command(info['flow'], sid) for sid in queue_order(info, piece.id))
-        return REQUEUE.format(queue=queue, **names)
+        return REQUEUE.format(queue=', then '.join(requeue_commands(info, piece.id)), **names)
     if has_no_request(info, piece):
         publish = publish_command(info, piece)
         return PUBLISH.format(publish=publish, **names) if publish else BY_HAND.format(**names)
+    if piece.code == flowclean.REQUEST and not flowreopen.saw_merge(info):
+        return BY_HAND.format(**names)  # the request of the flow is for another branch
     if piece.code == removal.SESSION and not piece.sessions:
         return 'wait until no session works in {folder}, then run {again}'.format(**names)
     return STEPS.get(piece.code, 'run {again}').format(**names)

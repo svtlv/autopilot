@@ -409,7 +409,8 @@ the epic branch and worktree go (SIMPLE: those of the run)                (watch
 that the flow made the work. All other work stays. The final report gives the
 reason and the step of the owner.
 
-- A story that is not `done` and a side task that is not `done` stay.
+- Before the merge of the final request, a story that is not `done` stays.
+- A side task that is not `done` always stays.
 - A stop answer of the user, `flow stop` and `flow pause` start no clean-up.
 - A closed final request, or one that nobody can read, removes nothing more.
 - After the merge of the final request, run `AP --version`. With CLI 1.3.0 or

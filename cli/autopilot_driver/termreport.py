@@ -361,17 +361,16 @@ def cleanup_lines(data):
     merged, and why it stays. A kept one with a row in "Problems" shows only its removed parts."""
     told, lines = {row.get('id') for row in data.get('problems') or []}, []
     for row in data.get('cleanup') or []:
-        gone, kept = [], row['state'] != REMOVED
-        if kept:
-            gone = removed_parts(row)
-            kept = cleanfacts.problem_id(row['subject'], row['branch']) not in told
-            if not (kept or gone):
-                continue
-        state = CLEANUP[row['state']] if kept or row['state'] == REMOVED else ''
+        removed = row['state'] == REMOVED
+        gone = [] if removed else removed_parts(row)
+        shown = removed or cleanfacts.problem_id(row['subject'], row['branch']) not in told
+        if not (shown or gone):
+            continue
+        state = CLEANUP[row['state']] if shown else ''
         lines.append(f"- {where(row['subject'])}: " + joined(
             brief(row['branch']), f"made for {plain(row['made_for'])}", state,
             f"removed: {', '.join(gone)}" if gone else '', MERGED[row['merged']],
-            plain(row['reason']) if kept else ''))
+            plain(row['reason']) if shown else ''))
     return lines
 
 

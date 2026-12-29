@@ -505,15 +505,61 @@ class CleanUp(FlowRepo):
         self.assertIn('branch -D epic/x', row['action'])
 
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
-        for sid in ('20261201-100000-run-a', '20261201-110000-run-b'):
-            folder = common.state_root() / 'sessions' / sid
-            folder.mkdir(parents=True)
-            common.write_json(folder / 'session.json', {'flow': flow, 'kind': 'run'})
+        self.run_session(flow, '20261201-100000-run-a')
+        self.run_session(flow, '20261201-110000-run-b')
+        self.run_session(flow, '20261201-120000-run-c', started=False)
+        self.run_session('another-flow', '20261201-130000-run-d')
         with flows.edit_flow(flow) as info:
             info.update(state='done', run={'branch': 'feature/x', 'path': '/work of/simple'},
                         made=[self.entry('run', 'simple', 'feature/x', keep='request')])
         [row] = report.report_data(flow)['problems']
         self.assertEqual(self.commands(row['action']), [['publish', '20261201-110000-run-b']])
+        # the newest run works on another branch: its publish opens nothing for this one
+        self.run_session(flow, '20261201-140000-run-e', worktree={'branch': 'feature/y'})
+        [row] = report.report_data(flow)['problems']
+        self.assertEqual(self.commands(row['action']), [])
+        self.assertIn('branch -D feature/x', row['action'])
+
+    def run_session(self, flow, sid, started=True, **meta):
+        folder = common.state_root() / 'sessions' / sid
+        folder.mkdir(parents=True)
+        common.write_json(folder / 'session.json', {'flow': flow, 'kind': 'run', **meta})
+        common.write_json(folder / 'state.json', {'pid': 1} if started else {})
+
+    def test_a_run_branch_that_the_request_does_not_cover_is_a_problem(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        with flows.edit_flow(flow) as info:
+            info.update(state='done', run={'branch': 'feature/y', 'path': '/work of/y'},
+                        publish={'pr': PR(5), 'branch': 'feature/x'},
+                        made=[self.entry('run', 'x', 'feature/x', keep='request'),
+                              self.entry('run', 'y', 'feature/y', keep='request')])
+        [row] = report.report_data(flow)['problems']
+        self.assertEqual(row['names'][0], 'feature/y')
+        self.assertEqual(self.commands(row['action']), [])  # a new clean-up keeps it again
+        self.assertIn('branch -D feature/y', row['action'])
+
+    def test_a_story_that_did_not_end_is_queued_again(self):
+        entry = self.entry('story', '2', 's/2', keep='open')
+        queue = ['design', 'step', '2', '--flow', self.flow, '--state', 'queued']
+        failed = [*queue[:-1], 'failed']
+        for state, commands in (('queued', [queue]), ('planning', [queue]),
+                                ('running', [failed, queue]), ('merging', [failed, queue])):
+            with self.subTest(state=state):
+                self.set(steps={'2': {'title': '2', 'state': state, 'depends_on': []}})
+                [row] = self.data(entry)['problems']
+                self.assertEqual(self.commands(row['action']), commands)
+        # no clean-up came to its end: the story still waits
+        self.set(steps={'2': {'title': '2', 'state': 'blocked', 'depends_on': []}})
+        [row] = self.data(self.entry('story', '2', 's/2'))['problems']
+        self.assertEqual(self.commands(row['action']), [queue])
+
+    def test_the_queue_order_names_each_held_up_story_once(self):
+        needs = {'1': ('done', []), '5': ('failed', ['1']), '3': ('blocked', ['5']),
+                 '4': ('blocked', ['5']), '2': ('blocked', ['3', '4', '1'])}
+        self.set(steps={sid: {'title': sid, 'state': state, 'depends_on': deps}
+                        for sid, (state, deps) in needs.items()})
+        [row] = self.data(self.entry('story', '2', 's/2', keep='open'))['problems']
+        self.assertEqual([argv[2] for argv in self.commands(row['action'])], ['5', '3', '4', '2'])
 
     def commands(self, action):
         """Each command of the driver in the action: the parser of the CLI takes it."""
@@ -539,6 +585,9 @@ class CleanUp(FlowRepo):
                 self.assertNotRegex(row['action'], r'[{}]|None')
                 if '/work of/1' in row['action']:
                     self.assertIn("'/work of/1'", row['action'])
+        [row] = self.data(self.entry('story', '1', 's/1', **self.stays('session')))['problems']
+        self.assertIn('wait until no session works in ', row['action'])
+        self.assertEqual(self.commands(row['action']), [again])
         self.assertIn(['stop', '20261201-1-run-a'], self.commands(self.data(self.entry(
             'story', '1', 's/1', sessions=['20261201-1-run-a'],
             **self.stays('session')))['problems'][0]['action']))

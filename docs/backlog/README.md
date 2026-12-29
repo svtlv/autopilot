@@ -85,6 +85,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A Git command that runs past its time limit reads as "no branch", so a story with work stays `queued`.
 - [Remove the report row of a kept branch that the owner deleted by hand](20261229-autopilot-report-row-stays-after-a-manual-delete.md) (P3).
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
+- [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
+  The clean-up does not look again at finished work, so an empty folder that is made again stays.
 
 ## Later (`worth: later`)
 

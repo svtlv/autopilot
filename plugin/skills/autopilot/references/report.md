@@ -335,7 +335,8 @@ Removed names the parts that are gone:
 - a `removed` row: the worktree with its path (when the row has one) and the
   local branch
 - a `kept` or `deliverable` row: the parts in `left` remain. Name the worktree
-  and the local branch only when they are not in `left`, else write "nothing"
+  only when the row has one and `left` does not name it. Name the local branch
+  only when `left` does not name it. With no part to name, write "nothing"
 Do not call a remote branch removed only because `left` does not name it. A row
 can have only the remote branch left.
 

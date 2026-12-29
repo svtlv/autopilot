@@ -135,9 +135,9 @@ stays 1.1.0.
 
 Version 2.18.0 documents one final pull request for each flow. The driver records the
 request and uses it again after a stop, a resume or a restart. A closed request blocks
-a new one, also when you publish by hand: open it again on the host. The flow is `done`
-only after the driver reads the request and proves its base, its head and each story
-merge.
+a new one, also when you publish by hand: open it again on the host. A flow with a
+pull request is `complete` only after the driver reads the request and proves its base,
+its head and each story merge.
 
 `flow rebuild --take-over` lets a new flow continue the integration branch of a paused
 or stopped flow, with the same request. Do this only when you want a new flow. It needs

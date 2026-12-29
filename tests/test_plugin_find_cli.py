@@ -318,7 +318,7 @@ class Commands(TreeCase):
             self.assertIn(text, old.stderr)
 
     def test_where_with_a_cli_inside_the_range_prints_its_path(self):
-        for version in ('1.1.0', '1.2.0', '1.2.3'):
+        for version in (*OLDER, '1.2.3'):
             with self.subTest(version=version):
                 fake = fake_cli(self.bin, version=f'autopilot {version}')
                 done = self.finder('where', folders=[self.bin])
@@ -557,13 +557,6 @@ def instruction_sections():
 class OlderCli(unittest.TestCase):
     """The documents with a CLI that the finder accepts and that is older than 1.3.0."""
 
-    def test_the_older_versions_are_inside_the_accepted_range(self):
-        _, clauses = find_cli.read_range(str(RANGE_FILE))
-        for version in OLDER:
-            with self.subTest(version=version):
-                parsed = find_cli.parse_version(f'autopilot {version}')
-                self.assertEqual(find_cli.state_of(parsed, clauses), 'inside')
-
     def test_each_instruction_has_its_version_check_before_it(self):
         found = instruction_sections()
         self.assertTrue(found)
@@ -599,6 +592,7 @@ class OlderCli(unittest.TestCase):
             self.assertIn(step, body)
 
     def test_no_text_gives_an_epic_clean_up_command_to_an_older_cli(self):
+        checked = older = 0
         for name, title, body, commands in instruction_sections():
             if 'flow cleanup' not in dict(commands):
                 continue
@@ -612,9 +606,12 @@ class OlderCli(unittest.TestCase):
                     if not re.search(r'\bflow cleanup\b', sentence):
                         continue
                     with self.subTest(file=name, section=title, sentence=sentence):
+                        checked += 1
                         self.assertRegex(sentence, r'SIMPLE|1\.3\.0 or newer')
                         if re.search(r'\bolder\b', sentence):
+                            older += 1
                             self.assertNotRegex(sentence, r'(?i)\bepic\b')
+        self.assertTrue(checked and older, 'the test found no sentence to check')
 
     def test_the_reader_finds_a_late_check_a_wrapped_command_and_a_bare_one(self):
         def late(body):

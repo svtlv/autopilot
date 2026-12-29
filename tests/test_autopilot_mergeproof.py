@@ -608,6 +608,36 @@ class Removals(RemovalCase):
         self.stays('other-branch', f'does not have {RUN_BRANCH} checked out')
         self.assertEqual(note.read_text(encoding='utf-8'), 'mine\n')
 
+    def test_a_link_in_a_leftover_folder_keeps_it_and_its_target(self):
+        self.merge_on_host()
+        shutil.rmtree(self.wt)
+        git(self.repo, 'worktree', 'prune')
+        outside = self.wt.with_name('outside')
+        (outside / 'empty').mkdir(parents=True)
+        self.wt.mkdir()
+        try:
+            os.symlink(outside, self.wt / 'link', target_is_directory=True)
+        except OSError:
+            self.skipTest('this system makes no symbolic link')
+        self.stays('other-branch', f'does not have {RUN_BRANCH} checked out')
+        self.assertTrue((self.wt / 'link').is_symlink() and (outside / 'empty').is_dir())
+
+    def test_a_file_that_comes_after_the_look_keeps_the_leftover_folder(self):
+        self.merge_on_host()
+        shutil.rmtree(self.wt)
+        (self.wt / 'logs').mkdir(parents=True)
+        note = self.wt / 'logs' / 'late.log'
+        real = removal.remove_folders
+
+        def late(folder):
+            note.write_text('mine\n', encoding='utf-8')
+            real(folder)
+
+        with mock.patch.object(removal, 'remove_folders', late):
+            out = self.clean()
+        self.assertEqual((out['done'], self.codes()[0]), (False, removal.FAILED))
+        self.assertEqual(note.read_text(encoding='utf-8'), 'mine\n')
+
     def test_a_host_that_cannot_be_read_keeps_all(self):
         self.merge_on_host()
         away = self.remote.with_name('away.git')
