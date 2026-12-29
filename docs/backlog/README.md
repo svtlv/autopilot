@@ -75,8 +75,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Side work that is merged only into this branch stays, and the report calls it not merged.
 - [Give a correct step for side work that is merged into a run branch that the driver never pushed](20261228-autopilot-side-work-in-an-unpushed-run-branch.md) (P3).
   With the publish choice `off`, the side work stays, and the report asks for a merge that is done.
-- [Read a newer final request that the owner merged](20261228-autopilot-newer-merged-final-request-is-not-read.md) (P3).
-  The gate repeats its question when the owner merged the new request before `Try again`.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 - [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).

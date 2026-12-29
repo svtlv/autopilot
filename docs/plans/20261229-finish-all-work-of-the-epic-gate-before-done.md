@@ -204,20 +204,20 @@ head must also be new: a host can report a conflict that Git does not have, and 
 - Modify: `tests/test_autopilot_conductor_epic.py`
 - Delete: `docs/backlog/20261228-autopilot-newer-merged-final-request-is-not-read.md`
 
-- [ ] Add `prhost.newer_merged`: from `listed`, the newest merged request of the branch into the base that opened after the recorded one
-- [ ] When the recorded one is not in the list, use the start of the flow as the age limit
-- [ ] Keep `prhost.find` as it is
-- [ ] In `mergedrequest.look`, move the check of the parts and the proof into one function
-- [ ] When the recorded request lacks a part, run this function on the newer request and use its result
-- [ ] Keep `accept` as the only write, so only a complete request is recorded
-- [ ] Remove "do not merge that request before the flow is done" from `mergedrequest.report` and from the question in `conductasks`
-- [ ] Update "A merged final request" in `driver.md`
-- [ ] Add a test: the owner merges the new request before `Try again`; the flow ends with that request and its proof
-- [ ] Add tests: a request into another base, an older one and a closed one do not count
-- [ ] Add tests: an incomplete newer request names its missing parts; a failed list read counts as a failed read
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Remove the backlog file and its index line
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic`; all must pass
+- [x] Add `prhost.newer_merged`: from `listed`, the newest merged request of the branch into the base that opened after the recorded one
+- [x] When the recorded one is not in the list, use the start of the flow as the age limit
+- [x] Keep `prhost.find` as it is
+- [x] In `mergedrequest.look`, move the check of the parts and the proof into one function
+- [x] When the recorded request lacks a part, run this function on the newer request and use its result
+- [x] Keep `accept` as the only write, so only a complete request is recorded
+- [x] Remove "do not merge that request before the flow is done" from `mergedrequest.report` and from the question in `conductasks`
+- [x] Update "A merged final request" in `driver.md`
+- [x] Add a test: the owner merges the new request before `Try again`; the flow ends with that request and its proof
+- [x] Add tests: a request into another base, an older one and a closed one do not count
+- [x] Add tests: an incomplete newer request names its missing parts; a failed list read counts as a failed read
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Remove the backlog file and its index line
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_conductor_epic`; all must pass
 
 ### Task 6: A manual `design publish` does not pass the gate
 

@@ -30,8 +30,9 @@ Rules:
   to it (`epicsync`). No question asks for them. Never a rebase, a force push, a write to the base
   or a merge of the final request.
 - Before the base comes in and before a publish, the gate reads the recorded final request
-  (`mergedrequest.take`). A merged one gets no base merge and no new request (`merged`). A request
-  whose checks read `closed` is read the same way, because it can be merged without the head.
+  (`mergedrequest.take`). A merged one gets no base merge and no new request (`merged`). When it
+  lacks a part, a newer merged request of the branch counts. A request whose checks read `closed` is
+  read the same way, because it can be merged without the head.
 - The final request is the virtual story `epic` (`epicstory`): its record in `conductor.json` holds
   the `fix` cycles of the two events and the field `ci` ({url, t, sha}: the head of the branch that
   the gate waits for). The checks are in the CI record of this commit (`cicommit`), as for a story and
@@ -558,8 +559,8 @@ def no_proof(conductor, pr, sha, entry):
 
 
 def merged(conductor, found):
-    """The recorded final request is merged (`mergedrequest.take`): a complete one ends the flow at
-    `ready`, and one that lacks a part gets its problem and the question `epic-user`."""
+    """The recorded final request, or a newer one, is merged (`mergedrequest.take`). A complete one ends
+    the flow at `ready`. One that lacks a part gets its problem and the question `epic-user`."""
     flow = conductor.flow
     save_epic(flow, synced=None)  # the next pass reads the request again
     if found.parts:

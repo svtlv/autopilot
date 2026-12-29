@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -577,6 +578,7 @@ class Requests:
         self.no_drafts = None  # the output of each create of a draft
         self.ready_refusals, self.text_refusals = [], []
         self.view_errors = []  # the output of each read of one request that fails
+        self.list_errors = []  # the same for each read of the list; '' for one that works
 
     def add(self, url, draft=False, state='open'):
         self.rows.append({'url': url, 'draft': draft, 'state': state, 'base': None, 'body': ''})
@@ -585,11 +587,11 @@ class Requests:
         if github:
             return {'url': row['url'], 'state': row['state'].upper(), 'baseRefName': row['base'],
                     'isDraft': row['draft'], 'headRefOid': row.get('head') or self.head(),
-                    'isCrossRepository': False,
+                    'isCrossRepository': False, 'createdAt': row.get('created'),
                     'body': row['body']}
         return {'web_url': row['url'], 'state': {'open': 'opened'}.get(row['state'], row['state']),
                 'target_branch': row['base'], 'draft': row['draft'],
-                'sha': row.get('head') or self.head(),
+                'sha': row.get('head') or self.head(), 'created_at': row.get('created'),
                 'source_project_id': 1, 'target_project_id': 1}
 
     def of(self, word):
@@ -611,7 +613,11 @@ class Requests:
         if argv[1] not in ('pr', 'mr'):
             return None
         if verb == 'list':
-            return 0, json.dumps([self.shown(row, github) for row in self.rows])
+            error = self.list_errors.pop(0) if self.list_errors else ''
+            if error:
+                return 1, error
+            return 0, json.dumps([self.shown(row, github) for row in self.rows
+                                  if not row.get('unlisted')])
         if verb == 'view' and (not github or argv[-1].startswith(prhost.GH_FIELDS)):
             if self.view_errors:
                 return 1, self.view_errors.pop(0)
@@ -1447,8 +1453,8 @@ class MergedRequest(ProofCase):
         self.assertEqual(found['names'],
                          [item, old, old.replace('designs/', 'designs/completed/')])
         self.assertIn(f'AP design publish --flow {self.flow}', found['action'])
-        for text in (found['action'], q['question']):  # only an open request replaces the record
-            self.assertIn('before the flow is done', text)
+        for text in (found['action'], q['question']):  # the gate also finds a merged new request
+            self.assertNotIn('do not merge', text.lower())
 
     def test_a_merged_head_that_deleted_the_design_lacks_the_design_move(self):
         row = self.merge_on_host()
@@ -1479,6 +1485,98 @@ class MergedRequest(ProofCase):
         self.head_checks(run_check('SUCCESS'))
         self.is_done(self.settle())
         self.assertEqual((self.flow_proof()[1]['url'], len(self.requests.creates)), (url, 1))
+
+    def opened(self, age):
+        """The time of the host, age minutes after the start of the flow."""
+        return time.strftime('%Y-%m-%dT%H:%M:%SZ',
+                             time.gmtime(flows.load_flow(self.flow)['created'] + 60 * age))
+
+    def request(self, number, age, **fields):
+        """One more merged request of the epic branch on the host (age: see `opened`); its row."""
+        self.requests.add(f'{Requests.GH}{number}', state='merged')
+        row = self.requests.rows[-1]
+        row.update({'base': self.branch, 'created': self.opened(age), **fields})
+        return row
+
+    def lacks_a_story(self):
+        """The recorded request merged before the last work of story 3. (Its row, its head.)"""
+        row = self.merge_on_host()
+        old = row['head']
+        row['created'] = self.opened(10)
+        self.merged(self.git.work({'late.txt': 'x\n'}), '3')
+        self.head_checks(run_check('SUCCESS'), state='MERGED')
+        return row, old
+
+    def recorded(self):
+        info = flows.load_flow(self.flow)
+        return info['requests'][autopilot_epicgit.BRANCH]['url']
+
+    def test_a_new_request_that_the_owner_merged_before_try_again_ends_the_flow(self):
+        self.lacks_a_story()
+        q = self.asks_for_parts()
+        new = self.request(200, 20, head=self.git.remote_head())
+        autopilot_epicgit.git(self.repo, 'merge', '-q', '--no-ff', '-m', 'merge the new request',
+                              new['head'])
+        autopilot_epicgit.git(self.repo, 'push', '-q', 'origin', self.branch)
+        before = self.untouched()
+        self.answer(q, TRY_AGAIN)
+        self.is_done(self.settle())
+        info = flows.load_flow(self.flow)
+        proof = self.flow_proof()[1]
+        self.assertEqual((proof['url'], proof['head'], sorted(proof['stories'])),
+                         (new['url'], new['head'], ['1', '2', '3']))
+        self.assertEqual((self.recorded(), info['epic']['pr'], info['result'], self.untouched()),
+                         (new['url'], new['url'], 'complete', before))
+        self.assertEqual([row for row in retry.problems(self.flow).values()
+                          if row['state'] == retry.OPEN], [])
+
+    def test_only_a_newer_merged_request_into_the_base_takes_the_place_of_the_recorded_one(self):
+        row, _ = self.lacks_a_story()
+        whole = self.git.remote_head()
+        rows = self.requests.rows
+        for name, more, wanted in (
+                ('another base', [(200, 20, {'base': 'release'})], None),
+                ('older than the recorded one', [(8, 5, {})], None),
+                ('closed', [(200, 20, {'state': 'closed'})], None),
+                ('the newest one', [(201, 30, {}), (200, 20, {'head': row['head']})], 201)):
+            with self.subTest(name):
+                del rows[1:]
+                for number, age, fields in more:
+                    self.request(number, age, **{'head': whole, **fields})
+                found = mergedrequest.look(self.flow, flows.load_flow(self.flow))
+                self.assertEqual((found.url, not found.parts), (
+                    f'{Requests.GH}{wanted}' if wanted else row['url'], bool(wanted)))
+        row['unlisted'] = True  # the start of the flow is the limit then
+        for age, wanted in ((-5, row['url']), (5, f'{Requests.GH}200')):
+            with self.subTest('the recorded one is not in the list', age=age):
+                del rows[1:]
+                self.request(200, age, head=whole)
+                self.assertEqual(mergedrequest.look(self.flow, flows.load_flow(self.flow)).url,
+                                 wanted)
+
+    def test_a_newer_merged_request_that_lacks_a_part_names_its_own_parts(self):
+        row, old = self.lacks_a_story()
+        row['head'] = flows.load_flow(self.flow)['steps']['1']['merged_sha']  # before the move
+        q = self.asks_for_parts()
+        self.assertIn(mergedrequest.DESIGN_MOVE, q['question'])
+        new = self.request(200, 20, head=old)  # it has the move, and not the work of story 3
+        self.answer(q, TRY_AGAIN)
+        self.assertIsNone(self.step())  # the answer
+        question = self.asks_for_parts()['question']
+        self.assertIn('the merge of these stories: 3', question)
+        self.assertNotIn(mergedrequest.DESIGN_MOVE, question)
+        found = self.open_problem()  # the one of the older request is solved
+        self.assertIn(new['url'], found['action'])
+        self.assertEqual(self.recorded(), row['url'])  # only a complete request is recorded
+
+    def test_a_failed_read_of_the_newer_requests_is_a_failed_read_of_the_request(self):
+        self.lacks_a_story()
+        before = self.untouched()
+        # the first list of each read is the one of `find`
+        self.requests.list_errors += ['', 'HTTP 502: Bad Gateway'] * 2
+        self.assertIsNone(self.go(2))
+        self.assertEqual((self.epic_ask()[0], self.untouched(), len(self.open_problem()['tries']),
+                          self.requests.list_errors), ('epic-publish', before, 2, []))
 
     def test_a_dirty_worktree_ends_the_flow_with_no_worktree_problem_and_no_question(self):
         self.merge_on_host()

@@ -3,10 +3,10 @@ the text, and the record of each request in `flow.json`.
 
 `remember` keeps the identity of a request in `requests[<branch>]` of flow.json. `find` reads
 this record before anybody opens a request, so a closed or merged request is not opened again.
+`newer_merged` finds a request that the owner merged after the recorded one (`mergedrequest`).
 `final_request` is the one guarded create of the final request of a flow: a create that a kill
 left at work ends before anybody looks the request up again.
-`proof` reads a request once and says if it proves the final request of a flow: the flow is done
-only with this proof.
+`proof` says from one read if a request proves the end of a flow: only then the flow is done.
 `merged_request` reads the recorded request of merged work: its head commit is a merge proof of the
 clean-up (`mergeproof`).
 `temporary` says which error of the host or of Git can end with time.
@@ -200,6 +200,20 @@ def find(flow, folder, host, branch, url):
     start = math.floor(info['created']) if info.get('created') is not None else None
     later = [(at, request) for request, at in others
              if at is not None and start is not None and at >= start]
+    return max(later, key=lambda pair: pair[0])[1] if later else None
+
+
+def newer_merged(flow, folder, host, branch, url, base, recorded):
+    """The newest merged request of branch into base that opened after the one at recorded, or None.
+    The start of flow is the limit when the host does not list that one. PrLookupError: see `find`."""
+    others = listed(folder, host, branch, url)
+    since = next((at for request, at in others if request['url'] == recorded), None)
+    if since is None:
+        created = (load_flow(flow) or {}).get('created')
+        since = math.inf if created is None else math.floor(created)  # whole seconds, as in `find`
+    later = [(at, request) for request, at in others if at is not None and at >= since
+             and request['url'] != recorded and request['state'] == 'merged'
+             and request['base'] == base]
     return max(later, key=lambda pair: pair[0])[1] if later else None
 
 

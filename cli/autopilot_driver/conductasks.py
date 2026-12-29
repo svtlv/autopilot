@@ -139,8 +139,7 @@ def epic_text(why, flow, parts=''):
     if why == MERGED_PARTS:
         return (f'The final pull request of the epic of flow {flow} is merged, but it lacks a part: '
                 f'{parts}. Run `AP design publish --flow {flow}`, open a new request of the epic '
-                'branch on the host, then answer `Try again`. Do not merge the new request '
-                'before the flow is done. Stop the flow, or try again?')
+                'branch on the host, then answer `Try again`. Stop the flow, or try again?')
     if why in (CI, MERGE):
         return epic_fix_text(why, flow)
     if why == UNPROVED:
