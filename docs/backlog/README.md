@@ -87,6 +87,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A committed removal of a ticked plan makes the story `planning`, so finished work can run again.
 - [Stop `flow rebuild` when a Git check of a story branch gives no answer](20261228-autopilot-rebuild-reads-a-git-timeout-as-no-branch.md) (P3).
   A Git command that runs past its time limit reads as "no branch", so a story with work stays `queued`.
+- [Remove the report row of a kept branch that the owner deleted by hand](20261229-autopilot-report-row-stays-after-a-manual-delete.md) (P3).
+  The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 
 ## Later (`worth: later`)
 
