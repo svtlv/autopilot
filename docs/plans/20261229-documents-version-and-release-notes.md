@@ -71,22 +71,22 @@ This plan documents the pause, the resume, the one final request and the clean-u
 - Modify: `plugin/skills/autopilot/references/orchestrator.md`
 - Modify: `tests/test_plugin_contract.py`
 
-- [ ] Add a "Pause and Resume a Flow" part to `control.md`. It covers `AP flow pause`, `AP flow resume`, the states, and what each one keeps. It also covers the sessions that a resume continues.
-- [ ] Put a version rule in that part: run `AP --version` first. With a CLI older than 1.3.0 (1.1.0 and 1.2.0), show the upgrade step of `install.md`. Give no fallback for a pause of the whole flow: `AP stop <session> --after-task` lets the conductor start other stories.
-- [ ] Change the "Mid-Run Requests" rows:
+- [x] Add a "Pause and Resume a Flow" part to `control.md`. It covers `AP flow pause`, `AP flow resume`, the states, and what each one keeps. It also covers the sessions that a resume continues.
+- [x] Put a version rule in that part: run `AP --version` first. With a CLI older than 1.3.0 (1.1.0 and 1.2.0), show the upgrade step of `install.md`. Give no fallback for a pause of the whole flow: `AP stop <session> --after-task` lets the conductor start other stories.
+- [x] Change the "Mid-Run Requests" rows:
   - "continue" for a paused or stopped flow uses `flow resume`.
   - "continue" for one stopped run of an active flow uses `AP resume <session>`.
   - "pause" for the whole flow uses `flow pause`.
-- [ ] Remove the text that a stopped flow does not start again. A new flow starts only when the owner asks.
-- [ ] Say the same rule in "Step 0" and "Step 5" of `SKILL.md`, with the version check.
-- [ ] In Step 0, use `AP flow list` without `--active` to find paused and stopped flows by `state`. In `flowlist.py`, `flow_activity` excludes a paused flow and ignores the unfinished stories of a held flow.
-- [ ] In "Watch the Flow" of `orchestrator.md`, make `FLOW ... → paused` an end of the watch: do not run `flow next` again. After the owner resumes the flow with `flow resume`, start the watch again.
-- [ ] Add the one-final-request rule to `control.md`. The owner merges only the final request into the base branch. The driver merges each story request into `epic/<slug>`.
-- [ ] Add the clean-up sequence to `control.md`, from "Clean-up of Merged Work" in `driver.md`, with a diagram and a **Note:**. It says when the driver removes story work, side work and epic work (or the run of a SIMPLE flow). Give the version check, and no epic clean-up command for an older CLI.
-- [ ] Update "Stop the Flow" and "Reattach" in `orchestrator.md`, with the version check.
-- [ ] Add the `CONTRACT` entry for `flow pause`. Add a run step if the sandbox can run it, else a parse entry with its reason.
-- [ ] Keep `SKILL.md` lean.
-- [ ] Run `python3 -m unittest tests.test_plugin_contract` and `python3 scripts/validate_plugins.py`. Both must pass.
+- [x] Remove the text that a stopped flow does not start again. A new flow starts only when the owner asks.
+- [x] Say the same rule in "Step 0" and "Step 5" of `SKILL.md`, with the version check.
+- [x] In Step 0, use `AP flow list` without `--active` to find paused and stopped flows by `state`. In `flowlist.py`, `flow_activity` excludes a paused flow and ignores the unfinished stories of a held flow.
+- [x] In "Watch the Flow" of `orchestrator.md`, make `FLOW ... → paused` an end of the watch: do not run `flow next` again. After the owner resumes the flow with `flow resume`, start the watch again.
+- [x] Add the one-final-request rule to `control.md`. The owner merges only the final request into the base branch. The driver merges each story request into `epic/<slug>`.
+- [x] Add the clean-up sequence to `control.md`, from "Clean-up of Merged Work" in `driver.md`, with a diagram and a **Note:**. It says when the driver removes story work, side work and epic work (or the run of a SIMPLE flow). Give the version check, and no epic clean-up command for an older CLI.
+- [x] Update "Stop the Flow" and "Reattach" in `orchestrator.md`, with the version check.
+- [x] Add the `CONTRACT` entry for `flow pause`. Add a run step if the sandbox can run it, else a parse entry with its reason.
+- [x] Keep `SKILL.md` lean.
+- [x] Run `python3 -m unittest tests.test_plugin_contract` and `python3 scripts/validate_plugins.py`. Both must pass.
 
 ### Task 3: The driver reference
 

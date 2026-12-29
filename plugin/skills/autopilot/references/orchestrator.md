@@ -139,7 +139,8 @@ local", "open it as a draft"), record it at once with
 
 Run `AP flow next --flow <flow>` in the background (Bash timeout
 7200000 ms) and end the turn. Run it again after each return. It holds
-the flow watcher lease and returns when the flow needs the chat. Routine
+the flow watcher lease and returns when the flow needs the chat. Do not run
+it again after `FLOW done` or after a `FLOW ... → paused` line. Routine
 updates (task, review and plan rounds, commits) come together: with the next
 important event, or after 30 minutes ("Grouped Updates" in `driver.md`).
 
@@ -184,6 +185,7 @@ sentences are below it. The question is the last part.
 | `LIMIT (...)` | Arm the wake-up before the turn ends ("The Wake Path"). Ask nothing, also for a far reset: the driver waits and goes on at the reset. The line is outside the block. |
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
+| `FLOW ... → paused` | The flow is paused, and the watch ends: do not run `flow next` again. Tell the user that "continue" resumes the flow. When the owner asks, run `AP --version` first. With CLI 1.3.0 or newer, run `AP flow resume --flow <flow>`, then start the watch again ("Pause and Resume a Flow" in `control.md`). A side task that still runs gives its result through the notification of its subagent. The line is outside the block. |
 | `FLOW stopping → stopped` | The flow stopped. Write the final report, with the `owner_actions` and the `problems` of `AP report` ("End the Flow"). The line is outside the block. |
 | `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
 | `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases, with the `owner_actions` and the `problems` of `AP report`. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
@@ -640,6 +642,19 @@ On "stop", run `AP flow stop --flow <flow>`. On "stop after the current
 task", add `--after-task`. The conductor stops its sessions and ends. See
 "Stop a Whole Flow" in `control.md`.
 
+For "pause" or "continue" of the whole flow, run `AP --version` first. Both
+need CLI 1.3.0 or newer:
+
+| The user says | Do |
+|---|---|
+| "pause" | `AP flow pause --flow <flow>`, then watch until `FLOW ... → paused` |
+| "continue", for a paused or stopped flow | `AP flow resume --flow <flow>`, then `AP flow next --flow <flow>` |
+
+**Note:** with an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI",
+and no other command. Start a new flow only when the owner asks. See "Pause
+and Resume a Flow" in `control.md`.
+
 ## Reattach
 
 A new chat finds the flows of the repository with `AP flow list --active`
@@ -652,6 +667,13 @@ after a lost network: run `AP flow recover --flow <flow>` first ("Sleep and
 Network Loss" in `recovery.md`). The line `(its conductor stopped)` comes
 after `conductor_retries` (5 by default) restarts of the conductor with no
 progress. The driver then ends the flow ("Recover the Flow").
+
+The `--active` list has no paused or stopped flow. `AP flow list` without
+`--active` shows each flow with its `state`. Do nothing with a `paused` or
+`stopped` flow until the owner says "continue". Then run `AP --version` first.
+With CLI 1.3.0 or newer, run `AP flow resume --flow <flow>`, then
+`AP flow next --flow <flow>`. With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md).
 
 When a flow that must exist is not in the list, its state can be lost.
 Follow "A Lost State Folder" in `recovery.md`: a flow command with its ID

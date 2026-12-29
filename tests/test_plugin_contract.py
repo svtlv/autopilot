@@ -205,10 +205,10 @@ def parse(why, options=()):
 # the commands that the test runs: a `parse` entry for one of them is refused
 RUN_COMMANDS = {
     ('--version',), ('flow', 'start'), ('flow', 'list'), ('flow', 'next'), ('flow', 'kind'),
-    ('flow', 'stop'), ('flow', 'status'), ('question', 'add'), ('question', 'shown'),
-    ('question', 'answer'), ('question', 'list'), ('question', 'extend'), ('change', 'add'),
-    ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'), ('side', 'show'),
-    ('side', 'done'), ('side', 'clean'),
+    ('flow', 'pause'), ('flow', 'stop'), ('flow', 'status'), ('question', 'add'),
+    ('question', 'shown'), ('question', 'answer'), ('question', 'list'), ('question', 'extend'),
+    ('change', 'add'), ('change', 'show'), ('change', 'list'), ('side', 'start'), ('side', 'list'),
+    ('side', 'show'), ('side', 'done'), ('side', 'clean'),
     ('backlog', 'add'), ('design', 'check'), ('config-show',), ('config-summary',),
     ('config-init',), ('config-set',), ('config-unset',), ('config-changes',), ('layout',),
     ('place',), ('policy',), ('catalog',), ('plan-rev',), ('list',), ('log',), ('watch-status',),
@@ -295,6 +295,8 @@ CONTRACT = {
                                 'question', 'closed', 'steps_changed', 'lost', 'lapsed',
                                 'wake_due', 'wake_to_arm', 'waiting_for_you', 'open_questions'],
                           text=['flow {flow} · simple · stage plan', 'NO NEWS']),
+    ('flow', 'pause'): run(['--flow', '--reason'], **{'': [
+        'flow', 'sessions', 'state', 'next']}),
     ('flow', 'publish-choice'): parse('records the publish choice of a flow: the conductor reads '
                                       'it', ['--flow']),
     ('flow', 'rebuild'): parse(f'{LIVE}: rebuilds a lost flow from its Git branches',
@@ -529,6 +531,9 @@ STEPS = [
     ap_step(('flow', 'list'), '', lambda s: ['flow', 'list']),
     ap_step(('hook',), 'session_start', lambda s: ['hook', 'session-start'], stdin=True,
             before=lambda test, s: test.unwatched_flow(s)),
+    # the second flow, which has a claim and no session: the first one goes on with the steps
+    ap_step(('flow', 'pause'), '', lambda s: ['flow', 'pause', '--flow', s.hooked, '--reason',
+                                              'the contract test pauses it']),
     ap_step(('side', 'start'), '', lambda s: ['side', 'start', '--flow', s.flow, '--brief-file',
                                               str(s.brief), '--host', 'claude']),
     ap_step(('side', 'list'), '', lambda s: ['side', 'list', '--flow', s.flow]),
