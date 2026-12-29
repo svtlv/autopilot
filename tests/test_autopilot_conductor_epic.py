@@ -1711,6 +1711,13 @@ class BaseLimit(GateCase):
         self.is_done(self.settle())
         self.assertEqual(self.merge_commits(), 2)
 
+    def test_with_no_retries_the_base_comes_in_one_time(self):
+        autopilot_fence.limits(self, retries=0)
+        self.assertEqual([self.move() for _ in range(3)], [1, 1, 1])
+        self.assertEqual(self.git.remote_head(), self.git.head())
+        [note] = self.notes(conductepic.LAST_HEAD)
+        self.assertEqual(note['reason'], self.git.head())
+
     def test_a_kill_after_the_merge_still_counts_it_and_the_restart_pushes_it(self):
         def crash(point):
             if point == 'epic-sync.merged':

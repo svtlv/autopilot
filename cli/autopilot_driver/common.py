@@ -452,8 +452,11 @@ def one_line(text):
 
 
 def log_decision(sdir, **entry):
-    append_jsonl(Path(sdir) / 'decisions.jsonl',
-                 {'t': time.strftime('%Y-%m-%d %H:%M:%S'), **entry})
+    """Append one line to the log of a flow or session folder; a lost log comes back first."""
+    path = Path(sdir) / 'decisions.jsonl'
+    if not path.exists():
+        on_lost(path)
+    append_jsonl(path, {'t': time.strftime('%Y-%m-%d %H:%M:%S'), **entry})
 
 
 class LockTimeout(TimeoutError):
@@ -518,10 +521,8 @@ def _take_over(path, seen):
     except OSError:
         pass
     finally:
-        try:
+        with contextlib.suppress(OSError):
             guard.unlink()
-        except OSError:
-            pass
     return False
 
 

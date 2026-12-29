@@ -982,7 +982,7 @@ starts it again. With the shipped values, 3 runner tries and their 2 delays take
 | `host_retries` | Failed reads in a row. A good read starts the count again. The CI record of the commit holds it, not `retry.json` |
 | `runner_retries` | New starts of one CI job of one commit. The cause in `retry.json` is the commit with a hash of the run and the job name |
 | `fix_retries` | New attempts of one fix cycle. Each fix makes a new commit with its own `ci_wait` |
-| `retries` | Also the new heads in a row that the final request gets only from its base ("The epic step") |
+| `retries` | Also the new heads in a row that the final request gets only from its base, but at least 1 ("The epic step") |
 
 **The long waits of a session.** A wait for a usage limit, a login or the network
 has one end. `lost` in `state.json` keeps the time of the first loss of each kind
@@ -2796,9 +2796,16 @@ request** line with `ready to merge`, or with the last line and its reason.
    pushes it. A conflict is a cycle `merge-conflict`. A lost network waits. A
    temporary server error gets new tries ("The publish and its request"). The
    last one, or another refusal, asks `epic-publish`.
-   Each merge gives a new head with new checks. So after `retries` merges in a
-   row the base stays out, and the gate judges the last head. Git holds the
-   count (`epicsync.base_merges`). A fix and `Try again` start it again.
+   Each merge gives a new head with new checks. So the merges of the base in a
+   row have a limit (`retry.base_limit`):
+
+   | `retries` | Merges of the base in a row |
+   |---|---|
+   | 0 | 1: with no merge, the request stays behind its base |
+   | 1 to 50 | the value of `retries` (2 by default) |
+
+   After the last one the base stays out, and the gate judges the last head. Git
+   holds the count (`epicsync.base_merges`). A fix and `Try again` start it again.
 3. `design publish` runs until the request is open and proved ("The Proof of the Request"), with
    the text of `conductpr.py`, no model and `close=False` (`steps.publish_epic`), so the publish
    does not end the flow.
@@ -3342,6 +3349,10 @@ restores this file only, under the restore lock). `common` and `journal` never
 import `mirror`. A line of a log is appended to the mirror log, so a new
 short log never replaces the long one. A mirror error never fails the
 state write.
+
+A lost `decisions.jsonl` comes back before `retry` reads the problem notes and
+before `common.log_decision` appends a line. So a new line never starts a new
+log without the old lines. The log then gets one `recovery` note.
 
 The `decision.json` of one decision can be missing or damaged while `flow.json`
 exists. `decidelost` then calls `mirror.restore_record`, when the tries of the

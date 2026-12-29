@@ -28,8 +28,8 @@ Rules:
 - The remote epic branch can be ahead (a user pressed "Update branch" on the host): the worktree
   takes it as a fast-forward first, so the push is never refused for it.
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
-  merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after the
-  common `retries`.
+  merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after
+  `retry.base_limit`: the common `retries`, but at least 1.
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again. After
   `network_wait`, it is a `FlowError`.
 

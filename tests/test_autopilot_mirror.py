@@ -27,8 +27,8 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductlaunch, conductpush, conductrec, decidestore, epicdirty, epicmerge,
-    epicsync, finalpr, flowresume, flows, gitlock, guard, mirror, prhost, publish, rebuild, side,
-    steps, supervisor, takeover, watch, worktree)
+    epicsync, finalpr, flowresume, flows, gitlock, guard, mirror, prhost, publish, rebuild, retry,
+    side, steps, supervisor, takeover, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -160,6 +160,58 @@ class OwnerStopMark(MirrorRepo):
         flows.load_flow(flow)  # the flow and its sessions come back from the mirror
         self.assertEqual((guard.owner_stopped(kept), guard.owner_stopped(cancelled)),
                          (True, False))
+
+
+class FlowLog(MirrorRepo):
+    """A lost `decisions.jsonl` comes back before the driver reads it or appends to it."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = unittest.mock.patch.object(common, 'LOCK_WAIT_S', 1)  # a lock taken twice fails
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.flow = flows.start_flow('simple', 'build it', str(self.repo))['flow']
+        self.folder = common.flow_dir(self.flow)
+        self.log = self.folder / 'decisions.jsonl'
+
+    def texts(self, folder=None):
+        return [d['text'] for d in common.read_jsonl((folder or self.folder) / 'decisions.jsonl')]
+
+    def test_an_open_problem_is_read_after_the_log_is_lost(self):
+        retry.problem(self.flow, 'ci', '1', 'abc', 'checks failed')
+        before = self.texts()
+        self.log.unlink()
+        self.assertEqual([p['state'] for p in retry.problems(self.flow).values()], [retry.OPEN])
+        self.assertEqual(self.texts(),
+                         before + ['restored decisions.jsonl from the state mirror'])
+
+    def test_a_new_line_keeps_the_old_lines_of_a_lost_log(self):
+        for folder in (self.folder, self.new_session(self.flow)):
+            with self.subTest(folder.parent.name):
+                common.log_decision(folder, kind='note', by='autopilot', text='old')
+                before = self.texts(folder)
+                (folder / 'decisions.jsonl').unlink()
+                common.log_decision(folder, kind='note', by='autopilot', text='new')
+                self.assertEqual(self.texts(folder), before + [
+                    'restored decisions.jsonl from the state mirror', 'new'])
+
+    def test_the_note_of_another_lost_file_restores_the_log_too(self):
+        retry.problem(self.flow, 'ci', '1', 'abc', 'checks failed')
+        before = self.texts()
+        self.log.unlink()
+        (self.folder / retry.TRIES_FILE).unlink()
+        self.assertEqual(len(retry.problems(self.flow)), 1)
+        self.assertTrue((self.folder / retry.TRIES_FILE).is_file())
+        self.assertEqual(self.texts(), before + ['restored decisions.jsonl from the state mirror',
+                                                 'restored retry.json from the state mirror'])
+
+    def test_a_log_that_does_not_come_back_is_asked_for_one_time(self):
+        common.log_decision(self.folder, kind='note', by='autopilot', text='old')
+        self.log.unlink()
+        with unittest.mock.patch.object(mirror, '_restore_log') as restore:  # it writes nothing
+            common.log_decision(self.folder, kind='note', by='autopilot', text='new')
+        restore.assert_called_once()
+        self.assertEqual(self.texts()[-1], 'new')
 
 
 class DecisionRecord(MirrorRepo):

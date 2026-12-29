@@ -52,7 +52,8 @@ DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder
 _checkouts = {}  # current folder: the common Git folder of its repository
-_busy = threading.local()  # set while a restore writes: it is no news for the mirror
+# on: set while a restore writes (it is no news for the mirror); path: the file that `lost` restores
+_busy = threading.local()
 
 
 def _root():
@@ -254,6 +255,17 @@ def _source(kind, folder):
     return target if target and (target / MIRRORED[kind][0]).is_file() else None
 
 
+def _restore_log(src, dest):
+    """Copy a lost log back, or one that is shorter than its mirror, under the lock of the log: no
+    line that another process appends at this moment is lost. True when it wrote the log."""
+    common.make_dirs(dest.parent)
+    with common.file_lock(dest.with_name(dest.name + '.lock')):
+        if dest.is_file() and dest.stat().st_size >= src.stat().st_size:
+            return False
+        common.atomic_write(dest, src.read_bytes())
+    return True
+
+
 def _restore_files(kind, source, folder):
     """Copy the lost files of one folder back; returns how many."""
     count = 0
@@ -262,11 +274,8 @@ def _restore_files(kind, source, folder):
         for rel in _records(kind, source):
             src, dest = source / rel, folder / rel
             if rel.endswith('.jsonl'):
-                common.make_dirs(dest.parent)
-                with common.file_lock(dest.with_name(dest.name + '.lock')):
-                    if dest.is_file() and dest.stat().st_size >= src.stat().st_size:
-                        continue
-                    common.atomic_write(dest, src.read_bytes())
+                if not _restore_log(src, dest):
+                    continue
             elif dest.exists():
                 continue
             else:
@@ -341,29 +350,47 @@ def missing(folder):
 
 def lost(path):
     """Restore one lost mirrored file of a flow or session folder that has its identity file
-    (`restore` does nothing for such a folder); True when the file is there now."""
+    (`restore` does nothing for such a folder); True when the file is there now.
+
+    `log_decision` calls this for a lost log, also for the note of the restore. So the note comes
+    after restore.lock is free (it is not reentrant), and a call for the file that this thread
+    restores now does nothing. The note of another file can restore a lost log first."""
     with contextlib.suppress(Exception):  # no restore: the caller reads no file
         path = Path(os.path.abspath(path))
-        found = _locate(path)
-        if found is None:
+        outer = getattr(_busy, 'path', None)
+        if getattr(_busy, 'on', False) or path == outer:
             return False
-        kind, folder, rel = found
-        source = _source(kind, folder)
-        if source is None or not (source / rel).is_file():
-            return False
-        with common.file_lock(source.parents[1] / 'restore.lock'):
-            if path.exists():  # another process restored it meanwhile
-                return True
-            _busy.on = True
-            try:
-                common.atomic_write(path, (source / rel).read_bytes())
-            finally:
-                _busy.on = False
-        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
-                            text=f'restored {rel} from the state mirror',
-                            reason=f'{rel} was missing in the state folder')
-        return True
+        _busy.path = path
+        try:
+            return _restore_lost(path)
+        finally:
+            _busy.path = outer
     return False
+
+
+def _restore_lost(path):
+    found = _locate(path)
+    if found is None:
+        return False
+    kind, folder, rel = found
+    source = _source(kind, folder)
+    if source is None or not (source / rel).is_file():
+        return False
+    with common.file_lock(source.parents[1] / 'restore.lock'):
+        if path.exists():  # another process restored it meanwhile
+            return True
+        _busy.on = True
+        try:
+            if rel.endswith('.jsonl'):
+                _restore_log(source / rel, path)
+            else:
+                common.atomic_write(path, (source / rel).read_bytes())
+        finally:
+            _busy.on = False
+    common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                        text=f'restored {rel} from the state mirror',
+                        reason=f'{rel} was missing in the state folder')
+    return True
 
 
 def _record_copy(path, flow, did):
