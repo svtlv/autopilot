@@ -58,6 +58,36 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.23.0
+
+Version 2.23.0 documents the last look at the final pull request of an epic. The driver
+reads the request again directly before the flow is `done`.
+
+```
+the request can merge ─► a new commit on the base or the epic branch? ── yes ─► take it, new checks
+                              │ no
+                              ▼
+                         read the conflict and the checks again ── a problem ─► correct it
+                              │ clean                           ── no answer ─► wait
+                              ▼
+                         `ready to merge` ─► flow `done`
+```
+**Note:** each problem goes back to the driver. The driver makes the last look again before
+the flow ends.
+
+| Topic | Before | Now |
+|---|---|---|
+| A conflict or a failed check that comes late | The flow could be `done` with it | The driver corrects it first |
+| The host gives no answer at the end | The driver used the last result | The driver waits and reads again |
+| `retries = 0` in `[limits]` | The base did not come into the epic branch | The base comes in one time |
+| You push a correction to the epic branch | A model could still start for the old commit | The driver takes your commit and reads its checks. For a conflict, your commit must have the newest base |
+| You merge a new final pull request before `Try again` | The driver read only the old one | The driver also reads the newer one |
+| `design publish` by hand | It ended the flow with no look at the checks | It only publishes. The conductor ends the flow |
+| A lost log of the flow | The open problems were not in the report | The log comes back from the copy in the Git folder |
+
+The change is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of the plugin
+stays 1.1.0. An older CLI keeps its old behavior.
+
 ## What Is New in 2.21.0
 
 Version 2.21.0 completes the documents of the pause, the resume, the one final pull
@@ -1431,7 +1461,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.21.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.23.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.3.0`): the Homebrew cask and the install scripts. The commands

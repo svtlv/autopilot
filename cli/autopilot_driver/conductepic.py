@@ -57,9 +57,9 @@ Rules:
   has no network for `network_wait` asks `epic-publish` (`conductpush.offline`).
 - A result with no proof (`ciwait.NO_PROOF`) writes the problem of the final request, and then it
   asks `epic-user` (`no_proof`). At `ready`, the problem is solved.
-- Each merge of the base makes a new head, whose checks start again. After the common `retries`
-  such merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and
-  the driver judges the last head. A fix and `Try again` start this count again: they write the head
+- Each merge of the base makes a new head, whose checks start again. After `retry.base_limit` such
+  merges at the top of the branch (`epicsync.base_merges`), the base comes in no more, and the
+  driver judges the last head. A fix and `Try again` start this count again: they write the head
   into `base_since`. The last look can ask for one more merge (`last_merge`).
 - The final publish and the base merge follow the retry rule (`publishretry`), each with its own
   count: a temporary error gets new tries, and only the last one asks. So the commits of a publish

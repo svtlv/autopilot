@@ -251,14 +251,18 @@ Note: a flow that `flow rebuild` made has a conductor record too. So the takeove
 **Files:**
 - Modify: `AGENTS.md`, `plugin/skills/autopilot/references/driver.md`, `README.md`
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`, `plugin/README.md`
+- Modify: `cli/autopilot_driver/conductepic.py` (docstring only)
 
-- [ ] Add one rule to `AGENTS.md`: each success end of the epic gate does the last look first
-- [ ] In the same rule, name `last_read`, the extra base merge for each end and the wait for no answer
-- [ ] Read `driver.md` for old text about the gate, the merged request and `retries`, and correct it
-- [ ] Raise the plugin version to the next free number in both manifests, each `SKILL.md`, and the table and the diagram of `README.md`
-- [ ] In `plugin/README.md`, add the "What Is New" section of this version and correct the version in the "Status" line
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`; all must pass
+Note: the version is 2.23.0, because the branch of Story 2 already uses 2.22.0. This task changes text
+only, so it has no new test: the unit run and `validate_plugins.py` check the files.
+
+- [x] Add one rule to `AGENTS.md`: each success end of the epic gate does the last look first
+- [x] In the same rule, name `last_read`, the extra base merge for each end and the wait for no answer
+- [x] Read `driver.md` for old text about the gate, the merged request and `retries`, and correct it
+- [x] Raise the plugin version to the next free number in both manifests, each `SKILL.md`, and the table and the diagram of `README.md`
+- [x] In `plugin/README.md`, add the "What Is New" section of this version and correct the version in the "Status" line
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`; all must pass
 
 ### Task 8: Verify the acceptance criteria
 
