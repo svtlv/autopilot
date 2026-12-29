@@ -87,6 +87,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   The clean-up saves no removal by hand, so the report still asks the owner to remove the branch.
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
+- [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md) (P1).
+  After `done`, the chat still corrects conflicts, writes the final report and skips a limited Codex review.
+- [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
+  Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
 
 ## Later (`worth: later`)
 
