@@ -398,6 +398,66 @@ class UsageCase(netcase.WaitCase):
         """The start of each attempt, in seconds after the first one."""
         return [at - CLOCK for at, _argv in self.attempts]
 
+    def run_it(self, reset=None, free=None, sleeps=None, message=None, refuse=None,
+               broken=None, **meta):
+        """Run a session whose runner gets a refusal at each try, until the time `free`. reset:
+        the time that a refusal names; sleeps: {time: how long the machine sleeps then}. All
+        times are seconds after the start. message: a message in the inbox. refuse: the lines of a
+        refusal, in place of the ones of Claude; broken: the break of the external review, in place
+        of one that ends the review and leaves the runner to finish. A runner of a run with no
+        external review is done at its next try. The supervisor."""
+        sup = self.usage(**meta)
+        if message:
+            common.write_json(sup.sdir / 'inbox' / '1.json', message)
+        case, sleeps, self.tries, self.stops = self, dict(sleeps or {}), [], []
+        self.breaks = []
+
+        def claude(sup, t):
+            named = '' if reset is None else case.at(reset - t)
+            sup.scan_line(case.refusal(named))
+            sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude '
+                          'output, waiting 15m0s before retry...')
+
+        def break_review():
+            self.breaks.append(self.clock - CLOCK)
+            if broken:
+                broken(sup)
+            else:
+                sup.proc.rc = sup.proc.returncode = 0
+
+        class Runner(test_autopilot.FakeProc):
+            def poll(self):
+                t = case.clock - CLOCK
+                if self.rc is None and t >= (case.tries[-1] + 15 * MIN if case.tries else 0):
+                    case.tries.append(t)
+                    if sup.state.get('skip_external') or free is not None and t >= free:
+                        sup.scan_line('continuing the task')
+                        self.rc = self.returncode = 0
+                    elif refuse:
+                        refuse(sup)
+                    else:
+                        claude(sup, t)
+                return self.rc
+
+        def kill_child():
+            self.stops.append(self.clock - CLOCK)
+            sup.scan_line('the runner was interrupted')  # its last line is no sign of work
+            sup.proc.rc = sup.proc.returncode = 0
+
+        def sleep(_seconds):
+            self.clock += 5 * MIN + sleeps.pop(self.clock - CLOCK, 0)
+        with mock.patch.object(sup, 'attempt',
+                               lambda: supervisor.core.SupervisorCore.attempt(sup)), \
+                mock.patch.object(sup, 'spawn', lambda: setattr(sup, 'proc', Runner(rc=None))), \
+                mock.patch.object(sup, 'kill_child', kill_child), \
+                mock.patch.object(sup, 'break_external_review', break_review), \
+                mock.patch.object(sup, 'track_progress'), \
+                mock.patch.object(supervisor.core, 'PROGRESS_S', 0), \
+                own_sleep(supervisor.core, sleep):
+            sup.run()
+        self.assertEqual(sup.state['restarts'], [])
+        return sup
+
     def assert_failed(self, sup, reason):
         """It failed on the limit with this reason: the agent has it, and the flow one problem."""
         self.assertEqual((sup.state['status'], sup.state['limit']['handled_by']),
@@ -410,6 +470,227 @@ class UsageCase(netcase.WaitCase):
                          (f'usage:3:{A}', 'open', failed['reason']))
         self.assertIn(f'AP resume {A}', note['action'])
         return note
+
+
+USAGE = "You've hit your usage limit"
+REVIEW = 'codex iteration 1'
+
+
+def rule(text='rule: skip-review'):
+    common.log_decision(common.flow_dir(FLOW), kind='decision', by='user', text=text)
+
+
+def say(sup, *lines):
+    for line in lines:
+        sup.buf += f'{line}\n'
+        sup.scan_line(line)
+
+
+def waits_line(sup, tool='codex', pattern=USAGE, section=REVIEW):
+    """The runner comes to this section and waits there on a limit of this tool."""
+    if sup.state.get('section') != section:
+        say(sup, f'--- {section} ---')
+    say(sup, f'rate limit detected: "{pattern}" in {tool} output, waiting 15m0s before retry...')
+
+
+def ends_line(tool='codex', pattern=USAGE, first=None):
+    """An attempt of a runner that does not wait: it ends on the limit in the external review."""
+    def action(sup):
+        if first:
+            first(sup)
+        say(sup, f'--- {REVIEW} ---', f'error: detected "{pattern}" in {tool} output',
+            f"run '{tool} /status' for more information",
+            f'error: runner: external review loop: {tool} execution: detected limit pattern: '
+            f'"{pattern}"')
+    return '', 1, action
+
+
+class ReviewCase(UsageCase):
+    """A usage limit in the external review. reset: the seconds from the start to the time that
+    the record of the CLI gives, else it gives none."""
+
+    def disk(self, reset=None):
+        patcher = mock.patch.object(limits.wakeplan, 'disk_reset',
+                                    return_value=None if reset is None else CLOCK + reset)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def assert_skipped(self, sup):
+        self.assertEqual((sup.state['status'], sup.state.get('skip_external'),
+                          sup.state.get('limit'), sup.state.get('lost')), ('done', True, None, None))
+        self.assertIn('codex limit', sup.state['no_review'])
+        self.assertEqual(notes(), [])
+        said = [d for d in common.read_jsonl(sup.sdir / 'decisions.jsonl')
+                if 'no external review' in d['text']]
+        self.assertEqual([d['kind'] for d in said], ['recovery'])
+
+    def assert_not_skipped(self, sup):
+        self.assertNotIn('skip_external', sup.state)
+        self.assertNotIn('no_review', sup.state)
+        self.assertNotIn('review-skipped', self.kinds(sup))
+
+
+class WaitingReview(ReviewCase):
+    """A runner that waits on the limit of the external review itself."""
+
+    def review(self, reset=None, free=None, **line):
+        self.disk(reset)
+        return self.run_it(free=free, refuse=lambda sup: waits_line(sup, **line))
+
+    def test_a_short_limit_with_the_rule_ends_the_review_at_once(self):
+        rule()
+        sup = self.review(reset=5 * HOUR)
+        self.assert_skipped(sup)
+        self.assertEqual((self.breaks, self.stops, len(self.tries)), ([0], [], 1))
+        self.assertNotIn('limit-cleared', self.kinds(sup))
+
+    def test_a_long_limit_with_no_rule_ends_the_review_at_once(self):
+        sup = self.review(reset=30 * HOUR)
+        self.assert_skipped(sup)
+        self.assertEqual((self.breaks, self.stops), ([0], []))
+
+    def test_an_unknown_reset_ends_the_review_at_the_end_of_the_wait(self):
+        autopilot_fence.limits(self, usage_wait='50m')
+        sup = self.review()
+        self.assert_skipped(sup)
+        self.assertEqual((self.breaks, self.stops), ([50 * MIN], []))
+
+    def test_a_short_limit_with_no_rule_waits(self):
+        sup = self.review(reset=5 * HOUR, free=5 * HOUR)
+        self.assertEqual((sup.state['status'], self.breaks), ('done', []))
+        self.assert_not_skipped(sup)
+
+    def test_a_claude_limit_in_the_review_is_never_skipped(self):
+        rule()
+        sup = self.review(reset=25 * HOUR, tool='claude')
+        self.assertEqual(self.breaks, [])
+        self.assert_not_skipped(sup)
+        self.assert_failed(sup, 'after the end of the wait (24h)')
+
+    def test_a_codex_limit_outside_the_review_waits(self):
+        rule()
+        sup = self.review(reset=5 * HOUR, free=5 * HOUR, section='task iteration 1')
+        self.assertEqual((sup.state['status'], self.breaks), ('done', []))
+        self.assert_not_skipped(sup)
+
+    def test_a_short_error_waits_also_with_the_rule(self):
+        rule()
+        for pattern in ('429 Too Many Requests', 'Selected model is at capacity'):
+            with self.subTest(pattern=pattern):
+                self.clock = CLOCK
+                sup = self.review(reset=5 * HOUR, free=5 * HOUR, pattern=pattern)
+                self.assertEqual((sup.state['status'], self.breaks), ('done', []))
+                self.assert_not_skipped(sup)
+
+    def test_a_short_error_that_lasts_too_long_ends_the_review(self):
+        sup = self.review(reset=30 * HOUR, pattern='429 Too Many Requests')
+        self.assert_skipped(sup)
+
+    def test_windows_starts_the_runner_again_without_the_review(self):
+        rule()
+        self.disk(5 * HOUR)
+        killed = []
+
+        def kill_tree(pid, **_kwargs):
+            killed.append(pid)
+            current.proc.rc = current.proc.returncode = 1
+
+        def windows(sup):
+            nonlocal current
+            current = sup
+            with mock.patch.object(common, 'WINDOWS', True), \
+                    mock.patch.object(common, 'kill_tree', kill_tree):
+                supervisor.core.SupervisorCore.break_external_review(sup)
+        current = None
+        sup = self.run_it(refuse=waits_line, broken=windows)
+        self.assert_skipped(sup)
+        self.assertEqual((killed, sup.state['attempt'], sup.restart_now), ([0], 2, False))
+        self.assertEqual(self.event(sup, 'review-skipped')['how'],
+                         'restart without external review')
+
+
+class EndedReview(ReviewCase):
+    """A runner with no wait on a limit: it ends on the limit of the external review."""
+
+    def review(self, reset=None, second=None, **line):
+        self.disk(reset)
+        self.second = []
+        look = ('', 0, lambda sup: self.second.append(sup.state.get('skip_external')))
+        sup = self.usage(ends_line(**line), second or look)
+        sup.run()
+        return sup
+
+    def assert_restarted_at_once(self, sup):
+        self.assert_skipped(sup)
+        self.assertEqual((self.times(), self.sleeps, self.second), ([0, 0], [], [True]))
+        self.assertEqual(sup.state['restarts'], [])
+        self.assertEqual(self.event(sup, 'review-skipped')['how'],
+                         'restart without external review')
+
+    def test_the_rule_starts_the_runner_again_without_the_review(self):
+        rule()
+        self.assert_restarted_at_once(self.review(reset=5 * HOUR))
+
+    def test_a_long_limit_with_no_rule_does_the_same(self):
+        self.assert_restarted_at_once(self.review(reset=30 * HOUR))
+
+    def test_a_short_limit_with_no_rule_waits_for_the_reset(self):
+        sup = self.review(reset=5 * HOUR)
+        self.assertEqual((sup.state['status'], self.times()), ('done', [0, 5 * HOUR + MIN]))
+        self.assert_not_skipped(sup)
+
+    def test_a_claude_limit_in_the_review_is_never_skipped(self):
+        rule()
+        sup = self.review(reset=5 * HOUR, tool='claude')
+        self.assertEqual(self.times(), [0, 5 * HOUR + MIN])
+        self.assert_not_skipped(sup)
+
+    def test_a_short_error_waits_also_with_the_rule(self):
+        rule()
+        sup = self.review(reset=5 * HOUR, pattern='Selected model is at capacity')
+        self.assertEqual(self.times(), [0, 5 * HOUR + MIN])
+        self.assert_not_skipped(sup)
+
+    def test_a_later_run_after_the_reset_uses_the_reviewer(self):
+        self.assert_skipped(self.review(reset=30 * HOUR))
+        self.clock, self.attempts = CLOCK + 31 * HOUR, []
+        sup = self.usage(('', 0, lambda sup: say(sup, f'--- {REVIEW} ---')), sid=B)
+        sup.run()
+        self.assertEqual((sup.state['status'], sup.state['phase']), ('done', 'external review'))
+        self.assert_not_skipped(sup)
+
+
+class RestoredReview(ReviewCase):
+    """A new supervisor with the wait of a lost one on the limit of the external review."""
+
+    def lost_wait(self, reset):
+        """The state of a supervisor that a kill stopped in its wait; then the rule comes."""
+        self.disk(reset)
+        sup = self.usage(ends_line())
+
+        def killed(_delay):
+            rule()
+            raise logincase.Killed()
+        sup.sleep_interruptible = killed
+        with self.assertRaises(logincase.Killed):
+            sup.run()
+        self.assert_not_skipped(sup)
+        self.attempts = []
+        return dict(common.read_json(self.folder(A) / 'state.json'), pid=self.gone.pid)
+
+    def test_the_rule_that_came_during_the_wait_skips_the_review(self):
+        sup = self.usage(state=self.lost_wait(5 * HOUR))
+        sup.run()
+        self.assert_skipped(sup)
+        self.assertEqual((self.times(), self.sleeps), ([0], []))
+
+    def test_a_reset_that_came_leaves_the_review_to_the_new_runner(self):
+        state = self.lost_wait(5 * HOUR)
+        self.clock += 6 * HOUR
+        sup = self.usage(state=state)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.times()), ('done', [6 * HOUR]))
+        self.assert_not_skipped(sup)
 
 
 class Usage(UsageCase):
@@ -596,48 +877,6 @@ class RestoredInPlace(UsageCase):
 
 class InPlace(UsageCase):
     """A runner that waits on the limit itself: it tries again each 15 minutes."""
-
-    def run_it(self, reset=None, free=None, sleeps=None, message=None, **meta):
-        """Run a session whose runner gets a refusal at each try, until the time `free`. reset:
-        the time that a refusal names; sleeps: {time: how long the machine sleeps then}. All
-        times are seconds after the start. message: a message in the inbox. The supervisor."""
-        sup = self.usage(**meta)
-        if message:
-            common.write_json(sup.sdir / 'inbox' / '1.json', message)
-        case, sleeps, self.tries, self.stops = self, dict(sleeps or {}), [], []
-
-        class Runner(test_autopilot.FakeProc):
-            def poll(self):
-                t = case.clock - CLOCK
-                if self.rc is None and t >= (case.tries[-1] + 15 * MIN if case.tries else 0):
-                    case.tries.append(t)
-                    if free is not None and t >= free:
-                        sup.scan_line('continuing the task')
-                        self.rc = self.returncode = 0
-                    else:
-                        named = '' if reset is None else case.at(reset - t)
-                        sup.scan_line(case.refusal(named))
-                        sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude '
-                                      'output, waiting 15m0s before retry...')
-                return self.rc
-
-        def kill_child():
-            self.stops.append(self.clock - CLOCK)
-            sup.scan_line('the runner was interrupted')  # its last line is no sign of work
-            sup.proc.rc = sup.proc.returncode = 0
-
-        def sleep(_seconds):
-            self.clock += 5 * MIN + sleeps.pop(self.clock - CLOCK, 0)
-        with mock.patch.object(sup, 'attempt',
-                               lambda: supervisor.core.SupervisorCore.attempt(sup)), \
-                mock.patch.object(sup, 'spawn', lambda: setattr(sup, 'proc', Runner(rc=None))), \
-                mock.patch.object(sup, 'kill_child', kill_child), \
-                mock.patch.object(sup, 'track_progress'), \
-                mock.patch.object(supervisor.core, 'PROGRESS_S', 0), \
-                own_sleep(supervisor.core, sleep):
-            sup.run()
-        self.assertEqual(sup.state['restarts'], [])
-        return sup
 
     def test_a_reset_inside_the_wait_leaves_the_runner_alone(self):
         sup = self.run_it(reset=5 * HOUR, free=5 * HOUR)

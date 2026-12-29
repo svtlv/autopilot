@@ -5,7 +5,7 @@ A rule is an entry of the flow decision log (`decisions.jsonl`) with `by user` a
 `AP log --flow F --kind decision --by user --text "rule: ..."`. The conductor reads the rules with
 no model:
 
-    rule: skip-review [on|off]        skip the external code review of a run (the limit rule)
+    rule: skip-review [on|off]        end an external code review of a run at once on a Codex limit
     rule: skip-plan-review [on|off]   skip the plan review of a story plan
     rule: reviewer claude|codex       the reviewer of a story plan
 

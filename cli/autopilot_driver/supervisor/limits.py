@@ -4,14 +4,18 @@ A runner that exits on a limit starts again at the reset, with no chat and no mo
 waits in place (`wait_on_limit`) keeps its own retries. Each wait ends at `usage_wait` of
 `[limits]` after the first loss (waits.py): then the run is `failed` with the category `limit`, and
 `limit.handled_by` is `agent`.
+
+One limit does not wait: the Codex limit of the external review of a run. The run goes on with no
+external review when `rule: skip-review` is on, or when the limit is late (`review_skip_reason`).
 """
 import math
 import os
 import time
 
 from ..patterns import (
-    DIAG_PREFIX_RE, HELP_LINE_RE, LIMIT_LINE_RE, LIMIT_WAIT_RE, ROUTER_SKIP_RE, STRONG_LIMIT_RE)
-from .. import account, retry, wakeplan
+    DIAG_PREFIX_RE, HELP_LINE_RE, LIMIT_ERROR_RE, LIMIT_LINE_RE, LIMIT_WAIT_RE, ROUTER_SKIP_RE,
+    STRONG_LIMIT_RE, TRANSIENT_LIMIT_RE)
+from .. import account, conductrules, retry, wakeplan
 from ..common import log_decision, now
 from ..timing import go_duration
 from ..limits import parse_reset
@@ -53,7 +57,8 @@ class LimitMixin:
             first = not limit or not limit.get('retries')
             limit = limit or self.new_limit()
             limit.update({'pattern': m.group(1), 'tool': m.group(2), 'wait_s': wait_s,
-                          'next_retry_at': now() + wait_s, 'handled_by': 'ralphex'})
+                          'next_retry_at': now() + wait_s, 'handled_by': 'ralphex',
+                          'phase': self.state.get('phase')})
             limit['retries'] += 1
             self.state['limit'] = limit
             if first:
@@ -78,6 +83,10 @@ class LimitMixin:
             limit['message'] = (f"{limit.get('message', '')} {line}" if tail else line)[:200]
             if text:
                 limit.update({'resets': text, 'resets_at': epoch})
+            ended = LIMIT_ERROR_RE.match(line)
+            if ended:  # a runner that does not wait names the tool in this line only
+                limit.update(pattern=ended.group(1), tool=ended.group(2),
+                             phase=self.state.get('phase'))
             self.state['limit'] = limit
             if diag:
                 self.limit_tail = 3
@@ -171,10 +180,19 @@ class LimitMixin:
         That time is never later than the margin after the end of `usage_wait`.
 
         A retry time in the past starts the runner at once. False when a stop arrived, and for a
-        `late_reset`: then the run failed."""
+        `late_reset`: then the run failed. A limit that skips the external review waits no more."""
         reset = self.late_reset()
+        limit = self.restored_limit()
+        if limit is not None:
+            ahead = self.reset_ahead(limit)
+            # a reset of the lost wait that came: the reviewer can be free, so the runner tries it
+            passed = ahead is None and epoch(limit.get('resets_at')) is not None
+            reason = None if passed else self.review_skip_reason(limit, self.late_limit(ahead))
+            if reason:
+                self.skip_limited_review(limit, reason)
+                self.event('review-skipped', how='restart without external review')
+                return True
         if reset is not None:
-            limit = self.state['limit']
             err = limit.get('message') or limit.get('pattern') \
                 or self.state.get('last_error') or 'usage limit'
             return self.give_up_limit(limit, err, reset)
@@ -206,8 +224,41 @@ class LimitMixin:
             limit.update(resets_at=reset, resets=iso_text(reset))
         return reset
 
+    def late_limit(self, reset):
+        """True when the limit takes longer than `usage_wait`: its known reset is after the end of
+        the wait, or, with no known reset, that end came. A run with no restart left is not late.
+        """
+        end = self.wait_end('usage')
+        return now() >= end if reset is None else reset > end
+
+    def review_skip_reason(self, limit, late):
+        """Why the run goes on with no external review in place of a wait for this limit, else
+        None: only for the Codex limit of the external review of a run."""
+        if self.meta.get('kind') != 'run' or limit.get('tool') != 'codex' \
+                or limit.get('phase') != 'external review':
+            return None
+        if late:
+            return 'the codex limit lasts past usage_wait'
+        flow = self.meta.get('flow')
+        if flow and conductrules.skip_review(flow) \
+                and not TRANSIENT_LIMIT_RE.search(limit.get('pattern') or ''):
+            return 'codex limit, and the user has rule: skip-review'
+        return None
+
+    def skip_limited_review(self, limit, reason):
+        """Drop the external review of this run: the limit of its reviewer holds it."""
+        with self.state_lock:
+            self.state.update(skip_external=True, limit=None)
+            self.state.setdefault('no_review', reason)
+        self.limit_tail = 0
+        self.forget_loss('usage')
+        log_decision(self.sdir, kind='recovery', by='autopilot',
+                     text=f'the run goes on with no external review: {reason}',
+                     reason=limit.get('pattern'))
+
     def wait_out_limit(self, err):
-        """The CLI exited on a limit: wait, then start the runner again. True to start it.
+        """The CLI exited on a limit: wait, then start the runner again. True to start it. A limit
+        that skips the external review starts it at once.
 
         reset known, before the end of `usage_wait`   wait until the reset; it uses one try
         reset known, after this end                   no wait: the run failed
@@ -217,6 +268,11 @@ class LimitMixin:
         limit = self.state.get('limit') or self.new_limit()
         self.state['limit'] = limit
         end, reset = self.wait_end('usage'), self.reset_ahead(limit)
+        reason = self.review_skip_reason(limit, self.late_limit(reset))
+        if reason:
+            self.skip_limited_review(limit, reason)
+            self.event('review-skipped', how='restart without external review')
+            return True
         about = f"{err}; resets {limit.get('resets', 'unknown')}"
         if reset is None:
             if now() >= end:
@@ -263,7 +319,8 @@ class LimitMixin:
 
     def end_waiting_runner(self):
         """Stop a runner that waits in place on a limit when its wait takes too long: at the end
-        of `usage_wait`, or at once when the limit resets after this end.
+        of `usage_wait`, or at once when the limit resets after this end. A limit that skips the
+        external review ends the review only, and the runner goes on.
 
         The runner has its own retries and knows no end. While a retry runs, its result decides:
         the limit can be over.
@@ -272,7 +329,13 @@ class LimitMixin:
         if limit.get('handled_by') != 'ralphex' or self.limit_kept \
                 or now() >= limit['next_retry_at']:
             return
-        end, reset = self.wait_end('usage'), self.reset_ahead(limit)
-        if now() >= end if reset is None else reset > end:
+        late = self.late_limit(self.reset_ahead(limit))
+        if self.state.get('phase') == 'external review':
+            reason = self.review_skip_reason(limit, late)
+            if reason:
+                self.skip_limited_review(limit, reason)
+                self.break_external_review()
+                return
+        if late:
             self.limit_over = True  # first: the last lines of the runner do not end the limit
             self.kill_child()

@@ -55,7 +55,7 @@ SUPERVISOR_METHODS = {
              'use_selection', 'count_model', 'record_router_pids'],
     'limits': ['new_limit', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
                'restored_limit', 'late_reset', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
-               'give_up_limit',
+               'late_limit', 'review_skip_reason', 'skip_limited_review', 'give_up_limit',
                'end_waiting_runner'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',
               'login_answered', 'login_pause', 'login_question_over', 'login_renewed',

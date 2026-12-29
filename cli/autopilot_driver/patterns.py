@@ -25,6 +25,10 @@ FATAL_RE = re.compile(r'(?i)(unknown flag|unknown option|no such file|not found 
                       r'unfinished git operation|interactive plan creation is not available)')
 # ralphex waiting on a rate limit itself (wait_on_limit / --wait)
 LIMIT_WAIT_RE = re.compile(r'rate limit detected: "(.+?)" in (\S+) output, waiting (\S+) before retry')
+# ralphex ending on a limit (wait_on_limit = 0) or on another error pattern of the tool
+LIMIT_ERROR_RE = re.compile(r'^error: detected "(.+?)" in (\S+) output')
+# short errors, not usage limits: they end an external review only when they last too long
+TRANSIENT_LIMIT_RE = re.compile(r'(?i)429 Too Many Requests|at capacity')
 # ralphex retrying a transient API error as a session timeout
 TRANSIENT_RE = re.compile(r'transient (\S+) error detected: "(.+?)"')
 # ralphex: the CLI did not find the session that a phase (`task`, `claude-eval`, `codex`) resumes
