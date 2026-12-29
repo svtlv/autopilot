@@ -58,6 +58,28 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.21.0
+
+Version 2.21.0 completes the documents of the pause, the resume, the one final pull
+request and the clean-up of merged work. The final report shows what stays.
+
+```
+end of the flow ─► clean-up ─┬─ work stays ──────────► "Problems": the reason and your step
+                             └─ only the final work ─► one line: what is left
+```
+**Note:** the line comes only for a `complete` flow with a final pull request that is
+not merged.
+
+| Topic | Before | Now |
+|---|---|---|
+| Pause and continue in the chat | A stopped flow did not start again | "pause" runs `flow pause`, and "continue" runs `flow resume` |
+| Work that stays | Some of it was not in "Problems", such as a story that waits for a requeue | Each worktree and branch that stays is there. The expected final work is the one exception |
+| What is left | No line | The terminal and the chat report name the final pull request and its worktree |
+| An older CLI | Some texts gave a command that it refuses | Each command of 1.3.0 has a version check, and the chat shows the upgrade step |
+
+The new commands and report lines are in the CLI, so they need CLI 1.3.0. The minimum
+CLI version of the plugin stays 1.1.0.
+
 ## What Is New in 2.20.0
 
 Version 2.20.0 documents the clean-up of merged work. The driver removes each worktree
@@ -1189,7 +1211,7 @@ The entry file of the CLI is a thin file. The code lives in the package
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
-version of the CLI (`data/VERSION`, now `1.2.0`), which is separate from the
+version of the CLI (`data/VERSION`, now `1.3.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
 `autopilot guide decision-model` and `autopilot guide design-format` print them.
 The CLI runs from a copy of `cli/` alone.
@@ -1409,10 +1431,10 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.20.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.21.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
-release (tag `v1.2.0`): the Homebrew cask and the install scripts. The commands
+release (tag `v1.3.0`): the Homebrew cask and the install scripts. The commands
 to install the CLI, the plugin and the dependencies are in the
 [README of the repository](../README.md#install).
 

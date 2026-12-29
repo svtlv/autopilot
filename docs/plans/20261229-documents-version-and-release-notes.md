@@ -152,14 +152,14 @@ This plan documents the pause, the resume, the one final request and the clean-u
 - Modify: `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, each `plugin/skills/*/SKILL.md`
 - Modify: `README.md`, `plugin/README.md`
 
-- [ ] Set `VERSION` to 1.3.0.
-- [ ] Write `docs/releases/v1.3.0.md` in the form of `v1.2.0.md`. Use `git log v1.2.0..HEAD` for the changes that matter to a user. Use absolute links only.
-- [ ] The notes cover: pause and resume, one final request, the takeover, the clean-up and its report, the rebuild, the publish fixes and the merge check.
-- [ ] Raise the plugin version to the next free number (now 2.21.0) in both manifests, each `SKILL.md` and the table of `README.md`.
-- [ ] Add "What Is New in 2.21.0" to `plugin/README.md`.
-- [ ] Change the current CLI version to 1.3.0 in `README.md` and `plugin/README.md`. Keep the history text.
-- [ ] Do not push a tag and do not make a release.
-- [ ] Run `python3 -m unittest tests.test_autopilot_version tests.test_plugin_find_cli tests.test_validate_plugins` and `python3 scripts/validate_plugins.py`. They must pass.
+- [x] Set `VERSION` to 1.3.0.
+- [x] Write `docs/releases/v1.3.0.md` in the form of `v1.2.0.md`. Use `git log v1.2.0..HEAD` for the changes that matter to a user. Use absolute links only.
+- [x] The notes cover: pause and resume, one final request, the takeover, the clean-up and its report, the rebuild, the publish fixes and the merge check.
+- [x] Raise the plugin version to the next free number (now 2.21.0) in both manifests, each `SKILL.md` and the table of `README.md`.
+- [x] Add "What Is New in 2.21.0" to `plugin/README.md`.
+- [x] Change the current CLI version to 1.3.0 in `README.md` and `plugin/README.md`. Keep the history text.
+- [x] Do not push a tag and do not make a release.
+- [x] Run `python3 -m unittest tests.test_autopilot_version tests.test_plugin_find_cli tests.test_validate_plugins` and `python3 scripts/validate_plugins.py`. They must pass.
 
 ### Task 7: Verify the acceptance criteria
 
