@@ -102,6 +102,19 @@ def _allowed(git_dir):
     return True
 
 
+def _fenced_off():
+    """Test only: the fence folder is empty or missing, so no Git folder is below it. This answer
+    needs no Git process, and most tests write their state with such a fence."""
+    fence = os.environ.get(FENCE)
+    if not fence:
+        return False
+    try:
+        with os.scandir(fence) as entries:
+            return next(entries, None) is None
+    except OSError:
+        return True
+
+
 def _checkout():
     """The common Git folder of the current folder, or None."""
     cwd = os.getcwd()
@@ -135,6 +148,8 @@ def mirror_of(kind, folder):
     The Git folder is found once for each folder. A folder that lost its records uses the mirror
     of the current repository, when that mirror knows it.
     """
+    if _fenced_off():
+        return None
     found = _mirrors.get(str(folder))
     if found is None:
         git_dir = _recorded_git_dir(kind, folder)

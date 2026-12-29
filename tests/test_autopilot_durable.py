@@ -283,11 +283,28 @@ class Folders(TempDir):
     def test_the_folder_fsync_runs_elsewhere_and_skips_a_folder_it_cannot_open(self):
         if common.WINDOWS:
             self.skipTest('Windows has no folder fsync')
-        with mock.patch.object(common.os, 'fsync', wraps=os.fsync) as sync:
+        with mock.patch.dict(os.environ), \
+                mock.patch.object(common.os, 'fsync', wraps=os.fsync) as sync:
+            del os.environ['AUTOPILOT_FSYNC']  # the fence turns the sync off
             common.fsync_dir(self.dir)
             self.assertEqual(sync.call_count, 1)
             common.fsync_dir(self.dir / 'missing')  # no error
             self.assertEqual(sync.call_count, 1)
+
+    def test_a_file_is_synced_unless_a_test_turns_the_sync_off(self):
+        """A full sync on macOS; the plain one when the full one fails or does not exist."""
+        full = mock.Mock(F_FULLFSYNC=51)
+        failed = mock.Mock(F_FULLFSYNC=51, **{'fcntl.side_effect': OSError('no support')})
+        for name, fcntl, off, calls in (('full', full, False, (1, 0)), ('off', full, True, (0, 0)),
+                                        ('failed', failed, False, (1, 1)), ('none', None, False, (0, 1))):
+            with self.subTest(name), (self.dir / 'x').open('wb') as fh, \
+                    mock.patch.dict(os.environ), mock.patch.object(common, 'fcntl', fcntl), \
+                    mock.patch.object(common.os, 'fsync') as plain:
+                full.reset_mock()
+                if not off:
+                    del os.environ['AUTOPILOT_FSYNC']
+                common.fsync_file(fh)
+                self.assertEqual((fcntl.fcntl.call_count if fcntl else 0, plain.call_count), calls)
 
 
 class JsonLines(TempDir):

@@ -374,6 +374,28 @@ class RunTests(unittest.TestCase):
         self.assertEqual(self.files_of(out), ['test_alpha', 'test_bad', 'test_beta'])
         self.assertIn('in 3 files (all):', out)
 
+    @unittest.skipIf(sys.platform == 'win32', 'Windows has no limit of processes')
+    def test_a_unit_file_that_starts_too_many_processes_fails_the_unit_run(self):
+        self.write(test_many='''
+            import subprocess, sys, unittest
+
+            class Many(unittest.TestCase):
+                def test_many(self):
+                    for _ in range(3):
+                        subprocess.run([sys.executable, '-c', ''], check=True)
+        ''')
+        with mock.patch.object(run_tests, 'UNIT_PROCESSES', 3):
+            self.assertEqual(self.call()[0], 0)
+        with mock.patch.object(run_tests, 'UNIT_PROCESSES', 2):
+            code, out = self.call()
+            self.assertEqual(code, 1, out)
+            self.assertIn('test_many.py started 3 processes. A unit file can start 2.', out)
+            self.assertIn('INTEGRATION in scripts/run_tests.py', out)
+            self.assertIn('  FAILED  test_many.py\n', out)
+            self.assertEqual(self.call('--all')[0], 0)
+            with mock.patch.object(run_tests, 'INTEGRATION', ('test_many',)):
+                self.assertEqual(self.call('--integration')[0], 0)
+
     def test_the_flags_integration_and_all_together_are_refused(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
             run_tests.main(['--integration', '--all'])

@@ -12,7 +12,8 @@ the real config of the router, the runner, autopilot or Codex.
 already runs in the temporary home and does nothing.
 
 The `.gitconfig` of the new home turns the automatic maintenance of Git off. Git runs it in the
-background after a commit, and its lock files appear in a test that compares all files.
+background after a commit, and its lock files appear in a test that compares all files. It also
+turns the disk sync of Git off, because a test needs no protection from a power loss.
 """
 import atexit
 import os
@@ -30,7 +31,7 @@ CONFIG_PATHS = {
     'AUTOPILOT_CONFIG': ('.config', 'autopilot', 'config'),
     'CODEX_HOME': ('.codex',),
 }
-GIT_CONFIG = '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n'
+GIT_CONFIG = '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[core]\n\tfsync = none\n'
 
 
 def remove(path, pid):

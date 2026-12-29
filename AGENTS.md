@@ -32,7 +32,7 @@ autopilot/
 │   ├── plans/              # Plans for the plan runner
 │   ├── releases/           # Release notes of the CLI, one file per tag (`v1.0.0.md`); the release job reads `docs/releases/<tag>.md`
 │   └── upgrade-from-2.2.1.md  # Recovery steps for a user of the 2.2.1 plugin; the notes of 1.0.0 (`docs/releases/v1.0.0.md`) hold a copy of them
-├── scripts/                # validate_plugins.py, run_tests.py (unit run; --all in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
+├── scripts/                # validate_plugins.py, run_tests.py (unit run after each task; --all at the end and in CI), trace_home_reads.py, build_release.py, install.sh, install-windows.ps1, make_legacy_fixture.py (makes the 2.2.1 fixture)
 ├── tests/                  # python3 scripts/run_tests.py (unit); --all: every test
 │   ├── legacy_state.py     # Loader of the 2.2.1 fixture: restore(dest) makes a live copy
 │   ├── fixtures/ci/         # Recorded answers of GitHub and GitLab for the CI wait: public data only, cut to the fields that the driver reads
@@ -222,6 +222,7 @@ A later plugin release:
 - A shell command or smoke test that runs the driver sets `AUTOPILOT_MIRROR_FENCE` to its own temporary folder in the same call. A temporary state folder alone does not protect the real mirror.
 - `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_WATCHDOG=off`, so no test starts a watchdog or touches a real user job. Only a test with a fake job manager, a temporary home folder and a temporary state folder may patch `watchdogjob.auto_start_allowed`. A shell command or smoke test that runs the driver sets `AUTOPILOT_WATCHDOG=off` too.
 - `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_NET_CHECK=on`: the network check passes and opens no connection. A test of a lost network patches the check or sets `off`. A shell command or smoke test that runs the driver sets `AUTOPILOT_NET_CHECK=on` too.
+- `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_FSYNC=off`: the driver skips each disk sync, because only a power loss needs it. A test of the sync itself removes it (`mock.patch.dict`). `tests/temp_home.py` turns the sync of Git off in the temporary `.gitconfig`.
 - `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_DESIGN=1`: the runner has the design step, so no fake runner refuses an epic. A test of the version check or of an old runner removes it (`mock.patch.dict`). A shell command or smoke test that runs the driver with a fake old runner unsets it.
 - `tests/autopilot_fence.py` also sets the test-only variable `AUTOPILOT_END_STAGES=off`: the conductor runs no publish, CI wait or merge for a state root in a temp folder. A test of the end stages removes it (`mock.patch.dict`). A shell command or smoke test that runs `AP flow conduct` sets `AUTOPILOT_END_STAGES=off` too, unless it has its own bare remote and a fake `gh`.
 - `tests/autopilot_fence.py` also removes each `ORCA_*` variable and the `orca` command of the `PATH`, so no test sends a line to the real chat. Only a test of the Orca targets adds a fake `orca`. A shell command or smoke test that runs the driver unsets `ORCA_AGENT_SESSION_ID`, `ORCA_CLI_COMMAND` and `ORCA_TERMINAL_HANDLE`, and sets `AUTOPILOT_WAKE=off`.
@@ -236,19 +237,32 @@ A later plugin release:
 
 ## Running the Tests
 
+Run the unit run often and the full run one time. These rules apply to manual work and to each autopilot run:
+
+| When | Command | Time |
+|---|---|---|
+| After each task and each review fix, before the commit | `python3 scripts/run_tests.py` | about 20 seconds |
+| The task changes code that an integration file tests | also `python3 -m unittest tests.test_<module>` for that file only | seconds to 2 minutes |
+| One time at the end: the last verify step of a plan, or before a pull request | `python3 scripts/run_tests.py --all` | about 10 minutes |
+
+- The `## Validation Commands` of a plan and the test step of each task name the unit run, never `--all` or `--integration`. Only the last verify step names `--all`.
+- When a test fails in the full run, fix it and run only its file again. Do not start the full run again for each fix.
+- CI also runs the full set on the pull request, and a story merges only when CI passes.
+
 ```bash
-python3 scripts/run_tests.py                # the unit run: every file not in INTEGRATION
+python3 scripts/run_tests.py                # the unit run, in seconds: every file not in INTEGRATION
 python3 scripts/run_tests.py --integration  # only the INTEGRATION files
-python3 scripts/run_tests.py --all          # every file: the CI command
+python3 scripts/run_tests.py --all          # every file: one time at the end, and in CI
 python3 scripts/run_tests.py --by-class     # each test class in its own process (any set)
 python3 scripts/trace_home_reads.py         # --all under a trace: exit 1 on a read below the real home
 python3 -m unittest discover -s tests       # every test, one after the other
 ```
 
-- `scripts/run_tests.py` runs each `tests/test_*.py` in its own process with its own temporary folder. By default, at most 4 run at a time (`--jobs N`). It prints the full log of each file that fails. The totals line names the set that ran: `unit`, `integration` or `all`.
+- `scripts/run_tests.py` runs each `tests/test_*.py` in its own process with its own temporary folder. By default, at most 8 run at a time in the unit run and at most 6 in the other runs (`--jobs N`). It prints the full log of each file that fails. The totals line names the set that ran: `unit`, `integration` or `all`.
 - `INTEGRATION` in `scripts/run_tests.py` lists the slow test files, each with its reason: the tests start real processes (a supervisor, a runner, a fake CLI) and wait for them, kill or restart them, run end to end, or make many real Git repositories. A new test file that starts real processes goes into `INTEGRATION` with its reason. Do not split a file between the sets.
-- `.github/workflows/tests.yml` runs `--all` on Ubuntu, macOS and Windows, on each push to master and each pull request (also into `epic/*`). Each system has one job. If Windows takes more than 15 minutes, remove slow tests first. `--shard K/N` runs every Nth test of each file, so several machines can share the tests.
-- After each task and before its commit, run only the test files of the changed modules (`python3 -m unittest tests.test_<module>`). Also run an integration file when it tests the changed code and it is the only one that does. Run the unit run (`python3 scripts/run_tests.py`) once, in the last verify step of a plan or before a pull request. Do not run `--all` or `--integration` locally unless the user asks. The full suite runs in CI on the pull request, and a story merges only when CI passes.
+- The unit run must stay fast. On POSIX, it fails when a unit file starts more than `UNIT_PROCESSES` processes. Fake Git or the CLI in the test, or move the file to `INTEGRATION`. Do not raise the limit. Prefer a unit test for new code: put the logic in a function that a test can call with no repository.
+- `.github/workflows/tests.yml` has two sets of jobs. A pull request into another branch than `master` (a story into `epic/*`) runs `--all` on Ubuntu and the unit run on Windows, with no macOS job: a free macOS runner can take an hour. A pull request into `master` and a push to `master` run `--all` on Ubuntu, macOS and Windows. `--shard K/N` runs every Nth test of each file, so the jobs of one system share the tests. If a job takes more than 15 minutes, add a part to its system or remove slow tests.
+- A failure on macOS or Windows can come only in the final pull request. So a change of code for one system (`WINDOWS`, `fcntl`, a launcher, a process list) says this in its pull request, and its tests fake the other system.
 - Keep the suite small: the tests cover about 90% of the autopilot code. Add a test for a new behavior or a fixed bug, not for each wording or each value of the same branch. Always keep a test of a kill and its recovery, a lock, a publish, a merge and a secret.
 - `SPLIT` in `scripts/run_tests.py` names a file whose tests take much longer than those of the other files, and the number of processes that share them. A long kill matrix uses `@in_parts(N)` of `tests/test_autopilot_kill.py`, so N tests share its crash points.
 - `CLAUDE.md` includes this file, and `.ralphex/config` and the Codex wrapper pass it as a doc. To add or rename a project document, run the `set-docs` command of `cli/autopilot.py` and list every document (see `python3 cli/autopilot.py set-docs -h`). It changes both lists together: never edit the `claude_args` list or the wrapper `docs` array by hand.

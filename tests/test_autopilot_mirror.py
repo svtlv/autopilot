@@ -76,6 +76,21 @@ class MirrorRepo(FlowRepo):
         return sdir
 
 
+class Fence(MirrorRepo):
+    def test_an_empty_or_missing_fence_folder_asks_no_git(self):
+        folder = self.new_session(self.new_flow())
+        self.assertIsNotNone(mirror.mirror_of('sessions', folder))
+        empty = self.fence / 'empty'
+        empty.mkdir()
+        for fence in (empty, self.fence / 'missing'):
+            with self.subTest(fence.name), \
+                    unittest.mock.patch.dict(os.environ, {mirror.FENCE: str(fence)}), \
+                    unittest.mock.patch.dict(mirror._mirrors, clear=True), \
+                    unittest.mock.patch.object(common, 'git_common_dir') as git_dir:
+                self.assertIsNone(mirror.mirror_of('sessions', folder))
+                git_dir.assert_not_called()
+
+
 class Restore(MirrorRepo):
     def recoveries(self, flow):
         return [d for d in common.read_jsonl(self.state / 'flows' / flow / 'decisions.jsonl')

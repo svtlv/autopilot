@@ -7,6 +7,9 @@
 The plain command runs the unit files only: each file that is not in INTEGRATION. --integration
 runs only the INTEGRATION files and --all runs every file (the CI command).
 
+The unit run must stay fast. So it fails when a unit file starts more than UNIT_PROCESSES processes,
+and it tells what to do. The number does not depend on the load of the computer, as a time does.
+
 --shard K/N runs part K of N: every Nth test of each file. The N parts together run each test once,
 so N machines share the work of a slow system. The tests of one file take about the same time, so
 the parts do too, with no record of the test times.
@@ -31,7 +34,9 @@ import unittest
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
-MAX_JOBS = 4
+MAX_JOBS = 6  # files at a time: a run with integration files, whose processes make more load
+UNIT_MAX_JOBS = 8  # files at a time: the unit run
+UNIT_PROCESSES = 200  # the processes that the tests of one unit file can start
 LIMIT_S = 20 * 60  # a file that hangs fails with its log, before the CI job ends with no log
 # The lines of a good file that the run shows: which host CLIs a test used or skipped
 # (tests/test_plugin_marketplace.py). The log of a good file is not shown otherwise.
@@ -106,6 +111,40 @@ INTEGRATION = (
     # builds and installs the release, then runs the installed CLI: a setup and a terminal flow
     # with real processes, a bare remote, a fake runner and a fake gh
     'test_release_end_to_end',
+    # each of these files starts more processes than UNIT_PROCESSES, mostly real Git: many of them
+    # make a real repository for each test
+    'test_autopilot_answer_wait',
+    'test_autopilot_change_run',
+    'test_autopilot_conductor',
+    'test_autopilot_conductor_end',
+    'test_autopilot_conductor_epic',
+    'test_autopilot_conductor_fail',
+    'test_autopilot_conductor_fix',
+    'test_autopilot_conductor_prompt',
+    'test_autopilot_conductor_simple',
+    'test_autopilot_conductor_stop',
+    'test_autopilot_conductor_story',
+    'test_autopilot_decision',
+    'test_autopilot_decision_ends',
+    'test_autopilot_decision_read',
+    'test_autopilot_finalpr',
+    'test_autopilot_publish_retry',
+    'test_autopilot_recover',
+    'test_autopilot_report',
+    'test_autopilot_setup_cmd',
+    'test_autopilot_side',
+    'test_autopilot_side_place',
+    'test_autopilot_side_views',
+    'test_autopilot_simple_decide',
+    'test_autopilot_termlease',
+    'test_autopilot_termwatch',
+    'test_autopilot_upgrade_watchdog',
+    'test_autopilot_waits',
+    'test_autopilot_wake_e2e',
+    # real processes with time limits: the classes RunTests and Hook are in ALONE
+    'test_run_tests',
+    'test_plugin_calls_cli',
+    'test_autopilot_v2',  # real supervisors: the test waits for them
 )
 # The files (stems) whose tests take much longer than those of all other files: the number of
 # processes that share the tests of each one.
@@ -188,6 +227,8 @@ def child(file, summary, only, skip, show, selected, shard=()):
         data = {'classes': list(dict.fromkeys(map(class_name, tests)))}
     else:
         ids = {test.id() for test in tests}
+        started = []  # one entry for each process that a test starts
+        sys.addaudithook(lambda event, _: event == 'subprocess.Popen' and started.append(1))
         runner = unittest.TextTestRunner(verbosity=2,
                                          warnings=None if sys.warnoptions else 'default')
         result = runner.run(unittest.TestSuite(tests))
@@ -203,7 +244,7 @@ def child(file, summary, only, skip, show, selected, shard=()):
         # A subtest failure needs a retry of its parent test.
         failed_ids = {getattr(test, 'test_case', test).id() for test in failed}
         can_select = not (loader.errors or missing) and failed_ids <= ids
-        data = {'tests': result.testsRun,
+        data = {'tests': result.testsRun, 'started': len(started),
                 'skipped': [[test.id(), reason] for test, reason in result.skipped],
                 'failed_tests': sorted(failed_ids) if can_select else []}
     summary.write_text(json.dumps({'ok': ok, **data}), encoding='utf-8')
@@ -272,6 +313,17 @@ class Run:
                 pool.shutdown(wait=False, cancel_futures=True)
                 raise
 
+    def in_budget(self, outcome):
+        """The outcome; in the unit run, a failure when the file starts too many processes."""
+        started = (outcome.summary or {}).get('started', 0)
+        # Windows needs other processes for the same work, so its number says nothing
+        if self.mode != 'unit' or os.name == 'nt' or started <= UNIT_PROCESSES:
+            return outcome
+        return outcome._replace(ok=False, log=outcome.log + (
+            f'\n{outcome.job.name} started {started} processes. A unit file can start '
+            f'{UNIT_PROCESSES}.\nStart fewer processes (fake Git or the CLI), or add the file to '
+            'INTEGRATION in scripts/run_tests.py with the reason.\n'))
+
     def report(self, outcome, attempt):
         name = outcome.job.name
         if attempt == 1:
@@ -301,6 +353,7 @@ class Run:
                 if show and outcome.ok:
                     discovered.append(outcome)
                 else:
+                    outcome = self.in_budget(outcome)
                     self.report(outcome, attempt)
                 if not outcome.ok:
                     failed.append(outcome)
@@ -363,8 +416,9 @@ class Run:
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Run the test files in parallel.')
-    parser.add_argument('--jobs', type=int, default=min(os.cpu_count() or 1, MAX_JOBS),
-                        help=f'files at a time (default: the CPU count, {MAX_JOBS} at most)')
+    parser.add_argument('--jobs', type=int,
+                        help=f'files at a time (default: the CPU count, {UNIT_MAX_JOBS} at most in '
+                             f'the unit run and {MAX_JOBS} at most in the other runs)')
     parser.add_argument('--by-class', action='store_true',
                         help='run each test class in its own process')
     parser.add_argument('--retries', type=int, default=0, metavar='N',
@@ -395,7 +449,9 @@ def main(argv=None):
     start, root = time.monotonic(), Path(tempfile.mkdtemp(prefix='ap'))
     try:
         mode = 'all' if args.all else 'integration' if args.integration else 'unit'
-        tests = Run(args.tests.resolve(), max(args.jobs, 1), root, mode, retries=args.retries,
+        most = UNIT_MAX_JOBS if mode == 'unit' else MAX_JOBS
+        jobs = min(os.cpu_count() or 1, most) if args.jobs is None else max(args.jobs, 1)
+        tests = Run(args.tests.resolve(), jobs, root, mode, retries=args.retries,
                     shard=args.shard)
         if not tests.files:
             print(f'no {mode} test files in {args.tests}')
