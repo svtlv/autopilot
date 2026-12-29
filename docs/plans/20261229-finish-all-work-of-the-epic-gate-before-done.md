@@ -266,9 +266,17 @@ only, so it has no new test: the unit run and `validate_plugins.py` check the fi
 
 ### Task 8: Verify the acceptance criteria
 
-- [ ] Check that each criterion of the four removed backlog items has a passing test
-- [ ] Check that the tests of the last look and of the manual publish exist and pass
-- [ ] Check that `docs/backlog/README.md` has no link to a removed file
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Run `python3 scripts/run_tests.py --all`; it must pass
-- [ ] When a file fails, fix it and run only that file again
+Note: the full run on 2026-12-29 had 3337 tests in 147 files, and 146 files passed. Only
+`test_autopilot_epic_scenario` failed, in the class `OneStorySpendsItsStarts`: at a high load, the
+conductor came after the 6 s of the supervisor. A run that held the conductor for 9 s gave the same
+failure with no load. So this class is now in `ALONE` of `scripts/run_tests.py`. Then each class of the
+file passed. `NoReply` also failed in 1 of 9 runs. The base commit has the same failure, from a race in
+the supervisor. It is out of scope and in
+`docs/backlog/20261229-autopilot-output-reader-ends-on-a-state-write.md`.
+
+- [x] Check that each criterion of the four removed backlog items has a passing test
+- [x] Check that the tests of the last look and of the manual publish exist and pass
+- [x] Check that `docs/backlog/README.md` has no link to a removed file
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Run `python3 scripts/run_tests.py --all`; it must pass
+- [x] When a file fails, fix it and run only that file again

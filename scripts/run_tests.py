@@ -157,6 +157,9 @@ ALONE = (
     'test_run_tests.RunTests',
     # the finder gives `--version` of the real CLI 4 s: on a busy machine the hook prints nothing
     'test_plugin_calls_cli.Hook',
+    # the supervisor answers a prompt itself after 6 s (3 x the wait of 2 s): on a busy machine the
+    # conductor comes later, and the decision that the test counts never starts
+    'test_autopilot_epic_scenario.OneStorySpendsItsStarts',
 )
 
 
