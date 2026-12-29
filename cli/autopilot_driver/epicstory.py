@@ -17,6 +17,7 @@ The helpers below give such a path one answer for a story of `steps` and for the
                    the commit that the checks must belong to (`published_sha`: the head of the
                    branch), and no `conflicts` (the host and the worktree hold the conflict)
     pushed_head    the commit of `epic/<slug>` on the remote
+    ahead          has a branch on the remote a commit that `epic/<slug>` does not have?
     pr_of          the final pull request, or None
     subject        the subject of a decision of the event: `ci-failed` has the story and the request,
                    `merge-conflict` the story
@@ -88,6 +89,28 @@ def pushed_head(info):
     if not (wt and epic.get('branch') and epic.get('remote') and Path(wt).is_dir()):
         return None
     return remotes.remote_sha(wt, epic['remote'], epic['branch'])
+
+
+def ahead(info, name):
+    """True when the branch `name` on the remote (the base, or the epic branch) has a commit that the
+    local `epic/<slug>` does not have. False too for no such branch on the remote. None when the
+    remote gives no answer, or the epic has no worktree. It fetches only a new commit."""
+    epic, wt = (info or {}).get('epic') or {}, worktree_of(info)
+    branch, remote = epic.get('branch'), epic.get('remote')
+    if not (wt and branch and remote and name and Path(wt).is_dir()):
+        return None
+    tip = remotes.remote_sha(wt, remote, name)
+    if not tip:
+        return None if tip is None else False
+
+    def has():
+        code = git(info, 'merge-base', '--is-ancestor', tip, f'refs/heads/{branch}')[0]
+        return code == 0 if code in (0, 1) else None  # another code: the commit is not here
+
+    found = has()
+    if found is None:
+        found = has() if remotes.fetch_pushed(wt, remote, name)[0] == 0 else None
+    return None if found is None else not found
 
 
 def step_of(info):

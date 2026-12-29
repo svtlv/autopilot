@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductpush, epicsync, flows, netwait, openmerge, remotes, retry, steps)
+    common, conductpush, epicstory, epicsync, flows, netwait, openmerge, remotes, retry, steps)
 from test_autopilot_flows import git  # noqa: E402
 from test_autopilot_steps import EPIC, EpicRepo  # noqa: E402
 
@@ -112,6 +112,54 @@ class Merge(SyncCase):
             self.sync()
         self.assertEqual(self.remote_sha(EPIC), theirs)
         self.assertTrue(steps.is_ancestor(self.wt, mine, EPIC))  # nothing is lost or rebased
+
+
+class Ahead(SyncCase):
+    """`epicstory.ahead`: has a branch on the remote a commit that `epic/<slug>` does not have?"""
+
+    def ahead(self):
+        """(the base, the epic branch)."""
+        return tuple(epicstory.ahead(self.info(), name) for name in (self.branch, EPIC))
+
+    def push_from_clone(self, branch):
+        """A commit on the branch of the remote that this repository does not have."""
+        clone = Path(self.tmp.name) / f'clone-{branch.replace("/", "-")}'
+        git(self.repo, 'clone', '-q', '-b', branch, str(self.remote), str(clone))
+        tip = self.work(clone, {f'{clone.name}.txt': 'x\n'}, 'from a clone')
+        git(clone, 'push', '-q', 'origin', branch)
+        return tip
+
+    def test_a_branch_with_nothing_new_is_not_ahead_and_needs_no_fetch(self):
+        self.work(self.wt, {'more.txt': 'more\n'}, 'not pushed')
+        with mock.patch.object(remotes, 'fetch_pushed') as fetch:
+            self.assertEqual(self.ahead(), (False, False))
+            self.assertIs(epicstory.ahead(self.info(), 'gone'), False)  # no such branch there
+        fetch.assert_not_called()
+
+    def test_a_new_commit_is_ahead_until_the_sync_takes_it(self):
+        self.move_base({'base.txt': 'base\n'})
+        self.assertEqual(self.ahead(), (True, False))
+        self.assertEqual(self.sync()['result'], epicsync.MERGED)
+        self.assertEqual(self.ahead(), (False, False))
+        for branch, ahead in ((self.branch, (True, False)), (EPIC, (True, True))):
+            tip, head = self.push_from_clone(branch), self.head()
+            self.assertEqual((self.ahead(), self.head()), (ahead, head))
+            self.assertEqual(self.remote_sha(branch), tip)  # it only reads
+        self.sync()
+        self.assertEqual(self.ahead(), (False, False))
+
+    def test_a_branch_that_both_sides_changed_is_ahead(self):
+        self.push_from_clone(EPIC)
+        self.work(self.wt, {'mine.txt': 'mine\n'}, 'my own work')
+        self.assertEqual(self.ahead(), (False, True))
+
+    def test_no_answer_of_the_remote_is_none(self):
+        self.push_from_clone(EPIC)
+        with mock.patch.object(remotes, 'remote_read', return_value=(None, 'no route')):
+            self.assertEqual(self.ahead(), (None, None))
+        with mock.patch.object(remotes, 'fetch_pushed', return_value=(1, 'no route')):
+            self.assertEqual(self.ahead(), (False, None))  # the new commit is not here
+        self.assertIsNone(epicstory.ahead({}, EPIC))
 
 
 class Conflict(SyncCase):

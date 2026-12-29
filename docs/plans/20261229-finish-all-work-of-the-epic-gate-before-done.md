@@ -95,21 +95,21 @@ news `ready to merge` ──► flow `done`
 - Modify: `cli/autopilot_driver/cicommit.py`, `cli/autopilot_driver/epicready.py`, `cli/autopilot_driver/epicstory.py`
 - Modify: `tests/test_autopilot_cicommit.py`, `tests/test_autopilot_epic_ready.py`, `tests/test_autopilot_epic_sync.py`
 
-- [ ] Add the parameter `fresh` to `cicommit.look`: it reads now, sends no request and counts no try
-- [ ] With `fresh`, no answer is: no network, `ciwait.FAILED_READ` or `ciwait.OTHER_HEAD`; return None for it
-- [ ] With no answer, save the record with `result` None, so no old `ready` result stays
-- [ ] With no answer, keep `errors` and the runner tries, and save the fields `cause`, `offline` and `lost` of the read
-- [ ] Make sure that the next normal reads count the failures and end in `unknown`, which asks `epic-user`
-- [ ] With `fresh` and an answer, save the new result, also when it is None because checks run
-- [ ] Add `epicready.last_read(flow, url, folder, sha, ci)`: the verdict of one `fresh` read; no answer is `WAIT` with `no-answer`
-- [ ] Add `epicstory.ahead(info, name)`: True when the remote branch `name` has a commit that `epic/<slug>` does not have
-- [ ] Make `ahead` give None when the remote gives no answer
-- [ ] Add tests: a stored `passed` with no answer gives no verdict `ready`; the result goes, and the tries stay
-- [ ] Add a test: a host that never answers, or never gives the merge state, ends in `unknown` after the retries
-- [ ] Add tests: a fresh read with failed checks, a conflict, running checks and an unknown merge state
-- [ ] Add tests for `ahead` with a real epic worktree and a bare remote in `tests/test_autopilot_epic_sync.py` (in `INTEGRATION`)
-- [ ] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_epic_ready tests.test_autopilot_epic_sync`; all must pass
+- [x] Add the parameter `fresh` to `cicommit.look`: it reads now, sends no request and counts no try
+- [x] With `fresh`, no answer is: no network, `ciwait.FAILED_READ` or `ciwait.OTHER_HEAD`; return None for it
+- [x] With no answer, save the record with `result` None, so no old `ready` result stays
+- [x] With no answer, keep `errors` and the runner tries, and save the fields `cause`, `offline` and `lost` of the read
+- [x] Make sure that the next normal reads count the failures and end in `unknown`, which asks `epic-user`
+- [x] With `fresh` and an answer, save the new result, also when it is None because checks run
+- [x] Add `epicready.last_read(flow, url, folder, sha, ci)`: the verdict of one `fresh` read; no answer is `WAIT` with `no-answer`
+- [x] Add `epicstory.ahead(info, name)`: True when the remote branch `name` has a commit that `epic/<slug>` does not have
+- [x] Make `ahead` give None when the remote gives no answer
+- [x] Add tests: a stored `passed` with no answer gives no verdict `ready`; the result goes, and the tries stay
+- [x] Add a test: a host that never answers, or never gives the merge state, ends in `unknown` after the retries
+- [x] Add tests: a fresh read with failed checks, a conflict, running checks and an unknown merge state
+- [x] Add tests for `ahead` with a real epic worktree and a bare remote in `tests/test_autopilot_epic_sync.py` (in `INTEGRATION`)
+- [x] Test rule: each test uses its own `mktemp -d` folder and writes no autopilot state, flow file or other worktree
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_cicommit tests.test_autopilot_epic_ready tests.test_autopilot_epic_sync`; all must pass
 
 ### Task 3: The last look before `done`
 

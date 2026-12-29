@@ -32,6 +32,10 @@ the CI record of the commit.
 `prove` reads the request one more time before the end of the flow: it is `ready` only with a proof
 (`prhost.proof`) of the request for the head of the epic branch.
 
+`last_read` reads the conflict and the checks one more time before the end of the flow. It never uses
+the stored result (`fresh` of `cicommit.look`). A read with no answer is `wait` with `no-answer`, and
+the stored result is gone, so the next pass reads the host again.
+
 Layer: it imports `cicommit`, `ciwait`, `conductci`, `epicstory`, `flowdone`, `prhost` and
 `remotes`. Its caller is `conductepic`.
 """
@@ -99,4 +103,14 @@ def read(flow, url, folder, sha, ci):
     entry = cicommit.look(flow, epicstory.EPIC_ID, url, sha, folder, strict=True, since=ci['t'],
                           with_state=True)
     kind, why = judge(entry)
+    return {'kind': kind, 'why': why, 'ci': ci, 'entry': entry}
+
+
+def last_read(flow, url, folder, sha, ci):
+    """The verdict of `read` from one new read of the host, for a head that is `ready`. It counts no
+    try and sends no request. No answer is (WAIT, `no-answer`) with no `entry`. ci: the field `ci` of
+    the `ready` verdict."""
+    entry = cicommit.look(flow, epicstory.EPIC_ID, url, sha, folder, strict=True, since=ci['t'],
+                          with_state=True, fresh=True)
+    kind, why = judge(entry) if entry else (WAIT, ciwait.NO_ANSWER)
     return {'kind': kind, 'why': why, 'ci': ci, 'entry': entry}
