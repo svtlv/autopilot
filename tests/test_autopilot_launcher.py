@@ -36,11 +36,13 @@ WINDOWS_ONLY = unittest.skipUnless(common.WINDOWS, 'the .cmd launcher runs on Wi
 # Each use of SCRIPT in `cli/`, by module and function, with its reason. A new use needs a new row.
 # Each use starts a process with the Python of this process, or only holds the path.
 SCRIPT_USES = {
+    ('cleanwatch', 'clean_child'): 'the child `AP flow cleanup` of the watchdog for a later merge',
     ('common', '<module>'): 'feeds LAUNCHER; it starts no process',
     ('conductentry', 'cmd_flow_conduct'): 'the conductor starts its own child conductor',
     ('conductlaunch', 'argv'): 'the command of the detached conductor',
     ('decidejob', 'command_line'): 'the command line that a decision job names',
     ('docsconfig', 'regenerate_wrapper'): 'the wrapper rewrite runs `set-docs` again',
+    ('endpass', 'clean_up'): 'the child `AP flow cleanup --no-host` before the last end of the flow',
     ('endpass', 'stop_on_answer'): 'the child `AP flow stop` after a stop answer of the user',
     ('endpass', 'settle_stopped'): 'the child `AP flow status` after that stop, with no lock held',
     ('endpass', 'stop_session'): 'the child `AP stop` of a session, when the flow ends',

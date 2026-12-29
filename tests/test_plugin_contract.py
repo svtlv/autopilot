@@ -277,7 +277,9 @@ CONTRACT = {
         'host', 'os', 'python', 'cli', 'router', 'tools', 'repo', 'docs_layout', 'setup_gate',
         'setup_case', 'state_dir']}),
     ('extend',): run(['--by', '--never', '--prompt'], **{'': ['ok', 'auto_answer_in_s']}),
-    ('flow', 'cleanup'): parse(f'{LIVE}: removes the run worktree and branch', ['--flow']),
+    ('flow', 'cleanup'): parse(
+        f'{LIVE}: reads the final request on the host and removes the merged worktrees and branches',
+        ['--flow']),
     ('flow', 'conduct'): parse(f'{LIVE}: the conductor process of a flow', ['--by', '--flow']),
     ('flow', 'done'): parse('ends a flow after its final report: needs a finished flow',
                             ['--flow']),

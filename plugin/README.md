@@ -58,6 +58,39 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.20.0
+
+Version 2.20.0 documents the clean-up of merged work. The driver removes each worktree
+and branch that the flow made, when its work is merged. You do nothing for it.
+
+```
+stories and side work merged ─► clean-up ─► final pull request ─► clean-up ─► `done`
+                                                                               │ you merge
+                                                                               ▼
+                                         the watchdog finds the merge ─► the rest goes
+```
+**Note:** only the final pull request stays, with its branch and worktree. After you merge
+it, these go too.
+
+| Topic | Before | Now |
+|---|---|---|
+| Merged stories and side work | A blocked story clean-up waited for a second merge command. Side worktrees stayed until a command | The driver cleans them before the final pull request opens and at each end of the flow |
+| The final branch and worktree | You ran `flow cleanup` for a simple flow. For an epic, you removed them by hand | The watchdog looks for the merge each hour for 14 days, then once a day. `flow cleanup` does it at once, also for an epic |
+| Proof of the merge | The commit was in the base, or it was the head of the merged request | Also a cherry-pick counts. Each removal needs a proof for the exact commit, on this computer and on the remote |
+| Work that stays | The flow log had the reason | The final report has a row for each branch, and "Owner actions" has your step |
+| `side clean` | A branch that was merged into any branch went | It goes only when it is merged into the epic branch, the run branch, the base or its start branch. In another repository, only the start branch counts. The remote branch goes too |
+| `--dir` and `--repo` of a side task | Refused the worktrees of active flows | Also refuse the worktrees of stopped and paused flows, and of `done` flows with a clean-up left |
+
+The driver never removes work that is not merged, changes that are not committed, or a
+branch that it did not make. A paused or stopped flow keeps all its files. A pull request
+that you closed with no merge removes nothing.
+
+Two new keys of `[limits]` set the times: `final_check_retry_delay` (1 hour) and
+`final_check_wait` (14 days).
+
+The change is in the CLI, so it needs CLI 1.3.0. The minimum CLI version of the plugin
+stays 1.1.0. An older CLI refuses `flow cleanup` for an epic.
+
 ## What Is New in 2.19.0
 
 Version 2.19.0 documents three corrections of the publish.
@@ -661,17 +694,24 @@ See "The Terminal Flow" in [driver.md](skills/autopilot/references/driver.md).
 ```
  your checkout ──design start──► epic/<slug> worktree ──► story worktrees ──merge──► removed
   (clean again)                    (flow files)
+                                        │
+                                        └── you merge the final pull request ──────► removed
 ```
 **Note:** the files of the flow leave your checkout and go to the epic
-branch. A story worktree lives only until its merge.
+branch. A story worktree lives only until its merge, and the epic worktree until
+the merge of the final pull request.
 
 | Situation | Behavior |
 |---|---|
 | An epic starts | The first `design start` moves every file that the flow changed into the epic worktree, in one commit. Your checkout gets those files back as committed, so a later `git pull` of the final merge is clean. |
 | Files that do not move | A file that had changes before the flow is copied and kept. The repository configs stay. So does a file whose committed version differs between your checkout and `epic/<slug>`. The output lists the `moved`, `removed`, `kept` and `stayed` files. |
 | A story branch of the same name exists | `design worktree` reuses only a branch of this flow. It refuses a branch of another epic and names it: rename or delete that branch. |
-| A story is merged | `design merge` removes the story worktree, the remote branch and the local branch. It removes nothing that can hold work: changes, untracked files, a live session or an unmerged commit. It logs the reason, and the same command tries again. |
-| A SIMPLE flow is merged | You merge its pull request. Then tell the chat: `AP flow cleanup --flow <flow>` removes the run worktree and its branches, also after a squash or rebase merge. It needs a flow from `flow start` and a pull request from `publish`; for any other run, use `git worktree remove <path>`. It also removes the worktrees of `done` side tasks that hold no work. |
+| A story is merged | `design merge` removes the story worktree, the remote branch and the local branch. It removes nothing that can hold work: changes, untracked files, a live session or an unmerged commit. It logs the reason. The driver tries again before the final pull request opens and at the end of the flow. |
+| A flow ends | The driver removes the worktrees and branches of the merged stories, of the `done` side tasks and of the older runs (CLI 1.3.0 or newer). An `incomplete` flow keeps each story that is not merged, for a new try. |
+| You merge the final pull request | The watchdog finds the merge and removes the last branch and worktree, also after a squash or rebase merge (CLI 1.3.0 or newer). To do it at once, tell the chat: it runs `AP flow cleanup --flow <flow>`. An older CLI does this only for a SIMPLE flow, and only with the command. For a run with no flow, use `git worktree remove <path>`. |
+| You close the final pull request with no merge | The driver removes nothing. |
+| A SIMPLE flow with "push only" or "keep it local" | The branch and the worktree are the result of the flow. They stay. |
+| A branch or worktree stays | The final report gives the reason and your step. The driver keeps work that is not merged, files that are not committed, a folder that a session or another flow uses, and all that it did not make itself. |
 | Tests of a plan | Each run adds a safety rules section to the plan. The runner gets a throwaway state folder, so a test cannot delete the live state by its variable. |
 
 ## The End of a Flow
@@ -905,13 +945,15 @@ you start work ─► the watchdog starts ─► one check each 2 minutes ─►
                                                  └─ no work for 30 minutes ─► it ends
 ```
 **Note:** you do not start it yourself. Each flow, run and planning session
-starts the watchdog when none runs.
+starts the watchdog when none runs. A flow that waits for its clean-up is work,
+so the watchdog stays for it.
 
 | Situation | Behavior |
 |---|---|
 | A supervisor dies | The next check resumes the session: the same flow, the same step. The chat shows `↻ The watchdog restarted the lost session ...`. |
 | The lost run waits for a usage limit | The watchdog waits until 2 minutes after the reset. |
-| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. One exception: it finishes a reopening that a kill stopped. |
+| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. Two exceptions: it finishes a reopening that a kill stopped, and it does the row below. |
+| The flow is `done` and merged work can still go | The watchdog looks for the merge of the final pull request and runs `flow cleanup`. It starts no run and wakes no chat. |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
 | A conductor makes no progress after 5 starts (`conductor_retries`) | The watchdog starts it no more, and you get one wake line or notification. The driver then ends the flow `incomplete`. To continue the flow before its end, run `AP flow conduct --flow <flow>`. |
@@ -1114,7 +1156,7 @@ every flag.
 | `flow next` | The chat's watch call for the whole flow |
 | `flow watch`, `flow start --watch` | Watch a flow in a terminal, with no chat: its questions, its progress and its final report. See [The Terminal Path](#the-terminal-path) |
 | `flow wake` | Record when the chat of a limited flow must wake (`--at`), or fire that wake-up: account check, quota probe, then the new reset or the `flow recover` plan (`--fire`) |
-| `flow cleanup` | Remove the run worktree and branches of a SIMPLE flow after the merge of its pull request. It first removes the worktrees of `done` side tasks (see `side clean`), also for a flow with no run part |
+| `flow cleanup` | Remove the merged work that the flow made: the worktrees and branches of merged stories, `done` side tasks and older runs, and after the merge of the final pull request also the last branch and worktree. The driver does this itself too. It gives a reason for each part that stays. A CLI older than 1.3.0 cleans only a SIMPLE flow and side tasks |
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow` | The final report is written: the hooks ask for it no more |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches, with its conductor. With `--take-over`, a new flow continues the integration branch of a paused or stopped flow (CLI 1.3.0) |
@@ -1125,7 +1167,7 @@ every flag.
 | `notify` | Send a desktop notification (`sent`, `no-tool` or `failed`; exit code 0 only when sent) |
 | `probe account-resume` | A manual check that a session resumes under another account folder. It makes two model calls |
 | `change add`, `change list`, `change show` | Record a change request for one story or for each story that is not merged, list the requests of a flow, show one request with its text. The conductor applies each request at the next safe point, or refuses it with a reason (for example `run-finished`). A change stays `recorded` (open) when the conductor ends first, for example for a failed or blocked story; `change show` gives the state |
-| `side start`, `side show`, `side done`, `side list`, `side clean` | Record the side work of the user (a task for a background subagent) and its work place: a new worktree, a folder (`--dir`) or none. `side show` prints the checked, cut result, `side done` closes the task after the chat relayed it, and `side clean` removes the worktree of a `done` task only when it holds no work |
+| `side start`, `side show`, `side done`, `side list`, `side clean` | Record the side work of the user (a task for a background subagent) and its work place: a new worktree, a folder (`--dir`) or none. `side show` prints the checked, cut result, `side done` closes the task after the chat relayed it, and `side clean` removes the worktree and the branches of a `done` task only when its work is merged |
 | `decide start`, `decide wait`, `decide show` | Debug commands of the decision model: start one for an event of a flow, wait for its end, show its record. The driver starts the decision models of a flow itself |
 | `design create`, `design review`, `design check`, `design start`, `design worktree`, `design step`, `design merge`, `design publish` | Start the runner's design creation of a task or its review of an epic file, check an epic, make `epic/<slug>`, reserve a story and its worktree, change a story state, merge a finished story, open the final pull request and move the finished epic to `docs/designs/completed/` |
 | `layout [--create]` | Show the docs folders, or make the missing ones |
@@ -1161,7 +1203,7 @@ The CLI runs from a copy of `cli/` alone.
 | `plancheck`, `sessions`, `sessionlaunch`, `launchlog`, `designsession`, `plancmd`, `runcmd`, `place`, `uncommitted`, `worktree`, `remotes`, `publish`, `publishrecord`, `prhost`, `readiness`, `control`, `sessionstop`, `resumematch` | plans and runs: `check-plan`, session start, the start of its supervisor and its log lines, `plan` (`--step`) and `plan-review`, `run` (`--step`, `--new-worktree`), design sessions, branch and worktree names, changed files, remote URLs and hosts, push and pull request, the requests on the host and their record, the reasons for a draft, stop and resume, the stop of an old session that must run no more (`sessionstop`), the checks of the session resume |
 | `events`, `watch`, `updateblock`, `answers`, `delivery`, `wake`, `hooks`, `report`, `reportfacts`, `termreport`, `termwatch`, `termcmd`, `routerlog` | watching: update lines, `next`, the update block that the chat posts and the check of it in the Stop hook, answers, the delivery of a queue answer, wake lines, hooks, the final report, its problems and checks, its text for a terminal, the terminal watcher of a flow, its commands, agrouter log lines per session |
 | `retry`, `retrykeys` | the retry rule and its key tables: the limits of `[limits]` in the autopilot config, their sources, the bad keys, the repository of the limits, the count of the tries and the problem records |
-| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowlist`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `openmerge`, `mergefiles`, `epicsync`, `epicdirty`, `epicready`, `epicstory`, `epicstage`, `designmove`, `cleanup`, `rebuild`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `promptkind`, `conductprompt`, `conductstart`, `conductstory`, `conductepic`, `conductepicask`, `flowend`, `conductend`, `conductover`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `publishretry`, `finalpr`, `conductfix`, `fixtries`, `conductprogress`, `conductfail`, `conductstop`, `conductgiveup`, `conductheal`, `conductlaunch`, `conductentry`, `conductor`, `conductsimple`, `simpleend`, `endpass`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck`, `side`, `sideplace`, `sidecli`, `mergedrequest`, `publishwrites`, `flowresume`, `flowhalt` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow list`, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the save of an open merge before its abort, the files of an open merge, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the draft state of that request and the list of open problems in its text, the move of a finished epic, the clean-up of merged work, `flow rebuild`, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the start of a story and the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the end of a part that nobody can go on with, the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the end of that flow with no reply, the end of a flow whose conductor the watchdog gave up, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan, the record of the side work and its work place (a worktree, a folder or none), the commands `side start`, `side show`, `side done`, `side list` and `side clean`, and the clean-up of a side worktree, flow pause and flow resume with the halt record of a flow, the record of a publish write and its finish after a kill, the read of a merged final request |
+| `layout`, `backlog`, `design`, `flows`, `flowcmd`, `flowlist`, `flowwatch`, `termlease`, `flowtext`, `flowdone`, `recover`, `recoverchat`, `recovertext`, `questions`, `steps`, `designstart`, `epicmerge`, `openmerge`, `mergefiles`, `epicsync`, `epicdirty`, `epicready`, `epicstory`, `epicstage`, `designmove`, `creation`, `mergeproof`, `placeuse`, `removal`, `cleanup`, `flowclean`, `cleanwatch`, `cleanfacts`, `rebuild`, `takeover`, `gitlock`, `routing`, `conductrec`, `conductrules`, `conductlease`, `epicexplain`, `conductanswer`, `promptkind`, `conductprompt`, `conductstart`, `conductstory`, `conductepic`, `conductepicask`, `flowend`, `conductend`, `conductover`, `conductasks`, `conductci`, `conductpr`, `conductpush`, `publishretry`, `finalpr`, `conductfix`, `fixtries`, `conductprogress`, `conductfail`, `conductstop`, `conductgiveup`, `conductheal`, `conductlaunch`, `conductentry`, `conductor`, `conductsimple`, `simpleend`, `endpass`, `simpledecide`, `simplestory`, `simpleexplain`, `changes`, `changecli`, `changeapply`, `changerun`, `changeresume`, `changecheck`, `side`, `sideplace`, `sidecli`, `mergedrequest`, `publishwrites`, `flowresume`, `flowhalt` | version 2: docs layout, backlog items, epics, flow state, flow commands, `flow list`, `flow next`, the watcher lease of a terminal, the end of a flow, `flow recover`, the question queue, stories in Git, `design start`, `design merge`, the save of an open merge before its abort, the files of an open merge, the merge of the base into the epic branch, the read of the final pull request (ready, conflict, failed, wait or user), the draft state of that request and the list of open problems in its text, the move of a finished epic, the clean-up of merged work (the record of what the flow made, the merge proof, the users of a folder, the removal, the whole flow, the look for a later merge, its part of the report), `flow rebuild` and its takeover rules, the Git locks of a flow, the model of a decision model start, the record of the conductor that runs the design step, the rules of the user for the conductor, the claim and the leases of the conductor, the explanation of an epic for its design-review question, the answers that the conductor posts with no model (a review prompt with no decision start left, a rule, a default), the prompts of the design session and of a story plan session that the conductor handles, the start of a story and the story stages of the conductor (worktree, plan, run), the end stages and the end rule of the stories, the CI wait of a story, the text of the epic pull request, the fix cycle of failed checks and of a merge conflict, the failed runs of the story stages, the stop of one story (a timer blocks that story only, and never stops the flow), the end of a part that nobody can go on with, the repairs of the story stages after a kill, the detached start of the conductor, the conductor process (`flow conduct`), its passes over a SIMPLE flow, the end of that flow with no reply, the end of a flow whose conductor the watchdog gave up, the implement question of that flow and its answers, the virtual story of that flow, its texts for the user (the plan explanation, the decide question, the pull request body), the record of the change requests, the commands `change add`, `change list` and `change show`, the router that gives each open change its path, the batch that stops a run and puts its changes into the plan, the resume of that run, the checks of the revised plan, the record of the side work and its work place (a worktree, a folder or none), the commands `side start`, `side show`, `side done`, `side list` and `side clean`, and the clean-up of a side worktree, flow pause and flow resume with the halt record of a flow, the record of a publish write and its finish after a kill, the read of a merged final request |
 | `flowreopen` | the one function that opens an ended flow again, and the reasons that keep it closed |
 | `account`, `chataccount`, `quota`, `quotadisk` | the account record of a session, a limit episode and the chat of a flow, and `quota-probe` (see "Which Account Is Limited" in [limits.md](skills/autopilot/references/limits.md)) |
 | `acctswitch`, `switchreport`, `sessioncarry` | the account switch: move the sessions to the new account of the chat, the `ACCOUNT CHANGED` text, and the copy of the conversation files in `resume` |
@@ -1367,7 +1409,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.19.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.20.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.2.0`): the Homebrew cask and the install scripts. The commands
@@ -1558,7 +1600,7 @@ other way round. To give another host its own tools, see "Add a New Host" in
   real run. When the driver is not sure, it ends no process.
 - Restarts rely on the runner resuming from the first unchecked task. A run
   in a new worktree restarts in place in its folder; the folder is kept
-  after the run for review, until `AP flow cleanup` removes it after the
+  after the run for review, until the clean-up removes it after the
   merge (a standalone run or a run with no pull request: `git worktree
   remove <path>`). With a runner older than v1.7.0-windows.6, a restart also
   repeats the interrupted step ("The Session Resume").

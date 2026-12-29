@@ -7,7 +7,8 @@
         │ no    ▲                    │ it ended before the flow did            `incomplete`
         │       └── after the delay ─┘
         ▼
-    `last_end`: the open stories `blocked`, the problem, `done` and `incomplete`, with no host call
+    `last_end`: the open stories `blocked`, the problem, the clean-up of merged work, `done` and
+                `incomplete`, with no host call
 
 Note: the process has the process lock of the conductor, and it runs no stage. `begin` writes the field
 `given_up` of the record, so each pass of the process does the end only (`conductgiveup.end`): it stops
@@ -32,12 +33,14 @@ Rules:
   flow counts, but not one of a session prompt. A timer answer does not count.
 - `last_end` holds the process lock too. A session that it cannot stop holds the end: no flow is `done`
   while one of its sessions is live. The next look tries again.
+- The clean-up of `last_end` (`clean_up`) removes nothing that needs a read of the host, and the
+  creation records say so (`flowclean.NO_HOST`). No result of it holds the end.
 - The texts hold ids and fixed words only.
 
 Layer: it imports `common`, `conductlaunch`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
-`simplestory`. `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowwatch`
-and `recovertext` import it. It is below `watch` and `watchdog`, so it stops a session with the command
-`AP stop`.
+`simplestory`. `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowclean`,
+`flowwatch` and `recovertext` import it. It is below `watch` and `watchdog`, so it stops a session with
+the command `AP stop`, and it cleans up with `AP flow cleanup`.
 """
 import contextlib
 import sys
@@ -50,6 +53,7 @@ ENTRY = (conductrec.RESTARTS, 'flow', 'end')  # step, subject and cause of the t
 START_S = 60  # a younger start can still be on its way to the process lock
 STOP_TIMEOUT_S = 120  # of one `AP stop`: longer than its own waits
 FLOW_STOP_TIMEOUT_S = 600  # of one `AP flow stop`: it stops the sessions one after another
+CLEAN_TIMEOUT_S = 600  # of one `AP flow cleanup --no-host`
 WHY = 'nothing restarts its conductor, so its end pass ended it'  # why the flow is done
 BLOCKED = 'the conductor of the flow stopped before this story ended'
 FAILED = 'the end pass of the flow did not end it in {} tries, so the driver wrote its end with no ' \
@@ -284,6 +288,9 @@ def end_here(flow, tries):
                   action=f'correct the cause, then: {next_command(flow, info)}')
     common.crash_point('endpass.problem')
     stopped = stop_on_answer(flow)  # an answer can come while the sessions stop
+    if not stopped:
+        clean_up(flow, info['repo'])
+        stopped = stop_on_answer(flow)  # or during the clean-up
     if stopped:
         return STOPPED, stopped
     with flows.edit_flow(flow) as info:
@@ -297,6 +304,13 @@ def end_here(flow, tries):
     with contextlib.suppress(flows.FlowError):  # the claim that the dead conductor left
         flows.release(flow, conductrec.LABEL)
     return ENDED, WHY
+
+
+def clean_up(flow, repo):
+    """The clean-up of the merged work of the flow with no call of the host (`flowclean`). It runs in the
+    checkout of the flow, so its process never works in a folder that goes."""
+    common.run_quiet([sys.executable, str(common.SCRIPT), 'flow', 'cleanup', '--flow', flow,
+                      '--no-host'], cwd=repo, timeout=CLEAN_TIMEOUT_S)
 
 
 def stop_session(session):

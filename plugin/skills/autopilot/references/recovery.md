@@ -335,6 +335,11 @@ epic/<slug> ──► design ──► story branches ──► base and request
 branch, its design, the story branches and the requests on the host. Then it
 starts the conductor.
 
+A flow that `flow rebuild` writes from its branches has no proof that it made them.
+So the clean-up keeps these branches, also after the merge. The final report names
+them with the Git commands for the user. A restore from the mirror and a takeover
+keep the creation records.
+
 When you do not know the flow ID, read the owner mark of the epic branch:
 `git config branch.epic/<slug>.autopilotflow`.
 

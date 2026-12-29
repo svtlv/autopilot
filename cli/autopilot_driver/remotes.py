@@ -187,6 +187,81 @@ def remote_url(folder, remote, push=True):
     return out.splitlines()[0] if code == 0 and out else ''
 
 
+def push_urls(folder, remote):
+    """Each URL that a push to remote goes to, [] when Git cannot say. `git push` writes to all of
+    them, but `ls-remote` here reads the first one only."""
+    code, out = common.run_quiet(['git', 'remote', 'get-url', '--push', '--all', remote],
+                                 cwd=str(folder))
+    return out.splitlines() if code == 0 else []
+
+
+def local_place(path, folder=None):
+    """The full path of a remote that is a local path. Git reads a relative one from the top of the
+    worktree where it runs, so one text can be two repositories in two worktrees."""
+    if not os.path.isabs(path):
+        code, top = common.run_quiet(['git', 'rev-parse', '--show-toplevel'], cwd=folder,
+                                     stderr='on-failure')
+        path = os.path.join(top if code == 0 and top else folder or '', path)
+    return os.path.realpath(path)
+
+
+def push_place(url, folder=None):
+    """The repository of a push URL, with no login. An SSH and an HTTPS URL of one repository of
+    github.com or gitlab.com give the same text. Each other server keeps its exact path: `x` and
+    `x.git` can be two repositories there. An SSH one also keeps its user and port: two ports can
+    be two servers, and a short path starts in the home folder of the user. A local path is a full
+    path (`local_place`): folder is the one where Git uses the URL."""
+    url = (url or '').strip()
+    host = url_hostname(url)
+    if not host or len(host) < 2 or host.startswith('-'):  # a local path; one letter: a Windows drive
+        return local_place(url, folder) if url and '://' not in url else safe_url(url)
+    if '://' not in url:
+        user, host, port, path = scp_parts(url)
+    elif 'ssh' in urlsplit(url).scheme:
+        user, host, port, path = ssh_url_parts(url)
+        path = f'/{path}'
+    elif host in ('github.com', 'gitlab.com'):
+        return repo_url(url, folder) or safe_url(url)
+    else:
+        return safe_url(url).rstrip('/')
+    if ssh_hostname(host, user, port, folder) in ('github.com', 'gitlab.com'):
+        return repo_url(url, folder) or safe_url(url)
+    host, port = ssh_address(host, user, port, folder)
+    user = f"{user.split(':')[0]}@" if user else ''
+    path = path if path.startswith('/') else f'/~/{path}'  # the form of Git for the home folder
+    return f"ssh://{user}{url_host(host)}:{port}{path.rstrip('/')}"
+
+
+def shown_url(url):
+    """url as the line `To <url>` of `git push` shows it: with no login."""
+    return re.sub(r'^([\w+.-]+://)?[^/]*@', r'\1', url)
+
+
+def push_places(folder, remote):
+    """`push_place` of each push URL of remote; [] when Git cannot say."""
+    return [push_place(url, folder) for url in push_urls(folder, remote)]
+
+
+def tracking_ref(folder, remote, branch, place):
+    """The remote-tracking ref that a fetch of remote writes for branch, or None. None too when
+    remote fetches from another repository than place (`push_place`): its ref is of a branch there."""
+    if push_place(remote_url(folder, remote, push=False), folder) != place:
+        return None
+    ref, found = f'refs/heads/{branch}', None
+    code, out = common.run_quiet(['git', 'config', '--get-all', f'remote.{remote}.fetch'],
+                                 cwd=str(folder), stderr='on-failure')
+    for spec in out.splitlines() if code == 0 else ():
+        source, _, target = spec.lstrip('+').partition(':')
+        start, star, end = source.lstrip('^').partition('*')
+        if not (ref.startswith(start) and ref.endswith(end) and len(ref) >= len(start + end)
+                if star else ref == start):
+            continue
+        if spec.startswith('^'):  # the remote does not fetch this branch
+            return None
+        found = found or target.replace('*', ref[len(start):len(ref) - len(end)])
+    return found if found and found.startswith('refs/remotes/') else None
+
+
 def git_remote(folder, recorded=None):
     """(remote name, its push URL): origin when it exists, else the first remote; (None, None).
 
@@ -202,12 +277,33 @@ def git_remote(folder, recorded=None):
     return remote, remote_url(folder, remote)
 
 
-def git_config_env(key, value):
+def git_config_env(key, value, env=None):
     """The environment that adds one config entry to a Git command (Git 2.31 or newer)."""
-    count = os.environ.get('GIT_CONFIG_COUNT') or ''
+    env = os.environ if env is None else env
+    count = env.get('GIT_CONFIG_COUNT') or ''
     n = int(count) if count.isdigit() else 0
-    return {**os.environ, 'GIT_CONFIG_COUNT': str(n + 1), f'GIT_CONFIG_KEY_{n}': key,
+    return {**env, 'GIT_CONFIG_COUNT': str(n + 1), f'GIT_CONFIG_KEY_{n}': key,
             f'GIT_CONFIG_VALUE_{n}': value}
+
+
+def pinned_target(url):
+    """(target, env) that name url and nothing else, for one Git command: a placeholder that the
+    environment expands to url. The name of a remote can mean another URL at the next command."""
+    # Git expands a URL only one time. The random part keeps other rules away from the
+    # placeholder. The rule goes in the environment: url can hold a password, and `-c` shows it
+    # in the process list and splits at the first `=`.
+    target = f'autopilot-push-{secrets.token_hex(8)}:'
+    return target, git_config_env(f'url.{url}.insteadOf', target)
+
+
+def untracked_target(url):
+    """`pinned_target` for a push that changes no remote-tracking ref. After a push to a URL, Git
+    2.56 changes the ref of the one configured remote that pushes there, whatever its value. With
+    two matching remotes it changes none, so the environment adds two."""
+    target, env = pinned_target(url)
+    for n in (1, 2):
+        env = git_config_env(f'remote.{target[:-1]}-{n}.url', target, env)
+    return target, env
 
 
 def push_target(folder, remote):
@@ -215,34 +311,30 @@ def push_target(folder, remote):
     The target is the remote itself, or a placeholder that the environment expands to a push URL
     that differs from the fetch URL."""
     push = remote_url(folder, remote)
-    env, target = None, remote
     if push and push != remote_url(folder, remote, push=False):
-        # push is expanded already, and an insteadOf rule can change it again. Git expands a
-        # URL only one time, so give it a placeholder that expands to push. The random part
-        # keeps other rules away from it. The rule goes in the environment: push can hold a
-        # password, and `-c` shows it in the process list and splits at the first `=`.
-        target = f'autopilot-push-{secrets.token_hex(8)}:'
-        env = git_config_env(f'url.{push}.insteadOf', target)
-    return target, env
+        # push is expanded already, and an insteadOf rule can change it again
+        return pinned_target(push)
+    return remote, None
 
 
-def fetch_pushed(folder, remote, branch, timeout=300):
+def fetch_pushed(folder, remote, branch, timeout=300, url=None):
     """`git fetch` of branch from the place where a push to remote goes: (code, output). A commit
     that `remote_sha` found there is not always at the fetch URL of the remote (`pushurl`)."""
-    return fetch_ref(folder, remote, f'refs/heads/{branch}', timeout)
+    return fetch_ref(folder, remote, f'refs/heads/{branch}', timeout, url)
 
 
-def fetch_ref(folder, remote, ref, timeout=300):
-    """`fetch_pushed` of a full ref name."""
-    target, env = push_target(folder, remote)
+def fetch_ref(folder, remote, ref, timeout=300, url=None):
+    """`fetch_pushed` of a full ref name. url: as in `remote_read`."""
+    target, env = pinned_target(url) if url else push_target(folder, remote)
     return common.run_quiet(['git', 'fetch', target, ref], cwd=str(folder), timeout=timeout,
                             env=env)
 
 
-def remote_read(folder, remote, branch):
+def remote_read(folder, remote, branch, url=None):
     """(commit, '') of branch where a push to remote goes ('' without such a branch), or (None,
-    the error text of Git). The error text holds no login of a URL."""
-    target, env = push_target(folder, remote)
+    the error text of Git). The error text holds no login of a URL. url: read this push URL, also
+    when remote names another one now."""
+    target, env = pinned_target(url) if url else push_target(folder, remote)
     ref = f'refs/heads/{branch}'
     code, out = common.run_quiet(['git', 'ls-remote', '--heads', target, ref],
                                  cwd=folder, timeout=60, env=env, stderr='on-failure')
@@ -253,6 +345,6 @@ def remote_read(folder, remote, branch):
     return next((sha for sha, _, name in lines if name == ref), ''), ''
 
 
-def remote_sha(folder, remote, branch):
+def remote_sha(folder, remote, branch, url=None):
     """The commit of branch where a push to remote goes: '' without such a branch, None on error."""
-    return remote_read(folder, remote, branch)[0]
+    return remote_read(folder, remote, branch, url)[0]

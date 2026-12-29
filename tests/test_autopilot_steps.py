@@ -18,9 +18,9 @@ from test_autopilot import fake_ssh, python_tool  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
 from test_autopilot_flows import DESIGN, FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    cicommit, ciwait, cleanup, common, conductasks, conductci, conductepic, conductpush,
-    decidecheck, designstart, epicdirty, epicmerge, flowdone, flows, hostenv, journal, netwait,
-    place, prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps, termreport)
+    cicommit, ciwait, common, conductasks, conductci, conductepic, conductpush, decidecheck,
+    designstart, epicdirty, epicmerge, flowclean, flowdone, flows, hostenv, journal, netwait, place,
+    prhost, publish, publishrecord, rebuild, remotes, report, reportfacts, steps, termreport)
 from autopilot_driver.supervisor import decision  # noqa: E402
 
 # a complete design with two parallel stories and one that needs both
@@ -129,6 +129,8 @@ def created(calls, url_of, head, base, body):
         with open(os.environ['FAKE_CHILD_LOG'], 'a') as f:
             f.write(f'{os.getpid()}\\n')
         time.sleep(float(os.environ['FAKE_PR_CREATE_DELAY']))
+        while os.path.exists(os.environ.get('FAKE_PR_CREATE_GATE') or ''):  # the test ends the wait
+            time.sleep(0.05)
         prs[:] = json.loads(Path(store).read_text()) if Path(store).exists() else []
     if '--draft' in args:
         no_drafts()
@@ -340,13 +342,15 @@ class EpicRepo(FlowRepo):
         return {'FAKE_PR_CREATE_DELAY': delay,
                 'FAKE_CHILD_LOG': str(Path(self.tmp.name) / 'children.log')}
 
-    def left_create(self, flow, branch, base, delay='3'):
+    def left_create(self, flow, branch, base, delay='3', gate=None):
         """A `pr create` that a killed command of the flow left at work: a slow fake gh that the
-        journal `final-request` stores. It opens its request after delay seconds."""
+        journal `final-request` stores. It opens its request after delay seconds, and not while the
+        file gate is there."""
         argv = ['gh', 'pr', 'create', '--base', base, '--head', branch, '--title', 't', '--body',
                 'b']
         child = subprocess.Popen(**common.command_kwargs(argv), stdout=subprocess.DEVNULL,
-                                 env={**os.environ, **self.slow_create(delay)})
+                                 env={**os.environ, **self.slow_create(delay),
+                                      'FAKE_PR_CREATE_GATE': str(gate or '')})
         reaper = threading.Thread(target=child.wait)  # a zombie would still look alive
         reaper.start()
         self.addCleanup(reaper.join)
@@ -623,7 +627,7 @@ class FlowCleanup(EpicRepo):
         url = 'https://github.com/o/r/pull/7'
         fork = 'https://github.com/o/fork.git'
         with unittest.mock.patch.object(prhost, 'find', return_value={'url': url}) as find:
-            out = publishrecord.other_final_request(flow, str(wt), 'github', self.BRANCH, fork,
+            out = publishrecord.other_final_request(flow, str(wt), self.BRANCH, fork,
                                                     self.branch)
         find.assert_called_once_with(flow, str(wt), 'github', self.BRANCH,
                                      'https://github.com/o/r')
@@ -633,11 +637,15 @@ class FlowCleanup(EpicRepo):
     def test_a_second_session_waits_for_the_create_that_a_killed_publish_left(self):
         flow, wt, record = self.ran()
         second = self.run_session(flow, wt, record)
-        self.left_create(flow, self.BRANCH, self.branch)
+        gate = Path(self.tmp.name) / 'create.gate'
+        gate.touch()
+        self.left_create(flow, self.BRANCH, self.branch, delay='1', gate=gate)
+        self.addCleanup(gate.unlink, missing_ok=True)  # before the wait for the create
         with unittest.mock.patch.object(journal, 'ORPHAN_WAIT_S', 0):
             out, problem = conductpush.publish_story(flow, None, second, str(wt))
         self.assertIn('pr-create', problem)
         self.assertIn('still runs', problem)
+        gate.unlink()
         out = self.publish(second, wt)  # it waits for the create and uses its request
         [request] = self.requests()
         self.assertEqual((out['pr']['url'], self.creates()), (request['url'], 1))
@@ -799,27 +807,42 @@ class FlowCleanup(EpicRepo):
     def test_flow_cleanup_refuses_what_has_nothing_to_remove(self):
         flow = flows.start_flow('simple', 'add the cache', str(self.repo))['flow']
         with self.assertRaisesRegex(flows.FlowError, 'has no run worktree'):
-            cleanup.clean_flow(flow)
+            flowclean.clean_flow(flow)
         with flows.edit_flow(flow) as info:
             info['run'] = {'path': 'x', 'branch': self.BRANCH, 'base': self.branch}
         with self.assertRaisesRegex(flows.FlowError, 'publish the run first'):
-            cleanup.clean_flow(flow)
+            flowclean.clean_flow(flow)
         other = flows.start_flow('complex', 'an epic', str(self.repo))['flow']
-        with self.assertRaisesRegex(flows.FlowError, 'design merge removes'):
-            cleanup.clean_flow(other)
+        out = flowclean.clean_flow(other)  # an epic with no work yet: nothing goes
+        self.assertEqual((out['pr'], out['state'], out['done'], out['epic'], out['stories']),
+                         (None, None, True, None, []))
 
-    def test_the_state_of_a_gitlab_request(self):
-        url = 'https://gitlab.com/o/r/-/merge_requests/11'
-        for answer, wanted in (({'state': 'opened', 'sha': 'a1'}, ('open', 'a1')),
-                               ({'state': 'merged', 'sha': 'b2'}, ('merged', 'b2'))):
-            with unittest.mock.patch.object(common, 'run_quiet',
-                                            return_value=(0, json.dumps(answer))) as run:
-                self.assertEqual(cleanup.pr_state(self.repo, 'gitlab', url), wanted)
-            self.assertEqual(run.call_args[0][0], [
-                'glab', 'mr', 'view', '11', '--repo', 'https://gitlab.com/o/r', '--output', 'json'])
+    def test_a_merged_request_counts_only_with_its_whole_identity(self):
+        """GitLab gives other field names. Each field of the record must fit the answer."""
+        url, remote = 'https://gitlab.com/o/r/-/merge_requests/11', 'https://gitlab.com/o/r.git'
+        good = {'web_url': url, 'state': 'merged', 'sha': 'b2', 'target_branch': 'main',
+                'source_project_id': 1, 'target_project_id': 1}
+        for change, state, why in (
+                ({}, 'merged', None), ({'state': 'opened'}, 'open', 'is open, not merged'),
+                ({'target_branch': 'dev'}, 'merged', 'is merged into dev, not into main'),
+                ({'source_project_id': 2}, 'merged', 'no request of a branch of origin'),
+                ({'web_url': url.replace('/r/', '/x/')}, 'merged', 'no request of a branch of')):
+            with self.subTest(change=change), unittest.mock.patch.object(
+                    common, 'run_quiet', return_value=(0, json.dumps({**good, **change}))) as run:
+                found, said = prhost.merged_request(self.repo, 'origin', remote,
+                                                    {'url': url, 'base': 'main'})
+                self.assertEqual((found['state'], found['head']), (state, 'b2'))
+                self.assertIn(why, said) if why else self.assertIsNone(said)
+                self.assertEqual(run.call_args_list[0][0][0], [
+                    'glab', 'mr', 'view', '11', '--repo', 'https://gitlab.com/o/r', '--output',
+                    'json'])
+        with unittest.mock.patch.object(common, 'run_quiet', return_value=(0, json.dumps(good))):
+            other = prhost.merged_request(self.repo, 'origin', 'https://gitlab.com/o/fork.git',
+                                          {'url': url, 'base': 'main'})
+        self.assertIn('no request of a branch of origin', other[1])
         with unittest.mock.patch.object(common, 'run_quiet', return_value=(1, '')):
-            with self.assertRaisesRegex(flows.FlowError, 'cannot look up the pull request'):
-                cleanup.pr_state(self.repo, 'gitlab', url)
+            with self.assertRaises(prhost.PrLookupError):
+                prhost.merged_request(self.repo, 'origin', remote, {'url': url, 'base': 'main'})
 
 
 class GitLabRequests(unittest.TestCase):

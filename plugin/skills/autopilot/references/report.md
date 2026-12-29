@@ -105,12 +105,17 @@ final pull request.
 | `pull_request` | the final pull request: `url`, `draft` (true, false, or null when the driver does not know) and `reason`; null when there is none |
 | `no_request` | for a SIMPLE flow with no request: `branch` (it has the work), `mode` (the publish choice), `reason` and `step` (what the user must do, or null); null else |
 | `owner_actions` | one line for each thing that the user must do, with its command or link; no line two times |
-| `problems` | one row for each problem: `id`, `class`, `subject`, `state` (`open` or `solved`), `what`, `names`, `tries` (the times), `count`, `skipped`, `action`, `solved_by` |
+| `problems` | one row for each problem: `id`, `class`, `subject`, `state` (`open` or `solved`), `what`, `names`, `tries` (the times), `count`, `skipped`, `action`, `solved_by`. The class `cleanup` is work that stays and needs the user; it changes no `result` and no draft state |
 | `conflicts` | each story or epic that had a conflict: `story`, `resolved` |
 | `ci_retries` | each CI job with more than one try: `story`, `commit`, `name`, `tries`, `count`, `result` (`passed`, `failed`, or null when no runner took it) |
 | `checks` | one row for each CI check of the published commits: `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, or `unfinished`), `required` |
 | `checks_unread` | true for a SIMPLE flow: the driver did not read its checks |
 | `required_left` | each required check and approval that a request with no merge still needs: `story`, `pr`, `name`, `state` (a check state, or `approval`) |
+| `cleanup` | one row for each branch that the flow made or used, with its worktree: `subject`, `made_for` (why it was made), `branch`, `worktree`, `merged` (true, false, or null when no record says it), `state` (`removed`, `kept`, or `deliverable`: the result of a flow with the publish choice `push` or `off`), `left` (the parts that stay: `worktree`, `remote_branch`, `local_branch`) and `reason` (null for a removed one) |
+
+A `subject` is a story ID, `epic`, `simple` (the run of a SIMPLE flow) or
+`side-<id>` (a side task). A row of side work holds ids and fixed text only: never
+add its brief or its result.
 
 A `stopping` or `stopped` flow takes no command but `flow resume`. So the
 `action` of each open problem is `when the flow is stopped, continue it: AP flow
@@ -197,7 +202,7 @@ which task stopped and why, at the top.
 **Owner actions:** one line for each entry of `owner_actions`, none skipped, with its full command or link; "None." when the list is empty
 **Epic:** <title> · `<design path>` · `epic/<slug>`, only for a COMPLEX flow
 **Pull request:** <link> into <base> (a draft or ready, with `pull_request.reason`) | pushed only: <reason> | not published: <reason>; for an epic: `ready to merge`, or the reason when only the user can act (the last line and the reason of `epic_stage`)
-**Worktree:** <path> (kept for review; after the merge: `AP flow cleanup --flow <flow>` for a flow with a pull request, else `git worktree remove <path>`), only for a run in a new worktree
+**Worktree:** <path> (kept for review), then what removes it: for a flow with a pull request, "the driver removes it after the merge" when the report has the field `cleanup`, else `AP flow cleanup --flow <flow>` after the merge; for each other run, `git worktree remove <path>`. Only for a run in a new worktree
 **Account change:** <time> · <old> → <new> · <stage>, <stories> · <N> sessions moved; one line for each entry of `switches`, none when the list is empty
 **Limit wait:** <waited_min> min · <armed> → <fired> · <reason>; one line for each entry of `waits` ("did not fire" in place of the minutes and the fire time when `fired` is null), none when the list is empty
 **Decided without you:** <N> decisions. Review them below.
@@ -222,7 +227,7 @@ For both, "How to change it" is "nothing to do". Neither is an open item.
 ## 2. Problems
 | Subject | What happened | Tries | Skipped work | State | Action |
 One row for each entry of `problems`, none skipped. Subject is the story with
-its title, "Epic", "Design" or "Flow". "What happened" is `what` with `names`.
+its title, "Epic", "Design", "Flow", or "Side task <id>" for `side-<id>`. "What happened" is `what` with `names`.
 "Tries" is `count` and the times of `tries`. "State" is `open`, or `solved`
 with `solved_by`. "Action" is `action` for an open problem, and "nothing to do"
 for a solved one. When the list is empty, write "None.".
@@ -293,6 +298,11 @@ When `checks_unread` is true, say that the driver did not read the checks.
 When `required_left` is not empty, add this table. An entry with the state
 `approval` is a missing approval.
 | Story | Missing item | State |
+
+When `cleanup` is not empty, add this table. Work is the subject with the names of
+"Problems". Merged is "yes", "no" or "not known". State is "removed", "kept" or "the
+result of the flow". A kept row that needs the user is also in "Problems".
+| Work | Branch | Merged | State | Reason |
 
 ## Decision models
 One row for each entry of `decision_starts`, oldest first:

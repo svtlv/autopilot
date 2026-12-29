@@ -5,16 +5,17 @@ and the final pull request that the new flow gets.
 
 Note: each function only reads. It reads the records, Git and the host. `rebuild` makes each write.
 
-Layer: it imports `common`, `flowdone`, `flows`, `mirror`, `prhost`, `remotes` and `steps`. Only
+Layer: it imports `common`, `flowdone`, `flowhalt`, `flows`, `mirror`, `prhost`, `remotes` and
+`steps`. Only
 `rebuild` imports it.
 """
 from . import common, mirror, prhost
 from .flowdone import INCOMPLETE
+from .flowhalt import WAIT_STATES
 from .flows import DONE, FlowError, flow_file, load_flow, requeue_command
 from .remotes import fetch_pushed, remote_read
 from .steps import EPIC_PREFIX, git
 
-WAIT_STATES = {'pausing': 'paused', 'stopping': 'stopped'}  # the state that a takeover waits for
 
 
 def taken_by(repo, flow):

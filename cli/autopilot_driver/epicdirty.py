@@ -20,8 +20,9 @@ After `SPENT`, the gate calls `from_pushed` (step `publish`):
                                                                               ▼
                                                         problem of the worktree, then the question
 
-Note: only the finish of a stopped publish changes the worktree. It writes and commits the recorded
-files. Nothing else here makes a commit, push or base merge.
+Note: only the finish of a stopped publish changes the epic worktree. It writes and commits the recorded
+files. Nothing else here makes a commit, push or base merge. The merged work of the flow goes
+before the request opens (`flowclean.tidy`), and this holds no request.
 
 `flowend` calls `last_request` when nobody can go on with the epic step, also with a clean worktree: the
 same request, under its own cause (`last-<cause>`), and then the flow ends.
@@ -49,17 +50,17 @@ Rules:
   then.
 
 Layer: it imports `backlog`, `common`, `conductpr`, `conductprompt`, `conductpush`,
-`conductrec`, `designmove`, `epicstory`, `flowdone`, `flows`, `gitlock`, `mergedrequest`,
-`openmerge`, `prhost`, `publishretry`, `publishwrites`, `remotes`, `retry` and `steps`. `flowend`,
-`conductepicask` and `conductepic` import it.
+`conductrec`, `designmove`, `epicstory`, `flowclean`, `flowdone`, `flows`, `gitlock`,
+`mergedrequest`, `openmerge`, `prhost`, `publishretry`, `publishwrites`, `remotes`, `retry` and
+`steps`. `flowend`, `conductepicask` and `conductepic` import it.
 """
 import functools
 from pathlib import Path
 
 from . import (
     backlog, common, conductpr, conductprompt, conductpush, conductrec, designmove, epicstory,
-    flowdone, flows, gitlock, mergedrequest, openmerge, prhost, publishretry, publishwrites,
-    remotes, retry, steps)
+    flowclean, flowdone, flows, gitlock, mergedrequest, openmerge, prhost, publishretry,
+    publishwrites, remotes, retry, steps)
 
 STEP = 'worktree'  # the step of the retry rule, and the class of its problem
 STAGE = 'base'  # the step of the gate that the files hold
@@ -177,6 +178,7 @@ def pushed_request(flow, info):
         return {}, problem
     if found:
         return {'merged_request': found, 'pr': None}, None
+    flowclean.tidy(flow, leave=True)  # it takes git_lock itself
     sha, problem = pushed_head(info)
     if problem:
         return {}, problem

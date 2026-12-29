@@ -154,6 +154,21 @@ def session_changes(repo, baseline):
     return {'move': move, 'keep': keep, 'state': now_}
 
 
+def worktrees(repo):
+    """[(path, branch or None)] of each worktree of the repository, the main checkout first; None
+    when Git cannot say it. A worktree whose folder is gone is in the list until it is pruned."""
+    code, listing = common.run_quiet(['git', 'worktree', 'list', '--porcelain'], cwd=str(repo))
+    if code != 0:
+        return None
+    rows = []
+    for line in (listing or '').splitlines():
+        if line.startswith('worktree '):
+            rows.append((line[9:], None))
+        elif line.startswith('branch refs/heads/') and rows:
+            rows[-1] = (rows[-1][0], line[len('branch refs/heads/'):])
+    return rows
+
+
 def other_checkout(repo, folder, branch):
     """True when folder is there and is not a checkout of branch in the repository repo."""
     if not Path(folder).is_dir():
@@ -173,14 +188,8 @@ def worktree_of(repo, branch):
     by hand, not pruned). A folder that is there must have branch checked out, as a checkout of
     repo: Git lists a removed or moved worktree until a prune, and a clone of another repository
     or another worktree can be at its path."""
-    _, listing = common.run_quiet(['git', 'worktree', 'list', '--porcelain'], cwd=repo)
-    path = None
-    for line in (listing or '').splitlines():
-        if line.startswith('worktree '):
-            path = line[9:]
-        elif line == f'branch refs/heads/{branch}' and path:
-            return None if other_checkout(repo, path, branch) else path
-    return None
+    path = next((path for path, found in worktrees(repo) or () if found == branch), None)
+    return None if path and other_checkout(repo, path, branch) else path
 
 
 def os_path(path):

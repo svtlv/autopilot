@@ -1,8 +1,10 @@
-"""The Git locks of a flow: design merge, story publishes and story run launches."""
+"""The Git locks of a flow: design merge, story publishes and story run launches. `places_lock` is the
+one lock of all flows: the folders that the clean-up removes and that a side task takes. `clean_locks`
+holds them with the lock of flow.json, for the clean-up of a whole flow."""
 import contextlib
 
 from . import common
-from .flows import FlowError, launch_problem, load_flow, step_id
+from .flows import FlowError, launch_problem, load_flow, require_flow, step_id
 
 
 def git_lock(flow, wait=None, stale=None):
@@ -42,6 +44,27 @@ def publish_lock(flow, step, wait=None, stale=None):
     """
     return common.file_lock(common.flow_dir(flow, create=True) / f'publish-{step_id(step)}.lock',
                             wait=wait, stale=stale)
+
+
+def places_lock():
+    """One change of the work places of all flows at a time (`places.lock` of the state root).
+
+    `side.start` holds it from the check of `--dir` or `--repo` until the task is in the record, and
+    the clean-up holds it from its last look at the records to the end of the removal. So no task
+    takes a folder that goes away. Take it after git_lock and publish_lock, and before the lock of a
+    record (`flow.lock`, `side.lock`)."""
+    return common.file_lock(common.state_root() / 'places.lock')
+
+
+@contextlib.contextmanager
+def clean_locks(flow):
+    """git_lock, places_lock and `flow.lock`, in this order: flow.json for the removal of merged work.
+
+    A requeue and a new question open a flow under `flow.lock`, so none comes during the removal. No
+    lock is reentrant: the block writes flow.json with `creation.save`, never through `edit_flow`."""
+    with git_lock(flow), places_lock(), \
+            common.file_lock(common.flow_dir(flow) / 'flow.lock'):
+        yield require_flow(flow)
 
 
 def require_launch(flow, info=None):

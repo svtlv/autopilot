@@ -4,8 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductentry, decidecli, designsession, flowdone, guide, resources, runcmd,
-    setupcli, setupcmd, sidecli, waitcli)
+    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide, resources,
+    runcmd, setupcli, setupcmd, sidecli, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -26,8 +26,8 @@ from .probe import ACCOUNT_PROBE, NAMES as PROBE_NAMES, PROBE, cmd_probe, cmd_pr
 from .backlog import cmd_backlog_add, cmd_backlog_list
 from .flows import DONE, KINDS, load_flow, STEP_STATES
 from .flowcmd import (
-    cmd_design_check, cmd_design_step, cmd_flow_cleanup, cmd_flow_kind, cmd_flow_publish_choice,
-    cmd_flow_pause, cmd_flow_status, cmd_flow_stop)
+    cmd_design_check, cmd_design_publish, cmd_design_step, cmd_flow_cleanup, cmd_flow_done,
+    cmd_flow_kind, cmd_flow_publish_choice, cmd_flow_pause, cmd_flow_status, cmd_flow_stop)
 from .flowresume import cmd_flow_resume
 from .flowlist import cmd_flow_list
 from .flowwatch import cmd_flow_next
@@ -45,7 +45,7 @@ from .qnudge import cmd_nudge, cmd_question_shown, cmd_timer_nudge, cmd_timer_nu
 from .wake import cmd_notify
 from .publish import cmd_publish
 from .rebuild import cmd_flow_rebuild
-from .steps import cmd_design_publish, cmd_design_worktree
+from .steps import cmd_design_worktree
 from .designstart import cmd_design_start
 from .epicmerge import cmd_design_merge
 from .report import cmd_report
@@ -56,12 +56,13 @@ from .watchdogjob import cmd_watchdog_ensure, cmd_watchdog_stop
 
 
 def cmd_publish_flow(args):
-    """`publish`; a publish that ended the flow cancels its open questions: no conductor may be left
-    to do it, and nobody acts on an answer now."""
+    """`publish`; a publish that ended the flow cancels its open questions and cleans up its merged work:
+    no conductor may be left to do it, and nobody acts on an answer now."""
     cmd_publish(args)
     flow = (common.read_json(common.session_dir(args.session) / 'session.json', {}) or {}).get('flow')
     if flow and (load_flow(flow) or {}).get('state') == DONE:
         cancel_questions(flow)
+        flowclean.tidy(flow)
 
 
 def build_parser(description=None):
@@ -402,9 +403,10 @@ def build_parser(description=None):
     s.add_argument('--by', default='user')
     s.add_argument('--reason')
     s.set_defaults(fn=cmd_flow_stop)
-    s = flow.add_parser('cleanup', help='simple flow: remove the run worktree and branch after '
-                                        'its pull request is merged')
+    s = flow.add_parser('cleanup', help='remove the merged worktrees and branches of the flow; the '
+                                        'final ones go after its pull request is merged')
     s.add_argument('--flow', required=True)
+    s.add_argument('--no-host', action='store_true', help='make no call of the Git host')
     s.set_defaults(fn=cmd_flow_cleanup)
     s = flow.add_parser('rebuild', help='bring a lost flow back: from the state mirror, else '
                                         'a complex flow from its Git branches, and start its '
@@ -439,7 +441,7 @@ def build_parser(description=None):
     s.add_argument('--active', action='store_true', help='only flows that still run')
     s.set_defaults(fn=cmd_flow_list)
     waitcli.add_parsers(flow)
-    flowdone.add_parsers(sub, flow)
+    flowdone.add_parsers(sub, flow, cmd_flow_done)
     conductentry.add_parsers(flow)
     s = sub.add_parser('question')
     question = s.add_subparsers(dest='question_cmd', required=True)

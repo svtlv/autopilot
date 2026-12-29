@@ -68,21 +68,21 @@ Rules:
 - While a problem of the flow is open, such as a blocked story, the request is a draft with the list of
   the problems (`flowend.blocking`). This draft is a success, and its checks are read as for a normal
   request. The driver never marks it ready before the last problem is solved.
+- Before each try of the publish, the clean-up removes the merged work of the flow (`flowclean.tidy`).
+  Only the epic branch and its worktree stay for the request. No result of it stops the publish.
 - The conductor opens no new final request after a closed one, or after a merged one without the
   head of `epic/<slug>` (`prhost.existing_pr`): it asks `epic-user`.
 - The news lines are notes with the key `epic_stage` (`epicstage`): `final checks`, `base merged
   into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge` and `waiting for
-  the host`. `flow next`, `flow status`, `flow recover` and the report of a terminal read them. A
-  line is written once for each change: a restart of the conductor repeats none (the ref of a
-  fix is its decision, and the ref of a merge is its commit). A kill between a change and its line
-  can lose the line.
+  the host`. `flow next`, `flow status`, `flow recover` and the report of a terminal read them. A line is
+  written once for each change: a restart of the conductor repeats none (the ref of a fix is its
+  decision, and the ref of a merge is its commit). A kill between a change and its line can lose it.
 - No text holds repository text (only ids, the request, fixed words). None uses `wake.deliver`.
 
 Layer: it imports `ciwait`, `common`, `conductasks`, `conductci`, `conductend`, `conductepicask`,
-`conductfix`, `conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`,
-`epicdirty`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`, `flowdone`, `flowend`,
-`flows`, `mergedrequest`, `openmerge`, `publishretry`, `retry` and `steps`. Only `conductstory`
-imports it.
+`conductfix`, `conductpr`, `conductprogress`, `conductprompt`, `conductpush`, `conductrec`, `epicdirty`,
+`epicready`, `epicstage`, `epicstory`, `epicsync`, `finalpr`, `flowclean`, `flowdone`, `flowend`, `flows`,
+`mergedrequest`, `openmerge`, `publishretry`, `retry` and `steps`. Only `conductstory` imports it.
 """
 import functools
 from pathlib import Path
@@ -90,7 +90,7 @@ from pathlib import Path
 from . import (
     ciwait, common, conductci, conductend, conductepicask, conductfix, conductpr, conductprogress,
     conductprompt, conductpush, conductrec, epicdirty, epicready, epicstage, epicstory, epicsync,
-    finalpr, flowdone, flowend, flows, mergedrequest, openmerge, publishretry, retry, steps)
+    finalpr, flowclean, flowdone, flowend, flows, mergedrequest, openmerge, publishretry, retry, steps)
 from .conductasks import (
     CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, PROOF, UNPROVED, proof_key,
     write_problem)
@@ -445,6 +445,7 @@ def open_request(flow, info):
             return {}, problem
         if found:
             return {'merged_request': found}, None
+        flowclean.tidy(flow, leave=True)  # the merged work goes before the request opens
         try:
             out = steps.publish_epic(flow, body=text, close=False, draft=bool(left))
         except steps.HeldWorktree as exc:

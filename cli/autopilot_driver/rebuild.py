@@ -23,6 +23,11 @@ with no wait. A kill in it is completed by the next call of the same flow. A kil
 of flow.json leaves no conductor record or no conductor: a second call writes a missing record and
 starts a conductor that nothing runs.
 
+The creation records (`creation`): the old record gets the list `moved` with `taken_over`, each
+folder and branch that the new flow takes. The new flow copies the entries `made` of these branches.
+It has no flow.json yet, so its entries wait in `made-intent.json`: a kill after the epic worktree
+is made loses no record. The new flow.json takes them, and then the file goes.
+
 Rules:
 - A paused or stopped old flow needs `--take-over`, which only the owner asks for. Each other old
   flow with a record is refused. An owner with no record does not block.
@@ -41,7 +46,7 @@ import time
 from pathlib import Path
 
 from . import (
-    changecheck, common, conductlaunch, conductover, conductrec, flowcmd, prhost)
+    changecheck, common, conductlaunch, conductover, conductrec, creation, flowcmd, prhost)
 from .common import now
 from .design import blob_hash, check_design
 from .designstart import ACCEPTED, SUBJECT, parsed
@@ -338,10 +343,26 @@ def check_again(flow, old, take_over, repo, branch, tip):
         raise FlowError(f'flow {other} or {branch} changed meanwhile: run flow rebuild again')
 
 
-def mark_taken(old, flow, branch):
-    """`taken_over` of the old record, with one line in its decision log."""
+def moved_places(repo, branch, old, found):
+    """[{git_dir, branch, folder}] of each branch that the new flow takes: the epic branch and the
+    branch of each story in found. folder: its worktree now, else the one of the record old, and not
+    the free folder that a story with no worktree gets (`free_folder`)."""
+    stories = old.get('steps') or {}
+    rows = [(branch, live_worktree(repo, branch) or (old.get('epic') or {}).get('worktree'))]
+    rows += [(step['branch'], live_worktree(repo, step['branch'])
+              or (stories.get(sid) or {}).get('worktree'))
+             for sid, step in found.items() if step.get('branch')]
+    git_dir = creation.repository(repo)
+    return [{'git_dir': git_dir, 'branch': name, 'folder': folder} for name, folder in rows]
+
+
+def mark_taken(old, flow, branch, moved):
+    """`taken_over` and `moved` (`moved_places`) of the old record in one write, with one line in
+    its decision log."""
     with edit_flow(old) as info:
         info['taken_over'] = flow
+        had = info.get('moved') or []  # a call after a kill
+        info['moved'] = had + [row for row in moved if row not in had]
     folder = common.flow_dir(old)
     if not any(d.get('taken_over') == flow for d in common.read_jsonl(folder / 'decisions.jsonl')):
         common.log_decision(folder, kind='decision', by='autopilot', taken_over=flow,
@@ -432,6 +453,7 @@ def rebuild_flow(flow, epic=None, base=None, cwd=None, take_over=False):
     info = load_flow(flow)  # a lost record comes back from the mirror here
     if info:
         log_rebuild(flow, info)
+        creation.drop_draft(flow)  # a kill can have come before its delete
         return {'flow': flow, 'source': 'state' if had else 'mirror', 'rebuilt': False,
                 **finish_rebuild(flow, info)}
     if had:
@@ -500,14 +522,16 @@ def from_branches(flow, repo, epic, asked, take_over):
     with old_locks(old_id, sids) if old else contextlib.nullcontext():
         if old:
             check_again(flow, old, take_over, repo, branch, tip)
-            mark_taken(old_id, flow, branch)
+            moved = moved_places(repo, branch, old, found)
+            mark_taken(old_id, flow, branch, moved)
             common.crash_point('rebuild.taken')
+            creation.adopt(flow, repo, old, [row['branch'] for row in moved])
         for step in found.values():
             if step.get('branch') and has_branch(repo, step['branch']):
                 git_ok(repo, 'config', owner_key(step['branch']), flow)
         common.crash_point('rebuild.stories')
         wt = own_worktree(flow, repo, branch, sibling_path(repo, branch, {'summary': title}),
-                          base)[0]
+                          base, creation.Record(flow, repo, branch, creation.EPIC, draft=True))[0]
         copy_configs(repo, wt, keep=True)
         common.crash_point('rebuild.epic')
         record.update(worktree=wt, base=base)
@@ -537,8 +561,9 @@ def from_branches(flow, repo, epic, asked, take_over):
                        'title': check['title']},
             'accepted_design': {'path': rel, 'blob': blob, 'by': 'rebuild', 'qid': None,
                                 't': now(), 't_iso': time.strftime('%Y-%m-%dT%H:%M:%S')},
-            'rebuilt': rebuilt, **extra})
+            'rebuilt': rebuilt, creation.FIELD: creation.read_draft(flow), **extra})
         common.crash_point('rebuild.flow')
+        creation.drop_draft(flow)
     info = require_flow(flow)
     log_rebuild(flow, info)
     write_record(flow, info)

@@ -3,7 +3,9 @@ actions of the owner, the result and the final pull request, the conflicts, the 
 checks.
 
     problem notes ────────────────► problems ──► owner_actions ◄── a missing approval, the step
-    flow.json `no_request` ───────► no_request                     of `no_request`
+    records of the clean-up ──┬───►    ▲                           of `no_request`
+                              └───► cleanup
+    flow.json `no_request` ───────► no_request
     flow.json, conductor.json ────► result, pull_request, conflicts
     CI records of conductor.json ─► checks, ci_retries, required_left
 
@@ -14,20 +16,21 @@ Rules:
 - A choice of a timer is no problem. The report has it in `without_user`.
 - A check is `passed` only when its CI record holds it in the list `passed`.
 - A record of another request does not count, as in `conductci.merge_ci`.
-- The driver has no CI wait for a SIMPLE flow (`checks_unread`), and it does not watch the final
-  request after the end of the flow. So an approval or a merge that came later is not here.
+- The driver has no CI wait for a SIMPLE flow (`checks_unread`). After the end of the flow, it looks
+  at the final request only for the clean-up (`cleanwatch`). So an approval that came later is not here.
 - A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
   problem is that command. The fact of the problem and each missing approval stay. `flow resume`
   refuses a flow that another one took over (`taken_over`): then the action names that flow.
+- The rows of the clean-up (`cleanfacts`) are in `problems` of the report only. They are no note of
+  `retry`, so they change no result and no draft state.
 
-Layer: it imports `common`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
+Layer: it imports `cleanfacts`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
 `simplestory`.
 `report` imports it.
 """
-import os
 import time
 
-from . import common, conductrec, epicstory, flowdone, flows, retry, simplestory
+from . import cleanfacts, conductrec, epicstory, flowdone, flows, retry, simplestory
 
 # the states of a check in the report, in this order. Each one is a list of a CI record
 CHECK_STATES = ('passed', 'failed', 'skipped', 'permitted', 'unavailable', 'unfinished')
@@ -67,13 +70,15 @@ def facts(flow, info):
         for row in problems:
             if row['state'] == retry.OPEN:
                 row['action'] = action
+    if info:  # rows of a done flow only: a stopped one gets none
+        problems += cleanfacts.problems(info)
     request = pull_request(info, notes)
     none = None if request else info.get('no_request')
     return {'result': info.get('result'), 'pull_request': request, 'no_request': none,
             'problems': problems, 'owner_actions': owner_actions(problems, left, none),
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),
             'checks': check_rows(rec, info), 'checks_unread': simplestory.is_simple(info),
-            'required_left': left}
+            'required_left': left, 'cleanup': cleanfacts.rows(info) if info else []}
 
 
 # the problems ------------------------------------------------------------------------------------
@@ -144,16 +149,6 @@ def pull_request(info, notes):
 
 # the conflicts -----------------------------------------------------------------------------------
 
-def epic_has(info, sha):
-    """True when `epic/<slug>` holds the commit sha. Each worktree has the branches of the
-    repository, so this also works after the cleanup of the epic worktree."""
-    branch, repo = (info.get('epic') or {}).get('branch'), info.get('repo')
-    if not (sha and branch and repo and os.path.isdir(repo)):
-        return False
-    return common.run_quiet(
-        ['git', 'merge-base', '--is-ancestor', sha, f'refs/heads/{branch}'], cwd=repo)[0] == 0
-
-
 def conflict_rows(rec, info):
     """{story, resolved} of each story and of the epic that had a conflict, from the progress of its
     story record: the merge removes the conflict from the step of flow.json."""
@@ -161,7 +156,7 @@ def conflict_rows(rec, info):
     for sid in (*steps, epicstory.EPIC_ID):
         found = conductrec.story(rec, sid)['progress'].get('conflict')
         if found:
-            resolved = epic_has(info, found.get('epic')) if epicstory.is_epic(sid) \
+            resolved = epicstory.conflict_solved(info, found.get('epic')) if epicstory.is_epic(sid) \
                 else steps[sid].get('state') == 'done'
             rows.append({'story': sid, 'resolved': resolved})
     return rows

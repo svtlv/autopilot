@@ -7,6 +7,8 @@ this record before anybody opens a request, so a closed or merged request is not
 left at work ends before anybody looks the request up again.
 `proof` reads a request once and says if it proves the final request of a flow: the flow is done
 only with this proof.
+`merged_request` reads the recorded request of merged work: its head commit is a merge proof of the
+clean-up (`mergeproof`).
 `temporary` says which error of the host or of Git can end with time.
 """
 import contextlib
@@ -15,13 +17,13 @@ import json
 import math
 import re
 import shutil
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from . import cihost, common, journal
 from .flows import FlowError, edit_flow, load_flow
 from .ini import scrub
 from .remotes import (
-    fetch_pushed, fetch_ref, remote_host, remote_read, repo_args, safe_url, view_argv)
+    fetch_pushed, fetch_ref, remote_host, remote_read, repo_args, repo_url, safe_url, view_argv)
 
 FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_request`)
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
@@ -462,6 +464,37 @@ def request_at(folder, host, url):
     item = read_host(folder, f'request {url}', view_argv(host, url, GH_FIELDS + ',body'), dict)
     return {**request_of(host, item),
             'text': item.get('body' if host == 'github' else 'description') or ''}
+
+
+def merged_request(folder, remote, url, record):
+    """The recorded request of work that may be merged: (request, None) when its head commit proves a
+    merge, or (request, why). The merge proof of the clean-up reads the head; it is in folder then.
+
+    record: {'url', 'base'}. url: the push URL of the remote of the record. The request is merged
+    into the recorded base, it has the recorded URL, it is one of the repository of the remote and it
+    comes from no fork. PrLookupError when the host cannot be read.
+    """
+    host, wanted = remote_host(url, folder), record['url']
+    item = read_host(folder, f'request {wanted}',
+                     view_argv(host, wanted, GH_FIELDS + ',isCrossRepository'), dict)
+    found = request_of(host, item)
+    if not found['state']:
+        raise PrLookupError(f'{LOOKUP_FAILED}: the host gives no state of {wanted}: run the same '
+                            'command again')
+    if found['state'] != 'merged':
+        return found, f"the pull request {wanted} is {found['state']}, not merged"
+    if found['base'] != record['base']:
+        return found, (f"the pull request {wanted} is merged into {found['base']}, not into "
+                       f"{record['base']}")
+    repo = urlsplit((repo_url(url, folder) or '').lower())
+    known, shown = (cihost.host_of(one, folder) for one in (wanted, found['url']))
+    if not known or not shown or forked(host, item) \
+            or [known.name.lower(), known.project.lower(), known.number] \
+            != [shown.name.lower(), shown.project.lower(), shown.number] \
+            or (known.name.lower(), known.project.lower()) != (repo.hostname, repo.path.strip('/')):
+        return found, f'the pull request {wanted} is no request of a branch of {remote}'
+    fetch_head(folder, host, remote, found)
+    return found, None
 
 
 def proof(folder, host, url, base, head, merged=None, remote=None):

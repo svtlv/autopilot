@@ -51,8 +51,8 @@ def add_parsers(sub):
     s = cmds.add_parser('list', help='the tasks of a flow and their states, with no text')
     s.add_argument('--flow', required=True)
     s.set_defaults(fn=cmd_side_list)
-    s = cmds.add_parser('clean', help='remove the worktree and branch of a done task when no '
-                                      'work is lost')
+    s = cmds.add_parser('clean', help='remove the worktree and branches of a done task when '
+                                      'its work is merged')
     s.add_argument('--flow', required=True)
     s.add_argument('--id', required=True, metavar='S', help='the task id s<N>')
     s.set_defaults(fn=cmd_side_clean)

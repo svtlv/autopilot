@@ -12,10 +12,10 @@ aborted.
 import subprocess
 from pathlib import Path
 
-from . import common, journal, openmerge
+from . import common, creation, journal, openmerge
 from .common import now, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
-from .cleanup import clean_story
+from .cleanup import clean_story, release_story
 from .design import parse_steps, render_steps, story_text
 from .flows import (
     CONFLICT_KEYS, NO_PROOF, FlowError, add_history, conflict_of, edit_flow, free_dependents,
@@ -356,7 +356,8 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     A conflict aborts the merge and blocks the story
     with the conflicting files; a story with a saved conflict (its stages ended) keeps the new one
     saved, because no fix cycle waits for it. After `done`, cleanup removes the story worktree and
-    branches (cleanup.clean_story); a second merge of a done story tries that again. Locks: the
+    branches (cleanup.clean_story); a second merge of a done story tries that again, and it first
+    ends a finished session that still holds the worktree (cleanup.release_story). Locks: the
     operation lock, git_lock, the story publish lock (a publish of the story in progress ends
     first). Before it, every other story's unfinished
     merge is rolled forward (settle_pending), and the new commits of the remote branch come in
@@ -364,6 +365,7 @@ def merge_step(flow, sid, expect=None, expect_pr=None):
     """
     sid = step_id(sid)
     require_step(require_flow(flow), sid)  # only a known story names a lock file
+    release_story(flow, sid)  # with no lock: a resume can wait for git_lock
     ops = journal.ops_dir(flow=flow)
     with journal.op_lock(ops, 'merge', sid), git_lock(flow) as held:
         info = require_flow(flow)
@@ -533,7 +535,7 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None, hand=False):
 
     def push():
         j.store(pushing=True)  # a rerun that finds the branch there knows it pushed it
-        return {'pushed': push_branch(wt, epic['remote'], branch)}
+        return {'pushed': push_branch(flow, wt, epic['remote'], branch)}
 
     def on_remote():
         there = remote_sha(wt, epic['remote'], branch)
@@ -541,7 +543,10 @@ def merge_locked(flow, sid, ops, expect=None, expect_pr=None, hand=False):
             raise FlowError(f"cannot read the branches of {epic['remote']}: check the network "
                             'and the login, then merge again')
         local = git_ok(wt, 'rev-parse', f'refs/heads/{branch}')
-        return {'pushed': bool(j.data.get('pushing'))} if there == local else None
+        if there != local:
+            return None
+        creation.on_remote(flow, wt, epic['remote'], branch, there)
+        return {'pushed': bool(j.data.get('pushing'))}
 
     pushed = j.step('push', push, check=on_remote)['pushed']
 

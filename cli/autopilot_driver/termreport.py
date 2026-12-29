@@ -9,7 +9,7 @@ It keeps the content rules of "The Final Report" in `report.md`, in this order:
                                   action of each row below it
     3. Goal and what was done     the task, the Git summary, the epic, the stories, the sessions, the
                                   pull requests with the draft state and its reason, the conflicts,
-                                  the CI retries, the checks and the required items
+                                  the CI retries, the checks, the required items and the clean-up
     4. Backlog items that wait    only when an item is in no branch
     5. Limits                     the values of `[limits]`, one line for each source
 
@@ -17,12 +17,12 @@ The text is for the user, so it names no step of a chat. Titles, questions, reas
 checks come from the repository and from models: `plain` takes out each character that can control a
 terminal. An action of the user is never cut, because it can end with a command.
 
-Layer: this module imports `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`, `epicstory`,
-`flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing`.
+Layer: this module imports `cleanfacts`, `conductrec`, `decidelaunch`, `epicexplain`, `epicstage`,
+`epicstory`, `flows`, `report`, `reportfacts`, `retry`, `simplestory` and `timing`.
 """
 import re
 
-from . import conductrec, epicstage, reportfacts, retry, simplestory
+from . import cleanfacts, conductrec, epicstage, reportfacts, retry, simplestory
 from .decidelaunch import is_decide
 from .epicexplain import short
 from .epicstory import is_epic
@@ -43,6 +43,9 @@ CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
           'unavailable': 'did not run (no runner, or it was cancelled)',
           'unfinished': 'did not end'}
 DRAFTS = {True: 'a draft', False: 'not a draft', None: 'draft state not known'}
+# what each state of a row of `cleanfacts.rows` says to the user
+CLEANUP = {'removed': 'removed', 'kept': 'kept', 'deliverable': 'the result of the flow'}
+MERGED = {True: 'merged', False: 'not merged', None: ''}
 UNREAD = 'The driver did not read the checks.'  # a SIMPLE flow has no CI wait
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
@@ -78,9 +81,11 @@ def clocks(times):
 
 
 def where(sid):
-    """The story of a row of the report, or the other subject of a problem."""
+    """The story of a row of the report, the side task, or the other subject of a problem."""
     if sid is None:
         return 'No story'
+    if sid.startswith(cleanfacts.SIDE_SUBJECT):
+        return f'Side task {plain(sid[len(cleanfacts.SIDE_SUBJECT):])}'
     if is_epic(sid):
         return 'Epic'
     if sid == conductrec.DESIGN:
@@ -323,6 +328,12 @@ def required_line(row):
                                                  CHECKS[row['state']])
 
 
+def cleanup_line(row):
+    """One branch with its worktree: is it removed, is its work merged, and why it stays."""
+    return f"- {where(row['subject'])}: " + joined(
+        brief(row['branch']), CLEANUP[row['state']], MERGED[row['merged']], plain(row['reason']))
+
+
 def block(title, lines):
     """A part of "Goal and what was done" with its title; nothing when it has no line."""
     return ['', f'{title}:', *lines] if lines else []
@@ -348,7 +359,8 @@ def work_lines(data, info):
             *block('CI retries', [retry_line(r) for r in data.get('ci_retries') or []]),
             *block('Checks', checks),
             *block('Required before the merge',
-                   [required_line(r) for r in data.get('required_left') or []])]
+                   [required_line(r) for r in data.get('required_left') or []]),
+            *block('Clean-up', [cleanup_line(r) for r in data.get('cleanup') or []])]
 
 
 def backlog_lines(pending):

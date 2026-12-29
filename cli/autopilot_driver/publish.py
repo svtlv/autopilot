@@ -4,7 +4,7 @@ import os
 import re
 from pathlib import Path
 
-from . import common, guard, hostenv, journal, prhost, simplestory
+from . import common, creation, flowclean, guard, hostenv, journal, prhost, simplestory
 from .common import die, emit, log_decision, read_json, session_dir
 from .readiness import branch_tip, draft_reasons
 from .worktree import branch_owner, porcelain_paths, without_runner
@@ -87,6 +87,9 @@ def publish_run(args):
     The operation lock comes first: flows/<flow>/ops/publish-<sid>.lock for a story (then its
     story publish lock), sessions/<id>/ops/publish.lock for a single run. A story publish gets
     its publish lock and checks the owner of the branches under git_lock (a takeover holds it).
+
+    A run with no story ends in the final request of its flow: the merged work of the flow goes before
+    it, with no lock held (`flowclean.tidy`). The branch of this publish stays.
     """
     sdir = session_dir(args.session)
     meta = read_json(sdir / 'session.json', {}) or {}
@@ -94,6 +97,8 @@ def publish_run(args):
     if meta.get('kind') != 'run':
         die('publish takes a run session')
     story = story_target(meta, args)
+    if not story:
+        flowclean.tidy(meta.get('flow'), keep=run_work(meta)[0])
     ops = journal.ops_dir(flow=story[0]) if story else journal.ops_dir(sdir=sdir)
     try:
         with journal.op_lock(ops, 'publish', story[1] if story else None):
@@ -415,7 +420,6 @@ def push_run(args, sdir, meta, st, story, ops):
     if not base_sha:
         die(f'the integration branch {base} is not on {remote}: a story pull request goes '
             f'only into it; push it (git push -u {remote} {base}) and publish again')
-    refspec = f'{local}:refs/heads/{branch}'  # the checked commit, also when the branch advances
 
     def drop_pr():
         # The push can reach the remote and then stop at any point: from here, an older commit
@@ -439,10 +443,13 @@ def push_run(args, sdir, meta, st, story, ops):
                 die(f"flow {meta['flow']} is stopping or stopped (flow stop): no remote write")
             yield
 
+    seen = {}  # `tip`: the branch on the remote before the push
+
     def push():
         with held():
             # a labelled child: a kill leaves it at work, and the journal stores its pid
-            code, msg = git('push', '-u', remote, refspec, timeout=300, label='git-push')
+            code, msg = creation.push(meta.get('flow'), folder, remote, branch, local, local,
+                                      seen['tip'], label='git-push')  # the checked commit
         if code != 0:
             raise PushFailed('git push failed (never forced): ' + prhost.error_line(msg, 200))
         return {'sha': local}
@@ -451,13 +458,17 @@ def push_run(args, sdir, meta, st, story, ops):
         there, why = remote_read(folder, remote, branch)
         if there is None:  # unclear: never push again blindly
             unreadable(why)
-        return {'sha': local} if there == local else None
+        seen['tip'] = there
+        if there != local:
+            return None
+        creation.on_remote(meta.get('flow'), folder, remote, branch, there)
+        return {'sha': local}
 
     try:
         j.step('push', push, check=on_remote)
     except PushFailed as exc:
         return finish(str(exc), complete=False)
-    except common.LockTimeout as exc:
+    except (FlowError, common.LockTimeout) as exc:
         die(str(exc))
 
     def record_push():
@@ -521,7 +532,7 @@ def push_run(args, sdir, meta, st, story, ops):
             meta.get('flow'), folder, host, branch, url, base, local if every else None,
             strict=bool(story), final=not story)
         if not pr and not blocked and not story:  # one final request, also for another branch
-            blocked = other_final_request(meta.get('flow'), folder, host, branch, url, base)
+            blocked = other_final_request(meta.get('flow'), folder, branch, url, base)
         if blocked:
             return {'pr': None, **blocked}
         if not pr:

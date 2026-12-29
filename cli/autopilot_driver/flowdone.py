@@ -26,14 +26,17 @@ no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of 
 opened the flow again, turns that older rule off: the record is of the work before. A merge
 conflict that a conductor still handles (`conflict_open`) is work left too.
 
+`close` also writes the record `cleanup` (`cleanwatch`): the watchdog then finds a later merge of the
+final request with no chat. A flow that opens again loses it.
+
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
-Layer: it imports only `common`, `conductrec`, `flows`, `retry` and `simplestory`.
+Layer: it imports only `cleanwatch`, `common`, `conductrec`, `flows`, `retry` and `simplestory`.
 """
 import hashlib
 
-from . import common, conductrec, retry, simplestory
+from . import cleanwatch, common, conductrec, retry, simplestory
 from .common import die, emit, log_decision, now, session_dir, write_json
 from .flows import (
     DONE, edit_flow, flow_file, flow_sessions, FlowError, HELD_STATES, load_flow, PAUSE_STATES,
@@ -220,6 +223,7 @@ def close(info, why, by='autopilot', published=None):
         # ends: `questions.sweep` cancels each open question that was asked before this end
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
                     result=INCOMPLETE if open_problems(info, published) else COMPLETE)
+        cleanwatch.begin(info)
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -313,7 +317,8 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
-        info.pop('result', None)  # it was of the end before this question
+        for key in ('result', cleanwatch.FIELD):  # they were of the end before this question
+            info.pop(key, None)
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
 
@@ -323,7 +328,7 @@ def note(flow, text, reason, by='autopilot'):
 
 
 def done_by_hand(flow):
-    """`flow done`."""
+    """The end of the flow in `flow done` (`flowcmd.finish_flow`)."""
     with edit_flow(flow) as info:
         if queue_summary(flow)['open']:  # a done flow shows no question
             why = 'a question waits for the user'
@@ -354,10 +359,6 @@ def mark_session(sdir):
     write_json(sdir / 'reported.json', {'t': now()})
 
 
-def cmd_flow_done(args):
-    run_flow_command(done_by_hand, args.flow)
-
-
 def cmd_mark_reported(args):
     if bool(args.session) == bool(args.flow):
         die('give a session or --flow ID')
@@ -368,8 +369,9 @@ def cmd_mark_reported(args):
     emit({'ok': True})
 
 
-def add_parsers(sub, flow):
-    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`."""
+def add_parsers(sub, flow, cmd_done):
+    """Add `mark-reported` to the commands, and `done` to the subcommands of `flow`. cmd_done:
+    `flowcmd.cmd_flow_done`, which also cleans up the merged work of the flow."""
     s = sub.add_parser('mark-reported')
     s.add_argument('session', nargs='?')
     s.add_argument('--flow', help='every session of this flow')
@@ -377,4 +379,4 @@ def add_parsers(sub, flow):
     s = flow.add_parser('done', help='the work of the flow is finished: its watcher ends, and '
                                      'nothing wakes its chat')
     s.add_argument('--flow', required=True)
-    s.set_defaults(fn=cmd_flow_done)
+    s.set_defaults(fn=cmd_done)
