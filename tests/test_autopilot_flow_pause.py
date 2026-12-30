@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     askdeadline, changeapply, changes, common, conductentry, conductor, conductrec, control,
     delivery, endpass, flowcmd, flowlist, flowreopen, flows, gitlock, guard, journal, loginwait,
-    prhost, qnudge, questions, recover, side, termreport, termwatch, watch)
+    prhost, qnudge, questions, recover, side, termhead, termwatch, watch)
 from autopilot_driver.supervisor.pause import PauseMixin  # noqa: E402
 from autopilot_route import no_router  # noqa: E402
 from test_autopilot_guard import own_sleep  # noqa: E402
@@ -720,11 +720,12 @@ class Views(PauseCase):
         self.assertEqual((listed['state'], listed['active']), ('paused', False))
         found = recover.plan(self.flow)
         self.assertEqual((found['items'], found['why']), ([], 'it is paused'))
-        self.assertEqual(termreport.result_lines({}, self.info()), ['Result: paused (lunch)'])
+        self.assertRegex(termhead.result_line({}, self.info()),
+                         r'^\*\*Result:\*\* paused \(lunch\) · no branch · \d+ min$')
         screen = io.StringIO()
         code = termwatch.Watcher(self.flow, io.StringIO(), screen).run()
         self.assertEqual(code, 1)
-        self.assertIn('Result: paused (lunch)', screen.getvalue())
+        self.assertIn('**Result:** paused (lunch) · ', screen.getvalue())
 
 
 class OwnerStop(PauseCase):

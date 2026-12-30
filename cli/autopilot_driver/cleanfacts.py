@@ -26,7 +26,7 @@ Rules:
 - The branches that another flow took over are in the report of that flow.
 
 Layer: it imports `backlog`, `cleanwatch`, `creation`, `endpass`, `flowclean`, `flowreopen`, `flows`,
-`guard`, `removal`, `retry` and `side`. `reportfacts` and `termreport` import it.
+`guard`, `removal`, `retry` and `side`. `reportfacts`, `termreport`, `termhead` and `termtext` import it.
 """
 from pathlib import Path
 from shlex import quote

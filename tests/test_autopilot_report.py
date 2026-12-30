@@ -475,7 +475,7 @@ class CleanUp(FlowRepo):
         self.assertNotIn('\n- Story 2: s/2', text)
         self.assertIn('\n- Side task s1: side/1 · made for side task s1 (worktree) · removed: the '
                       'worktree, the local branch · merged\n', text)
-        self.assertRegex(text, r'\nSide task s1  open   none   the remote branch of side task s1')
+        self.assertIn('\n| Side task s1 | the remote branch of side task s1', text)
 
     def test_only_an_ended_or_stopped_flow_has_problems_and_the_expected_final_work_has_none(self):
         rows = (self.entry('epic', 'epic', 'epic/x', keep='request'),
@@ -684,7 +684,7 @@ class CleanUp(FlowRepo):
 
     def left_lines(self, flow, data):
         text = termreport.render(data, flows.load_flow(flow))
-        return [line for line in text.splitlines() if line.startswith('Left: ')]
+        return [line for line in text.splitlines() if line.startswith('**Left:** ')]
 
     def finished(self, *entries, **fields):
         """The lines of what is left for an epic that ended `complete`."""
@@ -695,8 +695,8 @@ class CleanUp(FlowRepo):
         return self.left_lines(self.flow, data)
 
     def test_a_complete_flow_says_that_only_its_final_request_is_left(self):
-        line = ('Left: the final pull request {} and its worktree /work of/{}. Nothing else of the flow '
-                'is left.')
+        line = ('**Left:** the final pull request {} and its worktree /work of/{}. Nothing else of the '
+                'flow is left.')
         self.assertEqual(self.finished(), [line.format(PR(9), 'epic')])
 
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']

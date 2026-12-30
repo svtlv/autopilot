@@ -32,8 +32,8 @@ from . import common
 from .common import log_decision, now, one_line
 from . import (
     changeapply, changeresume, changes, chataccount, conductheal, conductlaunch, conductrec,
-    design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, side,
-    simplestory, steps, waiting, watchdogjob)
+    design, endpass, epicstage, flowdone, flowreopen, gate, guard, journal, questions, reportgit,
+    side, simplestory, steps, waiting, watchdogjob)
 from .control import stop_session
 from .decidelaunch import is_decide
 from .flowclean import clean_flow, tidy
@@ -315,6 +315,7 @@ def settle_stop(flow):
                     info.setdefault('stop', {})['stopped'] = now()
     if done:
         flow_note(flow, 'the flow stopped', 'flow stop: no worker and no runner session is left')
+        reportgit.save(flow)  # for the final report: a later merge can erase the count
     return {'ended_claims': ended, 'cancelled': cancelled,
             'state': 'stopped' if done else 'stopping'}
 

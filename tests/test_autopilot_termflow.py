@@ -212,8 +212,8 @@ class TerminalFlow(scenario.ScenarioCase):
         second.keyboard.type(scenario.REPLY)
         second.sees(f"{run['qid']} is answered: {scenario.REPLY}")
         self.assertEqual(second.ended(), 0)
-        second.sees(f'Autopilot report: {self.flow}\n')
-        second.sees('Result: done')
+        second.sees(f'# Autopilot report: {scenario.TASK}\n')
+        second.sees('**Result:** done · ')
         second.sees(f'Goal: {scenario.TASK}\n')
         second.sees(f'Pull request:\nOpened pull request {PR}')
         self.assertTrue(self.flow_json(self.flow)['reported'])
@@ -239,7 +239,7 @@ class TerminalFlow(scenario.ScenarioCase):
         term.sees('\r ')  # the line of the prompt is clear again
         term.sees(f'no reply in 61 min: took "{scenario.WORKTREE}')
         self.assertEqual(term.ended(), 0)
-        term.sees('1. Decided without you\n')
+        term.sees('## 1. Decided without you\n')
         term.sees(f'{IMPLEMENT} → {scenario.WORKTREE}')
         term.sees(PR)
         self.assertEqual([who for who, _ in self.answers(q)], ['auto'])
@@ -283,7 +283,7 @@ class TerminalFlow(scenario.ScenarioCase):
             f'loop here. To take the flow back, run AP flow next --flow {self.flow}'])
         term.chooses(q, STOP)
         self.assertEqual(term.ended(), 1)
-        term.sees('Result: stopped')
+        term.sees('**Result:** stopped')
         self.stopped_by(q, 'user')
 
     @unittest.skipIf(os.name == 'nt', 'Windows has no signal for one process')

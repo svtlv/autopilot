@@ -13,6 +13,8 @@ branch that a record of the flow names with no creation record: such a branch st
     closed, not read     nothing
 
 Rules:
+- The commit count of the final report is saved first (`reportgit.save`), also for a held flow: a
+  removed or merged branch cannot give it any more.
 - Before the merge, the branch and the worktree of the final request stay (the epic, or the current
   run of a simple flow), and so does each story that is not `done`: a requeue needs it.
 - An active epic keeps its branch also when its request is merged: its stories can still need it.
@@ -49,8 +51,9 @@ records. Before the epic branch goes, `attempt` saves if its last
 conflict is resolved (`epicstory.keep_conflict`): nobody can ask the branch after it.
 
 Layer: it imports `cleanup`, `cleanwatch`, `common`, `conductrec`, `creation`, `endpass`, `epicstory`,
-`flowreopen`, `flows`, `gitlock`, `guard`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`, `side` and
-`steps`. `publish`, `epicdirty`, `flowend`, `conductepic`, `flowcmd`, `cleanfacts` and `cli` import it.
+`flowreopen`, `flows`, `gitlock`, `guard`, `layout`, `placeuse`, `prhost`, `remotes`, `removal`,
+`reportgit`, `side` and `steps`. `publish`, `epicdirty`, `flowend`, `conductepic`, `flowcmd`,
+`cleanfacts` and `cli` import it.
 """
 import json
 import os
@@ -58,7 +61,7 @@ from typing import NamedTuple, Optional
 
 from . import (
     cleanup, cleanwatch, common, conductrec, creation, endpass, epicstory, flowreopen, guard, placeuse,
-    prhost, removal, side)
+    prhost, removal, reportgit, side)
 from .cleanwatch import recorded_final
 from .creation import DELIVERABLE, EPIC, GONE, KEEP, REMOVED, RUN, SIDE, STORY
 from .flows import DONE, HELD_STATES, FlowError, load_flow, require_flow
@@ -366,6 +369,8 @@ def clean(flow, host=True, keep=None):
         except (FlowError, common.LockTimeout) as exc:
             jobs[work] = None
             out['results'].append(stays(work, BUSY, str(exc)))
+    if any(jobs.values()):
+        reportgit.save(flow)
     for work, why in left:
         if why:
             out['results'].append(stays(work, *why))
@@ -459,6 +464,7 @@ def tidy(flow, leave=False, keep=None):
     leave: this process belongs to the driver alone (the conductor), so it first leaves a folder that
     the clean-up can remove. The folder of a person who runs a command stays (`removal.INSIDE`).
     keep: see `clean`; a publish needs its branch and worktree."""
+    reportgit.save(flow)  # it never raises
     try:
         info = load_flow(flow)
         if info is None or info.get('state') in HELD_STATES or endpass.stop_answer(flow):

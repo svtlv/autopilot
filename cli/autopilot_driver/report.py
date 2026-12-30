@@ -5,7 +5,8 @@ import time
 
 from pathlib import Path
 
-from . import chataccount, common, decideroute, reportfacts, retry, side, switchreport
+from . import (
+    chataccount, common, decideroute, reportfacts, reportgit, retry, side, switchreport)
 from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
@@ -177,8 +178,17 @@ def git_summary(repo, branch, base, folder, decisions):
     return git
 
 
+def with_count(info, git):
+    """git with the commit count and the diffstat line of `reportgit`: `commit_count` and `changes`,
+    both None when nobody knows them. A saved record keeps the base of a branch that is gone."""
+    found = reportgit.shown(info, git['folder'], git['branch'], git['base']) or {}
+    return dict(git, base=found.get('base') or git['base'], commit_count=found.get('commits'),
+                changes=found.get('diffstat'))
+
+
 def flow_git(info, repo, metas, decisions):
-    """The Git summary: epic/<slug> against the base for a design, else the v1 summary."""
+    """The Git summary: epic/<slug> against the base for a design, else the v1 summary. With no
+    epic branch and no run, it is about the branch of the user, so it has no `commit_count`."""
     epic = (info or {}).get('epic') or {}
     if epic.get('branch'):
         folder = epic.get('worktree') if epic.get('worktree') and \
@@ -187,18 +197,14 @@ def flow_git(info, repo, metas, decisions):
                           folder, decisions)
         if epic.get('pr'):
             git['published'] = f"Opened pull request {epic['pr']}"
-        return git
+        return with_count(info, git)
     runs = [m for m in metas if m.get('kind') == 'run' and m.get('repo')]
-    removed = False
-    if runs:
-        branch, folder, base, _ = run_work(runs[-1])
-        removed = not Path(folder).is_dir()
-        folder = repo if removed else folder
-    else:
-        base = default_branch(repo)
-        folder = repo
+    if not runs:
         _, branch = common.run_quiet(['git', 'branch', '--show-current'], cwd=repo)
-    git = git_summary(repo, branch, base, folder, decisions)
+        return git_summary(repo, branch, default_branch(repo), repo, decisions)
+    branch, folder, base, _ = run_work(runs[-1])
+    removed = not Path(folder).is_dir()
+    git = with_count(info, git_summary(repo, branch, base, repo if removed else folder, decisions))
     return dict(git, worktree_removed=True) if removed else git
 
 

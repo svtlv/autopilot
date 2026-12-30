@@ -10,7 +10,7 @@ text, ids and one more key: `epic_stage` (one of `LINES`). `epic_ref` is an id t
         flow next      ◄── line ──┤  one update line for each new note (`flowwatch`)
         flow status    ◄── view ──┤  the stage and its reason (`flowcmd`)
         flow recover   ◄── place ─┤  the stage in the text of a lost conductor (`recover`)
-        terminal report ◄── last ─┘  `ready to merge`, or the reason (`termreport`)
+        terminal report ◄── last ─┘  `ready to merge`, or the reason (`termhead`)
 
 Note: the log is the state. A restart of the conductor reads it again, so a line that exists is
 not written a second time. A kill between a change and its line can lose that line, and never
@@ -24,7 +24,7 @@ Rules:
   output of a tool.
 - The module reads and writes the flow log only (`common.log_decision`). It has no state of its own.
 
-Layer: it imports `common` only; `conductepic`, `flowwatch`, `flowcmd`, `recover` and `termreport`
+Layer: it imports `common` only; `conductepic`, `flowwatch`, `flowcmd`, `recover` and `termhead`
 import it.
 """
 from . import common

@@ -1,0 +1,90 @@
+"""The commit count of a flow for its final report: the record `report_git` of flow.json.
+
+After a merge, `<base>..<branch>` can be empty, and the clean-up removes the branch. So the driver
+saves the count before that:
+
+    flowclean.tidy (before the final request, at each end) ─┐
+    flowclean.clean (before a removal) ─────────────────────┼─► save ─► report_git
+    flow stop (the flow is `stopped`) ──────────────────────┘               │
+                                                                            ▼
+    report.flow_git ◄── shown ◄── an ended flow: report_git. Else: Git, as it is now
+
+Note: `report_git` holds the branch, the base, the commit count, the diffstat line and the time. A
+flow that goes on reads Git first, because its record can be of an earlier point.
+
+Rules:
+- A failed read or a count of zero is no answer. It never replaces a saved count.
+- `save` never raises: no end of a flow and no clean-up waits for the report.
+- The base is the local branch or its copy of the remote: the one that leaves fewer commits. The epic
+  gate merges the base of the remote, and an older local branch would count the commits of others.
+
+Layer: it imports `common`, `flows` and `place`. `flowclean`, `flowcmd` and `report` import it.
+"""
+from . import common, flows, place
+
+FIELD = 'report_git'  # of flow.json
+FACTS = ('branch', 'base', 'commits', 'diffstat')  # its fields beside the time `t`
+ENDS = (flows.DONE, 'stopped')  # the states in which the record counts before Git
+
+
+def work_of(info):
+    """(branch, base) of the work of the flow: the integration branch of an epic, else the branch of
+    the newest run. None when the flow has none of them."""
+    epic = info.get('epic') or {}
+    if epic.get('branch'):
+        return epic['branch'], info.get('base_branch') or epic.get('base')
+    runs = [s['session'] for s in flows.flow_sessions(info['flow']) if s['kind'] == 'run']
+    if info.get('kind') == 'complex' or not runs:
+        return None
+    meta = common.read_json(common.state_root() / 'sessions' / runs[-1] / 'session.json')
+    branch, _, base, _ = place.run_work(meta)
+    return branch, base
+
+
+def read(repo, branch, base, remote=None):
+    """{branch, base, commits, diffstat} as Git has it now, or None with no answer or no commit."""
+    if not (branch and base) or branch == base:
+        return None
+    counts = []
+    for ref in (base, f"refs/remotes/{remote or 'origin'}/{base}"):
+        code, out = common.run_quiet(['git', 'rev-list', '--count', f'{ref}..{branch}', '--'],
+                                     cwd=repo, stderr=False)
+        if code == 0 and out.isdigit() and int(out):
+            counts.append((int(out), ref))
+    if not counts:
+        return None
+    commits, ref = min(counts, key=lambda found: found[0])
+    code, stat = common.run_quiet(['git', 'diff', '--shortstat', f'{ref}...{branch}', '--'],
+                                  cwd=repo, stderr=False)
+    return {'branch': branch, 'base': base, 'commits': commits,
+            'diffstat': stat if code == 0 and stat else None}
+
+
+def remote_of(info):
+    """The remote that the flow publishes to, or None when no record names it."""
+    return ((info.get('epic') or {}).get('remote') or (info.get('publish') or {}).get('remote'))
+
+
+def save(flow):
+    """Save the count of the flow. The caller holds no `flow.lock`."""
+    try:
+        info = flows.load_flow(flow)
+        work = work_of(info) if info else None
+        found = read(info['repo'], *work, remote_of(info)) if work else None
+        saved = (info or {}).get(FIELD) or {}
+        if found and any(saved.get(key) != found[key] for key in FACTS):
+            with flows.edit_flow(flow) as fresh:
+                fresh[FIELD] = {**found, 't': common.now()}
+    except (Exception, SystemExit):  # the report then reads Git, or says that it is not known
+        pass
+
+
+def shown(info, repo, branch, base):
+    """The facts for the report: {branch, base, commits, diffstat}, or None when no record and no
+    read gives a count. info: flow.json, or None for a run with no flow."""
+    saved = (info or {}).get(FIELD) or {}
+    if saved.get('branch') != branch:  # the count of another run
+        saved = {}
+    if not (saved and info.get('state') in ENDS):
+        saved = read(repo, branch, base, remote_of(info or {})) or saved
+    return {key: saved.get(key) for key in FACTS} if saved.get('commits') else None

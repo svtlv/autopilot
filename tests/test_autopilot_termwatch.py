@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import queue
+import re
 import sys
 import threading
 import time
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     cli, common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
-    reportfacts, termreport, termwatch)
+    reportfacts, termhead, termreport, termtext, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_termlease import LeaseCase  # noqa: E402
@@ -62,6 +63,7 @@ SIMPLE = {
          'minutes': 4.6, 'task_log': {}, 'last_error': 'an old error'},
         {'session': 's-run', 'kind': 'run', 'target': 'docs/plans/p.md', 'status': 'failed',
          'minutes': 31.0, 'last_error': 'the tests\ndo not pass',
+         'restarts': [{'t': '10:20:00', 'error': 'x', 'category': 'transient'}],
          'task_log': {'Task 1: a': {'done': 5}, 'Task 2: b': {'done': 9}, 'Task 3: c': {}}},
         {'session': 's-d1', 'kind': 'decide', 'target': f'{FLOW}.d1', 'status': 'done',
          'minutes': 1, 'task_log': {}}],
@@ -69,37 +71,48 @@ SIMPLE = {
             'published': f'Opened draft pull request {PR}5 (feature/caching into master) as a '
                          'draft because: the tests do not pass',
             'commits': ['a1 feat: a', 'b2 feat: b'],
-            'diffstat': [' a.py | 3 +++', ' 1 file changed, 3 insertions(+)']},
+            'diffstat': [' a.py | 3 +++', ' 1 file changed, 3 insertions(+)'],
+            'commit_count': 2, 'changes': '1 file changed, 3 insertions(+)'},
     'design': None, 'steps': [], 'backlog_pending': None,
     'result': None, 'owner_actions': [], 'problems': [], 'checks_unread': True,
     'pull_request': {'url': f'{PR}5', 'draft': True, 'reason': reportfacts.ASKED}}
 
+SIMPLE_INFO = {'task': 'add caching to the API', 'state': 'stopped', 'created': 1000,
+               'stop': {'reason': 'the user has a new idea', 'stopped': 1000 + 47 * 60},
+               'run': {'branch': 'feature/caching', 'path': '/work/caching'}}
+
 SIMPLE_TEXT = f"""\
-Autopilot report: {FLOW}
+# Autopilot report: add caching to the API
 
-Result: stopped (the user has a new idea)
-Owner actions: none
+**Result:** stopped (the user has a new idea) · feature/caching · 2 commits · 47 min · 1 restart
 
-1. Decided without you
-- 2026-12-01 10:00 · Accept the plan? → accept · by autopilot, no reply in 15 min · took the \
-recommended option. It fits the task.
-- 2026-12-01 10:20 · Which findings should be applied? → All findings · by agent · each one is a \
-real fault
-- 2026-12-01 10:30 · Implement docs/plans/p.md? → implement in a new worktree · by autopilot, not \
-asked · decide = 0
-- 2026-12-01 10:40 · waiting on a rate limit · by plan runner · hit your usage limit
-- ⚠ review · 2026-12-01 10:50 · Go on? → yes · by autopilot, no reply in 60 min, no \
-recommendation was ready · took the first option
+**Owner actions:** None.
 
-To change a decision, revise the plan and run it again, or revert the commit.
+**Pull request:** {PR}5 into master (a draft: the run or the user asked for a draft)
 
-2. Problems
+**Worktree:** /work/caching (kept for review). The driver removes it after the merge.
+
+**Decided without you:** 5 decisions. Review them below.
+
+## 1. Decided without you
+| When | Decision | Made by | Why | How to change it |
+| --- | --- | --- | --- | --- |
+| 2026-12-01 10:00 | Accept the plan? → accept | autopilot, no reply in 15 min | took the \
+recommended option. It fits the task. | revise the plan and run it again |
+| 2026-12-01 10:20 | Which findings should be applied? → All findings | agent | each one is a \
+real fault | revise the plan and run it again |
+| 2026-12-01 10:30 | Implement docs/plans/p.md? → implement in a new worktree | autopilot, not \
+asked | decide = 0 | revise the plan and run it again |
+| 2026-12-01 10:40 | waiting on a rate limit | plan runner | hit your usage limit | nothing to do |
+| 2026-12-01 10:50 | ⚠ review · Go on? → yes | autopilot, no reply in 60 min, no recommendation \
+was ready | took the first option | revise the plan and run it again |
+
+## 2. Problems
 None.
 
-3. Goal and what was done
+## 3. Goal and what was done
 Goal: add caching to the API
-Branch: feature/caching into master · 2 commits · 1 file changed, 3 insertions(+)
-Folder: /work/caching
+Changes: 1 file changed, 3 insertions(+)
 
 Sessions:
 - plan add caching · done · 5 min
@@ -121,7 +134,8 @@ EPIC = {
     'flow': FLOW, 'without_user': [], 'decisions': [], 'sessions': [],
     'git': {'branch': 'epic/users', 'base': 'master', 'folder': '/work/users',
             'published': f'Opened pull request {PR}9', 'worktree_removed': True,
-            'commits': [f'{n} c' for n in range(report.COMMITS_SHOWN)], 'diffstat': []},
+            'commits': [f'{n} c' for n in range(report.COMMITS_SHOWN)], 'diffstat': [],
+            'commit_count': 214, 'changes': None},
     'design': {'path': 'docs/designs/users.md', 'title': 'Users', 'branch': 'epic/users',
                'worktree': '/work/users', 'base': 'master', 'pr': f'{PR}9'},
     'steps': [
@@ -168,30 +182,35 @@ EPIC = {
          'worktree': '/work/s1', 'merged': None, 'state': 'kept', 'left': ['local_branch'],
          'reason': 'the flow did not make it'}]}
 
-EPIC_TEXT = f"""\
-Autopilot report: {FLOW}
+EPIC_INFO = {'task': 'add users', 'state': 'done', 'created': 1000, 'done_at': 1000 + 125 * 60}
 
-Result: done · incomplete
-Owner actions:
+EPIC_TEXT = f"""\
+# Autopilot report: Users
+
+**Result:** partly done · epic/users · 214 commits · 2 h 5 min · incomplete
+
+**Owner actions:**
 - {RESTART}
 - {APPROVE}
 
-1. Decided without you
+**Epic:** Users · docs/designs/users.md · epic/users
+
+**Pull request:** {PR}9 into master (a draft: problems of the flow are open)
+
+**Decided without you:** 0 decisions.
+
+## 1. Decided without you
 None. You made all decisions.
 
-2. Problems
-Subject   State   Tries  What happened
-Story 2a  open    2      no runner took the job (mac)
-    tries: 2026-12-01 10:00, 2026-12-01 10:30
-    skipped: this CI job
-    action: {RESTART}
-Epic      solved  none   no network
-    solved by: the network is back
+## 2. Problems
+| Subject | What happened | Tries | Skipped work | State | Action |
+| --- | --- | --- | --- | --- | --- |
+| Story 2a: Cache | no runner took the job (mac) | 2: 2026-12-01 10:00, 2026-12-01 10:30 | this \
+CI job | open | {RESTART} |
+| Epic | no network | none | — | solved: the network is back | nothing to do |
 
-3. Goal and what was done
+## 3. Goal and what was done
 Goal: add users
-Epic: Users (docs/designs/users.md)
-Branch: epic/users into master · 60 or more commits
 
 Story  State   Title
 1      done    UserService
@@ -234,7 +253,7 @@ pull request or a requeue needs it
 - Side task s1: side/s1 · made for side task s1 (worktree) · kept · removed: the worktree · merge \
 not known · the flow did not make it
 
-4. Backlog items that wait
+## 4. Backlog items that wait
 These items are in no branch:
 - Slow query
 Their files are in /state/backlog
@@ -247,34 +266,197 @@ class TerminalReport(unittest.TestCase):
     """`termreport.render`: the data of the report as text, with no model."""
     maxDiff = None
 
-    def test_the_report_of_a_simple_flow_starts_with_the_decisions_and_has_the_pull_request(self):
-        info = {'task': 'add caching to the API', 'state': 'stopped',
-                'stop': {'reason': 'the user has a new idea'}}
-        before = copy.deepcopy(SIMPLE)
-        self.assertEqual(termreport.render(SIMPLE, info), SIMPLE_TEXT)
-        self.assertEqual(SIMPLE, before)
+    def test_the_report_of_a_simple_flow_has_its_head_its_decisions_and_the_pull_request(self):
+        before = copy.deepcopy((SIMPLE, SIMPLE_INFO))
+        self.assertEqual(termreport.render(SIMPLE, SIMPLE_INFO), SIMPLE_TEXT)
+        self.assertEqual((SIMPLE, SIMPLE_INFO), before)
 
     def test_the_report_of_an_epic_has_its_stories_requests_checks_and_waiting_items(self):
         before = copy.deepcopy(EPIC)
-        self.assertEqual(termreport.render(EPIC, {'task': 'add users', 'state': 'done'}),
-                         EPIC_TEXT)
+        self.assertEqual(termreport.render(EPIC, EPIC_INFO), EPIC_TEXT)
         self.assertEqual(EPIC, before)
 
-    def test_the_action_lines_are_one_line_each_and_keep_their_command(self):
-        action = 'free the disk and run ' + 'x' * 600 + ' AP flow requeue --flow f --step 1'
-        lines = termreport.action_lines({'owner_actions': [action, 'a\nsecond\tline']})
-        self.assertEqual(lines, ['Owner actions:', f'- {action}', '- a second line'])
-        row = {'subject': 'flow', 'state': 'open', 'what': 'w', 'names': [], 'count': 0,
-               'tries': [], 'skipped': '', 'action': action, 'solved_by': None}
-        self.assertIn(f'    action: {action}', termreport.problem_lines({'problems': [row]}))
+    def head(self, data, info):
+        """The lines between the title and the first part, by their name."""
+        text = termreport.render({'flow': FLOW, **data}, info).split('\n## 1. ', 1)[0]
+        return {name.strip('* '): line for line in text.splitlines()
+                for name, _, line in [line.partition(':** ')] if line}
+
+    def result(self, data, info):
+        return self.head(data, info)['Result']
+
+    def test_the_result_has_one_word_for_each_end_of_a_flow(self):
+        def story(state):
+            return {'steps': [{'id': '1', 'state': 'failed'}, {'id': '2', 'state': state}]}
+
+        def run(status, kind='run'):
+            return {'sessions': [{'kind': kind, 'status': status}], 'git': {'branch': 'feature/x'}}
+        done, cut_off = {'state': 'done'}, {'result': 'incomplete'}
+        for word, data, info in (
+                ('done', {'result': 'complete'}, done),
+                ('done', {}, done),  # an older flow has no `result`
+                ('partly done', {**cut_off, **story('done')}, done),
+                ('partly done', {**cut_off, **run('done')}, done),
+                ('failed', {**cut_off, **story('blocked')}, done),
+                ('failed', {**cut_off, **run('failed')}, done),
+                ('failed', {**cut_off, **run('done', 'plan')}, done),  # a plan is no work
+                ('stopped', {}, {'state': 'stopped'}),
+                ('stopped (a new idea)', {}, {'state': 'stopped', 'stop': {'reason': 'a new idea'}}),
+                ('paused (lunch)', {}, {'state': 'paused', 'halt': {'reason': 'lunch'}}),
+                ('stopping', {}, {'state': 'stopping'}),
+                (termhead.NO_END, {}, {'state': 'active'}),
+                (termhead.NO_END, {}, {})):
+            with self.subTest(word=word, data=data):
+                found = self.result(data, info).split(' · ')
+                self.assertEqual(found[0], word)
+                self.assertEqual(found[-1] == 'incomplete', 'result' in data and data != {
+                    'result': 'complete'})
+
+    def test_the_duration_goes_from_the_first_start_to_the_recorded_end(self):
+        for text, info in (
+                ('0 min', {'state': 'done', 'created': 1000, 'done_at': 1010}),
+                ('59 min', {'state': 'done', 'created': 1000, 'done_at': 1000 + 59 * 60}),
+                ('2 h', {'state': 'stopped', 'created': 1000, 'done_at': 5,
+                         'stop': {'t': 9, 'stopped': 1000 + 7200}}),
+                ('26 h 1 min', {'state': 'paused', 'created': 1000,
+                                'halt': {'t': 1000 + 26 * 3600 + 60}}),
+                ('duration not known', {'state': 'done', 'created': 1000}),
+                ('duration not known', {'state': 'done', 'done_at': 1000}),
+                ('duration not known', {'state': 'done', 'created': 1000, 'done_at': 'x'}),
+                ('duration not known', {'state': 'done', 'created': 1000, 'done_at': 900}),
+                ('duration not known', {'state': 'active', 'created': 1000, 'done_at': 5000})):
+            with self.subTest(text=text, info=info):
+                self.assertEqual(self.result({}, info).split(' · ')[2], text)
+
+    def test_the_head_has_a_line_for_each_account_change_and_each_limit_wait(self):
+        data = {'switches': [
+            {'t': '2026-12-01 10:15:20', 'old': 'a@x (~/.claude)', 'new': None, 'stage': 'run',
+             'story': '1, 2', 'sessions': [
+                 {'session': 's1', 'outcome': 'moved'}, {'session': 's2', 'outcome': 'blocked'}]},
+            {'t': '2026-12-01 11:15:20', 'old': 'b', 'new': 'c', 'stage': None, 'story': None,
+             'sessions': []}],
+            'waits': [
+                {'armed': '2026-12-01 10:00:09', 'fired': '2026-12-01 12:30:09', 'waited_min': 150,
+                 'reason': 'the usage limit resets at 12:30'},
+                {'armed': '2026-12-01 13:00:00', 'fired': None, 'waited_min': None,
+                 'reason': None}]}
+        text = termreport.render({'flow': FLOW, **data}, {})
+        self.assertEqual([line for line in text.splitlines() if line.startswith(
+            ('**Account', '**Limit'))], [
+            '**Account change:** 2026-12-01 10:15 · a@x (~/.claude) → unknown · run, Story 1, 2 · '
+            '1 session moved',
+            '**Account change:** 2026-12-01 11:15 · b → c · 0 sessions moved',
+            '**Limit wait:** 150 min · 2026-12-01 10:00 → 2026-12-01 12:30 · the usage limit resets '
+            'at 12:30',
+            '**Limit wait:** did not fire · 2026-12-01 13:00'])
+        self.assertNotIn('**Account', SIMPLE_TEXT)
+        self.assertNotIn('**Limit', SIMPLE_TEXT)
+
+    def test_a_flow_with_no_request_says_if_its_branch_is_pushed_and_why(self):
+        def none(mode, reason):
+            return {'no_request': {'branch': 'b', 'mode': mode, 'reason': reason, 'step': None}}
+        pushed = {'git': {'published': 'Pushed b to origin'}}
+        for line, data in (
+                ('pushed only: no pull request', none('push', 'no pull request')),
+                ('pushed only: the host has no support',
+                 {**none('pr', 'the host has no support'), **pushed}),
+                ('not published: the user keeps it', none('off', 'the user keeps it')),
+                ('not published: no reason is recorded', none('off', None)),
+                ('Pushed b to origin', pushed),  # an older record
+                ('not published', {}),
+                ('not published', {**pushed, 'steps': [{'id': '1'}]})):  # the line of a story
+            with self.subTest(line=line):
+                self.assertEqual(self.head(data, {})['Pull request'], line)
+
+    def test_the_worktree_line_names_what_removes_it(self):
+        path = '/work of/x'
+        info = {'state': 'done', 'run': {'branch': 'b', 'path': path}}
+        row = {'subject': 'simple', 'branch': 'b', 'worktree': path, 'left': ['worktree'],
+               'state': 'kept', 'merged': False, 'made_for': 'the run', 'reason': 'r'}
+        problem = {'id': 'cleanup:simple:b', 'class': 'cleanup', 'subject': 'simple',
+                   'state': 'open', 'what': 'it stays', 'action': 'remove it'}
+        asked = {'pull_request': {'url': f'{PR}5', 'draft': False, 'reason': None}}
+        for line, data, more in (
+                (f'{path} (kept for review). The driver removes it after the merge.',
+                 {**asked, 'cleanup': [row]}, {}),
+                (f"{path} (kept for review). To remove it, run git worktree remove '{path}'", {}, {}),
+                (f'{path} (kept: see "Problems")', {'cleanup': [row], 'problems': [problem]}, {}),
+                (f'{path} (in use: the flow did not end)', asked, {'state': 'paused'}),
+                (None, {**asked, 'cleanup': [dict(row, left=['local_branch'])]}, {}),
+                (None, {'git': {'worktree_removed': True}}, {}),
+                (None, asked, {'run': {'path': path, 'worktree_removed': True}}),
+                (None, asked, {'run': None})):  # the run worked in the checkout
+            with self.subTest(line=line, data=data):
+                self.assertEqual(self.head(data, {**info, **more}).get('Worktree'), line)
+
+    def test_a_title_cannot_change_the_layout(self):
+        bad = 'one | two\x1b[2J\n\n## 9. Fake <b>`x`\\'
+        text = termreport.render({'flow': FLOW}, {'task': bad})
+        self.assertEqual(text.splitlines()[0],
+                         r'# Autopilot report: one \| two \[2J ## 9. Fake \<b>\`x\`\\')
+        data = {'design': {'title': bad, 'branch': 'epic/x'}, 'steps': [
+            {'id': '1', 'title': bad, 'state': 'failed'}],
+            'problems': [{'subject': '1', 'state': 'open', 'what': bad, 'names': [bad]}]}
+        lines = termreport.render({'flow': FLOW, **data}, {'task': 'x'}).splitlines()
+        self.assertEqual([line for line in lines if line.startswith('#')], [
+            lines[0], '## 1. Decided without you', '## 2. Problems', '## 3. Goal and what was done'])
+        [row] = [line for line in lines if line.startswith('| Story 1')]
+        self.assertEqual(len(re.findall(r'(?<!\\)\|', row)), 7)  # six cells
+
+    def test_a_command_a_link_and_a_path_stay_whole(self):
+        link = f'https://git.example.com/{"group/" * 60}app/-/merge_requests/9'
+        path = '/work/' + 'deep/' * 80 + 'tree'
+        action = f'free the disk and run git -C {path} status, then AP flow resume --flow {FLOW}'
+        data = {**EPIC, 'owner_actions': [action, 'a\nsecond\tline'],
+                'design': dict(EPIC['design'], pr=link, worktree=path, path=f'docs{path}.md'),
+                'git': dict(EPIC['git'], worktree_removed=False), 'cleanup': [],
+                'pull_request': {'url': link, 'draft': False, 'reason': None},
+                'problems': [dict(EPIC['problems'][0], action=action, names=[path])],
+                'without_user': [choice('00:01', 'autopilot', f'Opened pull request {link} (a into b)',
+                                        reason=f'{"word " * 28}{path} and more ' + 'word ' * 40)]}
+        text = termreport.render(data, EPIC_INFO)
+        self.assertIn(f'**Owner actions:**\n- {action}\n- a second line\n', text)
+        self.assertIn(f'**Pull request:** {link} into master (not a draft)\n', text)
+        self.assertIn(f'**Epic:** Users · docs{path}.md · epic/users\n', text)
+        self.assertIn(f'**Worktree:** {path} (kept for review)', text)
+        [_, _, row] = termreport.problem_lines(data)
+        self.assertTrue(row.endswith(f'| {action} |'), row)
+        self.assertIn(f'no runner took the job ({path})', row)
+        [_, _, row] = termreport.decision_lines(data)
+        self.assertIn(f'| Opened pull request {link}... |', row)
+        self.assertIn(f'word {path}... | close the pull request |', row)
 
     def test_a_problem_of_the_design_shows_a_part_of_a_long_list_of_names(self):
         row = {'subject': conductrec.DESIGN, 'state': 'open', 'what': 'no review',
                'names': list('abcdefg'), 'count': 1, 'tries': [None], 'skipped': '',
                'action': None, 'solved_by': None}  # a try from before the count has no time
-        _header, line = termreport.problem_lines({'problems': [row]})  # and no line below it
-        self.assertIn('Design', line)
-        self.assertIn('no review (a, b, c, d, e and 2 more)', line)
+        self.assertEqual(termreport.problem_lines({'problems': [row]})[2:], [
+            '| Design | no review (a, b, c, d, e and 2 more) | 1 | — | open | — |'])
+
+    def test_an_old_record_gives_a_short_text_and_no_error(self):
+        data = {'problems': [{'subject': 'flow', 'state': 'open'}], 'without_user': [{}],
+                'switches': [{}], 'waits': [{}], 'steps': [{}], 'sessions': [{'kind': 'run'}],
+                'design': {}, 'owner_actions': None}
+        head = self.head(data, {'state': 'done'})
+        self.assertEqual(head['Result'], 'done · no branch · duration not known')
+        self.assertEqual(self.result(dict(data, git={'branch': 'b'}), {}),
+                         f'{termhead.NO_END} · b · commits not known · duration not known')
+
+    def test_each_kind_of_decision_says_how_to_change_it(self):
+        for by, kind, chosen, question, action in (
+                ('agent', 'answer', 'accept', 'Accept the plan?', termreport.PLAN_AGAIN),
+                ('agent', 'decision', 'Review the draft → accept', None, termreport.PLAN_AGAIN),
+                ('agent', 'fix', 'corrected the test', None, termreport.REVERT),
+                ('agent', 'decision', 'skipped the review', None, termreport.RUN_AGAIN),
+                ('agrouter', 'recovery', 'not routed', None, termreport.RUN_AGAIN),
+                ('ralphex', 'recovery', 'waiting', None, termreport.NOTHING),
+                ('autopilot', 'recovery', 'carried the session files to b', None,
+                 termreport.NOTHING),
+                ('autopilot', 'decision', f'Updated pull request {PR}5', None, termreport.CLOSE),
+                ('autopilot', 'decision', 'Pushed b to origin', None, termreport.NOTHING)):
+            with self.subTest(chosen=chosen):
+                self.assertEqual(termreport.change(
+                    {'by': by, 'kind': kind, 'chosen': chosen, 'question': question}), action)
 
     def test_each_command_of_an_action_is_one_of_the_terminal(self):
         for command in ('flow requeue', 'design publish', 'resume', 'publish', 'run', 'side done'):
@@ -319,11 +501,11 @@ class TerminalReport(unittest.TestCase):
         git = {'branch': 'feature/mine', 'base': 'master', 'folder': '/repo', 'commits': ['a1 x']}
         text = termreport.render({'flow': FLOW, 'git': git}, {'task': 'add caching'})
         self.assertNotIn('feature/mine', text)  # the branch of the user, not of the flow
+        self.assertIn(f'**Result:** {termhead.NO_END} · no branch · duration not known\n', text)
         for line in ('None. You made all decisions.', 'Goal: add caching',
                      'None. No runner started.', 'None. Nothing was published.'):
             with self.subTest(line):
                 self.assertIn(f'{line}\n', text)
-        self.assertNotIn('Result:', text)
 
     def test_an_answer_that_two_logs_hold_is_one_line(self):
         ask, text = 'Review the plan draft', 'Review the plan draft → accept'
@@ -345,19 +527,22 @@ class TerminalReport(unittest.TestCase):
                  'answer': 'Use SQL'},
                 {'t': '2026-12-01 10:12:00', 'session': 's-plan', 'kind': 'answer', 'qid': 'f.q2',
                  'answer': '3'}]}
-        self.assertEqual([line[21:] for line in termreport.decision_lines(data)[:-2]], [
-            f'{text} · by agent, trivial · it fits',
-            f'{text} · by agent · it fits',
-            f'{text} · by agent · it fits after a change',
-            'Which store? → Use SQL · by autopilot, no reply in 15 min · SQL is there',
-            'Go on? → no · by autopilot · not now',
-            'How many? → 3 · by agent · it is enough'])
+        self.assertEqual([line[21:].rsplit(' | ', 1)[0]
+                          for line in termreport.decision_lines(data)[2:]], [
+            f'{text} | agent, trivial | it fits',
+            f'{text} | agent | it fits',
+            f'{text} | agent | it fits after a change',
+            'Which store? → Use SQL | autopilot, no reply in 15 min | SQL is there',
+            'Go on? → no | autopilot | not now',
+            'How many? → 3 | agent | it is enough'])
+        self.assertEqual(self.head(data, {})['Decided without you'],
+                         '6 decisions. Review them below.')  # the number of the rows
 
     def test_a_long_question_is_cut_and_its_answer_stays(self):
-        [line, *_] = termreport.decision_lines(
+        [_, _, line] = termreport.decision_lines(
             {'without_user': [choice('00:01', 'agent', 'accept', 'why ' * 100, reason='r ' * 200)]})
-        self.assertIn('... → accept · by agent · r r', line)
-        self.assertLess(len(line), 2 * termreport.TEXT_LIMIT + 60)
+        self.assertIn('... → accept | agent | r r', line)
+        self.assertLess(len(line), 2 * termtext.TEXT_LIMIT + 100)
 
     def test_no_text_of_a_model_or_the_repository_controls_the_terminal(self):
         bad = 'x\x1b]52;c;aGk=\x07\r\x1b[2Jy‮z\x9b1m\nnew line'
@@ -369,13 +554,11 @@ class TerminalReport(unittest.TestCase):
             if isinstance(value, list):
                 return [spoil(v) for v in value]
             return bad if isinstance(value, str) else value
-        for data, text in ((SIMPLE, SIMPLE_TEXT), (EPIC, EPIC_TEXT)):
-            out = termreport.render(spoil(data), {'task': bad, 'state': 'stopped',
-                                                  'stop': {'reason': bad}})
+        for data, info, text in ((SIMPLE, SIMPLE_INFO, SIMPLE_TEXT), (EPIC, EPIC_INFO, EPIC_TEXT)):
+            out = termreport.render(spoil(data), dict(spoil(info), stop={'reason': bad}))
             self.assertIn('aGk=', out)
             self.assertEqual([c for c in out if not c.isprintable() and c != '\n'], [])
-            # one more line: the spoiled `skipped` of a problem that had none
-            self.assertLessEqual(len(out.splitlines()), len(text.splitlines()) + 1)
+            self.assertLessEqual(len(out.splitlines()), len(text.splitlines()))
 
 
 class ReportOfARealFlow(FlowRepo):
@@ -395,11 +578,13 @@ class ReportOfARealFlow(FlowRepo):
                             text=f'Opened pull request {PR}3 (a into b)', reason='publish mode pr')
         common.log_decision(folder, kind='note', by='autopilot', text='only a note')
         text = termreport.render(report.report_data(flow), flows.load_flow(flow))
-        first, rest = text.split('3. Goal and what was done\n')
-        self.assertIn(' · Accept the plan? → accept · by autopilot, no reply in 15 min · no reply\n',
-                      first)
+        first, rest = text.split('## 3. Goal and what was done\n')
+        self.assertIn(' | Accept the plan? → accept | autopilot, no reply in 15 min | no reply | ', first)
+        self.assertIn(f'# Autopilot report: add caching\n\n**Result:** {termhead.NO_END} · '
+                      f'{self.branch} · commits not known · duration not known\n', first)
+        self.assertIn(f'**Pull request:** Opened pull request {PR}3 (a into b)\n', first)
         self.assertNotIn('only a note', text)
-        self.assertIn(f'Goal: add caching\nBranch: {self.branch}', rest)
+        self.assertIn('Goal: add caching\n', rest)
         self.assertIn(f'Pull request:\nOpened pull request {PR}3 (a into b)\n', rest)
 
 
@@ -1029,7 +1214,7 @@ class Ends(WatcherCase):
         self.assertEqual(self.watch(end, lambda: None), 1)
         line = ('The epic ended, but these stories are not done: 2 (failed). Correct the cause, then '
                 f'queue a story again: autopilot design step <id> --flow {self.flow} --state queued')
-        for text in (f'Autopilot report: {self.flow}\n', 'The epic has no pull request.\n', line):
+        for text in ('# Autopilot report: add users\n\n**Result:** partly done · ', 'The epic has no pull request.\n', line):
             self.assertIn(text, self.text())
         self.assertTrue(flows.load_flow(self.flow)['reported'])
         self.screen = Screen()
@@ -1070,9 +1255,8 @@ class Ends(WatcherCase):
                     lambda: None), code)
                 self.assertTrue(self.blocked and self.watcher.reader.daemon)
                 self.assertTrue(flows.load_flow(self.flow)['reported'])
-                ended = f'{state} · {result}' if result else state
-                report_text = (f'Autopilot report: {self.flow}\n\nResult: {ended}\n'
-                               'Owner actions: none\n\n1. Decided without you\n')
+                word = {'complete': 'done', 'incomplete': 'failed'}.get(result, 'stopped')
+                report_text = f'# Autopilot report: add caching\n\n**Result:** {word} · no branch · '
                 self.assertIn(report_text, self.text())
                 lease, self.screen = self.lease(), Screen()
                 self.assertEqual(self.watch(), code)  # again: the report and no new lease
@@ -1179,7 +1363,7 @@ class Commands(WatcherCase):
         self.put_lease(pid=os.getpid(), proc=common.own_token(), owner='chat-1')
         lease = self.lease()
         self.assertEqual(self.watch_flow(), 0)
-        self.assertIn(f'Autopilot report: {self.flow}\n', self.text())
+        self.assertIn('# Autopilot report: add caching\n', self.text())
         self.assertNotIn('watched this flow', self.text())
         self.assertEqual(self.lease(), lease)
 

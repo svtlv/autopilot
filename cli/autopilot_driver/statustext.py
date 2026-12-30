@@ -15,11 +15,12 @@ or old, so each part has a fallback.
 The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
 watchdog gave up, as each command that shows a flow does.
 
-Titles and the other values of a record can come from the repository or from a model. `cell` takes
-out each control character, cuts the value and escapes what Markdown reads as markup.
+Titles and the other values of a record can come from the repository or from a model.
+`termtext.cell` takes out each control character, cuts the value and escapes what Markdown reads
+as markup.
 
 Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flowdone`,
-`flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`.
+`flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termtext` and `watch`.
 Only `cli` imports it.
 """
 import functools
@@ -27,11 +28,10 @@ import re
 
 from . import (
     common, conductrec, design, endpass, epicmerge, flowdone, flowlist, flows, guard, mirror,
-    publish, side, simplestory, termreport, watch)
+    publish, side, simplestory, watch)
+from .termtext import cell
 
 TITLE_LIMIT = 60  # characters of a story title
-VALUE_LIMIT = 40  # characters of each other value of a record
-MARKUP_RE = re.compile(r'([\\|\[\]<`])')  # the backslash too, else it cancels the next escape
 REQUEST_RE = re.compile(r'/(pull|merge_requests)/(\d+)')
 ARROW = ' ──▶ '
 STATES = {'done': '✅ done', 'running': '▶ running', 'ready': '🟢 ready', 'waiting': '⏳ waiting',
@@ -134,11 +134,6 @@ def render(flow, metas=None):
             blocks.append('\n'.join(['```', *arrows, '```']))
         blocks.append(_note(left, ready, bool(arrows), _quiet(info)))
     return '\n\n'.join(blocks) + '\n'
-
-
-def cell(value, limit=VALUE_LIMIT):
-    """A value of a record as safe Markdown text on one line."""
-    return MARKUP_RE.sub(r'\\\1', termreport.brief(value, limit))
 
 
 # the rows ----------------------------------------------------------------------------------------

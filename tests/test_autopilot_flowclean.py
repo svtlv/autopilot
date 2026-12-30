@@ -31,7 +31,7 @@ from test_autopilot_steps import EPIC  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     cli, common, conductepic, conductprompt, conductrec, creation, endpass, epicdirty, finalpr,
     flowclean, flowcmd, flowdone, flowend, flowreopen, flows, flowtext, prhost, questions, removal,
-    report, side, steps)
+    report, side, steps, termreport)
 
 URL = 'https://github.com/o/r/pull/11'
 
@@ -182,6 +182,24 @@ class Epic(EpicCase):
         self.assertEqual(self.entry(self.flow, EPIC)['cleanup']['proof']['by'], 'request')
         self.assertNotIn('keep', self.entry(self.flow, EPIC)['cleanup'])
         self.assertEqual(self.rows(flowclean.clean(self.flow)), {loose: (False, 'unmerged')})
+
+    def test_the_report_keeps_its_commits_and_its_time_after_the_branch_is_gone(self):
+        def result():
+            text = termreport.render(report.report_data(self.flow), flows.load_flow(self.flow))
+            return next(line for line in text.splitlines() if line.startswith('**Result:**'))
+        commits = int(git(self.repo, 'rev-list', '--count', f'{self.branch}..{EPIC}'))
+        self.assertGreater(commits, 1)
+        created = flows.load_flow(self.flow)['created']
+        self.end(done_at=created + 3 * 3600 + 12 * 60)
+        line = f'**Result:** done · {EPIC} · {commits} commits · 3 h 12 min · complete'
+        self.assertEqual(result(), line)
+        self.merged_on_host()
+        self.assertTrue(flowclean.clean_flow(self.flow)['done'])
+        self.assertEqual(self.local(EPIC), '')
+        self.assertEqual(result(), line)
+        with flows.edit_flow(self.flow) as info:  # a flow of an older driver has no record
+            del info['report_git']
+        self.assertEqual(result(), line.replace(f'{commits} commits', 'commits not known'))
 
     def test_a_side_branch_is_proved_by_the_head_of_the_merged_request(self):
         """The epic branch is gone on the host, and a squash has no patch of one commit."""
@@ -478,8 +496,9 @@ class Driver(EpicCase):
 
     def test_a_stop_answer_and_a_held_flow_start_no_clean_up(self):
         for state in flows.HELD_STATES:
-            self.set(self.flow, state=state)
+            self.set(self.flow, state=state, report_git=None)
             flowclean.tidy(self.flow)
+            self.assertEqual(flows.load_flow(self.flow)['report_git']['branch'], EPIC)  # the report
         self.set(self.flow, state='active')
         qid = conductprompt.driver_question(self.flow, 'Stop the flow, or try again?',
                                             ['Stop the flow', 'Try again'], 'why')

@@ -25,7 +25,7 @@ stopped or paused flow, for an epic that cannot start and for an epic that ended
 not done.
 
 Layer: it imports `conductrec`, `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`,
-`questions`, `report`, `termlease` and `termreport`.
+`questions`, `report`, `termlease`, `termreport` and `termtext`.
 """
 import contextlib
 import os
@@ -42,7 +42,7 @@ except ImportError:  # Windows
 
 from . import (
     common, conductrec, flowcmd, flowdone, flowwatch, qshow, questions, report, termlease,
-    termreport)
+    termreport, termtext)
 from .flows import (
     DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, requeue_command, require_flow,
     unanswered)
@@ -375,7 +375,7 @@ class Watcher:
             self.out.write('\r' + ' ' * ((shutil.get_terminal_size().columns or 80) - 1) + '\r')
         for text in texts:
             for line in text.split('\n'):
-                line = CHAT_COMMAND_RE.sub('autopilot ', termreport.safe(line))
+                line = CHAT_COMMAND_RE.sub('autopilot ', termtext.safe(line))
                 self.out.write(line.rstrip() + '\n')
         if terminal and self.asked and self.input:
             self.out.write(PROMPT)

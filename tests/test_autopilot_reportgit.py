@@ -1,0 +1,130 @@
+"""The commit count of a flow for its final report (`reportgit`): what Git says, what the record
+`report_git` of flow.json keeps, and which of the two counts.
+
+Each test has its own temporary state folder and a fake Git. `test_autopilot_flowclean` and
+`test_autopilot_flowcmd` test the calls of `save` with a real repository.
+"""
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+from autopilot_driver import common, flows, reportgit  # noqa: E402
+
+FLOW = 'flow-20260101-000000-abcd'
+EPIC = 'epic/users'
+STAT = '2 files changed, 9 insertions(+)'
+OTHER = '30 files changed, 700 insertions(+)'
+SAVED = {'branch': EPIC, 'base': 'main', 'commits': 3, 'diffstat': STAT}
+
+
+class ReportGit(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='ap-reportgit-')).resolve()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        for patcher in (
+                mock.patch.dict(os.environ, {'AUTOPILOT_STATE_DIR': str(self.tmp / 'state')}),
+                mock.patch.object(common, 'run_quiet', self.git)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.counts = {'main': 3}  # the commits after each base; a base that is not here fails
+        self.info = {'flow': FLOW, 'repo': str(self.tmp), 'kind': 'complex', 'state': 'active',
+                     'base_branch': 'main', 'epic': {'branch': EPIC}}
+        self.write()
+
+    def git(self, cmd, cwd=None, **_):
+        self.assertEqual(cwd, str(self.tmp))
+        base = cmd[3].split('..')[0]
+        if base not in self.counts:
+            return 128, ''
+        if cmd[1] == 'rev-list':
+            self.assertEqual(cmd[2:], ['--count', f'{base}..{EPIC}', '--'])
+            return 0, str(self.counts[base])
+        self.assertEqual(cmd[1:], ['diff', '--shortstat', f'{base}...{EPIC}', '--'])
+        return 0, OTHER if self.counts[base] > 3 else STAT
+
+    def write(self, **fields):
+        self.info.update(fields)
+        common.write_json(common.flow_dir(FLOW) / 'flow.json', self.info)
+
+    def record(self):
+        found = dict(flows.load_flow(FLOW).get('report_git') or {})
+        if found:
+            self.assertIsInstance(found.pop('t'), float)
+        return found
+
+    def shown(self):
+        return reportgit.shown(flows.load_flow(FLOW), str(self.tmp), EPIC, 'main')
+
+    def test_a_failed_read_or_zero_never_replaces_a_saved_count(self):
+        reportgit.save(FLOW)
+        self.assertEqual(self.record(), SAVED)
+        for counts in ({}, {'main': 0}, {'main': 0, 'refs/remotes/origin/main': 0}):
+            with self.subTest(counts):
+                self.counts = counts
+                reportgit.save(FLOW)
+                self.assertEqual(self.record(), SAVED)
+        self.counts = {'main': 5}  # a new count does
+        reportgit.save(FLOW)
+        self.assertEqual(self.record(), dict(SAVED, commits=5, diffstat=OTHER))
+
+    def test_the_base_with_fewer_commits_counts(self):
+        """An older local base would count the commits that others merged into the base."""
+        self.write(epic={'branch': EPIC, 'remote': 'up'})
+        for local, remote in ((40, 3), (3, 40), (0, 3), (None, 3)):
+            with self.subTest(local=local, remote=remote):
+                self.counts = {'refs/remotes/up/main': remote}
+                if local is not None:
+                    self.counts['main'] = local
+                self.assertEqual(self.shown(), SAVED)
+
+    def test_a_save_never_raises_and_the_same_facts_are_no_write(self):
+        reportgit.save(FLOW)
+        with mock.patch.object(flows, 'edit_flow') as edit:
+            reportgit.save(FLOW)
+        edit.assert_not_called()
+        for error in (OSError('the disk is full'), common.LockTimeout('locked'), SystemExit(1)):
+            self.counts['main'] += 1
+            with mock.patch.object(flows, 'edit_flow', side_effect=error):
+                reportgit.save(FLOW)
+        self.assertEqual(self.record(), SAVED)
+        for flow in (None, 'flow-unknown'):  # a run outside a flow
+            reportgit.save(flow)
+
+    def test_a_flow_with_no_work_saves_nothing(self):
+        for fields in ({'epic': {}}, {'kind': 'simple', 'epic': None}):
+            self.write(**fields)
+            reportgit.save(FLOW)
+            self.assertEqual(self.record(), {})
+
+    def test_an_ended_flow_shows_its_record_and_a_flow_that_goes_on_shows_git(self):
+        reportgit.save(FLOW)
+        self.counts = {'main': 7}
+        for state, commits in (('active', 7), ('paused', 7), ('done', 3), ('stopped', 3)):
+            with self.subTest(state):
+                self.write(state=state, report_git=dict(SAVED, t=1.0))
+                self.assertEqual(self.shown()['commits'], commits)
+        self.counts = {}  # the branch is gone: the record is the last answer
+        self.write(state='active')
+        self.assertEqual(self.shown(), SAVED)
+
+    def test_no_record_reads_git_and_no_answer_is_not_known(self):
+        self.write(state='done')
+        self.assertEqual(self.shown(), SAVED)
+        for counts in ({}, {'main': 0}):
+            self.counts = counts
+            self.assertIsNone(self.shown())
+        self.write(report_git=dict(SAVED, branch='feature/old', t=1.0))  # of another run
+        self.assertIsNone(self.shown())
+        self.counts = {'main': 3}
+        self.assertEqual(reportgit.shown(None, str(self.tmp), EPIC, 'main'), SAVED)  # no flow
+
+
+if __name__ == '__main__':
+    unittest.main()
