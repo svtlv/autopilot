@@ -178,24 +178,24 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 ### Task 5: Send one wake line when no chat watches
 
 **Files:**
-- Modify: `cli/autopilot_driver/reportline.py`, `watchdog.py`, `wake.py`
-- Modify: `plugin/skills/autopilot/references/driver.md` (watchdog pass)
+- Modify: `cli/autopilot_driver/reportline.py`, `watchdog.py`, `wake.py`, `flows.py` (`edit_flow` takes a lock wait), and the module note of `flowdone.py`
+- Modify: `plugin/skills/autopilot/references/driver.md` (watchdog pass, "The Wake Targets", "The Report Line", Code Layout), `AGENTS.md` (the delivery rule)
 - Modify: `tests/test_autopilot_reportline.py`
 
-- [ ] Add `watch_pass` and `has_work` to `reportline`. Add them to `watchdog.check` and `watchdog.new_work`
-- [ ] Send only when a line is due, no chat watches, the last watch ended more than the watch gap ago, the network is on and `AUTOPILOT_WAKE` is not `off`
-- [ ] The 24-hour limit is only for an end with no `report_line` record (older version). A recorded end has no age limit, so a watchdog that was off still sends the line
-- [ ] Hold `watcher.lock` of the flow from the check to the saved result. Check again under the lock that the line is due and that no chat watches. Take the lock with a short wait; on a timeout, try at the next pass
-- [ ] Write `pending` before the delivery. Write `given` only after a confirmed delivery, else `failed`
-- [ ] `wake.py`: add a function beside `deliver` that also says if the delivery is confirmed (`reach_chat` worked, or `notify` gave `sent`). `deliver` keeps its result for its other callers
-- [ ] After `failed`, try again after `wakeplan.RESEND_S`, at most `wakeplan.RESENDS` more times. A `pending` record that a kill left gets no second wake line. In both cases, a later `flow next` still gives the line
-- [ ] The wake line and the notice hold fixed text and ids only: the report command and `mark-reported`
-- [ ] A damaged flow gives an error for that flow and does not stop the other flows
-- [ ] Tests with a fake delivery: one line and no second one; no line with a live watch, between two watches, with `reported`, or for an old end with no record; `flow next` after a confirmed wake line gives no line; a wake after `flow next` sends nothing; `has_work` keeps the watchdog only while a wake line is due
-- [ ] Test a new unreported end after an outage of more than 24 hours: the line is sent
-- [ ] Test a failed notification and a missing notification tool, and a kill after `pending`: a later `flow next` gives the line
-- [ ] Concurrent test: `flow next` and the watchdog pass run at the same time on one ended flow, and exactly one of them gives the line
-- [ ] Run the unit run and the slow file `tests.test_autopilot_wake_e2e`
+- [x] Add `watch_pass` and `has_work` to `reportline`. Add them to `watchdog.check` and `watchdog.new_work`
+- [x] Send only when a line is due, no chat watches, the last watch ended more than the watch gap ago, the network is on and `AUTOPILOT_WAKE` is not `off`
+- [x] The 24-hour limit is only for an end with no `report_line` record (older version). A recorded end has no age limit, so a watchdog that was off still sends the line
+- [x] Hold `watcher.lock` of the flow from the check to the saved result. Check again under the lock that the line is due and that no chat watches. Take the lock with a short wait; on a timeout, try at the next pass
+- [x] Write `pending` before the delivery. Write `given` only after a confirmed delivery, else `failed`
+- [x] `wake.py`: add a function beside `deliver` that also says if the delivery is confirmed (`reach_chat` worked, or `notify` gave `sent`). `deliver` keeps its result for its other callers. The new function is `deliver_checked`
+- [x] After `failed`, try again after `wakeplan.RESEND_S`, at most `wakeplan.RESENDS` more times. A `pending` record that a kill left gets no second wake line. In both cases, a later `flow next` still gives the line
+- [x] The wake line and the notice hold fixed text and ids only: the report command and `mark-reported`. The line starts with `autopilot: report flow <flow> (it ended and no chat watches it): run ...`. Task 6 uses this text
+- [x] A damaged flow gives an error for that flow and does not stop the other flows
+- [x] Tests with a fake delivery: one line and no second one; no line with a live watch, between two watches, with `reported`, or for an old end with no record; `flow next` after a confirmed wake line gives no line; a wake after `flow next` sends nothing; `has_work` keeps the watchdog only while a wake line is due
+- [x] Test a new unreported end after an outage of more than 24 hours: the line is sent
+- [x] Test a failed notification and a missing notification tool, and a kill after `pending`: a later `flow next` gives the line
+- [x] Concurrent test: `flow next` and the watchdog pass run at the same time on one ended flow, and exactly one of them gives the line
+- [x] Run the unit run and the slow file `tests.test_autopilot_wake_e2e`
 
 ### Task 6: Update the chat instructions, the versions and the backlog
 

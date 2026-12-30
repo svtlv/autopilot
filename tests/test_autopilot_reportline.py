@@ -1,8 +1,9 @@
-"""The line about the final report (`reportline`): `flow next` gives it one time for each end of a flow.
+"""The line about the final report (`reportline`): `flow next` or the wake line of the watchdog gives it,
+one time for each end of a flow.
 
-Each test writes the records of its flows into its own temporary state folder. Git is a fake that gives
-no answer, and no test starts a process. The clock moves only when a test moves it: two ends in one test
-never have the same time, also on a system with a slow clock.
+Each test writes the records of its flows into its own temporary state folder. Each program (Git, a
+terminal, the notification tool) is a fake, and no test starts a process. The clock moves only when a test
+moves it: two ends in one test never have the same time, also on a system with a slow clock.
 """
 import contextlib
 import io
@@ -10,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 import types
 import unittest
 from unittest import mock
@@ -19,10 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     common, flowcmd, flowdone, flowgroup, flowreopen, flowresume, flows, flowtext, flowwatch,
-    reportline, termlease)
+    idlewake, reportline, termlease, wake, wakeplan, watchdog)
 from test_autopilot_reportgroup import A, B, GroupCase, ago  # noqa: E402
 
 CHAT = 'CLAUDE_CODE_SESSION_ID'
+DAY, GAP = 24 * 3600, common.WATCH_GAP_S
 
 
 class Killed(BaseException):
@@ -291,6 +294,338 @@ class Once(LineCase):
                 common.file_lock(self.folder(A) / 'flow.lock'):
             reportline.give(A, flowdone.end_key(self.info()), 'next')
         self.assertEqual(self.next()['report_line'], self.line())
+
+
+class WakeCase(LineCase):
+    """The ended flow A that no chat watches, and the pass of the watchdog. self.sent has the wake
+    lines, as (flow, line, notice). self.reached: whether a line reaches somebody."""
+
+    def setUp(self):
+        super().setUp()
+        self.sent, self.reached = [], True
+        for patcher in (
+                mock.patch.dict(os.environ, {'AUTOPILOT_WAKE': 'type'}),
+                mock.patch.object(reportline, 'LOCK_S', 10),  # also on a computer with much load
+                mock.patch.object(reportline, 'deliver_checked', self.deliver)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.add(A, 5, state='active')
+        self.finish()
+
+    def deliver(self, info, line, notice):
+        flow = info['flow']
+        self.assertEqual(self.record(flow)['state'], 'pending')  # before the line goes out
+        self.assertTrue((self.folder(flow) / 'watcher.lock').exists())
+        self.sent.append((flow, line, notice))
+        return wake.NOTIFIED, None, self.reached
+
+    def check(self, flow=A):
+        """(action, reason, work) of the pass now, or None."""
+        return reportline.watch_pass(self.clock, []).get(f'report {flow}')
+
+    def work(self, skip=()):
+        return reportline.has_work(self.clock, skip)
+
+    def lease(self, **lease):
+        common.write_json(self.folder(A) / 'watcher.json', lease)
+
+    def edit(self, flow=A, **fields):
+        with flows.edit_flow(flow) as info:
+            info.update(fields)
+            for name in [name for name, value in fields.items() if value is None]:
+                del info[name]
+
+
+class WakeLine(WakeCase):
+    """When the watchdog sends the line."""
+
+    def test_one_line_goes_out_and_the_chat_gets_no_second_one(self):
+        self.assertTrue(self.work())
+        self.assertEqual(self.check(), (wakeplan.SENT, 'report line: notification', False))
+        self.assertEqual(self.sent, [(
+            A, f'autopilot: report flow {A} (it ended and no chat watches it): run AP report --flow {A} '
+               f'--text, show its text as it is, then run AP mark-reported --flow {A}',
+            f'flow {A} ended. Run autopilot report --flow {A} --text, then autopilot mark-reported '
+            f'--flow {A}.')])
+        self.assertEqual(self.record(), {'key': f'done:{self.clock}', 'state': 'given', 'path': 'wake',
+                                         't': self.clock, 'tries': 1})
+        for _ in range(3):
+            self.assertFalse(self.work())
+            self.assertIsNone(self.check())
+            self.tick(DAY)
+        for chat in ('chat-1', 'chat-2'):
+            out = self.next(chat=chat)
+            self.assertIsNone(out['report_line'])
+            self.assertEqual(flowtext.flow_text(out).splitlines()[-1], flowtext.FLOW_DONE)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_line_of_flow_next_and_a_report_send_nothing(self):
+        self.assertEqual(self.next()['report_line'], self.line())
+        self.tick(GAP + 1)
+        self.assertEqual((self.check(), self.work()), (None, False))
+        self.add(B, 5, state='active')
+        flowcmd.stop_flow(B)
+        flowdone.mark_flow(B)
+        self.assertEqual((self.check(B), self.work(), self.sent), (None, False, []))
+
+    def test_a_watch_and_the_gap_after_it_hold_the_line(self):
+        start, live = self.clock, {'pid': os.getpid(), 'started': self.clock}
+        for name, lease, seconds in (
+                ('a live watch', live, DAY),
+                ('a terminal', dict(live, owner=termlease.owner_id()), DAY),
+                ('between two watches', {'pid': None, 'ended': start}, GAP)):
+            with self.subTest(name):
+                self.lease(**lease)
+                self.clock = start + seconds
+                self.assertEqual(self.check(), (idlewake.SKIP, 'a chat watches it', True))
+                self.assertTrue(self.work())  # the chat can go before it takes the line
+        self.assertEqual((self.sent, self.record()['state']), ([], 'due'))
+        self.lease(pid=None, ended=self.clock)
+        self.tick(GAP + 1)
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+
+    def test_an_end_with_no_record_gets_a_line_in_its_first_day_only(self):
+        self.edit(report_line=None)  # an older version ended the flow
+        self.tick(DAY + 1)
+        self.assertEqual((self.check(), self.work(), self.sent), (None, False, []))
+        self.assertEqual(self.next()['report_line'], self.line())  # `flow next` has no such limit
+        self.add(B, 25, 23.9, 'stopped')
+        self.clock = ago(0)
+        self.assertEqual(self.check(B)[0], wakeplan.SENT)
+        self.assertEqual([flow for flow, *_ in self.sent], [B])
+        self.assertEqual(self.record(B)['state'], 'given')
+
+    def test_a_recorded_end_gets_its_line_after_a_long_time_with_no_watchdog(self):
+        self.tick(5 * DAY)
+        self.assertTrue(self.work())
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_paused_and_an_active_flow_get_no_line(self):
+        for flow, state in ((A, 'active'), (B, 'paused')):
+            self.add(flow, 5, 1, state)
+        self.assertEqual((reportline.watch_pass(self.clock, []), self.work()), ({}, False))
+
+    def test_nothing_goes_out_with_no_network_or_with_the_wake_lines_off(self):
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.assertEqual(self.check(), (wakeplan.WAIT, 'report line: the network is off', True))
+            self.assertTrue(self.work())
+        with mock.patch.dict(os.environ, {'AUTOPILOT_WAKE': 'off'}):
+            self.assertEqual((self.check(), self.work()), (None, False))
+        self.assertEqual((self.sent, self.record()['state']), ([], 'due'))
+
+    def test_the_line_names_the_group(self):
+        self.add(B, 4, state='active')
+        self.finish(B)
+        reportline.watch_pass(self.clock, [])
+        self.assertEqual([flow for flow, *_ in self.sent], [A, B])
+        for flow, line, notice in self.sent:
+            self.assertIn(f'run AP report --flow {flow} --group, show', line)
+            self.assertIn(f'Run autopilot report --flow {flow} --group, then', notice)
+
+    def test_a_damaged_flow_does_not_stop_the_others(self):
+        self.add(B, 4, state='active')
+        self.finish(B)
+        self.add(A, 5, 1, 'stopped', stop='damaged')  # the pass reads this one first
+        found = reportline.watch_pass(self.clock, [])
+        self.assertEqual(found[f'report {A}'][::2], (wakeplan.ERROR, False))
+        self.assertEqual(found[f'report {B}'][0], wakeplan.SENT)
+        self.assertEqual([flow for flow, *_ in self.sent], [B])
+        self.assertFalse(self.work())
+
+    def test_the_watchdog_does_the_pass_and_stays_for_it(self):
+        self.assertTrue(watchdog.new_work(self.clock, set()))
+        self.assertFalse(watchdog.new_work(self.clock, {f'report {A}'}))
+        self.assertEqual(watchdog.check(self.clock)[f'report {A}'].action, wakeplan.SENT)
+        self.assertFalse(watchdog.new_work(self.clock, set()))
+        self.assertEqual(len(self.sent), 1)
+
+
+class WakeFails(WakeCase):
+    """A line that reached nobody, and a kill."""
+
+    def assert_the_chat_gets_it(self):
+        self.assertEqual(self.next()['report_line'], self.line())
+        self.assertEqual((self.record()['state'], self.record()['path']), ('given', 'next'))
+        self.tick(DAY)
+        self.assertIsNone(self.check())
+
+    def test_a_line_that_reached_nobody_goes_out_again_three_times(self):
+        self.reached, start, times = False, self.clock, []
+        while self.work():
+            before = len(self.sent)
+            found = self.check()
+            if len(self.sent) > before:
+                times.append(self.clock - start)
+                self.assertEqual(self.record()['state'], 'failed')
+            self.assertEqual(found, (
+                wakeplan.WAIT, f'report line: try {len(times)} of 4 reached nobody', len(times) < 4))
+            self.tick(watchdog.CHECK_S)
+        self.assertEqual(times, [n * wakeplan.RESEND_S for n in range(4)])
+        self.tick(DAY)
+        self.assertIsNone(self.check())
+        self.assert_the_chat_gets_it()
+
+    def test_a_later_line_that_is_out_ends_the_tries(self):
+        self.reached = False
+        self.check()
+        self.reached = True
+        self.tick(wakeplan.RESEND_S)
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+        self.assertEqual((self.record()['state'], self.record()['tries']), ('given', 2))
+        self.assertFalse(self.work())
+
+    def test_only_a_confirmed_delivery_gives_the_line(self):
+        tab = {'kind': 'tmux', 'handle': '%1', 'bin': '/usr/bin/tmux'}
+        tool = ['notify-send', 'a notice']
+        for name, target, notice, codes, state, programs in (
+                ('no notification tool', None, None, {}, 'failed', []),
+                ('a failed notification', None, tool, {'notify-send': 1}, 'failed', ['notify-send']),
+                ('a notification', None, tool, {'notify-send': 0}, 'given', ['notify-send']),
+                ('a closed tab and no tool', tab, None, {'/usr/bin/tmux': 1}, 'failed',
+                 ['/usr/bin/tmux']),
+                ('a tab', tab, tool, {'/usr/bin/tmux': 0}, 'given', ['/usr/bin/tmux'])):
+            with self.subTest(name):
+                self.edit(report_line=None, tab=target or {})
+                self.calls.clear()
+
+                def program(argv, **_):
+                    self.calls.append(argv)
+                    return codes.get(argv[0], 128), ''
+                with mock.patch.object(reportline, 'deliver_checked', wake.deliver_checked), \
+                        mock.patch.object(wake, 'notice_argv', return_value=notice), \
+                        mock.patch.object(common, 'run_quiet', program):
+                    self.assertEqual(self.check()[2], state == 'failed')
+                self.assertEqual(self.record()['state'], state)
+                self.assertEqual([argv[0] for argv in self.calls if argv[0] != 'git'], programs)
+                if state == 'failed':
+                    self.assert_the_chat_gets_it()
+                    self.clock = self.info()['done_at']
+                    self.lease()
+
+    def test_a_kill_before_the_result_sends_no_second_line(self):
+        with mock.patch.object(reportline, 'deliver_checked', side_effect=Killed), \
+                self.assertRaises(Killed):
+            self.check()
+        self.assertEqual(self.record()['state'], 'pending')
+        self.tick(wakeplan.RESEND_S * 9)
+        self.assertEqual((self.check(), self.work(), self.sent), (None, False, []))
+        self.assert_the_chat_gets_it()
+
+    def test_a_new_end_after_a_kill_gets_its_line(self):
+        with mock.patch.object(reportline, 'deliver_checked', side_effect=Killed), \
+                self.assertRaises(Killed):
+            self.check()
+        flowreopen.reopen(A)
+        self.assertEqual((self.check(), self.work()), (None, False))
+        self.finish()
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+        self.assertEqual(self.record()['tries'], 1)
+
+
+class Together(WakeCase):
+    """`flow next` and the pass of the watchdog at the same time."""
+
+    def meanwhile(self, action):
+        """Do the action between the first look of the pass and its lock. `flow next` makes its line
+        with the same function: only the first call does the action."""
+        command, actions = reportline.command, [action]
+
+        def late(flow):
+            if actions:
+                actions.pop()()
+            return command(flow)
+        return mock.patch.object(reportline, 'command', late)
+
+    def start(self, work):
+        """Run work in a thread: the list that gets its result, and the thread."""
+        out = []
+        thread = threading.Thread(target=lambda: out.append(work()), daemon=True)
+        thread.start()
+        return out, thread
+
+    def end(self, thread):
+        thread.join(10)
+        self.assertFalse(thread.is_alive())
+
+    def test_the_pass_looks_again_under_the_lock(self):
+        for name, action, found in (
+                ('a new watch', lambda: self.lease(pid=os.getpid(), started=self.clock),
+                 (idlewake.SKIP, 'a chat watches it', True)),
+                ('a report', lambda: flowdone.mark_flow(A), None),
+                ('new work', lambda: flowreopen.reopen(A), None)):
+            with self.subTest(name), self.meanwhile(action):
+                self.assertEqual(self.check(), found)
+                self.assertEqual((self.sent, self.record_state()), ([], 'due'))
+                self.lease()
+
+    def record_state(self):
+        return self.info()[flowdone.LINE]['state']
+
+    def test_a_held_lock_leaves_the_line_to_the_next_pass(self):
+        for lock in ('watcher.lock', 'flow.lock'):
+            with self.subTest(lock), mock.patch.object(reportline, 'LOCK_S', 0.1), \
+                    common.file_lock(self.folder(A) / lock):
+                self.assertEqual(self.check(), (
+                    wakeplan.WAIT, 'report line: another command works on the flow', True))
+        self.assertEqual((self.sent, self.record()['state']), ([], 'due'))
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+
+    def test_a_flow_next_that_comes_during_the_delivery_gives_no_line(self):
+        waits, calls = threading.Event(), []
+        lock = flowwatch.watch_lock
+
+        def watch_lock(folder):
+            waits.set()
+            return lock(folder)
+
+        def deliver(info, line, notice):
+            calls.append(self.start(lambda: flowwatch.flow_next(A, 0)))
+            self.assertTrue(waits.wait(10))
+            return self.deliver(info, line, notice)
+        with mock.patch.object(flowwatch, 'watch_lock', watch_lock), \
+                mock.patch.object(reportline, 'deliver_checked', deliver):
+            self.assertEqual(self.check()[0], wakeplan.SENT)
+            (out, thread), = calls
+            self.end(thread)
+        self.assertIsNone(out[0]['report_line'])
+        self.assertEqual((len(self.sent), self.record()['path']), (1, 'wake'))
+
+    def test_a_pass_that_comes_during_the_print_sends_no_line(self):
+        looked, printing = threading.Event(), threading.Event()
+
+        def show(out):
+            printing.set()  # the pass can take the lock now, and this call holds it
+
+        def at_the_lock():
+            looked.set()
+            self.assertTrue(printing.wait(10))
+        with self.meanwhile(at_the_lock):
+            out, thread = self.start(self.check)
+            self.assertTrue(looked.wait(10))
+            self.assertEqual(self.next(show=show)['report_line'], self.line())
+            self.end(thread)
+        self.assertEqual(out, [(idlewake.SKIP, 'a chat watches it', True)])
+        self.assertEqual((self.sent, self.record()['path']), ([], 'next'))
+
+    def test_exactly_one_of_them_gives_the_line(self):
+        for _ in range(12):
+            self.sent.clear()
+            together = threading.Barrier(2)
+
+            def check():
+                together.wait(10)
+                return self.check()
+            _, thread = self.start(check)
+            together.wait(10)
+            line = flowwatch.flow_next(A, 0)['report_line']
+            self.end(thread)
+            self.assertEqual(len(self.sent) + bool(line), 1)
+            self.assertEqual((self.record()['state'], self.record()['path']),
+                             ('given', 'next' if line else 'wake'))
+            flowreopen.reopen(A)
+            self.tick(GAP + 1)
+            self.finish()
 
 
 if __name__ == '__main__':

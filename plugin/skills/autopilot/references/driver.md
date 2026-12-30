@@ -1764,6 +1764,8 @@ each flow with a limit or a wake record ─► arm, wait, send the wake line or 
         ▼
 each flow with work left ─► idle for 10 minutes ─► send the idle line
         ▼
+each ended flow with a due report line, no watch ─► send the report line
+        ▼
 each `done` flow with the record `cleanup` ─► due ─► child `flow cleanup`
 ```
 **Note:** a session does not wait for the reset when the user dropped the
@@ -1771,7 +1773,8 @@ external review that the limit holds ("The Codex limit of an external review"
 above), or when the reset comes after the end of `usage_wait`. A session start makes the guard record and starts the watchdog. So do
 `flow start` and `flow next`, with no guard record. Each check then selects one
 action for each session. Then it starts each lost conductor again ("The
-Conductor"). Then it does the two wake passes of the flows. Last, it looks for a
+Conductor"). Then it does the three wake passes of the flows: the limit wake-up, the
+idle wake-up and the report line ("The Report Line"). Last, it looks for a
 later merge of each final request ("The Later Merge").
 
 | Fixed value | Effect |
@@ -1786,8 +1789,9 @@ later merge of each final request ("The Later Merge").
 | `conductor_retries` (5 by default, a key of `[limits]`) | Starts of a lost conductor that change no step of its record, then `refused` and the end pass |
 | 30 min | From one wake line to the next |
 | 3 | Wake lines after the first one, then no more |
-| 24 h | The watchdog arms no reset that passed longer ago |
-| 30 min | The watchdog ends after this time with no work. A wake line still to send is work. So is a flow that can still get an idle line, and a `done` flow with the record `cleanup` |
+| 24 h | The watchdog arms no reset that passed longer ago. It sends no report line for an older end with no record |
+| 2 s | The longest wait of the report line for a lock of its flow. Then the next check tries |
+| 30 min | The watchdog ends after this time with no work. A wake line still to send is work. So is a flow that can still get an idle line or its report line, and a `done` flow with the record `cleanup` |
 
 The starts of a lost conductor with no progress are a setting, not a fixed value:
 `conductor_retries` (default 5, "The Retry Limits"). Then its record is `refused`,
@@ -3840,20 +3844,27 @@ A chat gets one line about the final report for each end of a flow. The line nam
 command `report` with `--text` or `--group`, and then `mark-reported`.
 
 ```
-the end state is written ──► due ──► flow next prints the line ──► given
- (`done` or `stopped`)                 (under `watcher.lock`)
+the end state is written ──► due ─┬─ a chat watches ─► flow next prints the line ───────► given
+ (`done` or `stopped`)            │
+                                  └─ no chat ─► pending ─► one wake line ─┬─ it is out ─► given
+                                                   ▲                      └─ nobody ────► failed
+                                                   └────── 30 min, 3 more times ────────────┘
 ```
-**Note:** `due` is in the same write as the end state, so a kill loses no line. `given` comes
-after the print. A kill between these two gives the line one more time.
+**Note:** `flow next` gives the line to a chat that watches. The watchdog sends it when no chat
+watches (`reportline.watch_pass`). Both use one record, so the chat gets the line one time.
 
-The record is the field `report_line` of `flow.json` (`flowdone.owe_line`, `reportline.give`):
+`due` is in the same write as the end state, so a kill loses no line. In `flow next`, `given`
+comes after the print. A kill between these two gives the line one more time.
+
+The record is the field `report_line` of `flow.json` (`flowdone.owe_line`, `reportline.settle`):
 
 | Field | Value |
 |---|---|
 | `key` | The end that the line is for: the state and its saved time, such as `done:1797415250.75` (`flowdone.end_key`) |
-| `state` | `due`, then `given` |
-| `path` | What gave the line: `next` is `flow next` |
+| `state` | `due`; `pending` (a wake line goes out now); `failed` (the wake line reached nobody); `given` |
+| `path` | What wrote the state: `next` is `flow next`, `wake` is the watchdog |
 | `t` | The time of the state |
+| `tries` | The number of wake lines that the watchdog tried |
 
 | Rule | Effect |
 |---|---|
@@ -3861,8 +3872,26 @@ The record is the field `report_line` of `flow.json` (`flowdone.owe_line`, `repo
 | A paused flow | It did not end: no line |
 | A flow that opens again | The write that opens it removes `reported`. The next end has another `key`, so it gets its own line. `flow stop` removes `reported` too, because that report was of the time before the stop |
 | `--group` or `--text` | `--group` when more flows ran in the same time and none of the other ones runs now. Else `--text`, also when the records of another flow cannot be read (`reportline.command`) |
-| One line only | The one that gives the line tests `due` again under `watcher.lock`, and it writes `given` under the same lock. The lock order is `watcher.lock`, then `flow.lock` |
-| A terminal watcher | It takes no line: it prints the report itself and marks the flow as reported |
+| One line only | The one that gives the line tests `due` again under `watcher.lock`, and it writes the result under the same lock. The lock order is `watcher.lock`, then `flow.lock` |
+| A terminal watcher | It takes no line: it prints the report itself and marks the flow as reported. No wake line goes out while it watches |
+
+**The wake line.** `autopilot: report flow <flow> (it ended and no chat watches it): run <the
+report command>, show its text as it is, then run AP mark-reported --flow <flow>`. It goes to
+the targets of "The Wake Targets". The notification names the same two commands, with
+`autopilot` in place of `AP`.
+
+| Rule of the wake line | Effect |
+|---|---|
+| When | The line is due, no chat and no terminal watches, the last watch ended more than 3 minutes ago, the network is on ("The Idle Wake-up") and `AUTOPILOT_WAKE` is not `off` |
+| `pending` | The watchdog writes it before the line goes out. After a kill there, nobody knows if the chat has the line. So no second wake line goes out, and the next `flow next` gives the line |
+| `given` | Only after a confirmed delivery. Then `flow next` gives no line |
+| `failed` | The watchdog tries again after 30 minutes, 3 more times at most. `flow next` still gives the line at each time |
+| Age | An end with a record has no limit: a watchdog that was off sends the line later. An end with no record (an older version) gets one in its first 24 hours only, so an upgrade sends none for an old flow |
+| A held lock | The watchdog waits 2 seconds for `watcher.lock` and for `flow.lock`. Then its next check tries |
+| A damaged flow | An `error` for this flow in the log of the watchdog. The other flows go on |
+| The end of the watchdog | A line that can still go out is work. A line that is `pending` or `given`, or that was tried 4 times, is none |
+
+In a check result, the key of this pass is `report <flow>`.
 
 ### How an ended flow opens again
 
@@ -4257,6 +4286,10 @@ tab of the chat ──fails or none──► orca agent send <agent id> ──fa
 **Note:** the line goes to the first target that takes it. A missing or failed
 command goes to the next one.
 
+`wake.deliver_checked` does the same and also says if the delivery is confirmed: a
+target took the line, or the notification tool gave `sent`. The report line needs
+this ("The Report Line").
+
 | Record | Holds | Written by |
 |---|---|---|
 | `tab` | the terminal pane that can be typed into | `flow start`, `flow next`, `next`, `wait` |
@@ -4372,7 +4405,7 @@ watches the flow starts it again.
 | Rule | Detail |
 |---|---|
 | Work left | The flow is `active` and not finished, and no final report covers it. The report (`mark-reported --flow`) covers it until a later claim or session start |
-| No line | A stopped, `done` or finished flow, and a flow with no activity for 24 hours |
+| No line | A stopped, `done` or finished flow ("The Report Line" has the line of an end), and a flow with no activity for 24 hours |
 | Activity | The flow start, each claim and release, each session start, the last write of each supervisor, and the last `flow next` |
 | Busy | A chat or a terminal watches the flow, a session of it runs, a question waits for the user, a limit wake-up still has a line to send, or the user stopped the newest session of a simple flow and nothing started after that. The 10 minutes start again |
 | Awake time | The time between two checks counts. A gap of more than 5 minutes is a sleep of the machine: the 10 minutes start again |
@@ -5480,7 +5513,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `sleepguard.py` | the idle-sleep assertion while a run is active (`caffeinate`, `systemd-inhibit`, `SetThreadExecutionState`) |
 | `watchdogjob.py` | the start of the watchdog and its user job, behind a fence: `auto_start_allowed` (no job for a state root in a temp folder, with the test-only switch, or on an error), the fence of a watchdog process (`require_run_allowed`), and the only functions that start or end a watchdog, call the job manager for it, or write or remove its job file; the job of each system (launchd, systemd, Task Scheduler), the job record and its repair (`job.json`), the login environment (`env.json`), the call of a session start (`session_start`), `watchdog ensure`, `watchdog stop` |
 | `guard.py` | the guard record of a session (`guard.json`: `start` at the session start, `keep` for a check of the watchdog), the run folder and its branch, why the user must look at a folder first (`folder_problem`), the progress mark (`measure`, `advance`), the chain of resumed sessions (`newest`, `resumed_as`), the unread stop request of a session (`stop_request`), the mark of a stop of the owner (`mark_owner_stop`, `owner_stopped`: `owner-stop.json`), the last write of a supervisor (`write_time`, as text `last_write`), the name of the move lock |
-| `watchdog.py` | the watchdog: which lost session gets a restart (`decide`: `restart`, `wait`, `skip` or `needs the user`, with a reason), one pass over all sessions (`check`), the pass of an account switch for the live ones (`account_point`), the resume child and its result, the budget, the line for the chat, the calls of the conductor pass, the two wake passes and the look for a later merge (`watch_pass` and `has_work` of `conductwatch`, `wakeplan`, `idlewake` and `cleanwatch`); the process (`run`: the lock, the loop, the idle end), `watchdog status`; a resume that a kill stopped after the `session.json` of its new session and before its supervisor (`half_started`: the old session still has its end state) is restarted to finish it, so the story does not wait for ever |
+| `watchdog.py` | the watchdog: which lost session gets a restart (`decide`: `restart`, `wait`, `skip` or `needs the user`, with a reason), one pass over all sessions (`check`), the pass of an account switch for the live ones (`account_point`), the resume child and its result, the budget, the line for the chat, the calls of the conductor pass, the three wake passes and the look for a later merge (`watch_pass` and `has_work` of `conductwatch`, `wakeplan`, `idlewake`, `reportline` and `cleanwatch`); the process (`run`: the lock, the loop, the idle end), `watchdog status`; a resume that a kill stopped after the `session.json` of its new session and before its supervisor (`half_started`: the old session still has its end state) is restarted to finish it, so the story does not wait for ever |
 | `probe.py` | `probe host-lifetime` and its hidden heartbeat process `_probe_beat`; the command line of a pid comes from `procinfo.process_command`; it sends `probe codex-resume` to `proberesume.py` and `probe account-resume` to `probeaccount.py` |
 | `proberesume.py` | `probe codex-resume`: the same-session check of a Codex resume through the wrapper; the run of a CLI with a time limit (`run_wrapper`) |
 | `probeaccount.py` | `probe account-resume`: the same-session check of a Claude or Codex resume under another account folder, with the carry between the two calls |
@@ -5534,7 +5567,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `plancmd.py` | `plan` (with `--step`) and `plan-review`; the context block of a plan task (`plan_prompt`); the start of a story plan in this process (`start_plan`, for the conductor: no output, the checks in the order of `plan`; `block` adds the change requests of a simple flow to the text of the runner, and not to the target of the session) |
 | `runcmd.py` | `run`: a run here, a story run (`--step`, the `run-step` journal) and a run in a new worktree (`--new-worktree`, the `new-worktree` journal); the start of a story run in this process (`start_run`, for the conductor: no output, the checks in the order of `run`); the run of a simple flow in this process (`start_simple_run`: the argument tokens of `AP place` go through the real parser, `add_parser`; a refusal is a `FlowError`, and the process gets its folder back after a new worktree); `with_flags` (runner flags that replace the flags of the same name) |
 | `designsession.py` | `design create` and `design review`: the runner design sessions (`--design`, `--design-review`) as sessions of kind `plan` with the mode `design` or `design-review`; their parsers (`add_parsers`) |
-| `wake.py` | the wake targets of the owner chat (its terminal tab, its Orca chat: `own_tab`, `own_agent`, `targets_of`), the one delivery of a wake line (`deliver`: typed line, `orca agent send`, notification; `reach_chat`: the first two only), the first target of this terminal (`fallback_target`, for `doctor`), desktop notices (`notify` returns `sent`, `no-tool` or `failed`) |
+| `wake.py` | the wake targets of the owner chat (its terminal tab, its Orca chat: `own_tab`, `own_agent`, `targets_of`), the one delivery of a wake line (`deliver`: typed line, `orca agent send`, notification; `deliver_checked`: the same, and if the delivery is confirmed; `reach_chat`: the first two only), the first target of this terminal (`fallback_target`, for `doctor`), desktop notices (`notify` returns `sent`, `no-tool` or `failed`) |
 | `events.py` | model setup and labels, step phrases, the text of each event (a design session: the noun `design`, `design-written`, `design-review-done`), `current_run` (the events of the current supervisor run) |
 | `grouped.py` | which events are routine (`routine`, `holds`) and how long `flow next` holds their lines (`HOLD_S`); imports only `events`; `flowwatch`, `watch` and `supervisor/attention` import it |
 | `updateblock.py` | the update block of `next` and `flow next` (`block_lines`: a marker line, the progress lines in one fenced `text` block, a marker line; the fence is longer than each run of backticks in the lines) and the scanner of fenced code blocks of the Stop hook (`fenced_bodies`); imports nothing from the package; `watch`, `flowtext` and `hooks` import it |
@@ -5556,7 +5589,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `termreport.py` | the final report of a flow as Markdown, a fixed template with no model call, in the layout of "The Final Report" in `report.md`: `render` makes the text from the dict of `report.report_data` and flow.json: the head of `termhead`; the table of the decisions made without the user, each one once, with how to change it (`decision_lines`, `change`); the table of the problems with the tries, the skipped work and the action of each one (`problem_lines`); then the parts of `reportwork`; `render` also puts a given line below the result; it has no part for the sessions and the retry limits, which are in the JSON of `report` only; `CHAT_COMMAND_RE` finds the short command `AP` of the skill, for a text of the terminal; imports `publish`, `reportwork`, `retry`, `termhead`, `termtext` and `timing`; `reportgroup` and `termwatch` import it |
 | `reportgroup.py` | the text of the final report as the user gets it, for the command `report` (`add_parser`, `cmd_report`) and for the terminal watcher (`text`): it brings the lost records back, runs `endpass.look` for the named flow only, and makes one report for each flow of the group (`one_report`: a flow whose records cannot make one gives a short line). It adds the stories that are not done of an epic that ended (`unfinished_line`) and writes `autopilot` in place of `AP`; imports `common`, `endpass`, `flowgroup`, `flows`, `mirror`, `report`, `termreport` and `termtext`; `cli` and `termwatch` import it |
 | `flowgroup.py` | the flows that ran in the same time ("The group of a flow" in "The Terminal Flow"), from records only: the run time of each flow of the repository (`spans`, `span`, `still_runs`), the group (`group_of`, `members`), which text the end of a flow names (`is_whole`), and the stories that are not done of an epic that ended (`unfinished`); it starts nothing and imports no part of the report text, so it stays below `watchdog`; imports `common`, `conductrec`, `flowdone`, `flowlist`, `flows`, `idlewake`, `mirror` and `quotadisk`; `reportgroup`, `reportline` and `termwatch` import it |
-| `reportline.py` | the line about the final report that the chat gets one time for each end of a flow ("The Report Line"): the test `due`, the write of `given` (`give`), the command for the report of the flow or of its group (`command`) and the line of `flow next` (`text`); the caller holds `watcher.lock` for `due` and `give`; imports `common`, `flowdone`, `flowgroup` and `flows`; `flowwatch` imports it |
+| `reportline.py` | the line about the final report that the chat gets one time for each end of a flow ("The Report Line"): the test `due`, the write of the result (`settle`, `give`), the command for the report of the flow or of its group (`command`), the line of `flow next` (`text`), and the wake line for a flow that no chat watches: the ends that can still get one (`wake_due`), the write of `pending` (`claim`) and the pass of the watchdog (`watch_pass`, `has_work`); the caller holds `watcher.lock` for `due` and `give`; imports `common`, `flowdone`, `flowgroup`, `flows`, `idlewake`, `quotadisk`, `wake` and `wakeplan`; `flowwatch` and `watchdog` import it |
 | `reportwork.py` | part 3 of the final report and the parts after it: the goal with the plan file (`goal_line`), what was done, the explanation (`explanation`: an empty text now, and an empty one has no heading), the table of the stories, the task table and the review steps of each story from all its run sessions (`run_blocks`: the newest entry of a task counts, and the models come from `router_log.selections`), the draft state with its reason (`draft_lines`), the conflicts, the CI retries, the CI checks (`check_row`), the runs with no external review, the required items and the clean-up (`cleanup_row`); the starts of the decision models (`decision_model_lines`); the backlog items, with the ones that are in no branch (`backlog_lines`); the open items by fixed rules, with the next steps (`open_lines`, `next_steps`); imports `acctswitch`, `cleanfacts`, `creation`, `decidelaunch`, `flowreopen`, `flows`, `reportfacts`, `termhead` and `termtext`; only `termreport` imports it |
 | `termhead.py` | the title and the head of the final report (`title`, `head_blocks`): the result with its branch, commits, duration and restarts (`result_line`, `result_word`, `duration`, with the saved end of the flow: `flowdone.ended_at`), one line for each action of the user (`action_lines`), "what is left" (`left_line`), the epic, the final request with its draft state and the last news line of the epic gate (`request_line`, `epic_state`), the worktree (`worktree_line`), the account changes, the limit waits and the number of the decisions; a missing or old record gives a short fixed text; imports `account`, `acctswitch`, `cleanfacts`, `cleanwatch`, `creation`, `epicstage`, `epicstory`, `flowdone`, `flowreopen`, `flows`, `simplestory` and `termtext`; `termreport` and `reportwork` import it |
 | `termtext.py` | the safe text of the final report and of the status page: `plain` and `safe` take out each character that can control a terminal, `cell` also escapes the Markdown markup and cuts (with `limit=None` it cuts nothing, for a command, an action, a link or a path), `cut` keeps a link or a path whole in a free text, `where` names the subject of a row, `grid` makes a Markdown table; imports `cleanfacts`, `conductrec`, `epicexplain`, `epicstory` and `simplestory`; `termhead`, `reportwork`, `termreport`, `reportgroup`, `termwatch` and `statustext` import it |
@@ -5572,7 +5605,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `recoverchat.py` | the items of `flow recover` that the chat does itself: the account switch, the queue answers and a `flow wake` that a kill stopped, each side task that needs the chat (`side_items`: the action `side` for a result that waits, a `blocked` item for a task with no sign of life), and each lost decision model (`AP resume <session>`, or a `blocked` item when its inbox holds a stop request); only `recover` imports it |
 | `recovertext.py` | the `flow recover` command and its text (`recover_text`): the `run here` line of each item; `repaired_plan` calls `decide.repair_flow` and starts the end pass of a flow that is due (`endpass.look`) before the plan, for the command and for `flow wake --fire`; `cli` and `wakecmd` import it |
 | `wakeplan.py` | the wake record of a flow (`wake.json`: `read`, `write`, `pending`, `due`, `take`, `fire`, the margin `MARGIN_S`), the limit episode that a wake-up is for (`episodes`, `episode_for`), the journaled `arm`, the move of a wake-up to a new reset (`put_off`), the limit that `flow next` asks a wake-up for (`to_arm`), and the wake pass of the watchdog (`watch_pass`, `has_work`: arm from an open episode, send, send again, cancel); it never imports `watchdog` |
-| `idlewake.py` | the wake-up of an idle flow: the flows with work left (`work_left`, `last_activity`, and `last_work`, which counts no watch), why a flow is busy (`busy`), the record `idle.json`, the mark `woke.json` that it shares with the supervisors (`in_charge`), and the pass of the watchdog (`watch_pass`, `has_work`): see The Idle Wake-up; `watchdog`, `supervisor/attention` and `flowgroup` import it |
+| `idlewake.py` | the wake-up of an idle flow: the flows with work left (`work_left`, `last_activity`, and `last_work`, which counts no watch), why a flow is busy (`busy`), the record `idle.json`, the mark `woke.json` that it shares with the supervisors (`in_charge`), and the pass of the watchdog (`watch_pass`, `has_work`): see The Idle Wake-up; `watchdog`, `supervisor/attention`, `flowgroup` and `reportline` import it |
 | `wakecmd.py` | `flow wake`: the time text of `--at` (`parse_time`), the fire (account check, quota probe, new reset or recover plan) and the output; only `waitcli` imports it |
 | `waitcli.py` | the parser of `flow wake`; only `cli` imports it |
 | `decidecli.py` | the debug commands of the decision model and their parsers (Story 10): `decide start`, `decide wait` (it ends with each state of `decide.ENDED`) and `decide show`; only `cli` imports it |

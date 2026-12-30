@@ -32,7 +32,7 @@ final request with no chat. A flow that opens again loses it.
 Each end owes the chat one line about the final report. `owe_line` writes the record `report_line` of
 flow.json with the state `due`, in the same write as the end state (`flowcmd.settle_stop` does it for a
 stop). `end_key` names the end, so the record of an earlier end counts for no later one. `reportline`
-gives the line.
+has the other states: `flow next` gives the line, or the watchdog sends it when no chat watches.
 
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.

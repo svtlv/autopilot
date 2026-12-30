@@ -79,8 +79,8 @@ def require_flow(flow):
 
 
 @contextlib.contextmanager
-def edit_flow(flow):
-    """flow.json of an existing flow for a change under the flow lock.
+def edit_flow(flow, wait=None):
+    """flow.json of an existing flow for a change under the flow lock. wait: as in file_lock.
 
     Parallel workers write the same file, so every change reads it again under the lock
     (common.file_lock) and writes it back when the block ends without an error.
@@ -93,7 +93,7 @@ def edit_flow(flow):
         common.on_missing(folder)
     if not (folder / 'flow.json').is_file():  # no lock file in the folder of an unknown flow
         raise FlowError(missing)
-    with common.file_lock(folder / 'flow.lock'):
+    with common.file_lock(folder / 'flow.lock', wait):
         info = read_json(folder / 'flow.json')
         if not isinstance(info, dict):
             raise FlowError(missing)
