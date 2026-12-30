@@ -8,12 +8,16 @@ saves the count before that:
     flow stop (the flow is `stopped`) ──────────────────────┘               │
                                                                             ▼
     report.flow_git ◄── shown ◄── an ended flow: report_git. Else: Git, as it is now
+                                  an ended epic: Git, when it counts more commits
 
 Note: `report_git` holds the branch, the base, the commit count, the diffstat line and the time. A
-flow that goes on reads Git first, because its record can be of an earlier point.
+flow that goes on reads Git first, because its record can be of an earlier point. The chat can push
+corrections to a `done` epic, so a larger count of Git wins there.
 
 Rules:
 - A failed read or a count of zero is no answer. It never replaces a saved count.
+- A count of zero against the remote copy of the base says that the work is merged. Then the count of
+  the local base is no answer too.
 - `save` never raises: no end of a flow and no clean-up waits for the report.
 - A flow that another flow took over saves nothing (`steps.owner_problem`): its record stays as it
   is, and the branch has the commits of the other flow too.
@@ -47,12 +51,15 @@ def read(repo, branch, base, remote=None):
     """{branch, base, commits, diffstat} as Git has it now, or None with no answer or no commit."""
     if not (branch and base) or branch == base:
         return None
-    counts = []
-    for ref in (base, f"refs/remotes/{remote or 'origin'}/{base}"):
+    counts, tracking = [], f"refs/remotes/{remote or 'origin'}/{base}"
+    for ref in (base, tracking):
         code, out = common.run_quiet(['git', 'rev-list', '--count', f'{ref}..{branch}', '--'],
                                      cwd=repo, stderr=False)
-        if code == 0 and out.isdigit() and int(out):
-            counts.append((int(out), ref))
+        if code == 0 and out.isdigit():
+            if int(out):
+                counts.append((int(out), ref))
+            elif ref == tracking:  # merged on the remote: an older local base counts too much
+                return None
     if not counts:
         return None
     commits, ref = min(counts, key=lambda found: found[0])
@@ -89,6 +96,10 @@ def shown(info, repo, branch, base):
     saved = (info or {}).get(FIELD) or {}
     if saved.get('branch') != branch:  # the count of another run
         saved = {}
-    if not (saved and info.get('state') in ENDS):
-        saved = read(repo, branch, base, remote_of(info or {})) or saved
+    ended = bool(saved) and info.get('state') in ENDS
+    if not ended or info.get('epic'):
+        found = read(repo, branch, base, remote_of(info or {}))
+        # after its end, only corrections of an epic add commits to the branch of the flow
+        if found and (not ended or found['commits'] > saved['commits']):
+            saved = found
     return {key: saved.get(key) for key in FACTS} if saved.get('commits') else None

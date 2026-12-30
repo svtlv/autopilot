@@ -195,7 +195,7 @@ the effort and the `Plan:` line. The table says what to add or do on top.
 | `lost` | The supervisor died. Do what the last lines of `AP next` say: `RESUMED as <id>`: watch that session. `resume:`: run that command. `no resume yet`: ask the user first. `no resume needed`: resume nothing ("After a Kill" in `recovery.md`). |
 | `ACCOUNT CHANGED` | The lines. Then run the command of the `next:` line and watch the new id. Do not run `AP resume` for a session that the driver moves ("After an Account Change" in `control.md`). |
 | `failed` | Show the error in one or two lines, then recover on your own per `recovery.md`: known fix or diagnosis (a read-only subagent may help), log every step, start again with the same `--flow`. Stop only when recovery needs the user or 3 rounds are used. |
-| `review-skipped` / `review-skip-queued` | The external code review was ended (or will be when it starts). One line; note it for the report. |
+| `review-skipped` / `review-skip-queued` | The external code review was ended (or will be when it starts). One line. The final report names the run. |
 | User: "skip the external review" | `AP skip-review <session>` ("External Code Review" in `reviews.md`); before the start, `-- --external-review-tool=none` instead. |
 | `stopped` | Confirm, with tasks done so far, then Step 5. When it names uncommitted ticked work, say so: `AP resume` refuses until the changes are committed or the listed files are discarded. |
 | `done` | Step 5. |
@@ -239,10 +239,11 @@ When the run has commits, publish it, whatever the outcome:
    and a stopped run that finished all its work, open a ready request. Each
    other run opens a draft with its `draft_reasons`. The title is the plan
    title. Pass `--title` only for a title that the user names.
-3. Put the result in the report: the link, or `skipped` with its reason. For
-   a draft, add the `draft_reasons`. A failed push or pull request never
-   stops the report. An `error` of `publish` keeps its journal: run the same
-   command again. It does not push or open a request twice.
+3. Tell the user the result: the link, or `skipped` with its reason. For
+   a draft, add the `draft_reasons`. For a run with no flow, put it in the
+   report. A failed push or pull request never stops the report. An `error` of
+   `publish` keeps its journal: run the same command again. It does not push or
+   open a request twice.
 
 A run always opens a pull request, and no config changes this. The user can
 choose otherwise in the chat: "push only" gives `--mode push`, "don't push"

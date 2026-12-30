@@ -77,6 +77,8 @@ saved records only.
 | A flow that ends with no chat | No line, so no report | The watchdog sends one wake line with the command |
 | A new chat at an ended flow | It could write the report again | With no `REPORT` line, it gives no new report. You can still ask for it |
 | The terminal watcher | Its own shorter text | The same text as the command |
+| A saved report file | The chat saved `report.md` in the session folder | No file. Run the command again |
+| Sessions and limits in the report of a terminal | Shown | Only in the JSON of `report` |
 
 The command is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of the plugin
 stays 1.1.0. With an older CLI, the chat shows the upgrade step and writes no report.
@@ -758,6 +760,7 @@ You can start and watch a flow in a terminal, with no chat:
 autopilot flow start --watch --task "Add a dark mode"   # a new flow; --plan <file> skips the triage
 autopilot flow watch --flow <flow>                      # a flow that exists, also one of a chat
 autopilot status                                        # the stories of each flow that is not done (CLI 1.4.0)
+autopilot report --flow <flow> --text                   # the final report (CLI 1.4.0)
 ```
 
 The terminal asks the same questions, shows the progress and prints the final
@@ -941,7 +944,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | The host ends the chat | The supervisor does not belong to the chat. It starts as a user job with a clean environment: no `ORCA_*`, `CLAUDE_CODE_*` or other session variable, so the host has nothing to match when it ends the chat. The job is a LaunchAgent on macOS, `systemd-run --user` on Linux and a job breakaway on Windows (with no console window, so closing a window cannot stop the run), with a plain detached start as the last fallback. While a run is active, the supervisor also holds an idle-sleep assertion (`caffeinate` on macOS, `systemd-inhibit` on Linux, `SetThreadExecutionState` on Windows), so limit retries happen on time. A sleep that you start (lid close, sleep command) still stops the run until the machine wakes. `doctor --json` shows the launch method and the sleep guard of each active session, and `AP probe host-lifetime` checks what survives the end of a chat. |
 | A Codex session is resumed | ralphex resumes a Codex session through `codex_command` as `exec <options> resume <id> -`, so the wrapper must pass every argument on. The generated wrapper does. `doctor` lists an older generated wrapper (`AP upgrade-wrapper` writes it again and keeps its doc lists) and warns about a hand-written wrapper that may drop arguments. `AP probe codex-resume` checks with the real `codex` and `agrouter` that a resume keeps the session; it needs a classifier key and Codex quota. |
 | Run finished | Autopilot pushes the run branch and opens a pull request into the branch the run started from (for example `master` for a worktree run planned on `master`), or into the default branch when that branch is not on the remote. In a SIMPLE flow, a run on another branch than the base branch of the flow publishes into that base branch, which must be on the remote. A `done` run opens a ready pull request. So does a stopped run with all tasks committed, no changed tracked file and finished (or skipped) reviews. Every other run opens a draft with the reasons. An open pull request is reused; a reused draft of a single plan stays a draft, so mark it ready on the host. It needs `gh` or `glab`; without them it pushes only. No config changes this: tell the chat "push only", "keep it local" or "open a draft" during the flow. |
-| Flow ends (any outcome) | A short report. The result and the actions that you must do come first. Then come every decision made without you (with why and how to change it), each problem with its tries and its state, and the goal with what was done: a short summary with links to the code, then an explanation with diagrams, the draft state of the final pull request, the conflicts, the CI retries and the checks. An epic adds the "Epic" line (file, integration branch, final pull request) and the "Stories" table with each story's tasks; every flow lists the backlog items added and who answered each relayed question. A flow that ends at triage or at the epic gets a report too. Open items follow only when you must act. Saved next to the session state. |
+| Flow ends (any outcome) | The CLI prints the final report from its saved records, and the chat shows it as it is (CLI 1.4.0). The result and the actions that you must do come first. Then come the decisions made without you (with why and how to change it) and the problems with their tries and their state. Then come the goal and what was done: the stories and tasks with their models, the draft state of the final pull request, the conflicts, the CI retries and the checks. The last parts are the decision models, the backlog items and the open items with the next steps. |
 
 In hosts that notify on background commands (Claude Code) the monitor runs
 in the background, so you can keep chatting during a run; elsewhere it runs
@@ -1039,8 +1042,9 @@ so the watchdog stays for it.
 |---|---|
 | A supervisor dies | The next check resumes the session: the same flow, the same step. The chat shows `↻ The watchdog restarted the lost session ...`. |
 | The lost run waits for a usage limit | The watchdog waits until 2 minutes after the reset. It does not wait when the reset comes after the end of `usage_wait`, or when you dropped the limited Codex review (CLI 1.4.0). |
-| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. Two exceptions: it finishes a reopening that a kill stopped, and it does the row below. |
+| You stopped the run or the flow, or the flow is `done` or finished | The watchdog leaves it alone. Three exceptions: it finishes a reopening that a kill stopped, and it does the two rows below. |
 | The flow is `done` and merged work can still go | The watchdog looks for the merge of the final pull request and runs `flow cleanup`. It starts no run and wakes no chat. |
+| The flow is `done` or stopped, and no chat watches it | The watchdog sends one wake line with the report command. When the line reaches nobody, it tries 3 more times, 30 minutes apart (CLI 1.4.0). |
 | The folder or a branch of the run is gone, or the folder is on another branch | It starts nothing. You get one wake line or notification. |
 | 3 restarts with no progress | The session becomes `failed`, and you get one wake line or notification. |
 | A conductor makes no progress after 5 starts (`conductor_retries`) | The watchdog starts it no more, and you get one wake line or notification. The driver then ends the flow `incomplete`. To continue the flow before its end, run `AP flow conduct --flow <flow>`. |

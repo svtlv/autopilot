@@ -306,6 +306,10 @@ def cleanup_row(row, told):
             state + (f': {reason}' if reason else '')]
 
 
+def side_row(row):
+    return [cell(row.get('id'), None), cell(row.get('state')), cell(row.get('warning'), None) or '—']
+
+
 def work_lines(data, info):
     """The body of part 3."""
     told = {row.get('id') for row in data.get('problems') or []}
@@ -324,6 +328,7 @@ def work_lines(data, info):
                                     rows(retry_row, 'ci_retries'))),
         *titled('Checks', table(('Story', 'Check', 'State', 'Required'), rows(check_row, 'checks')),
                 [UNREAD] if data.get('checks_unread') else []),
+        *titled('Side tasks', table(('Task', 'State', 'Warning'), rows(side_row, 'side'))),
         *titled('Runs with no external review', table(('Run', 'Story', 'Reason'), rows(
             unreviewed_row, 'no_external_review'))),
         *titled('Required before the merge', table(('Story', 'Missing item', 'State'),
@@ -453,6 +458,13 @@ def open_sessions(data):
     return [*lines, *moved.values()]
 
 
+def open_side(data):
+    """The side tasks that still run, and the ended ones whose result the chat did not give."""
+    left = {'running': 'is still running', 'ended': 'ended, and its result is not handled'}
+    return [f"side task {cell(row.get('id'), None)} {left[row['state']]}"
+            for row in data.get('side') or [] if row.get('state') in left]
+
+
 def next_steps(data, info):
     """The next steps of the user, the most important one first."""
     flow, state = cell(data.get('flow'), None), info.get('state')
@@ -481,7 +493,7 @@ def next_steps(data, info):
 def open_lines(data, info):
     """The body of part 4."""
     _, waiting = pending_items(data)
-    items = [*open_tasks(data), *open_sessions(data),
+    items = [*open_tasks(data), *open_sessions(data), *open_side(data),
              *(f'Backlog item: {title} · still pending, not in any branch' for title in waiting)]
     steps = next_steps(data, info)
     if not items:

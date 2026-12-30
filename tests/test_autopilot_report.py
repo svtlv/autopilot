@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     account, askdeadline, chataccount, cicommit, cleanfacts, cli, common, conductrec, epicstory,
-    flowclean, flows, questions, removal, report, reportfacts, retry, routerlog, side, termreport,
+    flowclean, flows, questions, removal, report, reportfacts, retry, routerlog, side, termhead, termreport,
     timing)
 
 
@@ -738,6 +738,13 @@ class CleanUp(FlowRepo):
 class FinalRequest(unittest.TestCase):
     """`reportfacts.pull_request`: is the final request a draft, and why."""
 
+    def test_the_head_says_that_the_request_is_merged_and_gives_no_draft_state(self):
+        data = {'design': {'pr': PR(9), 'base': 'main'},
+                'pull_request': {'url': PR(9), 'draft': True, 'reason': 'stories wait'}}
+        info = {'kind': 'complex', 'epic': {'pr': PR(9)}, 'final_merge': {'url': PR(9)}}
+        self.assertEqual(termhead.request_line(data, info),
+                         f'**Pull request:** {PR(9)} into main (merged)')
+
     def test_each_record_gives_its_draft_state_and_its_reason(self):
         url = PR(9)
         work = {'a': {'state': 'open', 'cause': 'a1'}}
@@ -844,6 +851,15 @@ class FullReport(FlowRepo):
                 '2': {'title': 'Page', 'state': 'failed', 'reason': 'the run failed',
                       'plan': 'docs/plans/s2.md', 'depends_on': ['1']},
                 '3': {'title': 'Docs', 'state': 'queued', 'depends_on': ['1', '2']}})
+
+    def test_a_task_of_a_run_that_still_lives_did_not_fail(self):
+        self.run_session('20261201-120000-run-0001', '1', 0, {
+            'status': 'running', 'pid': os.getpid(), 'ended': None,
+            'task_log': {'Task 1: Store': {'about': 'Add the store'}}})
+        data = report.report_data(self.flow)
+        text = termreport.render(data, flows.load_flow(self.flow))
+        self.assertIn('| Task 1: Store | – |', text)
+        self.assertIn('run session 20261201-120000-run-0001 is still alive', text)
 
     def test_the_full_report_of_an_epic(self):
         self.records()

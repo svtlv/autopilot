@@ -381,7 +381,7 @@ class FlowWatch:
         if not termlease.is_terminal(self.me['owner']):  # the chat never got lines of a terminal
             note_to_post(self.folder, self.to_check)
         if self.given:
-            reportline.give(self.flow, self.given, reportline.NEXT)
+            reportline.settle(self.flow, self.given, reportline.GIVEN, reportline.NEXT)
 
 
 def watch_lock(folder):

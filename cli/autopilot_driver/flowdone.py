@@ -197,7 +197,8 @@ def end_key(info):
 
 def owe_line(info):
     """In info (flow.json, the caller writes it with the end state): the chat gets the line about the
-    final report of this end."""
+    final report of this end. A `reported` mark is of work before this end."""
+    info.pop('reported', None)
     info[LINE] = {'key': end_key(info), 'state': DUE, 't': now()}
 
 

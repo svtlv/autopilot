@@ -342,7 +342,7 @@ def event_line(e):
     if k == 'stop-cancelled':
         return '▶ Stop cancelled; the run continues.'
     if k == 'done':
-        return '✓ Run finished. Writing the final report.'
+        return '✓ Run finished.'
     if k == 'limit':
         wait = f", next try in {max(1, round(e['wait_s'] / 60))} min" if e.get('wait_s') else ''
         resets = f", resets {e['resets']}" if e.get('resets') else ''

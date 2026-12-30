@@ -98,16 +98,15 @@ def still_runs(flow, info, sessions, last):
     """True while the flow runs ("Rules" above). last: the time of its last work, or 0."""
     if info.get('state') in (flows.DONE, 'stopped', 'paused'):
         return False
-    alive = [common.session_active(s.st) for s in sessions]
-    if any(alive):
+    if any(common.session_active(s.st) for s in sessions):
         return True
     if not info or unfinished(flow):  # an older conductor ended the epic and left it `active`
         return False
     if conductrec.alive(conductrec.read(flow)) or conductrec.locked(flow) \
             or flows.queue_summary(flow)['open']:
         return True
-    return common.now() - last <= OLD_S and bool(flowlist.flow_activity(flow, info, [
-        {'session': s.dir.name, 'alive': lives} for s, lives in zip(sessions, alive)]))
+    # no session lives here, so `flow_activity` gets none and does not read them again
+    return common.now() - last <= OLD_S and bool(flowlist.flow_activity(flow, info, []))
 
 
 def span(flow, info, sessions):

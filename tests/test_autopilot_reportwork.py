@@ -89,6 +89,16 @@ class Work(unittest.TestCase):
             ('Task 1', '✓', 'x', '0', 'a1'), ('Task 2', '✓', 'x', '0', 'a1'),
             ('Task 3', '–', 'new · not finished', '—', '—')])
 
+    def test_each_side_task_has_a_row_and_an_open_one_is_an_open_item(self):
+        data = {'flow': FLOW, 'side': [
+            {'id': 's1', 'state': 'running'}, {'id': 's2', 'state': 'ended', 'warning': 'check it'},
+            {'id': 's3', 'state': 'done'}]}
+        self.assertEqual(self.rows(data, 'Task | State | Warning'), [
+            ['s1', 'running', '—'], ['s2', 'ended', 'check it'], ['s3', 'done', '—']])
+        self.assertEqual(reportwork.open_side(data), [
+            'side task s1 is still running', 'side task s2 ended, and its result is not handled'])
+        self.assertIn('- side task s1 is still running', reportwork.open_lines(data, {}))
+
     def test_an_empty_explanation_has_no_heading_and_a_text_comes_below_what_was_done(self):
         data = {'flow': FLOW, 'conflicts': [{'story': '1', 'resolved': True}]}
         text = termreport.render(data, {'task': 'x'})

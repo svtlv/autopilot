@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import common, flows, reportgit, worktree  # noqa: E402
+from autopilot_driver import common, flows, place, reportgit, worktree  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
 EPIC = 'epic/users'
@@ -69,7 +69,8 @@ class ReportGit(unittest.TestCase):
     def test_a_failed_read_or_zero_never_replaces_a_saved_count(self):
         reportgit.save(FLOW)
         self.assertEqual(self.record(), SAVED)
-        for counts in ({}, {'main': 0}, {'main': 0, 'refs/remotes/origin/main': 0}):
+        for counts in ({}, {'main': 0}, {'main': 0, 'refs/remotes/origin/main': 0},
+                       {'main': 40, 'refs/remotes/origin/main': 0}):  # merged, old local base
             with self.subTest(counts):
                 self.counts = counts
                 reportgit.save(FLOW)
@@ -122,13 +123,33 @@ class ReportGit(unittest.TestCase):
             reportgit.save(FLOW)
             self.assertEqual(self.record(), {})
 
+    def test_a_flow_of_one_run_counts_the_branch_of_its_newest_run(self):
+        for name, branch in (('20260101-000000-run-0001', 'feature/old'),
+                             ('20260101-010000-run-0002', EPIC)):
+            common.write_json(common.state_root() / 'sessions' / name / 'session.json',
+                              {'kind': 'run', 'flow': FLOW, 'branch': branch, 'base': 'main'})
+        with mock.patch.object(place, 'run_work',
+                               lambda meta: (meta['branch'], str(self.tmp), meta['base'], '')):
+            self.write(kind='complex', epic=None)  # an epic that has no branch yet
+            reportgit.save(FLOW)
+            self.assertEqual(self.record(), {})
+            self.write(kind='simple')
+            reportgit.save(FLOW)
+        self.assertEqual(self.record(), SAVED)
+
     def test_an_ended_flow_shows_its_record_and_a_flow_that_goes_on_shows_git(self):
         reportgit.save(FLOW)
-        self.counts = {'main': 7}
-        for state, commits in (('active', 7), ('paused', 7), ('done', 3), ('stopped', 3)):
-            with self.subTest(state):
-                self.write(state=state, report_git=dict(SAVED, t=1.0))
+        epic, simple = {'branch': EPIC}, None
+        for state, work, counted, commits in (
+                ('active', epic, 7, 7), ('active', epic, 2, 2), ('paused', epic, 7, 7),
+                ('done', simple, 7, 3), ('stopped', simple, 7, 3),
+                ('done', epic, 2, 3), ('stopped', epic, 2, 3),
+                ('done', epic, 7, 7)):  # the chat pushed a correction after the end
+            with self.subTest(state=state, epic=bool(work), counted=counted):
+                self.counts = {'main': counted}
+                self.write(state=state, epic=work, report_git=dict(SAVED, t=1.0))
                 self.assertEqual(self.shown()['commits'], commits)
+        self.write(epic=epic)
         self.counts = {}  # the branch is gone: the record is the last answer
         self.write(state='active')
         self.assertEqual(self.shown(), SAVED)
@@ -136,7 +157,7 @@ class ReportGit(unittest.TestCase):
     def test_no_record_reads_git_and_no_answer_is_not_known(self):
         self.write(state='done')
         self.assertEqual(self.shown(), SAVED)
-        for counts in ({}, {'main': 0}):
+        for counts in ({}, {'main': 0}, {'main': 40, 'refs/remotes/origin/main': 0}):
             self.counts = counts
             self.assertIsNone(self.shown())
         self.write(report_git=dict(SAVED, branch='feature/old', t=1.0))  # of another run

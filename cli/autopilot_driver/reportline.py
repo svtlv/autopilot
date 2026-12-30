@@ -74,11 +74,6 @@ def settle(flow, key, state, path):
             info[flowdone.LINE] = dict(record(info), key=key, state=state, path=path, t=common.now())
 
 
-def give(flow, key, path):
-    """The line of the end `key` is out (`settle`)."""
-    settle(flow, key, GIVEN, path)
-
-
 def command(flow):
     """The command that prints the report of the flow, or of its group. A record of another flow that
     nobody can read gives the report of this flow only."""

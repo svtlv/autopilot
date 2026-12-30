@@ -207,7 +207,10 @@ flow:
 
 For a COMPLEX flow the Git summary is `epic/<slug>` against the base
 branch. A removed run worktree gives `git.worktree_removed: true`; the
-commits are empty when its branch is gone too. A flow that stopped before any runner started (at triage or at
+commits are empty when its branch is gone too. `git.commit_count` and
+`git.changes` (the diffstat line) come from the saved record `report_git` or
+from Git. Both are null when nobody knows them. A saved count stays after the
+branch is gone. A flow that stopped before any runner started (at triage or at
 the epic) has an empty `sessions` list; the report then comes from the
 flow state, the decisions and the questions.
 
@@ -275,9 +278,11 @@ action, a link of a pull request or a path.
 | Step | Model and effort | Chosen by |
 
 **Final request:** a draft or not, with the reason
+No pull request for the branch <branch> · publish choice <mode> · <reason>
 **Conflicts:**                      | Story | Conflict |
 **CI retries:**                     | Story | Job | Commit | Tries | Result |
 **Checks:**                         | Story | Check | State | Required |
+**Side tasks:**                     | Task | State | Warning |
 **Runs with no external review:**   | Run | Story | Reason |
 **Required before the merge:**      | Story | Missing item | State |
 **Clean-up:**                       | Work | Made for | Removed | Merged | State |
@@ -305,7 +310,7 @@ action, a link of a pull request or a path.
 | Checks | Only the state "passed" is passed. For a SIMPLE flow, a line says that the driver did not read the checks |
 | Clean-up | One row for each branch that the flow made or used. Work that stays is in "Problems" with its reason and the step of the owner. The one exception is the final request before its merge |
 | Decision models | Each start of a decision model. "Chosen by" is agrouter, the host default (agrouter failed, with the reason), the rule of a repository with no router, or the `[decision]` model of the config |
-| Open items | A task that did not end, the last error of a failed session, a live session, a session that an account change left, and a pending backlog item. It repeats no row of "Problems" and no owner action |
+| Open items | A task that did not end, the last error of a failed session, a live session, a session that an account change left, a side task that runs or whose result is not handled, and a pending backlog item. It repeats no row of "Problems" and no owner action |
 
 An epic that ended with stories that are not done has one more line at the end: these
 stories and the command that queues one again. With `--group`, a line `---` stands

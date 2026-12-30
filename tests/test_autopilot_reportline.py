@@ -103,6 +103,12 @@ class Due(unittest.TestCase):
 class Ends(LineCase):
     """The write of an end state makes the line due."""
 
+    def test_a_mark_of_work_before_the_end_holds_no_line_back(self):
+        self.add(A, 5, state='active')
+        flowdone.mark_flow(A)  # the chat obeyed an old line after the flow went on
+        self.finish()
+        self.assertEqual(self.next()['report_line'], self.line())
+
     def test_no_write_has_an_end_state_with_no_record(self):
         written, write = [], flows.write_json
 
@@ -257,7 +263,7 @@ class Once(LineCase):
         return mock.patch.object(reportline, 'text', late)
 
     def test_the_line_that_another_path_gave_meanwhile_does_not_come_again(self):
-        with self.during(lambda: reportline.give(A, flowdone.end_key(self.info()), 'wake')):
+        with self.during(lambda: reportline.settle(A, flowdone.end_key(self.info()), reportline.GIVEN, 'wake')):
             out = self.next()
         self.assertIsNone(out['report_line'])
         self.assertEqual(flowtext.flow_text(out).splitlines()[-1], flowtext.FLOW_DONE)
@@ -283,16 +289,16 @@ class Once(LineCase):
     def test_a_flow_that_opened_again_after_the_print_keeps_its_record(self):
         key = flowdone.end_key(self.info())
         flowreopen.reopen(A)
-        reportline.give(A, key, 'next')
+        reportline.settle(A, key, reportline.GIVEN, 'next')
         self.assertEqual(self.record()['state'], 'due')
         self.finish()  # a new end: the call for the old one must not take its line
-        reportline.give(A, key, 'next')
+        reportline.settle(A, key, reportline.GIVEN, 'next')
         self.assertEqual(self.record()['state'], 'due')
 
     def test_a_busy_flow_lock_gives_the_line_again(self):
         with mock.patch.object(common, 'LOCK_WAIT_S', 0.01), \
                 common.file_lock(self.folder(A) / 'flow.lock'):
-            reportline.give(A, flowdone.end_key(self.info()), 'next')
+            reportline.settle(A, flowdone.end_key(self.info()), reportline.GIVEN, 'next')
         self.assertEqual(self.next()['report_line'], self.line())
 
 
@@ -603,6 +609,25 @@ class Together(WakeCase):
             self.end(thread)
         self.assertIsNone(out[0]['report_line'])
         self.assertEqual((len(self.sent), self.record()['path']), (1, 'wake'))
+
+    def test_a_pass_that_comes_during_the_print_waits_for_the_lock(self):
+        looked, printing = threading.Event(), threading.Event()
+
+        def show(out):
+            printing.set()
+            thread.join(0.5)  # a pass that takes no lock would send its line now
+
+        def at_the_lock():
+            looked.set()
+            self.assertTrue(printing.wait(10))
+        with self.meanwhile(at_the_lock), \
+                mock.patch.object(reportline, 'watched', return_value=False):
+            out, thread = self.start(self.check)
+            self.assertTrue(looked.wait(10))
+            self.next(show=show)
+            self.end(thread)
+        self.assertEqual(out, [None])
+        self.assertEqual((self.sent, self.record()['path']), ([], 'next'))
 
     def test_a_pass_that_comes_during_the_print_sends_no_line(self):
         looked, printing = threading.Event(), threading.Event()
