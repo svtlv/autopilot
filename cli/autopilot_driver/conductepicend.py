@@ -8,7 +8,7 @@ of it again before each end of the flow with an open final request:
                  │ no                (`moved`)
                  ▼
     the proof of the request (`epicready.prove`) ── none ──► a new try, then `epic-user` (`unproved`)
-                 │
+                 │              └─ the branch moved since the checks: no problem, read the new head
                  ▼
     one new read of the conflict and the checks ── no answer ──► wait, and read again later
                  │ clean      (`epicready.last_read`)  └─ each other result ──► `not_ready` of the gate
@@ -79,6 +79,13 @@ def moved(conductor, info, saved, head):
     return True
 
 
+def branch_moved(info, head):
+    """True when the epic branch has a commit after head, the one of the checks: in the epic worktree
+    (a push from there moves the remote too, so `moved` cannot see it) or on the remote."""
+    return epicstory.head_of(info) != head \
+        or bool(epicstory.ahead(info, (info.get('epic') or {}).get('branch')))
+
+
 def unproved(conductor, info, saved, head, got):
     """The request at the end of the flow has no proof (got: the try of
     `conductepicask.read_proof`): a try that waits changes nothing. With no try left, or for a
@@ -114,6 +121,8 @@ def ready(conductor, info, saved, verdict, head, not_ready):
     got = conductepicask.read_proof(flow, info, pr, head)
     if got.kind != publishretry.DONE:
         conductor.end_held = (key, common.now())  # else each pass reads the remote (`moved`)
+        if looks and branch_moved(info, head):  # the request can have the new head: no problem
+            return wait_epic(conductor, saved['ask']) if saved['ask'] else None
         return unproved(conductor, info, saved, head, got)
     conductpush.went_through(flow, EPIC)
     found = got.out

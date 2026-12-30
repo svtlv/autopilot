@@ -27,9 +27,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     cihost, ciwait, common, conductasks, conductci, conductend, conductfix, conductlaunch,
-    conductprompt, conductpush, conductrec, control, decide, epicmerge, epicstory, epicsync, flowcmd,
-    flowdone, flows, openmerge, prhost, publish, questions, remotes, report, retry, steps,
-    termreport, wake)
+    conductprompt, conductpush, conductrec, control, decide, decidebudget, decidestore, epicmerge,
+    epicstory, epicsync, flowcmd, flowdone, flows, openmerge, prhost, publish, questions, remotes,
+    report, retry, sessionstop, steps, termreport, wake)
 from test_autopilot import python_tool  # noqa: E402
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 import test_autopilot_conductor_fail as fail_tests  # noqa: E402  (no test runs twice)
@@ -647,6 +647,62 @@ class Checks(EndCase):
         self.checks_pass()
         self.model_ends(ref, {'outcome': 'fixed', 'summary': 'fixed the test'})
 
+    def replace_request(self):
+        """A publish recorded another request for the same commit, and the old one is closed."""
+        url = 'https://github.com/o/r/pull/99'
+        self.host_has(request('1'), state='CLOSED')
+        self.host_has(url, headRefOid=self.step_info()['published_sha'])
+        self.edit_step('1', pr=url)
+        return url
+
+    def test_a_closed_request_that_was_replaced_blocks_no_story(self):
+        for checking in (False, True):
+            with self.subTest(checking=checking):
+                if checking:
+                    self.tearDown()
+                    self.doCleanups()
+                    self.setUp()
+                ref, tick = self.fail_checks(), self.clock()
+                said = {'outcome': 'fixed', 'summary': 'fixed the test'}
+                if checking:  # the checks run again on the same commit
+                    self.checks_run()
+                    self.model_ends(ref, said)
+                    self.assertIsNone(self.advance())
+                    self.assertEqual(self.decision(ref)['state'], 'checking')
+                url = self.replace_request()
+                self.checks_pass()
+                if not checking:
+                    for _ in range(3):
+                        self.assertIsNone(self.advance())
+                    self.assertEqual((self.stage(), self.states()['1'], self.merges),
+                                     ('ci', 'running', []))
+                    self.model_ends(ref, said)
+                for _ in range(4):
+                    tick(ciwait.POLL_S)
+                    self.advance()
+                self.assertEqual((self.decision(ref)['problem'], self.states()['1']),
+                                 ('new-pr', 'done'))
+                self.assertEqual((len(self.merges), self.step_info()['pr']), (1, url))
+
+    def test_a_lost_decision_of_a_replaced_request_gives_no_merge(self):
+        ref, tick = self.fail_checks(), self.clock()
+        self.replace_request()
+        self.checks_pass()
+        autopilot_fence.limits(self, record_retries=0, record_retry_delay='0s')
+        flow, did = decidestore.parse_ref(ref)
+        (decidestore.folder(flow, did) / decidestore.RECORD).write_text('{', encoding='utf-8')
+        model = decidebudget.model_sessions(flow, did)[0]['session']
+        real = sessionstop.stop
+
+        def stop(sid, why):  # its model cannot be stopped
+            return sessionstop.REGISTERING if sid == model else real(sid, why)
+
+        with mock.patch.object(sessionstop, 'stop', stop):
+            for _ in range(4):
+                tick(ciwait.POLL_S)
+                self.advance()
+        self.assertEqual((self.states()['1'], self.merges), ('blocked', []))
+
     def test_a_push_of_the_user_before_try_the_decision_again_starts_no_model(self):
         ref = self.fail_checks()
         qid = self.model_gives_up(ref)
@@ -720,6 +776,24 @@ class Checks(EndCase):
             self.assertIsNone(self.advance())
         self.assertEqual((self.stage(), self.states()['1'], self.merges), ('ci', 'failed', []))
 
+    def test_a_request_that_is_replaced_during_the_read_gets_no_result_of_the_old_one(self):
+        self.to_ci()
+        self.checks(state='CLOSED')
+        real, urls = cihost.read, []
+
+        def read(*args, **kwargs):
+            found = real(*args, **kwargs)
+            urls.append(self.replace_request())  # a publish by hand
+            return found
+
+        with mock.patch.object(cihost, 'read', side_effect=read):
+            self.assertIsNone(self.advance())
+        self.assertEqual((len(urls), self.stage(), self.states()['1'], self.problems()),
+                         (1, 'ci', 'running', []))
+        self.checks_pass()
+        self.advance()
+        self.assertEqual((self.stage(), self.story()['ci']['url']), ('merge', urls[0]))
+
     def test_a_result_of_an_older_commit_blocks_nothing(self):
         self.to_ci()
         later = commit_of('1', 99)
@@ -752,6 +826,42 @@ class Checks(EndCase):
                                  (None, by == 'timer'))
                 self.advance()  # each answer reads the checks again. The old wait is over
                 self.assertEqual((self.ci_record()['result'], self.states()['1']), (result, state))
+
+
+class UnsavedChecks(EndCase):
+    """A kill left a `ci-failed` decision with no saved ref, and its model works."""
+
+    def published_by_its_model(self):
+        """The decision started, a kill lost its ref, and its model published a new commit."""
+        self.ran()
+        self.commit('1')  # the story worktree is a real repository
+        self.assertIsNone(self.advance())
+        self.checks_fail()
+        with mock.patch.object(conductfix, 'save', side_effect=Killed('save')), \
+                self.assertRaises(Killed):
+            self.advance()  # the first decision starts
+        self.restart()
+        self.commit('1', 'fix.txt')
+        with decide.in_folder(self.worktree('1')):  # its model publishes, and it still runs
+            publish.publish_run(mock.Mock(step='1', session=self.story()['run_session']))
+        self.checks_pass()
+
+    def waits_for_its_model(self):
+        for _ in range(3):
+            self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), self.merges), ('ci', []))
+        self.assertEqual(self.cycle(CI)['refs'], sorted(self.decisions(CI)))
+
+    def test_a_commit_of_its_model_does_not_merge_while_it_works(self):
+        self.published_by_its_model()
+        self.waits_for_its_model()
+
+    def test_a_new_request_of_its_model_does_not_merge_while_it_works(self):
+        self.published_by_its_model()
+        url = 'https://github.com/o/r/pull/99'
+        self.host_has(url, headRefOid=self.step_info()['published_sha'])
+        self.edit_step('1', pr=url)  # the old request was closed, and the publish took this one
+        self.waits_for_its_model()
 
 
 class Proof(EndCase):
@@ -1289,6 +1399,19 @@ class Resolutions(EndCase):
         self.assertEqual((self.merged(), self.states()['1'], self.stage()),
                          ([old, new], 'done', 'ended'))
         self.assertEqual((len(self.decisions(MERGE)), self.open_questions()), (1, []))
+
+    def test_a_decision_with_no_saved_ref_comes_before_the_publish_of_a_taken_commit(self):
+        old = self.conflict()
+        conductrec.update_story(self.flow, '1', fix=conductfix.with_taken(self.story(), MERGE))
+        with mock.patch.object(conductfix, 'save', side_effect=Killed('save')), \
+                self.assertRaises(Killed):
+            self.advance()  # the second decision starts
+        self.restart()
+        self.git(self.tree, 'merge', '-q', '--no-ff', '--no-edit', EPIC['branch'])  # it still runs
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), self.step_info()['published_sha']), ('merge', old))
+        refs = sorted(self.decisions(MERGE))
+        self.assertEqual((len(refs), sorted(self.cycle(MERGE)['refs'])), (2, refs))
 
     def hidden_conflict(self):
         """Story 1 waits for its checks, and somebody pushed a commit to the epic branch that

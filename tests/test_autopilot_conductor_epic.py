@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import threading
 import unittest
 from unittest import mock
 
@@ -575,6 +576,7 @@ class Requests:
     def __init__(self, head=lambda: None):
         self.head = head  # the commit of the epic branch on the remote: the head of each request
         self.rows, self.creates, self.refusals = [], [], []
+        self.lost = []  # the output of each create that opens its request and gives no URL
         self.no_drafts = None  # the output of each create of a draft
         self.ready_refusals, self.text_refusals = [], []
         self.view_errors = []  # the output of each read of one request that fails
@@ -634,7 +636,10 @@ class Requests:
             flag = '--base' if github else '--target-branch'
             self.rows[-1].update(base=argv[argv.index(flag) + 1],
                                  body=argv[argv.index('--body' if github else '--description') + 1])
-            return 0, url
+            if not self.lost:
+                return 0, url
+            said = self.lost.pop(0)  # a text of a failed command, or (exit code, output)
+            return said if isinstance(said, tuple) else (1, said)
         if verb in ('ready', 'update'):
             draft = '--undo' in argv or '--draft' in argv
             if self.ready_refusals:
@@ -1211,6 +1216,27 @@ class Proof(ProofCase):
         self.restart()
         self.is_proven()
         self.assertEqual(len(self.requests.creates), 1)
+
+    def test_a_push_from_the_epic_worktree_before_the_proof_read_asks_nothing(self):
+        real, pushed = epicready.prove, []
+
+        def prove(info, url, sha):
+            if not pushed:  # after the checks of `sha`
+                pushed.append(self.git.work({'user.txt': 'x\n'}))
+            return real(info, url, sha)
+
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(2))
+        self.head_checks(run_check('SUCCESS'))
+        with mock.patch.object(epicready, 'prove', prove):
+            self.assertIsNone(self.go(1))
+        self.assertEqual((len(pushed), self.open_questions(), self.flow_proof()[0]),
+                         (1, [], 'active'))
+        self.assertEqual([row for row in retry.problems(self.flow).values()
+                          if row['state'] == retry.OPEN], [])
+        self.head_checks(run_check('SUCCESS'))
+        self.assertIsNone(self.go(1))  # the checks of the new head
+        self.is_proven()
 
     def test_a_repeated_publish_and_a_repeated_pass_use_the_same_request(self):
         self.head_checks(run_check(status='IN_PROGRESS'))  # the gate waits, the flow stays open
@@ -2644,6 +2670,58 @@ class UserPush(GateCase):
         self.assertFalse(conductepicpush.user_pushed(CI, story, flows.load_flow(self.flow)))
         self.assertEqual(self.notes(conductepicpush.PUSHED), [])
 
+    def lost_ref(self):
+        """One pass whose kill comes after the start of the decision and before the save of its
+        ref; then a new conductor."""
+        with mock.patch.object(conductfix, 'save', side_effect=end_tests.Killed('save')), \
+                self.assertRaises(end_tests.Killed):
+            self.step()
+        self.restart()
+
+    def adopted(self, event):
+        """The restart adopted the decision, and it took no push: its model can still work."""
+        self.go(2)
+        entry = conductfix.entry_of(conductrec.story(self.record(), EPIC), event)
+        self.assertEqual((len(entry['refs']), entry['refs']), (1, self.decisions(event)))
+        self.assertEqual(self.notes(conductepicpush.PUSHED), [])
+
+    def test_a_decision_with_no_saved_ref_of_failed_checks_comes_before_a_push(self):
+        self.head_checks(run_check('FAILURE'))
+        self.step()  # the publish
+        self.lost_ref()
+        head = self.git.head()
+        self.git.clone_pushes({'user.txt': 'x\n'})
+        self.adopted(CI)
+        self.assertEqual(self.git.head(), head)
+
+    def test_a_decision_with_no_saved_ref_keeps_the_open_merge_at_a_push(self):
+        self.git.work({'README.md': 'epic text\n'})
+        self.git.move_base({'README.md': 'base text\n'})
+        self.lost_ref()
+        head = self.solved_in_a_clone()
+        self.adopted(MERGE)
+        self.assertTrue(self.git.merge_open())
+        self.assertNotEqual(self.git.head(), head)
+        self.assertEqual(openmerge.saves(self.flow, EPIC), [])
+
+    def test_a_second_conflict_with_no_saved_ref_comes_before_the_push_of_its_commit(self):
+        self.git.work({'README.md': 'epic text\n'})
+        self.git.move_base({'README.md': 'base text\n'})
+        self.assertIsNone(self.step())  # the first decision
+        self.git.model_merges(push=False, resolve={'README.md': 'both\n'})
+        story = conductrec.story(self.record(), EPIC)
+        conductrec.update_story(self.flow, EPIC, fix=conductfix.with_taken(story, MERGE))
+        self.git.move_base({'README.md': 'a later base text\n'})
+        self.lost_ref()  # the sync pushes, conflicts again and starts the second decision
+        remote = self.git.remote_head()
+        self.git.model_merges(push=False, resolve={'README.md': 'all\n'})  # it still runs
+        self.go(2)
+        entry = conductfix.entry_of(conductrec.story(self.record(), EPIC), MERGE)
+        self.assertEqual((len(entry['refs']), sorted(entry['refs'])),
+                         (2, sorted(self.decisions(MERGE))))
+        self.assertEqual(self.git.remote_head(), remote)
+        self.assertEqual(self.notes(conductepic.CONFLICT_FIXED), [])
+
     def test_a_push_that_does_not_end_the_conflict_starts_a_model(self):
         ref, qid = self.conflict()
         self.git.clone_pushes({'user.txt': 'x\n'})  # it does not have the base
@@ -2880,15 +2958,20 @@ class ManualPublish(ProofCase):
                          (True, 'done', ended['ends'], ended['reopened']))
         self.assertEqual(len(self.requests.creates), 1)
 
-    def published_by_hand(self):
-        """No request tool: the question `epic-no-pr`. Then the user publishes. The id of it."""
+    def no_request(self):
+        """No request tool: the question `epic-no-pr`. The id of it."""
         why = 'pushed only: install and log in to gh to open the pull request'
         with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):
             self.go(2)
         ask = self.record()['epic']['ask']
         self.assertEqual(ask['why'], 'epic-no-pr')
-        self.left_open(steps.publish_epic(self.flow))
         return ask['qid']
+
+    def published_by_hand(self):
+        """The question `epic-no-pr`, then the user publishes. The id of it."""
+        qid = self.no_request()
+        self.left_open(steps.publish_epic(self.flow))
+        return qid
 
     def is_complete(self):
         self.is_proven()
@@ -2906,6 +2989,291 @@ class ManualPublish(ProofCase):
         self.assertIsNone(self.go(3))
         self.assertEqual((self.flow_proof()[0], self.record()['epic']['ask']), ('active', None))
         self.is_complete()
+
+    def test_a_timer_answer_while_the_publish_runs_does_not_finish_the_flow(self):
+        qid = self.no_request()
+        real, passes = prhost.create_pr, []
+
+        def one_pass():
+            end_tests.timer_answer(self.flow, qid)
+            passes.append((self.step(), flows.load_flow(self.flow)['state']))
+
+        def create_pr(*args, **kwargs):  # the publish holds its locks, and no request is recorded
+            other = threading.Thread(target=one_pass)  # the conductor holds none of these locks
+            other.start()
+            other.join()
+            return real(*args, **kwargs)
+
+        with mock.patch.object(prhost, 'create_pr', create_pr):
+            out = steps.publish_epic(self.flow)
+        self.assertEqual(passes, [(None, 'active')])
+        self.left_open(out)
+        self.is_complete()
+
+    def test_a_timer_answer_after_a_publish_with_no_proof_does_not_finish_the_flow(self):
+        qid = self.no_request()
+        with mock.patch.object(prhost, 'proof', return_value=(None, 'HTTP 502: Bad Gateway')):
+            steps.publish_epic(self.flow)
+        end_tests.timer_answer(self.flow, qid)
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(3))
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.record()['epic']['ask']),
+                         ('active', None))
+        self.is_complete()
+
+    def test_a_recorded_request_gets_no_question_that_can_finish_without_it(self):
+        self.no_request()
+        with mock.patch.object(prhost, 'proof', return_value=(None, 'HTTP 502: Bad Gateway')):
+            steps.publish_epic(self.flow)
+        why = 'pushed only: install and log in to gh to open the pull request'
+        with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):
+            self.go(3)  # the publish of the conductor records no request and no proof
+        ask = self.record()['epic']['ask']
+        self.assertEqual(ask['why'], 'epic-publish')
+        end_tests.timer_answer(self.flow, ask['qid'])
+        self.is_complete()
+
+    def test_a_timer_answer_to_an_older_question_does_not_drop_its_recorded_request(self):
+        qid = self.no_request()
+        steps.publish_epic(self.flow)
+        with flows.edit_flow(self.flow) as info:  # an older driver: recorded before its question
+            info['epic']['published_at'] = 1
+        with conductrec.edit(self.flow) as rec:
+            rec['epic'].pop('tried', None)
+        end_tests.timer_answer(self.flow, qid)
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(3))
+        self.assertEqual((self.flow_proof()[0], self.record()['epic']['ask']), ('active', None))
+        self.is_complete()
+
+    def test_a_kill_before_the_ref_finds_the_fix_after_a_new_request(self):
+        steps.publish_epic(self.flow)
+        self.head_checks(run_check('FAILURE'))
+        with mock.patch.object(conductfix, 'save', side_effect=end_tests.Killed('save')), \
+                self.assertRaises(end_tests.Killed):
+            self.go(3)  # the model starts, and the record write is lost
+        self.requests.rows[0]['state'] = 'closed'
+        self.requests.add(f'{Requests.GH}200')
+        self.requests.rows[-1]['base'] = self.branch
+        self.assertEqual(steps.publish_epic(self.flow)['pr']['url'], f'{Requests.GH}200')
+        self.restart()
+        self.go(2)  # its model still runs: no second one, and the gate waits
+        entry = conductfix.entry_of(conductrec.story(self.record(), EPIC), CI)
+        self.assertEqual((len(self.decisions(CI)), entry['refs']), (1, self.decisions(CI)))
+
+    def test_a_publish_by_hand_before_the_question_counts(self):
+        why = 'pushed only: install and log in to gh to open the pull request'
+        tool, ask, out = prhost.pr_tool, conductprompt.driver_question, []
+
+        def late_question(*args, **kwargs):  # after the publish of the conductor left its locks
+            with mock.patch.object(prhost, 'pr_tool', tool):
+                out.append(steps.publish_epic(self.flow))
+            return ask(*args, **kwargs)
+
+        with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)), \
+                mock.patch.object(conductprompt, 'driver_question', late_question):
+            for _ in range(2):
+                if not out:  # the pass that asks
+                    self.step()
+        self.left_open(out[0])
+        end_tests.timer_answer(self.flow, self.record()['epic']['ask']['qid'])
+        self.is_complete()
+
+    def test_a_timer_answer_after_a_stopped_publish_finds_its_request(self):
+        qid = self.no_request()
+
+        def point(name):
+            if name == 'design-publish.opened':  # the request is there, `epic.pr` is not
+                raise end_tests.Killed(name)
+
+        with mock.patch.object(common, 'crash_point', point), \
+                mock.patch.object(journal.Journal, 'finish'), \
+                self.assertRaises(end_tests.Killed):  # a SIGKILL leaves the journal
+            steps.publish_epic(self.flow)
+        self.assertIsNone(flows.load_flow(self.flow)['epic'].get('pr'))
+        end_tests.timer_answer(self.flow, qid)
+        self.restart()
+        self.is_complete()
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def stopped_after_create(self, error):
+        """A publish by hand that opened its request and ended with error before the record. Its
+        own cleanup runs, as after Ctrl-C."""
+        qid = self.no_request()
+
+        def point(name):
+            if name == 'design-publish.opened':
+                raise error(name)
+
+        with mock.patch.object(common, 'crash_point', point), self.assertRaises(error):
+            steps.publish_epic(self.flow)
+        self.assertIsNone(flows.load_flow(self.flow)['epic'].get('pr'))
+        return qid
+
+    def finds_the_request(self, qid):
+        end_tests.timer_answer(self.flow, qid)
+        self.restart()
+        self.is_complete()
+        self.assertEqual(len(self.requests.creates), 1)
+
+    def test_a_timer_answer_after_an_interrupted_publish_finds_its_request(self):
+        self.finds_the_request(self.stopped_after_create(KeyboardInterrupt))
+
+    def test_a_timer_answer_after_a_publish_that_failed_after_its_create_finds_it(self):
+        self.finds_the_request(self.stopped_after_create(OSError))
+
+    def test_a_timer_answer_after_a_stopped_publish_with_a_lost_journal_finds_it(self):
+        qid = self.stopped_after_create(KeyboardInterrupt)
+        path = journal.ops_dir(flow=self.flow) / f'{prhost.FINAL_KIND}.json'
+        kept = path.read_bytes()
+        path.unlink()  # the mirror still has it
+
+        def restore(lost):
+            if Path(lost) == path:
+                path.write_bytes(kept)
+
+        with mock.patch.object(common, 'on_lost', restore):
+            self.finds_the_request(qid)
+
+    def test_a_create_with_no_answer_records_the_request_that_it_opened(self):
+        qid = self.no_request()
+        self.requests.lost = ['context deadline exceeded']
+        out = steps.publish_epic(self.flow)
+        self.assertEqual((out['pr']['created'], out['skipped']), (True, None))
+        self.left_open(out)
+        self.finds_the_request(qid)
+
+    def test_a_create_with_no_answer_and_no_second_look_keeps_the_journal(self):
+        qid = self.no_request()
+        self.requests.lost = ['context deadline exceeded']
+        self.requests.list_errors = ['', 'HTTP 502: Bad Gateway']
+        with self.assertRaisesRegex(flows.FlowError, 'context deadline exceeded'):
+            steps.publish_epic(self.flow)
+        self.assertTrue(self.final_journal().exists())
+        self.finds_the_request(qid)
+        self.assertFalse(self.final_journal().exists())
+
+    def test_a_retry_with_no_tool_does_not_hide_an_interrupted_publish(self):
+        qid = self.stopped_after_create(KeyboardInterrupt)
+        end_tests.timer_answer(self.flow, qid)
+        why = 'pushed only: install and log in to gh to open the pull request'
+        with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):
+            self.go(3)
+        ask = self.record()['epic']['ask']
+        self.assertEqual((ask['why'], flows.load_flow(self.flow)['state']),
+                         ('epic-publish', 'active'))
+        self.assertTrue(self.final_journal().exists())  # nobody looked for the request yet
+        self.finds_the_request(ask['qid'])
+
+    def test_a_create_with_no_answer_that_the_host_shows_late_keeps_the_journal(self):
+        qid = self.no_request()
+        self.requests.lost = ['Post "https://api.github.com/graphql": unexpected EOF\n'
+                              'check your internet connection or https://githubstatus.com']
+        real = self.requests.add
+
+        def add_late(url, draft=False):
+            real(url, draft)
+            self.requests.rows[-1]['unlisted'] = True
+
+        with mock.patch.object(self.requests, 'add', add_late), \
+                self.assertRaisesRegex(flows.FlowError, prhost.NO_ANSWER):
+            steps.publish_epic(self.flow)
+        self.assertTrue(self.final_journal().exists())
+        del self.requests.rows[-1]['unlisted']  # the host shows it now
+        self.finds_the_request(qid)
+
+    def test_a_create_command_that_a_signal_ended_keeps_the_journal(self):
+        self.no_request()
+        self.requests.lost = [(-9, '')]
+        real = self.requests.add
+
+        def add_late(url, draft=False):
+            real(url, draft)
+            self.requests.rows[-1]['unlisted'] = True
+
+        with mock.patch.object(self.requests, 'add', add_late), \
+                self.assertRaisesRegex(flows.FlowError, prhost.NO_ANSWER):
+            steps.publish_epic(self.flow)
+        self.assertTrue(self.final_journal().exists())
+
+    def test_only_an_error_of_the_host_is_an_answer_to_the_create(self):
+        url = 'https://github.com/o/r/pull/1'
+        for code, out, answered in (
+                (-9, '', False), (0, '', False), (0, 'Warning: no URL', False), (1, '', False),
+                (None, common.TIMED_OUT, False), (None, 'No such file or directory: gh', True),
+                (1, 'unexpected EOF\ncheck your internet connection', False),
+                (1, f"Post {'x' * 400}: HTTP 502: {'y' * 400}", False),
+                (1, 'GraphQL: No commits between main and epic/x', True)):
+            with self.subTest(code=code, out=out), \
+                    mock.patch.object(common, 'run_quiet', return_value=(code, out)), \
+                    mock.patch.object(prhost, 'repo_args', return_value=[]):
+                skipped = prhost.create_pr('.', 'github', url, 'b', 'main', 't', 'x', False)[1]
+                self.assertEqual(prhost.NO_ANSWER_RE.search(skipped) is None, answered)
+
+    def test_a_refused_retry_keeps_the_journal_of_a_create_with_no_answer(self):
+        qid = self.no_request()
+        self.requests.lost = ['context deadline exceeded']
+        real = self.requests.add
+
+        def add_late(url, draft=False):
+            real(url, draft)
+            self.requests.rows[-1]['unlisted'] = True
+
+        with mock.patch.object(self.requests, 'add', add_late), \
+                self.assertRaisesRegex(flows.FlowError, prhost.NO_ANSWER):
+            steps.publish_epic(self.flow)
+        self.requests.refusals = ['GraphQL: A pull request already exists for o:epic/x.']
+        with self.assertRaisesRegex(flows.FlowError, 'already exists'):
+            steps.publish_epic(self.flow)
+        self.assertTrue(self.final_journal().exists())
+        del self.requests.rows[-1]['unlisted']  # the host shows it now
+        end_tests.timer_answer(self.flow, qid)
+        self.restart()
+        self.is_complete()
+        self.assertFalse(self.final_journal().exists())
+
+    def test_a_damaged_journal_of_the_final_request_holds_the_question(self):
+        self.no_request()
+        for damaged in ({}, {'data': {}, 'started': 'yesterday'}):
+            with self.subTest(journal=damaged):
+                common.write_json(self.final_journal(), damaged)
+                self.assertTrue(conductepicask.stopped_publish(
+                    self.flow, {'tried': 2}, {'created': 3}))
+        for damaged in ({}, {'kind': prhost.FINAL_KIND, 'data': None},
+                        {'kind': prhost.FINAL_KIND, 'data': []},
+                        {'kind': prhost.FINAL_KIND, 'done': True},
+                        {'kind': prhost.FINAL_KIND, 'children': True},
+                        {'kind': prhost.FINAL_KIND, 'children': [None]},
+                        {'kind': prhost.FINAL_KIND, 'children': [{}]}):  # no create can use it
+            with self.subTest(journal=damaged):
+                common.write_json(self.final_journal(), damaged)
+                journal.running_children(journal.ops_dir(flow=self.flow))  # `flow stop` reads it
+                with self.assertRaisesRegex(flows.FlowError, 'cannot be read'):
+                    steps.publish_epic(self.flow)
+
+    def test_a_timer_answer_with_a_journal_that_cannot_be_read_does_not_finish(self):
+        qid = self.no_request()
+        self.final_journal().write_text('{', encoding='utf-8')
+        end_tests.timer_answer(self.flow, qid)
+        self.restart()
+        self.go(3)
+        self.assertEqual((flows.load_flow(self.flow)['state'], self.record()['epic']['ask']['why']),
+                         ('active', 'epic-publish'))
+
+    def final_journal(self):
+        return journal.ops_dir(flow=self.flow) / f'{prhost.FINAL_KIND}.json'
+
+    def test_a_publish_that_stopped_before_the_last_try_holds_no_question(self):
+        folder = journal.ops_dir(flow=self.flow)
+        with journal.op_lock(folder, prhost.FINAL_KIND):
+            journal.begin(folder, prhost.FINAL_KIND)
+        record = folder / f'{prhost.FINAL_KIND}.json'
+        common.write_json(record, dict(common.read_json(record), started=1))
+        saved = {'tried': 2}
+        q = {'created': 3}
+        self.assertFalse(conductepicask.stopped_publish(self.flow, saved, q))
+        common.write_json(record, dict(common.read_json(record), data={'create_at': 4}))
+        self.assertTrue(conductepicask.stopped_publish(self.flow, saved, q))
 
     def test_a_failed_check_after_the_publish_ends_the_question_and_starts_a_fix(self):
         self.published_by_hand()

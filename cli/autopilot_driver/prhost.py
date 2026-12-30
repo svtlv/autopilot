@@ -19,21 +19,26 @@ import re
 import shutil
 from urllib.parse import quote, urlsplit
 
-from . import cihost, common, journal
+from . import cihost, common, journal, remotes
 from .flows import FlowError, edit_flow, load_flow
 from .ini import scrub
-from .remotes import (
-    fetch_pushed, fetch_ref, remote_host, remote_read, repo_args, repo_url, safe_url, view_argv)
+from .remotes import fetch_ref, remote_host, repo_args, repo_url, safe_url, view_argv
 
 FINAL_KIND = 'final-request'  # the journal of the guarded create (`final_request`)
 TOOLS = {'github': 'gh', 'gitlab': 'glab'}
 # the fixed start of the error of a failed read of `find`: `temporary` is true for it
 LOOKUP_FAILED = 'cannot read the requests of the branch'
 NO_PROOF = 'no proof of the final pull request'  # the start of the text of a wrong `proof`
+NO_ANSWER = 'no answer to the create of the pull request'  # a lost or late one: it can still open
+NO_RESULT = 'the create command gave no result'  # a signal, or no URL and no error text
+NO_ANSWER_RE = re.compile(
+    r'context deadline exceeded|Client\.Timeout|i/o timeout|\bEOF\b|connection reset|broken pipe|'
+    + re.escape(common.TIMED_OUT) + '|' + re.escape(NO_RESULT), re.IGNORECASE)
 TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
-    r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED), re.IGNORECASE)
+    r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED) + '|'
+    + re.escape(NO_ANSWER), re.IGNORECASE)
 # the error of a host with no draft requests (gh), and of an old gh or glab with no such option
 NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft',
              'unknown flag: --undo')
@@ -107,8 +112,7 @@ def open_pr_of(folder, host, branch, url):
         said = scrub(((view or '').splitlines() or ['no list'])[-1])[:200]
         raise PrLookupError(
             f'cannot look up the open pull request of {branch} ({argv[0]} exit {code}: '
-            f'{said}): check the network and '
-            'the login of the tool, then run the same command again')
+            f'{said}): check the network and the login of the tool, then run the same command again')
     for item in found:
         if isinstance(item, dict) and not forked(host, item):
             request = request_of(host, item)
@@ -275,12 +279,9 @@ def fetch_head(folder, host, remote, request):
 
 
 def final_request_blocker(flow):
-    """Why no other flow can take over the final request of flow now, or None: the journal of its
-    guarded create (`final_request`) cannot be read, or a create that a killed command left at work
-    still runs."""
-    path = common.flow_dir(flow) / 'ops' / f'{FINAL_KIND}.json'
-    if not path.exists():
-        common.on_lost(path)
+    """Why no flow can take over the final request of flow now, or None: the journal of its guarded
+    create (`final_request`) cannot be read, or the create of a killed command still runs."""
+    path = journal.path_of(common.flow_dir(flow) / 'ops', FINAL_KIND)
     if not path.exists():
         return None
     record = common.read_json(path)
@@ -315,15 +316,15 @@ def reuse_pr(existing, branch, base, strict=False):
 
 @contextlib.contextmanager
 def final_request(flow):
-    """The guard of the one final request of flow, for each path that can open it: the lookup and
-    the create run inside. It yields `watch` for `open_pr` and `create_pr`, or None for a run with
-    no flow.json.
+    """The guard of the one final request of flow, for each path that can open it: lookup and create
+    run inside. It yields `watch` for `open_pr` and `create_pr`, or None for a run with no flow.json.
 
     It holds the operation lock of the journal `final-request` in flows/<flow>/ops/ and waits for
     the `pr-create` that a killed command of any path left at work. The caller then looks the
-    request up and creates one only when there is none. The journal stays only while such a child
-    runs. Take it before git_lock (`journal.op_lock`). FlowError when the child still runs after
-    the wait, or when the journal cannot be read.
+    request up and creates one only when there is none, and it records the request inside. The
+    journal stays while such a child runs, or while a stopped run can have a request with no
+    record (`journal.until_recorded`). Take it before git_lock (`journal.op_lock`). FlowError
+    when the child still runs after the wait, or when the journal cannot be read.
     """
     if not flow or load_flow(flow) is None:
         yield None
@@ -331,15 +332,13 @@ def final_request(flow):
     folder = journal.ops_dir(flow=flow)
     with journal.op_lock(folder, FINAL_KIND):
         try:
+            journal.path_of(folder, FINAL_KIND)  # a lost local file: resume it
             record = journal.begin(folder, FINAL_KIND)
             record.wait_orphans()
         except journal.JournalError as exc:
             raise FlowError(f'no create of the final pull request: {exc}') from None
-        try:
-            yield record.watched
-        finally:
-            if not record.live_children():
-                record.finish()
+        with journal.until_recorded(record) as watch:
+            yield watch
 
 
 def create_pr(folder, host, url, branch, base, title, body, draft, normal=False, watch=None):
@@ -367,7 +366,9 @@ def _create(folder, host, url, branch, base, title, body, draft):
     code, msg = common.run_quiet(argv, cwd=folder, timeout=120, label='pr-create')
     link = re.findall(r'https?://\S+', msg or '')
     if code != 0 or not link:
-        return None, f'pull request not created: {refusal(msg)}'
+        why = refusal(msg) if code is None or code > 0 and msg else f'{NO_RESULT} (exit {code})'
+        lost = [bool(temporary(t) or NO_ANSWER_RE.search(t or '')) for t in (msg, why)]
+        return None, f"pull request not created: {f'{NO_RESULT}: ' if lost == [1, 0] else ''}{why}"
     return {'url': link[-1], 'created': True, 'draft': draft, 'base': base}, None
 
 
@@ -437,9 +438,18 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
     The request of branch is looked up first on both hosts (`existing_pr`, with its flow, commit,
     strict and final). The request that is used or opened is recorded at once (`remember`). normal
     and watch: see `create_pr`. A final request is opened inside `final_request`.
+
+    A create of a final request with no URL can still open one, so a second look follows it.
+    PrLookupError when that look fails, when it finds none after a create with no answer
+    (`NO_ANSWER_RE`, or a server error: the host can show it later), or when an earlier create left
+    no record (`watch.unseen`) and this one opens none, also with no request tool: the journal of
+    the guard then stays, and the next publish looks again.
     """
     host, why = pr_tool(folder, url)
     if why:
+        if watch and watch.unseen:
+            raise PrLookupError('an earlier publish can have opened a pull request that has no '
+                                f'record, and the driver cannot look for it: {why}')
         return {'pr': None, 'skipped': why}
     pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict, final)
     if blocked:
@@ -448,6 +458,21 @@ def open_pr(folder, url, branch, base, title, body, draft, strict=False, flow=No
     if not pr:
         pr, skipped = create_pr(folder, host, url, branch, base, title, body, draft, normal,
                                 watch)
+        if not pr and final:  # a time limit or a lost answer: ask the host before the journal ends
+            try:
+                pr, blocked = existing_pr(flow, folder, host, branch, url, base, commit, strict,
+                                          final)
+            except PrLookupError as exc:
+                raise PrLookupError(f'{exc}; the create said: {skipped}') from None
+            if blocked:
+                return {'pr': None, **blocked}
+            if pr:  # the first look found none, so this create opened it
+                pr, skipped = dict(pr, created=True, draft=bool(pr.get('draft'))), None
+            elif watch and watch.unseen or NO_ANSWER_RE.search(skipped or '') or temporary(skipped):
+                # the conductor keeps the start of the text: the cause of the create comes early
+                cause = error_line(skipped.removeprefix('pull request not created: '), 80)
+                raise PrLookupError(f'{NO_ANSWER}: {cause}: the host shows no request yet, so run '
+                                    'the same command again')
     if pr:
         remember(flow, branch, base, pr['url'])
     return {'pr': pr, 'skipped': skipped}
@@ -520,7 +545,7 @@ def proof(folder, host, url, base, head, merged=None, remote=None):
     `temporary` is true for why of a failed read, and of an open request whose head is an ancestor
     of head (the host can show it for a short time after a push). Each other why is a problem for
     the owner. The head of a merged request never moves: an epic (merged) accepts an older head
-    when only the merges of the base came after it (`only_base_merges`, with its remote), and
+    when only the merges of the base came after it (`remotes.only_base_merges`, with its remote), and
     checks the stories against it.
     """
     merged = dict(merged or {})
@@ -539,7 +564,7 @@ def proof(folder, host, url, base, head, merged=None, remote=None):
         if older and found['state'] == 'open':
             return None, (f'{LOOKUP_FAILED}: the host still shows the older head {shown[:12]} of '
                           f'{url}, not {head[:12]}: run the same command again')
-        only = older and merged and only_base_merges(folder, remote, base, shown, head)
+        only = older and merged and remotes.only_base_merges(folder, remote, base, shown, head)
         if only is None:
             return None, (f'{LOOKUP_FAILED}: cannot read the base {base} of {remote} for {url}: '
                           'run the same command again')
@@ -556,30 +581,6 @@ def proof(folder, host, url, base, head, merged=None, remote=None):
         why = ('these done stories have no merged commit' if unmerged
                else 'its head does not have the merge of these stories') + f": {', '.join(missing)}"
     return None, f'{NO_PROOF} {url}: {why}: look at the request on the host'
-
-
-def only_base_merges(folder, remote, base, since, head):
-    """True when no other work than base on remote came after since: each commit that head has
-    after since is a merge or a commit of base, and a merge of head into base changes no file (a
-    merge commit can hold a change of its own). False also with no base on the remote, and with a
-    Git before 2.38, which has no such trial merge. None when the base cannot be read."""
-    tip, _ = remote_read(folder, remote, base)
-    if not tip:
-        return None if tip is None else False
-    fetch_pushed(folder, remote, base)  # a failure shows below: Git does not have the tip
-    code, out = common.run_quiet(
-        ['git', 'rev-list', '--no-merges', '--max-count=1', head, f'^{since}', f'^{tip}'],
-        cwd=folder, stderr=False)
-    if code != 0:
-        return None
-    if out.strip():
-        return False
-    code, merged = common.run_quiet(['git', 'merge-tree', '--write-tree', '--no-messages', tip,
-                                     head], cwd=folder, timeout=300, stderr=False)
-    if code != 0:  # 1: a conflict; 129: an old Git
-        return False if code in (1, 129) else None
-    code, tree = common.run_quiet(['git', 'rev-parse', f'{tip}^{{tree}}'], cwd=folder, stderr=False)
-    return merged.split()[:1] == tree.split() if code == 0 else None
 
 
 def set_text(folder, url, text):

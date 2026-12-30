@@ -70,7 +70,8 @@ Rules:
 - No publish ends a flow with a conductor record. The conductor passes `close=False` and closes the
   flow itself (`conductepicask.closed`, `flowend`). A manual `design publish` (`close=True`) only
   publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow. It ends the
-  open question `epic-no-pr` (`opened_by_hand`), so no timer finishes the flow without that look.
+  open question `epic-no-pr` (`conductepicask.opened_by_hand`), also when it did not end, so no
+  timer finishes the flow without that look.
 - While a problem of the flow is open, such as a blocked story, the request is a draft with the list of
   the problems (`flowend.blocking`). This draft is a success, and its checks are read as for a normal
   request. The driver never marks it ready before the last problem is solved.
@@ -101,7 +102,7 @@ from . import (
     mergedrequest, openmerge, publishretry, steps)
 from .conductasks import (
     CI, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, MERGE, MERGED_PARTS, UNPROVED, proof_key, write_problem)
-from .conductepicask import ask_epic, epic_record, save_epic, wait_epic
+from .conductepicask import ask_epic, epic_record, opened_by_hand, save_epic, wait_epic
 
 EPIC = epicstory.EPIC_ID
 GO = object()  # a step of the gate that holds nothing: the next step comes
@@ -157,21 +158,6 @@ def epic(conductor, info):
     return gate(conductor, info, saved)
 
 
-def opened_by_hand(flow, info, saved):
-    """The record field `epic` with no question `epic-no-pr` when a manual `design publish` opened the
-    request: the gate goes on with it. The timer of this question would finish the flow with no last
-    look at that request. An answer of the user stays. saved: the field now."""
-    asked = saved['ask'] or {}
-    if asked.get('why') != EPIC_NO_PR or not flowdone.epic_published(info):
-        return saved
-    conductend.drop_ask(flow, saved, 'the pull request of the epic is open')
-    q = conductprompt.find_question(flow, asked.get('qid'))  # after it: an answer can come first
-    if conductrec.by_of(q) == 'user':
-        return saved
-    save_epic(flow, ask=None)
-    return epic_record(flow)
-
-
 def gate(conductor, info, saved):
     """One pass of the gate: a fix cycle that is open, the base, the request, then its checks."""
     flow = conductor.flow
@@ -208,10 +194,14 @@ def failed_now(rec, ci):
 
 
 def open_cycle(conductor, info):
-    """GO, or the result of the step of the open fix cycle."""
+    """GO, or the result of the step of the open fix cycle. A decision that a kill left with no ref
+    counts too: its model can work in the epic worktree, so no other step comes before it."""
     rec = conductrec.read(conductor.flow)
+    story = conductrec.story(rec, EPIC)
     for event in (MERGE, CI):
-        if due(rec, event):
+        if due(rec, event) or conductfix.unsaved(
+                conductor.flow, event, epicstory.subject(event, info),
+                conductfix.entry_of(story, event)):
             return cycle(conductor, event, info)
     return GO
 
@@ -246,8 +236,10 @@ def cycle(conductor, event, info, files=None, ask=None):
     flow, rec = conductor.flow, conductrec.read(conductor.flow)
     ask = ask or functools.partial(ask_epic, conductor)
     story = conductrec.story(rec, EPIC)
-    if event == MERGE and files is None and conductfix.is_taken(conductfix.entry_of(story, MERGE)):
-        return land(conductor, info, story, ask)
+    entry = conductfix.entry_of(story, MERGE)
+    if event == MERGE and files is None and conductfix.is_taken(entry) \
+            and not conductfix.unsaved(flow, MERGE, epicstory.subject(MERGE, info), entry):
+        return land(conductor, info, story, ask)  # no newer model can work now
     facts = epicstory.facts(
         info, checks=conductrec.commit(rec, (story['ci'] or {}).get('sha')) if event == CI else None,
         conflicts=conflict_files(info, files) if event == MERGE else None)
@@ -498,6 +490,7 @@ def open_request(flow, info):
     def offline(problem):  # an unclean worktree: no try either, the next pass looks at it
         return bool(unclean) or conductpush.offline(flow, 'publish', problem)
 
+    tried = common.now()  # a publish by hand after this start can end the question `epic-no-pr`
     got = publishretry.attempt(
         flow, EPIC, publishretry.epic_cause(info), call, offline, epicdirty.SKIPPED,
         **publishretry.epic_words(info))
@@ -516,7 +509,7 @@ def open_request(flow, info):
             why = EPIC_USER if got.out.get('request_state') else EPIC_NO_PR
             said = 'the publish of the epic opened no pull request'
         note(flow, said, got.problem)
-        save_epic(flow, refused=why)
+        save_epic(flow, refused=why, tried=tried)
         return why
     conductpush.went_through(flow, EPIC)
     if 'merged_request' in got.out:

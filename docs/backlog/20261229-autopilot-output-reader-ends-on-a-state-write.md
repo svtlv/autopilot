@@ -1,11 +1,11 @@
 ---
 worth: yes
 added: 2026-12-29
-where: cli/autopilot_driver/supervisor/core.py (save)
+where: cli/autopilot_driver/supervisor/scan.py (reader)
 finding_key: autopilot-output-reader-ends-on-a-state-write
 priority: P2
 ---
-# Keep the output reader alive when two threads use the session state
+# Keep no session `running` after its output reader ends
 
 ## Evidence
 
@@ -19,11 +19,13 @@ The reader thread ended, and the supervisor and the runner stayed alive. Then no
 
 A story of a real flow can stop or be blocked in this way, also with no fault of its own.
 
+**The known cause is corrected.** On 2026-12-30, `Supervisor.save` started to write a copy of the state (`snapshot` in `supervisor/core.py`). So a change in one thread does not make the save of the other thread fail. An error of another kind can still end the reader thread, and nothing watches that.
+
 ## Acceptance criteria
 
-- [ ] A change of the state in one thread never makes the save of the other thread fail.
+- [x] A change of the state in one thread never makes the save of the other thread fail.
 - [ ] When the reader thread ends with an error, the session does not stay `running` with no reader.
-- [ ] A test changes the state during a save, with no dependence on the load.
+- [x] A test changes the state during a save, with no dependence on the load.
 
 ## Related work
 

@@ -160,6 +160,9 @@ ALONE = (
     # the supervisor answers a prompt itself after 6 s (3 x the wait of 2 s): on a busy machine the
     # conductor comes later, and the decision that the test counts never starts
     'test_autopilot_epic_scenario.OneStorySpendsItsStarts',
+    # the probe gives its three child processes a short time to report: on a busy machine one of
+    # them comes too late, and the report does not list it
+    'test_autopilot_launch.ProbeRealProcess',
 )
 
 

@@ -22,6 +22,9 @@ Note: a pass does one step of each story. The last look and the epic gate run wh
 Rules (the end rule has its own in `conductover`):
 - The `merge-conflict` decision publishes a resolution and merges nothing. Its commit is a new one:
   it gets its own CI record, its checks and its proof, then the conductor merges it (`resolution`).
+- After a publish to another request, a `ci-failed` decision that goes on ends first: no check of
+  the old or the new request merges or blocks a story that its model still works on. Its end
+  `unrecovered` blocks the story.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
 - Nothing is published over an open merge of the story worktree. A merge of the integration branch
@@ -177,13 +180,27 @@ def publish_stage(conductor, sid, step, story, info):
 def ci_stage(conductor, sid, step, story, info):
     """The stage `ci`: at most one read of the host in a pass, then the result of the commit."""
     flow, began = conductor.flow, common.now()
+    cycle = conductfix.entry_of(story, CI)
+    ref = conductfix.unsaved(flow, CI, {'story': sid, 'pr': (story['ci'] or {}).get('url')}, cycle)
+    if ref:  # a kill came before its ref was saved: its model can work, so no result counts now
+        conductfix.keep(flow, sid, CI, cycle, ref)
+        return None
+    kept = (story['ci'] or {}).get('url')
+    if kept and kept != step.get('pr') and conductfix.is_open(story, CI):
+        # a publish replaced the request while a `ci-failed` decision goes on: its model can work,
+        # so no check of either request counts, and only the decision goes on until its end
+        view = decide.advance(conductfix.entry_of(story, CI)['refs'][-1])
+        if view.get('state') not in decide.ENDED:
+            return None
+        if view['state'] == decide.UNRECOVERED and not conductfix.idle(story):
+            # its record is lost, and its model can still run: the story gets no merge
+            return ci_fix(conductor, sid, story, kept, story['ci'])
     # a later publish can have a new request: it gets its own field `ci`
-    story = conductci.begin(flow, sid, step.get('pr') or (story['ci'] or {}).get('url'),
-                            step.get('published_sha'))
+    story = conductci.begin(flow, sid, step.get('pr') or kept, step.get('published_sha'))
     entry = conductci.poll(flow, sid, story, step, strict=conflicted(step))
     old, step = step, step_of(flow, sid)
-    if step.get('state') != old.get('state'):
-        return None  # somebody changed the story during the read: the next pass looks again
+    if (step.get('state'), step.get('pr')) != (old.get('state'), old.get('pr')):
+        return None  # the story or its request changed during the read: the next pass looks again
     result, url = entry['result'], story['ci']['url']
     fresh = result or (entry['polled'] or 0) >= began and not entry['offline']
     if fresh and entry['cause'] == ciwait.OTHER_HEAD \
@@ -208,11 +225,7 @@ def ci_stage(conductor, sid, step, story, info):
         return None
     if result != 'failed':
         return no_proof(flow, sid, proof_key(entry, url), entry)
-    out = fix(conductor, sid, story, CI, {'session': story['run_session'], 'pr': url,
-                                          'checks': entry},
-              lambda event: no_proof(flow, sid, 'failed', entry,
-                                     tries=conductfix.times(flow, sid, event)),
-              functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
+    out = ci_fix(conductor, sid, story, url, entry)
     if out not in (conductfix.FIXED, conductfix.USER, conductfix.LATER):
         return out
     # a new field `ci` goes into the same write as the stage: a kill never leaves the stage `ci`
@@ -234,6 +247,16 @@ def ci_stage(conductor, sid, step, story, info):
     # the checks of the fix need the user: the next read of them blocks the story
     conductrec.update_story(flow, sid, **dict(renewed(story), ci=ci))
     return None
+
+
+def ci_fix(conductor, sid, story, url, entry):
+    """One step of the `ci-failed` cycle for the request url with the CI record entry (`fix`)."""
+    flow = conductor.flow
+    return fix(conductor, sid, story, CI,
+               {'session': story['run_session'], 'pr': url, 'checks': entry},
+               lambda event: no_proof(flow, sid, 'failed', entry,
+                                      tries=conductfix.times(flow, sid, event)),
+               functools.partial(conductpush.new_on_remote, flow, sid))  # a push of the user
 
 
 def conflict_found(flow, sid, step, files):
@@ -413,7 +436,7 @@ def merge_stage(conductor, sid, step, story, info):
     held = step.get('state') != 'merging' and conflicted(step) \
         and openmerge.open_base(info, sid, step.get('worktree'))
     if (not conductfix.used(entry) or conductfix.is_taken(entry)) and not entry['exhausted'] \
-            and not held:
+            and not held and not conductfix.unsaved(flow, MERGE, {'story': sid}, entry):
         hit = conflicted(step) and step.get('conflict_sha') == step.get('published_sha')
         # `design merge` starts with the commit that conflicted only when the epic has it
         there = hit and (step.get('state') == 'merging' or on_host())

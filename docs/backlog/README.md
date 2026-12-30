@@ -89,8 +89,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   After `done`, the chat still corrects conflicts, writes the final report and skips a limited Codex review.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
-- [Keep the output reader alive when two threads use the session state](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
+- [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
   A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
+- [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
+  Its journal ends with no request, and the host can open one later.
 
 ## Later (`worth: later`)
 

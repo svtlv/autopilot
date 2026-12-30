@@ -40,9 +40,11 @@ Rules:
   the owner always gives one more attempt. An answer of the timer gives one more after the last
   attempt, one time for each event. `begin` writes the grant before the decision starts, and `handle`
   starts the attempt of a grant that a kill left open.
-- The subject of an event never changes for a story (and its pull request). So a start looks first
-  for a decision with an id above the last ref: a kill between a start and the record write starts
-  nothing twice, and a new cycle never takes an old decision as its own.
+- The subject of an event never changes for a story (and its pull request). So `handle` looks first
+  for a decision with an id above the last ref (`unsaved`): a kill between a start and the record
+  write starts nothing twice. Its model can work, so this comes before `gone`. A new cycle never
+  takes an old decision as its own. The final request of an epic can change, so `unsaved` also
+  looks for the request of the CI record of the epic.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect. The owner gets a new cycle, and the timer gets one more
   attempt of the same cycle, when its allowance is not used.
@@ -200,9 +202,8 @@ def settled(flow, sid, story, why, stop=False):
     done = True
     url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
-        last = (entry_of(story, event)['refs'] or [None])[-1]
-        ref = conductprompt.newest_decision(
-            flow, event, subject, after=last and decide.parse_ref(last)[1]) or last
+        entry = entry_of(story, event)
+        ref = unsaved(flow, event, subject, entry) or (entry['refs'] or [None])[-1]
         if ref is None:
             continue
         view = decide.advance(ref, abandon=True)
@@ -358,6 +359,9 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
             return FIXED
         return begin(flow, sid, event, subject, text, ask, dict(entry, **fields), state, prepare)
 
+    ref = unsaved(flow, event, subject, entry)
+    if ref:  # a kill came before its ref was saved
+        return keep(flow, sid, event, entry, ref)
     if entry['exhausted']:  # the limit question was not asked yet: a kill came first
         return ask(event) or WAIT
     # a new cycle: the outcome of the old one does not count. A grant: an accepted retry whose
@@ -459,34 +463,46 @@ def read_after(story, view):
     return ((story['ci'] or {}).get('t') or 0) > decidecheck.started(view)
 
 
-def begin(flow, sid, event, subject, text, ask, entry, state, prepare=None):
-    """Find or start the next attempt and put its ref into the record; entry: the cycle with the
-    changes of this step, state: the one of its retry entry. A decision that exists comes first: a
-    kill came before its ref was saved. No attempt or no decision start left, and no answer that
-    adds one: the limit question."""
-    last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
-    ref = conductprompt.newest_decision(flow, event, subject, after=last)
-    if ref is None:
-        grant, why = fixtries.permit(flow, sid, event, entry, state)
-        if why:
-            return limit(flow, sid, event, entry, ask, why)
-        if grant:  # before the start: after a kill, `handle` starts the attempt of this question
-            save(flow, sid, event, **entry,
-                 allowance=grant['question'] if fixtries.extra(grant, state) else None)
-        number = used(entry) + 1
-        work = prepare() if prepare else None
-        view = decide.start(flow, event, text(number, entry['answer'], work), subject, grant=grant)
-        if view is None:
-            return WAIT  # a quiet flow
-        ref = view['ref']
-        note(flow, f'decision {ref} handles the event {event} of story {sid}',
-             f'fix attempt {place(flow, number)}' + (
-                 f", for the answer to the question {grant['question']}" if grant else ''),
-             decision=ref)
+def unsaved(flow, event, subject, entry):
+    """The ref of a decision of the event that is newer than each ref of the cycle entry, or None.
+    A publish by hand can record another final request before the ref is saved. So `ci-failed` of
+    the epic also looks for the request of its CI record, which the model can have started for."""
+    last, also = entry['refs'][-1] if entry['refs'] else None, None
+    if event == CI and epicstory.is_epic(subject['story']):
+        url = (conductrec.story(conductrec.read(flow), subject['story'])['ci'] or {}).get('url')
+        also = url and dict(subject, pr=url)
+    return conductprompt.newest_decision(
+        flow, event, subject, after=last and decide.parse_ref(last)[1], also=also)
+
+
+def keep(flow, sid, event, entry, ref):
+    """Count the attempt ref and put it into the record: WAIT."""
     fixtries.count(flow, sid, event, entry, ref)
     save(flow, sid, event, **dict(entry, refs=entry['refs'] + [ref],
                                   answered=bool(entry['answer']), grant=None))
     return WAIT
+
+
+def begin(flow, sid, event, subject, text, ask, entry, state, prepare=None):
+    """Start the next attempt and put its ref into the record; entry: the cycle with the changes of
+    this step, state: the one of its retry entry. No attempt or no decision start left, and no answer
+    that adds one: the limit question."""
+    grant, why = fixtries.permit(flow, sid, event, entry, state)
+    if why:
+        return limit(flow, sid, event, entry, ask, why)
+    if grant:  # before the start: after a kill, `handle` starts the attempt of this question
+        save(flow, sid, event, **entry,
+             allowance=grant['question'] if fixtries.extra(grant, state) else None)
+    number = used(entry) + 1
+    work = prepare() if prepare else None
+    view = decide.start(flow, event, text(number, entry['answer'], work), subject, grant=grant)
+    if view is None:
+        return WAIT  # a quiet flow
+    ref = view['ref']
+    note(flow, f'decision {ref} handles the event {event} of story {sid}',
+         f'fix attempt {place(flow, number)}' + (
+             f", for the answer to the question {grant['question']}" if grant else ''), decision=ref)
+    return keep(flow, sid, event, entry, ref)
 
 
 def limit(flow, sid, event, entry, ask, reason):

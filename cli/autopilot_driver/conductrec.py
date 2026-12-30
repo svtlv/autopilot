@@ -79,7 +79,7 @@ asks no answered prompt again:
                     (`conductepicend`; due: `base` did not make it yet; head: the epic head before
                     it, only while it is due), dirty: the files that
                     hold the gate (`epicdirty`), refused: the question of the last publish with no
-                    try left}
+                    try left, tried: the start of that publish}
     changes         story id: how far the conductor is with the change requests of the story
                     (Story 13, `change`; the changes are in `changes.jsonl`):
                         wanted        the change ids that the story has to get. A change for the
