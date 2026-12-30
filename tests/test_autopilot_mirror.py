@@ -227,6 +227,19 @@ class FlowLog(MirrorRepo):
         self.assertEqual(self.texts(), before + ['restored decisions.jsonl from the state mirror',
                                                  'restored retry.json from the state mirror'])
 
+    def test_a_note_is_written_one_time_also_after_the_log_is_lost(self):
+        writers = {
+            'next try': lambda: retry.note_next(self.flow, 'ci', '1', 'abc', 100.0),
+            'limit': lambda: retry.note_bad(self.flow, [('retries', 'config', 'no number')])}
+        for name, write in writers.items():
+            with self.subTest(name):
+                write()
+                before = self.texts()
+                self.log.unlink()
+                write()
+                self.assertEqual(self.texts(),
+                                 before + ['restored decisions.jsonl from the state mirror'])
+
     def test_a_log_that_does_not_come_back_is_asked_for_one_time(self):
         common.log_decision(self.folder, kind='note', by='autopilot', text='old')
         self.log.unlink()

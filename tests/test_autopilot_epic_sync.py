@@ -210,7 +210,7 @@ class Push(SyncCase):
             self.assertFalse(self.solves())
         with mock.patch.object(remotes, 'fetch_pushed', return_value=(1, 'no route')):
             self.assertFalse(self.solves())
-        self.assertFalse(epicstory.push_ends_conflict({}))
+        self.assertFalse(epicstory.push_ends_conflict({}, set()))
 
     def test_a_push_goes_in_as_a_fast_forward_only(self):
         tip = self.push_from_clone(EPIC)
@@ -222,6 +222,14 @@ class Push(SyncCase):
         with self.assertRaisesRegex(flows.FlowError, 'cannot go into'):
             epicsync.take_push(self.flow, self.info())
         self.assertEqual((self.head(), self.remote_sha(EPIC)), (mine, tip))
+
+    def test_a_push_goes_into_no_other_branch_of_the_worktree(self):
+        self.push_from_clone(EPIC)
+        git(self.wt, 'checkout', '-q', '-b', 'other-work')
+        before = self.head()
+        with self.assertRaises(flows.FlowError):
+            epicsync.take_push(self.flow, self.info())
+        self.assertEqual(self.head(), before)
 
     def test_a_flow_that_another_one_took_over_takes_no_push(self):
         before = self.head()

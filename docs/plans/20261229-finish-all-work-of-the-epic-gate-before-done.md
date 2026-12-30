@@ -71,6 +71,10 @@ news `ready to merge` ──► flow `done`
 
 ### Task 1: Merge the base with `retries = 0`, and restore a lost flow log
 
+Note: `test_autopilot_flow_pause` and `test_autopilot_flow_resume` are now in `INTEGRATION` of
+`scripts/run_tests.py`. They started 372 and 1613 processes before this change too, so the unit run
+failed at its limit of 200.
+
 **Files:**
 - Modify: `cli/autopilot_driver/retry.py`, `cli/autopilot_driver/common.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`

@@ -125,7 +125,7 @@ def new_push(info, known):
     return bool(head) and known is not None and head not in known and head == pushed_head(info)
 
 
-def push_ends_conflict(info, known=()):
+def push_ends_conflict(info, known):
     """True when a push of the user to `epic/<slug>` ended the conflict with the base. From a clone:
     the pushed commit has the local head and the base of the remote. From the epic worktree: the fix
     is complete (`fixed`), and the head is not in known (see `new_push`). A failed read and each other

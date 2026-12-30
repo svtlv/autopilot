@@ -69,7 +69,8 @@ Rules:
   when it has a request, and the last one asks `epic-user` with a text about the proof.
 - No publish ends a flow with a conductor record. The conductor passes `close=False` and closes the
   flow itself (`conductepicask.closed`, `flowend`). A manual `design publish` (`close=True`) only
-  publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow.
+  publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow. It ends the
+  open question `epic-no-pr` (`opened_by_hand`), so no timer finishes the flow without that look.
 - While a problem of the flow is open, such as a blocked story, the request is a draft with the list of
   the problems (`flowend.blocking`). This draft is a success, and its checks are read as for a normal
   request. The driver never marks it ready before the last problem is solved.
@@ -147,13 +148,28 @@ def epic(conductor, info):
             note(flow, NO_EPIC_PR, NO_MERGE)
         return flowend.close(flow, NO_MERGE) or None
     flowdone.keep_open(flow, info)
-    saved = epic_record(flow)
+    saved = opened_by_hand(flow, info, epic_record(flow))
     asked = saved['ask']
     if asked:
         if asked.get('why') != EPIC_PUBLISH or not flowdone.epic_published(info):
             return wait_epic(conductor, asked)
         return checks(conductor, info, saved)  # the request can get ready alone
     return gate(conductor, info, saved)
+
+
+def opened_by_hand(flow, info, saved):
+    """The record field `epic` with no question `epic-no-pr` when a manual `design publish` opened the
+    request: the gate goes on with it. The timer of this question would finish the flow with no last
+    look at that request. An answer of the user stays. saved: the field now."""
+    asked = saved['ask'] or {}
+    if asked.get('why') != EPIC_NO_PR or not flowdone.epic_published(info):
+        return saved
+    conductend.drop_ask(flow, saved, 'the pull request of the epic is open')
+    q = conductprompt.find_question(flow, asked.get('qid'))  # after it: an answer can come first
+    if conductrec.by_of(q) == 'user':
+        return saved
+    save_epic(flow, ask=None)
+    return epic_record(flow)
 
 
 def gate(conductor, info, saved):
@@ -357,7 +373,7 @@ def base(conductor, info, ask=None):
         return GO  # the gate runs in each pass: the remote is read once for each POLL_S
     last = saved.get('last_merge') or {}
     takes = conductepicend.under_limit(flow, info, saved) or bool(last.get('due'))
-    spent = {'last_merge': {**last, 'due': False}} if last.get('due') else {}
+    spent = {'last_merge': {'end': last['end'], 'due': False}} if last.get('due') else {}
 
     unclean = []
 
@@ -400,6 +416,8 @@ def base(conductor, info, ask=None):
     if got['merged']:
         stage(flow, epicstage.BASE, f"{info['epic'].get('branch')}: {got['head']}",
               ref=got['head'])
+    if spent and got['head'] == last.get('head'):  # also after a kill, a merge gives a new head
+        spent = {'last_merge': None}  # the base did not move: a later move still gets the merge
     if not takes and not conductprompt.logged(flow, kind='note', text=LAST_HEAD,
                                               reason=got['head']):
         note(flow, LAST_HEAD, got['head'])

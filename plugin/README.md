@@ -80,7 +80,7 @@ the flow ends.
 | A conflict or a failed check that comes late | The flow could be `done` with it | The driver corrects it first |
 | The host gives no answer at the end | The driver used the last result | The driver waits and reads again |
 | `retries = 0` in `[limits]` | The base did not come into the epic branch | The base comes in one time |
-| You push a correction to the epic branch | A model could still start for the old commit | The driver takes your commit and reads its checks. For a conflict, your commit must have the newest base |
+| You push a correction to the epic branch | A model could still start for the old commit | The driver takes your commit before the next fix attempt and reads its checks. If a question of the fix is open, push first, then answer `Try the decision again`. For a conflict, your commit must have the newest base |
 | You merge a new final pull request before `Try again` | The driver read only the old one | The driver also reads the newer one |
 | `design publish` by hand | It ended the flow with no look at the checks | It only publishes. The conductor ends the flow |
 | A lost log of the flow | The open problems were not in the report | The log comes back from the copy in the Git folder |

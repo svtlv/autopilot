@@ -1357,6 +1357,21 @@ class Proof(ProofCase):
         self.assertEqual((len(reads), self.flow_proof()[0], self.open_questions()),
                          (1, 'active', []))
 
+    def test_the_wait_for_a_new_proof_read_reads_no_remote_in_each_pass(self):
+        autopilot_fence.limits(self, publish_retry_delay='1h')
+        _, reads = self.unread_at_the_end()
+        for _ in range(5):
+            self.assertIsNone(self.step())
+            if reads:
+                break
+        self.assertEqual(len(reads), 1)
+        with mock.patch.object(ciwait, 'POLL_S', 3600), \
+                mock.patch.object(epicstory, 'ahead', wraps=epicstory.ahead) as ahead:
+            self.go(3)
+        ahead.assert_not_called()
+        self.assertEqual((len(reads), self.flow_proof()[0], self.open_questions()),
+                         (1, 'active', []))
+
     def test_a_failed_read_at_the_end_asks_after_the_last_try(self):
         patcher, reads = self.unread_at_the_end()
         for _ in range(5):
@@ -1540,6 +1555,7 @@ class MergedRequest(ProofCase):
                 ('another base', [(200, 20, {'base': 'release'})], None),
                 ('older than the recorded one', [(8, 5, {})], None),
                 ('closed', [(200, 20, {'state': 'closed'})], None),
+                ('of the same second', [(200, 10, {})], 200),
                 ('the newest one', [(201, 30, {}), (200, 20, {'head': row['head']})], 201)):
             with self.subTest(name):
                 del rows[1:]
@@ -1549,25 +1565,33 @@ class MergedRequest(ProofCase):
                 self.assertEqual((found.url, not found.parts), (
                     f'{Requests.GH}{wanted}' if wanted else row['url'], bool(wanted)))
         row['unlisted'] = True  # the start of the flow is the limit then
-        for age, wanted in ((-5, row['url']), (5, f'{Requests.GH}200')):
+        for age, wanted in ((-5, row['url']), (0, f'{Requests.GH}200'), (5, f'{Requests.GH}200')):
             with self.subTest('the recorded one is not in the list', age=age):
                 del rows[1:]
                 self.request(200, age, head=whole)
                 self.assertEqual(mergedrequest.look(self.flow, flows.load_flow(self.flow)).url,
                                  wanted)
+        with flows.edit_flow(self.flow) as info:
+            del info['created']  # no limit is known then: no request counts
+        self.assertEqual(mergedrequest.look(self.flow, flows.load_flow(self.flow)).url, row['url'])
 
     def test_a_newer_merged_request_that_lacks_a_part_names_its_own_parts(self):
         row, old = self.lacks_a_story()
         row['head'] = flows.load_flow(self.flow)['steps']['1']['merged_sha']  # before the move
         q = self.asks_for_parts()
         self.assertIn(mergedrequest.DESIGN_MOVE, q['question'])
+        retry.problem(self.flow, publishretry.STEP, EPIC, 'another-cause', 'a push failed')
+        other = f'{publishretry.STEP}:{EPIC}:another-cause'
         new = self.request(200, 20, head=old)  # it has the move, and not the work of story 3
         self.answer(q, TRY_AGAIN)
         self.assertIsNone(self.step())  # the answer
         question = self.asks_for_parts()['question']
         self.assertIn('the merge of these stories: 3', question)
         self.assertNotIn(mergedrequest.DESIGN_MOVE, question)
-        found = self.open_problem()  # the one of the older request is solved
+        # only the one of the older request is solved, and not a problem with another cause
+        self.assertEqual(retry.problems(self.flow)[other]['state'], retry.OPEN)
+        retry.solved(self.flow, other, 'the test is over')
+        found = self.open_problem()
         self.assertIn(new['url'], found['action'])
         self.assertEqual(self.recorded(), row['url'])  # only a complete request is recorded
 
@@ -1968,13 +1992,32 @@ class LastLook(GateCase):
         self.after_ready(lambda: self.git.move_base({'second.txt': 'x\n'}),
                          lambda: self.git.move_base({'third.txt': 'x\n'}))
         self.assertIsNone(self.step())
-        self.assertEqual(self.last_merge(), {'end': 0, 'due': True})
+        self.assertEqual(self.last_merge(), {'end': 0, 'due': True, 'head': self.git.head()})
         self.assertIsNone(self.step())
         self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 0, 'due': False}))
         self.not_ready()
         self.head_checks(run_check('SUCCESS'))
         self.is_done(self.step())  # the base moved again: the state and the checks of the head decide
         self.assertEqual(self.merge_commits(), 2)
+
+    def test_a_read_of_the_base_with_no_answer_does_not_use_the_one_more_merge(self):
+        silent, hosts, real = [], [], epicstory.ahead
+
+        def ahead(info, name):
+            return None if name == self.branch and silent and silent.pop() else real(info, name)
+        self.at_the_limit()
+        self.after_ready(lambda: silent.append(True), lambda: hosts.append(self.silent_host()))
+        with mock.patch.object(epicstory, 'ahead', ahead):
+            self.assertIsNone(self.step())
+        self.assertEqual((silent, self.last_merge()['due']), ([], True))
+        self.assertIsNone(self.step())  # the base did not move, and the host holds the end
+        self.assertEqual((self.merge_commits(), self.last_merge()), (1, None))
+        self.git.move_base({'second.txt': 'x\n'})
+        hosts[0].stop()
+        self.go(3)
+        self.assertEqual((self.merge_commits(), self.last_merge()), (2, {'end': 0, 'due': False}))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
 
     def test_the_next_end_of_the_flow_gets_its_own_merge(self):
         self.at_the_limit()
@@ -2045,7 +2088,8 @@ class LastLook(GateCase):
         with mock.patch.object(remotes, 'fetch_pushed',
                                return_value=(1, 'HTTP 502: Bad Gateway')) as fetch:
             self.assertIsNone(self.step())
-            self.assertEqual((self.last_merge(), fetch.call_count), ({'end': 0, 'due': True}, 1))
+            self.assertEqual((self.last_merge(), fetch.call_count),
+                             ({'end': 0, 'due': True, 'head': self.git.head()}, 1))
             self.go(2)
             self.assertEqual((self.epic_ask()[0], fetch.call_count), ('epic-publish', 3))
         self.assertNotIn(epicstage.READY, self.stages())
@@ -2410,6 +2454,11 @@ class UserPush(GateCase):
         self.assertIsNone(self.step())  # the question waits for its answer
         return ref, qid
 
+    def story_is_left(self):
+        """Story 3 is open again: `base_cycle` goes on with the conflict, and not the gate."""
+        self.edit_step('3', state='running')
+        self.session('20261229-230000-run-live', 'run', '3', self.repo)
+
     def solved_in_a_clone(self, **more):
         """The push of a clone with the base and the solution of the conflict."""
         return self.git.clone_pushes({'README.md': 'both\n', **more}, base=True)
@@ -2528,6 +2577,57 @@ class UserPush(GateCase):
             self.assertIsNone(self.step())
         self.taken(pushed[0], MERGE, [])
         self.assertFalse(self.git.merge_open())
+
+    def test_a_solution_while_a_story_is_left_starts_no_model(self):
+        ref, qid = self.conflict()
+        self.story_is_left()
+        head = self.solved_in_a_clone()
+        self.again(qid)
+        self.taken(head, MERGE, [ref])
+        self.assertFalse(openmerge.base_first(self.flow))  # the story merges go on
+
+    def test_a_push_that_cannot_come_in_while_a_story_is_left_asks(self):
+        ref, qid = self.conflict()
+        self.story_is_left()
+        self.solved_in_a_clone(**{'user.txt': 'x\n'})
+        (self.git.worktree / 'user.txt').write_text('a file of the user\n', encoding='utf-8')
+        self.again(qid)
+        self.not_taken(ref, MERGE)
+
+    def test_a_push_during_the_delay_of_the_model_starts_no_second_model(self):
+        autopilot_fence.limits(self, decision_retry_delay='1h', fix_retries=1)
+        self.head_checks(run_check('FAILURE'))
+        self.go(3)
+        ref = self.ref(CI)
+        self.model_ends(ref, {'outcome': 'gave-up', 'summary': 'no answer'})
+        self.assertIsNone(self.step())
+        self.assertEqual(self.decision(ref)['state'], 'waiting')  # for the next start of the model
+        head = self.git.clone_pushes({'user.txt': 'x\n'})
+        self.assertIsNone(self.step())
+        self.assertNotEqual(self.git.head(), head)  # the delay runs: no look at the remote
+        with mock.patch.object(common, 'now', return_value=time.time() + 2 * 3600):
+            self.assertIsNone(self.step())
+        self.taken(head, CI, [ref])
+        self.assertEqual(len(self.decision(ref)['starts']), 1)
+
+    def test_a_push_before_try_again_of_the_limit_question_starts_no_model(self):
+        self.head_checks(run_check('FAILURE'))
+        self.go(3)
+        for _ in (1, 2):
+            self.model_ends(self.newest(CI, EPIC), {'outcome': 'fixed', 'summary': 'fixed it'})
+            self.head_checks(run_check('FAILURE'))
+            self.go(2)
+        self.go(1)
+        why, q = self.epic_ask()
+        refs = self.decisions(CI)
+        self.assertEqual((why, len(refs)), (CI, 2))
+        head = self.git.clone_pushes({'user.txt': 'x\n'})
+        self.answer(q, TRY_AGAIN)
+        self.go(4)
+        self.assertEqual((self.git.head(), self.decisions(CI)), (head, refs))
+        self.head_checks(run_check('SUCCESS'))
+        self.is_done(self.settle())
+        self.assertEqual((self.decisions(CI), self.stages()[-1]), (refs, 'ready'))
 
     def test_a_commit_of_the_model_with_failed_checks_starts_the_next_attempt(self):
         self.head_checks(run_check('FAILURE'))
@@ -2779,6 +2879,45 @@ class ManualPublish(ProofCase):
         self.assertEqual((out['flow_done'], info['state'], info['ends'], info.get('reopened')),
                          (True, 'done', ended['ends'], ended['reopened']))
         self.assertEqual(len(self.requests.creates), 1)
+
+    def published_by_hand(self):
+        """No request tool: the question `epic-no-pr`. Then the user publishes. The id of it."""
+        why = 'pushed only: install and log in to gh to open the pull request'
+        with mock.patch.object(prhost, 'pr_tool', return_value=('github', why)):
+            self.go(2)
+        ask = self.record()['epic']['ask']
+        self.assertEqual(ask['why'], 'epic-no-pr')
+        self.left_open(steps.publish_epic(self.flow))
+        return ask['qid']
+
+    def is_complete(self):
+        self.is_proven()
+        self.assertEqual((flows.load_flow(self.flow)['result'], self.requests.rows[0]['draft'],
+                          self.record()['epic']['ask'], self.open_questions()),
+                         ('complete', False, None, []))
+
+    def test_a_publish_ends_the_question_of_a_missing_request_and_the_gate_goes_on(self):
+        self.published_by_hand()
+        self.is_complete()
+
+    def test_a_timer_answer_after_the_publish_does_not_finish_with_no_request(self):
+        end_tests.timer_answer(self.flow, self.published_by_hand())
+        self.head_checks(run_check(status='IN_PROGRESS'))
+        self.assertIsNone(self.go(3))
+        self.assertEqual((self.flow_proof()[0], self.record()['epic']['ask']), ('active', None))
+        self.is_complete()
+
+    def test_a_failed_check_after_the_publish_ends_the_question_and_starts_a_fix(self):
+        self.published_by_hand()
+        self.head_checks(run_check('FAILURE'))
+        self.assertIsNone(self.go(3))
+        self.assertEqual((len(self.decisions(CI)), self.open_questions()), (1, []))
+
+    def test_the_answer_of_the_user_to_the_question_of_a_missing_request_counts(self):
+        qid = self.published_by_hand()
+        self.answer(conductprompt.find_question(self.flow, qid), conductasks.FINISH)
+        self.is_done(self.settle())
+        self.assertEqual(self.notes(conductepic.READY), [])  # no last look: the user ended it
 
     def test_a_kill_of_the_publish_leaves_the_conductor_its_work(self):
         def point(name):

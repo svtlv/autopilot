@@ -19,15 +19,17 @@ Note: each result that is not clean goes back to the gate, and a later pass make
 
 Rules:
 - At the limit of the base merges, a base that moved gets one more merge for each end of the flow
-  (`last_merge` of the record field `epic`: {end, due}). After it, the last look does not read the base:
-  the conflict state and the checks of the head decide.
+  (`last_merge` of the record field `epic`: {end, due, head}). When the base did not move after all
+  (the read gave no answer), the merge stays for a later move. After it, the last look does not read
+  the base: the conflict state and the checks of the head decide.
 - A read of the host with no answer is no failed try. The stored result is gone, so the normal reads of
   the gate count the failures, and the last one asks `epic-user`.
 - While the question of the epic step is open, a look that is not clean changes nothing: the question
   waits for its answer.
 - A merged request has no last look: nothing is left to merge.
 - `ready to merge` comes only after a clean look, and only with no open problem of the flow.
-- A change that comes after the last look belongs to the owner.
+- The driver does nothing with a change that comes after the last look. Until the final report, the chat
+  corrects it. After the report, it belongs to the owner.
 - `conductor.end_held` holds the time of an end that had to wait, in memory. So the passes in between
   read no host.
 
@@ -68,7 +70,7 @@ def moved(conductor, info, saved, head):
         if epicstory.ahead(info, info.get('base_branch') or epic.get('base')) is False:
             return False
         if not free:  # also for no answer: with no merge, `base` would not read the base
-            fields['last_merge'] = {'end': end, 'due': True}
+            fields['last_merge'] = {'end': end, 'due': True, 'head': head}
     if saved['ask']:
         conductor.end_held = ((epicstory.pr_of(info), head), common.now())
     else:
@@ -111,6 +113,7 @@ def ready(conductor, info, saved, verdict, head, not_ready):
         return wait_epic(conductor, saved['ask']) if saved['ask'] else None
     got = conductepicask.read_proof(flow, info, pr, head)
     if got.kind != publishretry.DONE:
+        conductor.end_held = (key, common.now())  # else each pass reads the remote (`moved`)
         return unproved(conductor, info, saved, head, got)
     conductpush.went_through(flow, EPIC)
     found = got.out
