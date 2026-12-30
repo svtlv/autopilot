@@ -231,9 +231,10 @@ class Machine(unittest.TestCase):
             [str(self.bin), os.path.dirname(sys.executable), *base_folders()])
         return env
 
-    def assert_installed(self, installed, repo, version):
+    def assert_installed(self, installed, repo, version, market):
         """The installed copy holds exactly the files of `plugin/` of the repository. The finder
-        finds the fake `autopilot` from each skill folder, and each hook event calls it."""
+        names the version and the marketplace of the copy and finds the fake `autopilot` from each
+        skill folder, and each hook event calls it."""
         installed = Path(installed)
         self.assertTrue(installed.is_dir(), f'{installed} is not a folder')
         self.assertEqual(self.tree(installed), self.tracked(repo))
@@ -249,6 +250,14 @@ class Machine(unittest.TestCase):
                 encoding='utf-8', timeout=60)
             self.assertEqual((done.returncode, done.stderr), (0, ''), skill.parent.name)
             self.assertEqual(Path(done.stdout.strip()).resolve(), (self.bin / NAME).resolve())
+            done = subprocess.run(
+                [sys.executable, str(skill.parent / '../../scripts/find_cli.py'), 'plugin'],
+                env=self.run_env(), cwd=str(self.work), capture_output=True, text=True,
+                encoding='utf-8', timeout=60)
+            self.assertEqual(
+                (done.returncode, done.stdout.strip(), done.stderr),
+                (0, f'--plugin-version {version} --plugin-marketplace {market}', ''),
+                skill.parent.name)
         if BASH is None:
             print('NOTE: no working bash: hook.sh of the installed copy did not run')
             return
@@ -284,7 +293,7 @@ class ClaudeCode(Machine):
         self.run_host('plugin', 'install', plugin)
         path, version = self.installed(plugin)
         self.assertEqual(version, self.version_of(repo))
-        self.assert_installed(path, repo, version)
+        self.assert_installed(path, repo, version, MARKET_A)
         self.assert_untouched(repo, before)
 
         new = self.bump(repo)
@@ -293,7 +302,7 @@ class ClaudeCode(Machine):
         self.run_host('plugin', 'update', plugin)
         path, version = self.installed(plugin)
         self.assertEqual(version, new)
-        self.assert_installed(path, repo, new)
+        self.assert_installed(path, repo, new, MARKET_A)
         self.assert_untouched(repo, before)
 
     def test_a_git_subdir_marketplace_installs_and_updates(self):
@@ -304,7 +313,7 @@ class ClaudeCode(Machine):
         self.run_host('plugin', 'marketplace', 'add', str(market))
         self.run_host('plugin', 'install', plugin)
         path, version = self.installed(plugin)
-        self.assert_installed(path, plugin_repo, version)
+        self.assert_installed(path, plugin_repo, version, MARKET_B)
         self.assertEqual(version, self.version_of(plugin_repo))
         self.assert_untouched(plugin_repo, before[0])
         self.assert_untouched(market, before[1])
@@ -315,7 +324,7 @@ class ClaudeCode(Machine):
         self.run_host('plugin', 'update', plugin)
         path, version = self.installed(plugin)
         self.assertEqual(version, new)
-        self.assert_installed(path, plugin_repo, new)
+        self.assert_installed(path, plugin_repo, new, MARKET_B)
         self.assert_untouched(plugin_repo, before[0])
         self.assert_untouched(market, before[1])
 
@@ -339,7 +348,7 @@ class Codex(Machine):
         version = self.version_of(repo)
         self.assertEqual(self.cached(MARKET_A), [version])
         self.assert_installed(self.codex_dir / 'plugins/cache' / MARKET_A / 'autopilot' / version,
-                              repo, version)
+                              repo, version, MARKET_A)
         self.assert_untouched(repo, before)
 
         new = self.bump(repo)
@@ -347,7 +356,7 @@ class Codex(Machine):
         self.run_host('plugin', 'marketplace', 'upgrade', MARKET_A)
         self.assertIn(new, self.cached(MARKET_A))
         self.assert_installed(self.codex_dir / 'plugins/cache' / MARKET_A / 'autopilot' / new,
-                              repo, new)
+                              repo, new, MARKET_A)
         self.assertIn(new, self.run_host('plugin', 'list'))
         self.assert_untouched(repo, before)
 
@@ -363,7 +372,7 @@ class Codex(Machine):
         version = self.version_of(plugin_repo)
         self.assertEqual(self.cached(MARKET_B), [version])
         self.assert_installed(self.codex_dir / 'plugins/cache' / MARKET_B / 'autopilot' / version,
-                              plugin_repo, version)
+                              plugin_repo, version, MARKET_B)
         self.assert_untouched(plugin_repo, before[0])
         self.assert_untouched(market, before[1])
 
@@ -375,7 +384,7 @@ class Codex(Machine):
         self.run_host('plugin', 'add', plugin)
         self.assertIn(new, self.cached(MARKET_B))
         self.assert_installed(self.codex_dir / 'plugins/cache' / MARKET_B / 'autopilot' / new,
-                              plugin_repo, new)
+                              plugin_repo, new, MARKET_B)
         self.assertIn(new, self.run_host('plugin', 'list'))
         self.assert_untouched(plugin_repo, before[0])
         self.assert_untouched(market, before[1])

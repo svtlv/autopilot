@@ -137,14 +137,14 @@ Test rule for each task and each review fix (c8): run the unit run and only the 
 - Modify: `plugin/scripts/find_cli.py`
 - Modify: `tests/test_plugin_find_cli.py`, `tests/test_plugin_marketplace.py`
 
-- [ ] add `find_cli.py plugin`: it prints `--plugin-version V` and, when known, `--plugin-marketplace M`; it needs no CLI
-- [ ] read the marketplace only from a path `.../plugins/cache/M/autopilot/<version>`; use the loaded path, not the real path
-- [ ] make `plugin_message` give the commands of this marketplace; with none, give the commands for `svtlv-autopilot` and `svtlv-cc-stuff`
-- [ ] include `codex plugin add autopilot@M` in the commands
-- [ ] write tests: a cache path, a checkout path, a bad manifest, the message with and without a marketplace
-- [ ] write a test that the finder commands equal `updates.plugin_commands`
-- [ ] in the marketplace test, check `find_cli.py plugin` on a copy that the real host installed
-- [ ] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_marketplace`: they must pass before Task 4
+- [x] add `find_cli.py plugin`: it prints `--plugin-version V` and, when known, `--plugin-marketplace M`; it needs no CLI
+- [x] read the marketplace only from a path `.../plugins/cache/M/autopilot/<version>`; use the loaded path, not the real path
+- [x] make `plugin_message` give the commands of this marketplace; with none, give the commands for `svtlv-autopilot` and `svtlv-cc-stuff`
+- [x] include `codex plugin add autopilot@M` in the commands
+- [x] write tests: a cache path, a checkout path, a bad manifest, the message with and without a marketplace
+- [x] write a test that the finder commands equal `updates.plugin_commands`
+- [x] in the marketplace test, check `find_cli.py plugin` on a copy that the real host installed
+- [x] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_marketplace`: they must pass before Task 4
 
 ### Task 4: Tell the skills how to offer and run the updates
 

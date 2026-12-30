@@ -28,7 +28,7 @@ import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the
 
 ROOT = TESTS.parent
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import toolcheck  # noqa: E402
+from autopilot_driver import toolcheck, updates  # noqa: E402
 
 FINDER = ROOT / 'plugin/scripts/find_cli.py'
 RANGE_FILE = ROOT / 'plugin/scripts/cli-versions.json'
@@ -457,6 +457,102 @@ class Commands(TreeCase):
         self.assertIsNotNone(version, done.stdout)
         _, clauses = find_cli.read_range(str(RANGE_FILE))
         self.assertEqual(find_cli.state_of(version, clauses), 'inside')
+
+class PluginIdentity(TreeCase):
+    """`find_cli.py plugin`: the version and the marketplace of the folder that loaded the finder."""
+
+    def plugin(self, folder, version='2.3.4', manifest='.claude-plugin', text=None):
+        """A copy of the finder in the plugin folder `folder`, with a manifest."""
+        root = self.folder(folder)
+        (root / 'scripts').mkdir(exist_ok=True)
+        (root / 'skills/autopilot').mkdir(parents=True, exist_ok=True)
+        for source in (FINDER, RANGE_FILE):
+            shutil.copyfile(source, root / 'scripts' / source.name)
+        (root / manifest).mkdir(exist_ok=True)
+        (root / manifest / 'plugin.json').write_text(
+            text or f'{{"version": "{version}"}}', encoding='utf-8')
+        return root
+
+    def finder(self, root, *args, path=None):
+        """Run the finder of root as a skill does: from the skill folder, with `../..`."""
+        script = os.path.join(str(root), 'skills', 'autopilot', '..', '..', 'scripts', 'find_cli.py')
+        env = dict(os.environ, HOME=str(self.home), USERPROFILE=str(self.home),
+                   PATH=path or str(self.other), LOCALAPPDATA=str(self.tmp / 'local'))
+        return subprocess.run([sys.executable, script, *args], cwd=str(self.work), env=env,
+                              capture_output=True, text=True, timeout=60)
+
+    def assert_options(self, done, options):
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, f'{options}\n', ''))
+
+    def test_a_cache_path_gives_the_version_and_the_marketplace(self):
+        for manifest in ('.claude-plugin', '.codex-plugin'):
+            with self.subTest(manifest=manifest):
+                root = self.plugin(f'{manifest[1:]}/plugins/cache/svtlv-cc-stuff/autopilot/2.3.4',
+                                   manifest=manifest)
+                self.assert_options(
+                    self.finder(root, 'plugin'),
+                    '--plugin-version 2.3.4 --plugin-marketplace svtlv-cc-stuff')
+
+    def test_a_checkout_path_gives_the_version_only(self):
+        for folder in ('src/plugin', 'plugins/cache/autopilot/2.3.4',
+                       'plugins/cache/-x/autopilot/2.3.4', 'plugins/cache/m/other/2.3.4'):
+            with self.subTest(folder=folder):
+                self.assert_options(self.finder(self.plugin(folder), 'plugin'),
+                                    '--plugin-version 2.3.4')
+
+    def test_the_loaded_path_names_the_marketplace_and_not_the_real_path(self):
+        root = self.plugin('src/plugin')
+        link = self.folder('plugins/cache/m/autopilot') / '2.3.4'
+        self.link(link, root)
+        self.assert_options(self.finder(link, 'plugin'),
+                            '--plugin-version 2.3.4 --plugin-marketplace m')
+
+    def test_a_bad_manifest_gives_no_option(self):
+        for text in ('{', '[]', '{}', '{"version": 2}', '{"version": "2.3"}',
+                     '{"version": "2.3.4 --x"}'):
+            with self.subTest(text=text):
+                root = self.plugin('plugins/cache/m/autopilot/1', text=text)
+                done = self.finder(root, 'plugin')
+                self.assertEqual((done.returncode, done.stdout), (7, ''))
+                self.assertIn('cannot read the version', done.stderr)
+
+    def test_an_argument_after_plugin_is_a_usage_error(self):
+        done = self.finder(self.plugin('src/plugin'), 'plugin', 'extra')
+        self.assertEqual((done.returncode, done.stdout), (2, ''))
+        self.assertIn('usage', done.stderr)
+
+    def test_the_commands_equal_those_of_the_driver(self):
+        self.assertEqual(find_cli.PLUGIN_COMMANDS, updates.PLUGIN_COMMANDS)
+        self.assertEqual(find_cli.MARKETPLACE_RE.pattern, updates.MARKETPLACE_RE.pattern)
+        for host in updates.PLUGIN_COMMANDS:
+            for market in find_cli.MARKETPLACES:
+                self.assertEqual(find_cli.plugin_commands(host, market),
+                                 updates.plugin_commands(host, market))
+
+    def test_the_message_names_the_commands_of_the_known_marketplace_only(self):
+        message = find_cli.plugin_message('2.0.0', RANGE, 'svtlv-cc-stuff')
+        for host in updates.PLUGIN_COMMANDS:
+            for command in updates.plugin_commands(host, 'svtlv-cc-stuff'):
+                self.assertIn(f'  {command}\n', message)
+        self.assertIn('codex plugin add autopilot@svtlv-cc-stuff', message)
+        self.assertNotIn('svtlv-autopilot', message)
+
+    def test_the_message_with_no_marketplace_names_both_marketplaces(self):
+        message = find_cli.plugin_message('2.0.0', RANGE)
+        for market in ('svtlv-autopilot', 'svtlv-cc-stuff'):
+            for host in updates.PLUGIN_COMMANDS:
+                for command in updates.plugin_commands(host, market):
+                    self.assertIn(f'  {command}\n', message)
+
+    @unittest.skipUnless(POSIX, 'the fake CLI of a narrow PATH is a shell script')
+    def test_where_of_an_installed_copy_names_its_marketplace(self):
+        root = self.plugin('plugins/cache/my-market/autopilot/2.3.4')
+        fake_cli(self.bin, version='autopilot 99.0.0')
+        done = self.finder(root, 'where', path=os.pathsep.join([str(self.bin), *base_folders()]))
+        self.assertEqual((done.returncode, done.stdout), (5, ''))
+        self.assertIn('codex plugin add autopilot@my-market', done.stderr)
+        self.assertNotIn('svtlv-cc-stuff', done.stderr)
+
 
 SKILLS = ROOT / 'plugin/skills'
 # The accepted versions that have no command of 1.3.0.
