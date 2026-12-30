@@ -163,6 +163,9 @@ final pull request.
 | `ci_retries` | each CI job with more than one try: `story`, `commit`, `name`, `tries`, `count`, `result` (`passed`, `failed`, or null when no runner took it) |
 | `checks` | one row for each CI check of the published commits: `story`, `pr`, `name`, `state` (`passed`, `failed`, `skipped`, `permitted`: it failed and its project permits that, `unavailable`: no runner took it or it was cancelled, or `unfinished`), `required` |
 | `checks_unread` | true for a SIMPLE flow: the driver did not read its checks |
+| `final_unread` | true for a COMPLEX flow with a final request when no CI result permits the merge of its head |
+| `final_hold` | what the last read of the host says against the merge of the final request: `conflict`, `failed` (a check failed, also an optional one), `closed` (also when the clean-up found the request closed), `merge-unknown` (the checks permit the merge, but the host did not say that there is no conflict), or null |
+| `final_merged` | true when a CI record of a COMPLEX flow says that its final request is merged |
 | `required_left` | each required check and approval that a request with no merge still needs: `story`, `pr`, `name`, `state` (a check state, or `approval`) |
 | `no_external_review` | each run session with no external review, from CLI 1.4.0: `session`, `story` (null for a run of no story) and `reason`. An older CLI has no such field |
 | `cleanup` | one row for each branch that the flow made or used, with its worktree: `subject`, `made_for` (why it was made), `branch`, `worktree`, `merged` (true, false, or null when no record says it), `state` (`removed`, `kept`, or `deliverable`: the result of a flow with the publish choice `push` or `off`), `left` (the parts that stay: `worktree`, `remote_branch`, `local_branch`) and `reason` (null for a removed one) |
@@ -255,7 +258,7 @@ action, a link of a pull request or a path.
 **Owner actions:** one line for each entry of `owner_actions`, with its full command or link; "None." when the list is empty
 **Left:** the final pull request <url> and its worktree <path>. Nothing else of the flow is left.
 **Epic:** <title> · <design path> · epic/<slug>, only for a COMPLEX flow
-**Pull request:** <link> into <base> (a draft or not, with the reason; for an epic also: ready to merge, or why not) | pushed only: <reason> | not published: <reason>
+**Pull request:** <link> into <base> (a draft or not, with the reason; for an epic also: ready to merge, or why not. It does not say ready to merge when `final_hold` is set) | pushed only: <reason> | not published: <reason>
 **Worktree:** <path> (kept for review), and what removes it
 **Account change:** <time> · <old> → <new> · <stage>, <story> · <N> sessions moved; one line for each change
 **Limit wait:** <minutes> min · <armed> → <fired> · <reason>; one line for each wait
@@ -310,7 +313,7 @@ No pull request for the branch <branch> · publish choice <mode> · <reason>
 | Checks | Only the state "passed" is passed. For a SIMPLE flow, a line says that the driver did not read the checks |
 | Clean-up | One row for each branch that the flow made or used. Work that stays is in "Problems" with its reason and the step of the owner. The one exception is the final request before its merge |
 | Decision models | Each start of a decision model. "Chosen by" is agrouter, the host default (agrouter failed, with the reason), the rule of a repository with no router, or the `[decision]` model of the config |
-| Open items | A task that did not end, the last error of a failed session, a live session, a session that an account change left, a side task that runs or whose result is not handled, and a pending backlog item. It repeats no row of "Problems" and no owner action |
+| Open items | A task that did not end, the last error of a failed session, a live session, a session that an account change left, a side task that runs or whose result is not handled, and a pending backlog item. It repeats no row of "Problems" and no owner action. A next step says to merge only for a `done` flow that is not `incomplete`, with a request that is no draft, has each required check passed and has a null `final_hold`. Else it says why the user must not merge yet. For a SIMPLE flow, and for a final request whose last published commit has no CI result that permits the merge, the step says to merge only after each required check passes |
 
 An epic that ended with stories that are not done has one more line at the end: these
 stories and the command that queues one again. With `--group`, a line `---` stands

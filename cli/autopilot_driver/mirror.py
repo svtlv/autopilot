@@ -286,7 +286,7 @@ def _sessions_of(source, flow):
     """The mirrored sessions of the flow, in the mirror that holds source."""
     root = source.parents[1] / 'sessions'
     return [d for d in (sorted(root.iterdir()) if root.is_dir() else [])
-            if (common.read_json(d / 'session.json', {}) or {}).get('flow') == flow]
+            if common.read_dict(d / 'session.json').get('flow') == flow]
 
 
 def restore(kind, folder):
@@ -472,7 +472,7 @@ def sessions(flow):
         for src in sorted(root.iterdir()) if root and root.is_dir() else ():
             folder = _root() / 'sessions' / src.name
             if (folder / 'session.json').exists() or \
-                    (common.read_json(src / 'session.json', {}) or {}).get('flow') != flow:
+                    common.read_dict(src / 'session.json').get('flow') != flow:
                 continue
             _mirrors[str(folder)] = src  # known: no need for the current repository
             restore('sessions', folder)

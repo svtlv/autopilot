@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import (
     chataccount, common, decideroute, reportfacts, reportgit, retry, side, switchreport)
-from .common import FLOW_ID_RE, now, read_json, session_dir, state_root
+from .common import FLOW_ID_RE, now, read_dict, read_json, session_dir, state_root
 from .ini import router_log_path
 from .place import default_branch, run_work
 from .events import model_how, model_label, model_setup, selection_model
@@ -279,11 +279,11 @@ def report_data(flow, session=None):
     A flow with no flow.json and no session raises FlowError."""
     root = state_root() / 'sessions'
     if session:
-        flow = read_json(session / 'session.json', {}).get('flow')
+        flow = read_dict(session / 'session.json').get('flow')
     info = load_flow(flow)  # first: a lost flow and its sessions come back from the mirror
     common.on_sessions(flow)
     dirs = sorted(d for d in root.iterdir() if (d / 'session.json').exists()
-                  and read_json(d / 'session.json', {}).get('flow') == flow) \
+                  and read_dict(d / 'session.json').get('flow') == flow) \
         if flow and root.exists() else []
     if session and not dirs:
         dirs = [session]

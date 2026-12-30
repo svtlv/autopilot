@@ -128,6 +128,18 @@ class Restore(MirrorRepo):
         texts = [d.get('text') for d in common.read_jsonl(log)]
         self.assertLess(texts.index('the old rule'), texts.index('the new rule'))
 
+    def test_a_bad_mirrored_record_stops_no_later_session(self):
+        flow = self.new_flow()
+        first = self.new_session(flow, '20260101-000000-run-aaaa')
+        later = self.new_session(flow, '20260101-000001-run-bbbb')
+        bad = mirror.mirror_of('sessions', first) / 'session.json'
+        for folder in (first, later):
+            self.assertIn(self.fence, folder.resolve().parents)  # the test's own folders
+            shutil.rmtree(folder)
+        bad.write_text('[1]', encoding='utf-8')
+        mirror.sessions(flow)
+        self.assertTrue((later / 'session.json').is_file())
+
     def test_a_watch_lease_that_is_gone_is_written_again(self):
         path = self.fence / 'lease' / 'watcher.json'
         me = {'pid': os.getpid()}

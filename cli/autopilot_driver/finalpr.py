@@ -224,6 +224,8 @@ def clear(flow, folder, host, item, info, keep_draft):
     if why is None:
         with flows.edit_flow(flow) as fresh:
             fresh.pop(FIELD, None)
+            if not item['draft'] or ours and not keep_draft:  # the request is ready now
+                (fresh.get('publish') or {}).pop('stayed_draft', None)
     return why
 
 

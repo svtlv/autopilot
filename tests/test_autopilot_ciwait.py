@@ -243,6 +243,9 @@ class AfterRead(JudgeCase):
         entry = self.after({'t': NOW - 600}, missing, self.RULES)
         self.assertEqual((entry['review'], entry['result']), (True, 'passed'))  # no failure
         self.assertTrue(self.after(entry, None, None)['review'])  # a failed read says nothing
+        older = self.PASSED._replace(head='older', merge='conflict')
+        entry = self.after(entry, older, None)  # it says nothing of this commit
+        self.assertEqual((entry['review'], entry['merge']), (True, 'unknown'))
         self.assertFalse(self.after(entry, self.PASSED, self.RULES)['review'])
 
     def test_failed_reads_in_a_row_end_in_unknown(self):

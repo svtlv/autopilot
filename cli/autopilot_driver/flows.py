@@ -421,7 +421,7 @@ def flow_sessions(flow):
     if not flow or not root.exists():
         return out
     for d in sorted(root.iterdir()):
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = common.read_dict(d / 'session.json')
         if meta.get('flow') == flow:
             out.append(session_entry(d, meta))
     return out

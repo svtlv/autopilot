@@ -271,7 +271,9 @@ def push_run(args, sdir, meta, st, story, ops):
                              proof={},
                              **({'draft': True} if reasons else {}),
                              # wanted, but a reused request stayed ready, or the host has no drafts
-                             **({'ready': True} if reasons and not draft else {})):
+                             **({'ready': True} if reasons and not draft else {}),
+                             # not wanted, but the reused request is a draft
+                             **({'stayed_draft': True} if draft and not reasons else {})):
                 common.crash_point('publish.recorded')  # the flow is not done with no proof
                 unproved = prove_simple(meta['flow'], folder, host, url, base, local)
         because = '; '.join(reasons) if draft else ''

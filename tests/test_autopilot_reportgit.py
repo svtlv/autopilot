@@ -117,6 +117,16 @@ class ReportGit(unittest.TestCase):
         reportgit.save(FLOW)
         self.assertEqual(self.record(), SAVED)
 
+    def test_a_flow_that_another_flow_took_over_shows_its_record_only(self):
+        self.counts = {'main': 7}  # with the commits of the other flow
+        for owner, taker in (('flow-20260102-000000-abcd', None), (FLOW, 'flow-other')):
+            with self.subTest(owner=owner, taker=taker):
+                self.owner = owner
+                self.write(state='stopped', taken_over=taker, report_git=dict(SAVED, t=1.0))
+                self.assertEqual(self.shown(), SAVED)
+                self.write(report_git=None)
+                self.assertIsNone(self.shown())
+
     def test_a_flow_with_no_work_saves_nothing(self):
         for fields in ({'epic': {}}, {'kind': 'simple', 'epic': None}):
             self.write(**fields)

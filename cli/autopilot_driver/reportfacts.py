@@ -17,6 +17,17 @@ Rules:
 - A choice of a timer is no problem. The report has it in `without_user`.
 - A check is `passed` only when its CI record holds it in the list `passed`.
 - A record of another request does not count, as in `conductci.merge_ci`.
+- The head of the final request of a COMPLEX flow is the commit of the newest record that names one
+  (`final_commit`): a publish, a read of the gate or a sync of the base. Its checks, `final_unread`
+  and `final_hold` all come from the CI record of this commit for the request of the flow. After
+  a publish with an empty proof, nobody knows the head: no older commit gives its checks.
+- `final_merged` reads each CI record of the request: a merge stays.
+- A COMPLEX flow has its checks read only when this CI record permits the merge. Else
+  `final_unread`: a publish by hand and `flow done` read none.
+- A result that permits the merge is not sufficient for the advice to merge: the host must also say
+  that the request is `clean`. The check of a fix saves a result with no merge state (`final_hold`).
+- The clean-up reads the request too. When it found it closed, `final_hold` is `closed`, also
+  when the CI record is older and permits the merge.
 - The driver has no CI wait for a SIMPLE flow (`checks_unread`). After the end of the flow, it looks
   at the final request only for the clean-up (`cleanwatch`). So an approval that came later is not here.
 - A `stopping` or `stopped` flow takes no command but `flow resume`. So the action of each open
@@ -26,13 +37,13 @@ Rules:
 - The rows of the clean-up (`cleanfacts`) are in `problems` of the report only. They are no note of
   `retry`, so they change no result and no draft state.
 
-Layer: it imports `cleanfacts`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
-`simplestory`.
+Layer: it imports `ciwait`, `cleanfacts`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry`
+and `simplestory`.
 `report` imports it.
 """
 import time
 
-from . import cleanfacts, conductrec, epicstory, flowdone, flows, retry, simplestory
+from . import ciwait, cleanfacts, conductrec, epicstory, flowdone, flows, retry, simplestory
 
 # the states of a check in the report, in this order. Each one is a list of a CI record
 CHECK_STATES = ('passed', 'failed', 'skipped', 'permitted', 'unavailable', 'unfinished')
@@ -80,6 +91,10 @@ def facts(flow, info):
             'problems': problems, 'owner_actions': owner_actions(problems, left, none),
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),
             'checks': check_rows(rec, info), 'checks_unread': simplestory.is_simple(info),
+            'final_unread': final_unread(rec, info),
+            'final_hold': 'closed' if info and cleanfacts.saw_closed(info)
+            else final_hold(rec, info),
+            'final_merged': final_merged(rec, info),
             'required_left': left, 'cleanup': cleanfacts.rows(info) if info else []}
 
 
@@ -119,7 +134,9 @@ def asked_draft(info):
     `publish` of a SIMPLE flow, else `epic`."""
     if simplestory.is_simple(info):
         saved = info.get('publish') or {}
-        return ASKED if saved.get('draft') and not saved.get('ready') else None
+        if saved.get('draft') and not saved.get('ready'):
+            return ASKED
+        return STAYED if saved.get('stayed_draft') else None
     epic = info.get('epic') or {}
     if epic.get('published_waiting'):
         return WAITING
@@ -156,6 +173,60 @@ def pull_request(info, notes):
     return {'url': url, 'draft': draft, 'reason': '; '.join(reasons) or None}
 
 
+def final_commit(rec, info):
+    """The head of the final request from the newest record that names one: the proof of a publish, a
+    read of the gate or a sync of the base into the epic branch. None with no record, and when the
+    newest one is a publish with an empty proof: nobody knows the head that it pushed."""
+    epic, gate = info.get('epic') or {}, conductrec.story(rec, epicstory.EPIC_ID)['ci'] or {}
+    synced = ((rec or {}).get('epic') or {}).get('synced') or {}
+    published = epic.get('published_at') or 0
+    named = ((gate.get('t'), gate.get('sha')), (synced.get('t'), synced.get('head')),
+             (published, (epic.get('proof') or {}).get('head')))
+    newest, sha = max(((t or 0, sha) for t, sha in named if sha), key=lambda x: x[0],
+                      default=(0, None))
+    return None if epic.get('proof') == {} and published > newest else sha
+
+
+def final_entry(rec, info):
+    """The CI record of the head of the final request (`final_commit`), or None when it has none."""
+    sha = final_commit(rec, info)
+    entry = conductrec.commit(rec, sha) if sha else None
+    return entry if entry and entry['url'] == epicstory.pr_of(info) else None
+
+
+def final_unread(rec, info):
+    """True when a COMPLEX flow has a final request and no CI result permits the merge of its
+    head."""
+    info = info or {}
+    if simplestory.is_simple(info) or not epicstory.pr_of(info):
+        return False
+    entry = final_entry(rec, info)
+    return not (entry and entry['result'] in ciwait.MERGEABLE)
+
+
+def final_merged(rec, info):
+    """True when a CI record of the final request says that it is merged. Each commit counts: a merge
+    stays, also after a later publish. The clean-up saves its own mark later (`saw_merge`)."""
+    url = epicstory.pr_of(info or {})
+    entries = (conductrec.commit(rec, sha) for sha in (rec or {}).get('commits') or {})
+    return bool(url) and any(e and (e['url'], e['result']) == (url, 'merged') for e in entries)
+
+
+def final_hold(rec, info):
+    """What the last read of the head of the final request says against a merge, or None: `conflict`,
+    `failed` (a check failed, also an optional one), `closed`, or `merge-unknown` (the checks permit
+    the merge, but the host did not say that there is no conflict)."""
+    entry = final_entry(rec, info or {})
+    if not entry or entry['result'] == 'merged':
+        return None
+    if entry['merge'] == 'conflict':
+        return 'conflict'
+    if entry['result'] in ('failed', 'closed'):
+        return entry['result']
+    unsure = entry['result'] in ciwait.MERGEABLE and entry['merge'] != 'clean'
+    return 'merge-unknown' if unsure else None
+
+
 # the conflicts -----------------------------------------------------------------------------------
 
 def conflict_rows(rec, info):
@@ -175,11 +246,10 @@ def conflict_rows(rec, info):
 
 def places(rec, info):
     """[(story, url, commit)] of the published commit of each story, in the order of flow.json, then
-    of the head of the final request that the gate read last (story `epic`)."""
+    of the head of the final request (story `epic`, `final_commit`)."""
     found = [(sid, step.get('pr'), step.get('published_sha'))
              for sid, step in (info.get('steps') or {}).items()]
-    final = conductrec.story(rec, epicstory.EPIC_ID)['ci'] or {}
-    return [*found, (epicstory.EPIC_ID, final.get('url'), final.get('sha'))]
+    return [*found, (epicstory.EPIC_ID, epicstory.pr_of(info), final_commit(rec, info))]
 
 
 def records(rec, info):

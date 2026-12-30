@@ -169,7 +169,8 @@ def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=Tr
     """The CI record `entry` of the commit sha after one read of the host at `now`. The fields of
     the Outcome, `polled`, `offline`, `errors`, `merge` and, after a read with an answer, `review`
     (an approval is missing) are new; `t` (the start of the wait), `strict` and each other field
-    stay. For the parameters, see `judge`.
+    stay. A read of another head says nothing of this commit: its merge state is `unknown`, and
+    `review` stays. For the parameters, see `judge`.
 
     network: False for a read that failed because the network was off: then only `polled` and
     `offline` are new."""
@@ -184,9 +185,10 @@ def after_read(entry, seen, rules, sha, now, limits, clean, spent=(), network=Tr
             out = out._replace(result='unknown')
     lists = {key: list(value) if isinstance(value, tuple) else value
              for key, value in out._asdict().items()}
-    review = {'review': seen.review} if seen else {}  # a failed read keeps what the host said
+    mine = seen is not None and out.cause != OTHER_HEAD
+    review = {'review': seen.review} if mine else {}  # else what the host said of this commit stays
     return {**entry, **lists, **review, 'polled': now, 'offline': False, 'errors': errors,
-            'merge': seen.merge if seen else 'unknown'}
+            'merge': seen.merge if mine else 'unknown'}
 
 
 def none_due(age, limits):

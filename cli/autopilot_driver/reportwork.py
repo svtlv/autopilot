@@ -20,20 +20,24 @@ Rules:
   runner printed. A task or a step with no entry in the log says so: nobody guesses a model.
 - An open item is work that nobody continued. It repeats no row of "Problems" and no owner action.
 
-Layer: it imports `acctswitch`, `cleanfacts`, `creation`, `decidelaunch`, `flowreopen`, `flows`,
+Layer: it imports `acctswitch`, `cleanfacts`, `creation`, `decidelaunch`, `flowdone`, `flows`,
 `reportfacts`, `termhead` and `termtext`. `termreport` imports it.
 """
-from . import acctswitch, cleanfacts, reportfacts
+from . import acctswitch, cleanfacts, flowdone, reportfacts
 from .creation import REMOVED
 from .decidelaunch import is_decide
-from .flowreopen import saw_merge
 from .flows import DONE, HELD_STATES
-from .termhead import DRAFTS, work_branch
+from .termhead import DRAFTS, is_merged, work_branch
 from .termtext import cell, clocks, cut, grid, joined, plain, safe, where
 
 TASK_LIMIT = 400  # characters of the task of the user
 ERROR_START = 60  # characters of an error that find it in the text of a problem
 STEPS_SHOWN = 3  # the next steps of a report with open items
+# why the user must not merge, for each value of `reportfacts.final_hold`
+HOLDS = {'conflict': 'it had a conflict at the last read of the host',
+         'failed': 'a check failed at the last read of the host',
+         'closed': 'it was closed at the last read of the host',
+         'merge-unknown': 'the host did not say at the last read that it has no conflict'}
 TASK_PHASE = 'implementing tasks'  # each other phase of a run is a review step
 LOST = ('failed', 'blocked')  # the states of a story that tell their reason
 # what each state of `reportfacts.CHECK_STATES` says to the user
@@ -465,6 +469,21 @@ def open_side(data):
             for row in data.get('side') or [] if row.get('state') in left]
 
 
+def merge_blocker(data, info):
+    """Why the records do not permit the merge of the final request now, or ''. A missing approval is
+    no reason: the user can give it with the review."""
+    state, found = info.get('state'), data.get('pull_request') or {}
+    if state != DONE:
+        return f'the flow is {state}' if state in HELD_STATES else 'the flow did not end'
+    if data.get('result') == flowdone.INCOMPLETE:
+        return 'the flow is incomplete'
+    if found.get('draft', False) is not False:
+        return 'it is a draft' if found['draft'] else 'its draft state is not known'
+    if any(row['state'] != reportfacts.APPROVAL for row in data.get('required_left') or []):
+        return 'a required check did not pass'
+    return HOLDS.get(data.get('final_hold'), '')
+
+
 def next_steps(data, info):
     """The next steps of the user, the most important one first."""
     flow, state = cell(data.get('flow'), None), info.get('state')
@@ -480,8 +499,16 @@ def next_steps(data, info):
         steps.append(f'The flow did not end. To watch it, run autopilot flow watch --flow {flow}')
     elif not actions and any(step.get('state') != 'done' for step in data.get('steps') or []):
         steps.append('Correct the cause of each story that is not done, then queue it again.')
-    if link and not saw_merge(info):
-        steps.append(f'Review the pull request {cell(link, None)}, then merge it.')
+    if link and not is_merged(data, info):
+        why = merge_blocker(data, info)
+        if why:
+            advice = f'. Do not merge it yet: {why}.'
+        elif data.get('checks_unread') or data.get('final_unread'):  # no result of the checks
+            advice = ('. The driver did not read its checks: merge it only after each required '
+                      'check passes.')
+        else:
+            advice = ', then merge it.'
+        steps.append(f'Review the pull request {cell(link, None)}{advice}')
     elif not link and work_branch(data):
         steps.append(f'Review the branch {cell(work_branch(data), None)}.')
     folder, waiting = pending_items(data)

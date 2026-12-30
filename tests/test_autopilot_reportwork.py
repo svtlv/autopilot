@@ -231,9 +231,12 @@ class OpenItems(unittest.TestCase):
                 (['No step is necessary.'],
                  {**done, 'kind': 'complex', 'epic': {'branch': 'e', 'pr': LINK},
                   'final_merge': {'url': LINK}}, asked),
+                # the CI record says it before the clean-up saves its mark
+                (['No step is necessary.'], done, {**asked, 'final_merged': True}),
                 (['Review the branch feature/x.'], done, work),
                 ([first, review], done, {**asked, 'owner_actions': ['approve it']}),
-                ([resume, review], {'state': 'paused'}, asked),
+                ([resume, f'Review the pull request {LINK}. Do not merge it yet: the flow is paused.'],
+                 {'state': 'paused'}, asked),
                 ([first], {'state': 'stopped'}, {'owner_actions': [f'AP flow resume --flow {FLOW}']}),
                 (['Continue the flow flow-new, which has the work now.'],
                  {'state': 'stopped', 'taken_over': 'flow-new'}, {}),
@@ -241,6 +244,46 @@ class OpenItems(unittest.TestCase):
                  {'steps': [{'id': '1', 'state': 'failed'}]})):
             with self.subTest(found=found):
                 self.assertEqual(self.steps(info, **data), found)
+
+    def test_a_request_that_is_not_ready_gets_no_merge_step(self):
+        ready = {'url': LINK, 'draft': False, 'reason': None}
+        held = f'Review the pull request {LINK}. Do not merge it yet: '
+
+        def check(state):
+            return {'required_left': [{'story': 'epic', 'pr': LINK, 'name': 'ci', 'state': state}]}
+        for why, state, data in (
+                ('the flow did not end', 'active', {}),
+                ('the flow is stopped', 'stopped', {}),
+                ('the flow is incomplete', flows.DONE, {'result': 'incomplete'}),
+                ('it is a draft', flows.DONE, {'pull_request': {**ready, 'draft': True}}),
+                ('its draft state is not known', flows.DONE,
+                 {'pull_request': {**ready, 'draft': None}}),
+                ('a required check did not pass', flows.DONE, check('failed')),
+                ('it had a conflict at the last read of the host', flows.DONE,
+                 {'final_hold': 'conflict'}),
+                # an optional check failed: it is in no required item, and the driver read it
+                ('a check failed at the last read of the host', flows.DONE,
+                 {'final_hold': 'failed', 'final_unread': True}),
+                ('it was closed at the last read of the host', flows.DONE,
+                 {'final_hold': 'closed', 'final_unread': True}),
+                ('the host did not say at the last read that it has no conflict', flows.DONE,
+                 {'final_hold': 'merge-unknown'})):
+            with self.subTest(why=why):
+                found = self.steps({'state': state}, **{'pull_request': ready, **data})
+                self.assertEqual(found[-1], f'{held}{why}.')
+        # the user gives a missing approval with the review
+        self.assertEqual(self.steps({'state': flows.DONE}, pull_request=ready, result='complete',
+                                    **check('approval')),
+                         [f'Review the pull request {LINK}, then merge it.'])
+
+    def test_unread_checks_give_no_plain_merge_step(self):
+        data = {'pull_request': {'url': LINK, 'draft': False, 'reason': None},
+                'result': 'complete', 'required_left': []}
+        for unread in ('checks_unread', 'final_unread'):
+            with self.subTest(unread=unread):
+                self.assertEqual(self.steps({'state': flows.DONE}, **data, **{unread: True}),
+                                 [f'Review the pull request {LINK}. The driver did not read its '
+                                  'checks: merge it only after each required check passes.'])
 
     def test_a_report_with_open_items_has_at_most_three_next_steps(self):
         data = {'flow': FLOW, 'owner_actions': ['x'], 'pull_request': {'url': LINK},

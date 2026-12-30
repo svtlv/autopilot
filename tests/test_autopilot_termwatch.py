@@ -143,7 +143,7 @@ None.
 
 **Next steps:**
 - To continue the flow, run autopilot flow resume --flow {FLOW}
-- Review the pull request {PR}5, then merge it.
+- Review the pull request {PR}5. Do not merge it yet: the flow is stopped.
 
 All details: autopilot report --flow {FLOW}
 """
@@ -296,7 +296,7 @@ The pending items are in /state/backlog
 
 **Next steps:**
 - Do the owner actions at the start of this report.
-- Review the pull request {PR}9, then merge it.
+- Review the pull request {PR}9. Do not merge it yet: the flow is incomplete.
 - Add the pending backlog items in /state/backlog to a branch.
 
 All details: autopilot report --flow {FLOW}

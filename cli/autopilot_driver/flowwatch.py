@@ -55,7 +55,7 @@ import time
 from . import (
     acctswitch, changes, chataccount, common, conductrec, endpass, epicstage, grouped, qshow,
     reportline, side, switchreport, termlease, waiting, wakeplan, watchdogjob)
-from .common import die, emit, now, read_json, session_active, write_json
+from .common import die, emit, now, read_dict, read_json, session_active, write_json
 from .timing import NOT_ASKED
 from .events import event_line
 from .watch import (
@@ -89,7 +89,7 @@ def flow_session_dirs(flow, cache):
     if cache.get('stamp') != stamp:
         found, complete = [], True
         for d in sorted(root.iterdir()):
-            meta = read_json(d / 'session.json', {}) or {}
+            meta = read_dict(d / 'session.json')
             if meta.get('flow') == flow:
                 found.append((d, meta))
             elif not meta and d.is_dir():  # a new session writes session.json after its folder
@@ -478,7 +478,8 @@ def flow_next(flow, timeout, show=None, owner=None, keep=False, stop=None):
                 if holds_watch(folder, me):
                     chataccount.record_chat(flow, owner, login_only=True)
     line = reportline.text(flow) if found.get('report_line') else None  # it reads many records
-    with watch_lock(folder):
+    cleaned = reportline.after_clean_up(flow) if line else contextlib.nullcontext()
+    with cleaned, watch_lock(folder):
         if stop.is_set() or not termlease.same_lease(read_json(folder / 'watcher.json') or me, me):
             if (found.get('question') or {}).get('reminder'):
                 unmark_reminder(flow, found['question']['qid'])

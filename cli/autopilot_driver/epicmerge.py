@@ -13,7 +13,7 @@ import subprocess
 from pathlib import Path
 
 from . import common, creation, journal, openmerge
-from .common import now, read_json
+from .common import now, read_dict, read_json
 from .backlog import items_merged, mark_merged, readme_template, readme_text, story_items
 from .cleanup import clean_story, release_story
 from .design import parse_steps, render_steps, story_text
@@ -38,7 +38,7 @@ def last_run(flow, sid):
     root = common.state_root() / 'sessions'
     found = []
     for d in (root.iterdir() if root.is_dir() else ()):
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = read_dict(d / 'session.json')
         if meta.get('flow') == flow and meta.get('kind') == 'run' and \
                 step_id(meta.get('step')) == sid:
             found.append((meta.get('created') or 0, d.name, d))

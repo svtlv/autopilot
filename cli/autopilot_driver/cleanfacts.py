@@ -219,6 +219,11 @@ def rows(info):
             for piece in pieces(info, tasks)]
 
 
+def saw_closed(info):
+    """True when the last clean-up found the final request closed with no merge."""
+    return any(piece.code == flowclean.CLOSED for piece in pieces(info, side.tasks_of(info['flow'])))
+
+
 # the problems --------------------------------------------------------------------------------
 
 def needs_owner(info, piece):

@@ -56,6 +56,12 @@ def duration(info):
                      *([f'{minutes} min'] if minutes or not hours else [])])
 
 
+def is_merged(data, info):
+    """True when a record says that the final request is merged: the mark of the clean-up, or the CI
+    record, which comes first."""
+    return flowreopen.saw_merge(info) or bool(data.get('final_merged'))
+
+
 def work_branch(data):
     """The branch of the work, or '' before the first run and with no epic branch: the data then has
     the branch that the user works on."""
@@ -90,7 +96,7 @@ def left_line(data, info):
     """The one line that says what is left of a complete flow: its final request, not merged, with its
     worktree. '' when anything else stays or a fact of this is not in the records."""
     found = data.get('pull_request')
-    if data.get('result') != 'complete' or not found or flowreopen.saw_merge(info) \
+    if data.get('result') != 'complete' or not found or is_merged(data, info) \
             or any(row['class'] == cleanfacts.CLASS for row in data.get('problems') or []):
         return ''
     stays = [row for row in data.get('cleanup') or [] if row['state'] != REMOVED]
@@ -115,7 +121,7 @@ def epic_state(data):
     """` · ready to merge` when the gate found the final request ready, else ` · <the last news line
     of the gate>: <its reason>` (the reason says when only the user can act), else ''."""
     shown = epicstage.view(epicstage.last(data.get('decisions')))
-    if not shown:
+    if not shown or shown['ready'] and data.get('final_hold'):  # a later read says no
         return ''
     if shown['ready']:
         return f" · {plain(shown['news'])}"
@@ -132,7 +138,7 @@ def request_line(data, info):
     if link:
         base = (design or git).get('base')
         text = cell(link, None) + (f' into {cell(base, None)}' if base else '')
-        if flowreopen.saw_merge(info):
+        if is_merged(data, info):
             text += ' (merged)'
         elif found:
             reason = cut(found['reason'])

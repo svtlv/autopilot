@@ -19,8 +19,8 @@ Rules:
 - A count of zero against the remote copy of the base says that the work is merged. Then the count of
   the local base is no answer too.
 - `save` never raises: no end of a flow and no clean-up waits for the report.
-- A flow that another flow took over saves nothing (`steps.owner_problem`): its record stays as it
-  is, and the branch has the commits of the other flow too.
+- A flow that another flow took over saves nothing (`steps.owner_problem`) and reads no Git for its
+  report: its record stays as it is, and the branch has the commits of the other flow too.
 - The base is the local branch or its copy of the remote: the one that leaves fewer commits. The epic
   gate merges the base of the remote, and an older local branch would count the commits of others.
 
@@ -97,7 +97,8 @@ def shown(info, repo, branch, base):
     if saved.get('branch') != branch:  # the count of another run
         saved = {}
     ended = bool(saved) and info.get('state') in ENDS
-    if not ended or info.get('epic'):
+    # a flow that another one took over shows its record only: Git counts the other flow too
+    if (not ended or info.get('epic')) and not (info and steps.owner_problem(info)):
         found = read(repo, branch, base, remote_of(info or {}))
         # after its end, only corrections of an epic add commits to the branch of the flow
         if found and (not ended or found['commits'] > saved['commits']):

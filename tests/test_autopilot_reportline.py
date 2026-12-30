@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     common, flowcmd, flowdone, flowgroup, flowreopen, flowresume, flows, flowtext, flowwatch,
-    idlewake, reportline, termlease, wake, wakeplan, watchdog)
+    gitlock, idlewake, reportline, termlease, wake, wakeplan, watchdog)
 from test_autopilot_reportgroup import A, B, GroupCase, ago  # noqa: E402
 
 CHAT = 'CLAUDE_CODE_SESSION_ID'
@@ -295,11 +295,49 @@ class Once(LineCase):
         reportline.settle(A, key, reportline.GIVEN, 'next')
         self.assertEqual(self.record()['state'], 'due')
 
+    def test_a_flow_lock_that_is_free_again_gets_the_write(self):
+        edit, waits = flows.edit_flow, []
+
+        def busy_one_time(flow, wait=None):
+            waits.append(wait)
+            if len(waits) == 1:
+                raise common.LockTimeout('locked')
+            return edit(flow, wait)
+        with mock.patch.object(flows, 'edit_flow', busy_one_time):
+            reportline.settle(A, flowdone.end_key(self.info()), reportline.FAILED, 'wake')
+        self.assertEqual(waits, [reportline.LOCK_S] * 2)
+        self.assertEqual(self.record()['state'], reportline.FAILED)
+
     def test_a_busy_flow_lock_gives_the_line_again(self):
-        with mock.patch.object(common, 'LOCK_WAIT_S', 0.01), \
+        with mock.patch.object(reportline, 'LOCK_S', 0.01), \
                 common.file_lock(self.folder(A) / 'flow.lock'):
             reportline.settle(A, flowdone.end_key(self.info()), reportline.GIVEN, 'next')
         self.assertEqual(self.next()['report_line'], self.line())
+
+    def test_the_line_waits_for_a_clean_up_so_it_comes_once(self):
+        holds, ends = threading.Event(), threading.Event()
+
+        def clean_up():  # the locks of a removal, during a long push
+            with gitlock.git_lock(A), common.file_lock(self.folder(A) / 'flow.lock'):
+                holds.set()
+                ends.wait(10)
+
+        thread = threading.Thread(target=clean_up, daemon=True)
+        command = reportline.command
+
+        def late(flow):  # the clean-up starts when `flow next` makes its line
+            thread.start()
+            self.assertTrue(holds.wait(10))
+            threading.Timer(0.3, ends.set).start()
+            return command(flow)
+        with mock.patch.object(reportline, 'command', late), \
+                mock.patch.object(reportline, 'LOCK_S', 0.01), \
+                mock.patch.object(reportline, 'SETTLE_TRIES', 1):
+            out = self.next(show=lambda out: self.assertTrue(ends.is_set()))
+        thread.join(10)
+        self.assertEqual(out['report_line'], self.line())
+        self.assertEqual(self.record()['state'], reportline.GIVEN)
+        self.assertIsNone(self.next()['report_line'])
 
 
 class WakeCase(LineCase):
@@ -521,6 +559,22 @@ class WakeFails(WakeCase):
                     self.assert_the_chat_gets_it()
                     self.clock = self.info()['done_at']
                     self.lease()
+
+    def test_a_clean_up_holds_the_line_and_cannot_block_its_result(self):
+        busy = (wakeplan.WAIT, 'report line: another command works on the flow', True)
+        with gitlock.git_lock(A):  # the clean-up takes it before `flow.lock`
+            self.assertEqual(self.check(), busy)
+        self.assertEqual((self.sent, self.record()['state']), ([], 'due'))
+
+        def deliver(info, line, notice):
+            with gitlock.idle_git_lock(A) as free:
+                self.assertFalse(free)  # no clean-up starts before the result is written
+            return wake.NOTIFIED, None, False
+        with mock.patch.object(reportline, 'deliver_checked', deliver):
+            self.check()
+        self.assertEqual(self.record()['state'], 'failed')
+        with gitlock.idle_git_lock(A) as free:
+            self.assertTrue(free)
 
     def test_a_kill_before_the_result_sends_no_second_line(self):
         with mock.patch.object(reportline, 'deliver_checked', side_effect=Killed), \

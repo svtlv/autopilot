@@ -22,8 +22,14 @@ Rules:
 - The one that gives the line holds `watcher.lock` of the flow (`flowwatch.watch_lock`) from the test
   `due` to the write of the result. The lock order is `watcher.lock`, then `flow.lock`. So two callers
   never both give it.
+- The clean-up holds `flow.lock` during a push, and it takes git_lock first. So each path of the line
+  holds git_lock too, and no clean-up blocks the write of the result. `flow next` waits for it before
+  `watcher.lock` (`after_clean_up`). The wake line takes it after `watcher.lock`, with no wait, so the
+  two orders make no deadlock. A wake line that reached nobody is then `failed`, not `pending`.
 - In `flow next`, `given` comes after the line is out: a kill between the two gives the line again and
   never loses it.
+- Each line orders `mark-reported`, and that command waits for the flow lock. So a chat that obeys a
+  line whose result nobody could write does not get the line again.
 - The wake line has `pending` before it goes out, and `given` only after a confirmed delivery
   (`wake.deliver_checked`). After a kill between the two, nobody knows if the chat has the line. So the
   watchdog sends no second one, and the next `flow next` gives the line.
@@ -34,12 +40,12 @@ Rules:
 - `command` reads the records of each flow of the repository. Call it before the lock.
 - A terminal watcher takes no line: it prints the report itself. While it watches, no wake line goes out.
 
-Layer: it imports `common`, `flowdone`, `flowgroup`, `flows`, `idlewake`, `quotadisk`, `wake` and
-`wakeplan`. `flowwatch` and `watchdog` import it.
+Layer: it imports `common`, `flowdone`, `flowgroup`, `flows`, `gitlock`, `idlewake`, `quotadisk`,
+`wake` and `wakeplan`. `flowwatch` and `watchdog` import it.
 """
 import contextlib
 
-from . import common, flowdone, flowgroup, flows, idlewake
+from . import common, flowdone, flowgroup, flows, gitlock, idlewake
 from .idlewake import SKIP
 from .quotadisk import epoch
 from .wake import deliver_checked, wake_mode
@@ -49,7 +55,9 @@ PENDING, FAILED, GIVEN = 'pending', 'failed', 'given'  # the states after `flowd
 NEXT, WAKE = 'next', 'wake'  # the paths
 KEY = 'report'  # the key of a flow in a check result of the watchdog: `report <flow>`
 NEW_S = 24 * 3600  # an end with no record that is older gets no wake line
-LOCK_S = 2  # the watchdog waits this long for a lock of the flow, then its next pass tries
+LOCK_S = 2  # a path of the line waits this long for a lock of the flow: it can hold `watcher.lock`
+SETTLE_TRIES = 5  # the tries to write what became of a line
+CLEAN_S = 360  # `flow next` waits this long for a clean-up: more than one push of it
 
 
 def record(info):
@@ -67,11 +75,25 @@ def due(info):
 
 def settle(flow, key, state, path):
     """Write what became of the line of the end `key`. The caller holds `watcher.lock`. A flow that
-    opened again meanwhile keeps its record. With a held flow lock, the record stays as it is, and the
-    next `flow next` gives the line again."""
-    with contextlib.suppress(common.LockTimeout, flows.FlowError), flows.edit_flow(flow) as info:
-        if flowdone.end_key(info) == key:
-            info[flowdone.LINE] = dict(record(info), key=key, state=state, path=path, t=common.now())
+    opened again meanwhile keeps its record. With a flow lock that stays held for each try, the record
+    stays as it is, and the next `flow next` gives the line again."""
+    for _ in range(SETTLE_TRIES):
+        with contextlib.suppress(flows.FlowError):
+            try:
+                with flows.edit_flow(flow, LOCK_S) as info:
+                    if flowdone.end_key(info) == key:
+                        info[flowdone.LINE] = dict(
+                            record(info), key=key, state=state, path=path, t=common.now())
+            except common.LockTimeout:
+                continue
+        return
+
+
+def after_clean_up(flow):
+    """git_lock of the flow for `flow next`, which takes it before `watcher.lock`. A clean-up holds it
+    while it holds `flow.lock`, so its long push ends first and `settle` can write `given`. A lock that
+    stays held raises LockTimeout: the line stays due."""
+    return gitlock.git_lock(flow, wait=CLEAN_S)
 
 
 def command(flow):
@@ -161,8 +183,12 @@ def pass_flow(flow, sessions, t):
     if later:
         return later
     call = command(flow)
+    busy = WAIT, 'report line: another command works on the flow', True
     try:
-        with common.file_lock(common.flow_dir(flow) / 'watcher.lock', LOCK_S):
+        with common.file_lock(common.flow_dir(flow) / 'watcher.lock', LOCK_S), \
+                gitlock.idle_git_lock(flow) as free:
+            if not free:
+                return busy
             if watched(flow):  # again: a chat can have come since
                 return SKIP, 'a chat watches it', True
             info = claim(flow, owed, t)
@@ -171,7 +197,7 @@ def pass_flow(flow, sessions, t):
             how, confirmed = send_line(flow, info, call)
             settle(flow, owed, GIVEN if confirmed else FAILED, WAKE)
     except common.LockTimeout:
-        return WAIT, 'report line: another command works on the flow', True
+        return busy
     return (SENT, f'report line: {how}', False) if confirmed \
         else (WAIT, missed(info), tries(info) <= RESENDS)
 
