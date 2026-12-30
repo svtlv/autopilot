@@ -54,7 +54,7 @@ SUPERVISOR_METHODS = {
              'router_log_mark', 'take_selection', 'use_logged_selection', 'selection_from_log',
              'use_selection', 'count_model', 'record_router_pids'],
     'limits': ['new_limit', 'drop_old_reset', 'scan_limit', 'end_limit', 'record_resumed', 'wait_out_limit',
-               'restored_limit', 'late_reset', 'past_wait', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
+               'restored_limit', 'late_reset', 'restored_wait', 'wait_restored_limit', 'reset_ahead',
                'reset_came', 'late_limit', 'review_skip_reason', 'skip_limited_review',
                'sleep_for_limit', 'cut_short', 'skip_in_wait', 'give_up_limit', 'end_waiting_runner'],
     'login': ['wait_out_login', 'wait_restored_login', 'login_flow', 'ask_login',

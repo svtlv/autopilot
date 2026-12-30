@@ -8,7 +8,7 @@ changes/<id>/ folders with the plans before a change request; the merges/<id>/ f
 saved work of an open merge, with one more level: merges/<id>/files/).
 Importing this module puts its functions into the hooks of common (on_written, on_appended,
 on_removed, on_missing, on_lost,
-on_sessions). A mirror problem never fails the state write or read that
+on_listed, on_sessions). A mirror problem never fails the state write or read that
 led to it.
 
 A log line is appended to the mirror log, never copied over it, so a log that starts again after
@@ -254,24 +254,28 @@ def _source(kind, folder):
     return target if target and (target / MIRRORED[kind][0]).is_file() else None
 
 
+def _put_back(src, dest):
+    """Copy one lost file back; True when it wrote it. A log also comes back when it is shorter
+    than its mirror, under its append lock, so a new line is never written over. The caller holds
+    restore.lock."""
+    log = dest.name.endswith('.jsonl')
+    if log:
+        common.make_dirs(dest.parent)
+    with common.file_lock(dest.with_name(dest.name + '.lock')) if log \
+            else contextlib.nullcontext():
+        if dest.exists() and (not log or dest.stat().st_size >= src.stat().st_size):
+            return False
+        common.atomic_write(dest, src.read_bytes())
+    return True
+
+
 def _restore_files(kind, source, folder):
     """Copy the lost files of one folder back; returns how many."""
     count = 0
     _busy.on = True
     try:
         for rel in _records(kind, source):
-            src, dest = source / rel, folder / rel
-            if rel.endswith('.jsonl'):
-                common.make_dirs(dest.parent)
-                with common.file_lock(dest.with_name(dest.name + '.lock')):
-                    if dest.is_file() and dest.stat().st_size >= src.stat().st_size:
-                        continue
-                    common.atomic_write(dest, src.read_bytes())
-            elif dest.exists():
-                continue
-            else:
-                common.atomic_write(dest, src.read_bytes())
-            count += 1
+            count += _put_back(source / rel, folder / rel)
     finally:
         _busy.on = False
     _mirrors[str(folder)] = source
@@ -352,11 +356,10 @@ def lost(path):
         if source is None or not (source / rel).is_file():
             return False
         with common.file_lock(source.parents[1] / 'restore.lock'):
-            if path.exists():  # another process restored it meanwhile
-                return True
             _busy.on = True
             try:
-                common.atomic_write(path, (source / rel).read_bytes())
+                if not _put_back(source / rel, path):  # another process or a new line came first
+                    return True
             finally:
                 _busy.on = False
         common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
@@ -364,6 +367,31 @@ def lost(path):
                             reason=f'{rel} was missing in the state folder')
         return True
     return False
+
+
+def listed(folder):
+    """Restore each lost file of one mirrored subfolder of a flow or session folder, such as
+    questions/: its reader takes the files that are there, so it does not ask for a lost one."""
+    if getattr(_busy, 'on', False):
+        return
+    with contextlib.suppress(Exception):  # no restore: the caller reads what is there
+        folder = Path(os.path.abspath(folder))
+        kind, parent = folder.parent.parent.name, folder.parent
+        if kind not in MIRRORED or folder.name not in MIRRORED[kind][2] \
+                or parent.parent != _root() / kind:
+            return
+        source = _source(kind, parent)
+        if source is None or not (source / folder.name).is_dir():
+            return
+        gone = [p for p in sorted((source / folder.name).iterdir())
+                if _plain(p.name) and not (folder / p.name).exists()]
+        if not gone:
+            return
+        log = parent / 'decisions.jsonl'
+        if not log.is_file():  # first: a new short log would hide the rules of the mirror
+            lost(log)
+        for src in gone:
+            lost(folder / src.name)
 
 
 def _record_copy(path, flow, did):
@@ -455,4 +483,5 @@ common.on_appended = appended
 common.on_removed = removed
 common.on_missing = missing
 common.on_lost = lost
+common.on_listed = listed
 common.on_sessions = sessions
