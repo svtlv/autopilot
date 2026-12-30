@@ -301,6 +301,11 @@ PLUGIN_NAME_PARTS = (
 PLUGIN_NAME_ALLOWED = {
     ('hostenv', 'plugins'): 'a fact of the host table (`SESSION_ROOTS`): the folder below '
                             '`CLAUDE_CONFIG_DIR` where Claude Code puts the plugins on PATH',
+    ('updates', 'plugin'): 'the key of the lookup and the tool name of the plugin update: `doctor` '
+                           'reports it and `--skip-updates` takes it',
+    ('updates', 'https://raw.githubusercontent.com/svtlv/autopilot/master/plugin/'
+                '.claude-plugin/plugin.json'):
+        'the public address of the newest plugin version; the CLI reads no local plugin file',
 }
 
 

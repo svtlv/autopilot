@@ -1,4 +1,5 @@
 """Tool versions, release lookup and pending or skipped updates."""
+import http.client
 import json
 import os
 import re
@@ -30,6 +31,37 @@ def latest_release(repo, contains=None, timeout=10):
     return None
 
 
+def read_json(url, headers, timeout):
+    """The JSON object at url, read with no login; None after an error."""
+    version = resources.cli_version()
+    agent = f'autopilot-cli/{version}' if version else 'autopilot-cli'
+    req = urllib.request.Request(url, headers={'User-Agent': agent, **headers})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode())
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def stable_release(repo, timeout=10):
+    """The tag vX.Y.Z of the newest full release; None after an error or for another tag.
+
+    releases/latest, not the list: many pre-releases cannot hide the stable release there."""
+    rel = read_json(f'https://api.github.com/repos/{repo}/releases/latest',
+                    {'Accept': 'application/vnd.github+json'}, timeout)
+    if not rel or rel.get('draft') or rel.get('prerelease'):
+        return None
+    tag = rel.get('tag_name')
+    return tag if isinstance(tag, str) and STABLE_TAG_RE.fullmatch(tag) else None
+
+
+def manifest_version(url, timeout=10):
+    """The `version` N.N.N of a JSON manifest; None after an error or for another value."""
+    version = (read_json(url, {}, timeout) or {}).get('version')
+    return version if isinstance(version, str) and resources.VERSION_RE.fullmatch(version) else None
+
+
 def tool_info(name, env=None, fresh=False):
     """{path, version line} of a tool; env: the environment of the lookup and the run.
 
@@ -53,6 +85,19 @@ def tool_info(name, env=None, fresh=False):
 
 # where the newest releases come from: doctor key -> (GitHub repository, tag filter)
 UPDATE_SOURCES = {'cli': ('svtlv/ralphex', '-windows'), 'router': ('svtlv/agrouter', None)}
+# the CLI takes full releases only; the plugin has no release, so its version is the manifest on
+# master, which both marketplaces follow
+AUTOPILOT_REPO = 'svtlv/autopilot'
+PLUGIN_MANIFEST = (
+    'https://raw.githubusercontent.com/svtlv/autopilot/master/plugin/.claude-plugin/plugin.json')
+UPDATE_KEYS = (*UPDATE_SOURCES, 'autopilot', 'plugin')
+STABLE_TAG_RE = re.compile(r'v\d+\.\d+\.\d+')
+MARKETPLACE_RE = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')  # never read as an option of a command
+ENTRY = common.SCRIPT  # a path only, for the install way: no process starts from it
+PLUGIN_COMMANDS = {
+    'claude': ('claude plugin marketplace update {}', 'claude plugin update autopilot@{}'),
+    'codex': ('codex plugin marketplace upgrade {}', 'codex plugin add autopilot@{}'),
+}
 UPDATE_INTERVAL = 24 * 3600   # how long a release lookup stays fresh
 UPDATE_RETRY = 3600       # a failed lookup (offline, GitHub limit) is retried after an hour
 
@@ -78,6 +123,36 @@ def install_via(path):
     if where.parent == Path(gobin):
         return 'go'
     return None
+
+
+def cli_install_via(script=ENTRY):
+    """How the user installed this CLI, from its entry file: brew, script or None (unknown)."""
+    entry = Path(script).resolve()
+    if '/Caskroom/' in entry.as_posix():
+        return 'brew'
+    lib = entry.parent
+    if lib.name != 'lib':
+        return None
+    local = os.environ.get('LOCALAPPDATA')  # Windows: one install folder, no version folder
+    if local and same_folder(lib.parent, Path(local) / 'Programs' / 'autopilot'):
+        return 'script'
+    shared = os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share'
+    data = os.environ.get('AUTOPILOT_DATA_DIR') or Path(shared) / 'autopilot'
+    # POSIX: <data>/<version>/lib
+    if re.match(r'\d+\.\d+\.\d+', lib.parent.name) and same_folder(lib.parent.parent, data):
+        return 'script'
+    return None
+
+
+def same_folder(path, other):
+    return os.path.normcase(str(path)) == os.path.normcase(str(Path(other).resolve()))
+
+
+def plugin_commands(host, marketplace):
+    """The commands that update the plugin; none for an unknown host or a bad marketplace name."""
+    if not MARKETPLACE_RE.fullmatch(marketplace or ''):
+        return []
+    return [command.format(marketplace) for command in PLUGIN_COMMANDS.get(host, ())]
 
 
 def other_copies(name, first):
@@ -118,20 +193,32 @@ def write_update_cache(data):
         pass  # the check still works, it just runs again next time
 
 
+def lookup_latest(key, timeout):
+    if key == 'autopilot':
+        return stable_release(AUTOPILOT_REPO, timeout)
+    if key == 'plugin':
+        return manifest_version(PLUGIN_MANIFEST, timeout)
+    repo, contains = UPDATE_SOURCES[key]
+    return latest_release(repo, contains, timeout=timeout)
+
+
 def fetch_latest():
-    """{'cli': tag|None, 'router': tag|None}; AUTOPILOT_LATEST="cli=v1,router=v2" stands in for GitHub."""
+    """{key: newest version or None} for UPDATE_KEYS.
+
+    AUTOPILOT_LATEST="cli=v1,router=v2,autopilot=v3,plugin=4" stands in for GitHub."""
     fake = os.environ.get('AUTOPILOT_LATEST')
     if fake is not None:
         pairs = dict(item.split('=', 1) for item in fake.split(',') if '=' in item)
-        return {key: pairs.get(key) or None for key in UPDATE_SOURCES}
+        return {key: pairs.get(key) or None for key in UPDATE_KEYS}
     found = {}
-    threads = [threading.Thread(target=lambda k=k, r=r, c=c: found.__setitem__(
-        k, latest_release(r, c, timeout=5)), daemon=True) for k, (r, c) in UPDATE_SOURCES.items()]
+    threads = [threading.Thread(target=lambda k=key: found.__setitem__(k, lookup_latest(k, 5)),
+                                daemon=True) for key in UPDATE_KEYS]
     for t in threads:
         t.start()
+    deadline = time.monotonic() + 12  # one limit for all lookups, not one for each
     for t in threads:
-        t.join(12)
-    return {key: found.get(key) for key in UPDATE_SOURCES}
+        t.join(max(0, deadline - time.monotonic()))
+    return {key: found.get(key) for key in UPDATE_KEYS}
 
 
 def latest_versions(force=False):
@@ -144,9 +231,10 @@ def latest_versions(force=False):
     skipped = cache.get('skipped') or {}
     interval = UPDATE_INTERVAL
     latest = cache.get('latest') or {}
-    complete = all(latest.get(key) for key in UPDATE_SOURCES)
+    complete = all(latest.get(key) for key in UPDATE_KEYS)
     fresh_for = interval if complete else min(interval or 0, UPDATE_RETRY)
-    if not force and latest and time.time() - cache.get('checked', 0) < fresh_for:
+    known = all(key in latest for key in UPDATE_KEYS)  # an older CLI wrote fewer keys
+    if not force and known and time.time() - cache.get('checked', 0) < fresh_for:
         return latest, 'cached', skipped
     latest = fetch_latest()
     cache.update(checked=time.time(), latest=latest)
@@ -165,6 +253,13 @@ def pending_updates(info, latest):
         out.append({'tool': name, 'key': key, 'installed': version_tag(tool['version']),
                     'latest': tag, 'path': tool['path'], 'via': install_via(tool['path']),
                     'other_copies': other_copies(name, tool['path'])})
+    for key, fields in (('autopilot', ('path', 'via')), ('plugin', ('host', 'marketplace'))):
+        own, tag = info.get(key) or {}, latest.get(key)
+        have, want = runner_version(own.get('version')), runner_version(tag)
+        if have is None or want is None or want <= have:
+            continue
+        out.append({'tool': key, 'key': key, 'installed': own['version'], 'latest': tag,
+                    **{field: own.get(field) for field in fields}})
     return out
 
 
