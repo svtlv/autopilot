@@ -136,8 +136,8 @@ finished tasks are kept either way.
 | User asks the same during the run | `AP skip-review <session>`: now if the review runs, else when it starts (`review-skip-queued` event) | agent |
 | For good | Reconfigure: `external_review_tool = none` (setup, property 6) | setup |
 
-Tell the user every skip in one line and include it in the final report:
-a run without the external review has had one check fewer.
+Tell the user every skip in one line: a run without the external review has
+had one check fewer. The final report of a flow names each such run (CLI 1.4.0).
 
 ## Code Review Rounds Keep Their Session
 

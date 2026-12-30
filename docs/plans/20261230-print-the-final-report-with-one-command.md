@@ -201,25 +201,27 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 
 **Files:**
 - Modify: `plugin/skills/autopilot/references/report.md`, `orchestrator.md`, `control.md`, `driver.md`
+- Modify (texts that told the chat to put a line into the report by hand): `recovery.md`, `limits.md`, `preflight.md`, `plan-check.md`, `reviews.md`, `response-times.md`, `plugin/skills/autopilot-setup/references/config-updates.md`
 - Modify: `plugin/skills/autopilot/SKILL.md`, `plugin/skills/autopilot-run/SKILL.md`, `plugin/skills/autopilot-design/SKILL.md`
 - Modify: `tests/test_plugin_contract.py`, `tests/test_autopilot_reportline.py`
 - Modify: `tests/test_plugin_find_cli.py`, both `plugin.json` files, `metadata.version` of each `SKILL.md`, `README.md`, `plugin/README.md`, `AGENTS.md`
 - Create: `docs/backlog/20261230-autopilot-limited-chat-gets-no-report-line.md`
+- Modify (links to the old item): `docs/backlog/20261229-autopilot-chat-is-only-a-relay.md`, `docs/backlog/20261214-autopilot-telegram-notifier.md`
 - Delete: `docs/backlog/20261209-autopilot-done-flow-report-no-wake-up.md`
 
-- [ ] `report.md`: the chat runs `AP --version` first. With CLI 1.4.0 or newer, it runs the command, shows the text as it is and runs `mark-reported`. With an older CLI, it shows the upgrade step and writes no report by hand
-- [ ] `report.md`: keep "Layout" as the description of the command output. Remove the steps to gather and write the report by hand, the save of `report.md` and the sentence about the limits section. Keep the pull request description part
-- [ ] `orchestrator.md`: change the `FLOW done` and `stopped` rows, add the `REPORT` line and the wake line, and change "End the Flow"
-- [ ] `control.md`: change "Reattach" step 4 and the report step after a stop. For a flow, the chat writes the report only for the `REPORT` line of `flow next` or the wake line with the report command. The path of a run with no flow does not change
-- [ ] `orchestrator.md` and `report.md` give the same rule: a `FLOW done` or a stopped flow with no `REPORT` line gets no new report. The user can still ask for it
-- [ ] Test in `test_autopilot_reportline.py`: a confirmed wake line, then a new chat reattaches. Its `flow next` gives `FLOW done` with no `REPORT` line, and a second call does the same
-- [ ] The other skills link to "The Final Report" and do not repeat the command
-- [ ] Add `--text` and `--group` to the `report` entry of `CONTRACT` in `test_plugin_contract.py`, and to the `report` row of `driver.md`
-- [ ] Add the version check of the new options to `test_plugin_find_cli.py`, as for `AP status`
-- [ ] Set plugin 2.24.0 (or the next free number) and add its "What Is New" part
-- [ ] Add one `AGENTS.md` rule: a new path that ends a flow keeps the key of the end right, and a new report text goes through the safe cell
-- [ ] Add the new backlog item (a chat that watches but is at its usage limit gets no wake line). Remove the old item. Update the index in `docs/backlog/README.md`
-- [ ] Run the unit run, `python3 scripts/validate_plugins.py`, `python3 -m unittest tests.test_autopilot_reportline` and the slow file `tests.test_plugin_contract`
+- [x] `report.md`: the chat runs `AP --version` first. With CLI 1.4.0 or newer, it runs the command, shows the text as it is and runs `mark-reported`. With an older CLI, it shows the upgrade step and writes no report by hand
+- [x] `report.md`: keep "Layout" as the description of the command output. Remove the steps to gather and write the report by hand, the save of `report.md` and the sentence about the limits section. Keep the pull request description part. Done with one addition: a run with no flow has no `flow.json`, so the command has no text for it. The part "A Run with No Flow" keeps the report by hand for such a run only, and "The JSON Form" keeps the table of the fields
+- [x] `orchestrator.md`: change the `FLOW done` and `stopped` rows, add the `REPORT` line and the wake line, and change "End the Flow"
+- [x] `control.md`: change "Reattach" step 4 and the report step after a stop. For a flow, the chat writes the report only for the `REPORT` line of `flow next` or the wake line with the report command. The path of a run with no flow does not change
+- [x] `orchestrator.md` and `report.md` give the same rule: a `FLOW done` or a stopped flow with no `REPORT` line gets no new report. The user can still ask for it
+- [x] Test in `test_autopilot_reportline.py`: a confirmed wake line, then a new chat reattaches. Its `flow next` gives `FLOW done` with no `REPORT` line, and a second call does the same
+- [x] The other skills link to "The Final Report" and do not repeat the command
+- [x] Add `--text` and `--group` to the `report` entry of `CONTRACT` in `test_plugin_contract.py`, and to the `report` row of `driver.md`
+- [x] Add the version check of the new options to `test_plugin_find_cli.py`, as for `AP status`
+- [x] Set plugin 2.24.0 (or the next free number) and add its "What Is New" part
+- [x] Add one `AGENTS.md` rule: a new path that ends a flow keeps the key of the end right, and a new report text goes through the safe cell
+- [x] Add the new backlog item (a chat that watches but is at its usage limit gets no wake line). Remove the old item. Update the index in `docs/backlog/README.md`
+- [x] Run the unit run, `python3 scripts/validate_plugins.py`, `python3 -m unittest tests.test_autopilot_reportline` and the slow file `tests.test_plugin_contract`
 
 ### Task 7: Verify acceptance criteria
 

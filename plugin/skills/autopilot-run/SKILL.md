@@ -4,7 +4,7 @@ description: 'This skill should be used when the user runs "/autopilot-run" or "
 argument-hint: "<plan file> [-- extra runner flags such as --tasks-only]"
 allowed-tools: Bash, Read, Write, Edit, Glob, Grep, AskUserQuestion, Agent, CronCreate, CronDelete
 metadata:
-  version: "2.23.0"
+  version: "2.24.0"
 ---
 
 # Autopilot Run
@@ -217,16 +217,14 @@ a new chat, or after any interruption, reattach with `AP next <session>
 ## Step 5 — Final Report
 
 Always, whatever the outcome. Publish first ("Publish" below: push the
-branch, open a pull request against the branch the run started from), then
-follow "Reports for the User" in `report.md` and the parts below it, with
-`AP report --flow <id>`: first the result and
-`owner_actions`, then every decision made without the user (`without_user`),
-the `problems`, and the goal with what was done.
-Explain and summarize the branch changes, plan tasks and their status.
-End with the open items that need the user. Include a link to the plan
-in `completed/` if the runner moved it there.
-Then run `AP mark-reported --flow <flow>` (the supervisor stops waking) and
-delete the chat wake cron job if one was made. Stop the watcher of the run and
+branch, open a pull request against the branch the run started from). Then:
+
+| The run | The report |
+|---|---|
+| With no flow: this chat started it with `AP run` alone | Write it as "A Run with No Flow" in `report.md` says. Include a link to the plan in `completed/` if the runner moved it there. That section also marks the run, so the supervisor stops waking |
+| Of a flow that `flow next` watches | Write none. The driver makes it at the end of the flow ("The Final Report" in `report.md`) |
+
+Delete the chat wake cron job if one was made. Stop the watcher of the run and
 do not start a new one.
 
 ### Publish

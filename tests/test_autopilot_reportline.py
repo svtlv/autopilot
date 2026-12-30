@@ -359,6 +359,19 @@ class WakeLine(WakeCase):
             self.assertEqual(flowtext.flow_text(out).splitlines()[-1], flowtext.FLOW_DONE)
         self.assertEqual(len(self.sent), 1)
 
+    def test_a_new_chat_after_a_wake_line_reattaches_and_gets_no_second_report(self):
+        self.assertEqual(self.check()[0], wakeplan.SENT)
+        self.assertEqual(self.record()['state'], 'given')
+        self.tick(GAP + 1)
+        for _ in range(2):  # the chat asks for no report, so the flow stays with no mark
+            with mock.patch.object(self, 'tick', side_effect=AssertionError('it waited')):
+                out = self.next(chat='chat-2', timeout=60)
+            text = flowtext.flow_text(out)
+            self.assertNotIn('REPORT', text)
+            self.assertEqual(text.splitlines()[-1], flowtext.FLOW_DONE)
+        self.assertNotIn('reported', self.info())
+        self.assertEqual((self.record()['path'], len(self.sent)), ('wake', 1))
+
     def test_a_line_of_flow_next_and_a_report_send_nothing(self):
         self.assertEqual(self.next()['report_line'], self.line())
         self.tick(GAP + 1)

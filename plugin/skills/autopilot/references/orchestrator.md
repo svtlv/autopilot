@@ -2,7 +2,7 @@
 
 The main chat is the orchestrator. It starts the flow and then only watches
 it: it shows the queue questions and the update lines, takes the change
-requests and writes the final report. The driver does the work of an epic
+requests and shows the final report of the driver. The driver does the work of an epic
 flow and of a SIMPLE flow. Its conductor (`AP flow conduct`) runs the design
 session, each plan, run, publish, CI wait and merge, and the final pull
 request. The chat starts no subagent for the flow.
@@ -77,13 +77,13 @@ and no README line of the flow stays there ("The Base Checkout" in
 `backlog.md`). Add an item with `AP backlog add ... --flow <flow>` only.
 Run it in the epic or run worktree when the flow has one. Before that, the
 item waits in the flow folder as `pending`. Never write an item file by
-hand in the base checkout. Name each item that is still pending in the
-report.
+hand in the base checkout. The final report names each item that is still
+pending.
 
 The first `design start` of the conductor moves the files that the flow
 changed there to the epic branch, and the base checkout gets them back as
 committed. The flow log has one note with its `kept` and `stayed` files:
-name them in the report. Do not copy, commit or delete them by hand.
+tell the user their names. Do not copy, commit or delete them by hand.
 
 ## Safety
 
@@ -152,7 +152,7 @@ update lines between two marker lines, with one instruction line, so the chat
 copies the block as it is. The `Stop` hook checks the layout once for each
 turn ("Hooks" in `control.md`). An action line stays outside the block, as
 plain text: the head line, `FLOW ...`, `LOST`, `QUIET WORKER`, `LIMIT`,
-`WAKE`, `NO NEWS`, `SIDE`, `!` and `next:`. The chat acts on these and may
+`WAKE`, `NO NEWS`, `SIDE`, `REPORT`, `!` and `next:`. The chat acts on these and may
 name them in its sentences.
 
 A last message with two update lines, two plain sentences and a question:
@@ -186,9 +186,10 @@ sentences are below it. The question is the last part.
 | `WAKE: the usage limit reset ...` | Run `AP flow wake --flow <flow> --fire` and do its plan ("The Wake Path"). The line is outside the block. |
 | `⏸ The <tool> login does not work any more ...` | Post it in the block, with the other update lines. Relay the untimed question of `autopilot` ("Expired Login"). |
 | `FLOW ... → paused` | The flow is paused, and the watch ends: do not run `flow next` again. Tell the user that "continue" resumes the flow. When the owner asks, run `AP --version` first. With CLI 1.3.0 or newer, run `AP flow resume --flow <flow>`, then start the watch again ("Pause and Resume a Flow" in `control.md`). With an older CLI, give the upgrade step of [install.md](../../autopilot-setup/references/install.md). A side task that still runs gives its result through the notification of its subagent. The line is outside the block. |
-| `FLOW stopping → stopped` | The flow stopped. Write the final report, with the `owner_actions` and the `problems` of `AP report` ("End the Flow"). The line is outside the block. |
+| `REPORT: the flow ended ...` | The flow ended, and this line comes one time for each end. Run its command, show the text of the command as it is, and mark the flow ("The Final Report" in `report.md`). It comes for a `done` and for a stopped flow. The line is outside the block. |
+| `FLOW stopping → stopped` | The flow stopped. The report comes only from the `REPORT` line of the same return ("End the Flow"). The line is outside the block. |
 | `◆ <line>: <reason>` | Post it in the block, with the other update lines. It is the news of the epic gate (`final checks`, `base merged into the epic branch`, `conflict corrected`, `checks corrected`, `ready to merge`, `waiting for the host`). It is work of the conductor: no question and no open item. |
-| `FLOW done ...` | The flow ended, `complete` or `incomplete`. Write the final report in both cases, with the `owner_actions` and the `problems` of `AP report`. Do not run `flow next` again ("End the Flow"). The line is outside the block. |
+| `FLOW done ...` | The flow ended, `complete` or `incomplete`. With a `REPORT` line above it, show the report. With no such line, give no new report ("End the Flow"). Do not run `flow next` again. The line is outside the block. |
 | `NO NEWS` | Post nothing. Run `flow next` again. The line is outside the block. |
 | `a newer watch took over`, then `a terminal (...) watches it now` | Stop the loop: do not run `flow next` again. Say that a terminal watches the flow now. Say that `AP flow next --flow <flow>` takes it back, and that the user can ask you for that. See "A terminal takes over" below. |
 | `a newer watch took over` with no second line | Do nothing. The newer `flow next` reports. |
@@ -201,6 +202,7 @@ When the user asks for the flow in this chat, run `AP flow next --flow <flow>`
 again: the terminal stops, and the open question comes with `REPLAY`. A wake line
 of autopilot can come while a terminal watches: after the reset of a usage limit,
 a stopped conductor or a lost run, the flow needs a chat. Do what the line says.
+The line about the final report never comes then: the terminal prints the report.
 This chat then has the flow. In all other cases, leave the flow to the terminal.
 
 ## Relay a Question
@@ -274,7 +276,7 @@ in short form, with a clickable link to the full epic, before the question.
 A yes records the Git blob hash of the file as the accepted revision.
 `design start` takes only that revision. A file changed after the yes
 needs a new design-review question, and the conductor asks it. A no stops
-the flow: write the final report.
+the flow, and `flow next` then gives the `REPORT` line ("End the Flow").
 
 After the start, a change of a story goes through a change request
 ("Change Requests"), not through an edit of the epic file.
@@ -575,34 +577,24 @@ question.
 
 ## End the Flow
 
-Each flow ends, also when a problem stays open. `flow next` then ends with
-`FLOW done`. `AP flow status --flow <flow>` gives the `result`:
+Each flow ends, also when a problem stays open. `flow next` then gives the news of the
+end, one `REPORT` line and `FLOW done`. A stopped flow gives the `REPORT` line too:
 
 ```
-FLOW done ─┬─ `complete` ───► no problem is open ─────► report: ready for the user
-           └─ `incomplete` ─► a problem is open ──────► report: the `problems`, and the
-                                                        `owner_actions` under the result
+the flow is `done` or stopped ─┬─ a chat watches ─► REPORT line of flow next ─┐
+                               └─ no chat ────────► wake line of the watchdog ┴─► run the command
+                                                                                  ─► show ─► mark
 ```
-**Note:** the chat writes the report at each end. The result decides what the report
-says first.
+**Note:** the driver makes the text of the report. The chat gets one of the two lines,
+one time for each end.
 
-A `complete` flow can have entries of the class `cleanup` in `problems`: work that
-stays. They do not change the result. Put their actions in **Owner actions**. Do not
-run these commands: the user decides.
+"The Final Report" in `report.md` has the steps and the check of the CLI version.
+A `FLOW done` or a stopped flow with no `REPORT` line gets no new report. The line came
+before, or the flow is marked. The user can still ask for the report. A CLI older than
+1.4.0 never gives the line: then the chat gives the upgrade step and no report.
 
-When only the final request is left, the report has one "what is left" line
-below **Owner actions** ("The Left Line" in `report.md`):
-
-`**Left:** the final pull request <url> and its worktree <path>. Nothing else of the flow is left.`
-
-Write it only when all of these are true:
-
-- `result` is `complete`, `pull_request` is set and the request is not merged.
-- No entry of `problems` has the class `cleanup`.
-- Only one `cleanup` row is not `removed`. It is `epic` or `simple`, it has the
-  branch of the final request, and `worktree` is in its `left`.
-
-Write no line when `cleanup` is empty or absent.
+The report names the result, the problems and the actions of the user. Do not run the
+commands of its **Owner actions**: the user decides.
 
 | Flow | `complete` | `incomplete` |
 |---|---|---|
@@ -613,40 +605,32 @@ The conductor does this work ("The epic step" and "The Done State" in
 `driver.md`). It never merges the final request. When `result` is null, an older
 CLI ended the flow: use the state of the stories and `epic_stage`.
 
-1. Write the final report ("Reports for the User" in `report.md`, then the
-   parts below it) at each end, `complete` or `incomplete`. `AP report` gives
-   `problems` and `owner_actions`. Put each entry of `owner_actions` under
-   **Result** and each entry of `problems` in "Problems". Do not write them
-   again in "Open items". A report with no `problems` field comes from an older
-   CLI: follow the rule for it in "Gather" of `report.md`.
-2. Run `AP mark-reported --flow <flow>`.
-3. Stop the flow watcher when one still runs in the background. Do not start a
+1. On the `REPORT` line, or on the wake line `autopilot: report flow <flow> (...)`,
+   follow "The Final Report" in `report.md`. It also marks the flow.
+2. Stop the flow watcher when one still runs in the background. Do not start a
    new one.
 
-Before step 1 of an epic, read the **Pull request** facts: `AP flow status
---flow <flow>` gives `epic.pr` and `epic_stage` (`ready`, `news`, `reason`).
-
-**An `incomplete` epic.** Write the report at once. Correct nothing in its draft:
+**An `incomplete` epic.** Show the report at once. Correct nothing in its draft:
 the driver already used its tries, and each open problem has its action for the
 user. After the user did the action, a requeue opens the flow again.
 
 **A `complete` epic.** The request can change between `done` and the report: for example, the base
 moves. A conflict, a failed check or a push on the epic branch is then work to
-do. It is not an open item of the report, and it is not a question. Correct it
-first, then write the report:
+do. It is not an open item of the report, and it is not a question. `AP flow status
+--flow <flow>` gives the facts: `epic.pr` and `epic_stage` (`ready`, `news`, `reason`).
+Correct it first, then run the command of the report:
 
 - Merge the base into `epic/<slug>` in its worktree with a normal merge. Never
   rebase, never force a push and never write to the base branch.
 - Correct the conflict or the failed check, and push `epic/<slug>`.
-- Wait for the checks of the new commit. Then write the report.
+- Wait for the checks of the new commit. Then run the command of the report.
 
 The approval of the epic is the consent for this merge and these pushes: ask
 no question for them. If the request needs an action that only the user can do
-(a login, a missing right, a closed request), the **Pull request** line of the
-report says so.
+(a login, a missing right, a closed request), tell the user below the report.
 
-When a flow is `stopped`, or ends with no publish or with a failed run, run steps
-1 to 3 too.
+When a flow is stopped, or ends with no publish or with a failed run, do steps
+1 and 2 too.
 Run `AP flow done --flow <flow>` only when the user says that the flow is
 finished. A new run or a requeue in a `done` flow opens it again: then watch it again.
 
@@ -678,7 +662,8 @@ question comes back with `REPLAY` and its deadline. The wake line
 `autopilot: reattach to flow <flow> (...)` and the hook text name the same
 command. The line `(no chat watches it)` comes from the watchdog, for example
 after a lost network: run `AP flow recover --flow <flow>` first ("Sleep and
-Network Loss" in `recovery.md`). The line `(its conductor stopped)` comes
+Network Loss" in `recovery.md`). The line `autopilot: report flow <flow> (it ended and
+no chat watches it)` asks for no watch: show the final report ("End the Flow"). The line `(its conductor stopped)` comes
 after `conductor_retries` (5 by default) restarts of the conductor with no
 progress. The driver then ends the flow ("Recover the Flow").
 
