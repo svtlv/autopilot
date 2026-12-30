@@ -58,6 +58,29 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.25.0
+
+Version 2.25.0 adds updates of autopilot to the setup gate. The gate offered an update of
+ralphex and agrouter only. Now it also offers an update of the CLI and of the plugin.
+
+```
+new work ─► find_cli.py plugin ─► AP doctor --updates ─► one timed question
+                                                          ├─ upgrade ─► setup: CLI, then plugin
+                                                          ├─ continue
+                                                          └─ skip ────► no new offer of this release
+```
+**Note:** the finder tells `doctor` which plugin version and marketplace the chat loaded.
+
+| Topic | Before | Now |
+|---|---|---|
+| A new CLI or plugin release | No offer | An offer, with the upgrade commands of your install |
+| Skip a release | All offered releases | All of them, or one tool by name |
+| A live session in another repository | Not read | The question recommends to continue |
+
+The check is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of the plugin stays
+1.1.0. With an older CLI, the chat shows the upgrade step. A new session loads an updated
+plugin.
+
 ## What Is New in 2.23.0
 
 Version 2.23.0 documents the command `AP status`. The chat runs it for a status request
@@ -1427,9 +1450,10 @@ existing flow, resume, runner restart, conductor, recovery ─► no gate
 The driver also refuses to start new work (`flow start`, or `plan`,
 `plan-review`, `design create`, `design review` or `run` with no existing flow) while a quick local item is
 open, and names the fix. A repository with a missing repository config now
-waits for setup, also when its runs worked without it. A newer
-`ralphex.windows` or `agrouter` release gets an offer to upgrade (setup
-`tools`), continue, or skip that version. The lookup runs at most once a day.
+waits for setup, also when its runs worked without it. A newer release of
+`ralphex.windows`, `agrouter`, the autopilot CLI or the plugin gets an offer
+to upgrade (setup `tools`), continue, or skip that version. The lookup runs at
+most once a day.
 
 ### After a New Version
 
@@ -1474,7 +1498,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.23.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.25.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands
@@ -1494,7 +1518,9 @@ The plugin accepts the CLI versions in the range of `plugin/scripts/cli-versions
 (now `>=1.1.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
 `python3 <skill-dir>/../../scripts/find_cli.py where` once (`py -3` on Windows). The
 finder checks `autopilot --version` against the range and then prints the absolute path of
-the CLI, which the skill uses as `AP`. When the CLI is not usable, the finder prints a message
+the CLI, which the skill uses as `AP`. For the update check, a skill also runs
+`find_cli.py plugin`: it prints the version and the marketplace of the loaded plugin, and it
+needs no CLI. When the CLI is not usable, the finder prints a message
 and the skill shows it to you:
 
 | State | Exit of `where` | Message |
@@ -1560,7 +1586,8 @@ codex plugin add autopilot@svtlv-cc-stuff
 In a checkout, update with `git pull`. A new plugin version can need a newer CLI: when
 `find_cli.py where` exits with 4, upgrade the CLI. When it exits with 5, update the plugin.
 
-To update to a new version, update the marketplace first, then the plugin.
+The [setup gate](#the-gate-for-new-work) offers a newer CLI or plugin release before new
+work. To update by hand, update the marketplace first, then the plugin.
 
 Claude Code:
 

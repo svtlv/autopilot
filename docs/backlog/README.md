@@ -166,6 +166,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
 78. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
     A conductor that waits for CI has no session, so the question can recommend an upgrade.
+79. [Keep a running flow alive through `brew upgrade`](20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md) (P2).
+    Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
 
 ## Not worth doing now (`worth: no`)
 

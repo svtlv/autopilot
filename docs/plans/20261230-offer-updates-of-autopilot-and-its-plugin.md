@@ -186,12 +186,13 @@ Test rule for each task and each review fix (c8): run the unit run and only the 
 - Create: `docs/backlog/20261230-autopilot-brew-upgrade-removes-the-folder-of-a-running-flow.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] set the plugin version to 2.24.0, or to the next free number, in both manifests, each `metadata.version` and the `README.md` table
-- [ ] `plugin/README.md`: add "What Is New in 2.24.0" and update the status line
-- [ ] `README.md` "Update": say that the setup gate offers these updates
-- [ ] `AGENTS.md`: add `find_cli.py plugin` to the finder rules, and the rule that the finder, `updates.py`, `install.md` and `preflight.md` hold the same commands
-- [ ] record one backlog item: `brew upgrade` removes the old version folder of a running flow; the recommendation to continue does not stop the user
-- [ ] run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`: they must pass before Task 6
+- [x] set the plugin version to 2.24.0, or to the next free number, in both manifests, each `metadata.version` and the `README.md` table
+  - ➕ used 2.25.0: the branch of story 4 already has 2.24.0
+- [x] `plugin/README.md`: add "What Is New in 2.24.0" (written as 2.25.0) and update the status line
+- [x] `README.md` "Update": say that the setup gate offers these updates
+- [x] `AGENTS.md`: add `find_cli.py plugin` to the finder rules, and the rule that the finder, `updates.py`, `install.md` and `preflight.md` hold the same commands
+- [x] record one backlog item: `brew upgrade` removes the old version folder of a running flow; the recommendation to continue does not stop the user
+- [x] run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`: they must pass before Task 6
 
 ### Task 6: Verify acceptance criteria
 
