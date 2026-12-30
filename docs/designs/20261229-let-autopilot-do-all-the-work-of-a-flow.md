@@ -11,13 +11,13 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Finish all work of the epic gate before done | none | running | `docs/plans/20261229-finish-all-work-of-the-epic-gate-before-done.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-1-finish-all-work-of-the-epic-gate-before` | — |
+| 1 | Finish all work of the epic gate before done | none | done | `docs/plans/20261229-finish-all-work-of-the-epic-gate-before-done.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-1-finish-all-work-of-the-epic-gate-before` | [#54](https://github.com/svtlv/autopilot/pull/54) |
 | 2 | Skip a limited Codex review | none | done | `docs/plans/20261229-skip-a-limited-codex-review.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-2-skip-a-limited-codex-review` | [#52](https://github.com/svtlv/autopilot/pull/52) |
 | 3 | Print the status of all stories | none | done | `docs/plans/20261230-print-the-status-of-all-stories.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-3-print-the-status-of-all-stories` | [#53](https://github.com/svtlv/autopilot/pull/53) |
-| 4 | Print the final report with one command | 2 | queued | — | — | — |
-| 5 | A report model writes the explanation before done | 1, 4 | queued | — | — | — |
-| 6 | Offer updates of autopilot and its plugin | none | queued | — | — | — |
-| 7 | The chat is only a relay | 1, 2, 3, 4, 5, 6 | queued | — | — | — |
+| 4 | Print the final report with one command | 2 | running | `docs/plans/20261230-print-the-final-report-with-one-command.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-4-print-the-final-report-with-one-command` | — |
+| 5 | A report model writes the explanation before done | 1, 4 | blocked | — | — | — |
+| 6 | Offer updates of autopilot and its plugin | none | running | `docs/plans/20261230-offer-updates-of-autopilot-and-its-plugin.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-6-offer-updates-of-autopilot-and-its-plugi` | — |
+| 7 | The chat is only a relay | 1, 2, 3, 4, 5, 6 | blocked | — | — | — |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
