@@ -11,8 +11,8 @@
 <!-- autopilot:steps -->
 | Story | Title | Depends on | State | Plan | Branch | PR |
 |---|---|---|---|---|---|---|
-| 1 | Finish all work of the epic gate before done | none | queued | — | — | — |
-| 2 | Skip a limited Codex review | none | queued | — | — | — |
+| 1 | Finish all work of the epic gate before done | none | running | `docs/plans/20261229-finish-all-work-of-the-epic-gate-before-done.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-1-finish-all-work-of-the-epic-gate-before` | — |
+| 2 | Skip a limited Codex review | none | done | `docs/plans/20261229-skip-a-limited-codex-review.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-2-skip-a-limited-codex-review` | [#52](https://github.com/svtlv/autopilot/pull/52) |
 | 3 | Print the status of all stories | none | queued | — | — | — |
 | 4 | Print the final report with one command | 2 | queued | — | — | — |
 | 5 | A report model writes the explanation before done | 1, 4 | queued | — | — | — |
