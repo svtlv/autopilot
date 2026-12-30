@@ -109,6 +109,26 @@ class Restore(MirrorRepo):
             with common.file_lock(self.fence / 'gone' / 'x.lock', wait=0):
                 pass
 
+    def test_a_lost_log_comes_back_under_its_lock_and_over_no_new_line(self):
+        folder = self.state / 'flows' / self.new_flow()
+        log = folder / 'decisions.jsonl'
+        common.log_decision(folder, kind='note', by='user', text='the old rule')
+        log.unlink()
+        # a writer that restores nothing comes first (log_decision restores): its new log holds
+        # one line, the mirror holds each line
+        common.append_jsonl(log, {'kind': 'note', 'by': 'user', 'text': 'the new rule'})
+        locked, real = [], common.atomic_write
+
+        def write(path, raw):
+            if Path(path) == log:
+                locked.append(log.with_name(log.name + '.lock').is_file())
+            real(path, raw)
+        with unittest.mock.patch.object(common, 'atomic_write', write):
+            self.assertTrue(mirror.lost(log))
+        self.assertEqual(locked, [True])  # no writer adds a line during the copy
+        texts = [d.get('text') for d in common.read_jsonl(log)]
+        self.assertLess(texts.index('the old rule'), texts.index('the new rule'))
+
     def test_a_watch_lease_that_is_gone_is_written_again(self):
         path = self.fence / 'lease' / 'watcher.json'
         me = {'pid': os.getpid()}
@@ -243,7 +263,7 @@ class FlowLog(MirrorRepo):
     def test_a_log_that_does_not_come_back_is_asked_for_one_time(self):
         common.log_decision(self.folder, kind='note', by='autopilot', text='old')
         self.log.unlink()
-        with unittest.mock.patch.object(mirror, '_restore_log') as restore:  # it writes nothing
+        with unittest.mock.patch.object(mirror, '_put_back') as restore:  # it writes nothing
             common.log_decision(self.folder, kind='note', by='autopilot', text='new')
         restore.assert_called_once()
         self.assertEqual(self.texts()[-1], 'new')

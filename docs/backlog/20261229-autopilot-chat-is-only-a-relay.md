@@ -45,13 +45,13 @@ The design must say how a `done` flow does this work: a new state after `done`, 
 - [ ] Two finished epics that conflict with each other need no work of the chat: after the owner merges the first one, the driver corrects the second one and shows `ready to merge` again.
 - [ ] `flow next` shows this work as update lines, also after `done`. It tells the user when the request is ready again and when it needs an action of the user.
 - [ ] The driver makes the complete text of the final report. One command prints it, and the chat shows it with no change.
-- [ ] One command prints the status of all stories in the layout of `monitoring.md`, for one flow and for several flows.
-- [ ] With `rule: skip-review`, the driver also ends the wait of an external review for a short usage limit, and it uses the reviewer again after the reset.
+- [x] One command prints the status of all stories in the layout of `monitoring.md`, for one flow and for several flows.
+- [x] With `rule: skip-review`, the driver also ends the wait of an external review for a short usage limit, and it uses the reviewer again after the reset.
 - [ ] `orchestrator.md` gives the chat only these steps: run an `AP` command, show its text, relay a question or an answer. The section "A `complete` epic" has no correction work for the chat.
 - [ ] A test epic runs from the approval to the merged request with a chat model at low reasoning effort, and the log shows only `AP` commands from the chat.
 
 ## Related work
 
-- [Go on with a Claude review when Codex resets after `usage_wait`](20261225-autopilot-review-with-claude-when-codex-is-limited.md)
+- Go on with a Claude review when Codex resets after `usage_wait` (done: the driver skips the limited review)
 - [Wake the chat for a done flow with no final report](20261209-autopilot-done-flow-report-no-wake-up.md)
 - [Apply recommendations to routine questions throughout a flow](20261215-autopilot-answer-routine-questions.md)

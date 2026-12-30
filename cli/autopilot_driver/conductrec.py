@@ -25,7 +25,8 @@ asks no answered prompt again:
                         superseded    the plan sessions that `Plan again` replaced; of a
                                       simple flow also the path of its given plan file
                         ask           the open driver question of the story: {qid, why, session}
-                        limit_rule    the run that the rule `skip-review` started again
+                        limit_rule    the run that the rule `skip-review` started again, in
+                                      an older CLI
                         rebuilt       true for a story that `flow rebuild` found started, until
                                       it starts again or gets `Plan again`: its branch is read
                                       before a plan session starts (`conductstart.continues`)

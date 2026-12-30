@@ -16,6 +16,12 @@ Two tests failed at a load average between 60 and 100 on 4 CPUs. Other projects 
 
 One more test failed at a load average between 10 and 13. `Hook.test_the_real_cli_answers_through_the_hook` (`tests/test_plugin_calls_cli.py`) is in `ALONE`. It still failed in one unit run and in one of three runs of its file. The finder gives `--version` 4 seconds. With less load, the call took 0.3 to 0.7 seconds.
 
+On 2026-12-30, two worktrees ran `scripts/run_tests.py --all` at the same time on 4 CPUs (load 10 to 17). Autopilot runs stories in parallel, so this can occur again.
+
+- The limit `LIMIT_S` (1200 seconds) of `scripts/run_tests.py` ended parts 1 and 2 of `test_autopilot_kill.py`, `test_autopilot_steps.py`, `test_autopilot_mirror.py` and `test_autopilot_epic_scenario.py`. Parts 3 and 4 of the kill test passed at 1132 and 1139 seconds.
+- A wait of 90 seconds in `test_autopilot_simple_scenario.py` ended with no question. `ProbeRealProcess` of `test_autopilot_launch.py` failed one time, with no proof of the cause.
+- Each of these passed on a later run with less load. Kill parts 1 and 2 took 311 and 346 seconds, and the epic scenario took 458 seconds alone.
+
 The open question: is a test that depends on the load of other programs worth a change? CI has no such load.
 
 ## Acceptance criteria

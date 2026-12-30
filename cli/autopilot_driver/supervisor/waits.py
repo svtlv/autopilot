@@ -28,6 +28,7 @@ from .. import retry, simplestory
 from ..common import clean_line, log_decision, now
 from ..events import DESIGN_MODES
 from ..flows import load_flow
+from ..limits import session_wait
 from ..patterns import SECTION_RE
 
 KINDS = ('usage', 'login', 'network')
@@ -80,8 +81,7 @@ class WaitsMixin:
 
     def wait_limit(self, kind):
         """The seconds of `<kind>_wait` now: the config can change while the wait lasts."""
-        flow = self.meta.get('flow')
-        return retry.lookup(kind, 'wait', retry.repo_of(flow, self.meta), flow)[0]
+        return session_wait(self.meta, kind)
 
     def wait_end(self, kind):
         """The time at which the wait since the first loss ends."""

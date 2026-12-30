@@ -1,7 +1,8 @@
 """The end pass: the end of a flow whose conductor the watchdog gave up (Story 8 of the retry epic).
 
     `refused` in conductor.json, in an active flow (`due`)
-        │   each check of the watchdog, `flow next`, `flow status` and `flow recover` call `go_on`
+        │   each check of the watchdog, `flow next`, `flow status`, `flow recover` and
+        │   `status` call `go_on`
         ▼
     a try is left? ── yes ──► the process `AP flow conduct --by end-pass` ──► the flow is `done`,
         │ no    ▲                    │ it ended before the flow did            `incomplete`
@@ -39,8 +40,8 @@ Rules:
 
 Layer: it imports `common`, `conductlaunch`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
 `simplestory`. `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowclean`,
-`flowwatch` and `recovertext` import it. It is below `watch` and `watchdog`, so it stops a session with
-the command `AP stop`, and it cleans up with `AP flow cleanup`.
+`flowwatch`, `recovertext` and `statustext` import it. It is below `watch` and `watchdog`, so it stops
+a session with the command `AP stop`, and it cleans up with `AP flow cleanup`.
 """
 import contextlib
 import sys

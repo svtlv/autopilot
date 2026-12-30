@@ -265,10 +265,12 @@ def session_line(s):
     done = sum(1 for task in (s.get('task_log') or {}).values() if task.get('done'))
     status = plain(s.get('status')) or 'unknown'
     minutes = s.get('minutes')
+    no_review = brief(s.get('no_review'))
     return '- ' + joined(
         f"{plain(s.get('kind'))} {brief(s.get('target'), TARGET_LIMIT)}".strip(), status,
         f'{round(minutes)} min' if minutes is not None else '',
         f"{count(done, 'task')} done" if done else '',
+        f'no external review: {no_review}' if no_review else '',
         brief(s.get('last_error')) if status != 'done' else '')
 
 

@@ -189,8 +189,8 @@ question stays last. A lost session or a dead conductor gives
 `AP flow recover` ("Recover the Flow" there). The user can ask about the
 flow or have it changed at any time: a change of the plan goes to
 `AP change add` ("Change Requests" there), "stop" gives `AP flow stop`, and
-each other request follows `references/control.md`. Answer a status request in
-the layout of "The Status of All Stories" in `references/monitoring.md`.
+each other request follows `references/control.md`. For a status request,
+follow "The Status of All Stories" in `references/monitoring.md`.
 
 For "pause" or "continue" of the whole flow, run `AP --version` first. With
 CLI 1.3.0 or newer, "pause" gives `AP flow pause`, and "continue" of a paused

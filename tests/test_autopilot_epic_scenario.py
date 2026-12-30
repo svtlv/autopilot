@@ -60,6 +60,7 @@ STORY_STARTS = retry.DEFAULTS[retry.STORY_STARTS]
 TASK = 'build the digest platform'
 FLOW_S = 600  # for the whole flow: three stories with their sessions, decisions and merges
 MANY_S = 900  # for the epic of 14 stories
+SLOW_TIMER_S = 20  # a question timer that leaves a busy machine the time to start the decision
 STORIES = ('1', '2', '3')
 DRAFTS = ('Accept the epic draft?', 'Accept the plan draft?')
 # three stories: 2 depends on 1, and 3 runs beside 1. The design store comes from the answer of the
@@ -465,6 +466,11 @@ class OneStorySpendsItsStarts(DecisionBudget):
     that comes anyway: `StoryBudget` in test_autopilot_decision.)"""
 
     SPENT = '1'
+
+    def setUp(self):
+        super().setUp()
+        # with `simple.TIMER_S`, a timer takes a prompt before its decision starts on a busy machine
+        self.env.update(AUTOPILOT_TIMEOUTS=f'draft={SLOW_TIMER_S}s,runtime={SLOW_TIMER_S}s')
 
     def spend(self, story):
         """The old records of the story: its starts are used up. Their refs."""

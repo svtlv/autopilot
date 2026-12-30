@@ -32,6 +32,9 @@ then stops it. A new supervisor of a lost one keeps the retry time, but never
 later than 60 s after this end. With a known reset after this end, it starts no
 runner: the session fails at once.
 
+One limit does not wait: the Codex limit of the external review of a run. From
+CLI 1.4.0, the run can go on with no external review ("Long Limits" below).
+
 A lost network is no usage limit: see "Sleep and Network Loss" in `recovery.md`.
 
 ## The Session Resume
@@ -102,6 +105,7 @@ These changes lose the resume:
 | `limit-cleared` event | Work resumed; carries the minutes waited and the step it resumed on: `section`, `title` (a task), `model`, `how`, and `before` when the router chose another model than before the limit. |
 | `transient` event | A 5xx/529 API error the runner retries as a session timeout. Quiet. |
 | `failed`, category `limit` | The wait ended with no reset, the reset comes after the end of `usage_wait`, or no restart is left ("Long Limits" below). |
+| `review-skipped` event | The external review ended, and the run goes on. `how` names the way: `manual break (SIGQUIT)` or `restart without external review`. |
 
 Limit lines are not counted as errors, and no limit counts for the "same
 error three times" rule. The start at a known reset uses one restart of the
@@ -204,7 +208,9 @@ line of a limited flow ("Wake the Chat at the Reset" above).
 
 | Reset time of the lost session | The watchdog resumes it |
 |---|---|
-| In the future | 2 minutes after the reset |
+| In the future, before the end of `usage_wait` | 2 minutes after the reset |
+| In the future, after the end of `usage_wait` | At its next check. The new supervisor skips the Codex review or fails the run |
+| In the future, a Codex review limit, and the user dropped the review | At its next check. The run goes on with no external review |
 | In the past, or no open limit | At its next check (it checks each 2 minutes) |
 | In the future, but the chat changed to another account | At its next check, on the new account |
 | Not known | At its next check. The restored limit wait then applies ("What a Resume Restores" in `recovery.md`) |
@@ -362,10 +368,42 @@ it is known, the reset time. Who acts depends on the session:
 
 | Session that failed | Who acts |
 |---|---|
-| The run of a flow | The conductor. In the external review with `rule: skip-review`, it starts the run again with no review. Else a decision model asks the user ("The Story Stages" in `driver.md`). |
+| The run of a flow | The conductor. A decision model asks the user ("The Story Stages" in `driver.md`). With a CLI older than 1.4.0, the conductor with `rule: skip-review` first starts a run with no review, after a long limit of the external review. |
 | The plan session of a story | The conductor asks the `plan` question. With no reply, only this story is blocked. |
 | The design session, or the plan session of a SIMPLE flow | The conductor asks the user (`recovery`, 15 min). With no reply, it starts a new session one time. When that fails too, the flow ends `done` and `incomplete`, and its problem names the action of the user. |
 | A session with no flow | This chat, with the table below. |
+
+### The Codex Limit of an External Review
+
+From CLI 1.4.0, the driver ends an external review that stops on a Codex usage
+limit. The run goes on with no external review. A skipped review gives no failed
+run and no question.
+
+| Codex limit in the external review | `rule: skip-review` | Effect |
+|---|---|---|
+| Reset before the end of `usage_wait` | on | The review ends at once |
+| Reset before the end of `usage_wait` | off | The run waits, then does the review |
+| Reset after the end of `usage_wait` | on or off | The run goes on with no review |
+| Reset not known | on | The review ends at once |
+| Reset not known | off | The run waits. At the end of `usage_wait`, it goes on with no review |
+
+- It applies to a run only, not to a plan review or a design review.
+- Only a limit of Codex counts. A Claude limit in this phase never skips the review.
+- It applies to a runner that waits in place and to one that exits
+  (`wait_on_limit = 0`).
+- `429 Too Many Requests` and `at capacity` are short errors. The rule does not
+  end the review at once for them.
+- A rule or `AP skip-review` that comes while the driver waits ends the wait at
+  once. The cancelled wait uses no restart.
+- A shorter `usage_wait` that ends before the reset also ends the wait of the
+  driver. With no known reset, the wait ends when the shorter `usage_wait` is
+  over. The run goes on with no review.
+- The supervisor can be lost in this wait, or in a wait of the runner. When the
+  review is dropped or the limit is late, the watchdog does not wait for the
+  reset. The new runner starts with no external review.
+- With no restart left, a limit that is not late can still fail the run.
+- A later run uses the reviewer again.
+- `AP report` names each run with no external review (`no_external_review`).
 
 In a flow, relay the question of the queue and add none of your own. `AP resume
 <session>` after the reset continues the session in each row, and the conductor
@@ -382,7 +420,7 @@ Question" in `hosts.md`). Never use a blocking dialog. Nothing follows the quest
 | Situation | Options (recommended first) |
 |---|---|
 | Claude limited, Codex available (`doctor.tools.codex`, not limited) | 1. Continue on Codex: start again with `-- --codex` (Codex executor; skips the external review). 2. Wait for the reset. 3. Stop and report. |
-| Codex limited during the external review only | 1. Finish without the external review: start again with `-- --external-review-tool=none`, noted in the report. 2. Wait. |
+| Codex limited during the external review only, with a CLI older than 1.4.0 | 1. Finish without the external review: start again with `-- --external-review-tool=none`, noted in the report. 2. Wait. |
 | Codex executor limited, Claude available | 1. Wait (switching away from `executor = codex` needs a config change the user should approve). 2. Stop and report. |
 | Everything limited | Wait for the earliest reset: `AP timer` in steps (in the background where the host supports it), then run `AP resume <session>`. Report the expected resume time. |
 

@@ -36,11 +36,12 @@ import time
 import traceback
 
 from . import (
-    account, chataccount, cleanwatch, common, conductwatch, decidelaunch, decidelegacy, guard,
-    hostenv, idlewake, termlease, wakeplan, watchdogjob)
+    account, chataccount, cleanwatch, common, conductwatch, decidelaunch, decidelegacy,
+    flowrules, guard, hostenv, idlewake, termlease, wakeplan, watchdogjob)
 from .events import current_run
 from .flowdone import flow_finished
 from .flows import HELD_STATES, load_flow, QUIET_STATES, step_id
+from .limits import session_wait, usage_since
 from .sessions import ENDED, launched, session_lost
 from .wake import deliver, wake_mode
 
@@ -106,7 +107,7 @@ def decide(s, everyone, t):
     if problem:
         return Decision(USER, problem, False)
     # a decision model has no ralphex usage limit
-    if not decidelaunch.is_decide(s.meta) and starts_runner(s) and t < limit_end(s):
+    if not decidelaunch.is_decide(s.meta) and starts_runner(s) and t < limit_end(s, t):
         return Decision(WAIT, 'its usage limit has not reset', True)
     return Decision(RESTART, f'its resume as {resuming} is not finished' if resuming
                     else 'its supervisor is lost', True)
@@ -132,12 +133,19 @@ def starts_runner(s):
     return not (reserved and launched(reserved))
 
 
-def limit_end(s):
+def limit_end(s, t):
     """When a restart may start the runner of s: 0 for now, also when its chat changed the account
-    and the restart takes it to one with no such limit."""
+    and the restart takes it to one with no such limit, when the user dropped the external review
+    that the limit holds, or when the reset comes after the end of `usage_wait`. In the last case,
+    the new supervisor skips the review or fails the run at once."""
+    if flowrules.review_dropped(s.meta, s.st):
+        return 0  # the new supervisor ends the review (supervisor/limits.py)
     limit = s.st.get('limit') or {}
     target = chataccount.resume_account(s.dir, s.meta, chataccount.switch_data(s.dir))
-    if not limit.get('resets_at') or account.leaves_limit(limit, s.meta.get('account'), target):
+    if not limit.get('resets_at') or limit.get('reset_open') or account.leaves_limit(limit, s.meta.get('account'), target):
+        return 0
+    since = usage_since(s.st) or t  # no loss on record: the supervisor notes it now
+    if limit['resets_at'] > since + session_wait(s.meta, 'usage'):
         return 0
     return limit['resets_at'] + LIMIT_MARGIN_S
 

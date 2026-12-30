@@ -435,6 +435,7 @@ def requeue_command(flow, sid):
 def flow_questions(flow):
     """The question records of the flow's queue (questions/q<N>.json), oldest first."""
     folder = common.flow_dir(flow) / 'questions'
+    common.on_listed(folder)  # a lost question file: a stop answer of the user must count
     found = [read_json(p) for p in folder.glob('q*.json')] if folder.is_dir() else []
     return sorted((q for q in found if isinstance(q, dict) and isinstance(q.get('seq'), int)),
                   key=lambda q: q['seq'])
