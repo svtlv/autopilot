@@ -162,6 +162,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 
 76. [Remove the list of problems when the owner publishes an epic by hand](20261224-autopilot-manual-epic-publish-keeps-the-list.md) (P3).
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
+77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
+    A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
 
 ## Not worth doing now (`worth: no`)
 

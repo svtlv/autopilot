@@ -4,6 +4,7 @@ Each test writes the records that the driver saves into its own temporary state 
 starts a runner, a conductor or a model.
 """
 import contextlib
+import functools
 import io
 import json
 import os
@@ -20,8 +21,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, endpass, flows, mirror, simplestory, statustext,
-    timing)
+    cli, common, conductlaunch, conductrec, endpass, flowrules, flows, guard, mirror, simplestory,
+    statustext, timing)
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
@@ -518,6 +519,120 @@ class Command(StatusCase):
             shutil.rmtree(self.state / 'sessions' / 'r1')
             with mock.patch.dict(mirror._mirrors, clear=True):
                 self.assertIn('Task 2/8', self.status())
+
+    @contextlib.contextmanager
+    def mirrored(self):
+        """The mirror is on for the records that the block writes and loses."""
+        with mock.patch.dict(os.environ, {mirror.FENCE: str(self.tmp)}), \
+                mock.patch.dict(mirror._mirrors, clear=True):
+            yield
+
+    def test_a_resumed_session_that_survives_only_in_the_mirror_wins(self):
+        with self.mirrored():
+            self.add(state='paused')
+            self.conductor(s1={'stage': 'run', 'run_session': 'old'})
+            self.session('old', [task_start(1)], git_dir=str(self.git_dir))
+            self.session('new', [task_start(5)], git_dir=str(self.git_dir),
+                         restore_from='old', created=2)
+            shutil.rmtree(self.state / 'sessions' / 'new')
+            self.assertIn('Task 5/8', self.status())
+
+    def test_a_record_that_is_lost_alone_comes_back(self):
+        with self.mirrored():
+            self.add(kind='simple', steps={}, task='fix the bug', state='paused')
+            self.conductor(simple={'title': 'Fix it', 'stage': 'run', 'run_session': 'r1'})
+            self.session('r1', [task_start(2)], git_dir=str(self.git_dir))
+            self.write(self.folder / 'side.json', {'tasks': {
+                's1': {'state': 'running', 'work': {'kind': 'none'}}}})
+            whole = self.status()
+            self.assertIn('| 1 | Fix it | ▶ running | Task 2/8 |', whole)
+            self.assertIn('s1 · running · none', whole)
+            sdir = self.state / 'sessions' / 'r1'
+            (sdir / 'events.jsonl').unlink()  # not mirrored: only state.json holds the events
+            for path in (self.folder / conductrec.RECORD, self.folder / 'side.json',
+                         sdir / 'state.json'):
+                with self.subTest(lost=path.name):
+                    path.unlink()
+                    self.assertEqual(self.status(), whole)
+
+    def test_a_lost_log_of_a_session_comes_back_before_another_record(self):
+        """The restore of state.json writes a line into the log: a lost log comes back first."""
+        published = {'pr': None, 'pushed': True, 'skipped': None}
+        with self.mirrored():
+            self.add(kind='simple', steps={}, state='done', result='incomplete')
+            self.conductor(simple={'title': 'Fix it', 'stage': 'ended', 'run_session': 'r1'})
+            self.session('r1', git_dir=str(self.git_dir), decisions=[
+                {'by': 'autopilot', 'text': 'Pushed b to origin', 'published': published}])
+            sdir = self.state / 'sessions' / 'r1'
+            self.write(sdir / 'state.json', {'status': 'done'})
+            (sdir / 'state.json').unlink()
+            (sdir / 'decisions.jsonl').unlink()
+            self.assertIn('| ✅ done | pushed, no PR |', self.status('--flow', FLOW))
+
+    def test_a_lost_log_of_the_flow_comes_back_before_another_record(self):
+        """Each restore writes a line into the flow log: a new short log would hide the rules."""
+        with self.mirrored():
+            self.add(state='paused')
+            self.conductor(s1={'stage': 'run', 'run_session': 'r1'})
+            self.session('r1', [task_start(2)], git_dir=str(self.git_dir))
+            common.log_decision(self.folder, by='user', text='rule: skip-review')
+            record, session = self.folder / conductrec.RECORD, self.state / 'sessions' / 'r1'
+            for lost, remove in ((record, record.unlink),
+                                 (session, functools.partial(shutil.rmtree, session))):
+                with self.subTest(lost=lost.name):
+                    (self.folder / 'decisions.jsonl').unlink()
+                    remove()
+                    self.status()
+                    self.assertTrue(flowrules.skip_review(FLOW))
+
+    def test_a_question_whose_file_is_lost_alone_still_counts(self):
+        with self.mirrored():
+            self.add(state='paused')
+            self.question(1)
+            self.question(2)
+            whole = self.status()
+            self.assertIn('2 open questions', whole)
+            (self.folder / 'questions' / 'q2.json').unlink()
+            self.assertEqual(self.status(), whole)
+
+    def test_a_lost_stop_answer_comes_back_and_the_end_pass_stops_the_flow(self):
+        with self.mirrored():
+            self.add()
+            self.write(self.folder / conductrec.RECORD,
+                       {'refused': 'its conductor stopped', 'stories': {}})
+            self.write(self.folder / 'questions' / 'q1.json', {
+                'qid': f'{FLOW}.q1', 'flow': FLOW, 'seq': 1, 'state': 'answered',
+                'answer': {'by': 'user', 'summary': 'stop'}})
+            (self.folder / conductrec.RECORD).unlink()
+            shutil.rmtree(self.folder / 'questions')
+            with mock.patch.object(conductlaunch, 'start',
+                                   return_value={'method': 'popen'}) as start:
+                self.status()
+            start.assert_called_once_with(FLOW, conductlaunch.END)
+            (self.folder / 'questions' / 'q1.json').unlink()  # the end pass reads it on its own
+            with mock.patch.object(common, 'run_quiet', return_value=(0, '')) as run:
+                self.assertEqual(endpass.begin(FLOW), endpass.STOPPED)
+            self.assertIn('stop', run.call_args.args[0])
+            self.assertEqual(conductrec.read(FLOW)['state'], 'stopped')
+
+    def test_a_lost_question_does_not_start_a_short_flow_log(self):
+        with self.mirrored():
+            self.add(state='paused')
+            self.question(1)
+            common.log_decision(self.folder, by='user', text='rule: skip-review')
+            (self.folder / 'decisions.jsonl').unlink()
+            (self.folder / 'questions' / 'q1.json').unlink()
+            self.assertEqual(len(flows.flow_questions(FLOW)), 1)
+            self.assertTrue(flowrules.skip_review(FLOW))
+
+    def test_one_command_reads_the_sessions_one_time(self):
+        for flow in (FLOW, self.OTHER):
+            self.add(flow, steps={'1': step('running'), '2': step('running')})
+            self.write(self.state / 'flows' / flow / conductrec.RECORD, {'stories': {
+                sid: {'stage': 'run', 'run_session': f'r{sid}'} for sid in ('1', '2')}})
+        with mock.patch.object(guard, 'session_metas', wraps=guard.session_metas) as metas:
+            self.status()
+        self.assertEqual(metas.call_count, 1)
 
     def test_a_lost_conductor_starts_its_end_pass_before_the_read(self):
         self.add()

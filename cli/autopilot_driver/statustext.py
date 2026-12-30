@@ -1,7 +1,7 @@
 """`status [--flow ID]...`: the status of flows as Markdown text, with no model and no host call:
 the layout of "The Status of All Stories" in `monitoring.md`.
 
-    select the flows ──► endpass.look ──► render, one flow at a time
+    select the flows ──► restore lost records, endpass.look ──► render, one flow at a time
 
     flow.json ─────────┐
     conductor.json ────┤
@@ -9,7 +9,8 @@ the layout of "The Status of All Stories" in `monitoring.md`.
     questions, side ───┘
 
 Note: `render` reads saved records and writes none of them. Only a lost record comes back from the
-mirror, as for each read. A record can be missing or old, so each part has a fallback.
+mirror: the command restores the records of each flow before it reads them. A record can be missing
+or old, so each part has a fallback.
 
 The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
 watchdog gave up, as each command that shows a flow does.
@@ -21,6 +22,7 @@ Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flo
 `flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`.
 Only `cli` imports it.
 """
+import functools
 import re
 
 from . import (
@@ -65,11 +67,14 @@ def cmd_status(args):
                 flows.require_flow(flow)  # an unknown id ends the command before any end pass
         else:
             selected = open_flows()
+        for flow in selected:
+            restore_lost(flow)  # first: the look reads conductor.json
+            endpass.look(flow)  # before the read: a flow that this look ends shows as done
+        metas = functools.cache(guard.session_metas)  # after each restore: one read for all flows
         blocks = []
         for flow in selected:
-            endpass.look(flow)  # before the read: a flow that this look ends shows as done
             heading = f'## {flow}\n\n' if len(selected) > 1 else ''
-            blocks.append(heading + render(flow))
+            blocks.append(heading + render(flow, metas))
     except (flows.FlowError, common.LockTimeout) as exc:
         common.die(str(exc))
     print('\n'.join(blocks) if blocks else 'There is no open flow.\n', end='')
@@ -94,15 +99,30 @@ def open_flows():
     return [flow for _, flow in sorted(found, reverse=True)]
 
 
-def render(flow):
-    """The status of the flow as Markdown. FlowError: the flow is unknown."""
+def restore_lost(flow):
+    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
+    folder only. A lost session must be back before the chain of resumed sessions is read, else an
+    older session of the chain shows."""
+    folder = common.flow_dir(flow)
+    # the flow log first: each later restore writes a line into it, and a new short log would hide
+    # the rules and the decisions of the mirror
+    for name in ('decisions.jsonl', conductrec.RECORD, side.RECORD):
+        if not (folder / name).is_file():
+            common.on_lost(folder / name)
+    common.on_sessions(flow)
+
+
+def render(flow, metas=None):
+    """The status of the flow as Markdown. FlowError: the flow is unknown. metas: a cached
+    `guard.session_metas`, which several flows share."""
+    metas = metas or functools.cache(guard.session_metas)
     info = flows.require_flow(flow)
     record = conductrec.read(flow)
     if simplestory.is_simple(info):
-        rows, ready = [_simple_row(info, record)], []  # one row: no diagram and no Note
+        rows, ready = [_simple_row(info, record, metas)], []  # one row: no diagram and no Note
     else:
         ready = flows.ready_steps(info)
-        rows = _story_rows(info, record, ready)
+        rows = _story_rows(info, record, ready, metas)
     blocks = [_first_line(info, rows, flows.flow_questions(flow))]
     if rows:
         blocks.append(_table(rows))
@@ -139,7 +159,7 @@ def _number_order(sid):
     return int(number.group()) if number else 0, sid
 
 
-def _story_rows(info, record, ready):
+def _story_rows(info, record, ready, metas):
     """One row for each step of flow.json, in the order of the story numbers. A row is {id, title,
     mark (a key of STATES), now, open (the dependencies that are not done)}."""
     steps = info.get('steps') or {}
@@ -153,7 +173,7 @@ def _story_rows(info, record, ready):
         if state == 'done':
             mark, now = 'done', _done_now(step)
         elif state in BY_STATE:
-            mark, now = 'running', _running_now(record, sid, state, step.get('pr'))
+            mark, now = 'running', _running_now(record, sid, state, step.get('pr'), metas)
         elif state in ENDED:
             mark, now = state, ENDED[state]
         elif depends is None or open_:
@@ -166,7 +186,7 @@ def _story_rows(info, record, ready):
     return rows
 
 
-def _simple_row(info, record):
+def _simple_row(info, record, metas):
     """The one row of a SIMPLE flow, from its saved records only. `simplestory.view` and
     `plan_path` search the worktree and the repository, so this does not use them."""
     story = simplestory.saved_story(info)
@@ -174,26 +194,28 @@ def _simple_row(info, record):
     session = story.get('run_session') or published.get('session')
     url = published.get('pr')
     if info.get('state') == flows.DONE:
-        mark = _simple_end(info, session)
+        mark = _simple_end(info, session, metas)
         if mark == 'done':
-            now = _simple_done_now(url, session)
+            now = _simple_done_now(url, session, metas)
         else:
             now = f'{_request(url)}, {ENDED[mark]}' if url else ENDED[mark]
     elif session or story:
         mark = 'running'
-        now = _running_now(record, simplestory.SIMPLE_ID, 'running' if session else 'planning', url)
+        state = 'running' if session else 'planning'
+        now = _running_now(record, simplestory.SIMPLE_ID, state, url, metas)
     else:
         mark, now = 'ready', _ready_now(info, True)
     return {'id': '1', 'title': story.get('title') or info.get('task'), 'mark': mark, 'now': now,
             'open': []}
 
 
-def _simple_end(info, session):
+def _simple_end(info, session, metas):
     """The mark of the story of a `done` SIMPLE flow. An `incomplete` flow can have a run that did not
     end `done`, or no run: its story is not done."""
     if info.get('result') != flowdone.INCOMPLETE:
         return 'done'
-    state = common.read_json(_session_folder(session) / 'state.json') if session else None
+    path = _session_folder(session, metas) / 'state.json' if session else None
+    state = common.read_json(path) if path else None
     status = state.get('status') if isinstance(state, dict) else None
     return status if status in ('done', 'failed') else 'blocked'
 
@@ -214,14 +236,14 @@ def _done_now(step):
     return 'merged, no PR' if epicmerge.no_request(step) else 'done, no PR'
 
 
-def _simple_done_now(url, session):
+def _simple_done_now(url, session, metas):
     if url:
         return _request(url)
-    found = publish.ended_publish(_session_folder(session)) if session else None
+    found = publish.ended_publish(_session_folder(session, metas)) if session else None
     return 'pushed, no PR' if found and found.get('pushed') else 'done, no PR'
 
 
-def _running_now(record, sid, state, url):
+def _running_now(record, sid, state, url, metas):
     """What a running story does now. state: its state in flow.json; url: its request, or None."""
     saved = ((record or {}).get('stories') or {}).get(sid)
     story = conductrec.story(record, sid) if isinstance(saved, dict) else None
@@ -231,28 +253,29 @@ def _running_now(record, sid, state, url):
     elif stage not in (*STAGES, 'plan', 'run'):  # no record, or a story that ended and runs again
         stage = BY_STATE[state]
     if stage == 'plan':
-        return _plan_now(_timeline(story and story['plan_session']))
+        return _plan_now(_timeline(story and story['plan_session'], metas))
     if stage == 'run':
-        return _run_now(_timeline(story and story['run_session']))
+        return _run_now(_timeline(story and story['run_session'], metas))
     now = STAGES[stage]
     return f'{_request(url)}, {now}' if url and stage in ('ci', 'merge') else now
 
 
-def _session_folder(session):
+def _session_folder(session, metas):
     """The folder of the newest session of the chain of session: a resume makes a new one, and a
-    held flow has no conductor that records it."""
-    name = guard.newest(session, guard.session_metas())
-    folder = common.state_root() / 'sessions' / name
-    if not (folder / 'session.json').is_file():
-        common.on_missing(folder)
+    held flow has no conductor that records it. Its lost files come back from the mirror."""
+    folder = common.state_root() / 'sessions' / guard.newest(session, metas())
+    # the log first: each later restore writes a line into it, and a log with a line stays
+    for name in ('decisions.jsonl', 'state.json'):
+        if not (folder / name).is_file():
+            common.on_lost(folder / name)
     return folder
 
 
-def _timeline(session):
+def _timeline(session, metas):
     """The events of the run of a session, all of them: its state holds only the last 40."""
     if not session:
         return []
-    folder = _session_folder(session)
+    folder = _session_folder(session, metas)
     saved = common.read_json(folder / 'state.json')
     return watch.events_since(folder, saved if isinstance(saved, dict) else {}, 0)
 
