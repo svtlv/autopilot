@@ -161,18 +161,19 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 ### Task 4: Give the report line in flow next, one time for each end
 
 **Files:**
-- Create: `cli/autopilot_driver/reportline.py`, `tests/test_autopilot_reportline.py`
-- Modify: `cli/autopilot_driver/flowwatch.py`, `flowtext.py`, `flowdone.py`, `flowcmd.py`
-- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout, "The Done State")
+- Create: `cli/autopilot_driver/reportline.py`, `cli/autopilot_driver/flowgroup.py`, `tests/test_autopilot_reportline.py` (it starts no process, so it is a unit file)
+- Modify: `cli/autopilot_driver/flowwatch.py`, `flowtext.py`, `flowdone.py`, `flowcmd.py`, `reportgroup.py`, `termhead.py`, `termwatch.py`, and the module note of `flowlist.py`
+- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout, "The Done State", the `flow next` row)
+- Modify: `tests/test_autopilot_reportgroup.py`, `test_autopilot_termwatch.py`, `test_autopilot_upgrade.py`
 
-- [ ] `reportline`: the key of an end, the test "a line is due" (ended, no `reported`, no `report_line` of this key with the state `given`), the write of the record under the flow lock, and the fixed line with the call of "Decisions"
-- [ ] `flowdone.close` and the `stopped` write of `flowcmd` put `report_line` with the state `due` into the same write as the end state
-- [ ] `flow next` of a chat: add the line for a `done` and a `stopped` flow. The line comes before `FLOW done`. A terminal watcher takes no line
-- [ ] Check again that the line is due inside `watcher.lock` (the block that reports in `flow_next`), not only in `check`. Write `given` in `commit`, after the print and under the same lock. The lock order is `watcher.lock`, then the flow lock
-- [ ] `FLOW done` and the `next` text of `flow done` do not tell the chat to write a report
-- [ ] `flowdone.reopen` removes `reported`, as `flowreopen` does, so a new end gets its line
-- [ ] Tests: a first call gives the line and a second call does not; a new chat gets no second line; `mark-reported` before the call gives no line; a reopened flow that ends again gets a new line; a stopped flow gets the line; a paused flow gets none; the line names `--group` or `--text` correctly
-- [ ] Run the unit run and the slow files `tests.test_autopilot_flowwatch`, `tests.test_autopilot_simple_scenario`, `tests.test_autopilot_conductor_end_git`
+- [x] `reportline`: the key of an end, the test "a line is due" (ended, no `reported`, no `report_line` of this key with the state `given`), the write of the record under the flow lock, and the fixed line with the call of "Decisions". Done with two changes, because imports must make no cycle. The key (`end_key`) and the `due` record (`owe_line`) are in `flowdone`. The group of flows moved from `reportgroup` to the new `flowgroup.py`, which imports no report text. So `watchdog` can import `reportline` in Task 5
+- [x] `flowdone.close` and the `stopped` write of `flowcmd` put `report_line` with the state `due` into the same write as the end state
+- [x] `flow next` of a chat: add the line for a `done` and a `stopped` flow. The line comes before `FLOW done`. A terminal watcher takes no line
+- [x] Check again that the line is due inside `watcher.lock` (the block that reports in `flow_next`), not only in `check`. Write `given` in `commit`, after the print and under the same lock. The lock order is `watcher.lock`, then the flow lock
+- [x] `FLOW done` and the `next` text of `flow done` do not tell the chat to write a report
+- [x] `flowdone.reopen` removes `reported`, as `flowreopen` does, so a new end gets its line. `flow stop` removes it too: a terminal marks the report of a paused flow, and a later stop is a new end
+- [x] Tests: a first call gives the line and a second call does not; a new chat gets no second line; `mark-reported` before the call gives no line; a reopened flow that ends again gets a new line; a stopped flow gets the line; a paused flow gets none; the line names `--group` or `--text` correctly
+- [x] Run the unit run and the slow files `tests.test_autopilot_flowwatch`, `tests.test_autopilot_simple_scenario`, `tests.test_autopilot_conductor_end_git`
 
 ### Task 5: Send one wake line when no chat watches
 

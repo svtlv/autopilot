@@ -1,4 +1,4 @@
-"""The flows whose reports belong together, and the text of `report --text` and `--group`
+"""The flows whose reports belong together (`flowgroup`), and the text of `report --text` and `--group`
 (`reportgroup`).
 
 Each test writes the records of its flows into its own temporary state folder. Git is a fake that
@@ -20,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, flows, mirror, reportgroup)
+    cli, common, conductlaunch, conductrec, flowgroup, flows, mirror, reportgroup)
 
 A, B, C, D = (f'flow-20260101-00000{n}-abcd' for n in range(4))
 NOW, HOUR = 1_800_000_000, 3600
@@ -82,13 +82,13 @@ class GroupCase(unittest.TestCase):
         return folder
 
     def group(self, flow):
-        return [s.flow for s in reportgroup.members(flow)]
+        return [s.flow for s in flowgroup.members(flow)]
 
     def running(self, flow):
-        return [s.flow for s in reportgroup.members(flow) if s.runs]
+        return [s.flow for s in flowgroup.members(flow) if s.runs]
 
     def whole(self, flow):
-        return reportgroup.is_whole(flow, reportgroup.members(flow))
+        return flowgroup.is_whole(flow, flowgroup.members(flow))
 
     def command(self, *argv):
         out = io.StringIO()
@@ -140,7 +140,7 @@ class Group(GroupCase):
         self.add(C, 5, 1)
         self.assertEqual((self.group(A), self.group(C)), ([A, B], [C]))
         self.assertEqual(self.running(A), [])  # its work is left, but nobody did any for a day
-        [_, stale] = reportgroup.members(A)
+        [_, stale] = flowgroup.members(A)
         self.assertEqual(stale.end, ago(185))
 
     def test_a_flow_with_no_saved_time_joins_no_group(self):
@@ -325,7 +325,7 @@ class Command(GroupCase):
         self.assertNotIn('AP ', text)
         self.add(A, 5, 1, state='stopped', kind='complex', steps={'2': {'state': 'failed'}})
         self.assertNotIn('The epic ended', self.command('--flow', A, '--text'))
-        self.assertEqual(reportgroup.unfinished(A), {})
+        self.assertEqual(flowgroup.unfinished(A), {})
         self.assertIsNone(flows.load_flow(A).get('reported'))
 
 

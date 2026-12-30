@@ -9,8 +9,8 @@ with no fact is left out. The result, the actions, the request and the last line
 A record can be missing or old: its place then has a short fixed text.
 
 Layer: it imports `account`, `acctswitch`, `cleanfacts`, `cleanwatch`, `creation`, `epicstage`,
-`epicstory`, `flowdone`, `flowreopen`, `flows`, `simplestory` and `termtext`. `termreport`,
-`reportwork` and `reportgroup` import it.
+`epicstory`, `flowdone`, `flowreopen`, `flows`, `simplestory` and `termtext`. `termreport` and
+`reportwork` import it.
 """
 from shlex import quote
 
@@ -46,16 +46,9 @@ def result_word(data, info):
     return 'partly done' if some else 'failed'
 
 
-def ended_at(info):
-    """The recorded end of a flow that is done, stopped or paused, else None."""
-    ends = {DONE: info.get('done_at'), 'stopped': (info.get('stop') or {}).get('stopped'),
-            'paused': (info.get('halt') or {}).get('t')}
-    return ends.get(info.get('state'))
-
-
 def duration(info):
     """The time from the first start of the flow to its recorded end."""
-    start, end = info.get('created'), ended_at(info)
+    start, end = info.get('created'), flowdone.ended_at(info)
     if not all(isinstance(t, (int, float)) for t in (start, end)) or end < start:
         return 'duration not known'
     hours, minutes = divmod(round((end - start) / 60), 60)

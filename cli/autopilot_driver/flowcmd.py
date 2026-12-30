@@ -313,6 +313,7 @@ def settle_stop(flow):
                 if done:
                     info['state'] = 'stopped'
                     info.setdefault('stop', {})['stopped'] = now()
+                    flowdone.owe_line(info)
     if done:
         flow_note(flow, 'the flow stopped', 'flow stop: no worker and no runner session is left')
         reportgit.save(flow)  # for the final report: a later merge can erase the count
@@ -385,6 +386,7 @@ def stop_flow(flow, after_task=False, by='user', reason=None):
         conductrec.save_point(flow)  # before the new state too, as in `pause_flow`
         info['state'] = 'stopping'
         info['stop'] = {'after_task': bool(after_task), 'by': by, 'reason': reason, 't': now()}
+        info.pop('reported', None)  # that report was of the pause, or of work before this stop
         reopened = info.get('reopened')  # `flow resume` writes a new one
         halted = halt_time(info)
     conductrec.save_point(flow)

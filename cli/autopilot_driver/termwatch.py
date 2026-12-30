@@ -24,8 +24,8 @@ The end of a watch is its exit code: 0 for a done flow, for `Ctrl+C` and for a t
 stopped or paused flow, for an epic that cannot start and for an epic that ended with a story that is
 not done.
 
-Layer: it imports `flowcmd`, `flowdone`, `flows`, `flowtext`, `flowwatch`, `qshow`, `questions`,
-`reportgroup`, `termlease`, `termreport` and `termtext`.
+Layer: it imports `flowcmd`, `flowdone`, `flowgroup`, `flows`, `flowtext`, `flowwatch`, `qshow`,
+`questions`, `reportgroup`, `termlease`, `termreport` and `termtext`.
 """
 import contextlib
 import os
@@ -44,8 +44,8 @@ from . import (
     termtext)
 from .flows import (
     DONE, flow_questions, FlowError, load_flow, PENDING, QUIET_STATES, require_flow, unanswered)
+from .flowgroup import unfinished
 from .flowtext import news_lines, place_parts, wake_lines
-from .reportgroup import unfinished
 
 TERM_POLL_S = float(os.environ.get('AUTOPILOT_TERM_POLL_S', 30))  # the longest `flow_next` call
 EVENT_WAIT_S = 0.5  # one wait of the main loop: Windows gives a Ctrl+C only between two waits

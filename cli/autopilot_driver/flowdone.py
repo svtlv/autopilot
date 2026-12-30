@@ -29,6 +29,11 @@ conflict that a conductor still handles (`conflict_open`) is work left too.
 `close` also writes the record `cleanup` (`cleanwatch`): the watchdog then finds a later merge of the
 final request with no chat. A flow that opens again loses it.
 
+Each end owes the chat one line about the final report. `owe_line` writes the record `report_line` of
+flow.json with the state `due`, in the same write as the end state (`flowcmd.settle_stop` does it for a
+stop). `end_key` names the end, so the record of an earlier end counts for no later one. `reportline`
+gives the line.
+
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
@@ -50,6 +55,8 @@ STOPPED = ('failed', 'blocked')  # the states of a story that ended with no merg
 CONFLICT_STATES = ('blocked', *WORK_LEFT)  # the states in which a merge conflict is active
 FINAL = 'final'  # the field of flow.json with the draft state that the driver gave the final request
 DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
+LINE = 'report_line'  # the field of flow.json with the record of the line about the final report
+DUE = 'due'  # its first `state`: the chat did not get the line (`reportline` has the other ones)
 
 
 def conflicted(step):
@@ -174,6 +181,26 @@ def write_stories(flow):
 
 # the end of a flow -------------------------------------------------------------------------------
 
+def ended_at(info):
+    """The recorded end of a flow that is done, stopped or paused, else None."""
+    ends = {DONE: info.get('done_at'), 'stopped': (info.get('stop') or {}).get('stopped'),
+            'paused': (info.get('halt') or {}).get('t')}
+    return ends.get(info.get('state'))
+
+
+def end_key(info):
+    """The name of the end of a done or stopped flow, such as `done:1797415250.75`. A flow that opens
+    again and ends again has another one. None for each other flow: a pause is no end."""
+    state = info.get('state')
+    return f'{state}:{ended_at(info) or 0}' if state in (DONE, 'stopped') else None
+
+
+def owe_line(info):
+    """In info (flow.json, the caller writes it with the end state): the chat gets the line about the
+    final report of this end."""
+    info[LINE] = {'key': end_key(info), 'state': DUE, 't': now()}
+
+
 def live_sessions(flow):
     return [s['session'] for s in flow_sessions(flow) if s['alive']]
 
@@ -224,6 +251,7 @@ def close(info, why, by='autopilot', published=None):
         info.update(state=DONE, done_at=now(), ends=(info.get('ends') or 0) + 1,
                     result=INCOMPLETE if open_problems(info, published) else COMPLETE)
         cleanwatch.begin(info)
+        owe_line(info)
         note(info['flow'], 'the flow is done', why, by)
     return None
 
@@ -317,7 +345,8 @@ def reopen(flow):
     info = load_flow(flow)
     if info and flow_finished(info):
         t = now()
-        for key in ('result', cleanwatch.FIELD):  # they were of the end before this question
+        # they were of the end before this question; the next end gets its own report line
+        for key in ('result', 'reported', cleanwatch.FIELD):
             info.pop(key, None)
         write_json(flow_file(flow), dict(info, state='active', reopened=t, updated=t))
         note(flow, 'the flow is open again', 'a new question comes in it')
@@ -337,7 +366,8 @@ def done_by_hand(flow):
         if why:
             raise FlowError(f'flow {flow} cannot be done now: {why}')
     return {'flow': flow, 'state': DONE,
-            'next': 'write the final report, if it is not written; start no new watcher'}
+            'next': f'run AP flow next --flow {flow} one time: it gives the last news and ends at '
+                    'once'}
 
 
 def mark_flow(flow):

@@ -25,8 +25,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
-    reportfacts, reportgroup, reportwork, termhead, termreport, termtext, termwatch)
+    cli, common, conductlaunch, conductrec, flowcmd, flowgroup, flows, flowwatch, gate, questions,
+    report, reportfacts, reportwork, termhead, termreport, termtext, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_termlease import LeaseCase  # noqa: E402
@@ -1318,11 +1318,11 @@ class Ends(WatcherCase):
 
     def test_an_epic_with_work_goes_on_after_a_failed_story(self):
         self.epic('running', s1='failed', s2='running')
-        self.assertEqual(reportgroup.unfinished(self.flow), {})
+        self.assertEqual(flowgroup.unfinished(self.flow), {})
         conductrec.update(self.flow, state='done')  # an older conductor left the flow active
-        self.assertEqual(reportgroup.unfinished(self.flow), {'1': 'failed', '2': 'running'})
+        self.assertEqual(flowgroup.unfinished(self.flow), {'1': 'failed', '2': 'running'})
         self.make_session(self.flow, 's1')  # the user resumed the run
-        self.assertEqual(reportgroup.unfinished(self.flow), {})
+        self.assertEqual(flowgroup.unfinished(self.flow), {})
 
     def test_a_second_interrupt_does_not_stop_the_end_of_the_lease(self):
         class Impatient(threading.Thread):
