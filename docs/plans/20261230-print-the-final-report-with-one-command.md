@@ -137,26 +137,26 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 
 **Files:**
 - Create: `cli/autopilot_driver/reportgroup.py`, `tests/test_autopilot_reportgroup.py`
-- Modify: `cli/autopilot_driver/cli.py`, `report.py`, `termreport.py`, `termwatch.py`, `statustext.py`
-- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout, "The Terminal Flow")
-- Modify: `tests/test_autopilot_termwatch.py`, `scripts/run_tests.py` (only when the new file needs `INTEGRATION`)
+- Modify: `cli/autopilot_driver/cli.py`, `termreport.py`, `termwatch.py`, `statustext.py`, `mirror.py`, `idlewake.py`, `termhead.py`, and the module notes of `termtext.py`, `endpass.py` and `flowlist.py`
+- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout, "The Terminal Flow", "The end pass")
+- Modify: `tests/test_autopilot_termwatch.py`, `tests/test_autopilot_report.py`. The new test file starts no process, so it is a unit file
 
-- [ ] `reportgroup`: find the flows of the repository (state folder and mirror), their run times and whether each one runs. Make the group of a flow as "Decisions" says, with its end time fallback and with the priority of a saved end state
-- [ ] One function of `reportgroup` gives the complete output text of `--text` and `--group`. It includes the unfinished stories of an ended epic with the requeue command (move `unfinished` there), and it writes `autopilot` for `AP` (move `CHAT_COMMAND_RE` to `termreport`)
-- [ ] `--text`: restore lost records, run `endpass.look` for the named flow, print the report of the flow. When other flows of the group run, add one line below `Result` that names them
-- [ ] `--group`: print the report of each flow of the group that does not run, oldest first, with a separator line. Name the flows that run in one line. A group of one flow gives one report
-- [ ] `endpass.look` runs only for the flow that the user names: it can start a process that publishes work. For each other flow of the group, only restore and read records
-- [ ] Tasks 3 to 5 write no `AP report --text` and no `AP report --group` in a file of `plugin/`: Task 6 adds them with the contract entry
-- [ ] A flow whose records cannot make a report gives one short line, also a flow with no readable `flow.json` that its session records place here
-- [ ] Move `restore_lost` to a module that `statustext` and `reportgroup` can both import
-- [ ] `termwatch.finish` prints the text of the command that the line at the end names (`--group` or `--text`), with the same function. It adds no story list of its own. It marks only its own flow
-- [ ] Test that the terminal and the command give the same complete text for an incomplete epic, also its unfinished stories and its commands
-- [ ] Test that the last two flows both end (`done`) before either conductor exits: both get a full report, and neither one is named as a flow that runs
-- [ ] Test that a stale flow with no saved end, between two separate groups, does not join them
-- [ ] Test that a group report starts no recovery and no host operation for another flow
-- [ ] Tests: two flows that overlap and end at different times, one of them reported before; two flows that did not overlap (one report only); a third flow that links two; one flow that still runs; one flow with missing records; a stopped and an incomplete flow of the group; a flow of another repository
-- [ ] Terminal tests: a stopped flow, a failed end and an older flow with missing records
-- [ ] Run the unit run and the slow files `tests.test_autopilot_termwatch`, `tests.test_autopilot_termflow`, `tests.test_autopilot_report`, `tests.test_plugin_contract`
+- [x] `reportgroup`: find the flows of the repository (state folder and mirror), their run times and whether each one runs. Make the group of a flow as "Decisions" says, with its end time fallback and with the priority of a saved end state
+- [x] One function of `reportgroup` gives the complete output text of `--text` and `--group`. It includes the unfinished stories of an ended epic with the requeue command (move `unfinished` there), and it writes `autopilot` for `AP` (move `CHAT_COMMAND_RE` to `termreport`)
+- [x] `--text`: restore lost records, run `endpass.look` for the named flow, print the report of the flow. When other flows of the group run, add one line below `Result` that names them
+- [x] `--group`: print the report of each flow of the group that does not run, oldest first, with a separator line. Name the flows that run in one line. A group of one flow gives one report
+- [x] `endpass.look` runs only for the flow that the user names: it can start a process that publishes work. For each other flow of the group, only restore and read records
+- [x] Tasks 3 to 5 write no `AP report --text` and no `AP report --group` in a file of `plugin/`: Task 6 adds them with the contract entry
+- [x] A flow whose records cannot make a report gives one short line, also a flow with no readable `flow.json` that its session records place here
+- [x] Move `restore_lost` to a module that `statustext` and `reportgroup` can both import. It is in `mirror.py`, with `restore_session` for the lost log and state of one session
+- [x] `termwatch.finish` prints the text of the command that the line at the end names (`--group` or `--text`), with the same function. It adds no story list of its own. It marks only its own flow
+- [x] Test that the terminal and the command give the same complete text for an incomplete epic, also its unfinished stories and its commands
+- [x] Test that the last two flows both end (`done`) before either conductor exits: both get a full report, and neither one is named as a flow that runs
+- [x] Test that a stale flow with no saved end, between two separate groups, does not join them
+- [x] Test that a group report starts no recovery and no host operation for another flow
+- [x] Tests: two flows that overlap and end at different times, one of them reported before; two flows that did not overlap (one report only); a third flow that links two; one flow that still runs; one flow with missing records; a stopped and an incomplete flow of the group; a flow of another repository
+- [x] Terminal tests: a stopped flow, a failed end and an older flow with missing records
+- [x] Run the unit run and the slow files `tests.test_autopilot_termwatch`, `tests.test_autopilot_termflow`, `tests.test_autopilot_report`, `tests.test_plugin_contract`
 
 ### Task 4: Give the report line in flow next, one time for each end
 

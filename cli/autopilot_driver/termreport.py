@@ -1,5 +1,5 @@
-"""The final report of a flow as Markdown text: a fixed template, with no model call. `flow watch`
-prints it.
+"""The final report of a flow as Markdown text: a fixed template, with no model call. `reportgroup`
+prints it, for the command `report` and for the terminal watcher.
 
 It has the layout of "The Final Report" in `report.md`, in this order:
 
@@ -19,7 +19,7 @@ each value safe. A record can be missing or old: its place then has a short fixe
 the retry limits have no part here: they are in the JSON of the report.
 
 Layer: this module imports `publish`, `reportwork`, `retry`, `termhead`, `termtext` and `timing`.
-`termwatch` imports it.
+`reportgroup` and `termwatch` import it.
 """
 import re
 
@@ -30,6 +30,8 @@ from .termhead import head_blocks, title
 from .termtext import ARROW, TITLE_LIMIT, brief, cell, clocks, cut, grid, joined, plain, where
 from .timing import NOT_ASKED
 
+# a command in a text for the chat: `AP` is the short name of the launcher in the skill
+CHAT_COMMAND_RE = re.compile(r'\bAP (?=(?:flow|resume|stop|question|design|publish|run|side) )')
 NAMES_SHOWN = 5  # names of checks or files of one problem
 MAKERS = {'agrouter': 'model router', 'ralphex': 'plan runner'}  # other makers keep their name
 # the start of a reason that the maker of the decision says already
@@ -156,9 +158,9 @@ def problem_lines(data):
                 (problem_row(problem, titles) for problem in found))
 
 
-def render(data, info):
+def render(data, info, note=''):
     """The final report as text. data: `report.report_data`; info: flow.json, which has the task and
-    the state of the flow."""
+    the state of the flow; note: a safe line for the place below the result."""
     flow = plain(data['flow'])
     parts = [('1. Decided without you', decision_lines(data)),
              ('2. Problems', problem_lines(data)),
@@ -167,7 +169,8 @@ def render(data, info):
              ('Backlog items added', backlog_lines(data)),
              ('4. Open items', open_lines(data, info))]
     lines = [f'# Autopilot report: {title(data, info)}']
-    for text in head_blocks(data, info, len(decisions(data))):
+    result, *head = head_blocks(data, info, len(decisions(data)))
+    for text in filter(None, (result, note, *head)):
         lines += ['', text]
     for name, body in parts:
         lines += ['', f'## {name}', *body]

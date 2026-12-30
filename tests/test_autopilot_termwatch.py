@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     cli, common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
-    reportfacts, reportwork, termhead, termreport, termtext, termwatch)
+    reportfacts, reportgroup, reportwork, termhead, termreport, termtext, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_termlease import LeaseCase  # noqa: E402
@@ -504,7 +504,7 @@ class TerminalReport(unittest.TestCase):
     def test_each_command_of_an_action_is_one_of_the_terminal(self):
         for command in ('flow requeue', 'design publish', 'resume', 'publish', 'run', 'side done'):
             with self.subTest(command):
-                self.assertEqual(termwatch.CHAT_COMMAND_RE.sub('autopilot ', f'AP {command} x'),
+                self.assertEqual(termreport.CHAT_COMMAND_RE.sub('autopilot ', f'AP {command} x'),
                                  f'autopilot {command} x')
 
     def test_the_final_request_says_why_it_is_a_draft_or_not(self):
@@ -1259,7 +1259,7 @@ class Ends(WatcherCase):
             conductrec.update(self.flow, state='done')
         self.assertEqual(self.watch(end, lambda: None), 1)
         line = ('The epic ended, but these stories are not done: 2 (failed). Correct the cause, then '
-                f'queue a story again: autopilot design step <id> --flow {self.flow} --state queued')
+                f'queue a story again: `autopilot design step <id> --flow {self.flow} --state queued`')
         for text in ('# Autopilot report: add users\n\n**Result:** partly done · ',
                      '**Pull request:** not published\n', '| Story 2: Web | failed | ', line,
                      '**Next step:** Correct the cause of each story that is not done'):
@@ -1269,13 +1269,60 @@ class Ends(WatcherCase):
         self.assertEqual(self.watch(), 1)  # the next watch
         self.assertIn(line, self.text())
 
+    def printed(self, flow, option):
+        """What the command prints for the flow."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(['report', '--flow', flow, option])
+        return out.getvalue()
+
+    def test_the_terminal_and_the_command_give_the_same_text(self):
+        """The first line of the report must be there too: an old flow has fewer records."""
+        steps = {'1': {'title': 'Api', 'state': 'done', 'depends_on': []},
+                 '2': {'title': 'Web', 'state': 'failed', 'reason': 'no Redis', 'depends_on': ['1']},
+                 '3': {'title': 'Mail', 'state': 'blocked', 'blocked_by': ['2']}}
+        old = {'flow': None, 'state': 'done'}
+        for name, code, first, fields in (
+                ('an incomplete epic', 1, 'partly done', {
+                    'kind': 'complex', 'state': 'done', 'result': 'incomplete', 'steps': steps}),
+                ('a stopped flow', 1, 'stopped (enough)', {
+                    'state': 'stopped', 'stop': {'reason': 'enough', 'stopped': self.clock}}),
+                ('a failed end', 1, 'failed', {'state': 'done', 'result': 'incomplete'}),
+                ('an older flow with missing records', 0, 'done', old)):
+            with self.subTest(name):
+                self.flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+                self.folder, self.screen = common.flow_dir(self.flow), Screen()
+                if fields is old:
+                    common.write_json(self.folder / 'flow.json', dict(old, flow=self.flow))
+                else:
+                    self.edit_flow_json(self.flow, **fields)
+                text = self.printed(self.flow, '--text')
+                self.assertIn(f'\n\n**Result:** {first} · ', text)
+                self.assertEqual(self.watch(), code)
+                self.assertEqual(self.text(), f'\n{text}\n')
+                self.assertEqual('these stories are not done: 2 (failed), 3 (blocked)' in text,
+                                 'steps' in fields)
+
+    def test_the_last_flow_of_a_group_prints_each_report_and_marks_only_itself(self):
+        first, start = self.flow, self.clock
+        self.flow = flows.start_flow('simple', 'add users', str(self.repo))['flow']
+        self.folder = common.flow_dir(self.flow)
+        self.edit_flow_json(first, state='done', done_at=start + 50)
+        self.edit_flow_json(self.flow, state='done', done_at=start + 60)
+        text = self.printed(self.flow, '--group')
+        self.assertEqual(text.count('# Autopilot report: '), 2)
+        self.assertEqual(self.watch(), 0)
+        self.assertEqual(self.text(), f'\n{text}\n')
+        self.assertTrue(flows.load_flow(self.flow)['reported'])
+        self.assertNotIn('reported', flows.load_flow(first))
+
     def test_an_epic_with_work_goes_on_after_a_failed_story(self):
         self.epic('running', s1='failed', s2='running')
-        self.assertEqual(termwatch.unfinished(self.flow), {})
+        self.assertEqual(reportgroup.unfinished(self.flow), {})
         conductrec.update(self.flow, state='done')  # an older conductor left the flow active
-        self.assertEqual(termwatch.unfinished(self.flow), {'1': 'failed', '2': 'running'})
+        self.assertEqual(reportgroup.unfinished(self.flow), {'1': 'failed', '2': 'running'})
         self.make_session(self.flow, 's1')  # the user resumed the run
-        self.assertEqual(termwatch.unfinished(self.flow), {})
+        self.assertEqual(reportgroup.unfinished(self.flow), {})
 
     def test_a_second_interrupt_does_not_stop_the_end_of_the_lease(self):
         class Impatient(threading.Thread):

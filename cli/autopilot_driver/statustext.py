@@ -68,7 +68,7 @@ def cmd_status(args):
         else:
             selected = open_flows()
         for flow in selected:
-            restore_lost(flow)  # first: the look reads conductor.json
+            mirror.restore_lost(flow)  # first: the look reads conductor.json
             endpass.look(flow)  # before the read: a flow that this look ends shows as done
         metas = functools.cache(guard.session_metas)  # after each restore: one read for all flows
         blocks = []
@@ -97,19 +97,6 @@ def open_flows():
             continue
         found.append((info.get('created') or 0, flow))
     return [flow for _, flow in sorted(found, reverse=True)]
-
-
-def restore_lost(flow):
-    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
-    folder only. A lost session must be back before the chain of resumed sessions is read, else an
-    older session of the chain shows."""
-    folder = common.flow_dir(flow)
-    # the flow log first: each later restore writes a line into it, and a new short log would hide
-    # the rules and the decisions of the mirror
-    for name in ('decisions.jsonl', conductrec.RECORD, side.RECORD):
-        if not (folder / name).is_file():
-            common.on_lost(folder / name)
-    common.on_sessions(flow)
 
 
 def render(flow, metas=None):
@@ -259,10 +246,7 @@ def _session_folder(session, metas):
     """The folder of the newest session of the chain of session: a resume makes a new one, and a
     held flow has no conductor that records it. Its lost files come back from the mirror."""
     folder = common.state_root() / 'sessions' / guard.newest(session, metas())
-    # the log first: each later restore writes a line into it, and a log with a line stays
-    for name in ('decisions.jsonl', 'state.json'):
-        if not (folder / name).is_file():
-            common.on_lost(folder / name)
+    mirror.restore_session(folder)
     return folder
 
 

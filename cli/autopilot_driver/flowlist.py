@@ -8,7 +8,8 @@ A flow is active (`flow_activity`) while it has an active claim, an open questio
 story with work left. A `done` flow has no activity. A `paused` flow has none too: its questions wait,
 and only the owner goes on with it.
 
-Layer: it imports `common`, `flowdone` and `flows`. `hooks` and `cli` import it.
+Layer: it imports `common`, `flowdone` and `flows`. `hooks`, `reportgroup`, `statustext` and
+`cli` import it.
 """
 from pathlib import Path
 

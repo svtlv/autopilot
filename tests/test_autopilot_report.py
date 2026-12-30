@@ -23,7 +23,7 @@ from test_autopilot_flows import FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     account, askdeadline, chataccount, cicommit, cleanfacts, cli, common, conductrec, epicstory,
     flowclean, flows, questions, removal, report, reportfacts, retry, routerlog, side, termreport,
-    termwatch, timing)
+    timing)
 
 
 class FlowReport(FlowRepo):
@@ -595,7 +595,7 @@ class CleanUp(FlowRepo):
         found = [shlex.split(text) for text in AP_RE.findall(action)]
         for argv in found:
             cli.build_parser().parse_args(argv)
-        self.assertNotIn('AP ', termwatch.CHAT_COMMAND_RE.sub('autopilot ', action))
+        self.assertNotIn('AP ', termreport.CHAT_COMMAND_RE.sub('autopilot ', action))
         return found
 
     def test_each_reason_code_has_a_text_and_a_step_with_a_command(self):

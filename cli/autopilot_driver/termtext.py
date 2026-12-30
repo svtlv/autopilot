@@ -9,7 +9,7 @@ takes out each character that can control a terminal, and `cell` escapes what Ma
 No command, action of the user, link or path is cut (`cell` with no limit, and `cut`).
 
 Layer: it imports `cleanfacts`, `conductrec`, `epicexplain`, `epicstory` and `simplestory`. `termhead`,
-`reportwork`, `termreport`, `termwatch` and `statustext` import it.
+`reportwork`, `termreport`, `reportgroup`, `termwatch` and `statustext` import it.
 """
 import re
 
