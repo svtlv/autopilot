@@ -115,15 +115,15 @@ questions, side ───┘
 - Modify: `cli/autopilot_driver/data/VERSION`
 - Modify: `tests/test_plugin_contract.py`, `tests/test_plugin_find_cli.py`
 
-- [ ] Rewrite "The Status of All Stories": run `AP --version` first. With CLI 1.4.0 or newer, run `AP status --flow <flow>` (or `AP status` for all open flows) and show its text as it is
-- [ ] With an older CLI, show the upgrade step of `install.md`. Do no manual status work
-- [ ] Keep the example and the rule table as the description of the output
-- [ ] In `SKILL.md`, keep the pointer to this section and remove any text that tells the chat to build the layout
-- [ ] Add a `run` entry to `CONTRACT` for `status --flow`, and add `status` to `RUN_COMMANDS`. Add a text step (`text=True`) for it, as `flow next` has. The fields of the entry are fixed words of the output of the flow of the test scene
-- [ ] In `tests/test_plugin_find_cli.py`, add the check that each instruction for `AP status` has `AP --version` and `1.4.0` before it, with an exception for `driver.md`
-- [ ] Set `VERSION` to 1.4.0 if it is still 1.3.0. Do not change `cli-versions.json`
-- [ ] Set the plugin version to 2.23.0, or to the next free number
-- [ ] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`. Both must pass before task 4
+- [x] Rewrite "The Status of All Stories": run `AP --version` first. With CLI 1.4.0 or newer, run `AP status --flow <flow>` (or `AP status` for all open flows) and show its text as it is
+- [x] With an older CLI, show the upgrade step of `install.md`. Do no manual status work
+- [x] Keep the example and the rule table as the description of the output
+- [x] In `SKILL.md`, keep the pointer to this section and remove any text that tells the chat to build the layout
+- [x] Add a `run` entry to `CONTRACT` for `status --flow`, and add `status` to `RUN_COMMANDS`. Add a text step (`text=True`) for it, as `flow next` has. The fields of the entry are fixed words of the output of the flow of the test scene
+- [x] In `tests/test_plugin_find_cli.py`, add the check that each instruction for `AP status` has `AP --version` and `1.4.0` before it, with an exception for `driver.md`
+- [x] Set `VERSION` to 1.4.0 if it is still 1.3.0. Do not change `cli-versions.json`
+- [x] Set the plugin version to 2.23.0, or to the next free number
+- [x] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`. Both must pass before task 4
 
 ### Task 4: Verify acceptance criteria
 

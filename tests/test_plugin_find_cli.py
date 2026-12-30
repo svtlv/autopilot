@@ -2,9 +2,9 @@
 
 The finder keeps the safety rules of `toolcheck.lookup`: it never starts a file of the checkout. The
 first class runs one table of cases through both lookups. The second class runs the finder as a
-process with a fake `autopilot` in a temporary folder. The class `OlderCli` reads the documents of
-`plugin/skills/`: the finder accepts a CLI older than 1.3.0, so each instruction for a command of
-1.3.0 checks the version first.
+process with a fake `autopilot` in a temporary folder. The classes `OlderCli` and `OlderCliStatus` read the
+documents of `plugin/skills/`: the finder accepts a CLI older than 1.3.0 or 1.4.0, so each
+instruction for a command of one of these versions checks the version first.
 
 Each folder comes from `tempfile.mkdtemp`. The fake CLI is a script with a `#!` line, or an
 `autopilot.cmd` on Windows. No test starts a real CLI of the user: the process of the finder has a
@@ -627,6 +627,63 @@ class OlderCli(unittest.TestCase):
         text = f'## One\n{check}go.\n## Two\n```\n# flow pause\n```\n'
         self.assertEqual([(title, late(body)) for title, body in sections(text) if late(body)],
                          [('Two', ['flow pause'])])
+
+
+# `AP status` came with 1.4.0. The second form is a row of a command table.
+STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b')
+STATUS_CHECK = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
+STATUS_OLDER = (*OLDER, '1.3.0')
+STATUS_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
+
+
+def late_status(body):
+    """The offsets of the instructions for `AP status` with no version check before them."""
+    return [m.start() for m in STATUS.finditer(body)
+            if not all(pattern.search(body, 0, m.start()) for pattern in STATUS_CHECK)]
+
+
+def status_sections():
+    """{(file, title): body} of each section with an instruction for `AP status`."""
+    return {(name, title): body for name, text in documents()
+            for title, body in sections(text) if STATUS.search(body)}
+
+
+class OlderCliStatus(unittest.TestCase):
+    """The command `status` with a CLI that the finder accepts and that is older than 1.4.0."""
+
+    def instructions(self):
+        found = {place: body for place, body in status_sections().items()
+                 if place not in STATUS_EXCEPTIONS}
+        self.assertIn(('autopilot/references/monitoring.md', 'The Status of All Stories'), found)
+        return found.items()
+
+    def test_each_instruction_has_its_version_check_before_it(self):
+        late = [' | '.join(place) for place, body in self.instructions() if late_status(body)]
+        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before `AP status`')
+
+    def test_each_version_rule_covers_the_older_accepted_versions(self):
+        for place, body in self.instructions():
+            gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
+            for version in STATUS_OLDER:
+                with self.subTest(file=place[0], section=place[1], version=version):
+                    self.assertTrue(gates)
+                    parsed = find_cli.parse_version(f'autopilot {version}')
+                    for gate in gates:
+                        clauses = find_cli.parse_range(f'>={gate}')
+                        self.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
+                    self.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
+                    self.assertIn('install.md', body, 'no upgrade step')
+
+    def test_each_exception_entry_is_used(self):
+        self.assertEqual(sorted(set(STATUS_EXCEPTIONS) - set(status_sections())), [])
+
+    def test_the_reader_finds_a_late_check(self):
+        check = 'Run `AP --version`. With CLI 1.4.0 or newer, '
+        self.assertEqual(late_status(check + 'run `AP status`.'), [])
+        self.assertTrue(late_status('Run `AP status`. Then ' + check))
+        self.assertTrue(late_status('Run `AP\n  status --flow F`.'))
+        self.assertTrue(late_status('| `status [--flow ID]` | the status |'))
+        self.assertFalse(late_status('Run `AP flow status --flow F`.'))
 
 
 if __name__ == '__main__':

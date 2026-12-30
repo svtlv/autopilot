@@ -311,14 +311,21 @@ orchestrator writes to the user.
 ### The Status of All Stories
 
 When the user asks for the status ("status of all stories", "how far is
-it?"), read `AP flow status --flow <flow>` and the plan of each running
-story. Answer always in this layout, also after a context compaction or in
-a new chat. Do not design another one.
+it?"), run `AP --version` first. With CLI 1.4.0 or newer, run the command of
+this table and show its text as it is, also after a context compaction or in
+a new chat. Do not change the layout and do not design another one.
 
-Name each side task under the stories table, with the id, the state and the
-work place (`s1 · running · worktree`): read the `side` list of
-`AP flow status`. Leave the line out when the flow has no side task. Show no
-brief and no result text there ("Side Work" in `orchestrator.md`).
+| Request | Command |
+|---|---|
+| The status of the flow of this chat | `AP status --flow <flow>` |
+| The status of all open flows | `AP status` |
+
+With an older CLI, give the upgrade step of
+[install.md](../../autopilot-setup/references/install.md), "Autopilot CLI".
+Do no manual status work: read no record and no plan to make the layout.
+
+The command uses no model. It reads the saved records, and "Commands" in
+`driver.md` names the two cases in which it writes. The text has this layout:
 
 ````markdown
 2 of the 6 stories are done, and 2 are running. There are no open questions.
@@ -336,15 +343,17 @@ brief and no result text there ("Side Work" in `orchestrator.md`).
 3, 4, 5 ──▶ 6
 ```
 
-**Note:** Each arrow points to a story that waits for the story before it.
-Story 3 is the main blocker.
+**Note:** Each arrow points to a story that waits for the stories before it. Story 3 is the main blocker. Story 5 starts when a place opens.
 ````
 
 | Part | Rule |
 |---|---|
-| First line | The number of done and running stories, and the open questions. |
-| `#`, `Story` | Every story of the epic, in the order of its number. |
+| First line | The number of done and running stories, and the open questions. One more sentence for a paused, stopped or done flow. A flow with no story yet gives its stage and no table. |
+| `#`, `Story` | Every story of the epic, in the order of its number. A SIMPLE flow has one row. |
 | `State` | ✅ done, ▶ running (planning, running, merging), 🟢 ready, ⏳ waiting, ⛔ blocked, ❌ failed. |
 | `Now` | A few words: the pull request, `Task 3/8`, the review round, or the open dependencies (`needs 4`). |
-| Diagram | Only the stories that are left and their dependencies. Leave it out when one story is left. |
+| Side tasks | One line for each side task under the table: the id, the state and the work place (`s1 · running · worktree`). No brief and no result text ("Side Work" in `orchestrator.md`). |
+| Diagram | Only the stories that are left and their dependencies. It is left out when fewer than two stories are left. |
 | **Note:** | What the arrows mean, the main blocker and what starts next. |
+
+With more than one flow, a heading with the flow id is above each block.
