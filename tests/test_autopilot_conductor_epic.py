@@ -3202,6 +3202,12 @@ class ManualPublish(ProofCase):
                 (-9, '', False), (0, '', False), (0, 'Warning: no URL', False), (1, '', False),
                 (None, common.TIMED_OUT, False), (None, 'No such file or directory: gh', True),
                 (1, 'unexpected EOF\ncheck your internet connection', False),
+                (1, 'read tcp 10.0.0.2:5151->140.82.121.6:443: wsarecv: An existing connection was '
+                    'forcibly closed by the remote host.', False),
+                (1, 'read tcp 10.0.0.2:5151->140.82.121.6:443: read: connection timed out', False),
+                (1, 'http2: client connection lost', False),
+                (1, 'unexpected end of JSON input', False),
+                (1, 'dial tcp 140.82.121.6:443: connect: connection refused', True),
                 (1, f"Post {'x' * 400}: HTTP 502: {'y' * 400}", False),
                 (1, 'GraphQL: No commits between main and epic/x', True)):
             with self.subTest(code=code, out=out), \

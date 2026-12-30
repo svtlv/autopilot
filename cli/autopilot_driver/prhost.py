@@ -33,12 +33,12 @@ NO_ANSWER = 'no answer to the create of the pull request'  # a lost or late one:
 NO_RESULT = 'the create command gave no result'  # a signal, or no URL and no error text
 NO_ANSWER_RE = re.compile(
     r'context deadline exceeded|Client\.Timeout|i/o timeout|\bEOF\b|connection reset|broken pipe|'
+    r'(?:read|write) tcp |http2: |stream error: |end of JSON input|'  # Go: after the call went out
     + re.escape(common.TIMED_OUT) + '|' + re.escape(NO_RESULT), re.IGNORECASE)
 TEMPORARY_RE = re.compile(
     r'\bHTTP(?:/[\d.]+)? 5\d\d\b|returned error: 5\d\d\b'
     r'|Something went wrong while executing your query|Bad Gateway|Service Unavailable'
-    r'|Gateway Timeout|Internal Server Error|' + re.escape(LOOKUP_FAILED) + '|'
-    + re.escape(NO_ANSWER), re.IGNORECASE)
+    rf'|Gateway Timeout|Internal Server Error|{LOOKUP_FAILED}|{NO_ANSWER}', re.IGNORECASE)
 # the error of a host with no draft requests (gh), and of an old gh or glab with no such option
 NO_DRAFTS = ('Draft pull requests are not supported', 'unknown flag: --draft',
              'unknown flag: --undo')

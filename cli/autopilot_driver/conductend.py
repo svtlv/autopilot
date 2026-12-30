@@ -24,7 +24,8 @@ Rules (the end rule has its own in `conductover`):
   it gets its own CI record, its checks and its proof, then the conductor merges it (`resolution`).
 - After a publish to another request, a `ci-failed` decision that goes on ends first: no check of
   the old or the new request merges or blocks a story that its model still works on. Its end
-  `unrecovered` blocks the story.
+  `unrecovered` blocks the story. The stop answer of the user to its question comes before the result
+  of the new request (`stop_answer`), and checks that pass cancel the question.
 - A kill never does a step twice: `publish_run` and `merge_step` are journaled, each pass reads
   `flow.json` again, and a `done` story merges no more. Stage and CI record: one write.
 - Nothing is published over an open merge of the story worktree. A merge of the integration branch
@@ -89,7 +90,7 @@ from .conductasks import (  # the fixed texts and the problem of a missing proof
     solve_problems, write_problem)
 from .conductover import (  # the end rule; the callers of this module use its names here
     STAGES, SWITCH, all_ended, changes_open, conflicted, drop_ask, enabled, end_stage, ended,
-    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories)
+    finish, live_sessions, mark_ended, merged, recovered, renewed, solve_stories, stop_answer)
 
 CI, MERGE = conductfix.CI, conductfix.MERGE  # the events, and the `why` of their limit question
 BASE_FIRST = 'the story merges wait for the merge of the base into the epic branch'  # a note
@@ -203,8 +204,14 @@ def ci_stage(conductor, sid, step, story, info):
         return None  # the story or its request changed during the read: the next pass looks again
     result, url = entry['result'], story['ci']['url']
     fresh = result or (entry['polled'] or 0) >= began and not entry['offline']
-    if fresh and entry['cause'] == ciwait.OTHER_HEAD \
-            and conductpush.behind(flow, sid, step, story['run_session']):
+    pushed = fresh and entry['cause'] == ciwait.OTHER_HEAD \
+        and conductpush.behind(flow, sid, step, story['run_session'])
+    if pushed or result != 'failed':  # a new request: `fix` does not see the question any more
+        over = pushed or result in ciwait.MERGEABLE
+        q = stop_answer(flow, story, f'the checks of story {sid} need no fix now' if over else None)
+        if q:
+            return conductstop.stop_story(conductor, sid, f'{CI} decision stopped', q)
+    if pushed:
         return publish_again(flow, sid, story)  # a push of the user: no wait until `ci_wait` ends
     if result in ciwait.MERGEABLE:
         # a commit that a fix attempt left passed: its cycle is over

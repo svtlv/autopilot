@@ -498,7 +498,7 @@ def publish_epic(flow, body=None, title=None, close=True, draft=False):
     the writes of the stopped publish (`publishwrites`), then finds the moved
     design, the push (push_branch checks the remote) and the request (open_pr looks it up), so it
     moves the design once, pushes once and opens one request. With every story done and its
-    request open, a flow with no conductor record is done (`flowdone.close_epic`). A flow with one
+    request open, a flow with no open conductor record is done (`flowdone.close_epic`). A flow with one
     stays open, also by hand: its conductor closes it, only when the request can merge
     (`conductepic`). Such a publish by hand marks the flow `reopened` before it saves the request
     (`flowdone.keep_open`), so the watchdog keeps the conductor, also after a kill. The request is looked

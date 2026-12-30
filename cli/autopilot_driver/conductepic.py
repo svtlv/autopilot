@@ -67,7 +67,7 @@ Rules:
 - The flow is `done` only with a proof of the final request (`prhost.proof`): the publish saves it
   (`steps.publish_epic`), and the last look reads it again. A publish with no proof is a failed try, also
   when it has a request, and the last one asks `epic-user` with a text about the proof.
-- No publish ends a flow with a conductor record. The conductor passes `close=False` and closes the
+- No publish ends a flow with an open conductor record. The conductor passes `close=False` and closes the
   flow itself (`conductepicask.closed`, `flowend`). A manual `design publish` (`close=True`) only
   publishes (`flowdone.close_epic`): the gate still makes its last look and ends the flow. It ends the
   open question `epic-no-pr` (`conductepicask.opened_by_hand`), also when it did not end, so no

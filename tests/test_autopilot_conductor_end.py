@@ -703,6 +703,35 @@ class Checks(EndCase):
                 self.advance()
         self.assertEqual((self.states()['1'], self.merges), ('blocked', []))
 
+    def test_a_stop_answer_of_the_user_wins_over_the_checks_of_a_new_request(self):
+        for asks in (True, False):
+            with self.subTest(asks=asks):
+                if not asks:
+                    self.tearDown()
+                    self.doCleanups()
+                    self.setUp()
+                ref = self.fail_checks()
+                if asks:
+                    qid = self.model_asks_user(CI)
+                else:
+                    qid = self.model_gives_up(ref)
+                    self.advance()
+                self.replace_request()
+                self.checks_run()
+                self.assertIsNone(self.advance())  # the wait for the checks of the new request
+                self.choose(qid, 'Stop the story')
+                self.checks_pass()
+                self.assertEqual((self.advance() or {}).get('conductor'), 'stopped')
+                self.assertEqual((self.states()['1'], self.merges), ('running', []))
+
+    def test_the_passed_checks_of_a_new_request_end_the_open_question(self):
+        self.fail_checks()
+        self.model_asks_user(CI)
+        self.replace_request()
+        self.checks_pass()
+        self.assertIsNone(self.advance())
+        self.assertEqual((self.stage(), self.open_questions()), ('merge', []))
+
     def test_a_push_of_the_user_before_try_the_decision_again_starts_no_model(self):
         ref = self.fail_checks()
         qid = self.model_gives_up(ref)

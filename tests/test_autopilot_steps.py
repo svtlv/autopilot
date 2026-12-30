@@ -1298,6 +1298,13 @@ class HandProof(PublishRulesBase):
         self.assertEqual((out['flow_done'], info['state'], info['result'], self.creates()),
                          (True, 'done', 'complete', 1))
 
+    def test_a_flow_that_a_question_opened_after_its_end_is_done_again(self):
+        # `questions.add` opens flow.json only: the conductor of the record never runs again
+        conductrec.update(self.flow, state='done', step='done')
+        out, info = self.publish_with(), self.flow_json(self.flow)
+        self.assertEqual((out['flow_done'], info['state'], info['result']),
+                         (True, 'done', 'complete'))
+
 
 class FinalRequestGuard(PublishRulesBase):
     """The one guarded create of the final request: a create that a killed command left at work ends
