@@ -15,7 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import common, flows, reportgit  # noqa: E402
+from autopilot_driver import common, flows, reportgit, worktree  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
 EPIC = 'epic/users'
@@ -34,12 +34,16 @@ class ReportGit(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.counts = {'main': 3}  # the commits after each base; a base that is not here fails
+        self.owner = FLOW  # the owner mark of the epic branch
         self.info = {'flow': FLOW, 'repo': str(self.tmp), 'kind': 'complex', 'state': 'active',
                      'base_branch': 'main', 'epic': {'branch': EPIC}}
         self.write()
 
     def git(self, cmd, cwd=None, **_):
         self.assertEqual(cwd, str(self.tmp))
+        if cmd[1] == 'config':
+            self.assertEqual(cmd[2:], ['--get', worktree.owner_key(EPIC)])
+            return 0, self.owner
         base = cmd[3].split('..')[0]
         if base not in self.counts:
             return 128, ''
@@ -96,6 +100,21 @@ class ReportGit(unittest.TestCase):
         self.assertEqual(self.record(), SAVED)
         for flow in (None, 'flow-unknown'):  # a run outside a flow
             reportgit.save(flow)
+
+    def test_a_flow_that_another_flow_took_over_saves_nothing(self):
+        """Its record stays as it is, and the branch has the commits of the other flow too."""
+        other = 'flow-20260102-000000-abcd'
+        for saved in ({}, dict(SAVED, commits=2)):
+            for owner, taker in ((other, None), (FLOW, other)):
+                with self.subTest(saved=bool(saved), owner=owner, taker=taker):
+                    self.owner = owner
+                    self.write(taken_over=taker, report_git=dict(saved, t=1.0) if saved else None)
+                    reportgit.save(FLOW)
+                    self.assertEqual(self.record(), saved)
+        self.owner = FLOW
+        self.write(taken_over=None)
+        reportgit.save(FLOW)
+        self.assertEqual(self.record(), SAVED)
 
     def test_a_flow_with_no_work_saves_nothing(self):
         for fields in ({'epic': {}}, {'kind': 'simple', 'epic': None}):

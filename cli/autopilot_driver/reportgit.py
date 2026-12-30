@@ -15,12 +15,14 @@ flow that goes on reads Git first, because its record can be of an earlier point
 Rules:
 - A failed read or a count of zero is no answer. It never replaces a saved count.
 - `save` never raises: no end of a flow and no clean-up waits for the report.
+- A flow that another flow took over saves nothing (`steps.owner_problem`): its record stays as it
+  is, and the branch has the commits of the other flow too.
 - The base is the local branch or its copy of the remote: the one that leaves fewer commits. The epic
   gate merges the base of the remote, and an older local branch would count the commits of others.
 
-Layer: it imports `common`, `flows` and `place`. `flowclean`, `flowcmd` and `report` import it.
+Layer: it imports `common`, `flows`, `place` and `steps`. `flowclean`, `flowcmd` and `report` import it.
 """
-from . import common, flows, place
+from . import common, flows, place, steps
 
 FIELD = 'report_git'  # of flow.json
 FACTS = ('branch', 'base', 'commits', 'diffstat')  # its fields beside the time `t`
@@ -69,9 +71,11 @@ def save(flow):
     """Save the count of the flow. The caller holds no `flow.lock`."""
     try:
         info = flows.load_flow(flow)
-        work = work_of(info) if info else None
+        if info is None or steps.owner_problem(info):
+            return
+        work = work_of(info)
         found = read(info['repo'], *work, remote_of(info)) if work else None
-        saved = (info or {}).get(FIELD) or {}
+        saved = info.get(FIELD) or {}
         if found and any(saved.get(key) != found[key] for key in FACTS):
             with flows.edit_flow(flow) as fresh:
                 fresh[FIELD] = {**found, 't': common.now()}

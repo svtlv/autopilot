@@ -225,8 +225,11 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 
 ### Task 7: Verify acceptance criteria
 
-- [ ] Check that `AP report --text` prints a full report from test records, and that both paths of the line at the end have a passing test
-- [ ] Check each test of the group: overlap with one reported flow, no overlap, a flow that still runs, missing records
-- [ ] Run `python3 scripts/run_tests.py --all` one time. When a test fails, fix it and run only its file again
-- [ ] Run `python3 scripts/validate_plugins.py`
-- [ ] Move this plan to `docs/plans/completed/`
+**Files:**
+- Modify: `cli/autopilot_driver/reportgit.py`, `plugin/skills/autopilot/references/driver.md` (Code Layout), `tests/test_autopilot_reportgit.py`
+
+- [x] Check that `AP report --text` prints a full report from test records, and that both paths of the line at the end have a passing test. The command also ran as a real process in a temporary folder
+- [x] Check each test of the group: overlap with one reported flow, no overlap, a flow that still runs, missing records
+- [x] Run `python3 scripts/run_tests.py --all` one time. When a test fails, fix it and run only its file again. Result: 3332 tests in 152 files, 4 red jobs. Two sessions used the 4 cores at the same time, so the limit of 1200 seconds cut `test_autopilot_kill` (part 2), `test_autopilot_steps`, `test_autopilot_mirror` and `test_autopilot_epic_scenario` (known: `docs/backlog/20261224-test-time-limits-fail-under-load.md`). Each of them passed in split parts later. `test_autopilot_mirror` also found a real fault: a flow that another flow took over still saved `report_git`. Now `reportgit.save` asks `steps.owner_problem` first, so `reportgit` imports `steps` too
+- [x] Run `python3 scripts/validate_plugins.py`
+- [x] Move this plan to `docs/plans/completed/`. The plan runner does this move at the end of its run (`move_plan_on_completion`), as for the earlier plans: its reviews still read the plan here
