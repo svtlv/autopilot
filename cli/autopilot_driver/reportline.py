@@ -39,11 +39,15 @@ Rules:
   time and none of them runs now (`flowgroup.is_whole`), else `--text`.
 - `command` reads the records of each flow of the repository. Call it before the lock.
 - A terminal watcher takes no line: it prints the report itself. While it watches, no wake line goes out.
+- After `flow stop --after-task` the conductor exits, so with no chat no process ends the stop. The
+  pass of the watchdog ends it (`end_stop`), for a stop of the last 24 hours only. It restarts and
+  moves nothing.
 
 Layer: it imports `common`, `flowdone`, `flowgroup`, `flows`, `gitlock`, `idlewake`, `quotadisk`,
 `wake` and `wakeplan`. `flowwatch` and `watchdog` import it.
 """
 import contextlib
+import sys
 
 from . import common, flowdone, flowgroup, flows, gitlock, idlewake
 from .idlewake import SKIP
@@ -58,6 +62,7 @@ NEW_S = 24 * 3600  # an end with no record that is older gets no wake line
 LOCK_S = 2  # a path of the line waits this long for a lock of the flow: it can hold `watcher.lock`
 SETTLE_TRIES = 5  # the tries to write what became of a line
 CLEAN_S = 360  # `flow next` waits this long for a clean-up: more than one push of it
+STOP_S = 360  # the longest run of the `flow status` that ends a stop
 
 
 def record(info):
@@ -150,6 +155,23 @@ def hold(flow, info, sessions, t):
     return None if idlewake.online(sessions) else (WAIT, 'report line: the network is off', True)
 
 
+def stop_left(info, t):
+    """True for a flow that is `stopping` after a stop of the last 24 hours. An older stop gets no
+    end from the watchdog, so an upgrade sends no line for an old flow. info: flow.json or None."""
+    if not info or info.get('state') != 'stopping':
+        return False
+    at = epoch((info.get('stop') or {}).get('t'))
+    return bool(at) and t - at <= NEW_S
+
+
+def end_stop(flow):
+    """`flow status` makes a `stopping` flow `stopped` when no runner of it is left
+    (`flowcmd.settle_stop`), and that write owes the line."""
+    if not any(s['alive'] for s in flows.flow_sessions(flow)):
+        common.run_quiet([sys.executable, str(common.SCRIPT), 'flow', 'status', '--flow', flow],
+                         timeout=STOP_S)
+
+
 def claim(flow, key, t):
     """Write `pending` before the wake line goes out: flow.json with it, or None when the line is not
     due any more. The caller holds `watcher.lock`."""
@@ -176,6 +198,13 @@ def send_line(flow, info, call):
 def pass_flow(flow, sessions, t):
     """The pass of one flow: (action, reason, work), or None for a flow that gets no wake line."""
     info = flows.load_flow(flow)
+    if stop_left(info, t):
+        if watched(flow):
+            return SKIP, 'a chat watches it', True
+        end_stop(flow)
+        info = flows.load_flow(flow)
+        if stop_left(info, t):
+            return WAIT, 'report line: the stop is not at its end', True
     owed = wake_due(info, t) if info else None
     if not owed:
         return None
@@ -223,13 +252,13 @@ def watch_pass(t, sessions):
 
 
 def has_work(t, skip=()):
-    """True when a flow can get a wake line now or later: the watchdog stays alive for it. It changes
-    nothing. skip: the keys whose last pass failed."""
+    """True when a flow can get a wake line now or later, or has a stop to end: the watchdog stays
+    alive for it. It changes nothing. skip: the keys whose last pass failed."""
     if wake_mode() == 'off':
         return False
     for flow in idlewake.by_flow(()):
         with contextlib.suppress(Exception, SystemExit):  # a damaged flow is no work
             info = flows.load_flow(flow)
-            if key(flow) not in skip and info and wake_due(info, t):
+            if key(flow) not in skip and info and (wake_due(info, t) or stop_left(info, t)):
                 return True
     return False

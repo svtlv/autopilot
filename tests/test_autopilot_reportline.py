@@ -498,6 +498,45 @@ class WakeLine(WakeCase):
         self.assertEqual(len(self.sent), 1)
 
 
+class StopAfterTask(WakeCase):
+    """`flow stop --after-task` with no chat: the conductor is gone, so the pass ends the stop."""
+
+    def stopping(self):
+        with flows.edit_flow(A) as info:
+            info['state'] = 'stopping'
+            info['stop'] = {'after_task': True, 'by': 'user', 'reason': None, 't': self.clock}
+
+    def status(self, argv, **kwargs):
+        """The fake `flow status`: its real stop step, in this process."""
+        self.statuses.append(argv[-3:])
+        flowcmd.settle_stop(argv[-1])
+        return 0, ''
+
+    def passes(self, live=False):
+        self.statuses = []
+        sessions = [{'session': 'run-1', 'alive': True}] if live else []
+        with mock.patch.object(common, 'run_quiet', self.status), \
+                mock.patch.object(reportline.flows, 'flow_sessions', lambda flow: sessions):
+            return reportline.pass_flow(A, [], self.clock)
+
+    def test_the_pass_ends_the_stop_and_sends_the_line_when_the_runner_is_at_its_end(self):
+        self.stopping()
+        self.assertTrue(reportline.has_work(self.clock))
+        self.assertEqual(self.passes(live=True)[0], wakeplan.WAIT)
+        self.assertEqual((self.statuses, self.info()['state']), ([], 'stopping'))
+        self.assertEqual(self.passes()[0], wakeplan.SENT)
+        self.assertEqual(self.statuses, [['status', '--flow', A]])
+        self.assertEqual((self.info()['state'], self.info()['report_line']['state']),
+                         ('stopped', 'given'))
+
+    def test_an_old_stop_stays_as_it_is(self):
+        self.stopping()
+        self.clock += DAY + 1
+        self.assertFalse(reportline.has_work(self.clock))
+        self.assertIsNone(self.passes())
+        self.assertEqual((self.statuses, self.info()['state']), ([], 'stopping'))
+
+
 class WakeFails(WakeCase):
     """A line that reached nobody, and a kill."""
 

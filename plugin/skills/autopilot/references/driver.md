@@ -3879,6 +3879,7 @@ The record is the field `report_line` of `flow.json` (`flowdone.owe_line`, `repo
 | `--group` or `--text` | `--group` when more flows ran in the same time and none of the other ones runs now. Else `--text`, also when the records of another flow cannot be read (`reportline.command`) |
 | One line only | The one that gives the line tests `due` again under `watcher.lock`, and it writes the result under the same lock. The lock order is `watcher.lock`, then `flow.lock` |
 | A terminal watcher | It takes no line: it prints the report itself and marks the flow as reported. No wake line goes out while it watches |
+| `flow stop --after-task` with no chat | The conductor exits, so no process ends the stop. The pass of the watchdog runs `flow status` for a `stopping` flow with no live runner and a stop of the last 24 hours (`reportline.end_stop`). The flow becomes `stopped` and gets its line. The pass restarts and moves nothing |
 
 **The wake line.** `autopilot: report flow <flow> (it ended and no chat watches it): run <the
 report command>, show its text as it is, then run AP mark-reported --flow <flow>`. It goes to
