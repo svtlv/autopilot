@@ -383,9 +383,6 @@ class Command(StatusCase):
             cli.main(['status', *argv])
         return out.getvalue()
 
-    def files(self):
-        return {p: p.read_bytes() for p in self.state.rglob('*') if p.is_file()}
-
     def test_one_flow_prints_its_layout_with_no_heading(self):
         self.add()
         self.assertEqual(self.status(), statustext.render(FLOW))
@@ -393,8 +390,17 @@ class Command(StatusCase):
     def test_two_flows_print_both_layouts_the_newest_first(self):
         self.add(created=1)
         self.add(self.OTHER, created=2)
-        self.assertEqual(self.status(), f'## {self.OTHER}\n\n{statustext.render(self.OTHER)}\n'
-                                        f'## {FLOW}\n\n{statustext.render(FLOW)}')
+        block = '''\
+## {}
+
+0 of 1 story is done, and 1 is running. There are no open questions.
+
+| # | Story | State | Now |
+|---|---|---|---|
+| 1 | Story of {} | ▶ running | run |
+'''
+        self.assertEqual(self.status(), block.format(self.OTHER, 'beef') + '\n'
+                         + block.format(FLOW, 'abcd'))
 
     def test_a_held_flow_shows_and_a_done_flow_shows_only_when_named(self):
         self.add(state='paused')
@@ -460,17 +466,32 @@ class Command(StatusCase):
         with mock.patch.object(endpass, 'look', side_effect=end):
             self.assertIn('The flow is done.', self.status())
 
-    def test_a_flow_with_its_conductor_changes_no_record(self):
-        self.add()
-        self.conductor(s1={'stage': 'run', 'run_session': 'r1'})
-        self.session('r1', [task_start(1)])
-        self.question(1)
-        self.add(self.OTHER, state='paused')
-        before = self.files()
-        with mock.patch.object(conductlaunch, 'start') as start:
-            self.status()
+    def test_a_flow_with_its_conductor_changes_no_file_and_starts_only_git(self):
+        """No model, no host call and no record change: each file of the state folder, the
+        repository and the mirror stays, and `git` is the one program that starts."""
+        with mock.patch.dict(os.environ, {mirror.FENCE: str(self.tmp)}):
+            self.add()
+            self.conductor(s1={'stage': 'run', 'run_session': 'r1'})
+            self.session('r1', [task_start(1)])
+            self.question(1)
+            self.write(self.folder / 'side.json', {'tasks': {
+                's1': {'state': 'running', 'work': {'kind': 'none'}}}})
+            self.add(self.OTHER, state='paused')
+            self.assertTrue((self.git_dir / mirror.MIRROR_DIR / 'flows' / FLOW / 'flow.json')
+                            .is_file())  # the mirror is on
+
+            def files():
+                return {p: p.read_bytes() for p in self.tmp.rglob('*') if p.is_file()}
+            before = files()
+            with mock.patch.object(conductlaunch, 'start') as start, \
+                    mock.patch.object(subprocess, 'Popen', wraps=subprocess.Popen) as popen:
+                self.status()
+                self.status('--flow', FLOW)
+            self.assertEqual(files(), before)
         start.assert_not_called()
-        self.assertEqual(self.files(), before)
+        started = {Path((c.kwargs.get('args') or c.args[0])[0]).stem.lower()
+                   for c in popen.call_args_list}
+        self.assertEqual(started, {'git'})
 
 
 if __name__ == '__main__':

@@ -127,10 +127,10 @@ questions, side ───┘
 
 ### Task 4: Verify acceptance criteria
 
-- [ ] Check that the test with two flows prints the layout from test records
-- [ ] Check that the command starts no model, calls no host and makes no record change of its own. The only exceptions are `endpass.look` and the restore of a lost record from the mirror
-- [ ] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again
-- [ ] Run `python3 scripts/validate_plugins.py`
+- [x] Check that the test with two flows prints the layout from test records
+- [x] Check that the command starts no model, calls no host and makes no record change of its own. The only exceptions are `endpass.look` and the restore of a lost record from the mirror
+- [x] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again
+- [x] Run `python3 scripts/validate_plugins.py`
 
 ### Task 5: Update documentation
 

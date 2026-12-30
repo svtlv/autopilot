@@ -2,7 +2,7 @@
 
     `refused` in conductor.json, in an active flow (`due`)
         │   each check of the watchdog, `flow next`, `flow status`, `flow recover` and
-    │   `status` call `go_on`
+        │   `status` call `go_on`
         ▼
     a try is left? ── yes ──► the process `AP flow conduct --by end-pass` ──► the flow is `done`,
         │ no    ▲                    │ it ended before the flow did            `incomplete`
