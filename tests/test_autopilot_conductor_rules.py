@@ -1,4 +1,4 @@
-"""Story 11: the rules of the user for the conductor (`conductrules`).
+"""Story 11: the rules of the user (`flowrules`) and their answers (`conductrules`).
 
 Each test has its own temporary state folder. No test starts a conductor, a runner or a model.
 """
@@ -15,7 +15,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
-from autopilot_driver import common, conductrules  # noqa: E402
+from autopilot_driver import common, conductrules, flowrules  # noqa: E402
 from autopilot_driver.patterns import (  # noqa: E402
     REVIEW_ALL, REVIEW_APPLY_Q, REVIEW_EXTERNAL, REVIEW_NONE, REVIEW_PICK_Q, REVIEW_SAME,
     REVIEW_SKIP)
@@ -55,10 +55,10 @@ class Parse(TempCase):
     """rules, skip_review, skip_plan_review and reviewer."""
 
     def test_a_flow_with_no_log_has_no_rule(self):
-        self.assertEqual(conductrules.rules(FLOW), {})
-        self.assertFalse(conductrules.skip_review(FLOW))
-        self.assertFalse(conductrules.skip_plan_review(FLOW))
-        self.assertIsNone(conductrules.reviewer(FLOW))
+        self.assertEqual(flowrules.rules(FLOW), {})
+        self.assertFalse(flowrules.skip_review(FLOW))
+        self.assertFalse(flowrules.skip_plan_review(FLOW))
+        self.assertIsNone(flowrules.reviewer(FLOW))
 
 
 class ReviewAnswer(TempCase):

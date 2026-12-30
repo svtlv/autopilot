@@ -30,16 +30,13 @@ plan session of a story ─► open prompt ─► conductor
                                             │                  └─ no rule ─► event review-choice
                                             └─ a clarifying question ─► event plan-prompt
 
-run session of a story ─► failed ─► conductor
-                                      ├─ a limit in the external review and `rule: skip-review`
-                                      │     ─► the run starts again with no external review
-                                      └─ else ─► event run-failed ─┬─ AP resume ─► fixed
+run session of a story ─► failed ─► conductor ─► event run-failed ─┬─ AP resume ─► fixed
                                                                    └─ question ─► asked
 ```
 **Note:** the conductor answers a prompt from a rule of the user with no
-model. A decision model gets only the prompts and the failed runs that no
-rule settles. The answer of a `run-failed` question starts one more
-`run-failed` job that applies it.
+model. A decision model gets the prompts that no rule settles and each failed
+run. The answer of a `run-failed` question starts one more `run-failed` job
+that applies it.
 
 ```
 published story ─► conductor
@@ -304,9 +301,9 @@ limit and, in a follow-up job, the answer of the user.
 4. A long usage limit (the reset is hours away): do not wait in the model,
    and do not resume before the reset. Ask the user with the options `Resume
    after the reset` and `Stop the story`, and recommend `Resume after the
-   reset`. In this mode no chat resumes the run at the reset. A limit in the
-   external review with `rule: skip-review` never comes here: the conductor
-   starts the run again with no external review.
+   reset`. In this mode no chat resumes the run at the reset. The driver
+   itself ends a limited Codex review of a run, before the run fails. The
+   conductor starts no run again for a limit.
 5. A follow-up job: the event text holds the lines `The last decision asked:`
    and `The answer:`. Apply the answer: run `AP resume <session>`, or make the
    fix that the answer names and then resume. Do not ask the same question

@@ -142,7 +142,8 @@ def session_report(d, home=None):
         # clean-up removed the worktree: read its configs here
         meta = dict(meta, repo=home, removed=True)
     return meta, {
-        'session': d.name, 'kind': meta.get('kind'),
+        'session': d.name, 'kind': meta.get('kind'), 'story': meta.get('step'),
+        'no_review': st.get('no_review'),
         'target': shown_text(meta.get('target'), meta.get('repo')),
         'status': st.get('status'),
         'plan_file': shown_text(st.get('plan_file'), meta.get('repo')),
@@ -318,6 +319,7 @@ def report_data(flow, session=None):
     return {'flow': flow, 'sessions': sessions, 'decisions': decisions, 'timeouts': timeouts,
             'without_user': without_user, 'switches': switches, 'subagents': subagents,
             'side': side_rows(flow), **reportfacts.facts(flow, info),
+            'no_external_review': reportfacts.unreviewed(sessions),
             'limits': retry.rows(retry.repo_of(flow, metas[-1] if metas else None)),
             'git': git, 'waits': limit_waits(decisions), 'decision_starts': decision_starts(flow),
             **flow_parts(flow, info, linked)}

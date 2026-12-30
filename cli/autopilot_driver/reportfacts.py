@@ -8,6 +8,7 @@ checks.
     flow.json `no_request` ───────► no_request
     flow.json, conductor.json ────► result, pull_request, conflicts
     CI records of conductor.json ─► checks, ci_retries, required_left
+    session entries of the report ► no_external_review
 
 Note: each field comes from a record that the driver saved. This module reads no host and changes no
 record. Only `retry.problems` appends a note that a kill left pending.
@@ -80,6 +81,13 @@ def facts(flow, info):
             'conflicts': conflict_rows(rec, info), 'ci_retries': retry_rows(rec, info),
             'checks': check_rows(rec, info), 'checks_unread': simplestory.is_simple(info),
             'required_left': left, 'cleanup': cleanfacts.rows(info) if info else []}
+
+
+def unreviewed(sessions):
+    """{session, story, reason} of each run session of the report with no external review, in the
+    order of the sessions. story is None for a run of no story."""
+    return [{'session': s['session'], 'story': s['story'], 'reason': s['no_review']}
+            for s in sessions if s['kind'] == 'run' and s['no_review']]
 
 
 # the problems ------------------------------------------------------------------------------------

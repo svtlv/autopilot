@@ -17,7 +17,7 @@ A copy of the test with a fake runner that exits with code 1 one time after it r
 
 `ToTheEpicRequest` failed two times on 2026-12-24, on a computer with a load of 70 on 4 cores. One failure was on the commit `be39687`. The question was `The plan session ... ended with no plan that the runner can use`, one time for story 1 and one time for story 2. Two other runs on the same computer passed. The cause is not known, because the test prints no session events.
 
-`OneStorySpendsItsStarts` failed there too: two decisions of a prompt were missing. Its prompt timer is 2 seconds, so the timer probably took a prompt before the decision model started. With a timer of 20 seconds it passed. `LargerThanTheOldLimit` did not end in its 900 seconds.
+`OneStorySpendsItsStarts` failed there too: two decisions of a prompt were missing. Its prompt timer is 2 seconds, so the timer probably took a prompt before the decision model started. With a timer of 20 seconds it passed, and the test now uses this timer. `LargerThanTheOldLimit` did not end in its 900 seconds.
 
 ## Acceptance criteria
 

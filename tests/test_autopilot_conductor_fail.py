@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     changeresume, common, conductfail, conductheal, conductor, conductprompt, conductrec,
-    conductstop, conductstory, decide, flows, journal, questions, retry, simplestory)
+    conductstop, conductstory, decide, flows, journal, questions, retry, sessions, simplestory)
 import test_autopilot_conductor_story as story_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import timer_answer  # noqa: E402
 
@@ -230,9 +230,9 @@ class SimpleFlow(FailCase):
     def handle(self):
         """`conductfail.handle` for the failed run, as a stage of the flow calls it."""
         def refuse(*args):
-            raise AssertionError(f'no question and no new run: {args}')
+            raise AssertionError(f'no question: {args}')
         return conductfail.handle(self.conductor, self.SID, self.story(self.SID), self.run_id,
-                                  conductstory.state_of(self.run_id), refuse, refuse)
+                                  conductstory.state_of(self.run_id), refuse)
 
     def test_a_failed_run_gets_one_decision_and_its_resume_is_found(self):
         self.end(self.run_id, status='failed', last_error='the runner exited with code 1')
@@ -263,8 +263,8 @@ class SimpleFlow(FailCase):
         def handle():
             return conductfail.handle(
                 self.conductor, self.SID, self.story(self.SID), self.run_id,
-                conductstory.state_of(self.run_id), lambda why, session=None: asks.append(why),
-                None)
+                conductstory.state_of(self.run_id),
+                lambda why, session=None: asks.append(why))
         self.assertIsNone(handle())
         [ref] = self.refs(self.run_id, self.SID)
         qid = self.model_gives_up(ref)
@@ -392,31 +392,27 @@ class Asked(FailCase):
         self.assertEqual((len(self.refs(run)), len(self.run_failed())), (2, 2))
 
 
-class LimitRule(FailCase):
-    """A long limit in the external review: `rule: skip-review` starts the run again with no
-    external review; with no rule, or for a limit of another kind, `run-failed`."""
+class LongLimit(FailCase):
+    """A run that failed on a long limit gets `run-failed`, also with `rule: skip-review`: only the
+    supervisor ends a limited review, so the conductor starts no new run."""
 
-    def rule(self, text='rule: skip-review'):
-        common.log_decision(common.flow_dir(self.flow), kind='decision', by='user', text=text)
-
-    def test_a_reset_inside_the_wait_with_no_try_left_keeps_the_review(self):
-        self.fail_run(**dict(REVIEW_LIMIT, limit=dict(REVIEW_LIMIT['limit'], no_try=True)))
-        self.rule()
+    def test_a_long_review_limit_with_the_rule_gets_a_decision_and_no_new_run(self):
+        run = self.fail_run(**REVIEW_LIMIT)
+        common.log_decision(common.flow_dir(self.flow), kind='decision', by='user',
+                            text='rule: skip-review')
         self.advance()
-        self.assertEqual((self.story('1')['limit_rule'], len(self.run_failed())), (None, 1))
+        self.assertEqual((self.story('1')['run_session'], len(self.refs(run))), (run, 1))
+        self.assertIsNone(conductfail.newer_run(self.flow, '1', run))
 
-    def test_a_failed_restart_gives_the_run_start_question(self):
-        self.fail_run(**REVIEW_LIMIT)
-        self.rule()
-
-        def refuse(*args, **kwargs):
-            common.die('the setup gate refuses the run')
-        with mock.patch.object(story_tests.runcmd, 'start_run', refuse), \
-                story_tests.contextlib.redirect_stdout(story_tests.io.StringIO()):
-            self.advance()
-        [q] = self.story_asks()
-        self.assertIn('could not start the run of story 1', q['question'])
-        self.assertIsNone(self.story('1')['limit_rule'])
+    def test_a_recovery_of_a_limit_rule_run_of_an_older_cli_keeps_its_flag(self):
+        self.to_run('1')
+        opened = {'data': {'cli_args': [sessions.NO_REVIEW]}}
+        with mock.patch.object(conductstory, 'start_run', return_value='r9') as start:
+            conductstory.recover_run(mock.Mock(flow=self.flow), '1', {}, self.story('1'),
+                                     {}, opened, None)
+        self.assertEqual(start.call_args[0][5], [sessions.NO_REVIEW])
+        self.assertEqual((self.story('1')['run_session'], self.story('1')['limit_rule']),
+                         ('r9', 'r9'))
 
 
 if __name__ == '__main__':

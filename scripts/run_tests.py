@@ -128,6 +128,8 @@ INTEGRATION = (
     'test_autopilot_decision_ends',
     'test_autopilot_decision_read',
     'test_autopilot_finalpr',
+    'test_autopilot_flow_pause',
+    'test_autopilot_flow_resume',
     'test_autopilot_publish_retry',
     'test_autopilot_recover',
     'test_autopilot_report',

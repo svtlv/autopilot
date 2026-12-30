@@ -212,6 +212,30 @@ class Facts(FlowRepo):
         self.assertEqual(row['tries'], [reportfacts.clock(t) for t in (1000, 2000)])
         self.assertEqual(data['owner_actions'], [again, 'correct the checks'])
 
+    def test_it_lists_each_run_with_no_external_review(self):
+        limited = 'the codex limit lasts past usage_wait'
+        line = 'the runner ran with no external review'
+        for name, kind, step, reason in (
+                ('20261201-100000-run-0001', 'run', '1', limited),
+                ('20261201-100100-run-0002', 'run', '2', None),  # it had a review
+                ('20261201-100200-run-0003', 'run', None, line),
+                ('20261201-100300-plan-0004', 'plan', None, line)):
+            sdir = self.state / 'sessions' / name
+            sdir.mkdir(parents=True)
+            common.write_json(sdir / 'session.json', {
+                'kind': kind, 'target': 'docs/plans/p.md', 'repo': str(self.repo),
+                'flow': self.flow,
+                **({'step': step} if step else {})})
+            common.write_json(sdir / 'state.json', {
+                'status': 'done', **({'no_review': reason} if reason else {})})
+        data = self.facts()
+        self.assertEqual(data['no_external_review'], [
+            {'session': '20261201-100000-run-0001', 'story': '1', 'reason': limited},
+            {'session': '20261201-100200-run-0003', 'story': None, 'reason': line}])
+        shown = [termreport.session_line(s) for s in data['sessions'][:2]]
+        self.assertIn(f'no external review: {limited}', shown[0])
+        self.assertNotIn('no external review', shown[1])
+
     def test_a_stopped_or_stopping_flow_asks_only_to_resume_it(self):
         self.steps(s2={'state': 'blocked', 'pr': PR(2), 'published_sha': 'b2'})
         conductrec.update_commit(self.flow, 'b2', {'url': PR(2), 't': 1, 'result': None,

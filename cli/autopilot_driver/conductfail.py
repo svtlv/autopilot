@@ -1,12 +1,11 @@
-"""The failed runs of the story stages (Story 11): the `run-failed` decision and the limit rule.
+"""The failed runs of the story stages (Story 11): the `run-failed` decision.
 
 `conductstory` calls `handle` for the run session of a story that ended `failed` and that no
 newer run of the story replaced (`newer_run`). Each failed session gets this, once:
 
-    failed run ──► a long limit in the external review, and `rule: skip-review` in the log?
-        │              yes: the run of the same plan starts again with
-        │                   --external-review-tool=none (`limit_rule` names the new run)
-        ▼ no
+    failed run
+        │
+        ▼
     decision `run-failed` ──► fixed:   the model resumed the run (AP resume): the conductor
         │                              follows the newer run
         │                 ├─► asked:   the queue question waits; its answer starts one follow-up
@@ -21,9 +20,9 @@ newer run of the story replaced (`newer_run`). Each failed session gets this, on
     (`story_decision_starts`): one driver question (`Stop the flow`, `I resumed the run`),
     since no model can start now. The other stories keep their starts
 
-Note: the conductor takes no decision on a failed run itself. Only the rule of the user restarts
-a run with no model; each other case goes to a decision model or to the user. A stop answer of the
-user stops the flow. A timer or a cancel blocks this story only, and it ends the flow of a story that
+Note: the conductor takes no decision on a failed run itself and starts no run with no model. Each
+case goes to a decision model or to the user. A stop answer of the user stops the flow. A timer or
+a cancel blocks this story only, and it ends the flow of a story that
 no other story can replace (`conductstop.stop_story`). In a SIMPLE flow, a timer takes `Try again` one
 time. Then the failed run ends the flow, and `simpleend.publish_failed` publishes its work.
 
@@ -33,10 +32,8 @@ Rules:
   the driver question (`grant`, written with `save`). Each start looks for its decision first (a decision of the same
   subject after the last ref), so a kill between a start and the record write starts nothing
   twice.
-- An ended session keeps no `skip_external` (`supervisor/restore.py`: the state of a lost
-  supervisor only), so a resume would run the external review again. So the limit rule starts the
-  run again with the flag, once: a run that the rule started gets `run-failed` when it fails.
-- A long limit of another kind also gets `run-failed`: in this mode no chat resumes the run at
+- A long limit also gets `run-failed`: the supervisor alone ends a limited Codex review, before
+  the run fails (`supervisor/limits.py`). In this mode no chat resumes the run at
   the reset ("Long Limits" in `limits.md`), so the conductor would wait for ever.
 - `catch_up` advances the decision of each failed session that the story left (a newer run, a
   resume of the user or of the model, or the end of the story): its outcome is logged, and its
@@ -44,14 +41,13 @@ Rules:
   its answer now. It gets no new start (`abandon` of `decide.advance`).
 - A driver question has fixed text with ids only. Nothing goes through `wake.deliver`.
 
-Layer: it imports `common`, `conductprompt`, `conductrec`, `conductrules`, `conductstop`, `decide`,
-`decidebudget`, `decidetries`, `flows`, `guard`, `questions`, `sessions` and `simplestory`. `changerun`,
+Layer: it imports `common`, `conductprompt`, `conductrec`, `conductstop`, `decide`,
+`decidebudget`, `decidetries`, `flows`, `guard`, `questions` and `simplestory`. `changerun`,
 `changeresume`, `conductstart`, `conductstory`, `conductsimple` and `simpleend` import it.
 """
 from . import (
-    common, conductprompt, conductrec, conductrules, conductstop, decide, decidebudget,
-    decidetries, flows, guard, questions, simplestory)
-from .sessions import NO_REVIEW
+    common, conductprompt, conductrec, conductstop, decide, decidebudget, decidetries, flows,
+    guard, questions, simplestory)
 
 EVENT = 'run-failed'
 WHY = 'run-failed'             # the driver question of a story with no decision start left
@@ -150,14 +146,10 @@ def catch_up(flow, rec):
     return done
 
 
-def handle(conductor, sid, story, session, st, ask, restart):
+def handle(conductor, sid, story, session, st, ask):
     """The failed run session of story sid (`st`: its state). ask(why, session): the driver
-    question of the story; restart(extra): start the run of the story again with the extra runner
-    flags (its session id, or None). None to go on, else the result of the stop path."""
+    question of the story. None to go on, else the result of the stop path."""
     flow = conductor.flow
-    if long_limit(st) and not st['limit'].get('no_try') and st.get('phase') == REVIEW_PHASE \
-            and story['limit_rule'] != session and conductrules.skip_review(flow):
-        return limit_rule(flow, sid, session, restart)
     entry = entry_of(story, session)
     if not entry['refs']:
         return begin(flow, sid, session, st, entry, ask)
@@ -171,20 +163,6 @@ def handle(conductor, sid, story, session, st, ask, restart):
     if view.get('outcome') == 'asked':
         return asked(conductor, sid, session, st, entry, view, ask)
     return gave_up(conductor, sid, session, st, entry, view, ask)
-
-
-def limit_rule(flow, sid, session, restart):
-    """`rule: skip-review`: the run of the same plan starts again with no external review."""
-    new = restart([NO_REVIEW])
-    if new is None:
-        return None  # the start failed: the driver question of the story waits
-    conductrec.update_story(flow, sid, run_session=new, limit_rule=new)
-    common.log_decision(
-        common.flow_dir(flow), kind='decision', by='autopilot', session=new,
-        text=f'the run {session} of {simplestory.name_of(sid)} failed on a long usage limit in the '
-             f'external review: the run {new} starts again with {NO_REVIEW}',
-        reason='rule: skip-review (a rule of the user)')
-    return None
 
 
 def begin(flow, sid, session, st, entry, ask, after=None, **fields):

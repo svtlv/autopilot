@@ -9,8 +9,8 @@ stories of the epic. `conduct(conductor, rec, info)` is one pass of the step `st
          │              │        (conductprompt, kind PLAN),  (start_run)     end stages (Story 12)
          │              │        plan check of its plan file      │ failed
          │              ▼                 ▼                       ▼
-         │      driver question: Stop the flow, and    conductfail: the limit rule or a
-         │      Try again or Plan again                `run-failed` decision
+         │      driver question: Stop the flow, and    conductfail: a `run-failed`
+         │      Try again or Plan again                decision
          ▼
     a story that ended in flow.json (`conductend.ended`): stage `ended`
 
@@ -54,7 +54,7 @@ Rules:
 - In a rebuilt flow, each new run of a story needs the branch of the story in its folder, also
   after a plan session.
 - A failed or stopped run that no newer run of the story replaced (`conductfail.newer_run`) goes to
-  `conductfail`; a newer run (a resume, or a run of the limit rule) is followed.
+  `conductfail`; a newer run (a resume) is followed.
 - After each pass `conduct` sets the claim `driver` (`plan` while a story plans and no story runs,
   else `run`) and the watch leases of the newest plan or run session of each story.
 - The end rule (`conductend`): the record is `done` only when each story ended in `flow.json`.
@@ -80,7 +80,7 @@ from . import (
     changeapply, changecheck, conductanswer, conductasks, conductend, conductepic, conductfail,
     conductgiveup, conductheal, conductprompt, conductrec, conductstart, conductstop, decide,
     flowdone, flows, guard, plancmd, questions, runcmd, simplestory)
-from .sessions import REVIEW_ONLY
+from .sessions import NO_REVIEW, REVIEW_ONLY
 from .simplestory import name_of
 from .watch import answer_pending
 
@@ -370,8 +370,7 @@ def run(conductor, sid, step, story, rec, info):
             if first is None:
                 return None
         conductrec.update_story(flow, sid, run_session=first)
-    return watch_run(conductor, sid, story, rec, first, functools.partial(run_done, flow, sid),
-                     functools.partial(start_run, conductor, sid, step, story, info))
+    return watch_run(conductor, sid, story, rec, first, functools.partial(run_done, flow, sid))
 
 
 def run_done(flow, sid, session):
@@ -380,9 +379,9 @@ def run_done(flow, sid, session):
          'the run session ended done')
 
 
-def watch_run(conductor, sid, story, rec, first, done, restart):
+def watch_run(conductor, sid, story, rec, first, done):
     """Watch the run of the story that started with the session first. done(session): what follows a
-    run that ended done. restart(extra): start the run again with more runner flags."""
+    run that ended done."""
     flow = conductor.flow
     newest = guard.newest(first)
     st = state_of(newest)
@@ -418,19 +417,20 @@ def watch_run(conductor, sid, story, rec, first, done, restart):
                  'the conductor never resumes a run that was stopped')
             return ask(conductor, sid, RUN_STOPPED, newest)
         return conductfail.handle(conductor, sid, story, newest, st,
-                                  functools.partial(ask, conductor, sid), restart)
+                                  functools.partial(ask, conductor, sid))
     return None
 
 
 def recover_run(conductor, sid, step, story, info, opened, recorded):
     """Finish the open run-step journal `opened` of the story; the run that it made, now in the
-    story record, or None when the start failed. The run of the limit rule keeps its flag."""
-    rule = conductfail.NO_REVIEW in ((opened.get('data') or {}).get('cli_args') or ())
+    story record, or None when the start failed. A run that the limit rule of an older CLI
+    started keeps its flag."""
+    rule = NO_REVIEW in ((opened.get('data') or {}).get('cli_args') or ())
     kept = (opened.get('params') or {}).get('plan') if runcmd.has_session(opened) else None
     # the same start goes on with its session: no supervisor for it on another branch
     other = kept and conductheal.other_branch(conductor.flow, runcmd.reserved_session(opened),
                                               step.get('worktree'))
-    first = start_run(conductor, sid, step, story, info, [conductfail.NO_REVIEW] if rule else (),
+    first = start_run(conductor, sid, step, story, info, [NO_REVIEW] if rule else (),
                       kept, other)  # a journal with a session keeps the plan of its first start
     if first is not None and first != recorded:
         conductrec.update_story(conductor.flow, sid, run_session=first,
@@ -441,9 +441,10 @@ def recover_run(conductor, sid, step, story, info, opened, recorded):
 def start_run(conductor, sid, step, story, info, extra=(), plan=None, refused=None):
     """`run --step` of the story in its worktree (the run-step journal makes it idempotent);
     the session id, or None when it did not start (one driver question then). extra: more
-    runner flags (the limit rule: no external review). plan: the plan of an open run-step journal
-    (a recovery): the run goes on with it, though the saved path may have changed since. With no
-    such plan, a rebuilt story with no plan session is checked first (`conductstart.rebuilt_run`),
+    runner flags (a recovery of an old limit rule run: no external review). plan: the plan of an
+    open run-step journal (a recovery): the run goes on with it, though the saved path may have
+    changed since. With no such plan, a rebuilt story with no plan session is checked first
+    (`conductstart.rebuilt_run`),
     and each other story of a rebuilt flow must have its branch in the folder. refused: why the
     run of an open journal must not start."""
     flow, out = conductor.flow, io.StringIO()

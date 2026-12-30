@@ -343,8 +343,9 @@ def halted_source(source, info):
 
 
 def limit_run(info, source):
-    """True when source is the run that the rule `skip-review` of its story started again, or a
-    resume of it: its flags hold `NO_REVIEW` that the driver added."""
+    """True when source is the run that the rule `skip-review` of its story started again (the
+    conductor of an older CLI), or a resume of it: its flags hold `NO_REVIEW` that the driver
+    added."""
     rec, metas = conductrec.read(info['flow']) or {}, guard.session_metas()
     return any(source in guard.chain(story['limit_rule'], metas)
                for story in (rec.get('stories') or {}).values()

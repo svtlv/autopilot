@@ -1,6 +1,6 @@
-"""Usage-limit reset times and the limit view of a session."""
+"""Usage-limit reset times, the wait of a session and the limit view of a session."""
 
-from . import account
+from . import account, retry
 from .patterns import RESET_ISO_RE, RESET_TEXT_RE
 from .common import now
 
@@ -17,6 +17,24 @@ def parse_reset(line):
             return None, m.group(1)
     m = RESET_TEXT_RE.search(line)
     return (None, m.group(1).strip()) if m else (None, None)
+
+
+def session_wait(meta, kind):
+    """The seconds of `<kind>_wait` of a session now: the config can change while a wait lasts.
+    The supervisor and the watchdog ask here."""
+    flow = meta.get('flow')
+    return retry.lookup(kind, 'wait', retry.repo_of(flow, meta), flow)[0]
+
+
+def usage_since(state):
+    """The time of the first loss of the wait for a usage limit in a session state, else None. An
+    older CLI records no `lost`: there the start of an episode that it waited on counts (its
+    episode can stay open while the work goes on)."""
+    limit = state.get('limit') or {}
+    if 'lost' not in state and 'lost_at' not in state \
+            and (limit.get('next_retry_at') or 0) > (state.get('updated') or 0):
+        return limit['since']
+    return (state.get('lost') or {}).get('usage')
 
 
 def limit_view(limit):
