@@ -179,6 +179,24 @@ blocker. Story 5 starts when a place opens.
                 self.flow({1: step('done')}, state=state)
                 self.assertTrue(self.render().splitlines()[0].endswith(f'The flow is {sentence}.'))
 
+    def test_an_incomplete_done_flow_says_so(self):
+        self.flow({1: step('done'), 2: step('blocked')}, state='done', result='incomplete')
+        self.assertTrue(self.render().splitlines()[0].endswith(
+            'The flow is done. Its result is incomplete: see the report.'))
+
+    def test_no_story_starts_in_a_held_or_done_flow(self):
+        for state in ('pausing', 'paused', 'stopping', 'stopped', 'done'):
+            with self.subTest(state=state):
+                self.flow({1: step('done'), 2: step(), 3: step(depends_on=['2'])}, state=state)
+                text = self.render()
+                self.assertEqual(self.rows(text)['2'][2], 'does not start now')
+                self.assertIn('No story starts now.', text)
+                self.assertNotIn('starts next', text)
+
+    def test_a_request_with_an_unknown_url_is_a_pr(self):
+        self.flow({1: step('done', pr='https://example.com/change/4')})
+        self.assertEqual(self.now(1), 'PR')
+
     def test_a_flow_with_no_story_has_no_table(self):
         self.flow(kind='pending', stage='triage')
         self.assertEqual(self.render(), 'The flow has no story yet. Its stage is triage. '
@@ -210,7 +228,8 @@ class Now(StatusCase):
         return self.now(1)
 
     def test_the_stage_of_the_conductor(self):
-        for stage, words in (('worktree', 'worktree'), ('ran', 'publish'), ('ci', 'waits for CI'),
+        for stage, words in (('worktree', 'worktree'), ('decide', 'implement question'),
+                             ('ran', 'publish'), ('publish', 'publish'), ('ci', 'waits for CI'),
                              ('merge', 'merge')):
             with self.subTest(stage=stage):
                 self.assertEqual(self.running(stage), words)
@@ -346,6 +365,31 @@ class Simple(StatusCase):
                                        'published': published}])
         self.assertEqual(self.row()[2], 'pushed, no PR')
 
+    def test_an_incomplete_done_flow_marks_the_story_by_its_run(self):
+        story = {'title': 'Fix it', 'stage': 'ended', 'run_session': 'r1'}
+        self.simple(story, state='done', result='incomplete', publish={'pr': PR.format(7)})
+        self.assertEqual(self.row()[1:], ['⛔ blocked', 'PR #7, stopped: see the report'])
+        for status, row in (('failed', ['❌ failed', 'PR #7, failed: see the report']),
+                            ('stopped', ['⛔ blocked', 'PR #7, stopped: see the report']),
+                            ('done', ['✅ done', 'PR #7'])):
+            with self.subTest(status=status):
+                self.write(self.state / 'sessions' / 'r1' / 'session.json', {'flow': FLOW})
+                self.write(self.state / 'sessions' / 'r1' / 'state.json', {'status': status})
+                self.assertEqual(self.row()[1:], row)
+
+    def test_a_flow_that_ended_incomplete_before_a_run_is_blocked(self):
+        self.simple(state='done', result='incomplete')
+        self.assertEqual(self.row()[1:], ['⛔ blocked', 'stopped: see the report'])
+
+    def test_a_held_flow_starts_no_story(self):
+        self.simple(state='paused')
+        self.assertEqual(self.row()[1:], ['🟢 ready', 'does not start now'])
+
+    def test_the_run_session_of_the_publish_record_counts(self):
+        self.simple(publish={'session': 'r1'})
+        self.session('r1', [task_start(2, 4)])
+        self.assertEqual(self.row()[1:], ['▶ running', 'run'])
+
     @unittest.skipIf(os.name == 'nt', 'POSIX modes')
     def test_the_row_needs_no_worktree(self):
         worktree = self.tmp / 'worktree'
@@ -449,6 +493,31 @@ class Command(StatusCase):
             with mock.patch.dict(mirror._mirrors, clear=True):
                 self.assertIn('Story of abcd', self.status())
         self.assertTrue((self.folder / 'flow.json').is_file())
+
+    def test_outside_a_repository_each_open_flow_shows(self):
+        self.add()
+        self.add(self.OTHER, git_dir=str(self.tmp / 'other' / '.git'))
+        os.chdir(self.tmp)
+        text = self.status()
+        self.assertIn('Story of abcd', text)
+        self.assertIn('Story of beef', text)
+
+    def test_a_lock_timeout_is_an_error(self):
+        self.add()
+        out = io.StringIO()
+        with mock.patch.object(statustext, 'render', side_effect=common.LockTimeout('busy lock')), \
+                contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(['status'])
+        self.assertEqual(json.loads(out.getvalue())['error'], 'busy lock')
+
+    def test_a_session_that_survives_only_in_the_mirror_keeps_its_task(self):
+        with mock.patch.dict(os.environ, {mirror.FENCE: str(self.tmp)}):
+            self.add(state='paused')
+            self.conductor(s1={'stage': 'run', 'run_session': 'r1'})
+            self.session('r1', [task_start(2)], git_dir=str(self.git_dir))
+            shutil.rmtree(self.state / 'sessions' / 'r1')
+            with mock.patch.dict(mirror._mirrors, clear=True):
+                self.assertIn('Task 2/8', self.status())
 
     def test_a_lost_conductor_starts_its_end_pass_before_the_read(self):
         self.add()

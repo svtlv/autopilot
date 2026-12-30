@@ -210,6 +210,7 @@ line of a limited flow ("Wake the Chat at the Reset" above).
 |---|---|
 | In the future, before the end of `usage_wait` | 2 minutes after the reset |
 | In the future, after the end of `usage_wait` | At its next check. The new supervisor skips the Codex review or fails the run |
+| In the future, a Codex review limit, and the user dropped the review | At its next check. The run goes on with no external review |
 | In the past, or no open limit | At its next check (it checks each 2 minutes) |
 | In the future, but the chat changed to another account | At its next check, on the new account |
 | Not known | At its next check. The restored limit wait then applies ("What a Resume Restores" in `recovery.md`) |
@@ -397,9 +398,9 @@ run and no question.
 - A shorter `usage_wait` that ends before the reset also ends the wait of the
   driver. With no known reset, the wait ends when the shorter `usage_wait` is
   over. The run goes on with no review.
-- When the supervisor is lost in this wait, or in a wait of the runner, the
-  watchdog does not wait for the reset. The new runner starts with no external
-  review.
+- The supervisor can be lost in this wait, or in a wait of the runner. When the
+  review is dropped or the limit is late, the watchdog does not wait for the
+  reset. The new runner starts with no external review.
 - With no restart left, a limit that is not late can still fail the run.
 - A later run uses the reviewer again.
 - `AP report` names each run with no external review (`no_external_review`).

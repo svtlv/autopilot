@@ -348,12 +348,12 @@ The command uses no model. It reads the saved records, and "Commands" in
 
 | Part | Rule |
 |---|---|
-| First line | The number of done and running stories, and the open questions. One more sentence for a paused, stopped or done flow. A flow with no story yet gives its stage and no table. |
+| First line | The number of done and running stories, and the open questions. One more sentence for a paused, stopped or done flow, and one more for an `incomplete` result. A flow with no story yet gives its stage and no table. |
 | `#`, `Story` | Every story of the epic, in the order of its number. A SIMPLE flow has one row. |
 | `State` | ✅ done, ▶ running (planning, running, merging), 🟢 ready, ⏳ waiting, ⛔ blocked, ❌ failed. |
-| `Now` | A few words: the pull request, `Task 3/8`, the review round, or the open dependencies (`needs 4`). |
+| `Now` | A few words: the pull request, `Task 3/8`, the review round, or the open dependencies (`needs 4`). In a paused, stopped or done flow, a ready story shows `does not start now`. In an `incomplete` SIMPLE flow, a run that did not end `done` shows ❌ failed or ⛔ blocked. |
 | Side tasks | One line for each side task under the table: the id, the state and the work place (`s1 · running · worktree`). No brief and no result text ("Side Work" in `orchestrator.md`). |
 | Diagram | Only the stories that are left and their dependencies. It is left out when fewer than two stories are left. |
-| **Note:** | What the arrows mean, the main blocker and what starts next. |
+| **Note:** | What the arrows mean, the main blocker and what starts next. It is left out together with the diagram. |
 
 With more than one flow, a heading with the flow id is above each block.

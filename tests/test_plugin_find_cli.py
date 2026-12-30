@@ -554,6 +554,20 @@ def instruction_sections():
     return found
 
 
+def check_version_rule(test, place, body, older):
+    """Each version gate of the section is above each older version, and it has a way to upgrade."""
+    gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
+    for version in older:
+        with test.subTest(file=place[0], section=place[1], version=version):
+            test.assertTrue(gates)
+            parsed = find_cli.parse_version(f'autopilot {version}')
+            for gate in gates:
+                clauses = find_cli.parse_range(f'>={gate}')
+                test.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
+            test.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
+            test.assertIn('install.md', body, 'no upgrade step')
+
+
 class OlderCli(unittest.TestCase):
     """The documents with a CLI that the finder accepts and that is older than 1.3.0."""
 
@@ -566,16 +580,7 @@ class OlderCli(unittest.TestCase):
 
     def test_each_version_rule_covers_the_older_accepted_versions(self):
         for name, title, body, _ in instruction_sections():
-            gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
-            for version in OLDER:
-                with self.subTest(file=name, section=title, version=version):
-                    self.assertTrue(gates)
-                    parsed = find_cli.parse_version(f'autopilot {version}')
-                    for gate in gates:
-                        clauses = find_cli.parse_range(f'>={gate}')
-                        self.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
-                    self.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
-                    self.assertIn('install.md', body, 'no upgrade step')
+            check_version_rule(self, (name, title), body, OLDER)
 
     def test_each_exception_entry_is_used(self):
         used = {(name, title, command) for name, text in documents()
@@ -663,16 +668,7 @@ class OlderCliStatus(unittest.TestCase):
 
     def test_each_version_rule_covers_the_older_accepted_versions(self):
         for place, body in self.instructions():
-            gates = [next(filter(None, m.groups())) for m in GATE.finditer(body)]
-            for version in STATUS_OLDER:
-                with self.subTest(file=place[0], section=place[1], version=version):
-                    self.assertTrue(gates)
-                    parsed = find_cli.parse_version(f'autopilot {version}')
-                    for gate in gates:
-                        clauses = find_cli.parse_range(f'>={gate}')
-                        self.assertEqual(find_cli.state_of(parsed, clauses), 'below', gate)
-                    self.assertRegex(body, OLDER_BRANCH, 'no words for an older CLI')
-                    self.assertIn('install.md', body, 'no upgrade step')
+            check_version_rule(self, place, body, STATUS_OLDER)
 
     def test_each_exception_entry_is_used(self):
         self.assertEqual(sorted(set(STATUS_EXCEPTIONS) - set(status_sections())), [])

@@ -9,7 +9,7 @@ the layout of "The Status of All Stories" in `monitoring.md`.
     questions, side ───┘
 
 Note: `render` reads saved records and writes none of them. Only a lost record comes back from the
-mirror, as for each read. A record can be old or damaged, so each part has a fallback.
+mirror, as for each read. A record can be missing or old, so each part has a fallback.
 
 The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
 watchdog gave up, as each command that shows a flow does.
@@ -17,14 +17,15 @@ watchdog gave up, as each command that shows a flow does.
 Titles and the other values of a record can come from the repository or from a model. `cell` takes
 out each control character, cuts the value and escapes what Markdown reads as markup.
 
-Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flowlist`, `flows`,
-`guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`. Only `cli` imports it.
+Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flowdone`,
+`flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`.
+Only `cli` imports it.
 """
 import re
 
 from . import (
-    common, conductrec, design, endpass, epicmerge, flowlist, flows, guard, mirror, publish, side,
-    simplestory, termreport, watch)
+    common, conductrec, design, endpass, epicmerge, flowdone, flowlist, flows, guard, mirror,
+    publish, side, simplestory, termreport, watch)
 
 TITLE_LIMIT = 60  # characters of a story title
 VALUE_LIMIT = 40  # characters of each other value of a record
@@ -111,7 +112,7 @@ def render(flow):
         arrows = _arrows(left)
         if arrows:
             blocks.append('\n'.join(['```', *arrows, '```']))
-        blocks.append(_note(left, ready, bool(arrows)))
+        blocks.append(_note(left, ready, bool(arrows), _quiet(info)))
     return '\n\n'.join(blocks) + '\n'
 
 
@@ -121,6 +122,17 @@ def cell(value, limit=VALUE_LIMIT):
 
 
 # the rows ----------------------------------------------------------------------------------------
+
+def _quiet(info):
+    """True for a held or a done flow: nothing starts in it."""
+    return info.get('state') in flows.QUIET_STATES
+
+
+def _ready_now(info, next_):
+    if _quiet(info):
+        return 'does not start now'
+    return 'starts next' if next_ else 'starts when a place opens'
+
 
 def _number_order(sid):
     number = re.match(r'\d+', sid)
@@ -148,8 +160,7 @@ def _story_rows(info, record, ready):
             needs = ', '.join(cell(d) for d in open_)
             mark, now = 'waiting', f'needs {needs}' if needs else 'its dependencies are not known'
         else:
-            mark = 'ready'
-            now = 'starts next' if sid in ready else 'starts when a place opens'
+            mark, now = 'ready', _ready_now(info, sid in ready)
         rows.append({'id': sid, 'title': step.get('title'), 'mark': mark, 'now': now,
                      'open': open_})
     return rows
@@ -161,16 +172,30 @@ def _simple_row(info, record):
     story = simplestory.saved_story(info)
     published = info.get('publish') or {}
     session = story.get('run_session') or published.get('session')
+    url = published.get('pr')
     if info.get('state') == flows.DONE:
-        mark, now = 'done', _simple_done_now(published.get('pr'), session)
+        mark = _simple_end(info, session)
+        if mark == 'done':
+            now = _simple_done_now(url, session)
+        else:
+            now = f'{_request(url)}, {ENDED[mark]}' if url else ENDED[mark]
     elif session or story:
         mark = 'running'
-        now = _running_now(record, simplestory.SIMPLE_ID, 'running' if session else 'planning',
-                           published.get('pr'))
+        now = _running_now(record, simplestory.SIMPLE_ID, 'running' if session else 'planning', url)
     else:
-        mark, now = 'ready', 'starts next'
+        mark, now = 'ready', _ready_now(info, True)
     return {'id': '1', 'title': story.get('title') or info.get('task'), 'mark': mark, 'now': now,
             'open': []}
+
+
+def _simple_end(info, session):
+    """The mark of the story of a `done` SIMPLE flow. An `incomplete` flow can have a run that did not
+    end `done`, or no run: its story is not done."""
+    if info.get('result') != flowdone.INCOMPLETE:
+        return 'done'
+    state = common.read_json(_session_folder(session) / 'state.json') if session else None
+    status = state.get('status') if isinstance(state, dict) else None
+    return status if status in ('done', 'failed') else 'blocked'
 
 
 # Now ---------------------------------------------------------------------------------------------
@@ -281,6 +306,8 @@ def _first_line(info, rows, questions):
                      else f'There are {open_} open questions.')
     if info.get('state') in FLOW_STATES:
         parts.append(FLOW_STATES[info['state']])
+    if info.get('state') == flows.DONE and info.get('result') == flowdone.INCOMPLETE:
+        parts.append('Its result is incomplete: see the report.')
     return ' '.join(parts)
 
 
@@ -311,21 +338,22 @@ def _arrows(left):
             for needs, targets in groups.items()]
 
 
-def _note(left, ready, arrows):
+def _note(left, ready, arrows, quiet):
     """What the arrows mean, the main blocker and what starts next."""
     if arrows:
         links = [{'id': row['id'], 'depends_on': row['open']} for row in left]
-        ids = {row['id'] for row in left}
         # the first of the stories with the most followers: `left` is in number order
         blocker = max((row['id'] for row in left),
-                      key=lambda sid: len(ids.intersection(design.dependents(links, sid))))
+                      key=lambda sid: len(design.dependents(links, sid)))
         parts = ['Each arrow points to a story that waits for the stories before it.',
                  f'Story {cell(blocker)} is the main blocker.']
     else:
         parts = ['No story waits for another story.']
     waiting = [row['id'] for row in left if row['mark'] == 'ready']
     starts = [cell(sid) for sid in waiting if sid in ready]
-    if len(starts) == 1:
+    if quiet:
+        parts.append('No story starts now.')
+    elif len(starts) == 1:
         parts.append(f'Story {starts[0]} starts next.')
     elif starts:
         parts.append(f"Stories {', '.join(starts)} start next.")

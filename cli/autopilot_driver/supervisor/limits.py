@@ -174,18 +174,15 @@ class LimitMixin:
         return limit if self.restored and limit.get('handled_by') == 'autopilot' else None
 
     def late_reset(self):
-        """The `past_wait` reset of the limit episode of a lost supervisor, else None: a new runner
-        could not come through before the end of `usage_wait`. An episode with no wait on record
-        counts too: the watchdog does not wait for such a reset. It must name its tool, as only a
-        whole runner line does: other limit words can be a quote of the agent."""
+        """The known reset of the limit episode of a lost supervisor when it is after the end of
+        `usage_wait`, else None: a new runner could not come through before that end. An episode
+        with no wait on record counts too: the watchdog does not wait for such a reset. It must
+        name its tool, as only a whole runner line does: other limit words can be a quote of the
+        agent."""
         limit = (self.state.get('limit') or {}) if self.restored else {}
         confirmed = limit.get('handled_by') or limit.get('tool')
-        return self.past_wait(limit) if confirmed else None
-
-    def past_wait(self, limit):
-        """The known reset of this episode when it is after the end of `usage_wait`, else None."""
-        reset = self.reset_ahead(limit) if limit else None
-        return reset if reset is not None and reset > self.wait_end('usage') else None
+        reset = self.reset_ahead(limit) if confirmed else None
+        return reset if reset is not None and self.late_limit(reset) else None
 
     def restored_wait(self):
         """Seconds left of a restored limit wait; 0 for none, also for a `late_reset`."""
