@@ -9,43 +9,29 @@ It has the layout of "The Final Report" in `report.md`, in this order:
     1. Decided without you        a table: each decision of `without_user`, one row each
     2. Problems                   a table of `problems`, with the tries, the skipped work and the
                                   action of each one
-    3. Goal and what was done     the task, the changed files, the stories, the sessions, the
-                                  pull requests with the draft state and its reason, the conflicts,
-                                  the CI retries, the checks, the required items and the clean-up
-    4. Backlog items that wait    only when an item is in no branch
-    5. Limits                     the values of `[limits]`, one line for each source
+    3. Goal and what was done     `reportwork` makes this part and the next three
+    Decision models               the start of each decision model
+    Backlog items added           the backlog items of the flow, with the ones that are in no branch
+    4. Open items                 what still needs the user, and the next steps
 
 The text is for the user, so it names no step of a chat. `termhead` makes the head, and `termtext` makes
-each value safe. A record can be missing or old: its place then has a short fixed text.
+each value safe. A record can be missing or old: its place then has a short fixed text. The sessions and
+the retry limits have no part here: they are in the JSON of the report.
 
-Layer: this module imports `cleanfacts`, `creation`, `decidelaunch`, `publish`, `reportfacts`, `retry`,
-`termhead`, `termtext` and `timing`. `termwatch` imports it.
+Layer: this module imports `publish`, `reportwork`, `retry`, `termhead`, `termtext` and `timing`.
+`termwatch` imports it.
 """
 import re
 
-from . import cleanfacts, reportfacts, retry
-from .creation import REMOVED
-from .decidelaunch import is_decide
+from . import retry
 from .publish import RESULT_RE
-from .termhead import DRAFTS, epic_state, head_blocks, title, work_branch
-from .termtext import (
-    ARROW, TITLE_LIMIT, brief, cell, clocks, count, cut, grid, joined, plain, table, where)
+from .reportwork import backlog_lines, decision_model_lines, open_lines, work_lines
+from .termhead import head_blocks, title
+from .termtext import ARROW, TITLE_LIMIT, brief, cell, clocks, cut, grid, joined, plain, where
 from .timing import NOT_ASKED
 
-TASK_LIMIT = 400  # characters of the task of the user
-TARGET_LIMIT = 80  # characters of the target of a session: its plan file or its task
 NAMES_SHOWN = 5  # names of checks or files of one problem
 MAKERS = {'agrouter': 'model router', 'ralphex': 'plan runner'}  # other makers keep their name
-LOST = ('failed', 'blocked')  # the states of a story that tell their reason
-# what each state of `reportfacts.CHECK_STATES` says to the user
-CHECKS = {'passed': 'passed', 'failed': 'failed', 'skipped': 'skipped',
-          'permitted': 'failed, and the project permits it',
-          'unavailable': 'did not run (no runner, or it was cancelled)',
-          'unfinished': 'did not end'}
-# what each state of a row of `cleanfacts.rows` says to the user
-CLEANUP = {'removed': 'removed', 'kept': 'kept', 'deliverable': 'the result of the flow'}
-MERGED = {True: 'merged', False: 'not merged', None: 'merge not known'}
-UNREAD = 'The driver did not read the checks.'  # a SIMPLE flow has no CI wait
 # the start of a reason that the maker of the decision says already
 SAID_RE = re.compile(r'^(?:trivial|no reply in \d+ min):\s*')
 # how the user changes a decision
@@ -170,181 +156,20 @@ def problem_lines(data):
                 (problem_row(problem, titles) for problem in found))
 
 
-# the goal and the work ---------------------------------------------------------------------------
-
-def story_lines(steps):
-    """The stories as a table: id, state and title, and why a story failed or is blocked (the reason
-    of another state can be an older one)."""
-    rows = [('Story', 'State', 'Title')]
-    for s in steps:
-        reason = brief(s.get('reason')) if s.get('state') in LOST else ''
-        rows.append((plain(s.get('id')), plain(s.get('state')) or 'queued',
-                     brief(s.get('title')) + (f' ({reason})' if reason else '')))
-    return table(rows)
-
-
-def session_line(s):
-    """One runner session: what it ran, how it ended and, when it failed, its last error."""
-    done = sum(1 for task in (s.get('task_log') or {}).values() if task.get('done'))
-    status = plain(s.get('status')) or 'unknown'
-    minutes = s.get('minutes')
-    no_review = brief(s.get('no_review'))
-    return '- ' + joined(
-        f"{plain(s.get('kind'))} {brief(s.get('target'), TARGET_LIMIT)}".strip(), status,
-        f'{round(minutes)} min' if minutes is not None else '',
-        f"{count(done, 'task')} done" if done else '',
-        f'no external review: {no_review}' if no_review else '',
-        brief(s.get('last_error')) if status != 'done' else '')
-
-
-def session_lines(sessions):
-    """The runner sessions; the starts of the decision models are one line with their number."""
-    models = [s for s in sessions if is_decide(s)]
-    lines = [session_line(s) for s in sessions if not is_decide(s)]
-    if models:
-        lines.append(f"- {count(len(models), 'decision model session')}")
-    return lines or ['None. No runner started.']
-
-
-def request_lines(data):
-    """The pull requests with their whole links. `git.published` of an epic that has no request can
-    be the line of a story, so an epic takes only `design.pr` and the links of its stories."""
-    design, steps = data.get('design'), data.get('steps') or []
-    if not design and not steps:
-        return [plain((data.get('git') or {}).get('published')) or 'None. Nothing was published.']
-    link = plain((design or {}).get('pr'))
-    return [f'Epic: {link}{epic_state(data)}' if link else 'The epic has no pull request.'] + [
-        f"Story {plain(s.get('id'))}: {plain(s['pr'])}" for s in steps if s.get('pr')]
-
-
-def none_lines(data):
-    """Why the run of a SIMPLE flow has no request, with the branch that has the work
-    (`no_request`). No line with a request."""
-    found = data.get('no_request')
-    if not found:
-        return []
-    return [joined(f"No pull request for the branch {plain(found['branch'])}",
-                   f"publish choice {plain(found['mode'])}", brief(found['reason']))]
-
-
-def draft_lines(data):
-    """Is the final request a draft, and why (`reportfacts.pull_request`). No line with no
-    request."""
-    found = data.get('pull_request')
-    if not found:
-        return []
-    return [joined(f"Final request: {DRAFTS[found['draft']]}", plain(found['reason']))]
-
-
-def conflict_line(row):
-    return f"- {where(row['story'])}: {'resolved' if row['resolved'] else 'not resolved'}"
-
-
-def retry_line(row):
-    """One CI job with more than one try. A job with no result got no runner."""
-    return f"- {where(row['story'])}: " + joined(
-        brief(row['name']) or 'no name', f"commit {plain(row['commit'])[:10]}",
-        f"{row['count']} tries at {clocks(row['tries'])}",
-        plain(row['result']) or 'no runner took it')
-
-
-def check_line(row):
-    """One check: its request, its name, what happened and if it is required."""
-    return f"- {where(row['story'])}: " + joined(brief(row['name']) or 'no name',
-                                                 CHECKS[row['state']],
-                                                 'required' if row['required'] else 'not required')
-
-
-def required_line(row):
-    """One required check or approval that a request with no merge still needs."""
-    if row['state'] == reportfacts.APPROVAL:
-        return f"- {where(row['story'])}: " + joined('approval is missing', plain(row['pr']))
-    return f"- {where(row['story'])}: " + joined(brief(row['name']) or 'no name',
-                                                 CHECKS[row['state']])
-
-
-def removed_parts(row):
-    """The parts of a kept row that are removed: a part in `left` stays. Never the remote branch: a
-    branch that no remote has is not in `left` also."""
-    return [cleanfacts.PARTS[part] for part in ('worktree', 'local_branch')
-            if part not in row['left'] and (part != 'worktree' or row['worktree'])]
-
-
-def cleanup_lines(data):
-    """The clean-up, one line for each branch: why the flow made it, what is removed, is its work
-    merged, and why it stays. A kept one with a row in "Problems" shows only its removed parts."""
-    told, lines = {row.get('id') for row in data.get('problems') or []}, []
-    for row in data.get('cleanup') or []:
-        removed = row['state'] == REMOVED
-        gone = [] if removed else removed_parts(row)
-        shown = removed or cleanfacts.problem_id(row['subject'], row['branch']) not in told
-        if not (shown or gone):
-            continue
-        state = CLEANUP[row['state']] if shown else ''
-        lines.append(f"- {where(row['subject'])}: " + joined(
-            brief(row['branch']), f"made for {plain(row['made_for'])}", state,
-            f"removed: {', '.join(gone)}" if gone else '', MERGED[row['merged']],
-            plain(row['reason']) if shown else ''))
-    return lines
-
-
-def block(title, lines):
-    """A part of "Goal and what was done" with its title; nothing when it has no line."""
-    return ['', f'{title}:', *lines] if lines else []
-
-
-def work_lines(data, info):
-    steps, changes = data.get('steps'), (data.get('git') or {}).get('changes')
-    lines = [f"Goal: {brief(info.get('task'), TASK_LIMIT)}"]
-    if changes and work_branch(data):
-        lines.append(f'Changes: {plain(changes)}')
-    if steps:
-        lines += ['', *story_lines(steps)]
-    checks = [check_line(row) for row in data.get('checks') or []]
-    if data.get('checks_unread'):
-        checks.append(UNREAD)
-    return [*lines,
-            *block('Sessions', session_lines(data.get('sessions') or [])),
-            *block('Pull request', [*request_lines(data), *none_lines(data), *draft_lines(data)]),
-            *block('Conflicts', [conflict_line(r) for r in data.get('conflicts') or []]),
-            *block('CI retries', [retry_line(r) for r in data.get('ci_retries') or []]),
-            *block('Checks', checks),
-            *block('Required before the merge',
-                   [required_line(r) for r in data.get('required_left') or []]),
-            *block('Clean-up', cleanup_lines(data))]
-
-
-def backlog_lines(pending):
-    return ['These items are in no branch:',
-            *(f"- {brief(item.get('title')) or plain(item.get('path'))}"
-              for item in pending['items']),
-            f"Their files are in {plain(pending['folder'])}"]
-
-
-def limit_lines(limits):
-    """One line for each source (default, shipped, user file, repository file), with its
-    limits."""
-    found = {}
-    for row in limits:
-        found.setdefault(row['source'], []).append(f"{row['key']} {row['value']}")
-    return [f'{source}: {joined(*values)}' for source, values in found.items()]
-
-
 def render(data, info):
     """The final report as text. data: `report.report_data`; info: flow.json, which has the task and
     the state of the flow."""
     flow = plain(data['flow'])
-    parts = [('Decided without you', decision_lines(data)),
-             ('Problems', problem_lines(data)),
-             ('Goal and what was done', work_lines(data, info))]
-    if data.get('backlog_pending'):
-        parts.append(('Backlog items that wait', backlog_lines(data['backlog_pending'])))
-    if data.get('limits'):
-        parts.append(('Limits', limit_lines(data['limits'])))
+    parts = [('1. Decided without you', decision_lines(data)),
+             ('2. Problems', problem_lines(data)),
+             ('3. Goal and what was done', work_lines(data, info)),
+             ('Decision models', decision_model_lines(data)),
+             ('Backlog items added', backlog_lines(data)),
+             ('4. Open items', open_lines(data, info))]
     lines = [f'# Autopilot report: {title(data, info)}']
     for text in head_blocks(data, info, len(decisions(data))):
         lines += ['', text]
-    for number, (name, body) in enumerate(parts, 1):
-        lines += ['', f'## {number}. {name}', *body]
+    for name, body in parts:
+        lines += ['', f'## {name}', *body]
     lines += ['', f'All details: autopilot report --flow {flow}']
     return '\n'.join(lines) + '\n'

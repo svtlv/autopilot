@@ -71,7 +71,8 @@ AP report --flow <flow>
 ```
 
 returns every session of the flow (plan, runs, recovery runs) with status,
-duration, attempts, restarts, errors, `task_log`, `router_fallbacks`,
+`alive` (from CLI 1.4.0: true while its work goes on), duration, attempts,
+restarts, errors, `task_log`, `router_fallbacks`,
 `models_used` and `router_log` (every selection agrouter wrote to its log
 during the session: time, `section`, `phase`, `task`, `model`, `how`,
 `fallback`); the full decision log in time order; `without_user`, every

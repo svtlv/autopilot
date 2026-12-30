@@ -9,7 +9,8 @@ with no fact is left out. The result, the actions, the request and the last line
 A record can be missing or old: its place then has a short fixed text.
 
 Layer: it imports `account`, `acctswitch`, `cleanfacts`, `cleanwatch`, `creation`, `epicstage`,
-`epicstory`, `flowdone`, `flowreopen`, `flows`, `simplestory` and `termtext`. `termreport` imports it.
+`epicstory`, `flowdone`, `flowreopen`, `flows`, `simplestory` and `termtext`. `termreport` and
+`reportwork` import it.
 """
 from shlex import quote
 

@@ -215,24 +215,25 @@ class TerminalReport(unittest.TestCase):
             for n, (key, reason) in enumerate(lines)]
         data['pull_request'] = None  # the draft line is a test of `test_autopilot_termwatch`
         text = termreport.render(data, {'task': 'add users', 'state': 'active'})
-        return text.split('\nPull request:\n', 1)[1].split('\n\n', 1)[0].splitlines()
+        [line] = [x for x in text.splitlines() if x.startswith('**Pull request:** ')]
+        return line[len('**Pull request:** '):]
 
     def test_a_ready_epic_says_so(self):
-        self.assertEqual(self.render((FINAL, 'epic/users'), (READY, f'{PR}9: passed'))[0],
-                         f'Epic: {PR}9 · ready to merge')
+        self.assertEqual(self.render((FINAL, 'epic/users'), (READY, f'{PR}9: passed')),
+                         f'{PR}9 into master · ready to merge')
 
     def test_an_epic_that_waits_or_needs_the_user_gives_the_reason(self):
-        self.assertEqual(self.render((WAITING, f'{PR}9: checks-running'))[0],
-                         f'Epic: {PR}9 · not ready: waiting for the host · '
+        self.assertEqual(self.render((WAITING, f'{PR}9: checks-running')),
+                         f'{PR}9 into master · not ready: waiting for the host · '
                          f'{PR}9: checks-running')
         self.assertEqual(
-            self.render((FINAL, f'{PR}9: closed'))[0],
-            f'Epic: {PR}9 · not ready: final checks · {PR}9: closed')
+            self.render((FINAL, f'{PR}9: closed')),
+            f'{PR}9 into master · not ready: final checks · {PR}9: closed')
 
     def test_the_last_line_counts_and_an_epic_with_no_line_has_the_old_text(self):
-        self.assertEqual(self.render((READY, 'x'), (WAITING, 'the base moved again'))[0],
-                         f'Epic: {PR}9 · not ready: waiting for the host · the base moved again')
-        self.assertEqual(self.render(), [f'Epic: {PR}9', f'Story 1: {PR}7'])
+        self.assertEqual(self.render((READY, 'x'), (WAITING, 'the base moved again')),
+                         f'{PR}9 into master · not ready: waiting for the host · the base moved again')
+        self.assertEqual(self.render(), f'{PR}9 into master')
 
     def test_the_reason_is_safe_in_a_terminal(self):
         line = self.render((WAITING, 'a\x1b[31m red\x07'))[0]

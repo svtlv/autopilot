@@ -115,23 +115,23 @@ Test rule for each task and each review fix (Claude review or Codex review): run
 ### Task 2: Render the work part, the decision models, the backlog items and the open items
 
 **Files:**
-- Create: `cli/autopilot_driver/reportwork.py`
-- Modify: `cli/autopilot_driver/termreport.py`
-- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout)
-- Modify: `tests/test_autopilot_report.py`, `tests/test_autopilot_termwatch.py`
+- Create: `cli/autopilot_driver/reportwork.py`, `tests/test_autopilot_reportwork.py` (the rules, with no repository: a unit file)
+- Modify: `cli/autopilot_driver/termreport.py`, `report.py` (the field `alive` of a session), `termtext.py`
+- Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout, "The Terminal Flow"), `report.md` (the field `alive`), `AGENTS.md`
+- Modify: `tests/test_autopilot_report.py`, `tests/test_autopilot_termwatch.py`, `tests/test_autopilot_termflow.py`, `tests/test_autopilot_conductor_end.py`, `tests/test_autopilot_epic_stage.py`, `tests/test_release_end_to_end.py`
 
-- [ ] Part 3: `**Goal:**` with the plan file path, then `**What was done:**`
-- [ ] Add the function that gives the explanation text. It gives an empty text now. The renderer puts a text under "What was done" only when it is not empty
-- [ ] For an epic: the stories table `Story | State | Plan | Pull request | Depends on`, with each story of each wave. Then one task table for each story under `**Story N: title**`, from all run sessions of that story
-- [ ] Task table `Task | Status | What was done | Model and effort | Chosen by | Minutes | Commit` from `task_log` and `router_log.selections`. Review steps table `Step | Model and effort | Chosen by`. Follow the rules of "Layout" for a missing selection and a missing router log
-- [ ] Keep the tables of the draft state, `no_request`, conflicts, CI retries, checks, required items and clean-up
-- [ ] Add the table `Run | Story | Reason` of runs with no external review to part 3, from `no_external_review`. It has each such run. A run of no story shows a fixed text
-- [ ] Add "Decision models" and "Backlog items added" (with the pending items and their folder)
-- [ ] Part 4 "Open items" with fixed rules: tasks that did not end, the last error of a failed session, live sessions, sessions that an account change left `blocked`, `held`, `failed` or `long-limit`, and pending backlog items. Do not repeat a problem or an owner action. Then give one to three fixed next steps. With nothing open, write "None." and one next step
-- [ ] Remove the "Sessions" and "Limits" sections, with `session_line` and `session_lines` of `termreport`
-- [ ] Change `test_it_lists_each_run_with_no_external_review`: it checks the rendered report for every affected run, story and reason, and no row for a run with a review. It does not call `session_line`
-- [ ] Write a test of one full report from test records: an epic with two waves, two run sessions of one story, a run with no external review and a decision model. Write a test with no router log and a test of the empty explanation
-- [ ] Run the unit run and the slow files `tests.test_autopilot_report`, `tests.test_autopilot_termwatch`, `tests.test_autopilot_termflow`
+- [x] Part 3: `**Goal:**` with the plan file path, then `**What was done:**`
+- [x] Add the function that gives the explanation text. It gives an empty text now. The renderer puts a text under "What was done" only when it is not empty
+- [x] For an epic: the stories table `Story | State | Plan | Pull request | Depends on`, with each story of each wave. Then one task table for each story under `**Story N: title**`, from all run sessions of that story
+- [x] Task table `Task | Status | What was done | Model and effort | Chosen by | Minutes | Commit` from `task_log` and `router_log.selections`. Review steps table `Step | Model and effort | Chosen by`. Follow the rules of "Layout" for a missing selection and a missing router log
+- [x] Keep the tables of the draft state, `no_request`, conflicts, CI retries, checks, required items and clean-up. Done with one change: they are Markdown tables now, as in "Layout". The block of the request links went out: the head and the stories table have each link
+- [x] Add the table `Run | Story | Reason` of runs with no external review to part 3, from `no_external_review`. It has each such run. A run of no story shows a fixed text
+- [x] Add "Decision models" and "Backlog items added" (with the pending items and their folder)
+- [x] Part 4 "Open items" with fixed rules: tasks that did not end, the last error of a failed session, live sessions, sessions that an account change left `blocked`, `held`, `failed` or `long-limit`, and pending backlog items. Do not repeat a problem or an owner action. Then give one to three fixed next steps. With nothing open, write "None." and one next step. An error, a task or a session of an account change is open only when its story is not done and no later session did its work
+- [x] Remove the "Sessions" and "Limits" sections, with `session_line` and `session_lines` of `termreport`
+- [x] Change `test_it_lists_each_run_with_no_external_review`: it checks the rendered report for every affected run, story and reason, and no row for a run with a review. It does not call `session_line`
+- [x] Write a test of one full report from test records: an epic with two waves, two run sessions of one story, a run with no external review and a decision model. Write a test with no router log and a test of the empty explanation
+- [x] Run the unit run and the slow files `tests.test_autopilot_report`, `tests.test_autopilot_termwatch`, `tests.test_autopilot_termflow`
 
 ### Task 3: Add the command, the group of flows and the same report in the terminal
 

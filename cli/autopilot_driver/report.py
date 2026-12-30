@@ -146,7 +146,7 @@ def session_report(d, home=None):
         'session': d.name, 'kind': meta.get('kind'), 'story': meta.get('step'),
         'no_review': st.get('no_review'),
         'target': shown_text(meta.get('target'), meta.get('repo')),
-        'status': st.get('status'),
+        'status': st.get('status'), 'alive': common.session_active(st),
         'plan_file': shown_text(st.get('plan_file'), meta.get('repo')),
         'started': meta.get('created_iso'),
         'minutes': round(((st.get('ended') or now()) - meta.get('created', now())) / 60, 1),

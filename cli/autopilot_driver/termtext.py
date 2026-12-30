@@ -9,7 +9,7 @@ takes out each character that can control a terminal, and `cell` escapes what Ma
 No command, action of the user, link or path is cut (`cell` with no limit, and `cut`).
 
 Layer: it imports `cleanfacts`, `conductrec`, `epicexplain`, `epicstory` and `simplestory`. `termhead`,
-`termreport`, `termwatch` and `statustext` import it.
+`reportwork`, `termreport`, `termwatch` and `statustext` import it.
 """
 import re
 
@@ -92,10 +92,3 @@ def grid(header, rows):
     """A Markdown table, one line for each row. The cells are safe text."""
     lines = [header, ['---'] * len(header), *rows]
     return ['| ' + ' | '.join(value or EMPTY for value in line) + ' |' for line in lines]
-
-
-def table(rows):
-    """The rows with aligned columns, one line each. The last column is not padded."""
-    widths = [max(len(row[n]) for row in rows) for n in range(len(rows[0]) - 1)]
-    return ['  '.join([*(f'{value:<{width}}' for value, width in zip(row, widths)), row[-1]]).rstrip()
-            for row in rows]

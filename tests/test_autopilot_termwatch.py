@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
     cli, common, conductlaunch, conductrec, flowcmd, flows, flowwatch, gate, questions, report,
-    reportfacts, termhead, termreport, termtext, termwatch)
+    reportfacts, reportwork, termhead, termreport, termtext, termwatch)
 from autopilot_driver.timing import NOT_ASKED  # noqa: E402
 from test_autopilot_flows import FlowRepo  # noqa: E402
 from test_autopilot_termlease import LeaseCase  # noqa: E402
@@ -111,21 +111,39 @@ was ready | took the first option | revise the plan and run it again |
 None.
 
 ## 3. Goal and what was done
-Goal: add caching to the API
-Changes: 1 file changed, 3 insertions(+)
+**Goal:** add caching to the API · Plan: docs/plans/p.md
 
-Sessions:
-- plan add caching · done · 5 min
-- run docs/plans/p.md · failed · 31 min · 2 tasks done · the tests do not pass
-- 1 decision model session
+**What was done:** 1 file changed, 3 insertions(+) · 2 of 3 tasks done
 
-Pull request:
-Opened draft pull request {PR}5 (feature/caching into master) as a draft because: the tests do not \
-pass
-Final request: a draft · the run or the user asked for a draft
+**Tasks:**
 
-Checks:
+| Task | Status | What was done | Model and effort | Chosen by | Minutes | Commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Task 1: a | ✓ | — | model not known | — | — | — |
+| Task 2: b | ✓ | — | model not known | — | — | — |
+| Task 3: c | ✗ | not finished | model not known | — | — | — |
+
+Models from the runner output: agrouter log not found.
+
+**Final request:** a draft · the run or the user asked for a draft
+
+**Checks:**
+
 The driver did not read the checks.
+
+## Decision models
+None. No decision model started.
+
+## Backlog items added
+None.
+
+## 4. Open items
+- Task 3: c · not finished
+- run session s-run failed: the tests do not pass
+
+**Next steps:**
+- To continue the flow, run autopilot flow resume --flow {FLOW}
+- Review the pull request {PR}5, then merge it.
 
 All details: autopilot report --flow {FLOW}
 """
@@ -210,53 +228,76 @@ CI job | open | {RESTART} |
 | Epic | no network | none | — | solved: the network is back | nothing to do |
 
 ## 3. Goal and what was done
-Goal: add users
+**Goal:** add users
 
-Story  State   Title
-1      done    UserService
-2a     failed  Cache (no Redis)
-3      queued  Pages
+**What was done:** 1 of 3 stories done
 
-Sessions:
-None. No runner started.
+| Story | State | Plan | Pull request | Depends on |
+| --- | --- | --- | --- | --- |
+| Story 1: UserService | done | — | {PR}7 | — |
+| Story 2a: Cache | failed (no Redis) | — | — | — |
+| Story 3: Pages | queued | — | — | — |
 
-Pull request:
-Epic: {PR}9
-Story 1: {PR}7
-Final request: a draft · problems of the flow are open
+**Final request:** a draft · problems of the flow are open
 
-Conflicts:
-- Story 1: resolved
-- Epic: not resolved
+**Conflicts:**
 
-CI retries:
-- Story 1: mac · commit a1b2c3d4e5 · 2 tries at 2026-12-01 10:00, 2026-12-01 10:30 · passed
-- No story: no name · commit f0f0 · 2 tries at 2026-12-01 09:00, 2026-12-01 09:05 · no runner took it
+| Story | Conflict |
+| --- | --- |
+| Story 1 | resolved |
+| Epic | not resolved |
 
-Checks:
-- Story 1: unit · passed · required
-- Story 1: e2e · failed · not required
-- Story 1: build · skipped · required
-- Story 1: docs · skipped · not required
-- Story 2a: mac · did not run (no runner, or it was cancelled) · required
-- Epic: lint · failed, and the project permits it · not required
-- Epic: no name · did not end · required
+**CI retries:**
 
-Required before the merge:
-- Story 2a: mac · did not run (no runner, or it was cancelled)
-- Epic: approval is missing · {PR}9
+| Story | Job | Commit | Tries | Result |
+| --- | --- | --- | --- | --- |
+| Story 1 | mac | a1b2c3d4e5 | 2: 2026-12-01 10:00, 2026-12-01 10:30 | passed |
+| No story | no name | f0f0 | 2: 2026-12-01 09:00, 2026-12-01 09:05 | no runner took it |
 
-Clean-up:
-- Epic: epic/users · made for the integration branch of the epic · kept · not merged · the final \
-pull request or a requeue needs it
-- Story 1: feature/users-1 · made for story 1 · removed · merged
-- Side task s1: side/s1 · made for side task s1 (worktree) · kept · removed: the worktree · merge \
-not known · the flow did not make it
+**Checks:**
 
-## 4. Backlog items that wait
-These items are in no branch:
-- Slow query
-Their files are in /state/backlog
+| Story | Check | State | Required |
+| --- | --- | --- | --- |
+| Story 1 | unit | passed | yes |
+| Story 1 | e2e | failed | no |
+| Story 1 | build | skipped | yes |
+| Story 1 | docs | skipped | no |
+| Story 2a | mac | did not run (no runner, or it was cancelled) | yes |
+| Epic | lint | failed, and the project permits it | no |
+| Epic | no name | did not end | yes |
+
+**Required before the merge:**
+
+| Story | Missing item | State |
+| --- | --- | --- |
+| Story 2a | mac | did not run (no runner, or it was cancelled) |
+| Epic | approval | missing |
+
+**Clean-up:**
+
+| Work | Made for | Removed | Merged | State |
+| --- | --- | --- | --- | --- |
+| Epic: epic/users | the integration branch of the epic | nothing | no | kept: the final pull request \
+or a requeue needs it |
+| Story 1: feature/users-1 | story 1 | the worktree /work/1, the local branch | yes | removed |
+| Side task s1: side/s1 | side task s1 (worktree) | the worktree /work/s1 | not known | kept: the \
+flow did not make it |
+
+## Decision models
+None. No decision model started.
+
+## Backlog items added
+- Slow query: still pending, not in any branch
+
+The pending items are in /state/backlog
+
+## 4. Open items
+- Backlog item: Slow query · still pending, not in any branch
+
+**Next steps:**
+- Do the owner actions at the start of this report.
+- Review the pull request {PR}9, then merge it.
+- Add the pending backlog items in /state/backlog to a branch.
 
 All details: autopilot report --flow {FLOW}
 """
@@ -399,9 +440,11 @@ class TerminalReport(unittest.TestCase):
             'problems': [{'subject': '1', 'state': 'open', 'what': bad, 'names': [bad]}]}
         lines = termreport.render({'flow': FLOW, **data}, {'task': 'x'}).splitlines()
         self.assertEqual([line for line in lines if line.startswith('#')], [
-            lines[0], '## 1. Decided without you', '## 2. Problems', '## 3. Goal and what was done'])
-        [row] = [line for line in lines if line.startswith('| Story 1')]
-        self.assertEqual(len(re.findall(r'(?<!\\)\|', row)), 7)  # six cells
+            lines[0], '## 1. Decided without you', '## 2. Problems', '## 3. Goal and what was done',
+            '## Decision models', '## Backlog items added', '## 4. Open items'])
+        problem, story = [line for line in lines if line.startswith('| Story 1')]
+        for row, cells in ((problem, 6), (story, 5)):
+            self.assertEqual(len(re.findall(r'(?<!\\)\|', row)), cells + 1)
 
     def test_a_command_a_link_and_a_path_stay_whole(self):
         link = f'https://git.example.com/{"group/" * 60}app/-/merge_requests/9'
@@ -474,16 +517,15 @@ class TerminalReport(unittest.TestCase):
                  f'draft state not known · {reportfacts.NOT_WRITTEN}')):
             with self.subTest(line):
                 data = {'pull_request': {'url': f'{PR}9', 'draft': draft, 'reason': reason}}
-                self.assertEqual(termreport.draft_lines(data), [f'Final request: {line}'])
-        self.assertEqual(termreport.draft_lines({'pull_request': None}), [])
+                self.assertEqual(reportwork.draft_lines(data), [f'**Final request:** {line}'])
+        self.assertEqual(reportwork.draft_lines({'pull_request': None}), [])
 
     def test_each_state_of_a_check_has_a_text_and_only_the_state_passed_says_passed(self):
-        self.assertEqual(tuple(termreport.CHECKS), reportfacts.CHECK_STATES)
+        self.assertEqual(tuple(reportwork.CHECKS), reportfacts.CHECK_STATES)
         for state in reportfacts.CHECK_STATES:
-            line = termreport.check_line({'story': '1', 'name': 'a', 'state': state,
-                                          'required': True})
-            with self.subTest(line):
-                self.assertEqual('pass' in line, state == 'passed')
+            row = reportwork.check_row({'story': '1', 'name': 'a', 'state': state, 'required': True})
+            with self.subTest(row=row):
+                self.assertEqual('pass' in ' '.join(row), state == 'passed')
 
     def test_the_fixed_text_tells_no_chat_to_do_a_step(self):
         for text in (SIMPLE_TEXT, EPIC_TEXT):
@@ -494,16 +536,20 @@ class TerminalReport(unittest.TestCase):
     def test_an_epic_with_no_request_does_not_show_the_one_of_a_story_as_its_own(self):
         data = dict(EPIC, design=dict(EPIC['design'], pr=None),
                     git=dict(EPIC['git'], published=f'Opened pull request {PR}7 (s1 into epic)'))
-        self.assertEqual(termreport.request_lines(data),
-                         ['The epic has no pull request.', f'Story 1: {PR}7'])
+        text = termreport.render(dict(data, pull_request=None), EPIC_INFO)
+        self.assertIn('**Pull request:** not published\n', text)
+        self.assertEqual([line for line in text.splitlines() if f'{PR}7' in line],
+                         [f'| Story 1: UserService | done | — | {PR}7 | — |'])
 
     def test_a_flow_that_stopped_before_its_first_runner_has_a_report(self):
         git = {'branch': 'feature/mine', 'base': 'master', 'folder': '/repo', 'commits': ['a1 x']}
         text = termreport.render({'flow': FLOW, 'git': git}, {'task': 'add caching'})
         self.assertNotIn('feature/mine', text)  # the branch of the user, not of the flow
         self.assertIn(f'**Result:** {termhead.NO_END} · no branch · duration not known\n', text)
-        for line in ('None. You made all decisions.', 'Goal: add caching',
-                     'None. No runner started.', 'None. Nothing was published.'):
+        for line in ('None. You made all decisions.', '**Goal:** add caching',
+                     '**What was done:** no work is recorded', '**Pull request:** not published',
+                     'None. No decision model started.', 'None.\n\n**Next step:** The flow did not '
+                     f'end. To watch it, run autopilot flow watch --flow {FLOW}'):
             with self.subTest(line):
                 self.assertIn(f'{line}\n', text)
 
@@ -584,8 +630,8 @@ class ReportOfARealFlow(FlowRepo):
                       f'{self.branch} · commits not known · duration not known\n', first)
         self.assertIn(f'**Pull request:** Opened pull request {PR}3 (a into b)\n', first)
         self.assertNotIn('only a note', text)
-        self.assertIn('Goal: add caching\n', rest)
-        self.assertIn(f'Pull request:\nOpened pull request {PR}3 (a into b)\n', rest)
+        self.assertIn('**Goal:** add caching · Plan: p.md\n', rest)
+        self.assertIn('## 4. Open items\nNone.\n\n**Next step:** The flow did not end.', rest)
 
 
 WAIT_S = 20  # the longest real wait of a step for the other thread
@@ -1214,7 +1260,9 @@ class Ends(WatcherCase):
         self.assertEqual(self.watch(end, lambda: None), 1)
         line = ('The epic ended, but these stories are not done: 2 (failed). Correct the cause, then '
                 f'queue a story again: autopilot design step <id> --flow {self.flow} --state queued')
-        for text in ('# Autopilot report: add users\n\n**Result:** partly done · ', 'The epic has no pull request.\n', line):
+        for text in ('# Autopilot report: add users\n\n**Result:** partly done · ',
+                     '**Pull request:** not published\n', '| Story 2: Web | failed | ', line,
+                     '**Next step:** Correct the cause of each story that is not done'):
             self.assertIn(text, self.text())
         self.assertTrue(flows.load_flow(self.flow)['reported'])
         self.screen = Screen()
