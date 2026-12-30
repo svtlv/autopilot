@@ -186,8 +186,9 @@ def ci_limits(flow):
 
 def base_limit(flow):
     """The new heads of the final request that come only from its base: the common key `retries`,
-    with the notes of `lookup`. It is no step, so it has no key of its own."""
-    return value_of(noted(repo_of(flow), flow), 'retries')[0]
+    with the notes of `lookup`, but at least 1: with no merge, the request stays behind its base.
+    It is no step, so it has no key of its own."""
+    return max(1, value_of(noted(repo_of(flow), flow), 'retries')[0])
 
 
 def story_start_limit(repo, flow=None):
@@ -213,8 +214,7 @@ def note_bad(flow, bad):
         return
     folder = common.flow_dir(flow)
     with common.file_lock(folder / 'limits.lock'):
-        seen = {tuple(d['limit']) for d in common.read_jsonl(folder / 'decisions.jsonl')
-                if isinstance(d.get('limit'), list)}
+        seen = {tuple(d['limit']) for d in _log(folder) if isinstance(d.get('limit'), list)}
         for item in bad:
             if item in seen:
                 continue
@@ -277,9 +277,16 @@ def _save(folder, data):
     common.write_json(folder / TRIES_FILE, data)
 
 
+def _log(folder):
+    """The lines of the flow log; a lost log comes back from the state mirror first."""
+    path = folder / 'decisions.jsonl'
+    if not path.exists():
+        common.on_lost(path)
+    return common.read_jsonl(path)
+
+
 def _notes(folder):
-    return [d['problem'] for d in common.read_jsonl(folder / 'decisions.jsonl')
-            if isinstance(d.get('problem'), dict)]
+    return [d['problem'] for d in _log(folder) if isinstance(d.get('problem'), dict)]
 
 
 def _joined(notes):
@@ -436,7 +443,7 @@ def note_next(flow, step, subject, cause, at):
     folder = common.flow_dir(flow)
     key = [step, str(subject), str(cause), at]
     with common.file_lock(folder / LOCK):
-        if any(d.get('next_try') == key for d in common.read_jsonl(folder / 'decisions.jsonl')):
+        if any(d.get('next_try') == key for d in _log(folder)):
             return
         when = time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(at))
         common.log_decision(folder, kind='note', by='autopilot', next_try=key,

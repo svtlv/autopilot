@@ -52,7 +52,8 @@ DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder
 _checkouts = {}  # current folder: the common Git folder of its repository
-_busy = threading.local()  # set while a restore writes: it is no news for the mirror
+# on: set while a restore writes (it is no news for the mirror); path: the file that `lost` restores
+_busy = threading.local()
 
 
 def _root():
@@ -345,28 +346,43 @@ def missing(folder):
 
 def lost(path):
     """Restore one lost mirrored file of a flow or session folder that has its identity file
-    (`restore` does nothing for such a folder); True when the file is there now."""
+    (`restore` does nothing for such a folder); True when the file is there now.
+
+    `log_decision` calls this for a lost log, also for the note of the restore. So the note comes
+    after restore.lock is free (it is not reentrant), and a call for the file that this thread
+    restores now does nothing. The note of another file can restore a lost log first."""
     with contextlib.suppress(Exception):  # no restore: the caller reads no file
         path = Path(os.path.abspath(path))
-        found = _locate(path)
-        if found is None:
+        outer = getattr(_busy, 'path', None)
+        if getattr(_busy, 'on', False) or path == outer:
             return False
-        kind, folder, rel = found
-        source = _source(kind, folder)
-        if source is None or not (source / rel).is_file():
-            return False
-        with common.file_lock(source.parents[1] / 'restore.lock'):
-            _busy.on = True
-            try:
-                if not _put_back(source / rel, path):  # another process or a new line came first
-                    return True
-            finally:
-                _busy.on = False
-        common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
-                            text=f'restored {rel} from the state mirror',
-                            reason=f'{rel} was missing in the state folder')
-        return True
+        _busy.path = path
+        try:
+            return _restore_lost(path)
+        finally:
+            _busy.path = outer
     return False
+
+
+def _restore_lost(path):
+    found = _locate(path)
+    if found is None:
+        return False
+    kind, folder, rel = found
+    source = _source(kind, folder)
+    if source is None or not (source / rel).is_file():
+        return False
+    with common.file_lock(source.parents[1] / 'restore.lock'):
+        _busy.on = True
+        try:
+            if not _put_back(source / rel, path):  # another process or a new line came first
+                return True
+        finally:
+            _busy.on = False
+    common.log_decision(folder, kind='recovery', by='autopilot', restored=True,
+                        text=f'restored {rel} from the state mirror',
+                        reason=f'{rel} was missing in the state folder')
+    return True
 
 
 def listed(folder):

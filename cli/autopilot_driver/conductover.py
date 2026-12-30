@@ -26,14 +26,14 @@ Rules:
   `enabled` honours it for a state root in a temp folder only: the variable of a user never stops a
   real flow.
 
-Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `flowdone`,
-`flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
+Layer: it imports `changeapply`, `common`, `conductfix`, `conductprompt`, `conductrec`, `endpass`,
+`flowdone`, `flows`, `questions`, `retry` and `watchdogjob`. Only `conductend` imports it.
 """
 import os
 
 from . import (
-    changeapply, common, conductfix, conductprompt, conductrec, flowdone, flows, questions,
-    retry, watchdogjob)
+    changeapply, common, conductfix, conductprompt, conductrec, endpass, flowdone, flows,
+    questions, retry, watchdogjob)
 
 SWITCH, STORIES_RAN = 'AUTOPILOT_END_STAGES', 'the stories ran'  # SWITCH: test only; `off`
 STAGES = ('ran', 'ci', 'merge')  # the stages of a story after its run
@@ -165,3 +165,18 @@ def drop_ask(flow, story, why):
     q = conductprompt.find_question(flow, (story['ask'] or {}).get('qid'))
     if q is not None and flows.unanswered(q):
         questions.cancel(flow, why, qid=q['qid'])
+
+
+def stop_answer(flow, story, why=None):
+    """The question of the open `ci-failed` cycle that the user answered with a stop word, or None: the
+    flow stops, whatever the checks of a new request say. why: these checks need no fix any more, so
+    a question that is still open is cancelled first."""
+    if conductfix.idle(story):
+        return None
+    rec = conductfix.newest_record(story, conductfix.CI) or {}
+    qid = rec.get('qid' if rec.get('outcome') == 'asked' else 'driver_question')
+    q = conductprompt.find_question(flow, qid)
+    if why and q is not None and flows.unanswered(q):
+        questions.cancel(flow, why, qid=qid)
+        q = conductprompt.find_question(flow, qid)  # an answer can come before the cancel
+    return q if q is not None and endpass.stops_flow(q) else None

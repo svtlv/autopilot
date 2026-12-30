@@ -24,8 +24,8 @@ Rules:
   output of a tool.
 - The module reads and writes the flow log only (`common.log_decision`). It has no state of its own.
 
-Layer: it imports `common` only; `conductepic`, `flowwatch`, `flowcmd`, `recover` and `termreport`
-import it.
+Layer: it imports `common` only; `conductepic`, `conductepicend`, `flowwatch`, `flowcmd`, `recover` and
+`termreport` import it.
 """
 from . import common
 

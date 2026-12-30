@@ -30,6 +30,17 @@ from .prompts import describe_prompt
 from .restore import RestoreMixin
 
 
+def snapshot(value):
+    """A copy of value for a JSON write. The output reader and the main loop both change the state,
+    most changes with no lock. `dict(value)` is one step beside them; `json.dumps` of the live
+    dictionary is not."""
+    if isinstance(value, dict):
+        return {key: snapshot(item) for key, item in dict(value).items()}
+    if isinstance(value, list):
+        return [snapshot(item) for item in value[:]]
+    return value
+
+
 class SupervisorCore(RestoreMixin, LaunchMixin):
     """State and events, the runner process and the run loop."""
 
@@ -124,7 +135,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
     def save(self):
         with self.state_lock:
             self.state['updated'] = now()
-            write_json(self.sdir / 'state.json', self.state)
+            write_json(self.sdir / 'state.json', snapshot(self.state))
 
     def replay_events(self):
         """Put back the events that a kill left only in events.jsonl (logged, state not saved):

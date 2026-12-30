@@ -1,14 +1,17 @@
-"""The recorded final request of an epic that the host says is merged.
+"""The final request of an epic that the host says is merged: the recorded one, or a newer one.
 
     take ──► `requests[<epic branch>]` ──► merged? ── no ──► nothing: the gate goes on
                                               │ yes
                                               ▼
-        fetch its head, list each missing part (base, story, backlog item, design move)
+    `check`: fetch its head, list each missing part (base, story, backlog item, design move)
                                               │ none
                                               ▼
                       the proof for the local head of the epic branch (`prhost.proof`)
                               │ fails                        │ passes
                           part: later work              `accept` saves the request
+                              ▼
+         a newer merged request (`prhost.newer_merged`)? ── yes ──► the result of its `check`
+                              │ no
                               ▼
                        `report` writes one problem
 
@@ -16,8 +19,11 @@ Note: the gate and the publish of the pushed commits read the request before the
 open a request. So a merged request gets no base merge and no second request.
 
 Rules:
-- Only the request that `requests[<epic branch>]` records counts. An open request of the branch
+- The request that `requests[<epic branch>]` records comes first. An open request of the branch
   takes its place (`prhost.find`): then nothing is merged here.
+- Only when the recorded one lacks a part, the newest merged request of the branch into the base
+  that opened after it counts. The owner opened and merged it before the gate recorded it.
+- `accept` is the only write of a request, so `flow.json` never records one that lacks a part.
 - A complete request needs a merged verdict of the CI record of its head (`accept`).
 - A failed read is no answer: the caller counts it under its retry rule.
 - A head that comes after the local head of the epic branch holds all of the local work. So the
@@ -38,6 +44,7 @@ from .remotes import remote_host
 
 EPIC = epicstory.EPIC_ID
 MISSING = 'the merged final pull request does not have all of the epic'  # the start of the problem
+CAUSE = 'merged-'  # the start of the cause of this problem; the merged head follows
 OTHER_BASE = 'it is not merged into the original base branch'
 DESIGN_MOVE = 'the move of the design to its completed folder'
 LATER_WORK = 'later commits of the epic branch'
@@ -82,7 +89,8 @@ def lost_move(info, wt, head):
 
 
 def look(flow, info):
-    """`Merged` for the recorded final request when the host says that it is merged, else None.
+    """`Merged` for the recorded final request when the host says that it is merged, else None. When
+    it lacks a part, the result is the one of a newer merged request, if there is one.
     PrLookupError when the host or Git cannot tell."""
     epic, wt = info.get('epic') or {}, epicstory.worktree_of(info)
     branch = epic.get('branch')
@@ -96,8 +104,24 @@ def look(flow, info):
     request = prhost.find(flow, wt, host, branch, url)
     if not request or request['state'] != 'merged':
         return None
+    found = check(flow, info, host, request)
+    if found.parts:
+        newer = prhost.newer_merged(flow, wt, host, branch, url, base_of(info), request['url'])
+        if newer:
+            return check(flow, info, host, newer)
+    return found
+
+
+def base_of(info):
+    return info.get('base_branch') or info['epic'].get('base')
+
+
+def check(flow, info, host, request):
+    """`Merged` for a request of the epic branch that the host says is merged: each part that its head
+    lacks, then the proof. It writes nothing. PrLookupError when the host or Git cannot tell."""
+    epic, wt = info['epic'], epicstory.worktree_of(info)
     prhost.fetch_head(wt, host, epic.get('remote'), request)
-    base, head = info.get('base_branch') or epic.get('base'), request['head']
+    base, head = base_of(info), request['head']
     parts, files = [], []
     if request['base'] != base:
         parts.append(OTHER_BASE)
@@ -118,8 +142,8 @@ def look(flow, info):
             files += move
     local = epicstory.head_of(info)
     if not local:
-        raise prhost.PrLookupError(f'{prhost.LOOKUP_FAILED}: cannot read the epic branch {branch} '
-                                   f'in {wt}: run the same command again')
+        raise prhost.PrLookupError(f'{prhost.LOOKUP_FAILED}: cannot read the epic branch '
+                                   f"{epic['branch']} in {wt}: run the same command again")
     checked = head if prhost.has_commit(wt, head, local) else local
     if not parts:
         proof, why = prhost.proof(wt, remote_host(request['url'], wt), request['url'], base,
@@ -186,13 +210,17 @@ def words(found):
 
 
 def report(flow, found):
-    """The one problem of a merged request that lacks a part. Its proof goes: so the next publish
-    runs again, after a publish by hand and a new request."""
+    """The one problem of a merged request that lacks a part: the problem of an older request is over.
+    Its proof goes: so the next publish runs again, after a publish by hand and a new request."""
+    cause = f'{CAUSE}{found.head}'
     retry.problem(
-        flow, publishretry.STEP, EPIC, f'merged-{found.head}', f'{MISSING}: {words(found)}',
+        flow, publishretry.STEP, EPIC, cause, f'{MISSING}: {words(found)}',
         names=found.files, skipped='the end of the flow with this request',
         action=f'run AP design publish --flow {flow}, open a new request of the epic branch on '
-               'the host, answer `Try again`, and do not merge that request before the flow is '
-               f'done: {found.url}')
+               f'the host, then answer `Try again`: {found.url}')
+    for pid, old in retry.problems(flow).items():
+        if (old['class'], old['subject']) == (publishretry.STEP, EPIC) and old['cause'] != cause \
+                and old['cause'].startswith(CAUSE):
+            retry.solved(flow, pid, 'a newer merged request took its place')
     with flows.edit_flow(flow) as info:
         info['epic']['proof'] = {}
