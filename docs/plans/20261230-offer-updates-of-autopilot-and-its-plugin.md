@@ -114,20 +114,22 @@ Test rule for each task and each review fix (c8): run the unit run and only the 
 **Files:**
 - Modify: `cli/autopilot_driver/cli.py`, `cli/autopilot_driver/doctor.py`, `cli/autopilot_driver/updates.py`, `cli/autopilot.py`
 - Modify: `tests/test_autopilot_gate.py`, `tests/test_autopilot_notify.py`, `tests/test_autopilot_layout.py`
+- ➕ Modify also: `tests/test_autopilot_updates.py` (the plugin update has `commands` or `note`)
+- ➕ Create: `docs/backlog/20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md`
 
-- [ ] move the definitions of `--latest`, `--updates` and `--skip-updates` to `updates.add_options(parser)`, and the update block of `cmd_doctor` to `updates.report(info, args)`; `cli.py` and `doctor.py` stay at 600 lines or fewer
-- [ ] add `--plugin-version`, `--plugin-host claude|codex` and `--plugin-marketplace` in `updates.add_options`
-- [ ] change `--skip-updates` to take optional names (`nargs='*'`, default None); test for `is not None`, because an empty list means all; set `skip_updates=None` in the namespace of `test_autopilot_notify.py`
-- [ ] filter the pending updates by the given names before `skip_updates`; report only these as new skips, and keep the earlier skips of the cache
-- [ ] add the field `autopilot` (`version`, `path`, `via`) and, with `--plugin-version`, the field `plugin` (`version`, `host`, `marketplace`)
-- [ ] give each `plugin` update its `commands`; with no command, name `install.md`, and add this message to `PLUGIN_NAME_ALLOWED` with its reason
-- [ ] give each `update:autopilot` and `update:plugin` optional item its correct `fix` text (`autopilot tools` does not show these)
-- [ ] add the field `active_sessions_all`: the live sessions of all repositories (`list_sessions(all_repos=True)`); `active_sessions` does not change
-- [ ] write `doctor` tests: offer, offline, cached, no plugin options, path with no marketplace
-- [ ] write a `doctor` test of the plugin skip: run `--skip-updates plugin` with `--plugin-version`, `--plugin-host` and `--plugin-marketplace`, then check that the next check does not offer that release
-- [ ] write `doctor` skip tests with both updates available: `--skip-updates plugin` still offers the CLI; `--skip-updates autopilot` still offers the plugin; an earlier skip stays; `--skip-updates` with no name skips both
-- [ ] write a `doctor` test: a live session of another repository, in a temporary state folder, is in `active_sessions_all` and not in `active_sessions`
-- [ ] run `python3 scripts/run_tests.py`: it must pass before Task 3
+- [x] move the definitions of `--latest`, `--updates` and `--skip-updates` to `updates.add_options(parser)`, and the update block of `cmd_doctor` to `updates.report(info, args)`; `cli.py` and `doctor.py` stay at 600 lines or fewer
+- [x] add `--plugin-version`, `--plugin-host claude|codex` and `--plugin-marketplace` in `updates.add_options`
+- [x] change `--skip-updates` to take optional names (`nargs='*'`, default None); test for `is not None`, because an empty list means all; set `skip_updates=None` in the namespace of `test_autopilot_notify.py`
+- [x] filter the pending updates by the given names before `skip_updates`; report only these as new skips, and keep the earlier skips of the cache
+- [x] add the field `autopilot` (`version`, `path`, `via`) and, with `--plugin-version`, the field `plugin` (`version`, `host`, `marketplace`)
+- [x] give each `plugin` update its `commands`; with no command, name `install.md`, and add this message to `PLUGIN_NAME_ALLOWED` with its reason
+- [x] give each `update:autopilot` and `update:plugin` optional item its correct `fix` text (`autopilot tools` does not show these)
+- [x] add the field `active_sessions_all`: the live sessions of all repositories (`list_sessions(all_repos=True)`); `active_sessions` does not change
+- [x] write `doctor` tests: offer, offline, cached, no plugin options, path with no marketplace
+- [x] write a `doctor` test of the plugin skip: run `--skip-updates plugin` with `--plugin-version`, `--plugin-host` and `--plugin-marketplace`, then check that the next check does not offer that release
+- [x] write `doctor` skip tests with both updates available: `--skip-updates plugin` still offers the CLI; `--skip-updates autopilot` still offers the plugin; an earlier skip stays; `--skip-updates` with no name skips both
+- [x] write a `doctor` test: a live session of another repository, in a temporary state folder, is in `active_sessions_all` and not in `active_sessions`
+- [x] run `python3 scripts/run_tests.py`: it must pass before Task 3
 
 ### Task 3: Give the finder the plugin identity and the real names
 

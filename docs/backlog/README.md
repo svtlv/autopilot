@@ -164,6 +164,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
     A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
+78. [Show a running conductor to the update question](20261230-autopilot-doctor-sessions-miss-a-waiting-conductor.md) (P3).
+    A conductor that waits for CI has no session, so the question can recommend an upgrade.
 
 ## Not worth doing now (`worth: no`)
 

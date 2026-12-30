@@ -306,6 +306,9 @@ PLUGIN_NAME_ALLOWED = {
     ('updates', 'https://raw.githubusercontent.com/svtlv/autopilot/master/plugin/'
                 '.claude-plugin/plugin.json'):
         'the public address of the newest plugin version; the CLI reads no local plugin file',
+    ('updates', 'see install.md of the autopilot plugin'):
+        'a plugin update with no known command, and a CLI of an unknown install way: only the '
+        'skill document has the upgrade steps for them',
 }
 
 

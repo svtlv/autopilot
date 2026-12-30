@@ -98,6 +98,8 @@ PLUGIN_COMMANDS = {
     'claude': ('claude plugin marketplace update {}', 'claude plugin update autopilot@{}'),
     'codex': ('codex plugin marketplace upgrade {}', 'codex plugin add autopilot@{}'),
 }
+BREW_UPGRADE = 'brew update && brew upgrade --cask autopilot'
+INSTALL_HINT = 'see install.md of the autopilot plugin'  # no command is known: the skill has them
 UPDATE_INTERVAL = 24 * 3600   # how long a release lookup stays fresh
 UPDATE_RETRY = 3600       # a failed lookup (offline, GitHub limit) is retried after an hour
 
@@ -260,7 +262,72 @@ def pending_updates(info, latest):
             continue
         out.append({'tool': key, 'key': key, 'installed': own['version'], 'latest': tag,
                     **{field: own.get(field) for field in fields}})
+        if key == 'plugin':
+            out[-1]['commands'] = plugin_commands(own.get('host'), own.get('marketplace'))
+            if not out[-1]['commands']:
+                out[-1]['note'] = INSTALL_HINT
     return out
+
+
+def update_fix(update):
+    """The fix text of the optional item of a pending update."""
+    if update['key'] == 'autopilot':
+        if update['via'] == 'brew':
+            return f'upgrade it: run `{BREW_UPGRADE}`'
+        if update['via'] == 'script':
+            return 'upgrade it: run the install script of your system again'
+        return f'upgrade it the way you installed it: {INSTALL_HINT}'
+    if update['key'] == 'plugin':
+        if not update['commands']:
+            return f'upgrade it: {INSTALL_HINT}'
+        commands = ' and then '.join(f'`{command}`' for command in update['commands'])
+        return f'upgrade it: run {commands}; a new session loads it'
+    return 'upgrade it: `autopilot tools` shows the install command'
+
+
+def add_options(parser):
+    """The update options of `doctor`."""
+    parser.add_argument('--latest', action='store_true', help='look up latest releases on GitHub')
+    parser.add_argument('--updates', action='store_true',
+                        help='report newer releases of the runner, router, CLI and plugin '
+                             '(looked up once a day)')
+    parser.add_argument('--skip-updates', nargs='*', metavar='NAME',
+                        help='stop offering the releases --updates reports now; with names, only '
+                             'those of these tools')
+    parser.add_argument('--plugin-version', help='the version of the loaded plugin')
+    parser.add_argument('--plugin-host', choices=tuple(PLUGIN_COMMANDS),
+                        help='the agent host that loaded the plugin')
+    parser.add_argument('--plugin-marketplace', help='the marketplace of the loaded plugin')
+
+
+def report(info, args):
+    """Add to a doctor report how each tool was installed, the CLI and the loaded plugin, and
+    the update check when args ask for it."""
+    for key in ('cli', 'router'):
+        if info[key]['path']:
+            info[key]['via'] = install_via(info[key]['path'])
+    info['autopilot'] = {'version': resources.cli_version(), 'path': str(ENTRY),
+                         'via': cli_install_via()}
+    if args.plugin_version:  # the CLI reads no file of the plugin: the skill says what it loaded
+        info['plugin'] = {'version': args.plugin_version, 'host': args.plugin_host,
+                          'marketplace': args.plugin_marketplace}
+    skip = args.skip_updates  # None: no skip; an empty list: skip all
+    if not (args.latest or args.updates or skip is not None):
+        return
+    if info['host']['network_disabled'] and not args.latest:
+        info['updates_check'] = 'offline'
+        return
+    latest, how, skipped = latest_versions(force=args.latest)
+    info['updates_check'] = how if any(latest.values()) or how == 'off' else 'offline'
+    if how != 'off':
+        info['latest'] = latest
+    updates = pending_updates(info, latest)
+    if skip is not None:
+        chosen = [u for u in updates if not skip or u['tool'] in skip]
+        skip_updates(chosen)
+        skipped = {**skipped, **{u['tool']: u['latest'] for u in chosen}}
+    info['updates'] = [u for u in updates if skipped.get(u['tool']) != u['latest']]
+    info['updates_skipped'] = [u for u in updates if skipped.get(u['tool']) == u['latest']]
 
 
 def skip_updates(updates):

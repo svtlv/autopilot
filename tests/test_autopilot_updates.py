@@ -70,7 +70,9 @@ class Offer(Case):
             'path': '/x/lib/autopilot.py', 'via': 'script'})
         self.assertEqual(found['plugin'], {
             'tool': 'plugin', 'key': 'plugin', 'installed': '2.24.0', 'latest': '2.25.0',
-            'host': 'claude', 'marketplace': 'svtlv-autopilot'})
+            'host': 'claude', 'marketplace': 'svtlv-autopilot', 'commands': [
+                'claude plugin marketplace update svtlv-autopilot',
+                'claude plugin update autopilot@svtlv-autopilot']})
 
     def test_the_same_or_an_older_or_no_release_is_not_offered(self):
         for latest in ({'autopilot': 'v1.4.0', 'plugin': '2.24.0'},
@@ -170,6 +172,25 @@ class Commands(unittest.TestCase):
                                   ('claude', '-x'), ('codex', 'a b'), ('codex', 'm;rm -rf .')):
             with self.subTest(host=host, marketplace=marketplace):
                 self.assertEqual(updates.plugin_commands(host, marketplace), [])
+
+
+class FixText(unittest.TestCase):
+    def test_each_install_way_of_the_cli_has_its_step(self):
+        for via, part in (('brew', 'brew upgrade --cask autopilot'), ('script', 'install script'),
+                          (None, 'install.md')):
+            with self.subTest(via=via):
+                self.assertIn(part, updates.update_fix({'key': 'autopilot', 'via': via}))
+
+    def test_the_plugin_step_has_the_commands_or_names_the_document(self):
+        for host, marketplace, part in (
+                ('codex', 'm', '`codex plugin add autopilot@m`; a new session loads it'),
+                (None, 'm', 'install.md'), ('claude', None, 'install.md')):
+            with self.subTest(host=host, marketplace=marketplace):
+                plugin = {'version': '2.24.0', 'host': host, 'marketplace': marketplace}
+                found = updates.pending_updates(
+                    {'cli': {}, 'router': {}, 'plugin': plugin}, TOOLS)[0]
+                self.assertEqual('note' in found, not found['commands'])
+                self.assertIn(part, updates.update_fix(found))
 
 
 class InstallWay(Case):

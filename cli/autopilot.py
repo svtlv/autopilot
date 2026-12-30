@@ -9,7 +9,8 @@ reports progress as compact JSON.
 
 Commands:
   --version                           print the version of the CLI and exit
-  doctor [--json] [--latest|--updates|--skip-updates]  tools, versions, updates, configs
+  doctor [--json] [--latest|--updates|--skip-updates [NAME ...]] [--plugin-version V
+         --plugin-host H --plugin-marketplace M]  tools, versions, updates, configs
   plan  --desc TEXT [-- ARGS]         start interactive plan creation (with its plan review)
   plan-review PLAN [-- ARGS]          start the runner's review of an existing plan file
   run   --plan PATH [-- ARGS]         start plan execution with auto-restart
