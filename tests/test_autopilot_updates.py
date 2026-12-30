@@ -1,4 +1,5 @@
 """The update check of the autopilot CLI and of the plugin. It starts no process and no request."""
+import http.client
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,12 @@ class Offer(Case):
                 'claude plugin marketplace update svtlv-autopilot',
                 'claude plugin update autopilot@svtlv-autopilot']})
 
+    def test_only_a_new_major_version_of_the_cli_is_marked(self):
+        marked = self.check({'autopilot': 'v2.0.0'})['autopilot']
+        self.assertTrue(marked['new_major'])
+        self.assertIn('new major version', updates.update_fix(marked))
+        self.assertNotIn('new_major', self.check(TOOLS)['autopilot'])
+
     def test_the_same_or_an_older_or_no_release_is_not_offered(self):
         for latest in ({'autopilot': 'v1.4.0', 'plugin': '2.24.0'},
                        {'autopilot': 'v1.3.9', 'plugin': '2.3.0'},
@@ -119,6 +126,33 @@ class Lookup(Case):
         with github() as opener:
             self.assertEqual(updates.latest_versions()[1], 'cached')
             self.assertEqual(opener.call_count, 0)
+
+    def test_each_cache_expires_at_its_own_age(self):
+        full = dict.fromkeys(updates.UPDATE_KEYS, 'v1.0.0')
+        failed = dict.fromkeys(updates.UPDATE_KEYS)
+        for latest, age, how in ((failed, updates.UPDATE_RETRY + 60, 'fresh'),
+                                 (full, updates.UPDATE_RETRY + 60, 'cached'),
+                                 (full, updates.UPDATE_INTERVAL - 60, 'cached'),
+                                 (full, updates.UPDATE_INTERVAL + 60, 'fresh')):
+            with self.subTest(latest=latest['cli'], age=age):
+                updates.write_update_cache({'checked': time.time() - age, 'latest': latest})
+                with github():
+                    self.assertEqual(updates.latest_versions()[1], how)
+
+    def test_a_forced_check_reads_past_a_fresh_cache(self):
+        updates.write_update_cache({'checked': time.time(),
+                                    'latest': dict.fromkeys(updates.UPDATE_KEYS, 'v1.0.0')})
+        with github({'tag_name': 'v1.5.0'}):
+            latest, how, _ = updates.latest_versions(force=True)
+        self.assertEqual((how, latest['autopilot']), ('fresh', 'v1.5.0'))
+
+    def test_a_cut_response_gives_no_release(self):
+        answer = reply({})
+        answer.__enter__.return_value.read.side_effect = http.client.IncompleteRead(b'{')
+        with mock.patch.object(updates.urllib.request, 'urlopen', return_value=answer):
+            for tool in TOOLS:
+                with self.subTest(tool=tool):
+                    self.assertIsNone(updates.lookup_latest(tool, 5))
 
     def test_a_cache_with_no_entry_for_a_tool_is_stale(self):
         for tool in TOOLS:
@@ -208,6 +242,10 @@ class InstallWay(Case):
                                   XDG_DATA_HOME=self.tmp / 'share'), 'script')
         self.assertEqual(self.way('own', '1.5.0-rc1', 'lib',
                                   AUTOPILOT_DATA_DIR=self.tmp / 'own'), 'script')
+
+    def test_the_installer_of_posix_has_a_default_folder(self):
+        with mock.patch.object(updates.Path, 'home', return_value=self.tmp):
+            self.assertEqual(self.way('.local', 'share', 'autopilot', '1.4.0', 'lib'), 'script')
 
     def test_the_installer_of_windows_makes_one_folder(self):
         self.assertEqual(self.way('local', 'Programs', 'autopilot', 'lib',

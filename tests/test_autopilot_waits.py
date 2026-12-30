@@ -516,6 +516,21 @@ class ReviewCase(UsageCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def run_with_real_sleep(self, sup, during):
+        """Run sup with the sleep of the driver on the fake clock: each pause takes 5 minutes, and
+        `during` runs at the first one."""
+        del sup.sleep_interruptible
+        pauses = []
+
+        def pause(_seconds):
+            if not pauses:
+                during(sup)
+            pauses.append(self.clock)
+            self.clock += 5 * MIN
+        with mock.patch.object(supervisor.core, 'now', lambda: self.clock), \
+                own_sleep(supervisor.core, pause):
+            sup.run()
+
     def assert_skipped(self, sup):
         self.assertEqual((sup.state['status'], sup.state.get('skip_external'),
                           sup.state.get('limit'), sup.state.get('lost')), ('done', True, None, None))
@@ -624,21 +639,6 @@ class EndedReview(ReviewCase):
         sup = self.session_of(reset, **kwargs)
         sup.run()
         return sup
-
-    def run_with_real_sleep(self, sup, during):
-        """Run sup with the sleep of the driver on the fake clock: each pause takes 5 minutes, and
-        `during` runs at the first one."""
-        del sup.sleep_interruptible
-        pauses = []
-
-        def pause(_seconds):
-            if not pauses:
-                during(sup)
-            pauses.append(self.clock)
-            self.clock += 5 * MIN
-        with mock.patch.object(supervisor.core, 'now', lambda: self.clock), \
-                own_sleep(supervisor.core, pause):
-            sup.run()
 
     def assert_restarted_at_once(self, sup):
         self.assert_skipped(sup)
@@ -872,6 +872,54 @@ class RestoredReview(ReviewCase):
         sup.run()
         self.assert_skipped(sup)
         self.assertIn('past usage_wait', sup.state['no_review'])
+
+    def end_a_restored_wait(self, during):
+        sup = self.usage(state=self.lost_wait(5 * HOUR, then=lambda: None))
+        self.run_with_real_sleep(sup, during)
+        self.assertEqual((sup.state['status'], sup.state.get('skip_external'), self.times()),
+                         ('done', True, [5 * MIN]))
+
+    def test_a_rule_that_comes_during_a_restored_wait_ends_it_at_once(self):
+        self.end_a_restored_wait(lambda _sup: rule())
+
+    def test_skip_review_during_a_restored_wait_ends_it_at_once(self):
+        def skip(sup):
+            common.write_json(sup.sdir / 'inbox' / '1.json',
+                              {'skip_external': True, 'by': 'user', 'reason': 'no time'})
+        self.end_a_restored_wait(skip)
+
+    def test_a_shorter_usage_wait_during_a_restored_wait_ends_it_at_once(self):
+        self.end_a_restored_wait(lambda _sup: autopilot_fence.limits(self, usage_wait='1h'))
+
+    def test_a_reset_of_the_runner_stays_after_a_lost_supervisor(self):
+        self.disk()
+        sup = self.usage()
+        say(sup, f'--- {REVIEW} ---', self.refusal(self.at(5 * HOUR)))
+        waits_line(sup)  # the runner line takes the time
+        sup.end_waiting_runner()
+        sup.save()
+        state = dict(common.read_json(sup.sdir / 'state.json'), pid=self.gone.pid)
+        self.assertEqual(state['limit']['resets_at'], CLOCK + 5 * HOUR)
+        self.assertEqual(self.watchdog_action(state), watchdog.WAIT)
+
+    def test_a_reset_of_a_driver_wait_stays_after_a_lost_supervisor(self):
+        self.disk()
+        sup = self.usage(self.limited(reset=5 * HOUR))  # no `error: detected` line
+
+        def killed(_delay):
+            raise logincase.Killed()
+        sup.sleep_interruptible = killed
+        with self.assertRaises(logincase.Killed):
+            sup.run()
+        state = dict(common.read_json(self.folder(A) / 'state.json'), pid=self.gone.pid)
+        self.assertEqual(self.watchdog_action(state), watchdog.WAIT)
+
+    def test_the_watchdog_counts_usage_wait_from_the_first_loss(self):
+        state = self.lost_wait(5 * HOUR, then=lambda: None)
+        self.assertEqual(self.watchdog_action(state), watchdog.WAIT)
+        # the wait of 24h began 20 hours ago, so it ends before the reset
+        old = dict(state, lost=dict(state['lost'], usage=CLOCK - 20 * HOUR))
+        self.assertEqual(self.watchdog_action(old), watchdog.RESTART)
 
     def lost_in_place(self, reset):
         """The state of a supervisor that was lost while its runner waited on the limit."""

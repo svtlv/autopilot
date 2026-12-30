@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.3.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.3.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.4.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.4.0`.
 
 ### Install the Plugin
 
@@ -121,7 +121,7 @@ You can also run the setup separately, with `/autopilot:autopilot-setup` or `$au
 
 Update each part with its own command. The CLI and the plugin have separate versions.
 
-The setup gate offers these updates: before new work, a chat asks one timed question when a newer CLI or plugin release exists. You can upgrade, continue or skip the release. The offer needs CLI 1.4.0 or newer. The table gives the commands.
+The setup gate offers these updates: before new work, a chat asks one timed question when a newer CLI or plugin release exists. You can upgrade, continue or skip the release. The offer needs CLI 1.4.0 or newer. A new major version of the CLI is offered only together with a new plugin version, and then you start a new session. The table gives the commands.
 
 | Part | Command |
 |---|---|

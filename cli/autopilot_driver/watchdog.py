@@ -142,7 +142,8 @@ def limit_end(s, t):
         return 0  # the new supervisor ends the review (supervisor/limits.py)
     limit = s.st.get('limit') or {}
     target = chataccount.resume_account(s.dir, s.meta, chataccount.switch_data(s.dir))
-    if not limit.get('resets_at') or limit.get('reset_open') or account.leaves_limit(limit, s.meta.get('account'), target):
+    if (not limit.get('resets_at') or limit.get('reset_open')
+            or account.leaves_limit(limit, s.meta.get('account'), target)):
         return 0
     since = usage_since(s.st) or t  # no loss on record: the supervisor notes it now
     if limit['resets_at'] > since + session_wait(s.meta, 'usage'):

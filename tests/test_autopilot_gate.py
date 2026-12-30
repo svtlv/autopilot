@@ -326,7 +326,8 @@ class OwnUpdates(DoctorCase):
                    json.dumps({'status': 'running', 'pid': os.getpid()}))
         report = self.report()
         self.assertEqual(report['active_sessions'], [])
-        self.assertEqual([row['session'] for row in report['active_sessions_all']], ['other'])
+        self.assertEqual(report['active_sessions_all'],
+                         [{'session': 'other', 'kind': 'run', 'status': 'running'}])
 
 
 class Limits(DoctorCase):

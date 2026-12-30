@@ -564,7 +564,9 @@ def cmd_doctor(args):
     sessions = [s for s in list_sessions(repo) if s['alive']] if repo else []
     info['active_sessions'] = sessions
     # of all repositories: an upgrade of the CLI changes the files of each running flow
-    info['active_sessions_all'] = [s for s in list_sessions(all_repos=True) if s['alive']]
+    info['active_sessions_all'] = [  # no target: another repository's text stays out of the chat
+        {key: s[key] for key in ('session', 'kind', 'status')}
+        for s in list_sessions(all_repos=True) if s['alive']]
     info['supervisor_launch'] = {'preferred': jobs.preferred_method(), 'note': LAUNCH_NOTE}
     info['sessions'] = active_launches(sessions)
     info['sleep_guard'] = sleep_guard_report(info['sessions'])

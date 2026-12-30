@@ -175,6 +175,15 @@ installers need a yes and never run unattended. When an update also clears an
 optional item (the runner has no plan review), ask only this question. Report
 nothing when `updates_check` is `offline` or `off`.
 
+### A New Major Version
+
+An `autopilot` entry with `new_major` can be a CLI that the loaded plugin does
+not accept. Offer it only together with the `plugin` entry: upgrade both or
+none. With no `plugin` entry, do not offer it: show one line that the new major
+version needs a new plugin first. A skip of one of the two keeps the other from
+the offer. After this upgrade, do not continue the original request: tell the
+user to start a new session.
+
 ### The Skip Command
 
 Run `AP --version`. With CLI 1.4.0 or newer, give the same plugin options as
@@ -201,8 +210,7 @@ The CLI step follows `via` of the `autopilot` entry:
 | null | Follow the "Autopilot CLI" table of `install.md`. |
 
 The plugin commands are the `commands` of the `plugin` entry. They name the
-detected marketplace `<M>`. With an older CLI, take `<M>` from
-`find_cli.py plugin`.
+detected marketplace `<M>`.
 
 | Host | Plugin commands, in this order |
 |---|---|

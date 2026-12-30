@@ -100,6 +100,7 @@ PLUGIN_COMMANDS = {
 }
 BREW_UPGRADE = 'brew update && brew upgrade --cask autopilot'
 INSTALL_HINT = 'see install.md of the autopilot plugin'  # no command is known: the skill has them
+NEW_MAJOR_HINT = '; a new major version: update the skills too, then start a new session'
 UPDATE_INTERVAL = 24 * 3600   # how long a release lookup stays fresh
 UPDATE_RETRY = 3600       # a failed lookup (offline, GitHub limit) is retried after an hour
 
@@ -262,6 +263,8 @@ def pending_updates(info, latest):
             continue
         out.append({'tool': key, 'key': key, 'installed': own['version'], 'latest': tag,
                     **{field: own.get(field) for field in fields}})
+        if key == 'autopilot' and want[0] > have[0]:
+            out[-1]['new_major'] = True  # the loaded skills can refuse a new major version
         if key == 'plugin':
             out[-1]['commands'] = plugin_commands(own.get('host'), own.get('marketplace'))
             if not out[-1]['commands']:
@@ -273,10 +276,12 @@ def update_fix(update):
     """The fix text of the optional item of a pending update."""
     if update['key'] == 'autopilot':
         if update['via'] == 'brew':
-            return f'upgrade it: run `{BREW_UPGRADE}`'
-        if update['via'] == 'script':
-            return 'upgrade it: run the install script of your system again'
-        return f'upgrade it the way you installed it: {INSTALL_HINT}'
+            fix = f'upgrade it: run `{BREW_UPGRADE}`'
+        elif update['via'] == 'script':
+            fix = 'upgrade it: run the install script of your system again'
+        else:
+            fix = f'upgrade it the way you installed it: {INSTALL_HINT}'
+        return fix + NEW_MAJOR_HINT if update.get('new_major') else fix
     if update['key'] == 'plugin':
         if not update['commands']:
             return f'upgrade it: {INSTALL_HINT}'

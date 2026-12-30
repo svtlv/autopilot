@@ -840,6 +840,11 @@ class UpdateOffer(unittest.TestCase):
                         'Recommend **Continue** instead when `active_sessions_all` is not empty',
                         'with an older CLI: `active_sessions`')
 
+    def test_a_new_major_version_of_the_cli_needs_the_plugin_and_a_new_session(self):
+        self.assert_all(section_of(PREFLIGHT, 'A New Major Version'), '`new_major`',
+                        'upgrade both or', 'do not offer it',
+                        'user to start a new session')
+
     def test_a_plugin_update_needs_a_new_session_and_is_offered_one_time(self):
         self.assert_all(section_of(PREFLIGHT, 'The Upgrade Steps'), 'a new session loads it',
                         'do not offer the plugin again in this conversation')
