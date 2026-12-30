@@ -734,6 +734,7 @@ You can start and watch a flow in a terminal, with no chat:
 ```bash
 autopilot flow start --watch --task "Add a dark mode"   # a new flow; --plan <file> skips the triage
 autopilot flow watch --flow <flow>                      # a flow that exists, also one of a chat
+autopilot status                                        # the stories of each flow that is not done (CLI 1.4.0)
 ```
 
 The terminal asks the same questions, shows the progress and prints the final
@@ -1213,6 +1214,7 @@ every flag.
 | Command | Purpose |
 |---|---|
 | `flow start`, `flow kind`, `flow status`, `flow list`, `flow stop` | Start a flow (in triage without `--kind`), record the triage result, show the state for a new chat, find the flows of a repository, stop a whole flow. `flow stop` also marks each open side task `stopped`; it does not stop the subagent |
+| `status [--flow ID]...` | Print the status of flows with no model: a first line, the table of the stories, the side task lines, the diagram and its Note. With no `--flow`, each flow of this repository that is not `done`. It needs CLI 1.4.0 or newer |
 | `flow pause`, `flow resume` | Hold a whole flow after the current task of each runner, and continue a paused or stopped flow with its branches, worktrees and sessions. Only the user resumes a flow |
 | `flow publish-choice` | Record that the user wants a push only, no push or a draft pull request; `publish` applies it, also after a kill |
 | `flow conduct` | The conductor of a flow: it runs each step of an epic and of a SIMPLE flow, and holds its own claim `driver`. `flow kind` and `flow start --kind` start it in the background, and the watchdog starts it again after a kill. Run it by hand only when `flow recover` says so |

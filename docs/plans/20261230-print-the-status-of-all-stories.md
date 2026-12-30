@@ -134,6 +134,6 @@ questions, side ───┘
 
 ### Task 5: Update documentation
 
-- [ ] Add `status` to `README.md` or `plugin/README.md` where they list commands for the user, with the need for CLI 1.4.0
-- [ ] Do not write `docs/releases/v1.4.0.md`: Story 7 writes it
-- [ ] Run `python3 scripts/run_tests.py`. It must pass
+- [x] Add `status` to `README.md` or `plugin/README.md` where they list commands for the user, with the need for CLI 1.4.0
+- [x] Do not write `docs/releases/v1.4.0.md`: Story 7 writes it
+- [x] Run `python3 scripts/run_tests.py`. It must pass
