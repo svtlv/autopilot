@@ -154,29 +154,29 @@ Test rule for each task and each review fix (c8): run the unit run and only the 
 - Modify: `plugin/skills/autopilot/SKILL.md`, `autopilot-design/SKILL.md`, `autopilot-plan/SKILL.md`, `autopilot-run/SKILL.md`
 - Modify: `tests/test_plugin_contract.py`, `tests/test_plugin_find_cli.py`
 
-- [ ] in each of the five `SKILL.md`: permit one more finder command, `find_cli.py plugin` from the active skill folder; `where` still runs one time and stays the only CLI lookup
-- [ ] `driver.md`: update the `doctor` row (the new options and fields) and the `updates.py` row, in the same change as their `CONTRACT` entries
-- [ ] "Run the Check": run `AP --version`; with CLI 1.4.0 or newer, add the output of `find_cli.py plugin` and `--plugin-host`; with an older CLI, show the upgrade step of `install.md`
-- [ ] "An Update": keep one timed question for all updates; let the user skip one tool by name; put the version check and `install.md` in this section
-- [ ] "An Update": write the skip command with the same plugin options as the check: `AP doctor --json --skip-updates <names>` with `--plugin-version`, `--plugin-host` and `--plugin-marketplace` (when known); without them, `doctor` does not record the plugin release as skipped
-- [ ] "An Update": recommend **Continue** when `active_sessions_all` is not empty (with an older CLI: `active_sessions`); a CLI upgrade can break a running conductor, also in another repository
-- [ ] "An Update": give the CLI step for each `via` value: `brew` (`brew update && brew upgrade --cask autopilot`), `script` (run the installer of the OS again), null (the "Autopilot CLI" table of `install.md`)
-- [ ] "An Update": give the plugin commands for Claude Code and for Codex with the detected marketplace (the `commands` of the update; with an older CLI, the marketplace of `find_cli.py plugin`); with no marketplace, name `install.md`
-- [ ] "An Update": a yes gives setup the argument `tools` and the accepted `updates` entries
-- [ ] after a plugin update, say that a new session loads it; do not offer the plugin again in this conversation
-- [ ] setup Stage 1: run `AP --version`; with CLI 1.4.0 or newer, add the output of `find_cli.py plugin` and `--plugin-host` to the `doctor --latest` command
-- [ ] setup with `tools` from the gate: keep the accepted `updates` entries for Stage 3; the `doctor` report of Stage 1 does not replace them or add to them
-- [ ] setup Stage 3 with no Stage 2: use `models` of the Stage 1 check as `<choice>`; when it is null, run `AP setup check --json` without `--models`
-- [ ] setup Stage 3: upgrade each accepted update (CLI before the plugin), then check its version (`AP --version`, `claude plugin list`, `codex plugin list`); when the version did not change, say so
-- [ ] `install.md`: give the CLI step for each `via` value, and add a plugin table for each host with `svtlv-autopilot` and `svtlv-cc-stuff`
-- [ ] `tool-check.md`: send the `autopilot` and `plugin` updates to `install.md`
-- [ ] add the new options to the `doctor` entry of `CONTRACT`
-- [ ] extend the 1.4.0 version check of `tests/test_plugin_find_cli.py` to the `--plugin-*` options
-- [ ] write text tests: the continue recommendation, the new-session line, and the real commands of both marketplaces in `install.md`
-- [ ] write text tests: each `SKILL.md` permits `find_cli.py plugin`; "An Update" has the CLI step of each `via` value and the plugin commands of each host
-- [ ] write text tests: the Stage 1 `doctor` command has the plugin options; setup keeps the accepted updates and the present model choice
-- [ ] write a text test of the skip command in "An Update": it has `--skip-updates`, `--plugin-version`, `--plugin-host` and `--plugin-marketplace`
-- [ ] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_contract`: they must pass before Task 5
+- [x] in each of the five `SKILL.md`: permit one more finder command, `find_cli.py plugin` from the active skill folder; `where` still runs one time and stays the only CLI lookup
+- [x] `driver.md`: update the `doctor` row (the new options and fields) and the `updates.py` row, in the same change as their `CONTRACT` entries
+- [x] "Run the Check": run `AP --version`; with CLI 1.4.0 or newer, add the output of `find_cli.py plugin` and `--plugin-host`; with an older CLI, show the upgrade step of `install.md`
+- [x] "An Update": keep one timed question for all updates; let the user skip one tool by name; put the version check and `install.md` in this section
+- [x] "An Update": write the skip command with the same plugin options as the check: `AP doctor --json --skip-updates <names>` with `--plugin-version`, `--plugin-host` and `--plugin-marketplace` (when known); without them, `doctor` does not record the plugin release as skipped
+- [x] "An Update": recommend **Continue** when `active_sessions_all` is not empty (with an older CLI: `active_sessions`); a CLI upgrade can break a running conductor, also in another repository
+- [x] "An Update": give the CLI step for each `via` value: `brew` (`brew update && brew upgrade --cask autopilot`), `script` (run the installer of the OS again), null (the "Autopilot CLI" table of `install.md`)
+- [x] "An Update": give the plugin commands for Claude Code and for Codex with the detected marketplace (the `commands` of the update; with an older CLI, the marketplace of `find_cli.py plugin`); with no marketplace, name `install.md`
+- [x] "An Update": a yes gives setup the argument `tools` and the accepted `updates` entries
+- [x] after a plugin update, say that a new session loads it; do not offer the plugin again in this conversation
+- [x] setup Stage 1: run `AP --version`; with CLI 1.4.0 or newer, add the output of `find_cli.py plugin` and `--plugin-host` to the `doctor --latest` command
+- [x] setup with `tools` from the gate: keep the accepted `updates` entries for Stage 3; the `doctor` report of Stage 1 does not replace them or add to them
+- [x] setup Stage 3 with no Stage 2: use `models` of the Stage 1 check as `<choice>`; when it is null, run `AP setup check --json` without `--models`
+- [x] setup Stage 3: upgrade each accepted update (CLI before the plugin), then check its version (`AP --version`, `claude plugin list`, `codex plugin list`); when the version did not change, say so
+- [x] `install.md`: give the CLI step for each `via` value, and add a plugin table for each host with `svtlv-autopilot` and `svtlv-cc-stuff`
+- [x] `tool-check.md`: send the `autopilot` and `plugin` updates to `install.md`
+- [x] add the new options to the `doctor` entry of `CONTRACT`
+- [x] extend the 1.4.0 version check of `tests/test_plugin_find_cli.py` to the `--plugin-*` options
+- [x] write text tests: the continue recommendation, the new-session line, and the real commands of both marketplaces in `install.md`
+- [x] write text tests: each `SKILL.md` permits `find_cli.py plugin`; "An Update" has the CLI step of each `via` value and the plugin commands of each host
+- [x] write text tests: the Stage 1 `doctor` command has the plugin options; setup keeps the accepted updates and the present model choice
+- [x] write a text test of the skip command in "An Update": it has `--skip-updates`, `--plugin-version`, `--plugin-host` and `--plugin-marketplace`
+- [x] run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_contract`: they must pass before Task 5
 
 ### Task 5: Update documentation, the plugin version and the backlog
 

@@ -49,6 +49,9 @@ After an upgrade, ask about the changed settings (`config-updates.md`). When
 a command is still not found after the install, fix `PATH` as `install.md`
 describes.
 
+For the `autopilot` and `plugin` entries of `updates`, follow "Updates of
+Autopilot and Its Plugin" in `install.md`.
+
 ## An Unusable Agent
 
 When `claude` or `codex` is unusable, explain `reviews.<cli>.reason` and

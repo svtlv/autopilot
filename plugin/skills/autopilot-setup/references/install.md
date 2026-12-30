@@ -36,6 +36,37 @@ The finder searches the `PATH` folders, then `~/.local/bin` and `%LOCALAPPDATA%\
 It never runs a file of the repository. A CLI above the range needs a newer plugin: update the
 plugin, not the CLI.
 
+## Updates of Autopilot and Its Plugin
+
+The setup gate offers these updates ("An Update" in
+`../../autopilot/references/preflight.md`). Show each command and get a yes.
+Upgrade the CLI before the plugin.
+
+The CLI step follows `via` of the `autopilot` entry in `updates`:
+
+| `via` | CLI step |
+|---|---|
+| `brew` | `brew update && brew upgrade --cask autopilot` |
+| `script` | Run the installer of the system again ("Autopilot CLI" above). |
+| null (unknown) | Ask the user how they installed it, then follow the "Autopilot CLI" table above. |
+
+The plugin commands name the marketplace of the installed plugin
+(`find_cli.py plugin`; the `commands` of the `plugin` entry). Run both commands
+of one cell, in their order:
+
+| Host | Marketplace `svtlv-autopilot` | Marketplace `svtlv-cc-stuff` |
+|---|---|---|
+| Claude Code | `claude plugin marketplace update svtlv-autopilot` then `claude plugin update autopilot@svtlv-autopilot` | `claude plugin marketplace update svtlv-cc-stuff` then `claude plugin update autopilot@svtlv-cc-stuff` |
+| Codex | `codex plugin marketplace upgrade svtlv-autopilot` then `codex plugin add autopilot@svtlv-autopilot` | `codex plugin marketplace upgrade svtlv-cc-stuff` then `codex plugin add autopilot@svtlv-cc-stuff` |
+
+With no detected marketplace, find it with `claude plugin list` or
+`codex plugin list`. A plugin that runs from a checkout has no marketplace:
+update the checkout. Another host uses its own plugin command.
+
+After each upgrade, check the version with `AP --version`, `claude plugin list`
+or `codex plugin list`. When it did not change, say so. A new session loads an
+updated plugin.
+
 ## Choosing the Method
 
 | `via` of the copy first on `PATH` | Action |

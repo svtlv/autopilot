@@ -46,6 +46,11 @@ When the CLI fails with a Python error (for example a `SyntaxError`
 or a missing standard-library name), tell the user to update Python to the
 latest stable version.
 
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. The setup gate runs it
+("Run the Check" in `preflight.md`). It needs no CLI and looks for none, so `where` stays the
+only CLI lookup.
+
 ## Step 0 — Setup Gate
 
 For new work, follow `preflight.md` before anything else, even before asking

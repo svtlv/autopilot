@@ -56,19 +56,37 @@ file. In doubt, read the repository again.
 
 ## Run the Check
 
+First run `AP --version`. With CLI 1.4.0 or newer, also find the loaded plugin:
+
+```
+python3 <skill-dir>/../../scripts/find_cli.py plugin
+```
+
+`<skill-dir>` is the folder of the active `SKILL.md` (`py -3` on Windows if
+`python3` is missing). The command prints `--plugin-version <V>` and, when
+known, `--plugin-marketplace <M>`. On another exit code, add no plugin option.
+
+With an older CLI, do not run this command and add no plugin option. Show the
+upgrade step of "Autopilot CLI" in
+`../autopilot-setup/references/install.md` (from the `autopilot` skill
+directory), then continue the check.
+
 From the repository root, run both commands:
 
 ```
-AP doctor --json --updates -- <runner flags>
+AP doctor --json --updates --plugin-version <V> --plugin-marketplace <M> --plugin-host <host> -- <runner flags>
 AP setup-check --repo-tools <list> -- <runner flags>
 ```
 
+- `--plugin-version` and `--plugin-marketplace` are the output of
+  `find_cli.py plugin`. `<host>` is `claude` in Claude Code and `codex` in
+  Codex. In another host, leave out `--plugin-host`.
 - `<runner flags>` are the flags after `--` in the request, such as
   `--codex` or `--config-dir <folder>`. They change which commands a run
   starts. Give the same flags to `AP flow start`. With none, leave out `--`.
-- `--updates` compares the installed ralphex.windows and agrouter with their
-  newest GitHub releases. The lookup runs at most once in 24 hours and is
-  cached, so most starts send no request.
+- `--updates` compares the installed ralphex.windows, agrouter, autopilot CLI
+  and plugin with their newest releases on GitHub. The lookup runs at most once
+  in 24 hours and is cached, so most starts send no request.
 - In a host with a command sandbox (Codex, for example), run both with
   access to the network and to the credentials of the user (outside the
   sandbox, with the approval of the host: "Required" in `hosts.md`).
@@ -131,26 +149,71 @@ correction of the tool list). Then run the check again.
 
 ## An Update
 
-`updates` is not empty: an installed tool has a newer release. Show one
-line per tool: `tool`, `installed` → `latest`. When `other_copies` is not
-empty, add that an older copy sits later on `PATH` (it does not run, but an
-upgrade through it changes nothing). With a ready gate, ask one question
-in plain text (timed: "Showing a Question" in `hosts.md`). Nothing follows
-the question.
+`updates` is not empty: an installed tool, the autopilot CLI (`autopilot`) or
+the plugin (`plugin`) has a newer release. Show one line per entry: `tool`,
+`installed` → `latest`. When `other_copies` is not empty, add that an older
+copy sits later on `PATH` (it does not run, but an upgrade through it changes
+nothing). With a ready gate, ask one question for all entries, in plain text
+(timed: "Showing a Question" in `hosts.md`). Nothing follows the question.
 
 | Option | Effect |
 |---|---|
-| Upgrade now (Recommended) | Run the setup skill with the `tools` argument. It upgrades through `via` (how the tool was installed), then continue the original request. |
+| Upgrade now (Recommended) | A yes runs the setup skill with the argument `tools` and the accepted `updates` entries. It upgrades each one, then continues the original request. |
 | Continue with the current versions | Ask again at the next start after the check interval. |
-| Skip these versions | Run `AP doctor --json --skip-updates`. These releases are not offered again; a newer release is. |
+| Skip these versions | Run the skip command below. These releases are not offered again; a newer release is. |
 
-Recommend **Continue** instead when `active_sessions` is not empty: a
-restart of a running session would pick up the new binary in the middle of
-its run (and Windows locks a running `.exe`). Without a reply within the
+The user can also skip one tool by name ("skip the plugin"). Then skip that
+name and offer to upgrade the other entries.
+
+Recommend **Continue** instead when `active_sessions_all` is not empty (with an
+older CLI: `active_sessions`). It lists the live sessions of all repositories.
+A restart of a running session would pick up the new binary in the middle of
+its run (and Windows locks a running `.exe`). A CLI upgrade can also break a
+running conductor, also in another repository. Without a reply within the
 `preflight` response time, continue with the current versions and log it:
-installers need a yes and never run unattended. When an update also clears
-an optional item (the runner has no plan review), ask only this question.
-Report nothing when `updates_check` is `offline` or `off`.
+installers need a yes and never run unattended. When an update also clears an
+optional item (the runner has no plan review), ask only this question. Report
+nothing when `updates_check` is `offline` or `off`.
+
+### The Skip Command
+
+Run `AP --version`. With CLI 1.4.0 or newer, give the same plugin options as
+the check. Without them, `doctor` does not record the plugin release as
+skipped:
+
+```
+AP doctor --json --skip-updates <names> --plugin-version <V> --plugin-marketplace <M> --plugin-host <host>
+```
+
+`<names>` are the `tool` values to skip. With no name, the command skips all
+reported releases. Leave out `--plugin-marketplace` and `--plugin-host` when
+they are not known. With an older CLI, run `AP doctor --json --skip-updates`
+with no name. The upgrade step of the CLI is in `install.md`.
+
+### The Upgrade Steps
+
+The CLI step follows `via` of the `autopilot` entry:
+
+| `via` | CLI step |
+|---|---|
+| `brew` | `brew update && brew upgrade --cask autopilot` |
+| `script` | Run the installer of the system again ("Autopilot CLI" in `install.md`). |
+| null | Follow the "Autopilot CLI" table of `install.md`. |
+
+The plugin commands are the `commands` of the `plugin` entry. They name the
+detected marketplace `<M>`. With an older CLI, take `<M>` from
+`find_cli.py plugin`.
+
+| Host | Plugin commands, in this order |
+|---|---|
+| Claude Code | `claude plugin marketplace update <M>`, `claude plugin update autopilot@<M>` |
+| Codex | `codex plugin marketplace upgrade <M>`, `codex plugin add autopilot@<M>` |
+
+With no marketplace, or in another host, name "Updates of Autopilot and Its
+Plugin" in `install.md`. After each upgrade, check the version: `AP --version`,
+`claude plugin list` or `codex plugin list`. After a plugin update, say that a
+new session loads it. This session keeps the old plugin, so do not offer the
+plugin again in this conversation.
 
 ## Optional Items
 
@@ -166,7 +229,8 @@ last part of the message. Nothing follows the question.
   setup needs the user and never runs unattended.
 - Skip each row with `needed_for: "epic"` (the row `epic_runner`). The epic
   item is shown only when `flow kind` refuses: see "An Epic Item".
-- An `update:<tool>` item is the question of "An Update".
+- An `update:<tool>` item is the question of "An Update", also for `autopilot`
+  and `plugin`.
 - A `config:<id>` item: a new version added or changed a setting. Do not
   ask to run setup. Follow
   `../autopilot-setup/references/config-updates.md` (from the `autopilot`
@@ -220,7 +284,7 @@ applicable argument.
 | Open | Setup argument |
 |---|---|
 | Items of more than one part, a login, a notification setting or a config change | none (setup checks and follows its case) |
-| Only tools, also repository tools, or a newer release (`updates`) | `tools` |
+| Only tools, also repository tools, or a newer release (`updates`) | `tools`, with the accepted `updates` entries |
 | Only the classifier key | `key` |
 | Only a repository config (any of the three files) | `reconfigure` when `.ralphex/config` exists (it offers the missing files first), else `repo` |
 

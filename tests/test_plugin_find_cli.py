@@ -730,37 +730,44 @@ class OlderCli(unittest.TestCase):
                          [('Two', ['flow pause'])])
 
 
-# `AP status` came with 1.4.0. The second form is a row of a command table.
-STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b')
+# `AP status` and the plugin options of `doctor` came with 1.4.0. The second form of `status` is a
+# row of a command table.
+STATUS = re.compile(r'\bAP\s+status\b|(?<!flow )`status\s+\[?--flow\b'
+                    r'|--plugin-(?:version|host|marketplace)\b')
 STATUS_CHECK = (CHECK[0], re.compile(r'\b1\.4\.0\b'))
 STATUS_OLDER = (*OLDER, '1.3.0')
 STATUS_EXCEPTIONS = {('autopilot/references/driver.md', 'Commands'): REFERENCE}
 
 
 def late_status(body):
-    """The offsets of the instructions for `AP status` with no version check before them."""
+    """The offsets of the instructions of 1.4.0 with no version check before them."""
     return [m.start() for m in STATUS.finditer(body)
             if not all(pattern.search(body, 0, m.start()) for pattern in STATUS_CHECK)]
 
 
 def status_sections():
-    """{(file, title): body} of each section with an instruction for `AP status`."""
+    """{(file, title): body} of each section with an instruction of 1.4.0."""
     return {(name, title): body for name, text in documents()
             for title, body in sections(text) if STATUS.search(body)}
 
 
 class OlderCliStatus(unittest.TestCase):
-    """The command `status` with a CLI that the finder accepts and that is older than 1.4.0."""
+    """The command `status` and the plugin options of `doctor` with a CLI that the finder accepts
+    and that is older than 1.4.0."""
 
     def instructions(self):
         found = {place: body for place, body in status_sections().items()
                  if place not in STATUS_EXCEPTIONS}
-        self.assertIn(('autopilot/references/monitoring.md', 'The Status of All Stories'), found)
+        for place in (('autopilot/references/monitoring.md', 'The Status of All Stories'),
+                      ('autopilot/references/preflight.md', 'Run the Check'),
+                      ('autopilot/references/preflight.md', 'The Skip Command'),
+                      ('autopilot-setup/SKILL.md', 'Stage 1 — Check')):
+            self.assertIn(place, found)
         return found.items()
 
     def test_each_instruction_has_its_version_check_before_it(self):
         late = [' | '.join(place) for place, body in self.instructions() if late_status(body)]
-        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before `AP status`')
+        self.assertEqual(late, [], 'put `AP --version` and 1.4.0 before the instruction')
 
     def test_each_version_rule_covers_the_older_accepted_versions(self):
         for place, body in self.instructions():
@@ -776,6 +783,85 @@ class OlderCliStatus(unittest.TestCase):
         self.assertTrue(late_status('Run `AP\n  status --flow F`.'))
         self.assertTrue(late_status('| `status [--flow ID]` | the status |'))
         self.assertFalse(late_status('Run `AP flow status --flow F`.'))
+        for option in ('--plugin-version', '--plugin-host', '--plugin-marketplace'):
+            with self.subTest(option=option):
+                self.assertTrue(late_status(f'Run `AP doctor {option} x`.'))
+                self.assertEqual(late_status(check + f'add `{option}`.'), [])
+        self.assertFalse(late_status('Run `claude --plugin-dir ./plugin`.'))
+
+
+def section_of(name, title):
+    """The body of one section of a document, with each run of spaces and line breaks as one."""
+    body = dict(sections((SKILLS / name).read_text(encoding='utf-8')))[title]
+    return ' '.join(body.split())
+
+
+PREFLIGHT = 'autopilot/references/preflight.md'
+INSTALL_DOC = 'autopilot-setup/references/install.md'
+PLUGIN_FLAGS = ('--plugin-version', '--plugin-host', '--plugin-marketplace')
+
+
+class UpdateOffer(unittest.TestCase):
+    """The text that tells a skill how to offer and run an update of the CLI and of the plugin."""
+
+    def assert_all(self, body, *texts):
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertIn(text, body)
+
+    def test_each_skill_permits_the_plugin_command_of_the_finder(self):
+        for path in sorted(SKILLS.glob('*/SKILL.md')):
+            with self.subTest(skill=path.parent.name):
+                body = ' '.join(path.read_text(encoding='utf-8').split())
+                self.assert_all(body, '<skill-dir>/../../scripts/find_cli.py plugin',
+                                '`where` stays the only CLI lookup')
+
+    def test_the_update_section_has_the_cli_step_of_each_via(self):
+        for place in ((PREFLIGHT, 'The Upgrade Steps'),
+                      (INSTALL_DOC, 'Updates of Autopilot and Its Plugin')):
+            with self.subTest(file=place[0]):
+                self.assert_all(section_of(*place), f'| `brew` | `{updates.BREW_UPGRADE}` |',
+                                '| `script` | Run the installer of the system again',
+                                '| null')
+
+    def test_the_update_section_has_the_plugin_commands_of_each_host(self):
+        body = section_of(PREFLIGHT, 'The Upgrade Steps')
+        for host in updates.PLUGIN_COMMANDS:
+            self.assert_all(body, *(f'`{c.format("<M>")}`' for c in updates.PLUGIN_COMMANDS[host]))
+
+    def test_the_install_document_has_the_commands_of_both_marketplaces(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        for market in find_cli.MARKETPLACES:
+            for host in updates.PLUGIN_COMMANDS:
+                self.assert_all(body, *(f'`{c}`' for c in updates.plugin_commands(host, market)))
+
+    def test_a_running_session_makes_continue_the_recommendation(self):
+        self.assert_all(section_of(PREFLIGHT, 'An Update'),
+                        'Recommend **Continue** instead when `active_sessions_all` is not empty',
+                        'with an older CLI: `active_sessions`')
+
+    def test_a_plugin_update_needs_a_new_session_and_is_offered_one_time(self):
+        self.assert_all(section_of(PREFLIGHT, 'The Upgrade Steps'), 'a new session loads it',
+                        'do not offer the plugin again in this conversation')
+
+    def test_the_skip_command_has_the_plugin_options_of_the_check(self):
+        body = dict(sections((SKILLS / PREFLIGHT).read_text(encoding='utf-8')))['The Skip Command']
+        command = next(line for line in body.splitlines() if line.startswith('AP doctor'))
+        self.assert_all(command, '--skip-updates', *PLUGIN_FLAGS)
+
+    def test_the_first_check_of_setup_has_the_plugin_options(self):
+        body = section_of('autopilot-setup/SKILL.md', 'Stage 1 — Check')
+        command = re.search(r'`(AP doctor [^`]*)`', body).group(1)
+        self.assert_all(command, '--latest', *PLUGIN_FLAGS)
+
+    def test_setup_keeps_the_accepted_updates_and_the_present_model_choice(self):
+        self.assert_all(section_of('autopilot-setup/SKILL.md', 'Stage 1 — Check'),
+                        'keep the accepted `updates` entries for Stage 3',
+                        'does not replace them and adds none')
+        self.assert_all(section_of('autopilot-setup/SKILL.md', 'Stage 3 — Tools'),
+                        'use `models` of the Stage 1 check',
+                        'run `AP setup check --json` without `--models`',
+                        'the CLI before the plugin', 'did not change')
 
 
 if __name__ == '__main__':
