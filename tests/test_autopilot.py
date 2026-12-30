@@ -1553,10 +1553,10 @@ class SupervisorUnits(unittest.TestCase):
             sup.scan_line('exhausted; routing provider was not called; child CLI was')
             sup.scan_line('not started')
             sup.scan_line("agrouter: You've hit your limit; five-hour subscription")
-            sup.scan_line('quota exhausted; resets at 2026-11-26T15:30:00Z')
+            sup.scan_line('quota exhausted; resets at 2099-11-26T15:30:00Z')
             sup.scan_line('rate limit detected: "You\'ve hit your limit" in claude output, '
                           'waiting 15m0s before retry...')
-        self.assertEqual(sup.state['limit']['resets'], '2026-11-26T15:30:00Z')
+        self.assertEqual(sup.state['limit']['resets'], '2099-11-26T15:30:00Z')
         sup.scan_line('agrouter: selection:')
         sup.scan_line('{"cli":"claude","model":"claude-sonnet-5-5","effort":"high","effective":'
                       '{"model":{"value":"claude-sonnet-5-5","source":"router"},'

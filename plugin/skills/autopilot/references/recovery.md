@@ -98,7 +98,7 @@ restores this state:
 
 | State | After the resume |
 |---|---|
-| Limit wait | The old retry time stays, and the supervisor waits only the rest. When that time has passed, the runner starts at once. When ralphex handles the limit, only the record is restored and ralphex keeps its own wait. In both cases, the end of the wait (`usage_wait`) stays. |
+| Limit wait | The old retry time stays, and the supervisor waits only the rest. When that time has passed, the runner starts at once. When ralphex handles the limit, only the record is restored and ralphex keeps its own wait. In both cases, the end of the wait (`usage_wait`) stays. When the known reset is after that end, no runner starts: the run fails, or it goes on with no Codex review. This applies also when the supervisor was lost before its wait started. |
 | Queued stop | A `stop --after-task` still stops the run at the next task end or review round end. |
 | Open prompt | In a flow, its queue question keeps its `qid`, its timer and its shown state. An answer in between is kept. It goes to the runner once, when the runner asks the same prompt again. Outside a flow, the new runner asks with a new id and a new timer: answer the new session. |
 | Network wait | The start time of the wait stays. The runner starts at once when the network is on. Else the wait goes on. |

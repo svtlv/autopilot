@@ -7,7 +7,8 @@ waits in place (`wait_on_limit`) keeps its own retries. Each wait ends at `usage
 
 One limit does not wait: the Codex limit of the external review of a run. The run goes on with no
 external review when `rule: skip-review` is on, or when the limit is late (`review_skip_reason`).
-A rule or `AP skip-review` that comes during a wait of the driver ends the wait (`skip_in_wait`).
+A rule, `AP skip-review` or a shorter `usage_wait` that comes during a wait of the driver ends the
+wait (`skip_in_wait`).
 """
 import math
 import os
@@ -15,8 +16,8 @@ import time
 
 from ..patterns import (
     DIAG_PREFIX_RE, HELP_LINE_RE, LIMIT_ERROR_RE, LIMIT_LINE_RE, LIMIT_WAIT_RE, ROUTER_SKIP_RE,
-    STRONG_LIMIT_RE, TRANSIENT_LIMIT_RE)
-from .. import account, conductrules, retry, wakeplan
+    STRONG_LIMIT_RE)
+from .. import account, flowrules, retry, wakeplan
 from ..common import log_decision, now
 from ..timing import go_duration
 from ..limits import parse_reset
@@ -49,16 +50,26 @@ class LimitMixin:
         return {'since': now(), 'retries': 0, 'account': episode_account(self.meta),
                 'before': model_label(step['model']) if step.get('model') else None}
 
+    def drop_old_reset(self, limit):
+        """A new refusal of this episode: a reset time that passed does not end this limit, also
+        inside `reset_margin`. Its `resets` text goes too: no report gives an old time."""
+        reset = epoch(limit.get('resets_at'))
+        if reset is not None and reset <= now():
+            del limit['resets_at']
+            limit.pop('resets', None)
+
     def scan_limit(self, line):
         """Track a rate-limit episode; True when the line belongs to one."""
         limit = self.state.get('limit')
-        m = LIMIT_WAIT_RE.search(line)
+        m = LIMIT_WAIT_RE.match(line)
         if m:
             self.limit_tail, self.limit_kept = 0, False
             wait_s = go_duration(m.group(3)) or 0
             # the router's quota line may have opened the episode: the first wait still counts
             first = not limit or not limit.get('retries')
             limit = limit or self.new_limit()
+            self.drop_old_reset(limit)
+            limit.pop('reset_open', None)  # this line takes the reset time before it
             limit.update({'pattern': m.group(1), 'tool': m.group(2), 'wait_s': wait_s,
                           'next_retry_at': now() + wait_s, 'handled_by': 'ralphex',
                           'phase': self.state.get('phase')})
@@ -85,9 +96,12 @@ class LimitMixin:
             limit = limit or self.new_limit()
             limit['message'] = (f"{limit.get('message', '')} {line}" if tail else line)[:200]
             if text:
-                limit.update({'resets': text, 'resets_at': epoch})
+                # open until a runner line or the driver takes it: the agent can quote such a text
+                limit.update({'resets': text, 'resets_at': epoch, 'reset_open': True})
             ended = LIMIT_ERROR_RE.match(line)
             if ended:  # a runner that does not wait names the tool in this line only
+                self.drop_old_reset(limit)
+                limit.pop('reset_open', None)
                 limit.update(pattern=ended.group(1), tool=ended.group(2),
                              phase=self.state.get('phase'))
             self.state['limit'] = limit
@@ -160,9 +174,16 @@ class LimitMixin:
         return limit if self.restored and limit.get('handled_by') == 'autopilot' else None
 
     def late_reset(self):
-        """The known reset of a restored wait when it is after the end of `usage_wait`, else None:
-        an older CLI or a longer `usage_wait` began such a wait."""
-        limit = self.restored_limit()
+        """The `past_wait` reset of the limit episode of a lost supervisor, else None: a new runner
+        could not come through before the end of `usage_wait`. An episode with no wait on record
+        counts too: the watchdog does not wait for such a reset. It must name its tool, as only a
+        whole runner line does: other limit words can be a quote of the agent."""
+        limit = (self.state.get('limit') or {}) if self.restored else {}
+        confirmed = limit.get('handled_by') or limit.get('tool')
+        return self.past_wait(limit) if confirmed else None
+
+    def past_wait(self, limit):
+        """The known reset of this episode when it is after the end of `usage_wait`, else None."""
         reset = self.reset_ahead(limit) if limit else None
         return reset if reset is not None and reset > self.wait_end('usage') else None
 
@@ -183,13 +204,14 @@ class LimitMixin:
         That time is never later than the margin after the end of `usage_wait`.
 
         A retry time in the past starts the runner at once. False when a stop arrived, and for a
-        `late_reset`: then the run failed. A limit that skips the external review waits no more."""
+        `late_reset`: then the run failed. A limit that skips the external review waits no more,
+        also when the lost runner waited in place: a new one would call the reviewer again."""
         reset = self.late_reset()
-        limit = self.restored_limit()
-        if limit is not None:
+        limit = self.state.get('limit') if self.restored else None
+        if limit and flowrules.review_limit(self.meta, limit):
             ahead = self.reset_ahead(limit)
             # a reset of the lost wait that came: the reviewer can be free, so the runner tries it
-            passed = ahead is None and epoch(limit.get('resets_at')) is not None
+            passed = ahead is None and self.reset_came(limit)
             reason = None if passed else self.review_skip_reason(limit, self.late_limit(ahead))
             if reason:
                 self.skip_limited_review(limit, reason)
@@ -225,7 +247,16 @@ class LimitMixin:
         reset = wakeplan.disk_reset(self.meta, limit, now())
         if reset is not None:
             limit.update(resets_at=reset, resets=iso_text(reset))
+            limit.pop('reset_open', None)  # the record of the CLI itself
         return reset
+
+    def reset_came(self, limit):
+        """True when the reset time of this episode, which `reset_ahead` gives no more, came. A
+        check of the driver with no known reset does not count: its episode can hold an old time.
+        """
+        check = limit.get('handled_by') == 'autopilot' \
+            and any(entry['category'] == 'limit' for entry in self.state['restarts'][-1:])
+        return not check and epoch(limit.get('resets_at')) is not None
 
     def late_limit(self, reset):
         """True when the limit takes longer than `usage_wait`: its known reset is after the end of
@@ -234,26 +265,24 @@ class LimitMixin:
         end = self.wait_end('usage')
         return now() >= end if reset is None else reset > end
 
-    def review_limit(self, limit):
-        """True for the Codex limit of the external review of a run."""
-        return self.meta.get('kind') == 'run' and limit.get('tool') == 'codex' \
-            and limit.get('phase') == 'external review'
-
     def review_skip_reason(self, limit, late):
         """Why the run goes on with no external review in place of a wait for this limit, else
-        None: only for a `review_limit`."""
-        if not self.review_limit(limit):
+        None: only for a `flowrules.review_limit`."""
+        if not flowrules.review_limit(self.meta, limit):
             return None
         if late:
             return 'the codex limit lasts past usage_wait'
-        flow = self.meta.get('flow')
-        if flow and conductrules.skip_review(flow) \
-                and not TRANSIENT_LIMIT_RE.search(limit.get('pattern') or ''):
+        if flowrules.rule_skips_review(self.meta, limit):
             return 'codex limit, and the user has rule: skip-review'
         return None
 
     def skip_limited_review(self, limit, reason):
-        """Drop the external review of this run: the limit of its reviewer holds it."""
+        """Drop the external review of this run: the limit of its reviewer holds it. A wait of the
+        driver that this cancels uses no restart: its restart at the reset does not come."""
+        restarts = self.state['restarts']
+        if limit.get('handled_by') == 'autopilot' and (limit.get('next_retry_at') or 0) > now() \
+                and restarts and restarts[-1]['category'] == 'limit-reset':
+            restarts[-1]['category'] = 'limit'
         with self.state_lock:
             self.state.update(skip_external=True, limit=None)
             self.state.setdefault('no_review', reason)
@@ -271,16 +300,29 @@ class LimitMixin:
         finally:
             self.limit_sleep = False
 
+    def cut_short(self, limit):
+        """True when a shorter `usage_wait` ends this wait of the driver: the known reset is after
+        the new end. With no known reset: the new end came, and the planned check is after it.
+        """
+        reset, end = self.reset_ahead(limit), self.wait_end('usage')
+        if reset is not None:
+            return reset > end
+        if self.reset_came(limit):
+            return False  # the runner tries the reviewer
+        # the check at the end of the wait still runs: its delay is rounded up to a full second
+        return now() >= end and limit.get('next_retry_at', 0) > end + 1
+
     def skip_in_wait(self):
-        """True when the user drops the review during the wait for its limit (`AP skip-review`
-        or `rule: skip-review`): the wait ends, and the runner starts with no review."""
+        """True when the wait for this limit of the review ends now: the user drops the review
+        (`AP skip-review` or `rule: skip-review`), or a shorter `usage_wait` cuts it short. The
+        runner starts with no review."""
         limit = self.state.get('limit') or {}
-        if not self.review_limit(limit):
+        if not flowrules.review_limit(self.meta, limit):
             return False
         if self.state.get('skip_external'):
             reason = self.state.get('no_review') or 'asked by the user'
         else:
-            reason = self.review_skip_reason(limit, False)
+            reason = self.review_skip_reason(limit, self.cut_short(limit))
         if not reason:
             return False
         self.skip_limited_review(limit, reason)
@@ -318,6 +360,7 @@ class LimitMixin:
             delay = max(margin, reset + margin - now())
             about += f'; restart {used + 1} of {most}'
         delay = math.ceil(delay)
+        limit.pop('reset_open', None)  # the driver waits on this time
         limit.update({'handled_by': 'autopilot', 'next_retry_at': now() + delay})
         limit['retries'] = limit.get('retries', 0) + 1
         self.state['restarts'].append({'t': time.strftime('%H:%M:%S'), 'error': err,

@@ -23,10 +23,13 @@ FATAL_RE = re.compile(r'(?i)(unknown flag|unknown option|no such file|not found 
                       r'worktree already exists|not logged in|authentication|invalid api key|'
                       r'config(?:uration)? error|plan file .*not found|uncommitted changes|'
                       r'unfinished git operation|interactive plan creation is not available)')
-# ralphex waiting on a rate limit itself (wait_on_limit / --wait)
-LIMIT_WAIT_RE = re.compile(r'rate limit detected: "(.+?)" in (\S+) output, waiting (\S+) before retry')
-# ralphex ending on a limit (wait_on_limit = 0) or on another error pattern of the tool
-LIMIT_ERROR_RE = re.compile(r'^error: detected "(.+?)" in (\S+) output')
+# ralphex waiting on a rate limit itself (wait_on_limit / --wait). Only the whole line counts: agent
+# text can quote it, and this line can end an external review
+LIMIT_WAIT_RE = re.compile(
+    r'^rate limit detected: "(.+?)" in (\S+) output, waiting (\S+) before retry\.\.\.$')
+# ralphex ending on a limit (wait_on_limit = 0) or on another error pattern of the tool. Only the
+# whole line counts, as for the wait line: recovery can skip a review on the episode that it saves
+LIMIT_ERROR_RE = re.compile(r'^error: detected "(.+?)" in (\S+) output$')
 # short errors, not usage limits: they end an external review only when they last too long
 TRANSIENT_LIMIT_RE = re.compile(r'(?i)429 Too Many Requests|at capacity')
 # ralphex retrying a transient API error as a session timeout

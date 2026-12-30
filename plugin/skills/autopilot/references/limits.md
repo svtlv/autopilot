@@ -208,7 +208,8 @@ line of a limited flow ("Wake the Chat at the Reset" above).
 
 | Reset time of the lost session | The watchdog resumes it |
 |---|---|
-| In the future | 2 minutes after the reset |
+| In the future, before the end of `usage_wait` | 2 minutes after the reset |
+| In the future, after the end of `usage_wait` | At its next check. The new supervisor skips the Codex review or fails the run |
 | In the past, or no open limit | At its next check (it checks each 2 minutes) |
 | In the future, but the chat changed to another account | At its next check, on the new account |
 | Not known | At its next check. The restored limit wait then applies ("What a Resume Restores" in `recovery.md`) |
@@ -392,7 +393,13 @@ run and no question.
 - `429 Too Many Requests` and `at capacity` are short errors. The rule does not
   end the review at once for them.
 - A rule or `AP skip-review` that comes while the driver waits ends the wait at
-  once.
+  once. The cancelled wait uses no restart.
+- A shorter `usage_wait` that ends before the reset also ends the wait of the
+  driver. With no known reset, the wait ends when the shorter `usage_wait` is
+  over. The run goes on with no review.
+- When the supervisor is lost in this wait, or in a wait of the runner, the
+  watchdog does not wait for the reset. The new runner starts with no external
+  review.
 - With no restart left, a limit that is not late can still fail the run.
 - A later run uses the reviewer again.
 - `AP report` names each run with no external review (`no_external_review`).
