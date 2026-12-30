@@ -196,11 +196,12 @@ Test rule for each task and each review fix (c8): run the unit run and only the 
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] check that tests show the offer, the skip, the offline and the cached case for the CLI and for the plugin
-- [ ] check each scope item of "### Story 6" in the design against the code and the documents
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run the full run one time: `python3 scripts/run_tests.py --all`
-- [ ] when a test fails there, fix it and run only its file again
+- [x] check that tests show the offer, the skip, the offline and the cached case for the CLI and for the plugin
+- [x] check each scope item of "### Story 6" in the design against the code and the documents
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run the full run one time: `python3 scripts/run_tests.py --all`
+- [x] when a test fails there, fix it and run only its file again
+  - ➕ full run: 3429 tests in 149 files, 11 skipped, 1 failed run. `test_autopilot_epic_scenario.py` ran longer than 1200 s under load; alone, its 5 tests passed in 521 s. No code change. The backlog item `20261224-test-time-limits-fail-under-load` covers this limit.
 
 ## Post-Completion
 
