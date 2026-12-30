@@ -1,5 +1,7 @@
-"""The status of one flow as Markdown text, with no model and no host call: the layout of "The
-Status of All Stories" in `monitoring.md`.
+"""`status [--flow ID]...`: the status of flows as Markdown text, with no model and no host call:
+the layout of "The Status of All Stories" in `monitoring.md`.
+
+    select the flows ──► endpass.look ──► render, one flow at a time
 
     flow.json ─────────┐
     conductor.json ────┤
@@ -9,17 +11,20 @@ Status of All Stories" in `monitoring.md`.
 Note: `render` reads saved records and writes none of them. Only a lost record comes back from the
 mirror, as for each read. A record can be old or damaged, so each part has a fallback.
 
+The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
+watchdog gave up, as each command that shows a flow does.
+
 Titles and the other values of a record can come from the repository or from a model. `cell` takes
 out each control character, cuts the value and escapes what Markdown reads as markup.
 
-Layer: it imports `common`, `conductrec`, `design`, `epicmerge`, `flows`, `guard`, `publish`,
-`side`, `simplestory`, `termreport` and `watch`.
+Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flowlist`, `flows`,
+`guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`. Only `cli` imports it.
 """
 import re
 
 from . import (
-    common, conductrec, design, epicmerge, flows, guard, publish, side, simplestory, termreport,
-    watch)
+    common, conductrec, design, endpass, epicmerge, flowlist, flows, guard, mirror, publish, side,
+    simplestory, termreport, watch)
 
 TITLE_LIMIT = 60  # characters of a story title
 VALUE_LIMIT = 40  # characters of each other value of a record
@@ -37,6 +42,55 @@ STAGES = {'worktree': 'worktree', 'explain': 'explanation', 'decide': 'implement
           'ran': 'publish', 'publish': 'publish', 'ci': 'waits for CI', 'merge': 'merge'}
 # the stage of a running story with no usable record, from its state in flow.json
 BY_STATE = {'planning': 'plan', 'running': 'run', 'merging': 'merge'}
+
+
+def add_parser(sub):
+    """Add the command `status` to the subcommands of the driver."""
+    # a description and no help: a help line would change the top help
+    s = sub.add_parser('status', description='print the status of each open flow of this '
+                                             'repository as Markdown: a table of the stories, '
+                                             'their order and the side tasks')
+    s.add_argument('--flow', action='append', metavar='ID',
+                   help='print this flow, also a done one; the option can repeat')
+    s.set_defaults(fn=cmd_status)
+
+
+def cmd_status(args):
+    """Print the status of each named flow, else of each open flow of this repository."""
+    try:
+        if args.flow:
+            selected = list(dict.fromkeys(args.flow))
+            for flow in selected:
+                flows.require_flow(flow)  # an unknown id ends the command before any end pass
+        else:
+            selected = open_flows()
+        blocks = []
+        for flow in selected:
+            endpass.look(flow)  # before the read: a flow that this look ends shows as done
+            heading = f'## {flow}\n\n' if len(selected) > 1 else ''
+            blocks.append(heading + render(flow))
+    except (flows.FlowError, common.LockTimeout) as exc:
+        common.die(str(exc))
+    print('\n'.join(blocks) if blocks else 'There is no open flow.\n', end='')
+
+
+def open_flows():
+    """The ids of the flows of this repository that are not done, the newest first. A paused or
+    stopped flow counts. Outside a repository each flow counts, as for `flow list`."""
+    git_dir = common.git_common_dir()
+    names = {folder.name for folder in
+             flowlist.recent_folders(common.state_root() / 'flows', None)}
+    if git_dir:  # a flow can survive in the mirror only
+        names.update(mirror.mirrored_flows(git_dir))
+    found, cache = [], {}
+    for flow in names:
+        info = flows.load_flow(flow)  # a lost record comes back from the mirror here
+        if info is None or info.get('state') == flows.DONE:
+            continue
+        if git_dir and not flowlist.same_checkout(info, git_dir, cache):
+            continue
+        found.append((info.get('created') or 0, flow))
+    return [flow for _, flow in sorted(found, reverse=True)]
 
 
 def render(flow):

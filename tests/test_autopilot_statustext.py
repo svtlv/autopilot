@@ -1,11 +1,15 @@
-"""The status of one flow as Markdown text (`statustext.render`).
+"""The status of flows as Markdown text (`statustext.render` and the command `status`).
 
 Each test writes the records that the driver saves into its own temporary state folder. No test
 starts a runner, a conductor or a model.
 """
+import contextlib
+import io
+import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
-from autopilot_driver import common, conductrec, simplestory, statustext, timing  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    cli, common, conductlaunch, conductrec, endpass, flows, mirror, simplestory, statustext,
+    timing)
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
@@ -350,6 +356,121 @@ class Simple(StatusCase):
                     run={'path': str(worktree)})
         with mock.patch.object(simplestory, 'plan_path', side_effect=AssertionError('searched')):
             self.assertEqual(self.row(), ['Fix it', '▶ running', 'worktree'])
+
+
+class Command(StatusCase):
+    """`status` in a real repository, with the records of FLOW and of further flows."""
+
+    OTHER = 'flow-20260102-000000-beef'
+
+    def setUp(self):
+        super().setUp()
+        subprocess.run(['git', 'init', '-q', str(self.repo)], check=True)
+        self.git_dir = self.repo / '.git'
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+
+    def add(self, flow=FLOW, created=1, **fields):
+        """A complex flow of the repository with one running story."""
+        self.write(self.state / 'flows' / flow / 'flow.json', {
+            'flow': flow, 'kind': 'complex', 'state': 'active', 'stage': 'run', 'created': created,
+            'repo': str(self.repo), 'git_dir': str(self.git_dir),
+            'steps': {'1': step('running', title=f'Story of {flow[-4:]}')}, **fields})
+
+    def status(self, *argv):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(['status', *argv])
+        return out.getvalue()
+
+    def files(self):
+        return {p: p.read_bytes() for p in self.state.rglob('*') if p.is_file()}
+
+    def test_one_flow_prints_its_layout_with_no_heading(self):
+        self.add()
+        self.assertEqual(self.status(), statustext.render(FLOW))
+
+    def test_two_flows_print_both_layouts_the_newest_first(self):
+        self.add(created=1)
+        self.add(self.OTHER, created=2)
+        self.assertEqual(self.status(), f'## {self.OTHER}\n\n{statustext.render(self.OTHER)}\n'
+                                        f'## {FLOW}\n\n{statustext.render(FLOW)}')
+
+    def test_a_held_flow_shows_and_a_done_flow_shows_only_when_named(self):
+        self.add(state='paused')
+        self.add(self.OTHER, state='done')
+        text = self.status()
+        self.assertIn('The flow is paused.', text)
+        self.assertNotIn('Story of beef', text)
+        self.assertIn('The flow is done.', self.status('--flow', self.OTHER))
+
+    def test_no_open_flow(self):
+        self.add(state='done')
+        self.assertEqual(self.status(), 'There is no open flow.\n')
+
+    def test_a_flow_of_another_repository_does_not_show(self):
+        self.add()
+        self.add(self.OTHER, git_dir=str(self.tmp / 'other' / '.git'))
+        text = self.status()
+        self.assertIn('Story of abcd', text)
+        self.assertNotIn('Story of beef', text)
+
+    def test_two_flow_options_print_both_flows_in_their_order(self):
+        self.add(state='done')
+        self.add(self.OTHER)
+        text = self.status('--flow', FLOW, '--flow', self.OTHER, '--flow', FLOW)
+        self.assertEqual([line for line in text.splitlines() if line.startswith('## ')],
+                         [f'## {FLOW}', f'## {self.OTHER}'])
+
+    def test_an_unknown_flow_is_an_error_and_prints_no_status(self):
+        self.add()
+        for unknown in (self.OTHER, '../x'):
+            with self.subTest(flow=unknown), \
+                    mock.patch.object(endpass, 'look') as look:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                    cli.main(['status', '--flow', FLOW, '--flow', unknown])
+                self.assertIn('unknown flow', json.loads(out.getvalue())['error'])
+                look.assert_not_called()
+
+    def test_an_open_flow_that_survives_only_in_the_mirror_shows(self):
+        with mock.patch.dict(os.environ, {mirror.FENCE: str(self.tmp)}):
+            self.add()
+            self.assertTrue((self.git_dir / mirror.MIRROR_DIR / 'flows' / FLOW / 'flow.json')
+                            .is_file())
+            shutil.rmtree(self.folder)
+            # as a new process: it knows no mirror folder yet
+            with mock.patch.dict(mirror._mirrors, clear=True):
+                self.assertIn('Story of abcd', self.status())
+        self.assertTrue((self.folder / 'flow.json').is_file())
+
+    def test_a_lost_conductor_starts_its_end_pass_before_the_read(self):
+        self.add()
+        self.write(self.folder / conductrec.RECORD,
+                   {'refused': 'its conductor stopped', 'stories': {}})
+        with mock.patch.object(conductlaunch, 'start', return_value={'method': 'popen'}) as start:
+            self.assertIn('Story of abcd', self.status())
+        start.assert_called_once_with(FLOW, conductlaunch.END)
+
+    def test_a_flow_that_the_look_ends_shows_as_done(self):
+        self.add()
+
+        def end(flow):
+            self.add(state=flows.DONE)
+        with mock.patch.object(endpass, 'look', side_effect=end):
+            self.assertIn('The flow is done.', self.status())
+
+    def test_a_flow_with_its_conductor_changes_no_record(self):
+        self.add()
+        self.conductor(s1={'stage': 'run', 'run_session': 'r1'})
+        self.session('r1', [task_start(1)])
+        self.question(1)
+        self.add(self.OTHER, state='paused')
+        before = self.files()
+        with mock.patch.object(conductlaunch, 'start') as start:
+            self.status()
+        start.assert_not_called()
+        self.assertEqual(self.files(), before)
 
 
 if __name__ == '__main__':

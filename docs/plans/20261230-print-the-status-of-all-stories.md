@@ -92,20 +92,20 @@ questions, side ───┘
 - Modify: `tests/test_autopilot_statustext.py`
 - Modify: `plugin/skills/autopilot/references/driver.md` (Commands table)
 
-- [ ] Add `status [--flow ID]...` with a `description` and no `help`, so the top help does not change
-- [ ] With no `--flow`: print each flow of this repository whose state is not `done`, newest first. With no such flow, print `There is no open flow.`
-- [ ] Find these flows in the state folder (`flowlist.recent_folders`) and in the mirror of the common Git folder (`mirror.mirrored_flows`). Read each id one time with `load_flow`, which restores a lost record. So an open flow that survives only in the mirror also shows
-- [ ] With more than one flow, put a heading with the flow id above each block
-- [ ] An unknown `--flow` id ends the command with an error, as other flow commands do
-- [ ] Select the flows first. Then call `endpass.look` for each flow that the command prints, before it reads the records of that flow. So a flow that this look ends still shows, as `done`
-- [ ] Do not call `settle_stop` or a side refresh
-- [ ] Add the `status` row to the Commands table of `driver.md`. It says that the command starts the end pass of a flow with a lost conductor
-- [ ] Write tests: two flows from test records print both layouts; a paused flow shows; a `done` flow shows only when named; a flow of another repository does not show
-- [ ] Write a test with two distinct `--flow` options: both flows print
-- [ ] Write a test of the automatic selection after state loss: set `AUTOPILOT_MIRROR_FENCE` to the temporary folder of the test repository, remove the flow folder from the temporary state folder of the test, and run the command with no `--flow`. The flow still prints
-- [ ] Write a test with a fake `conductlaunch.start`: a flow with a lost conductor gets `endpass.look`, and the fake gets one call for its end pass
-- [ ] Write a test for flows with no lost conductor: the state folder has the same files and bytes before and after the command
-- [ ] Run `python3 scripts/run_tests.py`. It must pass before task 3
+- [x] Add `status [--flow ID]...` with a `description` and no `help`, so the top help does not change
+- [x] With no `--flow`: print each flow of this repository whose state is not `done`, newest first. With no such flow, print `There is no open flow.`
+- [x] Find these flows in the state folder (`flowlist.recent_folders`) and in the mirror of the common Git folder (`mirror.mirrored_flows`). Read each id one time with `load_flow`, which restores a lost record. So an open flow that survives only in the mirror also shows
+- [x] With more than one flow, put a heading with the flow id above each block
+- [x] An unknown `--flow` id ends the command with an error, as other flow commands do
+- [x] Select the flows first. Then call `endpass.look` for each flow that the command prints, before it reads the records of that flow. So a flow that this look ends still shows, as `done`
+- [x] Do not call `settle_stop` or a side refresh
+- [x] Add the `status` row to the Commands table of `driver.md`. It says that the command starts the end pass of a flow with a lost conductor
+- [x] Write tests: two flows from test records print both layouts; a paused flow shows; a `done` flow shows only when named; a flow of another repository does not show
+- [x] Write a test with two distinct `--flow` options: both flows print
+- [x] Write a test of the automatic selection after state loss: set `AUTOPILOT_MIRROR_FENCE` to the temporary folder of the test repository, remove the flow folder from the temporary state folder of the test, and run the command with no `--flow`. The flow still prints
+- [x] Write a test with a fake `conductlaunch.start`: a flow with a lost conductor gets `endpass.look`, and the fake gets one call for its end pass
+- [x] Write a test for flows with no lost conductor: the state folder has the same files and bytes before and after the command
+- [x] Run `python3 scripts/run_tests.py`. It must pass before task 3
 
 ### Task 3: Tell the chat to run the command and set the versions
 
