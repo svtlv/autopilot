@@ -272,9 +272,9 @@ A record that is `running` keeps its files until `step()` runs. This applies whe
 
 ### Task 7: Update documentation
 
-- [ ] add to `AGENTS.md`: the rules of the session kind `report`, the one launch with no tools, and `AUTOPILOT_REPORT_MODEL` in "Autopilot Test Isolation"
-- [ ] update `README.md` and `plugin/README.md` for the explanation in the report
-- [ ] record each open side finding in `docs/backlog/` with its index line
+- [x] add to `AGENTS.md`: the rules of the session kind `report`, the one launch with no tools, and `AUTOPILOT_REPORT_MODEL` in "Autopilot Test Isolation"
+- [x] update `README.md` and `plugin/README.md` for the explanation in the report
+- [x] record each open side finding in `docs/backlog/` with its index line
 
 ## Post-Completion
 
