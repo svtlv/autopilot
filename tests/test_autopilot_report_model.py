@@ -573,7 +573,8 @@ class Halt(StepCase):
                 self.assertRaises(flows.FlowError):
             flowcmd.finish_flow(self.flow)
         self.assertEqual((self.explanation()['state'], self.stops), ('running', []))
-        conductprompt.driver_question(self.flow, 'Try again?', ['Stop', 'Try again'], 'why')
+        conductprompt.driver_question(self.flow, 'Try again?', ['Stop the flow', 'Try again'], 'why',
+                                      why='start')
         with self.assertRaises(flows.FlowError):
             flowcmd.finish_flow(self.flow)
         self.assertEqual((self.explanation()['state'], self.stops), ('running', []))

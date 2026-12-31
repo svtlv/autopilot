@@ -85,7 +85,7 @@ import json
 
 from . import (
     answers, common, conductanswer, conductrec, conductrules, decide, decidebudget, decidejob,
-    decidelost, flows, ini, qexplain, questions, retry)
+    decidelost, flows, ini, qcontext, qexplain, questions, retry)
 from .promptkind import (  # noqa: F401  (the other modules read each name here)
     DESIGN, event_of, event_text, handled_key, Kind, kind_of, open_changes, PLAN, review_tools,
     subject_of)
@@ -146,12 +146,15 @@ def problem_of(exc, output):
         else shortened(exc) or type(exc).__name__
 
 
-def driver_question(flow, text, options, reason, about='', recommend=1, never=False):
+def driver_question(flow, text, options, reason, about='', recommend=1, never=False, *, why, sid=None,
+                    session=None, error=None):
     """The qid of the open driver question of the conductor with this text, else of a new one
     (with a note; about ends its text). recommend: the number of the recommended option, or None: then
     its reason says what no reply does. Only a question that recommends its first option (a stop
     answer) takes no free text. never: the question has no end, so its reason says nothing about no
-    reply. None in a quiet flow: questions.add reopens a done flow."""
+    reply. why, sid, session and error give its context (`qcontext.of_driver`): the key of the question,
+    its story, its session and the error text. None in a quiet flow: questions.add reopens a done
+    flow."""
     found = [q for q in flows.flow_questions(flow)
              if q.get('from') == conductrec.LABEL and q.get('question') == text
              and flows.unanswered(q)]
@@ -162,7 +165,8 @@ def driver_question(flow, text, options, reason, about='', recommend=1, never=Fa
     reason = reason if recommend or never else decidebudget.no_option(reason)
     qid = questions.add(flow, conductrec.LABEL, text, reason, DRIVER_KEY, options=options,
                         kind='choice' if recommend == 1 else 'question',
-                        recommend=recommend, never=never)['qid']
+                        recommend=recommend, never=never, context=qcontext.of_driver(
+                            flow, why, sid, session, options, recommend, never, error))['qid']
     note(flow, f'asked the driver question {qid}{about}', reason, question=qid)
     return qid
 

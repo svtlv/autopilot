@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     account, acctswitch, chataccount, cli, common, conductlaunch, conductrec, flows, journal,
-    questions, recover, recovertext)
+    qcontext, questions, recover, recoverask, recovertext)
 from test_autopilot_flows import DESIGN, git  # noqa: E402
 from test_autopilot_flowwatch import FlowState, dead_pid  # noqa: E402
 from test_autopilot_questions import default_policy  # noqa: E402
@@ -515,6 +515,89 @@ class KeptItems(Recover):
         self.check(self.one(self.flow), action='resume', session=run)
         self.change(run, 'state.json', status='done')
         self.assertIn('no conductor runs it', self.none(self.flow))
+
+
+class BlockedQuestions(Recover):
+    """`flow recover` asks the owner about each `blocked` item, one time."""
+
+    def setUp(self):
+        super().setUp()
+        self.flow = self.simple()
+        self.write(PLAN, OPEN_PLAN)
+        git(self.repo, 'add', '.')
+        git(self.repo, 'commit', '-qm', 'add the plan')
+        self.run_id = self.add_session(self.flow, status='stopped')
+
+    def go(self):
+        """The result of the command, and the questions of the flow after it."""
+        return recovertext.repaired_plan(self.flow), flows.flow_questions(self.flow)
+
+    def test_a_blocked_item_gets_one_question_with_its_details_and_its_context(self):
+        out, [q] = self.go()
+        [item] = out['items']
+        self.assertEqual((item['question'], q['from'], q['decision']), (q['qid'], 'driver', 'recovery'))
+        self.assertEqual((q['question'], q['options'], q['recommend']['choice']), (
+            f'session {self.run_id} was stopped. Do the step in the details?',
+            ['Done: I did the step', 'Not now: leave it as it is'], 2))
+        self.assertIn('Nothing changes', q['context']['effects'][1])
+        self.assertIn('so nothing changes', q['context']['no_reply'])
+        details = Path(q['details_file']).read_text(encoding='utf-8')
+        for part in (item['why'], item['user_step'], self.run_id, 'AP flow recover --flow'):
+            self.assertIn(part, details)
+        self.assertIn(f"the question of this step: {q['qid']}", recovertext.recover_text(out))
+        again, found = self.go()  # it is open
+        self.assertEqual((again['items'][0]['question'], len(found)), (q['qid'], 1))
+        self.assertEqual(len(list(common.flow_dir(self.flow).glob('blocked-*.md'))), 1)
+
+    def test_not_now_ends_the_questions_and_done_does_not(self):
+        _out, [q] = self.go()
+        questions.answer(q['qid'], choice=1)  # `Done`, but the item is still there
+        _out, found = self.go()
+        self.assertEqual(len(found), 2)
+        self.assertEqual(Path(found[1]['details_file']).name, 'blocked-2.md')
+        questions.answer(found[1]['qid'], choice=2)
+        out, found = self.go()
+        self.assertEqual((len(found), out['items'][0]['question']), (2, found[1]['qid']))
+        self.edit_flow_json(self.flow, superseded=[found[1]['qid']])  # `flow resume`: ask again
+        self.assertEqual(len(self.go()[1]), 3)
+
+    def test_another_reason_is_another_question_with_no_local_path_and_no_secret(self):
+        self.go()
+        gone = self.repo / 'gone'
+        self.change(self.run_id, 'session.json', repo=str(gone))
+        _out, [_old, q] = self.go()
+        self.assertIn('the folder <local path> of the session is gone', q['question'])
+        self.assertIn(str(gone), Path(q['details_file']).read_text(encoding='utf-8'))
+        item = {'action': 'blocked', 'step': '2', 'story': 'Story 2', 'stage': 'run', 'session': None,
+                'why': 'it needs token=abc123secret', 'user_step': 'Set token=abc123secret again.'}
+        recoverask.ask_user({'flow': self.flow, 'items': [item]})
+        q = flows.flow_questions(self.flow)[-1]
+        self.assertEqual((q['qid'], q['context']['happened'][:26]),
+                         (item['question'], 'The work of story 2 stoppe'))
+        self.assertNotIn('abc123secret', json.dumps(q)
+                         + Path(q['details_file']).read_text(encoding='utf-8'))
+
+    def test_a_quiet_flow_and_a_side_task_get_no_question(self):
+        item = {'action': 'blocked', 'step': None, 'story': None, 'stage': 'run', 'why': 'x',
+                'user_step': 'y', 'session': None}
+        recoverask.ask_user({'flow': self.flow, 'items': [dict(item, side='t1')]})
+        for state in flows.QUIET_STATES:
+            self.edit_flow_json(self.flow, state=state)
+            out = recoverask.ask_user({'flow': self.flow, 'items': [dict(item)]})
+            self.assertNotIn('question', out['items'][0])
+            self.assertEqual(flows.load_flow(self.flow)['state'], state)
+        self.assertEqual(flows.flow_questions(self.flow), [])
+        self.assertEqual(list(common.flow_dir(self.flow).glob('blocked-*')), [])
+
+    def test_a_queue_that_refuses_keeps_the_item(self):
+        with unittest.mock.patch.object(questions, 'add',
+                                        side_effect=questions.QuestionError('the queue is full')):
+            out, found = self.go()
+        self.assertEqual((out['items'][0]['action'], found), ('blocked', []))
+        self.assertIn('a question for the user is missing: the queue is full',
+                      recovertext.recover_text(out))
+        self.assertEqual(self.go()[0]['items'][0]['question'], flows.flow_questions(self.flow)[0]['qid'])
+        self.assertEqual(recoverask.OPTIONS, [qcontext.DONE, qcontext.NOT_NOW])
 
 
 if __name__ == '__main__':

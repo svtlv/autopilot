@@ -60,7 +60,7 @@ from pathlib import Path
 from . import (
     changeresume, changerun, changes, common, conductanswer, conductprompt, conductrec,
     conductstop, conductstory, decide, decidebudget, epicexplain, flowdone, flows, publishretry,
-    qexplain, questions, retry, simpleexplain, timing)
+    qcontext, qexplain, questions, retry, simpleexplain, timing)
 from .place import implementation_place
 from .simplestory import SIMPLE_ID, step_of
 from .worktree import flow_baseline
@@ -128,7 +128,7 @@ def no_place(conductor, found):
     """No place can hold the run: the driver question. After `Try again` or a free reply (`I committed
     the files`), the next pass looks for a place again (`conductstory.wait_ask`)."""
     note(conductor.flow, 'no place can hold the run of the flow', found['why'])
-    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS)
+    return conductstory.ask(conductor, SIMPLE_ID, NO_PLACE, asks=ASKS, error=found['why'])
 
 
 # the stage `explain` -----------------------------------------------------------------------------
@@ -157,7 +157,8 @@ def explain(conductor, story, info):
             places=[kept(option, info) for option in simpleexplain.usable_places(found)])
         if decide.flow_quiet(flow):  # right before: questions.add reopens a done flow
             return quiet(conductor)
-        qid = questions.add(**args, explain=explained)['qid']
+        qid = questions.add(**args, explain=explained, context=qcontext.implement(
+            args['options'], len(args['options']) - 2, args['recommend']))['qid']
     conductrec.update_story(flow, SIMPLE_ID, question=qid, stage='decide')
     note(flow, f'asked the implement question {qid}', f'the plan {rel} is ready and {details.name} '
          'explains it', question=qid)
@@ -358,6 +359,7 @@ def ask_change(conductor, story, check):
             details = simpleexplain.explain_path(flow, n)  # the explanation that the user saw
             qid = questions.add(flow, epicexplain.SENDER, text, CHANGE_REASON,
                                 conductprompt.DRIVER_KEY, kind='question',
+                                context=qcontext.change_text(),
                                 details_file=str(details) if details.is_file() else None)['qid']
         save(flow, revision, ask=qid)
         note(flow, f'asked the question {qid}: what must change in the plan', 'the answer `Revise '

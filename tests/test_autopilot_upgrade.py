@@ -107,6 +107,7 @@ NEW_KEYS = {
         '.kept_answer': 'its time ended while its session was lost',
         '.delivered': 'the answer went to its session',
         '.explain': 'the file of the question, its revision and its explanation (`qsource`)',
+        '.context': 'what happened, why now and the effect of each answer (`qcontext`)',
         '.no_end': 'a question with `never` from its start: more time gives it no end'},
     SESSION + 'session.json': {
         '.restore_from .restart_by': 'the session resumes another one',

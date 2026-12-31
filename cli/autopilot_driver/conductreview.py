@@ -93,7 +93,7 @@ def start_epic(conductor, rec, info):
         note(flow, 'design start failed', problem)
         if changed_since_review(conductor, rel, info):
             return review_again(flow, rel, 'after its approval')
-        return conductor.ask(rec, 'design-start')
+        return conductor.ask(rec, 'design-start', error=problem)
     conductor.leases.release()  # the design claim; the story stages claim again
     conductrec.update(flow, state='running', stage='stories', step='stories')
     note(flow, 'the conductor ran design start: the stories are ready', 'the user accepted the epic')

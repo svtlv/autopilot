@@ -217,8 +217,10 @@ def check(conductor, info, rel, done, why, session=None):
     flow, path = conductor.flow, Path(info['repo']) / rel if rel else None
     verdict = conductstart.plan_verdict(info['repo'], path)
     if verdict not in conductstart.USABLE:
-        note(flow, 'the plan of the flow fails plan check', f'plan check: {verdict}')
-        return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS})
+        problem = f'plan check: {verdict}'
+        note(flow, 'the plan of the flow fails plan check', problem)
+        return conductstory.ask(conductor, SIMPLE_ID, why, session, {**conductstory.ASKS, **ASKS},
+                                error=problem)
     title, goal = simpleexplain.head_of(path)
     conductrec.update_story(
         flow, SIMPLE_ID, plan_file=rel, title=title, goal=goal,
@@ -349,7 +351,7 @@ def start(conductor, story, info):
 def not_started(conductor, problem):
     """The run did not start: the driver question waits."""
     note(conductor.flow, 'the conductor could not start the run of the flow', problem)
-    conductstory.ask(conductor, SIMPLE_ID, 'run-start')
+    conductstory.ask(conductor, SIMPLE_ID, 'run-start', error=problem)
     return None
 
 
@@ -450,7 +452,7 @@ def refused(conductor, session, problem):
     if decide.flow_quiet(flow) or offline(flow, session, problem):
         return None  # a stop came: the next pass ends the conductor
     note(flow, f'the conductor could not publish the run {session} of the flow', problem)
-    return conductstory.ask(conductor, SIMPLE_ID, PUBLISH, session, asks=ASKS)
+    return conductstory.ask(conductor, SIMPLE_ID, PUBLISH, session, asks=ASKS, error=problem)
 
 
 def offline(flow, session, problem):

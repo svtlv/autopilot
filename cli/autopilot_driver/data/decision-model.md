@@ -149,6 +149,24 @@ question ID. These actions apply to the review of the document only.
 
 When in doubt, the question is critical.
 
+## The Words of a Question
+
+The user reads the question hours later, with no other text. The driver adds
+what happened and the effect of no reply. The model gives the rest:
+
+- `--question`: the one thing that the user must decide.
+- `--reason`: why only the user can decide it, and what follows from the
+  recommended option.
+- Each `--option`: the action, then what follows from it, in the form
+  `<action>: <what follows>`. Example: `Keep the old column: no migration, and
+  the old clients go on`.
+- These options have a fixed text, because the driver compares it: `Stop the
+  story`, `Stop the flow`, `Drop the change` and `Resume after the reset`.
+  Write them with no more words. The driver adds what follows.
+- A question with `--session` takes no `--option`: the prompt has its options.
+  Then the reason says what follows from the recommended one.
+- Use no secret, no local path and no text that only this job explains.
+
 ## Event `design-prompt`
 
 The design session of the runner waits on one prompt. The job gives the

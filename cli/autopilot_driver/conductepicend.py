@@ -107,7 +107,7 @@ def unproved(conductor, info, saved, head, got):
                   action=f'correct the request on the host: {pr}')
     conductprompt.note(flow, 'the driver cannot prove the epic pull request', why)
     epicstage.write(flow, epicstage.FINAL, f'{pr}: {UNPROVED}', ref=epicstage.USER)
-    return ask_epic(conductor, UNPROVED)
+    return ask_epic(conductor, UNPROVED, error=why)
 
 
 def ready(conductor, info, saved, verdict, head, not_ready):

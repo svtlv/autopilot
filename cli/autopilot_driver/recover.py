@@ -1,9 +1,10 @@
 """`flow recover`: the one action that continues each lost part of a flow after a kill.
 
 It reads flow.json, the sessions, the question queue and the open journals, and changes nothing,
-with two exceptions. A decision model whose job names a gone plugin path gets a new `job.md` and starts
+with three exceptions. A decision model whose job names a gone plugin path gets a new `job.md` and starts
 again (`decide.repair_flow`), and a flow whose conductor the watchdog gave up goes on to its end
-(`endpass.look`). The command does both first, and `plan` then only reads.
+(`endpass.look`). The command does both first, and `plan` then only reads. After it, each `blocked` item
+that needs a step of the user gets its question (`recoverask`).
 The work of a flow has parts: the flow itself (triage, the epic, the only story of a simple flow,
 the final pull request) and each story of an epic. A part gets one item with one action, or
 nothing. The first that fits counts:
@@ -295,10 +296,10 @@ class Part:
                     f'Run AP resume {sid} only when the user wants this work to go on.')
         return None
 
-    def block(self, stage, text):
+    def block(self, stage, text, **more):
         """The item that waits for the user: the reason, then the step in the lines below it."""
         why, _, step = text.partition('\n')
-        return self.item('blocked', stage, why, user_step=step)
+        return self.item('blocked', stage, why, user_step=step, **more)
 
     def finish(self, op):
         """The item of an operation that a kill stopped."""

@@ -380,7 +380,8 @@ class GivenUp(EndCase):
                 self.setUp()
             with self.subTest(point):
                 qid = conductprompt.driver_question(
-                    self.flow, 'Stop the flow, or try again?', [STOP_FLOW, 'Try again'], 'why')
+                    self.flow, 'Stop the flow, or try again?', [STOP_FLOW, 'Try again'], 'why',
+                    why='start')
 
                 def reply(name, point=point, qid=qid):
                     if name == point:

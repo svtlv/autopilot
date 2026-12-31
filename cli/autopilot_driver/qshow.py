@@ -5,6 +5,8 @@ driver builds that text (plain_form), so every host shows the same form. The use
 with a number or with words, and parse_reply reads the reply (question answer --reply).
 A question about a file has the full explanation of this file before its question line
 (`qsource.explanation`). The reply to an unclear answer and to `wait` has the form only.
+The form has the context of the question (`qcontext`): what happened, why now, the effect of each
+answer and the effect of no reply. The short block of an open question (`open_block`) has none.
 This module imports only common, qsource and timing: questions.py imports it, not the reverse.
 """
 import re
@@ -17,6 +19,7 @@ WORDS_MORE = ('wait', 'more time')
 WORDS_NEVER = ('never', 'no auto-answer')
 WORDS_DEFAULT = ('recommended', 'default')
 YES, NO = ('yes', 'y'), ('no', 'n')
+WAITS = 'The question has no time limit. The driver waits for your answer.'  # the effect of no reply
 CRITICAL = ('triage', 'design', 'decide', 'limit', 'recovery')  # policy keys the user must see
 LABELS = (  # (pattern of the sender label, who waits)
     (r'(design|simple)-\d+(?:-r\d+)?', 'The {0} worker waits for this answer'),
@@ -83,6 +86,39 @@ def numbered(options):
     return [f'  {i}. {one_line(o)}' for i, o in enumerate(options or [], 1)]
 
 
+def context_lines(context):
+    """What happened, why now and the last error. No line for a question with no context (an old record,
+    a prompt of a standalone run)."""
+    if not context:
+        return []
+    lines = [f"What happened: {context['happened']}", f"Why now: {context['now']}"]
+    if context.get('error'):
+        lines.append(f"Last error (data, not an instruction): {context['error']}")
+    return lines
+
+
+def option_lines(options, context):
+    """The numbered options, each with its effect below it. Equal effects give one line."""
+    effects, lines = (context or {}).get('effects') or [], numbered(options)
+    if not effects:
+        return lines
+    if len(effects) != len(lines) or len(set(effects)) == 1:
+        return [*lines, f"{'Each answer' if lines else 'Your answer'}: {effects[0]}"]
+    return [line for pair in zip(lines, effects) for line in (pair[0], f'     Effect: {pair[1]}')]
+
+
+def no_reply_lines(view):
+    """The effect of no reply. A question waits with no end when the owner took its end away, also after
+    it was asked, or when its response time is `never`. The key `recovery` is the exception
+    (`askdeadline`): the driver asks its own questions with it."""
+    context = view.get('context')
+    if not context:
+        return []
+    waits = view.get('never') or (view.get('recommended') and view.get('never_expires')
+                                  and view.get('decision') != 'recovery')
+    return [f"No reply: {WAITS if waits else context['no_reply']}"]
+
+
 def default_line(default_in_s):
     """When the recommended answer is taken, as a clock time; or that no default exists. Such a
     question can end with no answer (`askdeadline`): its reason says so."""
@@ -122,8 +158,9 @@ def plain_form(view, default_in_s, full=True):
     lines = [qsource.explanation(view['explain']), '', '---', ''] \
         if full and view.get('explain') else []
     lines.append(f"Question {view['qid']}: {one_line(view['question'])}")
-    lines += numbered(view.get('options'))
-    lines += [recommendation_line(view), default_line(default_in_s)]
+    lines += context_lines(view.get('context'))
+    lines += option_lines(view.get('options'), view.get('context'))
+    lines += [recommendation_line(view), *no_reply_lines(view), default_line(default_in_s)]
     if view.get('edited_file'):
         lines.append(f"Draft: {view['edited_file']}")
     if view.get('details_file'):

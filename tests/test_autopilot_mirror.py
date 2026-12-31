@@ -149,6 +149,7 @@ class Restore(MirrorRepo):
         folder = common.flow_dir('flow-20261231-080000-abcd')
         for name, wanted in (('plan-explain-2.md', True), ('plan-round-12.md', True),
                              ('draft-explain-3.md', True), ('draft-explain-.md', False),
+                             ('blocked-1.md', True), ('blocked-x.md', False),
                              ('draft-explain-3.md.lock', False)):
             with self.subTest(name):
                 self.assertEqual(bool(mirror._locate(folder / name)), wanted)

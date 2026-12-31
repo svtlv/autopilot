@@ -81,8 +81,13 @@ class StartQuestion(TextCase, epics.ConductCase):
             for part in ('# Digest platform', '\n## Target architecture\n\n' + LAST,
                          '\n## The stories\n', '\n## Risks and owner actions\n'):
                 self.assertIn(part, explained)
-            self.assertEqual(form.split('\n')[:3], [f'Question {qid}: {epicexplain.QUESTION}',
-                                                    '  1. yes', '  2. no'])
+            lines = form.split('\n')
+            self.assertEqual(lines[0], f'Question {qid}: {epicexplain.QUESTION}')
+            self.assertEqual([lines[3], lines[5]], ['  1. yes', '  2. no'])  # after the context
+            for n, part in ((1, 'What happened: The epic is written'), (2, 'Why now: No story starts'),
+                            (4, '     Effect: The stories start'), (6, '     Effect: No story starts'),
+                            (8, 'No reply: The driver takes the answer `yes`')):
+                self.assertTrue(lines[n].startswith(part), lines[n])
         self.assertIn(LAST, flowwatch.flow_text(flowwatch.flow_next(self.flow, 0)))
         self.assertNotIn(LAST, questions.list_questions(self.flow)['open_block'])
         self.assertEqual(self.record()['explain'], self.record_of(qid)['explain']['file'])
@@ -264,7 +269,8 @@ class ImplementQuestion(TextCase, plans.DecideCase):
             for part in ('It is fast. More text.', '\n## The tasks\n', '- [ ] add the cache',
                          '\n## The run\n'):
                 self.assertIn(part, explained)
-            self.assertTrue(form.startswith(f'Question {self.qid}: {simpleexplain.QUESTION}\n  1. '))
+            self.assertTrue(form.startswith(f'Question {self.qid}: {simpleexplain.QUESTION}\n'
+                                            'What happened: The plan is ready'))
 
     def test_a_changed_plan_gives_a_new_explanation_in_the_same_question(self):
         self.news()

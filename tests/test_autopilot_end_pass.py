@@ -355,7 +355,7 @@ class StopAnswer(Epic):
         super().setUp()
         self.qid = conductprompt.driver_question(
             self.flow, 'Story 3 stopped. Stop the flow, or try again?',
-            ['Stop the flow', 'Try again'], 'its run failed')
+            ['Stop the flow', 'Try again'], 'its run failed', why='run-failed', sid='3')
 
     def answer(self):
         questions.answer(self.qid, choice=1)

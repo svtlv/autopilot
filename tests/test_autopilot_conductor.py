@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
     common, conductentry, conductlaunch, conductor, conductprompt, conductrec, control, decide,
-    decidebudget, designsession, designstart, flowcmd, flowdone, flows, gate, questions, retry, wake)
+    decidebudget, designsession, designstart, flowcmd, flowdone, flows, gate, qcontext, questions, retry,
+    wake)
 import test_autopilot_conductor_prompt as prompt_tests  # noqa: E402  (no test runs twice)
 from test_autopilot_conductor_prompt import Killed, SID  # noqa: E402
 from test_autopilot_design import COMPLETE  # noqa: E402
@@ -125,9 +126,12 @@ class ConductCase(prompt_tests.PromptCase):
                                                         'path': rel})
 
     def driver_asks(self):
-        return [q for q in flows.flow_questions(self.flow) if q.get('from') == conductor.LABEL
-                and q.get('decision') == conductor.ASK_KEY
-                and q['question'].startswith(('The conductor', 'The design session'))]
+        found = [q for q in flows.flow_questions(self.flow) if q.get('from') == conductor.LABEL
+                 and q.get('decision') == conductor.ASK_KEY
+                 and q['question'].startswith(('The conductor', 'The design session'))]
+        for q in found:
+            self.assertIn(q['context']['happened'], [t.happened for t in qcontext.DESIGN.values()])
+        return found
 
     def reviews(self):
         return [q for q in flows.flow_questions(self.flow) if q.get('design_review')]
@@ -343,10 +347,11 @@ class Recommended(ConductCase):
 
     def test_a_question_that_ends_with_no_option_ends_the_flow(self):
         """The stop answer that a timer gave to a question of an older version, or a cancel."""
+        options = [conductor.STOP_FLOW, conductor.TRY_AGAIN]
         old = questions.add(self.flow, conductor.LABEL, conductor.ask_text('start', self.flow),
-                            'the design session did not start', conductor.ASK_KEY,
-                            options=[conductor.STOP_FLOW, conductor.TRY_AGAIN], kind='choice',
-                            recommend=1)
+                            'the design session did not start', conductor.ASK_KEY, options=options,
+                            kind='choice', recommend=1, context=qcontext.of_driver(
+                                self.flow, 'start', None, None, options, 1))
         self.assertEqual(self.asked()['qid'], old['qid'])  # the open question with the same text
         prompt_tests.timer_answer(self.flow, old['qid'])
         self.assertIsNone(self.step())

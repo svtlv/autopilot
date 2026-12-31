@@ -333,7 +333,7 @@ class Conductor:
             problem = conductprompt.problem_of(exc, out.getvalue())
             sys.stdout.write(out.getvalue())
             note(self.flow, 'the conductor could not start the design session', problem)
-            self.ask(rec, 'start')
+            self.ask(rec, 'start', error=problem)
             return None
         sys.stdout.write(out.getvalue())
         note(self.flow, f'the conductor started the design session {sid}',
@@ -419,17 +419,19 @@ class Conductor:
 
     # the driver questions of the conductor and the stop path -------------------------------
 
-    def ask(self, rec, why, sid=None):
+    def ask(self, rec, why, sid=None, error=None):
         """Ask the driver question `why` once (an open one with the same text is reused). When a timer
-        took its option before, no question comes, and the next pass ends the flow."""
+        took its option before, no question comes, and the next pass ends the flow. error: the error text
+        for its context; None: the one of the newest session of sid, when it failed."""
         if conductrec.is_taken(conductrec.read(self.flow), None, why):
             return conductgiveup.give_up(self, None, f'{ASKS[why][1]}; {conductgiveup.AGAIN}', why)
+        newest = sid and guard.newest(sid)
         qid = conductprompt.driver_question(self.flow, ask_text(why, self.flow, sid), *ASKS[why],
-                                            recommend=GO_ON)
+                                            recommend=GO_ON, why=why, session=newest, error=error)
         if qid is None:
             return self.result('quiet', reason='the flow is quiet')
         conductrec.update(self.flow, state='waiting', ask={
-            'qid': qid, 'why': why, 'session': sid, 'newest': sid and guard.newest(sid)})
+            'qid': qid, 'why': why, 'session': sid, 'newest': newest})
         return None
 
     def wait_ask(self, rec):

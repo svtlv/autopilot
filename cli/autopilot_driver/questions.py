@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import common, delivery, qexplain, qshow
+from . import common, delivery, qcontext, qexplain, qshow
 from .common import DRAFT_ACTIONS, now, one_line, read_json, YESNO
 from .timing import fmt_duration, load_policy, NOT_ASKED, parse_duration
 from .watch import queue_lock
@@ -261,6 +261,7 @@ def view(q, questions):
             'answer': q.get('answer'), 'delivered': q.get('delivered'),
             'story': q.get('story'), 'design_review': q.get('design_review'),
             'accepted': q.get('accepted'), 'accept_error': q.get('accept_error'),
+            'context': q.get('context'),
             'explain': {k: v for k, v in (q.get('explain') or {}).items()
                         if k in ('source', 'blob', 'file', 'seen')} or None,
             **{k: q[k] for k in ('edited_file', 'stale_reason', 'kept_answer', 'shown_by',
@@ -269,14 +270,15 @@ def view(q, questions):
 
 def add(flow, sender, question, reason, decision, options=None, kind=None, recommend=None,
         recommend_text=None, details_file=None, session=None, prompt=None, approve_design=None,
-        never=False, explain=None):
+        never=False, explain=None, context=None):
     """Add a question at the end of the flow's queue; returns its view (already answered when
     it is not asked: skip_asking). A session prompt has one question: when it has one already
     (of a lost session or worker), this is the view of it. never: the new question has no end.
     With approve_design (an epic file) it is the design-review question: a yes records the
     file's revision as accepted (design start takes only that revision).
     This question and a draft question get their explanation here (`qexplain.begin`), and explain is
-    the one of an implement question (`qexplain.of_plan`).
+    the one of an implement question (`qexplain.of_plan`). context: what happened, why now and the
+    effects (`qcontext`); a caller that gives none gets the one of its sender (`qcontext.of_question`).
     """
     info = require_flow(flow)
     if info.get('state') == DONE:  # a done flow shows no question
@@ -370,6 +372,7 @@ def add(flow, sender, question, reason, decision, options=None, kind=None, recom
                  'story': question_story(info, find_session(bound[0]) if bound else None),
                  'design_review': review, 'flow_ends': info.get('ends') or 0,  # see `sweep`
                  'explain': explain}
+            q['context'] = context or qcontext.of_question(q, w)
             qexplain.begin(q, approve_design)
             if review:
                 q['details_file'] = details or q['explain']['file']

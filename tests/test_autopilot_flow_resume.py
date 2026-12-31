@@ -1488,13 +1488,14 @@ class Folders(SessionCase):
 
         def again():
             return conductstart.folder_again(self.flow, '1', str(one), step['branch'],
-                                             lambda why: {'asked': why})
+                                             lambda why, error: {'asked': why, 'error': error})
         self.assertEqual(again(), (True, None))
         self.assertTrue((one / PLAN_REL).is_file())
         shutil.rmtree(one)
         git(self.repo, 'worktree', 'prune')
         git(self.repo, 'branch', '-q', '-D', step['branch'])
-        self.assertEqual(again(), (False, {'asked': 'branch-gone'}))
+        self.assertEqual(again(), (False, {'asked': 'branch-gone', 'error': (
+            f"the branch {step['branch']} of the removed worktree {one} is gone")}))
         self.assertFalse(one.exists())
 
 

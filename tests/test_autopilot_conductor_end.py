@@ -1928,7 +1928,8 @@ class Epic(EpicHead):
         self.epic_results = [self.refused, lambda: common.die('a lock is held')]
         self.assertIsNone(self.merge_last())
         q = self.epic_asked('epic-publish')
-        self.assertNotIn('secret-base', json.dumps(q))
+        self.assertEqual(q['context'].pop('error'), 'the base branch secret-base is not on origin')
+        self.assertNotIn('secret-base', json.dumps(q))  # each other text is fixed
         self.assertIsNone(self.record()['epic']['pr'])
         self.assertIsNone(self.step())
         self.assertEqual(len(self.epics), 1)  # it waits

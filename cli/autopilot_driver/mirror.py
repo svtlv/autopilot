@@ -48,7 +48,7 @@ MIRRORED = {
 NESTED = {'flows': ('decisions', 'changes', 'merges')}
 # kind: the mirrored files with a number in the name: the plan of each round and its explanation,
 # and the explanation of each draft
-NUMBERED = {'flows': re.compile(r'(?:plan-explain|plan-round|draft-explain)-[0-9]+\.md')}
+NUMBERED = {'flows': re.compile(r'(?:plan-explain|plan-round|draft-explain|blocked)-[0-9]+\.md')}
 DAMAGED_SUFFIX = '.damaged'  # the damaged record that a restore keeps: decision.json.damaged
 
 _mirrors = {}  # state folder of a flow or session: its mirror folder

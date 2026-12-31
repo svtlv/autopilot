@@ -82,7 +82,7 @@ Layer: it imports `changeapply`, `ciwait`, `common`, `conductanswer`, `conductas
 import functools
 
 from . import (
-    changeapply, ciwait, common, conductanswer, conductci, conductfix, conductprogress,
+    changeapply, ciwait, common, conductanswer, conductasks, conductci, conductfix, conductprogress,
     conductprompt, conductpush, conductrec, conductstop, decide, epicmerge, flowdone, flows,
     openmerge, publishretry, retry)
 from .conductasks import (  # the fixed texts and the problem of a missing proof
@@ -543,16 +543,18 @@ def refused(conductor, sid, why, problem):
     if conductpush.offline(conductor.flow, why, problem, sid):
         return None
     note(conductor.flow, f'the conductor could not {why} story {sid}', problem)
-    return ask(conductor, sid, why)
+    return ask(conductor, sid, why, problem)
 
 
-def ask(conductor, sid, why):
-    """Ask the driver question `why` of the story once (an open one with the same text is reused)."""
+def ask(conductor, sid, why, error=None):
+    """Ask the driver question `why` of the story once (an open one with the same text is reused).
+    error: the error text for its context; None: the failed checks or the conflict files."""
     flow = conductor.flow
     qid = conductprompt.driver_question(
         flow, ask_text(why, flow, sid), [STOP_FLOW, TRY_AGAIN],
         conductstop.reason_of(flow, sid, ASKS[why]), about=f' of story {sid}',
-        recommend=conductstop.timer(flow, sid))
+        recommend=conductstop.timer(flow, sid), why=why, sid=sid,
+        error=error or conductasks.cause_of(why, flow, sid))
     if qid is None:
         return conductor.result('quiet', reason='the flow is quiet')
     conductrec.update_story(flow, sid, ask={'qid': qid, 'why': why, 'session': None})

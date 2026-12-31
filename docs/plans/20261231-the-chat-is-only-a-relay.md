@@ -166,20 +166,20 @@ Test rule (c9), for each task and each review fix:
 - Modify: `plugin/skills/autopilot/references/driver.md` (Code Layout), `tests/test_autopilot_recover.py`
 - Create: `tests/test_autopilot_question_context.py`
 
-- [ ] Store `context` in each question: what happened, why now, one effect for each option, and the effect of no reply.
-- [ ] Use fixed text. Add one `Last error` line where a cause exists (decision 7).
-- [ ] `qcontext.py` holds the context text of each `why` key of each `ASKS` and `EPIC_ASKS` table. It imports no conductor module.
-- [ ] Each caller of `driver_question` gives `why`, the story and the session: `Conductor.ask`, `conductstory.ask` (also for `simpledecide` and `conductsimple`), `conductepicask.ask_epic` and `conductend.ask`. `driver_question` takes the text from `qcontext`.
-- [ ] `conductor.py` and `conductstory.py` have 600 of 600 lines. Change only lines that exist there, or move code out first.
-- [ ] In a flow, `flow recover` adds the question of each `blocked` item that needs a step of the user, with the options of `recovery.md`. The driver writes the details (the whole item) and the context. A quiet or held flow gets no question. An item with an open question, or with the answer `Not now`, gets no new one.
-- [ ] `questions.add` builds the context for a command of a decision model (from its record), for the triage question and for a session prompt.
-- [ ] `plain_form` prints the context, the effect of each option and the recommended option with its reason.
-- [ ] `decision-model.md`: the `--reason` and each `--option` of a model say what follows.
-- [ ] Write tests: a question of each kind (start, draft, implement, failed run, merge conflict, stopped run) holds each context part.
-- [ ] Write a layout test: each `questions.add` call of the package gives a context. Each `why` key has its own context text, with no generic text in its place.
-- [ ] Write tests for the question of a `blocked` item of `flow recover`.
-- [ ] Add `qcontext.py` to the Code Layout diagram and table of `driver.md`.
-- [ ] Run the unit run and `python3 -m unittest tests.test_autopilot_conductor_story tests.test_autopilot_decision tests.test_autopilot_recover`.
+- [x] Store `context` in each question: what happened, why now, one effect for each option, and the effect of no reply.
+- [x] Use fixed text. Add one `Last error` line where a cause exists (decision 7).
+- [x] `qcontext.py` holds the context text of each `why` key of each `ASKS` and `EPIC_ASKS` table. It imports no conductor module.
+- [x] Each caller of `driver_question` gives `why`, the story and the session: `Conductor.ask`, `conductstory.ask` (also for `simpledecide` and `conductsimple`), `conductepicask.ask_epic` and `conductend.ask`. `driver_question` takes the text from `qcontext`.
+- [x] `conductor.py` and `conductstory.py` have 600 of 600 lines. Change only lines that exist there, or move code out first.
+- [x] In a flow, `flow recover` adds the question of each `blocked` item that needs a step of the user, with the options of `recovery.md`. The driver writes the details (the whole item) and the context. A quiet or held flow gets no question. An item with an open question, or with the answer `Not now`, gets no new one.
+- [x] `questions.add` builds the context for a command of a decision model (from its record), for the triage question and for a session prompt.
+- [x] `plain_form` prints the context, the effect of each option and the recommended option with its reason.
+- [x] `decision-model.md`: the `--reason` and each `--option` of a model say what follows.
+- [x] Write tests: a question of each kind (start, draft, implement, failed run, merge conflict, stopped run) holds each context part.
+- [x] Write a layout test: each `questions.add` call of the package gives a context. Each `why` key has its own context text, with no generic text in its place.
+- [x] Write tests for the question of a `blocked` item of `flow recover`.
+- [x] Add `qcontext.py` to the Code Layout diagram and table of `driver.md`.
+- [x] Run the unit run and `python3 -m unittest tests.test_autopilot_conductor_story tests.test_autopilot_decision tests.test_autopilot_recover`.
 
 ### Task 6: Group reports, the update block and draft answers
 
