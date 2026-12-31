@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, flowgroup, flows, mirror, reportgroup)
+    cli, common, conductlaunch, conductrec, flowgroup, flows, mirror, reportgroup, reportlaunch,
+    reportmodel)
 
 A, B, C, D = (f'flow-20260101-00000{n}-abcd' for n in range(4))
 NOW, HOUR = 1_800_000_000, 3600
@@ -167,6 +168,37 @@ class Group(GroupCase):
                          [f'**Result:** {word}' for word in ('stopped', 'failed', 'paused')])
         self.assertEqual(text.count('\n\n---\n\n# '), 2)
         self.assertNotIn('Still running', text)
+
+
+    def explained(self, flow, text, **record):
+        """The saved explanation of the first end of the flow."""
+        common.atomic_write(self.folder(flow) / reportmodel.TEXT, text)
+        with flows.edit_flow(flow) as info:
+            info.update(ends=1, explanation={
+                'end': 1, 'session': f'report-{flow}', 'state': 'saved', 'reason': None, 'commit': 'a' * 40,
+                'started': ago(1), 'route': {'model': 'opus', 'effort': None, 'source': 'agrouter',
+                                             'fail': None}, **record})
+
+    def test_each_report_keeps_the_explanation_of_its_flow_and_starts_no_model(self):
+        self.add(A, 5, 1)
+        self.add(B, 4, 2)
+        self.add(C, 3, 2)
+        self.explained(A, 'The text of A.\n')
+        self.explained(B, 'The text of B.\n', commit='b' * 40)
+        with mock.patch.dict(os.environ), mock.patch.object(reportlaunch, 'new_start') as start:
+            os.environ.pop(reportlaunch.SWITCH, None)
+            first, second, third = self.command('--flow', A, '--group').split('\n\n---\n\n')
+            self.assertEqual(json.loads(self.command('--flow', A))['explanation'],
+                             {'text': 'The text of A.\n', 'commit': 'a' * 40, 'corrections': []})
+        start.assert_not_called()
+        for report, name in ((first, 'A'), (second, 'B')):
+            commit = name.lower() * 10
+            self.assertIn(f'**Explanation:** a model wrote this text. It describes the commit {commit}.'
+                          f'\n\nThe text of {name}.\n\n**Checks:**\n', report)
+            self.assertIn('| report-explanation | Flow | opus | host default | agrouter |', report)
+            self.assertEqual(report.count('The text of '), 1)
+        self.assertNotIn('Explanation', third)
+        self.assertIn('None. No decision model started.', third)
 
 
 class Runs(GroupCase):

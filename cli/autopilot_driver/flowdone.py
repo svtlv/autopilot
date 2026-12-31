@@ -62,6 +62,9 @@ FINAL = 'final'  # the field of flow.json with the draft state that the driver g
 DRAFT, NO_DRAFTS, READY = 'draft', 'no-drafts', 'ready'  # its `state` (`finalpr` explains them)
 LINE = 'report_line'  # the field of flow.json with the record of the line about the final report
 DUE = 'due'  # its first `state`: the chat did not get the line (`reportline` has the other ones)
+EXPLANATION = 'explanation'  # the field of flow.json with the record of the report model (`reportmodel`)
+DROPPED = 'dropped'  # its `state` after new work opened the flow (`flowreopen`)
+REPORT_INPUT = 'report-input.txt'  # in the flow folder: what the report model reads
 
 
 def conflicted(step):

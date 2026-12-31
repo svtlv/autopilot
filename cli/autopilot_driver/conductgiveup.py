@@ -13,7 +13,7 @@ flow, with the result `incomplete`:
           │     whose conductor the watchdog gave up)
           ▼  each pass of the conductor, before each other step
     end ──► 1  one problem, when no other open one says why
-            2  the live sessions of the flow stop
+            2  the live sessions of the flow stop. A report model goes on: only the end pass stops it
             3  the last writes on the host: the publish of the failed run of a SIMPLE flow
                (`simpleend.last_writes`), or the final request from the pushed commits when a
                story is merged (`flowend.last_writes`). Then its draft state and its list of
@@ -36,13 +36,14 @@ Rules:
 - The texts hold ids and fixed words. Only the action of a prompt holds its text, as one line that
   `retry.clean` cut and scrubbed.
 
-Layer: it imports `common`, `conductanswer`, `conductheal`, `conductprompt`, `conductrec`, `endpass`,
-`epicstory`, `flowdone`, `flows`, `guard`, `questions`, `retry`, `sessionstop` and `simplestory`.
+Layer: it imports `common`, `conductanswer`, `conductheal`, `conductprompt`, `conductrec`,
+`decidelaunch`, `endpass`, `epicstory`, `flowdone`, `flows`, `guard`, `questions`, `retry`,
+`sessionstop` and `simplestory`.
 `conductstop`, `conductstory`, `simpleend`, `conductepicask`, `flowend` and `conductor` import it.
 """
 from . import (
-    common, conductanswer, conductheal, conductprompt, conductrec, endpass, epicstory, flowdone, flows,
-    guard, questions, retry, sessionstop, simplestory)
+    common, conductanswer, conductheal, conductprompt, conductrec, decidelaunch, endpass, epicstory,
+    flowdone, flows, guard, questions, retry, sessionstop, simplestory)
 
 PROBLEM = 'question'  # the class of the problem that `end` writes
 PUBLISH = 'publish'  # the class of a refused publish (`publishretry.STEP`), its cause is the run
@@ -139,12 +140,16 @@ def says_why(flow, sid, found):
 
 
 def stop_sessions(flow, sid, why):
-    """True when no session of the flow runs. A session whose state is lost and that has no live
-    process does not count."""
+    """True when no session of the flow runs that this end stops. A session whose state is lost and
+    that has no live process does not count. A report model writes the explanation of this end, so it
+    goes on. In the end pass (`refused`) nobody takes its text, also when the conductor began the end:
+    then it stops too."""
+    every = endpass.is_refused(conductrec.read(flow) or {})
     found = flows.flow_sessions(flow)  # first: it restores the session files that are missing
     metas = guard.session_metas()
     left = []
-    for session in dict.fromkeys(guard.newest(s['session'], metas) for s in found):
+    for session in dict.fromkeys(guard.newest(s['session'], metas) for s in found
+                                 if every or not decidelaunch.is_report(s['kind'])):
         st = sessionstop.state_of(session)
         if st and sessionstop.may_hold(st) and not conductheal.stop_old(flow, sid, session, why):
             left.append(session)

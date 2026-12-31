@@ -298,6 +298,7 @@ class FailedCase(SimpleCase, step_tests.EpicRepo):
     test_autopilot_steps, which keeps its requests."""
 
     RUN, NEWER = '20261210-120000-run-r1r1', '20261210-130000-run-r2r2'
+    REPORT = '20261210-140000-report-r3r3'
     BRANCH = 'feature/cache'
 
     def setUp(self):
@@ -325,6 +326,11 @@ class FailedCase(SimpleCase, step_tests.EpicRepo):
         self.plan_session(name, kind='run', target=PLAN_REL, start_branch=self.branch,
                           argv=['ralphex', '--branch', self.BRANCH, PLAN_REL], cli_args=[])
         self.end_session(status, pid=os.getpid())
+
+    @staticmethod
+    def set_kind(sdir, kind):
+        path = sdir / 'session.json'
+        common.write_json(path, dict(common.read_json(path), kind=kind))
 
     def ask_run(self, why='run-failed'):
         """The driver question about the run; its id."""
@@ -485,6 +491,24 @@ class FailedRun(FailedCase):
         action = self.problems()['question']['action']
         self.assertTrue(action.startswith(f'AP resume {self.RUN}'), action)
         self.assertIn('Which name does the cache get?', action)
+
+    def test_a_report_model_goes_on_and_only_the_end_pass_stops_it(self):
+        self.run_session('running')
+        run = self.sdir
+        self.new_run(self.REPORT, 'running')
+        self.set_kind(self.sdir, 'report')
+
+        def stop():
+            stopped = conductgiveup.stop_sessions(self.flow, simplestory.SIMPLE_ID, 'the end')
+            return [stopped, *(common.read_json(sdir / 'state.json')['status']
+                               for sdir in (run, self.sdir))]
+        conductgiveup.give_up(self.conductor, simplestory.SIMPLE_ID, 'the run failed', 'run-failed')
+        self.assertEqual(stop(), [True, 'stopped', 'running'])
+        self.assertIsNone(self.step())  # the flow waits for the model
+        self.assertEqual(flows.load_flow(self.flow)['state'], 'active')
+        # the end pass finds the end that the conductor began, so `given_up` does not name it
+        conductrec.update(self.flow, refused='it made no progress')
+        self.assertEqual(stop(), [True, 'stopped', 'stopped'])
 
     def test_a_publish_with_no_try_left_keeps_its_problem_and_the_flow_ends(self):
         self.run_session()

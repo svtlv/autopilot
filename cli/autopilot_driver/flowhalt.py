@@ -7,7 +7,7 @@ import time
 
 from . import common
 from .common import now
-from .decidelaunch import is_decide
+from .decidelaunch import is_model
 from .flows import flow_sessions, HELD_STATES
 
 RESUMING = 'resuming'  # of flow.json: the sessions of a `flow resume` that is not complete
@@ -20,8 +20,8 @@ RESUMED_NOTE = 'flow resume: the flow is open again'
 def halt_sessions(info):
     """The runner sessions that `flow resume` continues: `halt.sessions` of flow.json. A flow that
     an older version stopped has no such list. It is then each runner session of the flow, with no
-    decision model, that is `stopped` with an end time at or after the stop. A session that ended
-    before the stop or with no end time is not one of them."""
+    decision model and no report model, that is `stopped` with an end time at or after the stop. A
+    session that ended before the stop or with no end time is not one of them."""
     halt = info.get('halt') or {}
     if 'sessions' in halt:
         return list(halt['sessions'])
@@ -33,7 +33,7 @@ def halt_sessions(info):
         st = common.read_json(common.state_root() / 'sessions' / s['session'] / 'state.json',
                               {}) or {}
         ended = st.get('ended')
-        if not is_decide(s['kind']) and st.get('status') == 'stopped' \
+        if not is_model(s['kind']) and st.get('status') == 'stopped' \
                 and isinstance(ended, (int, float)) and ended >= since:
             found.append(s['session'])
     return found

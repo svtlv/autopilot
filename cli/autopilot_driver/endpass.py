@@ -34,6 +34,9 @@ Rules:
   flow counts, but not one of a session prompt. A timer answer does not count.
 - `last_end` holds the process lock too. A session that it cannot stop holds the end: no flow is `done`
   while one of its sessions is live. The next look tries again.
+- No report model starts here. `last_end` stops one that the conductor left, and nobody takes its text:
+  its record says `none`, and its input and its answer go (`end_report`). The process of the end pass
+  does the same (`reportmodel.around`).
 - The clean-up of `last_end` (`clean_up`) removes nothing that needs a read of the host, and the
   creation records say so (`flowclean.NO_HOST`). No result of it holds the end.
 - The texts hold ids and fixed words only.
@@ -42,6 +45,7 @@ Layer: it imports `common`, `conductlaunch`, `conductrec`, `epicstory`, `flowdon
 `simplestory`. `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowclean`,
 `flowwatch`, `recovertext`, `reportgroup` and `statustext` import it. It is below `watch` and
 `watchdog`, so it stops a session with the command `AP stop`, and it cleans up with `AP flow cleanup`.
+It is below `reportmodel` too, so the hidden command `_report_end` ends the report model.
 """
 import contextlib
 import sys
@@ -55,6 +59,7 @@ START_S = 60  # a younger start can still be on its way to the process lock
 STOP_TIMEOUT_S = 120  # of one `AP stop`: longer than its own waits
 FLOW_STOP_TIMEOUT_S = 600  # of one `AP flow stop`: it stops the sessions one after another
 CLEAN_TIMEOUT_S = 600  # of one `AP flow cleanup --no-host`
+MODEL_RUNS = 3  # the exit code of `_report_end` while the report model of the flow can still run
 WHY = 'nothing restarts its conductor, so its end pass ended it'  # why the flow is done
 BLOCKED = 'the conductor of the flow stopped before this story ended'
 FAILED = 'the end pass of the flow did not end it in {} tries, so the driver wrote its end with no ' \
@@ -279,6 +284,8 @@ def end_here(flow, tries):
     left = flowdone.live_sessions(flow)
     if left:
         return HELD, f"its end waits for its live sessions: {', '.join(left)}"
+    if not end_report(flow):
+        return HELD, 'its end waits for its report model'
     if not (due(flow, flows.load_flow(flow)) and flowdone.block_open(flow, BLOCKED, is_refused)):
         return None
     flowdone.write_stories(flow)
@@ -312,6 +319,18 @@ def clean_up(flow, repo):
     checkout of the flow, so its process never works in a folder that goes."""
     common.run_quiet([sys.executable, str(common.SCRIPT), 'flow', 'cleanup', '--flow', flow,
                       '--no-host'], cwd=repo, timeout=CLEAN_TIMEOUT_S)
+
+
+def end_report(flow):
+    """No report model of the flow runs, its record has an end, and its files are gone
+    (`reportmodel.halt`): True. False while the model can still run, also with a dead supervisor. No
+    process starts for a flow that never had a model."""
+    if not (flows.load_flow(flow) or {}).get(flowdone.EXPLANATION) \
+            and not (common.flow_dir(flow) / flowdone.REPORT_INPUT).exists():
+        return True
+    code, _ = common.run_quiet([sys.executable, str(common.SCRIPT), '_report_end', flow],
+                               timeout=STOP_TIMEOUT_S)
+    return code == 0  # a crash and a time limit are no proof that the model ended
 
 
 def stop_session(session):

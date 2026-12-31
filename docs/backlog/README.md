@@ -93,6 +93,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
 - [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
   Its journal ends with no request, and the host can open one later.
+- [Check the launch of the report model with a real Claude Code](20261231-autopilot-report-model-real-claude-check.md) (P2).
+  Only a fake `claude` ran with the flags, and the help text permits built-in MCP servers and plugins.
 
 ## Later (`worth: later`)
 

@@ -85,6 +85,11 @@ INTEGRATION = (
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
     # five whole flows of the recovery: real supervisors, a real conductor, Git and a fake gh
     'test_autopilot_recovery_flows',
+    'test_autopilot_report_ends',  # a real Git repository and a bare remote for each test
+    # whole flows to their report: a real conductor and supervisors, Git, a fake runner and a fake gh
+    'test_autopilot_report_flow',
+    # real supervisors with a fake `claude`, which they run, stop and end at a time limit
+    'test_autopilot_report_launch',
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario
@@ -163,6 +168,9 @@ ALONE = (
     # the probe gives its three child processes a short time to report: on a busy machine one of
     # them comes too late, and the report does not list it
     'test_autopilot_launch.ProbeRealProcess',
+    # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
+    # is longer, and the pass gives up
+    'test_autopilot_reportline.Together',
 )
 
 

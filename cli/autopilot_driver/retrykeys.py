@@ -67,7 +67,7 @@ ABOUT = {
     STORY_STARTS: 'all decision starts of one story, because each start costs money',
     'decision_retries': 'new starts of the decision model for one event',
     'decision_retry_delay': 'time before a new start of the decision model',
-    'decision_wait': 'longest time of one start of the decision model; applies at the next start',
+    'decision_wait': 'longest time of one start of the decision or report model; applies at the next start',
     'fix_retries': 'new attempts to correct failed checks or a conflict',
     'fix_retry_delay': 'time before the next attempt; 0s: it starts at once',
     'runner_retries': 'new starts of a CI job that got no runner or was cancelled',

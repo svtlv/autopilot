@@ -16,7 +16,7 @@ The class is composed of mixins, one concern per module:
     attention  waking the owner chat, lingering after the end
     survive    a lost state folder or worktree under a live run
     restore    the state that a new supervisor takes over from a lost one (a base of core)
-    decision   the one attempt of a decision model (a session of kind decide)
+    decision   the one attempt of a decision model or a report model (the kinds decide and report)
 """
 import os
 from pathlib import Path
@@ -129,8 +129,8 @@ def cmd_supervise(args):
                 guard.release()  # before linger(): a finished run needs no assertion
                 sup.leave_worktree()  # the worktree can be removed while linger waits
             # after an account switch a new supervisor takes over: this one must exit at once.
-            # A decision model wakes no chat, so its supervisor never lingers
-            if (not sup.switching or sup.stop_requested) and not decidelaunch.is_decide(sup.meta):
+            # A model with no runner wakes no chat, so its supervisor never lingers
+            if (not sup.switching or sup.stop_requested) and not decidelaunch.is_model(sup.meta):
                 sup.linger()
         except Exception as exc:  # report, never leave a silent dead session
             sup.state['status'] = 'failed'

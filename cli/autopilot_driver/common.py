@@ -159,7 +159,7 @@ def make_dirs(path):
     return path
 
 
-def atomic_write(path, data):
+def atomic_write(path, data, opener=None):
     """Replace path with data (text or bytes): a kill or a power loss leaves the old or the new
     content, never an empty or torn file. A synced hidden temp file, os.replace, a synced folder."""
     path = Path(path)
@@ -167,7 +167,7 @@ def atomic_write(path, data):
     raw = data.encode('utf-8') if isinstance(data, str) else data
     tmp = temp_path(path)
     try:
-        with open(tmp, 'wb') as fh:
+        with open(tmp, 'wb', opener=opener) as fh:
             fh.write(raw)
             fsync_file(fh)
         crash_point('state-write.tmp')

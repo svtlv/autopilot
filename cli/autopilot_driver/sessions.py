@@ -453,9 +453,9 @@ def launch_session(kind, target, cli_args, max_restarts, flow, extra, prompt, si
     session.json is the last file of the folder, written before the supervisor starts: a
     folder without it is a launch that a kill stopped early, and nothing reads it. With
     restore_from in extra (a resume), the runner command is the one of that session. A session
-    of kind decide (decidelaunch) starts a decision model and no ralphex runner.
+    of kind decide or report (decidelaunch) starts one model and no ralphex runner.
     """
-    chosen = decidelaunch.command(kind, extra, cli_args)  # a decision model: no ralphex runner
+    chosen = decidelaunch.command(kind, extra, cli_args)  # one model: no ralphex runner
     extra = decidelaunch.prepare(extra) if chosen else extra
     cli = None if chosen else require_tools(cli_args)
     repo = common.git_root()

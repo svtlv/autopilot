@@ -11,7 +11,9 @@ and a new run use it.
         3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
                            timer (`taken`) and no part that was given up; `running`
         4  flow.json       `active`, `reopened`, no mark, no result and no record of a later
-                           clean-up (`cleanwatch`). It is the last write
+                           clean-up (`cleanwatch`). The record of the report model is `dropped`: the
+                           next pass of the conductor removes it (`reportmodel.watch`). It is the
+                           last write
 
 Note: the last write opens the flow. `reopening` stays in flow.json until then. So the next call does
 each write again after a kill. A story that is `queued` with no mark, in a flow and a record that are
@@ -158,6 +160,8 @@ def reopen(flow, sid=None, held=None, run=None, **fields):
         info.update(state='active', reopened=common.now())
         for key in (MARK, RUN, 'reported', 'result', cleanwatch.FIELD):
             info.pop(key, None)
+        if info.get(flowdone.EXPLANATION):  # its text is of the work before
+            info[flowdone.EXPLANATION]['state'] = flowdone.DROPPED
         _write(info)
         common.crash_point('reopen.flow')
         flowdone.note(flow, 'the flow is open again',

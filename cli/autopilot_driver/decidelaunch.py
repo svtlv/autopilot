@@ -1,4 +1,5 @@
-"""The launch rules of a session of kind `decide`: a decision model (Story 10).
+"""The launch rules of a session of kind `decide`: a decision model (Story 10), and of the kind
+`report`: a report model (`reportlaunch`).
 
 A decision model is a headless `claude -p` or `codex exec`. Its supervisor starts it once
 (`supervisor/decision.py`). It runs no ralphex runner, so the ralphex parts of a launch, of a
@@ -26,6 +27,15 @@ The meta of a decide session also holds `decision` (the decision ref `<flow>.d<N
 target too), `job` (the path of `job.md` that the prompt names), `story` (or None) and
 `timeout_s`.
 
+A report session follows the same launch rules (`is_model`), with three differences. Its argv may
+hold an empty argument (`--tools ""`). It has no resume, so its command comes only from
+`extra['command']`. Its meta holds `input` (the file that the model reads on standard input) and
+`timeout_s`, and its target is the identifier of the start.
+
+A report session is no work of the flow. The watchdog, `AP resume` and `flow resume` never start it
+again (`ONE_START`), `flow recover` and `flow next` name no lost one, and an account switch leaves it
+alone. `flow stop` and the end pass stop it. `flow pause` and the end that a conductor makes do not.
+
 Layer: below `sessions`, `control`, `watchdog`, `flowwatch`, `recover` and `supervisor`. It
 imports neither `sessions` nor `watchdog`.
 """
@@ -38,6 +48,8 @@ import shutil
 from . import common
 
 KIND = 'decide'
+REPORT = 'report'  # a report model: it writes the explanation of the final report
+ONE_START = 'a report model starts one time for each end of its flow'  # why nobody starts it again
 # the keys of session.json that the command gives
 COMMAND_KEYS = ('argv', 'cli_args', 'executor', 'runner_command', 'policy')
 DROPPED = ('command', 'step')  # the extra keys that a decide session never records
@@ -50,21 +62,40 @@ PENDING, OLD, REPLACED, CLOSED, UNRECOVERED = 'pending', 'old', 'replaced', 'clo
 POINTER_STATES = (PENDING, OLD, REPLACED, CLOSED, UNRECOVERED)
 
 
+def kind_of(meta_or_kind):
+    """The kind of a session meta, or the kind itself."""
+    return meta_or_kind.get('kind') if isinstance(meta_or_kind, dict) else meta_or_kind
+
+
 def is_decide(meta_or_kind):
     """True for a session meta, or a kind, of a decision model."""
-    kind = meta_or_kind.get('kind') if isinstance(meta_or_kind, dict) else meta_or_kind
-    return kind == KIND
+    return kind_of(meta_or_kind) == KIND
+
+
+def is_report(meta_or_kind):
+    """True for a session meta, or a kind, of a report model."""
+    return kind_of(meta_or_kind) == REPORT
+
+
+def is_model(meta_or_kind):
+    """True for a session meta, or a kind, of a model with no ralphex runner: a decision model or a
+    report model."""
+    return is_decide(meta_or_kind) or is_report(meta_or_kind)
 
 
 def command(kind, extra, cli_args):
-    """(command, decisions) of a decide session, or None for any other kind.
+    """(command, decisions) of a decide or report session, or None for any other kind.
 
-    A start gives the command in extra['command']. A resume has no such key: its command is the
-    one of the session.json of restore_from, also its executor and runner_command.
+    A start gives the command in extra['command']. A resume of a decide session has no such key: its
+    command is the one of the session.json of restore_from, also its executor and runner_command. A
+    report model has no resume.
     """
-    if not is_decide(kind):
+    if not is_model(kind):
         return None
     extra = extra or {}
+    if is_report(kind):
+        return keys_of(extra.get('command'), cli_args, 'the report model has no command',
+                       empty=True), []
     if extra.get('command') is not None:
         return keys_of(extra['command'], cli_args, 'the decision model has no command'), []
     source = extra.get('restore_from')
@@ -91,10 +122,12 @@ def make_out_dir(job):
         common.make_dirs(folder / OUT_DIR)
 
 
-def keys_of(record, cli_args, problem):
-    """The COMMAND_KEYS of a record; the command ends with problem when it has no argv."""
+def keys_of(record, cli_args, problem, empty=False):
+    """The COMMAND_KEYS of a record; the command ends with problem when it has no argv. empty: an
+    argument after the program may be empty."""
     argv = record.get('argv') if isinstance(record, dict) else None
-    if not (isinstance(argv, list) and argv and all(isinstance(a, str) and a for a in argv)):
+    if not (isinstance(argv, list) and argv and argv[0]
+            and all(isinstance(a, str) and (a or empty) for a in argv)):
         common.die(problem)
     found = {k: record[k] for k in COMMAND_KEYS if record.get(k) is not None}
     found.update(argv=list(argv), cli_args=list(record.get('cli_args') or cli_args or ()))
@@ -102,7 +135,7 @@ def keys_of(record, cli_args, problem):
 
 
 def prepare(extra):
-    """The extra of a decide session: no command and no step, and no line for the owner chat
+    """The extra of a decide or report session: no command and no step, and no line for the chat
     from the session itself (a failed route sends its line from the driver, `decideroute`)."""
     out = {k: v for k, v in (extra or {}).items() if k not in DROPPED}
     out['wake'] = 'off'
@@ -138,10 +171,12 @@ def inactive(flow, did):
 
 
 def resume_refusal(session, meta):
-    """Why decide session `session` must not resume, else None. Nobody would read the result of
+    """Why the model session `session` must not resume, else None. Nobody would read the result of
     the new model: its decision started a newer model, it ended, or its record is gone (a decision
     with a new one in its place: `inactive`). Or an old model question is still open, and it would
-    block each question of the new model."""
+    block each question of the new model. A report session never resumes."""
+    if is_report(meta):
+        return ONE_START
     if not is_decide(meta):
         return None
     flow, _, did = str(meta.get('decision') or '').rpartition('.')

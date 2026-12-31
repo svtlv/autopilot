@@ -3,7 +3,6 @@ repository and no process."""
 from pathlib import Path
 import sys
 import unittest
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
@@ -99,15 +98,21 @@ class Work(unittest.TestCase):
             'side task s1 is still running', 'side task s2 ended, and its result is not handled'])
         self.assertIn('- side task s1 is still running', reportwork.open_lines(data, {}))
 
-    def test_an_empty_explanation_has_no_heading_and_a_text_comes_below_what_was_done(self):
-        data = {'flow': FLOW, 'conflicts': [{'story': '1', 'resolved': True}]}
+    def test_the_explanation_comes_below_what_was_done_and_says_who_wrote_it(self):
+        data = {'flow': FLOW, 'conflicts': [{'story': '1', 'resolved': True}], 'explanation': None}
         text = termreport.render(data, {'task': 'x'})
-        self.assertEqual(reportwork.explanation(data), '')
         self.assertIn('**What was done:** no work is recorded\n\n**Conflicts:**', text)
         self.assertNotIn('Explanation', text)
-        with mock.patch.object(reportwork, 'explanation', return_value='### Summary\n\n- a\x1b[2Jb\n'):
-            text = termreport.render(data, {'task': 'x'})
-        self.assertIn('no work is recorded\n\n### Summary\n\n- a [2Jb\n\n**Conflicts:**', text)
+        data['explanation'] = {'commit': 'a' * 40, 'corrections': [],
+                               'text': '**Summary**\n\n```\n  a ─► b\x1b[2J\n```\n'}
+        first = f"no work is recorded\n\n**Explanation:** a model wrote this text. It describes the commit {'a' * 10}."
+        body = '\n\n**Summary**\n\n```\n  a ─► b [2J\n```\n\n**Conflicts:**'
+        self.assertIn(first + body, termreport.render(data, {'task': 'x'}))
+        data['explanation']['corrections'] = [{'sha': 'b' * 40, 'subject': 'merge | the base'},
+                                              {'sha': 'c' * 40, 'subject': 'fix: a <b>'}]
+        self.assertIn(f"{first}\n\nThe code changed after this commit. The text does not describe these "
+                      f"later commits:\n- {'b' * 10} merge \\| the base\n- {'c' * 10} fix: a \\<b>{body}",
+                      termreport.render(data, {'task': 'x'}))
 
     def test_the_plan_of_the_goal_is_the_one_of_the_newest_run(self):
         plan = {'kind': 'plan', 'plan_file': 'docs/plans/a.md'}
@@ -134,6 +139,9 @@ class DecisionsAndBacklog(unittest.TestCase):
                 row = reportwork.decision_model_row(start(source, **more))
                 self.assertEqual(row, ['plan-review', 'Flow', 'm', 'e', text])
         self.assertEqual(reportwork.decision_model_row(start('rule', story='epic'))[1], 'Epic')
+        found = dict(start('default', reason='timeout'), event='report-explanation')
+        self.assertEqual(reportwork.decision_model_row(found), [
+            'report-explanation', 'Flow', 'm', 'e', 'host default, because agrouter failed: timeout'])
         self.assertEqual(reportwork.decision_model_lines({}), ['None. No decision model started.'])
 
     def test_a_pending_backlog_item_is_one_line_with_no_link(self):
@@ -169,7 +177,10 @@ class OpenItems(unittest.TestCase):
                 ([], {'sessions': [plan, run('s2')]}),  # the run is done with another plan
                 (['plan session s0 failed: no error is recorded'], {'sessions': [plan]}),
                 ([], {'sessions': [plan], 'result': 'complete'}),
-                ([], {'sessions': [dict(failed, kind='decide')]})):
+                ([], {'sessions': [dict(failed, kind='decide')]}),
+                ([], {'sessions': [dict(failed, kind='report')]}),
+                (['plan session s0 failed: no error is recorded'],  # a model did not do its work
+                 {'sessions': [plan, dict(plan, session='s1', kind='report', status='done')]})):
             with self.subTest(data=data):
                 self.assertEqual(self.items(**data), found)
 

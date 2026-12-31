@@ -50,6 +50,7 @@ from .designstart import cmd_design_start
 from .epicmerge import cmd_design_merge
 from .supervisor import cmd_supervise
 from .control import cmd_resume, cmd_shim, cmd_stop
+from .reportmodel import cmd_report_end
 from .watchdog import cmd_watchdog_run, cmd_watchdog_status
 from .watchdogjob import cmd_watchdog_ensure, cmd_watchdog_stop
 
@@ -566,6 +567,9 @@ def build_parser(description=None):
     s = sub.add_parser('_timer_nudge')
     s.add_argument('id')
     s.set_defaults(fn=cmd_timer_nudge)
+    s = sub.add_parser('_report_end')
+    s.add_argument('flow')
+    s.set_defaults(fn=cmd_report_end)
     s = sub.add_parser('_shim')
     s.add_argument('name')
     s.add_argument('sdir')

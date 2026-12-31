@@ -434,9 +434,10 @@ def tools_used(meta):
     """The CLIs whose account a session (its session.json) uses, as a list of `claude` and `codex`.
 
     Its executor, and Codex when that is the external review tool of a Claude run. The tool in the
-    runner argv wins over the config; an unreadable config sets nothing. A decision model: executor.
+    runner argv wins over the config; an unreadable config sets nothing. A model with no runner:
+    its executor.
     """
-    if decidelaunch.is_decide(meta) or meta.get('executor') == 'codex':
+    if decidelaunch.is_model(meta) or meta.get('executor') == 'codex':
         return [meta.get('executor') or 'claude']  # no external review
     argv, tool = [str(arg) for arg in meta.get('argv') or []], None
     for arg, after in zip(argv, [*argv[1:], None]):

@@ -388,8 +388,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
                          text='did not start the runner', reason=problem)
             self.event('stopped', reason=problem)
             return
-        if decidelaunch.is_decide(self.meta):
-            return self.run_decide()  # one attempt of a decision model (supervisor/decision.py)
+        if decidelaunch.is_model(self.meta):
+            return self.run_model()  # one attempt of one model (supervisor/decision.py)
         self.report_restored()
         if not self.wait_restored_limit() or not self.wait_restored_login() \
                 or not self.wait_restored_network():

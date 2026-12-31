@@ -4,6 +4,9 @@ The CI record keeps a `ready` result for a head, and the gate reads the host no 
 or a check that failed after that result can then stay with a flow that is `done`. So `ready` reads all
 of it again before each end of the flow with an open final request:
 
+    the report model (`flowend.report`) ──── it runs ──► wait: the stored result stays
+                 │ over, or none
+                 ▼
     a new commit on the base or on epic/<slug>? ── yes, or no answer ──► the step `base` again
                  │ no                (`moved`)
                  ▼
@@ -16,6 +19,8 @@ of it again before each end of the flow with an open final request:
     the news `ready to merge`, then the flow is `done` (`flowend`)
 
 Note: each result that is not clean goes back to the gate, and a later pass makes the last look again.
+The report model runs before the look, so nothing changes between the look and the end. It starts no
+second time for this end: the record then names the later commits.
 
 Rules:
 - At the limit of the base merges, a base that moved gets one more merge for each end of the flow
@@ -114,6 +119,8 @@ def ready(conductor, info, saved, verdict, head, not_ready):
     flow, pr = conductor.flow, epicstory.pr_of(info)
     key, held = (pr, head), conductor.end_held
     if held and held[0] == key and common.now() - held[1] < ciwait.POLL_S:
+        return wait_epic(conductor, saved['ask']) if saved['ask'] else None
+    if not flowend.report(flow):  # before the look: it can take as long as `decision_wait`
         return wait_epic(conductor, saved['ask']) if saved['ask'] else None
     looks = verdict['why'] != MERGED
     if looks and moved(conductor, info, saved, head):

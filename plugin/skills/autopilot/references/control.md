@@ -377,7 +377,7 @@ only when the owner asks. Then watch with `AP flow next --flow <flow>`.
 - Each runner session that the pause or the stop ended goes on one time,
   with a new session ID. A removed worktree of the flow is made again.
 - These sessions do not go on: a run that the user stopped with `AP stop`, a
-  decision model, and a session of a story that is done, failed or blocked.
+  decision model, a report model, and a session of a story that is done, failed or blocked.
 - The conductor asks again each question whose old answer does not count,
   such as the answer that stopped the flow. Each timer starts again.
 - It discards no uncommitted change.

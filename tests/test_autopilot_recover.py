@@ -505,6 +505,17 @@ class KeptItems(Recover):
         self.change(d, 'state.json', status='done')
         self.assertIn('no conductor runs it', self.none(self.flow))
 
+    def test_a_report_model_gives_no_item_and_hides_no_lost_run(self):
+        run = self.add_session(self.flow)
+        for status in ('running', 'failed', 'stopped'):  # `running`: a lost one
+            with self.subTest(status=status):
+                self.add_session(self.flow, kind='report', status=status, age=60)
+                self.check(self.one(self.flow), action='resume', session=run)
+        self.add_session(self.flow, kind='report', live=True, age=60)  # no `watch` item
+        self.check(self.one(self.flow), action='resume', session=run)
+        self.change(run, 'state.json', status='done')
+        self.assertIn('no conductor runs it', self.none(self.flow))
+
 
 if __name__ == '__main__':
     unittest.main()

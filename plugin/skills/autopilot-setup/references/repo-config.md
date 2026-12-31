@@ -219,7 +219,8 @@ design_model`, then run `doctor`. When `phase_sources` still shows a global
 `plan_model` value locally.
 
 The command also writes `[decision] <host>_model` in `.autopilot/config`. A
-decision start in a repository with no router reads it.
+decision start in a repository with no router reads it. The start of the report
+model reads `[decision] claude_model` too.
 
 Continue with write steps 5 to 8. Then run
 the `doctor` command of Stage 1 again: `cli_config.uses_router` must be

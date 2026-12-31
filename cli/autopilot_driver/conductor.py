@@ -38,24 +38,21 @@ Rules:
 - A start by the watchdog (`conductwatch`) continues at the step of the record: the same design
   session (also after its resume), prompts, decisions and review question. It runs `design start`
   only when its journal has not finished (`designstart.finished`).
-- It never guesses a file (open question 7): a session that ends with no result line or with no
-  file gets one driver question with fixed text and ids only.
+- It never guesses a file: a session that ends with no result line or no file gets one driver question.
 - A flow that no chat watches still ends (Story 14): each pass of an active flow runs
   `qnudge.unwatched`. With no live `flow next` and no watch in the watch gap, it starts the
   timer of the head question, and the sweep takes its recommendation at the deadline.
 - Each open question has a last deadline (`answer_wait`), also one with no recommendation or with no
   timer: each pass runs `askdeadline.expire` first.
 - The process of a quiet flow ends. One exception: after `flow stop --after-task` it stays while a
-  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` starts its
-  timer when no chat watches.
+  live runner waits on a question of the queue (`runner_waits`), and `qnudge.unwatched` runs.
 - The stop path saves the continuation point (`conductrec.save_point`), writes the record `stopped`,
   releases the claim and the lease, and only then calls `flowcmd.stop_flow`, which waits for no
   active claim. Only an answer `by user` runs it for a question of the design stage (`conductstop`,
   Story 14).
-- The answer `Keep the flow paused` of the owner, to the question of a stopped run, runs `flow
-  pause` (`pause`).
-- A `pausing` flow (`flow pause`) ends the process too, with the record as it is.
-  `flowcmd.settle_stop` makes it `paused` when no runner is left.
+- The answer `Keep the flow paused` to the question of a stopped run calls `pause`. A `pausing` flow
+  ends the process too, with the record as it is, and `flowcmd.settle_stop` makes it `paused`.
+- Each active pass looks at the report model first (`reportmodel.watch`), but not in the end pass.
 - A process of the end pass (`endpass`, `--by end-pass`) has the field `given_up` from its start, so
   each pass does the end of the flow only. After a requeue, the same process goes on as the conductor.
 - The questions of the design stage recommend the option that goes on. A timer takes it one time for
@@ -66,9 +63,8 @@ Rules:
 Layer: it imports `askdeadline`, `changeapply`, `common`, `conductanswer`, `conductgiveup`,
 `conductheal`, `conductlaunch`, `conductlease`, `conductprompt`, `conductrec`, `conductsimple`,
 `conductstop`, `conductstory`, `decide`, `design`, `designsession`, `designstart`, `epicexplain`, `flowcmd`,
-`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `retry`, `simpleend`,
-`simplestory`,
-`watch` and `watchdogjob`. Only `conductentry` imports it.
+`flowdone`, `flowend`, `flowresume`, `flows`, `guard`, `qnudge`, `questions`, `reportmodel`, `retry`,
+`simpleend`, `simplestory`, `watch` and `watchdogjob`. Only `conductentry` imports it.
 """
 import contextlib
 import io
@@ -80,7 +76,7 @@ from . import (
     askdeadline, changeapply, common, conductanswer, conductgiveup, conductheal, conductlaunch,
     conductlease, conductprompt, conductrec, conductsimple, conductstop, conductstory, decide, design,
     designsession, designstart, epicexplain, flowcmd, flowdone, flowend, flowresume, flows, guard,
-    qnudge, questions, retry, simpleend, simplestory, watchdogjob)
+    qnudge, questions, reportmodel, retry, simpleend, simplestory, watchdogjob)
 from .watch import answer_pending
 
 LABEL = conductrec.LABEL        # the claim and lease label of the conductor: `driver`
@@ -195,6 +191,7 @@ class Conductor:
         note(self.flow, f'the conductor started (by {self.by})',
              'it ends the flow and runs no stage' if self.by == conductlaunch.END
              else simplestory.DRIVER_RUNS.get(kind))
+        reportmodel.begin_conductor(self.flow)
         self.leases.hold('flow conduct')
         try:
             while True:
@@ -223,6 +220,7 @@ class Conductor:
                 flowcmd.settle_stop(self.flow)  # `paused` when no runner of it is left
             if (info or {}).get('state') == flows.DONE:  # `AP publish` ends a flow with a question
                 questions.cancel(self.flow)  # nobody acts on an answer now
+                reportmodel.halt(self.flow)  # nor on the text of a model with no supervisor
                 if info.get(flowdone.FINAL) and rec and rec.get('state') not in conductrec.FINAL:
                     # its request still has the list of problems
                     if simplestory.is_simple(info):
@@ -239,6 +237,8 @@ class Conductor:
         rec = conductrec.read(self.flow) or conductrec.update(self.flow)
         if rec['state'] in conductrec.FINAL:
             return self.result(rec['state'])
+        if not rec.get('refused'):
+            reportmodel.watch(self.flow)
         if rec.get('given_up'):  # before each start and question: the flow has its end only
             return simpleend.end(self, rec, info) if simplestory.is_simple(info) \
                 else flowend.end(self, rec['given_up'])

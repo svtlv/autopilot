@@ -152,8 +152,11 @@ def opened_by_hand(flow, info, saved):
 def finish(conductor, asked, q):
     """`Finish with no pull request`, the answer to the question q: True when the flow is `done` now,
     else None, and a later pass looks again. A timer answer of `epic-no-pr` closes only while no
-    publish runs, with no recorded request and no stopped publish (see the top)."""
+    publish runs, with no recorded request and no stopped publish (see the top). The report model comes
+    first."""
     flow = conductor.flow
+    if not flowend.report(flow):
+        return None
     if asked.get('why') != EPIC_NO_PR or conductrec.by_of(q) == 'user':
         return flowend.close(flow, FINISHED) or None
     try:

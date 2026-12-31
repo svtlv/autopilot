@@ -23,6 +23,10 @@ These paths end a flow:
 merged and no request has the last state. It makes no commit, no push and no base merge.
 
 Rules:
+- The report model runs before each of these ends, but not in the end pass (`reportmodel`). `close` does
+  not start it: its callers call `report` or `reportmodel.step` first, and `end` uses
+  `reportmodel.around`. A flow
+  with no merged story has no code changes, so it gets no model.
 - A problem is stale when the work that it names is over (`over`): the design stage after the stories
   began, and the epic step when its request can merge. A live conductor makes this end, so a problem
   that says that no conductor runs is stale too. It stays open in the end pass (`refused`).
@@ -35,15 +39,15 @@ Rules:
 - The clean-up comes before the flow is `done`, so the last write of the flow can say what is left.
 
 Layer: it imports `conductend`, `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`,
-`epicdirty`, `epicstory`, `finalpr`, `flowclean`, `flowdone`, `flows`, `publishretry`, `retry` and
-`simplestory`.
+`epicdirty`, `epicstory`, `finalpr`, `flowclean`, `flowdone`, `flows`, `publishretry`, `reportmodel`,
+`retry` and `simplestory`.
 `conductepicask`, `conductepicend`, `conductepic`, `conductsimple`, `simpleend` and `conductor` import it.
 """
 import functools
 
 from . import (
     conductend, conductgiveup, conductprompt, conductpush, conductrec, epicdirty, epicstory, finalpr,
-    flowclean, flowdone, flows, publishretry, retry, simplestory)
+    flowclean, flowdone, flows, publishretry, reportmodel, retry, simplestory)
 
 EPIC, DESIGN = epicstory.EPIC_ID, conductrec.DESIGN
 CLOSE_WAITS = 'the work of the epic ended: the flow is done when its live sessions end'
@@ -101,13 +105,29 @@ def settle(flow, over=(DESIGN,), published=None):
     return True
 
 
+def note_waits(flow, live):
+    """One line in the flow log: the end waits for the live sessions `live`."""
+    if not conductprompt.logged(flow, kind='note', text=CLOSE_WAITS):
+        conductprompt.note(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
+
+
+def report(flow):
+    """`reportmodel.step` for a caller of `close`: True when the flow can close. A live session holds
+    the model and the close, so the log says it here too."""
+    if reportmodel.step(flow):
+        return True
+    live = reportmodel.others(flow)
+    if live:
+        note_waits(flow, live)
+    return False
+
+
 def close(flow, why, over=(DESIGN,)):
     """End a flow with stories: True when it is done now. False while a session lives, while a write on
     the host waits, or when a requeue or a stop came: the next pass tries again."""
     live = flowdone.live_sessions(flow)
     if live:  # no write of flow.json in each pass
-        if not conductprompt.logged(flow, kind='note', text=CLOSE_WAITS):
-            conductprompt.note(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
+        note_waits(flow, live)
         return False
     if not settle(flow, over):
         return False
@@ -154,9 +174,10 @@ def last_clean(flow):
 
 def end(conductor, given):
     """One pass of the end of a complex flow whose part `given` has no result (`conductgiveup.end`), with
-    its final request when a story is merged. A design stage has no story yet: it writes nothing on
-    the host."""
+    its final request when a story is merged, and with the explanation of its report. A design stage has
+    no story yet: it writes nothing on the host."""
     flow = conductor.flow
     steps = (flows.load_flow(flow) or {}).get('steps')
-    return conductgiveup.end(conductor, given, functools.partial(last_writes, flow, given)
-                             if steps else functools.partial(last_clean, flow))
+    writes = functools.partial(last_writes, flow, given) if steps \
+        else functools.partial(last_clean, flow)
+    return conductgiveup.end(conductor, given, functools.partial(reportmodel.around, flow, writes))
