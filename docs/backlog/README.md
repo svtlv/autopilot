@@ -93,8 +93,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Only a fake `claude` ran with the flags, and the help text permits built-in MCP servers and plugins.
 - [Run one real epic with a chat at a low reasoning effort](20261231-autopilot-relay-real-chat-check.md) (P2).
   Only a test acted as the chat. The owner does this check after the release of CLI 1.4.0.
-- [Keep the files of another flow in the checkout when a flow moves its own files](20261231-autopilot-parallel-flows-move-files.md) (P2).
-  `design start` of an epic also takes the plan of a SIMPLE flow that waits in the same checkout, and its run cannot start.
 
 ## Later (`worth: later`)
 

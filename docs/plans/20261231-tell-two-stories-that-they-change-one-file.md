@@ -162,12 +162,12 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 - Delete: `docs/backlog/20261231-autopilot-parallel-flows-move-files.md`
 - Modify: `docs/backlog/README.md`
 
-- [ ] Start the epic flow and the SIMPLE flow before a session writes a file. Let the two flows wait at the start question and at the implement question.
-- [ ] Answer the start question first in one test, and the implement question first in the other test. Both flows end `done` and `complete`.
-- [ ] Check that the implement question does not list the epic file.
-- [ ] Remove the old note from the module docstring.
-- [ ] Delete the backlog item and its index line.
-- [ ] Run `python3 -m unittest tests.test_autopilot_relay_scenario`, then `python3 scripts/run_tests.py`: they must pass before task 6.
+- [x] Start the epic flow and the SIMPLE flow before a session writes a file. Let the two flows wait at the start question and at the implement question.
+- [x] Answer the start question first in one test, and the implement question first in the other test. Both flows end `done` and `complete`.
+- [x] Check that the implement question does not list the epic file as a file that moves.
+- [x] Remove the old note from the module docstring.
+- [x] Delete the backlog item and its index line.
+- [x] Run `python3 -m unittest tests.test_autopilot_relay_scenario`, then `python3 scripts/run_tests.py`: they must pass before task 6.
 
 ### Task 6: Documents and version
 
