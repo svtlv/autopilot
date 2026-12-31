@@ -184,10 +184,11 @@ Always run `plan` and `run` from the repository root.
 
 Sessions live in `~/.local/state/autopilot/sessions/<id>/`
 (`%LOCALAPPDATA%\autopilot` on Windows, `AUTOPILOT_STATE_DIR` to override):
-`output.log` holds the CLI output across attempts, with `[hidden]` in place of
-each notification secret ("Secrets in Runner Output"), `draft.md` the latest
-plan or design draft as printed by the runner, and `draft-problems.md` the
-format problems of the latest design draft, when the runner prints some.
+`output.log` holds the CLI output across attempts (the runner output has
+`[hidden]` in place of the notification secrets, "Secrets in Runner Output"),
+`draft.md` the latest plan or design draft as printed by the runner, and
+`draft-problems.md` the format problems of the latest design draft, when the
+runner prints some.
 Flows live in `<state>/flows/<flow>/`.
 
 The supervisor writes `autopilot-draft.<session>.MD` in the configured plans
@@ -4786,10 +4787,10 @@ later reader gets clean text.
 |---|---|
 | Sources | The `notify_*` keys of the global config (the folder of `--config-dir` when the run has it), and of `.ralphex/config` of the repository and of the launch folder. The supervisor reads them again for each attempt. A file that it cannot read adds nothing |
 | Earlier attempts | A supervisor keeps the secrets of all its attempts in memory, so a changed config shows no old secret. It saves none of them |
-| Values | The values of the secret keys, their parts and their login forms. Not a value shorter than 6 characters, and not a plain word of a webhook path or query value (`services`): each would hide normal text. The full URL stays hidden |
+| Values | The values of the secret keys, their parts and their login forms. Not a value shorter than 6 characters. Not a plain word (letters, `-` and `_` only, at most 23 characters, such as `services`) of a webhook path or query value. Not a whole path that has only plain or short parts (`api/v1`). Each of these would hide normal text. The full URL stays hidden |
 | Forms | Raw, URL-quoted, as `repr` writes it and base64, each also with `/` written as `\/`. The letter case does not count |
 | A split secret | The filter holds back only the end of a read that can be the start of a secret. At the end of the output, it gives all the text |
-| Not covered | A secret of another key (an agrouter `api_key`), a line that was saved before, a run whose supervisor started before the upgrade, the progress file of ralphex, a form that the list does not hold, and a password with spaces that wrapped agent text splits over two lines |
+| Not covered | A secret of another key (an agrouter `api_key`), a line that was saved before, a run whose supervisor started before the upgrade, the progress file of ralphex, the output of a decision model, a form that the list does not hold, a short value or a plain word that a line shows without its full URL, and a password with spaces that wrapped agent text splits over two lines |
 
 ## The CI Wait
 

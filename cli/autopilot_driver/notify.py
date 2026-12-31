@@ -187,6 +187,16 @@ def bad_values(data, channel):
     return [key for key in parse_errors(data) if key in reads]
 
 
+def webhooks(data):
+    """(url, parts, query values) of each webhook URL of data that can be split."""
+    for url in entries(data.get('notify_webhook_urls')):
+        try:
+            parts = urllib.parse.urlsplit(url)
+        except ValueError:
+            continue
+        yield url, parts, [pair.partition('=')[2] for pair in parts.query.split('&')]
+
+
 def secrets_of(data):
     """Each secret text of data: the secret values, their parts and their login forms."""
     found = [value for key, value in data.items() if is_secret_key(key)]
@@ -195,13 +205,8 @@ def secrets_of(data):
     user, password = data.get('notify_smtp_username', ''), data.get('notify_smtp_password', '')
     if password:
         found += [f'\0{user}\0{password}', f'{user}\0{user}\0{password}']
-    for url in entries(data.get('notify_webhook_urls')):
-        try:
-            parts = urllib.parse.urlsplit(url)
-        except ValueError:
-            continue
-        inner = [parts.path.strip('/'), parts.query, *parts.path.split('/'),
-                 *(pair.partition('=')[2] for pair in parts.query.split('&'))]
+    for url, parts, queried in webhooks(data):
+        inner = [parts.path.strip('/'), parts.query, *parts.path.split('/'), *queried]
         found += [url, *(part for part in inner if len(part) >= 6)]
         if parts.password:
             login = [urllib.parse.unquote(parts.username or ''),
@@ -210,38 +215,42 @@ def secrets_of(data):
     return [text for text in found if text]
 
 
-def url_words(data):
-    """The plain words (`PATH_WORD`) of the paths and query values of the webhooks of data.
-    `secrets_of` gives each of these parts: a word such as `services` or `markdown` is in
-    ordinary text and no secret."""
-    words = set()
-    for url in entries(data.get('notify_webhook_urls')):
-        try:
-            parts = urllib.parse.urlsplit(url)
-        except ValueError:
-            continue
-        inner = [*parts.path.strip('/').split('/'),
-                 *(pair.partition('=')[2] for pair in parts.query.split('&'))]
-        words |= {part for part in inner if PATH_WORD.fullmatch(part)}
+def path_words(data):
+    """The plain word parts (`PATH_WORD`) of the webhook paths of data. `secrets_of` gives each
+    path part: a word such as `services` is in ordinary text and no secret."""
+    return {part for _, parts, _ in webhooks(data) for part in parts.path.split('/')
+            if PATH_WORD.fullmatch(part)}
+
+
+def log_words(data):
+    """The webhook parts that a log line keeps: `path_words`, the plain words of the query values
+    (`ralphex`), and a whole path with only plain or short parts (`api/v1`). The model inputs keep
+    the narrow `path_words`: a lost word is worse in a log, a lost secret is worse there."""
+    words = path_words(data)
+    for _, parts, queried in webhooks(data):
+        words |= {value for value in queried if PATH_WORD.fullmatch(value)}
+        path = parts.path.strip('/')
+        if all(len(part) < MIN_SECRET or PATH_WORD.fullmatch(part) for part in path.split('/')):
+            words.add(path)
     return words
 
 
-def secret_values(data):
-    """The secrets of data that a search in free text can look for: `secrets_of`, with no plain
-    word of a webhook address and no value shorter than `MIN_SECRET`."""
-    words = url_words(data)
+def secret_values(data, words):
+    """The secrets of data that a search in free text can look for: `secrets_of`, with no value of
+    words and no value shorter than `MIN_SECRET`."""
     return [text for text in secrets_of(data) if text not in words and len(text) >= MIN_SECRET]
 
 
 def log_secrets(paths):
-    """The `secret_values` of the notify_* keys of each runner config file of paths. A file that
-    cannot be read adds nothing."""
+    """The secrets of the notify_* keys of each runner config file of paths, with no `log_words`.
+    A file that cannot be read adds nothing."""
     found = set()
     for path in paths:
         try:
-            found.update(secret_values(values(path)))
+            data = values(path)
         except (OSError, ValueError):
             continue
+        found.update(secret_values(data, log_words(data)))
     return sorted(found)
 
 
@@ -313,9 +322,7 @@ class LogFilter:
 def clean(text, data):
     """text on one line, with no secret of data and no URL. Cut it only after this."""
     text = str(text).replace('\\/', '/')  # a JSON answer can write `/` this way
-    hidden = {form for secret in secrets_of(data) for form in forms(secret)}
-    for form in sorted(hidden, key=len, reverse=True):
-        text = re.sub(re.escape(form), '[hidden]', text, flags=re.IGNORECASE)
+    text = LogFilter(secrets_of(data)).feed(text, final=True)
     return ' '.join(URL_TEXT.sub('[url]', text).split())
 
 

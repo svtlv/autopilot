@@ -62,8 +62,9 @@ these sessions: you do not start them.
 
 Version 2.27.1 comes with a change of the driver. A failed notification of ralphex prints a
 warning with the request URL, and this URL can be a webhook URL or hold the bot token. The
-driver now writes `[hidden]` in place of each notification secret when it reads the runner
-output.
+driver now writes `[hidden]` in place of the notification secrets when it reads the runner
+output. It does not hide a very short value, or a plain word that a line shows without its
+full URL.
 
 ```
 runner output ─► secret filter ─► output.log, events, failure reasons, reports, diagnosis text

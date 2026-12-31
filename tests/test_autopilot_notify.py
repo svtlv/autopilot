@@ -155,6 +155,29 @@ class LogSecrets(NotifyCase):
         text = f'Post "{HOOK}": timeout'
         self.assertEqual(notify.LogFilter(found).feed(text), text)
 
+    def test_an_unreadable_config_keeps_the_secrets_of_the_other_one(self):
+        self.glob.mkdir(parents=True)  # a folder, not a config file
+        self.write(self.local, f'notify_telegram_token = {TELEGRAM}\n')
+        for paths in ([self.glob, self.local], [self.local, self.glob]):
+            with self.subTest(first=paths[0]):
+                self.assertIn(TELEGRAM, notify.log_secrets(paths))
+
+    def test_a_path_with_only_plain_or_short_parts_stays(self):
+        url = 'https://hooks.example.test/api/v1'
+        self.write(self.glob, f'notify_webhook_urls = {url}\n')
+        found = notify.log_secrets([self.glob])
+        self.assertEqual(found, [url])
+        text = f'GET /api/v1/users, then Post "{url}"'
+        self.assertEqual(notify.LogFilter(found).feed(text, final=True),
+                         'GET /api/v1/users, then Post "[hidden]"')
+
+    def test_a_plain_word_has_at_most_23_characters(self):
+        short, long = 'a' * 23, 'b' * 24
+        self.write(self.glob, f'notify_webhook_urls = https://h.example.test/{short}/{long}\n')
+        found = notify.log_secrets([self.glob])
+        self.assertNotIn(short, found)
+        self.assertIn(long, found)
+
 
 class LogFilterParts(unittest.TestCase):
     DATA = {'notify_webhook_urls': HOOK, 'notify_telegram_token': TELEGRAM}
@@ -163,7 +186,7 @@ class LogFilterParts(unittest.TestCase):
     CLEAN = f'[WARN] Post "[hidden]": refused\nPost "{API.format("[hidden]")}": refused\n'
 
     def filter(self):
-        return notify.LogFilter(notify.secret_values(self.DATA))
+        return notify.LogFilter(notify.secret_values(self.DATA, notify.log_words(self.DATA)))
 
     def test_a_split_at_each_position_shows_no_part_of_a_secret(self):
         for at in range(len(self.LINE) + 1):
@@ -184,6 +207,14 @@ class LogFilterParts(unittest.TestCase):
                      base64.b64encode(TELEGRAM.encode()).decode().rstrip('=')):
             with self.subTest(form=form):
                 self.assertEqual(self.filter().feed(f'x {form} y', final=True), 'x [hidden] y')
+
+    def test_a_split_secret_in_another_letter_case_is_hidden(self):
+        line, clean = f'x {TELEGRAM.upper()} y', 'x [hidden] y'
+        for at in range(len(line) + 1):
+            with self.subTest(at=at):
+                stream = self.filter()
+                first = stream.feed(line[:at])
+                self.assertEqual(first + stream.feed(line[at:], final=True), clean)
 
     def test_secrets_that_overlap_are_hidden_together(self):
         stream = notify.LogFilter(['abcdefgh', 'efghijkl'])

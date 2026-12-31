@@ -412,14 +412,15 @@ def question_line(decision, flow, subject, event=None):
 
 def known_secrets(repo):
     """The secret values of the global and repository runner configs: the values of the secret
-    keys, their parts and login forms (`notify.secret_values`), and each `--api-key` argument."""
+    keys, their parts and login forms (`notify.secret_values`, with no plain path word), and each
+    `--api-key` argument."""
     found = []
     for path in ini.cli_config_paths(repo):
         try:
             data = ini.runner_settings([path])
         except (OSError, ValueError):
             continue
-        found += notify.secret_values(data)
+        found += notify.secret_values(data, notify.path_words(data))
         found += [ini.unquote(match.group(2))
                   for value in data.values() for match in ini.SECRET_ARG.finditer(value or '')]
     return sorted({value for value in found if len(value) >= notify.MIN_SECRET})
