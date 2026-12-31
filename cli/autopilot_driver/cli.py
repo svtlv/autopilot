@@ -14,7 +14,6 @@ from .templates import cmd_config_init, cmd_install_wrapper, CONFIG_DEST
 from .docsconfig import cmd_set_docs, cmd_upgrade_wrapper
 from .capabilities import cmd_catalog
 from .routing import HOSTS as ROUTE_HOSTS, TYPES as ROUTE_TYPES, cmd_route_agent, role_name
-from .place import cmd_place
 from .plancheck import cmd_check_plan, cmd_plan_rev
 from .sessions import cmd_list
 from .plancmd import cmd_plan, cmd_plan_review
@@ -228,7 +227,7 @@ def build_parser(description=None):
     s.add_argument('--flow', help='the flow: lists the files a new worktree takes from here')
     s.add_argument('--branch', help='a run branch name the user asked for (wins over the convention)')
     s.add_argument('--summary', help='text for {summary} (default: the plan title)')
-    s.set_defaults(fn=cmd_place)
+    s.set_defaults(fn=runcmd.cmd_place)
     s = sub.add_parser('list')
     s.add_argument('--all', action='store_true')
     s.set_defaults(fn=cmd_list)

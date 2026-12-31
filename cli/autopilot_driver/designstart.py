@@ -1,13 +1,14 @@
 """`design start`: the epic branch and its worktree, with the design and the changes of the flow.
 
 The flow files leave the source checkout: what the flow changed there goes into the one commit
-of the epic branch, and the source checkout gets it back as in HEAD.
+of the epic branch, and the source checkout gets it back as in HEAD. The files that another open
+flow recorded stay there (`otherflows.left`).
 """
 import os
 from pathlib import Path
 
-from . import common, creation, journal
-from .backlog import mark_landed, write_pending
+from . import common, creation, journal, otherflows
+from .backlog import drop_lines, mark_landed, NAV, write_pending
 from .common import now
 from .design import (
     blob_hash, check_design, design_problem, parse_steps, render_steps, story_text)
@@ -85,19 +86,19 @@ def is_config(name):
     return name in REPO_CONFIGS or name.startswith('.ralphex/scripts/')
 
 
-def flow_changes(flow, repo):
-    """What the flow changed in the source checkout: {'move', 'keep', 'configs', 'dirty'}, or
-    None for a flow with no baseline (only the design moves then).
+def flow_changes(flow, repo, rel):
+    """What the flow changed in the source checkout: {'move', 'keep', 'configs', 'left', 'dirty'},
+    or None for a flow with no baseline (only the design moves then). rel: the design.
 
     The repository configs and runner scripts are in no list: they stay, and copy_configs
-    copies them.
+    copies them. left: {file: flow} of the files of other flows, which stay too.
     """
     baseline = flow_baseline(flow)
     if baseline is None:
         return None
-    changes = session_changes(repo, baseline)
+    changes = session_changes(repo, baseline, otherflows.left(flow, repo, rel))
     move, keep = ([p for p in changes[k] if not is_config(p)] for k in ('move', 'keep'))
-    return {'move': move, 'keep': keep,
+    return {'move': move, 'keep': keep, 'left': changes['left'],
             'configs': [p for p in changes['move'] + changes['keep'] if is_config(p)],
             'dirty': {p: changes['state'][p] for p in move + keep}}
 
@@ -188,9 +189,10 @@ def start_epic(flow, design_file, cwd=None):
         j = begin_op(ops, 'design-start', params={'design': rel, 'blob': blob_hash(data)},
                      steps=DESIGN_START_STEPS,
                      data={'reused': bool(live_worktree(repo, branch)), 'first': first,
-                           'changes': flow_changes(flow, repo) if first else None},
+                           'changes': flow_changes(flow, repo, rel) if first else None},
                      reconcile=lambda old: settle_start(flow, old))
         changes = j.data.get('changes') or {'move': [], 'keep': [], 'configs': [], 'dirty': {}}
+        left = changes.get('left') or {}  # a journal of an older CLI has none
 
         def make_branch():
             with epic_lock(repo):
@@ -217,11 +219,13 @@ def start_epic(flow, design_file, cwd=None):
             changed = [p for p in taken if p in dirty and dirty[p] != files['states'][p]]
             back = [p for p in taken if p not in changed]
             problems = restore_paths(repo, back) if back else []
+            if NAV in left:  # the epic branch has the lines of the items that moved
+                drop_lines(repo, files['items'].values())
             mark_landed(flow, files['items'], wt, branch)
             return {'back': back, 'changed': changed, 'problems': problems}
 
         restored = j.step('restore', restore)
-        lists = result_lists(changes, files, restored)
+        lists = result_lists(changes, files, restored, left)
 
         def push():
             require_launch(flow)
@@ -242,7 +246,7 @@ def start_epic(flow, design_file, cwd=None):
         pushed = j.step('push', push, check=on_remote)['pushed']
 
         def record():
-            log_lists(flow, j.op_id, branch, lists)
+            log_lists(flow, j.op_id, branch, lists, left)
             set_design(flow, wt / rel, wt)
             with edit_flow(flow) as now_info:
                 epic = now_info.get('epic') or {'started': now()}
@@ -313,29 +317,33 @@ def commit_files(wt, files, message):
     return git(wt, 'rev-parse', 'HEAD')[1]
 
 
-def result_lists(changes, files, restored):
+def result_lists(changes, files, restored, left):
     """What happened to each file of the source checkout: moved (the epic has it, the source is
     as in HEAD), removed (a deletion, repeated on the epic branch), kept (the epic has it and
-    the source keeps it) and stayed (not taken)."""
+    the source keeps it) and stayed (not taken, also each file of another flow)."""
     gone = set(files['removed'])
     return {'moved': [p for p in restored['back'] if p not in gone],
             'removed': files['removed'],
             'kept': sorted([p for p in changes['keep'] if p in files['states']]
                            + restored['changed']),
-            'stayed': sorted(files['stayed'] + changes['configs'])}
+            'stayed': sorted([*files['stayed'], *changes['configs'], *left])}
 
 
-def log_lists(flow, op_id, branch, lists):
-    """One line in the flow log with the lists of the start; a rerun adds no second one."""
+def log_lists(flow, op_id, branch, lists, left):
+    """One line in the flow log with the lists of the start; a rerun adds no second one. left: the
+    files of other flows, which the line names with their flow."""
     folder = common.flow_dir(flow)
     if not any(lists.values()) or any(
             d.get('op_id') == op_id and 'stayed' in d
             for d in common.read_jsonl(folder / 'decisions.jsonl')):
         return
     text = '; '.join(f"{k}: {', '.join(lists[k])}" for k in LISTS if lists[k])
+    if left:
+        text += f'; of other flows: {otherflows.named(left)}'
     common.log_decision(
         folder, kind='note', by='autopilot', op_id=op_id,
-        text=f'design start took the changes of the flow to {branch} ({text})', **lists)
+        text=f'design start took the changes of the flow to {branch} ({text})', **lists,
+        left=left)
 
 
 def settle_start(flow, old):

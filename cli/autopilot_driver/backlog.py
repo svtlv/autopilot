@@ -14,6 +14,7 @@ PRIORITIES = ('P1', 'P2', 'P3')
 # step states after which the items a step wrote will never reach the integration branch
 LOST_STEP_STATES = ('failed', 'blocked', 'queued')
 README = 'README.md'
+NAV = f'{BACKLOG_DIR}/{README}'  # the navigation, as Git names it
 
 
 def same_path(a, b):
@@ -128,6 +129,37 @@ def readme_add(repo, worth, title, name, priority):
         return 'exists'
     common.write_text_atomic(path, text)
     return 'added'
+
+
+def without_lines(raw, names):
+    """raw with no link line of the item files names: the opposite of `readme_text`. The indented
+    text below such a line goes too."""
+    nl = '\r\n' if '\r\n' in raw else '\n'
+    lines, i = raw.split(nl), 0
+    while i < len(lines):
+        if not (lines[i].startswith('- [') and any(f']({name})' in lines[i] for name in names)):
+            i += 1
+            continue
+        end = i + 1
+        while end < len(lines) and lines[end].strip() and lines[end][0].isspace():
+            end += 1
+        # the only line of its section: `readme_text` added the empty line before it
+        if i and not lines[i - 1].strip() and not ''.join(lines[end:end + 1]).strip():
+            i -= 1
+        del lines[i:end]
+    return nl.join(lines)
+
+
+def drop_lines(repo, files):
+    """Take the lines of the item files (repo-relative) out of the README of repo, after a move of the
+    items to a worktree. An item that is still a file of repo keeps its line. Safe to run again."""
+    path = Path(repo) / NAV
+    gone = [Path(name).name for name in files if not (Path(repo) / name).exists()]
+    if gone and path.is_file():
+        raw = path.read_bytes().decode('utf-8')
+        text = without_lines(raw, gone)
+        if text != raw:
+            common.write_text_atomic(path, text)
 
 
 def record_path(flow):
@@ -307,9 +339,10 @@ def write_pending(flow, folder, source=None):
 
     (items, paths): items is {finding_key: file} of what folder has now, paths the files to
     commit. It records nothing (mark_written does), so a rerun after a kill gives the same
-    result. An item whose file name holds another text stays pending. source (design start):
-    also the items without a story that were written into that checkout; a file that folder
-    has already, with their finding_key, stays as it is.
+    result. An item whose file name holds another text stays pending. source (design start, and a
+    new run worktree when the README stays in the checkout): also the items without a story that
+    were written into that checkout; a file that folder has already, with their finding_key, stays
+    as it is.
     """
     folder = Path(folder)
     items, paths = {}, []
@@ -336,7 +369,7 @@ def write_pending(flow, folder, source=None):
             items[key] = entry['file']
             paths.append(entry['file'])
     if paths:
-        paths.append(f'{BACKLOG_DIR}/{README}')
+        paths.append(NAV)
     return items, paths
 
 
@@ -357,9 +390,9 @@ def not_merged(entry):
 
 
 def mark_written(flow, items, folder, branch):
-    """Record the pending items of items ({finding_key: file}) as written in folder."""
+    """Record the items of items ({finding_key: file}, from `write_pending`) as written in folder."""
     if items:
-        update_items(flow, items, lambda e: e.get('state') == 'pending',
+        update_items(flow, items, not_merged,
                      lambda key: {'state': 'written', 'file': items[key], 'worktree': str(folder),
                                   'branch': branch})
 
@@ -389,7 +422,6 @@ def land_items(flow, folder, steps=None, before=None):
     """
     folder = Path(folder)
     landed, texts, readme = [], {}, None
-    nav = f'{BACKLOG_DIR}/{README}'
     with common.file_lock(common.flow_dir(flow, create=True) / 'backlog.lock'):
         record = load_record(flow)
         for key, entry in record['items'].items():
@@ -407,8 +439,8 @@ def land_items(flow, folder, steps=None, before=None):
                 continue  # the name holds another item: this one stays pending, not lost
             else:
                 texts[entry['file']] = path.read_bytes()
-            if readme is None and (folder / nav).is_file():
-                readme = (folder / nav).read_bytes().decode('utf-8')
+            if readme is None and (folder / NAV).is_file():
+                readme = (folder / NAV).read_bytes().decode('utf-8')
             new = readme_text(readme_template() if readme is None else readme, entry['worth'],
                               entry['title'], Path(entry['file']).name, entry['priority'])
             readme = readme if new is None else new
@@ -418,7 +450,7 @@ def land_items(flow, folder, steps=None, before=None):
                            'readme': 'exists' if new is None else 'added'})
         if landed:
             if readme is not None:
-                texts[nav] = readme.encode('utf-8')
+                texts[NAV] = readme.encode('utf-8')
             if before:
                 before(texts, landed)
             changed = [p for p, data in texts.items()

@@ -67,8 +67,9 @@ folder of the command, as before.
 
 `docs/backlog/README.md` links every item under the heading of its
 `worth`: "Actionable", "Later" and "Not worth doing now". Each link line is
-`- [<title>](<file>) (<priority>).` The driver adds the line; it never
-changes the other text of the README. `AP layout --create` makes the
+`- [<title>](<file>) (<priority>).` The driver adds the line. It removes the
+line from a checkout when the item moves to a worktree and the README stays
+for the items of another flow. It never changes the other text of the README. `AP layout --create` makes the
 README skeleton.
 
 ## The Lifecycle

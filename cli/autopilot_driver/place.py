@@ -5,11 +5,11 @@ import shutil
 from pathlib import Path
 
 from . import common
-from .common import die, emit
+from .common import die
 from .ini import cli_config_paths, is_true, runner_settings
 from .worktree import (
-    dirty_snapshot, file_state, flow_baseline, porcelain_paths, restore_paths, session_changes,
-    os_path, staged_paths, without_runner, worktree_of)
+    dirty_snapshot, file_state, porcelain_paths, restore_paths, session_changes, os_path,
+    staged_paths, without_runner, worktree_of)
 
 
 def plan_branch(meta):
@@ -88,7 +88,7 @@ GIT_OPERATIONS = {'rebase-merge': 'rebase', 'rebase-apply': 'rebase', 'MERGE_HEA
 
 
 def implementation_place(repo, cfg=None, plan=None, baseline=None, branch_name=None,
-                         summary=None, force_worktree=False):
+                         summary=None, force_worktree=False, leave=None):
     """Where the implementation run should work, and the recommended choice for this checkout.
 
     The runner can make a worktree only from the default branch, and a run on a feature branch
@@ -96,7 +96,8 @@ def implementation_place(repo, cfg=None, plan=None, baseline=None, branch_name=N
     new worktree (the main checkout stays free for more planning); inside a linked worktree or on
     a feature branch, recommend staying here. use_worktree = true has no per-run off switch, so it
     blocks every run that must stay here. force_worktree: the saved runner flags of the flow hold
-    `--worktree`, so `run` makes a new worktree and the place `here` cannot be used.
+    `--worktree`, so `run` makes a new worktree and the place `here` cannot be used. baseline and
+    leave: as in `worktree_plan`; they give the files that a new worktree takes.
     """
     cfg = cfg if cfg is not None else runner_settings(cli_config_paths(repo))
 
@@ -132,7 +133,7 @@ def implementation_place(repo, cfg=None, plan=None, baseline=None, branch_name=N
                 + (['--worktree-path', new_path] if names and names['custom'] else []),
                 'text': f'a new worktree in {new_path} from {default or branch}'}
     if baseline is not None:
-        changes = session_changes(repo, baseline)
+        changes = session_changes(repo, baseline, leave)
         worktree.update(moves=changes['move'], keeps=changes['keep'])
     here = {'option': 'here', 'run_args': name_args if on_default else [], 'usable': True,
             'reason': None, 'text': here_text}
@@ -272,7 +273,7 @@ def pr_title(plan, branch):
 REPO_CONFIGS = ('.ralphex/config', '.agrouter/config', '.autopilot/config')
 
 
-def worktree_plan(repo, plan, branch, path=None, baseline=None):
+def worktree_plan(repo, plan, branch, path=None, baseline=None, leave=None):
     """What run --new-worktree changes, computed once before anything changes (journal data).
 
     The runner's own --worktree puts it in .ralphex/worktrees/ inside the checkout; autopilot
@@ -284,7 +285,8 @@ def worktree_plan(repo, plan, branch, path=None, baseline=None):
     created during the flow moves: it is copied (a deletion repeated) and committed in the new
     worktree, and this checkout gets it back as in HEAD. A file that had changes before the
     flow is copied but kept here. Without a baseline the source files stay. A worktree that
-    has the branch already is reused as it is.
+    has the branch already is reused as it is. leave: {file: flow} of the files that another open
+    flow recorded (`otherflows.left`, never with the plan). They stay here, and `left` names them.
     """
     repo = Path(repo)
     _, base = common.run_quiet(['git', 'branch', '--show-current'], cwd=repo)
@@ -292,7 +294,7 @@ def worktree_plan(repo, plan, branch, path=None, baseline=None):
     existing = worktree_of(repo, branch)
     if existing and Path(existing).resolve() != repo.resolve():
         return {'target': os_path(existing), 'base': base, 'plan_rel': rel, 'reused': True,
-                'has_branch': True, 'dirty': {}, 'move': [], 'keep': [], 'wanted': []}
+                'has_branch': True, 'dirty': {}, 'move': [], 'keep': [], 'left': {}, 'wanted': []}
     if existing:
         die(f'{branch} is checked out in this folder: run here instead of in a new worktree')
     title = {'summary': plan_heading(plan)}
@@ -304,10 +306,10 @@ def worktree_plan(repo, plan, branch, path=None, baseline=None):
     if target.exists():
         die(f'{target} exists and is not a worktree of {branch}')
     has_branch = has_local_branch(repo, branch)
-    move, keep = [], []
+    move, keep, left = [], [], {}
     if baseline is not None and not has_branch:
-        changes = session_changes(repo, baseline)
-        state, move, keep = changes['state'], changes['move'], changes['keep']
+        changes = session_changes(repo, baseline, leave)
+        state, move, keep, left = (changes[k] for k in ('state', 'move', 'keep', 'left'))
     else:
         state = dirty_snapshot(repo)
     wanted = [rel] + ([] if has_branch else [
@@ -315,7 +317,7 @@ def worktree_plan(repo, plan, branch, path=None, baseline=None):
     wanted = list(dict.fromkeys(wanted + move + keep))
     return {'target': str(target), 'base': base, 'plan_rel': rel, 'reused': False,
             'has_branch': has_branch, 'dirty': {p: state[p] for p in wanted if p in state},
-            'move': move, 'keep': keep, 'wanted': wanted}
+            'move': move, 'keep': keep, 'left': left, 'wanted': wanted}
 
 
 def has_local_branch(repo, branch):
@@ -460,11 +462,3 @@ def copy_into_worktree(repo, target, data):
                 shutil.copy2(src, dst, follow_symlinks=False)
             copied.append(name)
     return copied, removed
-
-
-def cmd_place(args):
-    repo = common.git_root()
-    if not repo:
-        die('not inside a git repository')
-    emit(implementation_place(repo, plan=args.plan, baseline=flow_baseline(args.flow),
-                              branch_name=args.branch, summary=args.summary))

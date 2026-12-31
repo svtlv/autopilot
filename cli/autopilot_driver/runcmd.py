@@ -1,5 +1,5 @@
 """The run command: a run here, a story run (--step, journal run-step) and a run in a new
-worktree (--new-worktree, journal new-worktree).
+worktree (--new-worktree, journal new-worktree). The place command.
 
 The session launch comes from sessions, called through the module (sessions.start_session),
 so one test patch reaches every caller. The conductor starts a story run with start_run and the
@@ -12,8 +12,8 @@ import json
 import os
 from pathlib import Path
 
-from . import common, creation, flowreopen, guard, journal, sessions
-from .backlog import mark_written, write_pending
+from . import common, creation, flowreopen, guard, journal, otherflows, sessions
+from .backlog import drop_lines, mark_written, NAV, write_pending
 from .common import die, emit, read_json, session_active, state_root
 from .flows import FlowError, edit_flow, load_flow, set_step, step_id
 from .gitlock import git_guard
@@ -297,6 +297,9 @@ def run_in_new_worktree(args, cli_args):
     leaves it, and the same command continues at the first open step, also when the restore
     step has taken the plan out of this checkout: the plan then comes from the worktree. A
     rerun after the journal is gone finds the session by the op_id in its worktree record.
+    The files that another open flow recorded stay in this checkout (`left` of the journal).
+    When the backlog README is one of them, the worktree gets the lines of this flow only, and
+    this checkout loses the lines of the items that moved.
     """
     repo = common.git_root()
     if not repo:
@@ -350,12 +353,19 @@ def run_in_new_worktree(args, cli_args):
                 die(str(exc))
             if 'target' not in j.data:
                 j.store(**worktree_plan(repo, plan, branch, params['path'],
-                                        flow_baseline(args.flow)))
+                                        flow_baseline(args.flow),
+                                        otherflows.left(args.flow, repo, plan_rel)))
+            left = j.data.get('left') or {}  # a journal of an older CLI has none
+            source = repo if NAV in left else None
             moved = move_to_worktree(
                 j.step, repo, branch, j.data, git_guard(args.flow),
-                extra=(lambda target: write_pending(args.flow, target)) if args.flow else None,
+                extra=(lambda target: write_pending(args.flow, target, source)) if args.flow
+                else None,
                 record=creation.Record(args.flow, repo, branch, creation.RUN))
+            if source:
+                drop_lines(repo, moved['pending'].values())
             record_run(args.flow, moved)
+            log_moves(args.flow, j, moved, left)
             wt = dict(moved, op_id=j.op_id)
             os.chdir(wt['path'])
             sid = j.step('reserve', lambda: {'session': sessions.new_session_id('run')})['session']
@@ -373,13 +383,42 @@ def run_in_new_worktree(args, cli_args):
 
 
 def record_run(flow, wt):
-    """Record the run worktree in flow.json (`run`) and the pending backlog items that its
-    commit holds. A flow without flow.json records nothing. Safe to run again."""
+    """Record the run worktree in flow.json (`run`) and the backlog items that its commit holds.
+    A flow without flow.json records nothing. Safe to run again."""
     if load_flow(flow) is None:
         return
     with edit_flow(flow) as info:
         info['run'] = {'path': wt['path'], 'branch': wt['branch'], 'base': wt['base']}
     mark_written(flow, wt['pending'], wt['path'], wt['branch'])
+
+
+def log_moves(flow, j, moved, left):
+    """One line in the flow log: the files that the new worktree took, and the files of other flows
+    that stayed. A rerun of the operation adds no second one. A later run with the same parameters
+    has the same op_id, so the line also has the start time of the journal."""
+    lists = {'moved': moved['moved'], 'kept': moved['kept_here'], 'stayed': sorted(left)}
+    operation = {'op_id': j.op_id, 'op_started': j.record['started']}
+    if not any(lists.values()) or load_flow(flow) is None or any(
+            operation.items() <= entry.items()
+            for entry in common.read_jsonl(common.flow_dir(flow) / 'decisions.jsonl')):
+        return
+    shown = {**{key: ', '.join(names) for key, names in lists.items()},
+             'stayed': otherflows.named(left)}
+    text = '; '.join(f'{key}: {names}' for key, names in shown.items() if names)
+    common.log_decision(
+        common.flow_dir(flow), kind='note', by='autopilot', **operation,
+        text=f"the run took the changes of the flow to {moved['branch']} ({text})", **lists,
+        left=left)
+
+
+def cmd_place(args):
+    repo = common.git_root()
+    if not repo:
+        die('not inside a git repository')
+    plan = Path(args.plan).resolve() if args.plan else None
+    emit(implementation_place(repo, plan=args.plan, baseline=flow_baseline(args.flow),
+                              leave=otherflows.left(args.flow, repo, plan),
+                              branch_name=args.branch, summary=args.summary))
 
 
 def op_session(op_id, active_only, flow=None):

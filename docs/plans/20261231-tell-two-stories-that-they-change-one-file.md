@@ -141,19 +141,19 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 - Create: `cli/autopilot_driver/otherflows.py`, `tests/test_autopilot_otherflows.py`
 - Modify: `cli/autopilot_driver/worktree.py`, `place.py`, `runcmd.py`, `designstart.py`, `simpledecide.py`, `backlog.py`, `plugin/skills/autopilot/references/driver.md`
 
-- [ ] `otherflows.left(flow, repo)`: the files that other flows of this checkout recorded, with the owner flow. An open flow is each flow that is not `done` and not taken over (`taken_over`, as in `busfacts.result_of`).
-- [ ] A record is: the input plan and the plan of the SIMPLE story, `plan_file` and `epic_file` of a session of this checkout, and the design paths of `flow.json`.
-- [ ] A record is also a backlog item of the flow that is a file in this checkout.
-- [ ] A file that this flow recorded too is not left. The plan of the run and the epic of `design start` always go.
-- [ ] `session_changes(repo, baseline, leave)` takes these files out of `move` and `keep`.
-- [ ] Use it in `design start`, in `worktree_plan` and in `implementation_place` (the implement question and `AP place`).
-- [ ] `docs/backlog/README.md` stays when another open flow has an item in this checkout.
-- [ ] Then the new worktree gets the lines of this flow through `write_pending(..., source=repo)`.
-- [ ] After the move, remove these lines from the checkout README (`backlog.drop_lines`, safe to run again).
-- [ ] The flow log names the moved files of a new run worktree, one time for each operation. It also names the left files with their flow. `design start` lists a left file as `stayed`.
-- [ ] Add `otherflows.py` to "Code Layout". Update the rows of `run --new-worktree` and `design start`.
-- [ ] Tests: each record source, an own record, a `done` flow, a taken-over flow, another checkout, the README lines in the two places, and a rerun after a kill before the restore step.
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_steps tests.test_autopilot_simple_run tests.test_autopilot_simple_explain`: they must pass before task 5.
+- [x] `otherflows.left(flow, repo)`: the files that other flows of this checkout recorded, with the owner flow. An open flow is each flow that is not `done` and not taken over (`taken_over`, as in `busfacts.result_of`).
+- [x] A record is: the input plan and the plan of the SIMPLE story, `plan_file` and `epic_file` of a session of this checkout, and the design paths of `flow.json`.
+- [x] A record is also a backlog item of the flow that is a file in this checkout.
+- [x] A file that this flow recorded too is not left. The plan of the run and the epic of `design start` always go.
+- [x] `session_changes(repo, baseline, leave)` takes these files out of `move` and `keep`.
+- [x] Use it in `design start`, in `worktree_plan` and in `implementation_place` (the implement question and `AP place`).
+- [x] `docs/backlog/README.md` stays when another open flow has an item in this checkout.
+- [x] Then the new worktree gets the lines of this flow through `write_pending(..., source=repo)`.
+- [x] After the move, remove these lines from the checkout README (`backlog.drop_lines`, safe to run again).
+- [x] The flow log names the moved files of a new run worktree, one time for each operation. It also names the left files with their flow. `design start` lists a left file as `stayed`.
+- [x] Add `otherflows.py` to "Code Layout". Update the rows of `run --new-worktree` and `design start`.
+- [x] Tests: each record source, an own record, a `done` flow, a taken-over flow, another checkout, the README lines in the two places, and a rerun after a kill before the restore step.
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot_steps tests.test_autopilot_simple_run tests.test_autopilot_simple_explain`: they must pass before task 5.
 
 ### Task 5: Two flows of one checkout, both answer orders
 
