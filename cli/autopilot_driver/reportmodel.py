@@ -201,7 +201,8 @@ def begin(flow, info):
         rec.update(session=sessions.new_session_id(decidelaunch.REPORT), state=RUNNING,
                    commit=text['commit'], route={key: found['route'].get(key) for key in ROUTE},
                    start={'command': found['command'], 'target': found['target']})
-        common.atomic_write(common.flow_dir(flow) / INPUT, text['text'])
+        common.atomic_write(common.flow_dir(flow) / INPUT, text['text'],
+                            opener=reportlaunch.private)
         common.crash_point('report.input')
     rec['started'] = common.now()  # the input and the route take time
     if not record(flow, info, rec):
@@ -221,6 +222,9 @@ def prepared(flow, info):
     reason too: it holds no end. The note names its type only, since its text can hold a line of the
     repository."""
     try:
+        reason = reportlaunch.no_host(info['repo'])
+        if reason:  # before the input: no read of the diffs for a model that cannot start
+            return None, None, reason
         text = reportinput.build(info)
         found = reportlaunch.new_start(flow, info['repo'], text['counts'])
     except reportinput.InputError as exc:
@@ -333,9 +337,12 @@ def stopped(flow, rec):
     """True when no process of the model runs. It stops what is left, also with a dead supervisor. A
     model that cannot be stopped holds the end until STOP_S after its limit."""
     session = rec['session']
-    if not (sessionstop.folder_of(session) / 'session.json').is_file():
-        return True  # no supervisor started, so no model did
+    folder = sessionstop.folder_of(session)
+    common.on_missing(folder)  # a lost session.json comes back from the state mirror
     try:
+        if not (folder / 'session.json').is_file():
+            sessionstop.stop_unnamed(folder, (rec.get('start') or {}).get('target'))
+            return True
         if sessionstop.stop(session, WHY) != sessionstop.REGISTERING:
             return True
         problem = 'its supervisor can still register'

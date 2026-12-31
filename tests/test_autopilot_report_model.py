@@ -5,6 +5,7 @@ Each test calls the functions of `reportmodel` in this process, with a fake mode
 paths of the conductor are in test_autopilot_report_ends, and the real supervisor is in
 test_autopilot_report_launch.
 """
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -114,6 +115,20 @@ class Start(StepCase):
         self.begin()
         self.assertEqual((self.explanation()['end'], len(self.launches), self.left()),
                          (2, 2, {'input'}))
+
+    @unittest.skipIf(common.WINDOWS, 'Windows has no file mode')
+    def test_only_the_user_can_read_the_input(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        self.begin()
+        path = common.flow_dir(self.flow) / reportmodel.INPUT
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_a_host_with_no_report_model_reads_no_input(self):
+        with mock.patch.object(reportlaunch, 'no_host', return_value=reportlaunch.OTHER_HOST), \
+                mock.patch.object(reportinput, 'build') as build:
+            self.assertTrue(self.step())
+        build.assert_not_called()
+        self.assert_none(reportlaunch.OTHER_HOST)
 
     def test_its_limit_is_the_one_of_a_decision_and_its_start_counts_for_no_story(self):
         autopilot_fence.limits(self, decision_wait='7m', story_decision_starts=1)
@@ -326,6 +341,55 @@ class Ends(StepCase):
         self.assertTrue(self.step())
         self.assertEqual(len(self.stops), 2)
         self.assert_none('lost')
+
+    def test_a_lost_session_json_does_not_leave_a_model(self):
+        self.begin()
+        self.model_lost()
+        folder, target = self.model_folder(), self.explanation()['start']['target']
+        common.write_json(folder / 'state.json', dict(self.model_state(), child_pid=guards.GONE - 1))
+        (folder / 'session.json').unlink()
+        running = [(guards.GONE - 1, f'claude -p --session-id {target}')]
+        with mock.patch.object(sessionstop.procinfo, 'process_list', lambda: list(running)), \
+                mock.patch.object(common, 'kill_tree') as kill:
+            self.assertFalse(self.step())  # the identifier still finds a process
+            kill.assert_called_with(guards.GONE - 1)
+            self.assertEqual(self.explanation()['state'], 'running')
+            running.clear()
+            self.assertTrue(self.step())
+        self.assertEqual(self.stops, [])  # the stop of a session needs session.json
+        self.assert_none('lost')
+
+    def test_a_lost_session_stops_only_what_a_command_line_names(self):
+        self.begin()
+        self.model_lost()
+        folder = self.model_folder()
+        # a saved pid with no start token can belong to another process now
+        common.write_json(folder / 'state.json',
+                          dict(self.model_state(), pid=os.getpid(), pid_token=None))
+        (folder / 'session.json').unlink()
+        running = [(os.getpid(), 'some other program')]
+        self.late()
+        with mock.patch.object(sessionstop.procinfo, 'process_list', lambda: list(running)), \
+                mock.patch.object(common, 'kill_tree') as kill:
+            self.assertTrue(self.step())
+        kill.assert_not_called()
+        self.assert_none('timeout')  # its saved pid lives, so the step waited for the limit
+
+    def test_a_supervisor_with_no_session_file_stops_before_the_end(self):
+        self.begin()
+        folder = self.model_folder()
+        for name in ('session.json', 'state.json'):  # it has not registered yet
+            (folder / name).unlink(missing_ok=True)
+        running = [(guards.GONE - 2, f'python autopilot.py _supervise {folder}')]
+        self.late()
+        with mock.patch.object(sessionstop.procinfo, 'process_list', lambda: list(running)), \
+                mock.patch.object(common, 'kill_tree') as kill:
+            self.assertFalse(self.step())
+            kill.assert_called_with(guards.GONE - 2)
+            self.assertEqual(self.explanation()['state'], 'running')
+            running.clear()
+            self.assertTrue(self.step())
+        self.assert_none('launch')  # with no state, nobody knows that it ran
 
     def test_a_model_that_cannot_be_stopped_holds_the_end_for_a_limited_time(self):
         self.begin()

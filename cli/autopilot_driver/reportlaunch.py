@@ -235,6 +235,22 @@ def route(flow, workdir, counts):
     return found
 
 
+def private(path, flags):
+    """An opener for a file of a report model: only the user can read it, from its first byte."""
+    return os.open(path, flags, 0o600)
+
+
+def no_host(workdir):
+    """Why no host of the flow can run a report model, or None. It reads no login and no input, so the
+    step asks it first."""
+    if not enabled():
+        return OFF
+    if decidecommand.executor_of(workdir) != HOST:
+        return OTHER_HOST
+    found = toolcheck.lookup(hostenv.headless_of(HOST)[0], routing.clean_machine(workdir))[0]
+    return None if found else NO_CLI
+
+
 def new_start(flow, workdir, counts):
     """What `sessions.launch_reserved` needs for a new report model of the flow, whose supervisor
     works in workdir (a repository root): {'command', 'target', 'route'}. Or {'reason': word}, and
@@ -243,15 +259,12 @@ def new_start(flow, workdir, counts):
     `target` is a new random UUID. It is the session target and the value of `--session-id`, so the
     command line of the process has one identifier of this start, and it is no secret.
     """
-    if not enabled():
-        return {'reason': OFF}
-    if decidecommand.executor_of(workdir) != HOST:
-        return {'reason': OTHER_HOST}
+    reason = no_host(workdir)
+    if reason:
+        return {'reason': reason}
     host = routing.clean_machine(workdir)
     headless = hostenv.headless_of(HOST)
     program = toolcheck.lookup(headless[0], host)[0]
-    if not program:
-        return {'reason': NO_CLI}
     if managed(program, environment(host)):
         return {'reason': MANAGED}
     found = route(flow, workdir, counts)

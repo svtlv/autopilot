@@ -121,18 +121,23 @@ class Epic(Case):
 
 
 class FakeGit(Case):
-    """`common.run_quiet` answers from `self.answers`: {the first words of a Git command: text}. A
-    command with no answer fails."""
+    """`common.run_quiet` and `reportinput.start_of` answer from `self.answers`: {the first words of
+    a Git command: text}. A command with no answer fails."""
 
     def setUp(self):
         super().setUp()
         self.answers, self.asked = {}, []
         self.patch(mock.patch.object(common, 'run_quiet', self.git))
+        self.patch(mock.patch.object(reportinput, 'start_of', self.git_start))
 
     def git(self, cmd, cwd=None, **_):
         line = ' '.join(cmd).replace('git -c core.quotePath=false ', 'git ')
         self.asked.append(line)
         return next(((0, text) for start, text in self.answers.items() if start in line), (128, ''))
+
+    def git_start(self, cmd, cwd, limit):
+        code, out = self.git(cmd, cwd)
+        return code, out[:limit]
 
     def simple(self):
         self.info.update(kind='simple', plan='docs/plans/one.md')
@@ -180,6 +185,10 @@ class FakeGit(Case):
         found = reportinput.diff_text(self.repo, 'diff')
         self.assertLessEqual(len(found), LIMIT + len(CUT))
         self.assertTrue(found.endswith(f"{'y' * 99}\n{CUT}"))
+
+    def test_a_diff_at_the_limit_has_no_mark(self):
+        self.answers = {'diff': 'y' * LIMIT + '\n'}
+        self.assertEqual(reportinput.diff_text(self.repo, 'diff'), 'y' * LIMIT)
 
     def test_a_published_commit_that_git_does_not_have_gives_no_merge(self):
         with mock.patch.object(epicmerge, 'merge_point', side_effect=flows.FlowError('unknown')):
@@ -312,6 +321,35 @@ class Answer(Case):
             with self.subTest(given=given):
                 self.assertEqual(self.clean(given), '')
 
+
+
+class Long(unittest.TestCase):
+    def test_a_login_or_a_quoted_value_that_no_window_holds_is_a_secret(self):
+        secret = 'a!%' * 1500  # longer than a window, with no run of name characters
+        words = 'ab cd ' * 1000
+        for line in (f'fetch("https://user:{secret}@host/x")', f'connect(password="{secret}")',
+                     f'+  run(api_key: "{words}")', f'run(--1token="{words}")',
+                     f'x = {{\\"token\\": \\"{words}\\"}}'):
+            with self.subTest(line=line[:30]):
+                self.assertTrue(reportinput.holds_secret(line, []))
+        for line in (f'open("https://host/x?q={secret}")', f'say(text="{words}")'):
+            with self.subTest(line=line[:30]):
+                self.assertFalse(reportinput.holds_secret(line, []))
+
+    def test_a_long_gap_or_a_long_name_hides_no_assignment(self):
+        gap, part = ' ' * 4500, 'a' * 100
+        for line in (f'run(x) password={gap}secret-1', f'run(x) password{gap}: secret-2',
+                     f'run(x) {part}secret{part}=secret-3', f'run(x) {part}password{part}: s',
+                     'run(x) a=access_token=secret-4'):
+            with self.subTest(line=line[:30]):
+                self.assertTrue(reportinput.holds_secret(line, []))
+        for line in (f'run(x) name={gap}value', f'run(x) {part}{part}{part}=value'):
+            with self.subTest(line=line[:30]):
+                self.assertFalse(reportinput.holds_secret(line, []))
+
+    def test_a_long_output_is_read_to_its_limit(self):
+        code, out = reportinput.start_of([sys.executable, '-c', 'print("x" * 1000000)'], None, 10)
+        self.assertEqual((code, out), (0, 'x' * 10))
 
 if __name__ == '__main__':
     unittest.main()

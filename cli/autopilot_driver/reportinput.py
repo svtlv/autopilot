@@ -1,4 +1,5 @@
-"""The input and the output text of a report model (Story 5). It starts nothing and writes no file.
+"""The input and the output text of a report model (Story 5). It starts no model and writes no file
+of the flow.
 
 `build` makes the prompt from the records of the flow and from Git, for one commit: the head of
 `epic/<slug>`, or of the run branch of a SIMPLE flow. This is the commit that the explanation
@@ -22,6 +23,9 @@ What Git gives for each part:
                      of its conflicts (`git show --cc`)
     a SIMPLE flow    the run branch against its base (`reportgit.nearest`)
 
+Git writes a diff to a temporary file, and `start_of` reads only its start: a diff of any size takes
+no more memory than the prompt can hold.
+
 `clean_answer` makes the text of the model safe for the report:
 
     no control character ─► no secret ─► no local path ─► the structure of the report stays
@@ -40,8 +44,11 @@ Rules:
 Layer: it imports `common`, `decidejob`, `epicmerge`, `finalpr`, `flows`, `ini`, `layout`, `reportgit`,
 `simpleexplain`, `simplestory`, `termtext`, `uncommitted` and `worktree`.
 """
+import io
 from pathlib import Path, PurePosixPath
 import re
+import subprocess
+import tempfile
 from typing import NamedTuple
 
 from . import (
@@ -87,9 +94,16 @@ DIFF = ('--no-ext-diff', '--no-textconv', '--no-color')
 NO_RUNNER = ('--', *(f':(top,exclude){folder}' for folder in worktree.RUNNER_DIRS))
 
 # the time of `ini.scrub` can grow with the square of the length of a line. So a run of name characters
-# that is too long for a name loses its middle, and a long line goes there in windows that overlap
+# that is too long for a name loses its middle, and a long line goes there in windows that overlap. A
+# window can cut a URL login, and a cut middle, a long gap or a long value can hide an assignment, so
+# `holds_secret` reads the whole line for these two
 RUN_RE = re.compile(r'[\w.\-]{201,}')
 WINDOW, OVERLAP = 4000, 1000
+# a name that gets a value. The value is not part of the match, because it can hold the next name. A
+# search starts only at the start of a run of name characters, so its time grows with the length of
+# the line, not with its square
+NAMED_RE = re.compile(r'''(?<![\w.-])(?:(?![A-Za-z_])[\w.-])*'''
+                      r'''([A-Za-z_][\w.-]*)(?:\\*["'])?\s*[=:]\s*(?=\\*["']|[^\s"',;&])''')
 # the marks before the text of a line: spaces, a quote and a list item
 MARKS = r'(?:\s|>|[-*+]\s|\d{1,9}[.)]\s)*'
 HEADING_RE = re.compile(rf'({MARKS})#{{1,6}}(?=\s|$)')
@@ -136,6 +150,9 @@ def holds_secret(line, known):
     if decidejob.secret_in(line, known) or decidejob.secret_in(bare, known):
         return True
     short = RUN_RE.sub(lambda run: run[0][:100] + run[0][-100:], bare)
+    if ini.LOGIN_RE.sub(r'\1<set>@', short) != short \
+            or any(ini.is_secret_key(found[1]) for found in NAMED_RE.finditer(bare)):
+        return True
     windows = (short[at:at + WINDOW]
                for at in range(0, max(1, len(short) - OVERLAP), WINDOW - OVERLAP))
     return any(ini.scrub(window) != window for window in windows)
@@ -156,13 +173,31 @@ def redacted(text, known):
 
 # Git ---------------------------------------------------------------------------------------------
 
+def git(*argv):
+    return ['git', '-c', 'core.quotePath=false', *argv]
+
+
 def read(folder, *argv):
     """The output of a Git command that only reads. InputError when it fails."""
-    code, out = common.run_quiet(['git', '-c', 'core.quotePath=false', *argv], cwd=str(folder),
-                                 timeout=TIMEOUT_S, stderr=False)
+    code, out = common.run_quiet(git(*argv), cwd=str(folder), timeout=TIMEOUT_S, stderr=False)
     if code != 0:
         raise InputError(UNREAD)
     return out
+
+
+def start_of(argv, cwd, limit):
+    """(exit code, the first limit characters of the output) of a command. A command that does not
+    start or does not end in time gives (None, '')."""
+    try:
+        with tempfile.TemporaryFile() as out:
+            code = subprocess.run(**common.command_kwargs(argv), cwd=cwd, stdin=subprocess.DEVNULL,
+                                  stdout=out, stderr=subprocess.DEVNULL, timeout=TIMEOUT_S,
+                                  **common.NO_WINDOW).returncode
+            out.seek(0)
+            with io.TextIOWrapper(out, encoding='utf-8', errors='replace') as text:
+                return code, text.read(limit)
+    except (OSError, subprocess.SubprocessError):
+        return None, ''
 
 
 def head(text, room):
@@ -177,7 +212,11 @@ def records(folder, *argv):
 
 def diff_text(folder, *argv):
     """The diff that a Git command prints, with no file of the runner and at most LIMIT characters."""
-    out = read(folder, *argv, *NO_RUNNER)
+    code, out = start_of(git(*argv, *NO_RUNNER), str(folder), LIMIT + 2)
+    if code != 0:
+        raise InputError(UNREAD)
+    if len(out) <= LIMIT + 1:  # the whole output, maybe with its last line end
+        out = out.strip()
     return out if len(out) <= LIMIT else head(out, LIMIT) + CUT
 
 

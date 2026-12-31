@@ -36,7 +36,8 @@ class Model:
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(reportlaunch.SWITCH, None)
-        for target, name, value in ((reportlaunch, 'new_start', self.new_start),
+        for target, name, value in ((reportlaunch, 'no_host', lambda workdir: None),
+                                    (reportlaunch, 'new_start', self.new_start),
                                     (sessions, 'launch_reserved', self.launch_model),
                                     (sessionstop, 'stop', self.stop_model),
                                     (flowcmd, 'stop_session', self.stop_by_flow)):

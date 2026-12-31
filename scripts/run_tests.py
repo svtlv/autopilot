@@ -168,6 +168,9 @@ ALONE = (
     # the probe gives its three child processes a short time to report: on a busy machine one of
     # them comes too late, and the report does not list it
     'test_autopilot_launch.ProbeRealProcess',
+    # a pass of the report line waits 2 s for a lock that the test holds: on a busy machine the hold
+    # is longer, and the pass gives up
+    'test_autopilot_reportline.Together',
 )
 
 

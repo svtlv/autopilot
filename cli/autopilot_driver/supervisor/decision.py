@@ -52,11 +52,6 @@ def decision_timeout(meta):
     return value if value > 0 else float(retry.SHIPPED['decision']['wait'])
 
 
-def private(path, flags):
-    """An opener for a file that only the user can read."""
-    return os.open(path, flags, 0o600)
-
-
 class DecisionMixin:
     """The one attempt of a decision model or a report model."""
 
@@ -94,8 +89,9 @@ class DecisionMixin:
     @contextlib.contextmanager
     def report_streams(self):
         """The streams of a report model."""
-        with open(self.meta.get('input') or '', 'rb') as given, \
-                open(self.sdir / reportlaunch.ANSWER, 'wb', opener=private) as answer:
+        given_path, answer_path = self.meta.get('input') or '', self.sdir / reportlaunch.ANSWER
+        with open(given_path, 'rb') as given, \
+                open(answer_path, 'wb', opener=reportlaunch.private) as answer:
             yield {'stdin': given, 'stdout': answer, 'stderr': subprocess.DEVNULL}
 
     def start_decision(self, folder, env, streams):
