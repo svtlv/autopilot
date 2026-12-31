@@ -215,6 +215,20 @@ class EpicStory(Records):
         self.assertEqual((self.new_keys(), self.live()), (['1/1/end'], {}))
         self.assertEqual(self.facts()[-1]['result'], 'blocked')
 
+    def test_an_end_and_a_new_start_between_two_looks(self):
+        self.epic()
+        self.stages('1', 'ended', 'plan', 'run')
+        self.assertEqual(self.new_keys(), ['1/1/end', '1/2/start', '1/2/3/run'])
+        self.assertEqual((self.new_keys(), self.live()['1']['stage']), ([], 'run'))
+
+    def test_a_stage_after_the_end_of_a_blocked_story_is_no_new_start(self):
+        self.epic()
+        self.step('1', state='blocked')
+        self.stages('1', 'ended')
+        self.sync()
+        self.stages('1', 'ci')
+        self.assertEqual((self.new_keys(), self.live()), ([], {}))
+
     def test_a_requeued_story_gets_a_second_cycle(self):
         self.epic()
         self.step('1', state='failed')
@@ -237,6 +251,39 @@ class EpicStory(Records):
         self.assertFalse(set(first) & set(self.keys()[len(first):]))
 
 
+class Results(unittest.TestCase):
+    """`result_of` for the states of the flow, of the conductor record and of the step."""
+
+    def test_a_story_of_an_epic(self):
+        for state, conductor, stage, step, result in (
+                ('active', 'running', 'run', 'running', None),
+                ('paused', 'waiting', 'run', 'running', None),
+                ('active', 'running', 'ended', 'running', 'ended'),
+                ('active', 'done', 'run', 'running', 'ended'),  # `flowdone.reopen`
+                ('done', 'running', 'run', 'running', 'ended'),
+                ('active', 'stopped', 'run', 'running', 'stopped'),
+                ('stopped', 'running', 'run', 'running', 'stopped'),
+                ('active', None, 'run', 'blocked', 'blocked'),
+                ('stopped', 'stopped', 'ended', 'done', 'merged'),
+                ('stopped', 'stopped', 'ended', 'failed', 'failed')):
+            with self.subTest(state=state, conductor=conductor, stage=stage, step=step):
+                info = {'kind': 'complex', 'state': state, 'steps': {'1': {
+                    'state': step, 'conflicts': ['a.py'] if conductor is None else None}}}
+                record = conductor and {'state': conductor, 'stories': {'1': {'stage': stage}}}
+                self.assertEqual(busfacts.result_of(info, record, '1'), result)
+
+    def test_a_simple_flow(self):
+        for state, conductor, end, result in (
+                ('active', 'running', None, None), ('pausing', 'running', None, None),
+                ('done', 'running', 'complete', 'done'), ('active', 'done', None, 'done'),
+                ('done', 'done', 'incomplete', 'incomplete'),
+                ('active', 'stopped', None, 'stopped'), ('stopped', 'running', None, 'stopped')):
+            with self.subTest(state=state, conductor=conductor, end=end):
+                info = {'kind': 'simple', 'state': state, 'result': end}
+                self.assertEqual(
+                    busfacts.result_of(info, {'state': conductor, 'stories': {}}, 'simple'), result)
+
+
 class StopAndPause(Records):
     def setUp(self):
         super().setUp()
@@ -257,6 +304,48 @@ class StopAndPause(Records):
         for state in ('pausing', 'paused', 'active'):
             self.change(state=state)
             self.assertEqual((self.new_keys(), list(self.live())), ([], ['1']), state)
+
+
+class LostReads(Records):
+    """A story whose Git reads gave the values one time, and give them no more."""
+
+    def setUp(self):
+        super().setUp()
+        self.answers = {'diff': 'done.py\0', 'ls-files': 'new.py\0', 'rev-parse': SHA,
+                        'symbolic-ref': 'story-1'}
+        self.git.side_effect = lambda _folder, name, *_: self.answers.get(name)
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
+        self.stages('1', 'plan')
+        self.sync()
+
+    def test_the_live_record_keeps_its_values(self):
+        def values():
+            return {name: self.live()['1'][name] for name in ('branch', 'commit', 'files')}
+        first, good = values(), self.answers
+        self.assertEqual(first, {'branch': 'story-1', 'commit': SHA,
+                                 'files': {'done.py': START_T, 'new.py': START_T}})
+        for stage, lost in (('run', ['diff']), ('ran', ['ls-files']), ('ci', list(good))):
+            with self.subTest(lost):
+                self.answers = {name: out for name, out in good.items() if name not in lost}
+                self.stages('1', stage)
+                self.sync()
+                self.assertEqual((self.live()['1']['stage'], values()), (stage, first))
+
+    def assert_end(self):
+        self.step('1', state='done')
+        self.sync()
+        end = self.facts()[-1]
+        self.assertEqual((end['result'], end['branch'], end['commit'], end['files']),
+                         ('merged', 'story-1', SHA, ['done.py', 'new.py']))
+
+    def test_the_end_fact_keeps_them_after_the_clean_up(self):
+        self.step('1', worktree=str(self.tmp / 'gone'))
+        self.answers = {}
+        self.assert_end()
+
+    def test_the_end_fact_keeps_the_files_that_the_folder_shows_no_more(self):
+        self.answers = {'diff': '', 'ls-files': ''}
+        self.assert_end()
 
 
 class SimpleFlow(Records):
@@ -358,6 +447,30 @@ class Faults(Records):
         (self.state / 'bus').write_text('a file', encoding='utf-8')
         self.assertIn('message bus', self.sync())
 
+    def test_each_kind_of_error_stays_in_the_bus(self):
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.tmp / 'gone')}})
+        for exc in (ValueError('bad value'), SystemExit(3)):
+            with self.subTest(exc), mock.patch.object(busfacts, '_due', side_effect=exc):
+                self.assertIn(type(exc).__name__, self.sync())
+            self.t += 60
+        with mock.patch.object(busfacts, '_session', side_effect=OSError('no right')):
+            busfacts.after(argparse.Namespace(cmd='stop', session='run-1'))
+
+    def test_the_marks_that_another_process_wrote_before_the_lock_count(self):
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.tmp / 'gone')}})
+        real, post = common.file_lock, busstore.post
+
+        def lock(path, **options):
+            if Path(path).name == busfacts.LOCK:
+                with mock.patch.object(common, 'file_lock', real):
+                    busfacts.sync(FLOW)
+            return real(path, **options)
+
+        with mock.patch.object(common, 'file_lock', lock), \
+                mock.patch.object(busstore, 'post', side_effect=post) as posts:
+            self.assertEqual(self.new_keys(), ['1/1/start'])
+        self.assertEqual(posts.call_count, 1)
+
     def test_another_process_that_posts_is_no_problem(self):
         self.flow(steps={'1': {'state': 'running', 'worktree': str(self.tmp / 'gone')}})
         with mock.patch.object(busstore, 'LOCK_WAIT_S', 0.1), \
@@ -453,7 +566,7 @@ class Work(Case):
         names = [f'f{i:03}.py' for i in range(503)]
         with mock.patch.object(busfacts, '_own_files', return_value=names):
             fields = busfacts._end_fields(
-                {'kind': 'complex', 'repo': None}, {'commit': SHA, 'since': self.base},
+                {'kind': 'complex', 'repo': None}, {'commit': SHA, 'since': [self.base]},
                 {'files': {}, 'commit': None}, {})
         self.assertEqual((len(fields['files']), fields['more']), (500, 3))
 
@@ -490,6 +603,31 @@ class Work(Case):
                          ('add-a-page', head, PR, 'done'))
         self.assertIn('page.py', end['files'])
         self.assertNotIn('mine.py', end['files'])
+
+    def test_the_commits_before_the_flow_are_no_work_of_it(self):
+        git(self.repo, 'switch', '-qc', 'feature')
+        self.commit('old.py')
+        start = git(self.repo, 'rev-parse', 'HEAD')
+        info = flows.start_flow('simple', 'add a page', str(self.repo), flow=FLOW)
+        self.assertEqual(info['start_commit'], start)
+        self.run_session('run-1', start_branch='feature')
+        self.stages('simple', 'run', run_session='run-1')
+        self.sync()
+        self.assertEqual((self.live()['simple']['branch'], self.files('simple')), ('feature', {}))
+        self.commit('page.py')
+        self.change(state='done', result='complete')
+        self.sync()
+        self.assertEqual(self.facts()[-1]['files'], ['page.py'])
+
+    def test_a_base_that_moved_or_that_only_the_remote_has(self):
+        self.commit('pulled.py')  # the base got it after the start of the flow
+        git(self.repo, 'switch', '-qc', 'work')
+        self.commit('page.py')
+        for bases, files in ((['main', self.base], ['page.py']),
+                             (['gone', self.base], ['page.py', 'pulled.py'])):
+            with self.subTest(bases):
+                self.assertEqual(sorted(busfacts._changed(self.repo, bases)), files)
+                self.assertEqual(sorted(busfacts._own_files(self.repo, bases, 'work')), files)
 
     def test_a_push_only_run_has_no_request(self):
         git(self.repo, 'switch', '-qc', 'pushed')

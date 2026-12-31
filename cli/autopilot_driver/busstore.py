@@ -51,11 +51,10 @@ HIDDEN = '[hidden]'
 
 
 class SecretRefused(ValueError):
-    """A message with a secret. `reason` is the fixed class; no text of the message is in it."""
+    """A message with a secret. The error names its fixed class; no text of the message is in it."""
 
-    def __init__(self, reason):
-        super().__init__(f'the text holds a secret ({reason})')
-        self.reason = reason
+    def __init__(self, found):
+        super().__init__(f'the text holds a secret ({found})')
 
 
 def _place():
@@ -140,15 +139,9 @@ def _hide(record, known):
 
 
 def _encodable(value):
-    """value with a `?` for each character that UTF-8 cannot hold: an argument of a command and a
-    file name can have any bytes."""
-    if isinstance(value, str):
-        return value.encode('utf-8', 'replace').decode('utf-8')
-    if isinstance(value, dict):
-        return {_encodable(key): _encodable(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [_encodable(item) for item in value]
-    return value
+    """The JSON value with a `?` for each character that UTF-8 cannot hold: an argument of a command
+    and a file name can have any bytes."""
+    return json.loads(json.dumps(value, ensure_ascii=False).encode('utf-8', 'replace'))
 
 
 # The log
@@ -255,7 +248,8 @@ def post(message, key=None, repo=None):
     for a fact) and OSError.
     """
     fact = message.get('kind') == FACT
-    body = {name: _encodable(message.get(name)) for name in FIELDS + (FACT_FIELDS if fact else ())}
+    names = FIELDS + (FACT_FIELDS if fact else ())
+    body = _encodable({name: message.get(name) for name in names})
     known = decidejob.known_secrets(repo)
     if fact:
         _hide(body, known)

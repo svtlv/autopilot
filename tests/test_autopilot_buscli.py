@@ -140,6 +140,24 @@ class Messages(Case):
         self.assertEqual(len(lines), 2)
         self.assertTrue(all(line.isprintable() for line in lines), lines)
 
+    def test_a_field_of_a_wrong_type_ends_no_read(self):
+        good = self.end_fact()
+        month = next(busstore.folder().glob('*.jsonl'))
+        month.write_text(''.join(json.dumps({**good, 'more': 'many', **fields}) + '\n' for fields in (
+            {'files': {'a.py': 1}}, {'files': ['a.py', 7], 'branch': 5})), encoding='utf-8')
+        first, second = self.lines()
+        self.assertNotIn('files', first)
+        self.assertTrue(second.endswith(' · files a.py, 7'), second)
+        self.assertEqual(len(self.lines('--search', 'a.py')), 1)
+
+    def test_a_limit_that_is_no_number(self):
+        for value in ('-1', 'x', '1.5', '²'):
+            with self.subTest(value), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as ended:
+                cli.main(['bus', f'--limit={value}'])
+            self.assertEqual(ended.exception.code, 2)
+            self.assertIn('is not a number from 0', err.getvalue())
+
     def test_a_read_posts_an_end_that_a_kill_lost(self):
         self.epic()
         self.step('1', state='done')
@@ -192,6 +210,17 @@ class Follow(Case):
         self.assertEqual((first.count('one'), half), (1, ''))
         self.assertIn('twö', whole)
         self.assertEqual((after.count('three'), after.count('twö')), (1, 0))
+
+    def test_a_problem_between_two_looks_is_one_error_line(self):
+        self.post('one')
+        out = io.StringIO()
+        with own_sleep(buscli, lambda _seconds: None), contextlib.redirect_stdout(out), \
+                mock.patch.object(busstore.Tail, 'read', side_effect=[[], OSError('no right')]), \
+                self.assertRaises(SystemExit) as ended:
+            cli.main(['bus', '--follow'])
+        self.assertEqual(ended.exception.code, 1)
+        self.assertEqual(json.loads(out.getvalue().splitlines()[-1]),
+                         {'error': 'the message bus has a problem: no right'})
 
     def test_the_first_message_of_all(self):
         self.assertEqual(self.follow(lambda: self.post('one'))[0], 'No message found.\n')
@@ -268,6 +297,28 @@ class Say(Case):
         self.assertTrue(direct.endswith(f' · r · owner → {FLOW}/1 · direct · Use the new name'))
         self.assertEqual(self.facts()[-1]['id'], reply['message'])
 
+    def test_one_text_also_after_two_dashes(self):
+        self.epic()
+        self.say('--', '-1 for this name')
+        self.say('--to', f'{FLOW}/1', '--', '--limit is new')
+        self.assertEqual([fact['text'] for fact in self.facts()[-2:]],
+                         ['-1 for this name', '--limit is new'])
+        count = len(self.facts())
+        for argv in ((), ('--',), ('hello', '--', 'more'), ('--', 'hello', 'more')):
+            with self.subTest(argv):  # no part of a message goes away with no word
+                self.assertIn('one text', self.error('say', *argv))
+        self.assertEqual(len(self.facts()), count)
+
+    def test_the_end_pass_comes_before_the_reply(self):
+        self.epic()
+
+        def look(flow):
+            with flows.edit_flow(flow) as info:
+                info['steps']['1']['state'], info['state'] = 'blocked', flows.DONE
+
+        with mock.patch.object(endpass, 'look', look):
+            self.assertEqual(self.say('--to', f'{FLOW}/1', 'hello')['ended']['result'], 'blocked')
+
     def test_a_direct_message_goes_to_the_channel_of_its_flow_from_each_folder(self):
         self.epic()
         for place in (OTHER, None):
@@ -330,6 +381,18 @@ class Say(Case):
             self.place(OTHER)
             self.error('say', '--to', f'{FLOW}/1', 'hello')
         self.assertEqual(asked, [str(self.repo)])
+
+    def test_a_secret_of_the_repository_of_the_flow_does_not_go_in(self):
+        (self.repo / '.ralphex').mkdir()
+        (self.repo / '.ralphex/config').write_text('notify_slack_token = own-repo-value\n',
+                                                   encoding='utf-8')
+        self.epic()
+        self.place(None)  # the current folder does not name this secret
+        self.assertEqual(self.error('say', '--to', f'{FLOW}/1', 'it is own-repo-value'),
+                         'the text holds a secret (secret-value)')
+        self.step('1', state='done', title='use own-repo-value')
+        self.sync()
+        self.assertEqual(self.facts()[-1]['text'], busstore.HIDDEN)
 
     def test_a_bus_problem_is_one_error_line(self):
         self.state.mkdir()

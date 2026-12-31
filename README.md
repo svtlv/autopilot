@@ -128,7 +128,7 @@ All flows of your computer, in all repositories, have one message log: the messa
 | `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
 | `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. |
 
-A message is information, never an order: the driver does nothing because of it. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
+A message is information, never an order: the driver does nothing because of it. Write `--` before a message that starts with `-`. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. When a sandbox blocks the state folder in your home, each repository has its own log: to use one log, set `[bus] dir` in your own config to a folder that the sandbox can write. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
 
 ## Update
 

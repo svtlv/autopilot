@@ -1,5 +1,6 @@
 """The store of the message bus: month files, the folder, the secret filter, damaged lines, the live
 board, the health and what `doctor` says about it."""
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -110,6 +112,9 @@ class Log(BusCase):
         good = busstore.post(self.message('one'))
         bad = [b'not json', b'[1]', b'{}', json.dumps({**good, 't': 'now'}).encode(),
                json.dumps({**good, 't': float('inf')}).encode(),
+               json.dumps({**good, 't': -1}).encode(),
+               *(json.dumps({**good, name: None}).encode()
+                 for name in ('id', 'channel', 'author', 'kind')),
                json.dumps({**good, 'text': None}).encode(), b'[' * 100000]
         with open(self.month(), 'ab') as fh:
             fh.write(b'\n'.join([*bad, b'', b'  ', json.dumps(good).encode()]) + b'\n')
@@ -153,6 +158,37 @@ class Log(BusCase):
         busstore.post(self.fact(files=['x\udcff.py']))
         messages = busstore.read()[0]
         self.assertEqual((messages[0]['text'], messages[1]['files']), ('a?b', ['x?.py']))
+
+    def test_writers_at_the_same_time(self):
+        found = []
+
+        def write(n):
+            found.append(busstore.post(self.fact(), key='same'))
+            busstore.post(self.message(f'text {n}'))
+
+        threads = [threading.Thread(target=write, args=(n,)) for n in range(6)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        messages, damaged = busstore.read()
+        self.assertEqual((len(messages), damaged), (7, {}))
+        self.assertEqual((len(found), found.count(None)), (6, 5))
+        self.assertEqual([m['t'] for m in messages], sorted(m['t'] for m in messages))
+
+    def test_the_time_of_a_message_comes_after_the_wait_for_the_lock(self):
+        real, clock = common.file_lock, [DECEMBER]
+
+        @contextlib.contextmanager
+        def lock(*args, **options):
+            with real(*args, **options):
+                clock[0] = JANUARY
+                yield
+
+        with mock.patch.object(common, 'file_lock', lock), \
+                mock.patch.object(common, 'now', lambda: clock[0]):
+            self.assertEqual(busstore.post(self.message('one'))['t'], JANUARY)
+        self.assertTrue((self.bus / '2027-01.jsonl').is_file())
 
     def test_a_busy_lock_ends_the_post_after_a_short_time(self):
         self.assertLessEqual(busstore.LOCK_WAIT_S, 5)
@@ -267,14 +303,19 @@ class Secrets(BusCase):
         (repo / '.ralphex').mkdir(parents=True)
         (repo / '.ralphex/config').write_text('notify_slack_token = own-repo-value\n',
                                               encoding='utf-8')
-        self.assertIsNone(busstore.secret_class('it is own-repo-value'))
-        self.assertEqual(busstore.secret_class('it is own-repo-value', str(repo)), 'secret-value')
+        text, repo = 'it is own-repo-value', str(repo)
+        self.assertIsNone(busstore.secret_class(text))
+        self.assertEqual(busstore.secret_class(text, repo), 'secret-value')
+        with self.assertRaises(busstore.SecretRefused):
+            busstore.post(self.message(text), repo=repo)
+        self.assertEqual(busstore.post(self.fact(branch=text), repo=repo)['branch'], '[hidden]')
+        busstore.write_live({'flow': 'f1', 'story': '1', 'branch': text, 'files': {}}, repo)
+        self.assertEqual(busstore.live()[0]['branch'], '[hidden]')
 
     def test_a_refused_message_gives_the_class_only_and_writes_nothing(self):
         with self.assertRaises(busstore.SecretRefused) as raised:
             busstore.post(self.message('I set api_key=abc123 in it'))
-        self.assertEqual(raised.exception.reason, 'secret-assign')
-        self.assertNotIn('abc123', str(raised.exception))
+        self.assertEqual(str(raised.exception), 'the text holds a secret (secret-assign)')
         self.assertFalse(self.bus.exists())
 
     def test_a_fact_hides_the_field_and_the_file_name(self):
@@ -285,6 +326,9 @@ class Secrets(BusCase):
                          ('feature/x', '[hidden]', 'abc'))
         self.assertEqual(fact['files'], ['a.py', '[hidden]', '[hidden]', 'b.py'])
         self.assertEqual(busstore.read()[0], [fact])
+        # the text of a fact holds the title of a story
+        fact = busstore.post({**self.fact(commit=TOKEN), 'text': f'the story starts ({TOKEN})'})
+        self.assertEqual((fact['text'], fact['commit']), ('[hidden]', '[hidden]'))
         self.assertNotIn(TOKEN, self.month().read_text(encoding='utf-8'))
 
     def test_a_live_record_hides_them_too(self):
@@ -311,6 +355,8 @@ class LiveBoard(BusCase):
                            ('note.txt', 'x')):
             (self.bus / 'live' / name).write_text(text, encoding='utf-8')
         (self.bus / 'live/f1.4.json').mkdir()
+        if POSIX:
+            os.mkfifo(self.bus / 'live/f1.5.json')  # an open of it would wait for a writer
         self.assertEqual([r['story'] for r in busstore.live()], ['1'])
 
     def test_an_address_cannot_leave_the_folder(self):

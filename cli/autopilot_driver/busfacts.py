@@ -180,22 +180,34 @@ def _names(out):
     return worktree.without_runner(name for name in (out or '').split('\0') if name)
 
 
-def _changed(folder, base):
-    """The files that differ from the merge base of `HEAD` and base, and the untracked ones; None when
-    Git cannot say it. With no merge base, only the files with no commit."""
-    since = base and _git(folder, 'merge-base', 'HEAD', base) or 'HEAD'
+def _known(folder, names):
+    """The names that Git can read here. The branch of a base can be on the remote only: it must not
+    end the read of the other one."""
+    names = [name for name in names if name]
+    return names if len(names) < 2 else [
+        name for name in names
+        if _git(folder, 'rev-parse', '--verify', '-q', f'{name}^{{commit}}')]
+
+
+def _changed(folder, bases):
+    """The files that differ from the newest commit that `HEAD` shares with one of bases, and the
+    untracked ones; None when Git cannot say it. With no such commit, only the files with no commit."""
+    bases = _known(folder, bases)
+    since = bases and _git(folder, 'merge-base', 'HEAD', *bases) or 'HEAD'
     tracked = _git(folder, 'diff', '--name-only', '--no-renames', '-z', since, '--')
     new = _git(folder, 'ls-files', '--others', '--exclude-standard', '-z')
     return None if tracked is None or new is None \
         else list(dict.fromkeys([*_names(tracked), *_names(new)]))
 
 
-def _own_files(repo, base, head):
-    """The files of the own commits of a story: no file of a merge into its branch."""
-    if not (repo and base and head):
+def _own_files(repo, bases, head):
+    """The files of the own commits of a story, which no one of bases has: no file of a merge into its
+    branch."""
+    bases = _known(repo, bases) if repo and head else ()
+    if not bases:
         return []
     out = _git(repo, 'log', '--no-show-signature', '--first-parent', '--no-merges', '--no-renames',
-               '--name-only', '--format=', '-z', f'{base}..{head}', '--')
+               '--name-only', '--format=', '-z', head, '--not', *bases, '--')
     return list(dict.fromkeys(_names(out)))
 
 
@@ -220,20 +232,23 @@ def _run_work(info, session):
 
 
 def _work(info, record, story):
-    """Where the story works and what the records name: {folder, branch, base, since, commit,
-    request}. since: the start of its own commits. The folder is None for a removed worktree."""
+    """Where the story works and what the records name: {folder, branch, bases, since, commit,
+    request}. The work of the story is what bases do not have, and its own commits are what since does
+    not have. The folder is None for a removed worktree."""
     if not simplestory.is_simple(info):
         step = info['steps'][story.id]
         return {'folder': step.get('worktree'), 'branch': step.get('branch'),
-                'base': step.get('base'), 'since': step.get('forked_from') or step.get('base'),
+                'bases': [step.get('base')],
+                'since': [step.get('forked_from') or step.get('base')],
                 'commit': step.get('published_sha'), 'request': step.get('pr')}
     run, published = info.get('run') or {}, info.get('publish') or {}
     session = conductrec.story(record, story.id)['run_session'] or published.get('session')
     branch, folder, base = (run.get('branch'), run.get('path'), run.get('base')) if run \
         else _run_work(info, session)
-    base = base or info.get('base_branch')
+    # a run in the checkout can go on with a branch that had commits before the flow
+    bases = [base or info.get('base_branch'), info.get('start_commit')]
     branch = run.get('branch') or (info.get('no_request') or {}).get('branch') or branch
-    return {'folder': folder, 'branch': branch, 'base': base, 'since': base,
+    return {'folder': folder, 'branch': branch, 'bases': bases, 'since': bases,
             'commit': (published.get('proof') or {}).get('head'), 'request': published.get('pr')}
 
 
@@ -252,7 +267,7 @@ def _live_record(info, story, work, old, started):
     that is due now, or None."""
     t, folder = common.now(), work['folder']
     there = bool(folder) and Path(folder).is_dir()
-    names = _changed(folder, work['base']) if there else None
+    names = _changed(folder, work['bases']) if there else None
     seen = old.get('files') if isinstance(old.get('files'), dict) else {}
     if names is not None:
         if simplestory.is_simple(info) and not info.get('run'):  # the checkout of the user
@@ -284,10 +299,8 @@ def _end_fields(info, work, record, old):
 
 # the posts ---------------------------------------------------------------------------------------
 
-def _title(info, record, story):
-    text = simplestory.saved_story(info).get('title') if simplestory.is_simple(info) \
-        else info['steps'][story.id].get('title')
-    return common.one_line(text)[:TITLE_CHARS]
+def _title(info, story):
+    return common.one_line(simplestory.step_of(info, story.id).get('title'))[:TITLE_CHARS]
 
 
 def _read(flow):
@@ -320,7 +333,7 @@ def _due(info, record, marks):
 def _post(info, record, marks, story, facts):
     """Post the facts of one story. Each mark comes after its post, and the end removes the live
     record before its mark: a kill repeats the step, and the key posts nothing again."""
-    flow, repo, title = info['flow'], info.get('repo'), _title(info, record, story)
+    flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
     old = next((live for live in busstore.live()
                 if (live['flow'], live['story']) == (flow, story.id)), {})
     work = _work(info, record, story)

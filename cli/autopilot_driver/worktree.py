@@ -75,6 +75,12 @@ def dirty_snapshot(repo):
     return snap
 
 
+def head_commit(repo):
+    """The commit that repo has checked out; None with no commit and with no repository."""
+    code, out = common.run_quiet(['git', 'rev-parse', '--verify', '-q', 'HEAD'], cwd=repo)
+    return out if code == 0 and out else None
+
+
 def flow_baseline(flow):
     """The dirty files when the flow started, or None when unknown.
 

@@ -73,7 +73,8 @@ def add_parser(sub):
                                            'repository or to one address')
     s.add_argument('--to', metavar='ADDRESS',
                    help='<flow>/<part>: a story id, simple, design, epic, flow or a side task s<N>')
-    s.add_argument('text', metavar='TEXT')
+    s.add_argument('text', nargs='?', metavar='TEXT',
+                   help='one text in quotes; write -- before a text that starts with -')
     s.set_defaults(fn=cmd_say)
 
 
@@ -231,8 +232,11 @@ def _target(address):
     return info, part
 
 
-def _say(text, to):
-    """Post the text of the owner. The result names the end of a story that reads it too late."""
+def _say(texts, to):
+    """Post the one text of the owner. The result names the end of a story that reads it too late."""
+    if len(texts) != 1:
+        raise flows.FlowError('give the message as one text in quotes')
+    text, = texts
     if not text.strip():
         raise flows.FlowError('the message has no text')
     repo, ended = common.git_root(), None
@@ -253,4 +257,5 @@ def _say(text, to):
 
 
 def cmd_say(args):
-    common.emit(_checked(_say, args.text, args.to))
+    # `cli.main` cuts the arguments after `--`
+    common.emit(_checked(_say, [*filter(None, [args.text]), *args.cli_args], args.to))

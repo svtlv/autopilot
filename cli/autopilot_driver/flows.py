@@ -13,7 +13,7 @@ from .common import FLOW_ID_RE, die, emit, now, read_json, session_active, write
 from .design import (
     ACTIVE_STATES, blob_hash, check_design, dependents, design_problem, ready, step_brief)
 from .wake import host_session_id, own_agent, own_tab
-from .worktree import dirty_snapshot
+from .worktree import dirty_snapshot, head_commit
 
 KINDS = ('simple', 'complex')
 PENDING = 'pending'  # a flow in triage: its kind comes with flow kind
@@ -129,7 +129,7 @@ def start_flow(kind, task, repo, base_branch=None, flow=None, plan=None, record=
             'created': now(), 'created_iso': time.strftime('%Y-%m-%dT%H:%M:%S'),
             'state_root': str(root), 'stage': FIRST_STAGE[kind], 'state': 'active',
             'design': None, 'steps': {}, 'path_rule': path_rule,
-            'workers': {}, 'baseline': dirty_snapshot(repo),
+            'workers': {}, 'baseline': dirty_snapshot(repo), 'start_commit': head_commit(repo),
             'git_dir': str(common.git_common_dir(repo) or '') or None, 'plan': plan and str(plan),
             **(record or {})}
     with common.file_lock(folder / 'flow.lock'):

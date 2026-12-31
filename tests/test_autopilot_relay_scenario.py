@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
+    busstore, common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 import test_autopilot_epic_scenario as epic  # noqa: E402  (a module import: no test runs twice)
 from test_autopilot_flows import DRIVER, git  # noqa: E402
@@ -237,6 +237,25 @@ class TwoFlows(FlowsCase):
                 [(rec['pid'], rec['restarts']) for rec in map(conductrec.read, self.pids)],
                 len(lines(self.runs_file)), len(lines(self.model_calls)))
 
+    def assert_bus(self, flow):
+        """The message bus holds the start, the stages and the merge of each story of the epic, with the
+        values of its step, and no story is live."""
+        steps = self.flow_json(flow)['steps']
+        self.assertEqual(sorted(steps), ['1', '2'])
+        for sid, step in steps.items():
+            start, *stages, end = [fact for fact in busstore.read()[0]
+                                   if fact['author'] == f'{flow}/{sid}']
+            self.assertEqual((start['fact'], start['stage'], {fact['fact'] for fact in stages}),
+                             ('start', 'worktree', {'stage'}))
+            self.assertEqual([fact['stage'] for fact in stages], ['plan', 'run', 'ran', 'ci', 'merge'])
+            self.assertEqual(
+                [end[name] for name in ('fact', 'result', 'branch', 'request', 'commit')],
+                ['end', 'merged', step['branch'], step['pr'], step['published_sha']])
+            self.assertTrue(all(end[name] for name in ('branch', 'request', 'commit')), end)
+            self.assertIn(f'src/story{sid}.py', end['files'])
+            self.assertNotIn(f'src/story{3 - int(sid)}.py', end['files'])  # of the other story
+        self.assertEqual(busstore.live(), [])
+
     def test_the_chat_relays_two_flows_and_the_owner_merges_their_requests(self):
         chat = self.chat
         big = self.begin('complex', epic.TASK)
@@ -257,6 +276,7 @@ class TwoFlows(FlowsCase):
         chat.watch(big, PLAN_DRAFT)  # of story 2
         chat.reply(big, PLAN_DRAFT, 'accept')
         big_pr = self.finished(big)
+        self.assert_bus(big)
         for (flow, question), (_, text) in chat.shown.items():
             with self.subTest(flow=flow, question=question):
                 self.assertRegex(text, r'(?m)^What happened: .+\.\nWhy now: .+\.$')
