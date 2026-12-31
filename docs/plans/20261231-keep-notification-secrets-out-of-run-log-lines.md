@@ -132,14 +132,14 @@ Rule: a test uses its own new folder from `mktemp -d` and never deletes or write
 
 Rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] In `driver.md`, describe the filter near "Runner Lines". Correct the sentence that says `output.log` holds the full CLI output.
-- [ ] In `AGENTS.md`, add the rule: runner text reaches the log, the buffer and the scanners only through `notify.LogFilter`.
-- [ ] Remove the backlog item of the notification secrets with `git rm`, and remove its index line.
-- [ ] Remove the link to that item from the Telegram notifier item.
-- [ ] Add one backlog item with its index line: `decidejob.known_secrets` does not read the folder of `--config-dir`.
-- [ ] Raise the plugin version from 2.27.0 to 2.27.1 in both manifests, in each `SKILL.md` and in `README.md`.
-- [ ] In `plugin/README.md`, set 2.27.1 in the "Status" line and add the section "What Is New in 2.27.1".
-- [ ] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. Both must pass before task 4.
+- [x] In `driver.md`, describe the filter near "Runner Lines". Correct the sentence that says `output.log` holds the full CLI output.
+- [x] In `AGENTS.md`, add the rule: runner text reaches the log, the buffer and the scanners only through `notify.LogFilter`.
+- [x] Remove the backlog item of the notification secrets with `git rm`, and remove its index line.
+- [x] Remove the link to that item from the Telegram notifier item.
+- [x] Add one backlog item with its index line: `decidejob.known_secrets` does not read the folder of `--config-dir`.
+- [x] Raise the plugin version from 2.27.0 to 2.27.1 in both manifests, in each `SKILL.md` and in `README.md`.
+- [x] In `plugin/README.md`, set 2.27.1 in the "Status" line and add the section "What Is New in 2.27.1".
+- [x] Run `python3 scripts/validate_plugins.py` and `python3 scripts/run_tests.py`. Both must pass before task 4.
 
 ### Task 4: Verify acceptance criteria
 

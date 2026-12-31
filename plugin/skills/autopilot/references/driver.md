@@ -184,7 +184,8 @@ Always run `plan` and `run` from the repository root.
 
 Sessions live in `~/.local/state/autopilot/sessions/<id>/`
 (`%LOCALAPPDATA%\autopilot` on Windows, `AUTOPILOT_STATE_DIR` to override):
-`output.log` holds the full CLI output across attempts, `draft.md` the latest
+`output.log` holds the CLI output across attempts, with `[hidden]` in place of
+each notification secret ("Secrets in Runner Output"), `draft.md` the latest
 plan or design draft as printed by the runner, and `draft-problems.md` the
 format problems of the latest design draft, when the runner prints some.
 Flows live in `<state>/flows/<flow>/`.
@@ -4763,6 +4764,33 @@ alone on the next line. The settled rule (question 9 of the epic
 | `COLUMNS` | `wrap_width` reads `COLUMNS` from the environment that the supervisor gives to the runner, not from its own `os.environ` |
 | Known limit | An unwrapped agent line that starts like a runner line (`ERROR: test_x` of unittest output) cannot be told apart. It is a backlog item (`20261209-autopilot-agent-error-line-false-update.md`) |
 
+### Secrets in Runner Output
+
+ralphex sends the notifications of a run itself. A failed send prints a warning
+with the request URL. That URL can be a webhook URL, or a Telegram URL with the
+bot token. So the supervisor writes `[hidden]` in place of each notification
+secret when it reads the runner output.
+
+```
+runner stdout+stderr ─► reader() ─► notify.LogFilter ◄── notify_* secrets of the runner configs
+                                         │
+               ┌─────────────────────────┼──────────────────────────┐
+               ▼                         ▼                          ▼
+          output.log                    buf                   line scanners
+     (wait, diagnosis text)      (prompts, drafts)       (events, errors, report)
+```
+**Note:** all runner text has one entry point, and the filter is there. So each
+later reader gets clean text.
+
+| Rule | Detail |
+|---|---|
+| Sources | The `notify_*` keys of the global config (the folder of `--config-dir` when the run has it), and of `.ralphex/config` of the repository and of the launch folder. The supervisor reads them again for each attempt. A file that it cannot read adds nothing |
+| Earlier attempts | A supervisor keeps the secrets of all its attempts in memory, so a changed config shows no old secret. It saves none of them |
+| Values | The values of the secret keys, their parts and their login forms. Not a value shorter than 6 characters, and not a plain word of a webhook path or query value (`services`): each would hide normal text. The full URL stays hidden |
+| Forms | Raw, URL-quoted, as `repr` writes it and base64, each also with `/` written as `\/`. The letter case does not count |
+| A split secret | The filter holds back only the end of a read that can be the start of a secret. At the end of the output, it gives all the text |
+| Not covered | A secret of another key (an agrouter `api_key`), a line that was saved before, a run whose supervisor started before the upgrade, the progress file of ralphex, a form that the list does not hold, and a password with spaces that wrapped agent text splits over two lines |
+
 ## The CI Wait
 
 The conductor reads the checks of the pull or merge request of a story, with no
@@ -5920,7 +5948,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `configfile.py` | the atomic write of a config file of the user (`write_atomic`): it keeps a link, the mode and the ACLs; with `private`, a new or empty file gets mode 0600 and a missing folder mode 0700 |
 | `userconfig.py` | lines in a config of the user: the new text (`planned`: from the template, activated in place or inserted) and its write (`apply`), the line to edit (`line_of`) and the editor command |
 | `classifier.py` | the classifier of agrouter: the provider and its source, the key state (never a key value), the config lines of a provider and the settings that a repository config must not have (`repo_classifier_keys`) |
-| `notify.py` | the notification channels of ralphex: the needed values, the effective values of the global and repository files, the channels that are on (never a value), the settings that stop every run (`stoppers`), and the test message of each channel, with every secret and URL removed from its error |
+| `notify.py` | the notification channels of ralphex: the needed values, the effective values of the global and repository files, the channels that are on (never a value), the settings that stop every run (`stoppers`), and the test message of each channel, with every secret and URL removed from its error; `log_secrets` and `LogFilter` take the notification secrets out of the runner output |
 | `toolcheck.py` | the safe check of one tool entry from a repository (`check`): the rules for untrusted text, a lookup that never starts a file of the repository or the current folder, also not through a link (`repo_only`), `starts`, the installed versions and `fits`, the install command of the package manager, and the run of a program with a time limit that ends its whole process tree (`run_bounded`) |
 | `tools.py` | the three tool groups of `tools` (`report`): the autopilot tools, the agents with `gh` or `glab`, and the repository list (`read_list`); which tool is needed, the install commands and the logins; every check goes through `toolcheck` |
 | `gate.py` | the setup gate: the local items that new work needs (`required_items`: runner, router, Git, Python, an agent CLI, the classifier key, the place of the classifier settings, the repository configs, the notification settings, the required config changes `config:<id>`), each with `item`, `text` and `fix`; it starts no process. The refusal of new work (`require_ready`). The one item of an epic, kept out of `required_items`: `epic_runner` (`epic_items`, from the version record of the runner of this process: a version process starts only when the record is missing), and its refusal (`epic_refusal`, `require_epic`). The items from the results of a caller (`login_items`, `broken_tool_items`, `repo_tool_items`, `host_cli_items`), the readable secret files and the setup case (`setup_case`). When the router is needed (`router_needed`, `routes_through_router`) and which repository configs exist (`repo_config_states`). The settings of one request (`effective_config`, `config_paths`, `flag_value`) |
