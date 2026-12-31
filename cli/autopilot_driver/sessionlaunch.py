@@ -11,7 +11,11 @@
 Note: two commands can finish the launch of one session: the command of the user, and the conductor
 after a kill. The second one waits for the flow lock and then finds the pid of the first one.
 
-Layer: it imports `account`, `common`, `flowreopen`, `flows`, `hostenv`, `jobs` and `watchdogjob`.
+A report model (kind `report`) is no new work: its launch opens no flow. A published SIMPLE flow counts
+as ended before its close, and the model starts there. In a `done` flow it does not start.
+
+Layer: it imports `account`, `common`, `decidelaunch`, `flowreopen`, `flows`, `hostenv`, `jobs` and
+`watchdogjob`.
 """
 import contextlib
 import os
@@ -20,9 +24,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import account, common, flowreopen, hostenv, jobs, watchdogjob
+from . import account, common, decidelaunch, flowreopen, hostenv, jobs, watchdogjob
 from .common import die, log_decision, read_json, SCRIPT, write_json
-from .flows import FlowError, launch_problem, load_flow
+from .flows import DONE, FlowError, launch_problem, load_flow
 
 # how long a launch of a flow session may hold the flow lock until its supervisor registers
 REGISTER_WAIT_S = 60
@@ -131,8 +135,9 @@ def launch_supervisor(sdir, repo, flow):
     another launch of the session registered its supervisor while this one waited for the lock.
     """
     guarded = load_flow(flow) is not None
+    report = decidelaunch.is_report(read_json(sdir / 'session.json', {}) or {})
     # before the lock: no read of the final request comes under a lock
-    refusal = flowreopen.blocker(flow) if flowreopen.ended(flow) else None
+    refusal = flowreopen.blocker(flow) if not report and flowreopen.ended(flow) else None
     with launch_lock(flow) as held:
         st = read_json(sdir / 'state.json', {}) or {}
         if st.get('pid'):  # before the refusals: they remove the folder of the session
@@ -140,10 +145,12 @@ def launch_supervisor(sdir, repo, flow):
         if st.get('status') in ('failed', 'stopped'):  # the other launch failed, or a stop came
             die(f"the start of session {sdir.name} ended: {st.get('last_error') or st['status']}")
         problem = launch_problem(flow) or refusal
+        if report and (load_flow(flow) or {}).get('state') == DONE:
+            problem = f'flow {flow} is done: it needs no report model'
         if problem:
             drop_session(sdir, problem)
         # first: after a kill, the flow of an orphan supervisor is open
-        if flowreopen.ended(flow):  # read again: the flow can end while this waits for the lock
+        if not report and flowreopen.ended(flow):  # read again: the flow can end while this waits for the lock
             open_ended(sdir, flow, held)
         job = start_job(sdir, repo)
         common.crash_point('proc.supervisor.started')  # the supervisor runs on: an orphan

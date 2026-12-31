@@ -24,13 +24,13 @@ Rules:
   output of a tool.
 - The module reads and writes the flow log only (`common.log_decision`). It has no state of its own.
 
-Layer: it imports `common` only; `conductepic`, `conductepicend`, `flowwatch`, `flowcmd`, `recover` and
-`termhead` import it.
+Layer: it imports `common` only; `conductepic`, `conductepicend`, `flowwatch`, `flowcmd`, `recover`,
+`reportmodel` and `termhead` import it.
 """
 from . import common
 
-FINAL, BASE, CONFLICT, CHECKS, READY, WAITING = (
-    'final-checks', 'base-merged', 'conflict-fixed', 'checks-fixed', 'ready', 'waiting')
+FINAL, BASE, CONFLICT, CHECKS, READY, WAITING, REPORT = (
+    'final-checks', 'base-merged', 'conflict-fixed', 'checks-fixed', 'ready', 'waiting', 'report')
 STAGE = 'final checks'  # the name of the stage while the flow is not done
 USER = 'user'  # the ref of a `final-checks` line that says only the user can act now
 MARK = '◆'  # the start of an update line
@@ -43,6 +43,7 @@ LINES = {
     CHECKS: ('checks corrected', 'the checks of the epic are corrected'),
     READY: ('ready to merge', 'the final pull request is ready to merge'),
     WAITING: ('waiting for the host', 'the final pull request waits for the host'),
+    REPORT: ('explanation of the changes', 'a model writes the explanation for the final report'),
 }
 REASON_LIMIT = 200  # characters of a reason in a line
 
@@ -67,9 +68,10 @@ def entries(flow):
     return [d for d in common.read_jsonl(common.flow_dir(flow) / 'decisions.jsonl') if known(d)]
 
 
-def last(found):
-    """The newest news line of `found` (log entries of any kind), or None."""
-    lines = [d for d in found or () if known(d)]
+def last(found, request=False):
+    """The newest news line of `found` (log entries of any kind), or None. request: only a line that
+    says something about the final request, so not the start of the report model."""
+    lines = [d for d in found or () if known(d) and not (request and d['epic_stage'] == REPORT)]
     return lines[-1] if lines else None
 
 

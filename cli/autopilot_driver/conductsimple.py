@@ -61,7 +61,8 @@ Rules of the publish:
 - A publish follows the retry rule (`publishretry`): a temporary error gets new tries. A refused
   publish asks one driver question. With no network it asks nothing (`offline`), and a later
   pass tries again, until `network_wait` is over. Its problem names the run branch (`by_hand`).
-- `close` ends the flow after the publish, when no session of it is live. Before that, the request
+- `close` ends the flow after the publish, when no session of it is live. The report model comes first
+  (`reportmodel.step`), but not in a flow that the user ended. Then the request
   gets its draft state and its list of open problems (`flowend.settle`). A kill between
   these steps leaves the flow open, and the next pass does the rest with no second publish. A flow
   that the user ended with `AP publish` gets this too, while its record is open (`conductor`).
@@ -76,8 +77,8 @@ Layer: it imports `changeapply`, `changecheck`, `changerun`, `changes`, `common`
 `conductheal`, `conductprompt`, `conductpush`, `conductrec`, `conductstart`, `conductstory`,
 `control`, `decide`,
 `flowdone`, `flowend`, `flowreopen`, `flows`, `guard`, `layout`, `place`, `publish`, `publishretry`,
-`questions`, `remotes`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`. `conductor` and
-`simpleend` import it.
+`questions`, `remotes`, `reportmodel`, `runcmd`, `simpledecide`, `simpleexplain` and `simplestory`.
+`conductor` and `simpleend` import it.
 """
 import contextlib
 import functools
@@ -89,8 +90,8 @@ import sys
 from . import (
     changeapply, changecheck, changerun, changes, common, conductend, conductfail, conductheal,
     conductprompt, conductpush, conductrec, conductstart, conductstory, control, decide, flowdone,
-    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, runcmd,
-    simpledecide, simpleexplain, simplestory)
+    flowend, flowreopen, flows, guard, layout, publish, publishretry, questions, remotes, reportmodel,
+    runcmd, simpledecide, simpleexplain, simplestory)
 from .place import run_work
 from .simplestory import given_plan, SIMPLE_ID
 
@@ -474,17 +475,19 @@ def run_after(flow, info):
 
 def close(conductor):
     """End the published flow, then the record: the result `done`. None while a session of the flow
-    lives, or its request waits for a write: the next pass tries again."""
+    lives, its report model writes, or its request waits for a write: the next pass tries again."""
     flow = conductor.flow
     info = flows.load_flow(flow) or {}
     is_open = info.get('state') != flows.DONE  # else `AP publish` of the user ended it
     if is_open:
-        live = flowdone.live_sessions(flow)
+        live = reportmodel.others(flow)
         if live:  # no write of flow.json in each pass
             simpledecide.note_once(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
             return None
         if run_after(flow, info):
             return None  # its result decides about the request
+        if not reportmodel.step(flow):
+            return None
     why = PUBLISHED if info.get('publish') else NO_REQUEST
     if not flowend.settle(flow, published=why if is_open else None):
         return None

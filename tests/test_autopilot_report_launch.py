@@ -24,7 +24,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (no state mirror, no watchdog and no report model in tests)
 import autopilot_route  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    capabilities, common, decidelaunch, flows, reportlaunch, routing, supervisor, wake, watchdogjob)
+    capabilities, common, decidelaunch, flowcmd, flowdone, flows, procinfo, reportlaunch, reportmodel,
+    routing, sessions, supervisor, wake, watchdogjob)
 import test_autopilot  # noqa: E402  (a module import: its tests do not run twice)
 import test_autopilot_guard as guards  # noqa: E402
 import test_autopilot_resume_kill as resume_kill  # noqa: E402
@@ -305,8 +306,19 @@ print(json.dumps({'session': sid, 'target': found['target']}))
 """
 
 
-class Runs(resume_kill.SupervisorKilled):
-    """One attempt of the fake model under a real supervisor."""
+# a child that makes one step of the report model, as the conductor does: argv flow, input, and a file in
+# the place of the driver that the supervisor would run
+STEP = """import sys
+sys.path.insert(0, sys.argv[1])
+from autopilot_driver import reportinput, reportmodel, sessionlaunch
+sessionlaunch.SCRIPT = (sys.argv[4:] or [sessionlaunch.SCRIPT])[0]
+reportinput.build = lambda info: {'text': sys.argv[3], 'commit': 'a' * 40, 'counts': {'stories': 1}}
+print(reportmodel.step(sys.argv[2]))
+"""
+
+
+class ModelCase(resume_kill.SupervisorKilled):
+    """A flow, and a fake model under a real supervisor."""
 
     def setUp(self):
         super().setUp()
@@ -332,6 +344,11 @@ class Runs(resume_kill.SupervisorKilled):
         found = json.loads(res.stdout.strip().splitlines()[-1])
         return self.state / 'sessions' / found['session'], found['target']
 
+    def files(self, folder):
+        """The files with a text that is not clean: the input and the answer."""
+        return {path.name for path in (self.dir / 'input.txt', folder / reportlaunch.ANSWER,
+                                       common.flow_dir(self.id) / reportmodel.INPUT) if path.exists()}
+
     def assert_clean(self, folder):
         """The run left no work folder, and no state file holds the error output of the model."""
         self.wait(lambda: not list(self.temp.glob('ap-report-*')), 'the work folder goes')
@@ -343,6 +360,11 @@ class Runs(resume_kill.SupervisorKilled):
         self.assertIn('===== autopilot report model ', log)
         self.assertNotIn(ANSWER, log)
 
+
+
+class Runs(ModelCase):
+    """One attempt of the model."""
+
     def test_the_model_reads_its_prompt_in_an_empty_folder_and_has_no_tools(self):
         folder, target = self.start_report()
         st = self.ends(folder, 'done')
@@ -352,6 +374,7 @@ class Runs(resume_kill.SupervisorKilled):
         self.assertEqual(Path(run['cwd']).parent, self.temp)
         self.assertEqual([n for n in run['env'] if n.startswith('AUTOPILOT_')], [])
         self.assertEqual((folder / reportlaunch.ANSWER).read_text(encoding='utf-8').strip(), ANSWER)
+        self.assertEqual(self.files(folder), {reportlaunch.ANSWER})  # the driver takes it
         if os.name != 'nt':
             self.assertEqual((folder / reportlaunch.ANSWER).stat().st_mode & 0o777, 0o600)
         kinds = [e['kind'] for e in common.read_jsonl(folder / 'events.jsonl')]
@@ -366,13 +389,22 @@ class Runs(resume_kill.SupervisorKilled):
         folder, _ = self.start_report('fail')
         self.assertEqual(self.ends(folder, 'failed')['last_error'], 'exit code 3')
         self.assertIn('===== exit code 3 =====', (folder / 'output.log').read_text(encoding='utf-8'))
+        self.assertEqual(self.files(folder), set())
         self.assert_clean(folder)
 
     def test_a_slow_model_ends_at_its_time_limit(self):
         folder, _ = self.start_report('slow', timeout_s=3)
         self.assertEqual(self.ends(folder, 'failed')['last_error'], 'timeout')
         self.assertTrue(all(self.gone(run) for run in self.starts()))
+        self.assertEqual(self.files(folder), set())
         self.assert_clean(folder)
+
+    def test_a_stop_deletes_the_input_and_the_answer(self):
+        folder, _ = self.start_report('slow')
+        self.wait(self.starts, 'the model starts')
+        self.cli('stop', folder.name)
+        self.ends(folder, 'stopped')
+        self.assertEqual(self.files(folder), set())
 
     @unittest.skipIf(os.name == 'nt', 'a script with an interpreter line')
     def test_a_launcher_never_runs_a_program_of_the_repository(self):
@@ -387,6 +419,89 @@ class Runs(resume_kill.SupervisorKilled):
         self.ends(folder, 'done')
         self.assertEqual([run['argv'][1:] for run in self.starts()], [[*FLAGS, target]])
         self.assertFalse(mark.exists())
+
+
+class Step(ModelCase):
+    """`reportmodel` with a real supervisor. Each step of the conductor is a new process."""
+
+    def step(self, *driver, crash=None):
+        """One step; what it says about the end: may the flow close?"""
+        res = kill.run_process([sys.executable, '-c', STEP, str(kill.SCRIPTS), self.id, PROMPT, *driver],
+                               self.state, crash, cwd=self.repo, env=self.env, timeout=self.CLI_S)
+        self.assertEqual(res.returncode, 137 if crash else 0, kill.explain(res))
+        return None if crash else {'True': True, 'False': False}[res.stdout.split()[-1]]
+
+    def begin(self, mode, crash=None):
+        """The session folder of the model that a step started."""
+        self.env['FAKE_REPORT_MODE'] = mode
+        self.assertFalse(self.step(crash=crash))
+        self.wait(self.starts, 'the model starts')
+        return self.state / 'sessions' / self.record()['session']
+
+    def record(self):
+        return flows.load_flow(self.id)[flowdone.EXPLANATION]
+
+    def assert_over(self, folder, state, reason):
+        """The model is over, with no process and no file of it, and nothing starts it again."""
+        rec = self.record()
+        self.assertEqual((rec['state'], rec['reason'], self.files(folder)), (state, reason, set()))
+        self.assertTrue(all(self.gone(run) for run in self.starts()))
+        self.assertEqual((common.flow_dir(self.id) / reportmodel.TEXT).exists(), state == 'saved')
+        self.assertTrue(self.step())
+        self.assertEqual(len(self.starts()), 1)
+
+    def test_a_conductor_that_dies_after_the_launch_loses_no_text(self):
+        folder = self.begin('ok', crash='report.launched')
+        self.ends(folder, 'done')
+        self.assertTrue(self.step())
+        self.assertEqual(self.starts()[0]['input'], PROMPT)
+        self.assertEqual((common.flow_dir(self.id) / reportmodel.TEXT).read_text(encoding='utf-8'),
+                         ANSWER + '\n')
+        self.assert_over(folder, 'saved', None)
+
+    def test_a_failed_launch_leaves_no_file(self):
+        self.env['FAKE_REPORT_MODE'] = 'ok'
+        self.assertTrue(self.step(str(self.dir / 'no-driver.py')))
+        rec = self.record()
+        self.assertEqual((rec['state'], rec['reason'], self.starts()), ('none', 'launch', []))
+        self.assertEqual(self.files(self.state / 'sessions' / rec['session']), set())
+
+    def lose(self, folder, spawning=False):
+        """The supervisor dies, and the model lives on. spawning: before it saved the pid."""
+        self.wait(lambda: self.st(folder).get('child_pid'), 'the pid is saved')
+        self.kill_supervisor(folder)
+        if spawning:
+            common.write_json(folder / 'state.json', dict(
+                self.st(folder), child_pid=None, child_token=None, spawning=True))
+        self.assertEqual(self.files(folder), {reportmodel.INPUT, reportlaunch.ANSWER})
+
+    def test_a_model_with_no_supervisor_stops_before_the_end(self):
+        folder = self.begin('slow')
+        self.lose(folder)
+        self.assertTrue(self.step())
+        self.assert_over(folder, 'none', 'lost')
+
+    @unittest.skipIf(procinfo.process_list() is None, 'no process list')
+    def test_a_model_of_no_recorded_pid_is_found_by_its_identifier(self):
+        folder = self.begin('slow')
+        self.lose(folder, spawning=True)
+        self.assertTrue(self.step())
+        self.assert_over(folder, 'none', 'lost')
+
+    def test_flow_stop_ends_a_model_with_no_supervisor_first(self):
+        folder = self.begin('slow')
+        self.lose(folder)
+        self.assertFalse(self.st(folder)['status'] in sessions.ENDED)
+        real, seen = flowdone.owe_line, []
+
+        def stopped(info):
+            seen.append(self.gone(self.starts()[0]))
+            real(info)
+        with mock.patch.object(flowdone, 'owe_line', stopped):
+            self.assertEqual(flowcmd.stop_flow(self.id)['state'], 'stopped')
+        self.assertEqual(seen, [True])  # the model ended before the flow was `stopped`
+        rec = self.record()
+        self.assertEqual((rec['state'], rec['reason'], self.files(folder)), ('none', 'stopped', set()))
 
 
 if __name__ == '__main__':

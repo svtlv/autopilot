@@ -25,6 +25,10 @@ chat.
 | Standard error  | output.log                          | nowhere: it can hold a secret             |
 
 Note: the output of a report model is not clean yet, so output.log gets only fixed lines about it.
+
+The input file and `answer.txt` stay only while the driver needs them. Before the supervisor saves the
+end status of a report model, it deletes the input file. It also deletes `answer.txt` when the exit
+code is not 0. The rest is the work of `reportmodel`.
 """
 import contextlib
 import os
@@ -153,6 +157,8 @@ class DecisionMixin:
 
     def end_decision(self, status, error):
         """Write the end status and the `decision-end` event (fixed text only)."""
+        if decidelaunch.is_report(self.meta):
+            self.delete_texts(status)  # first: with this status, nobody looks for them again
         self.state.update(status=status, waiting=None, ended=now())
         if error:
             self.state['last_error'] = error
@@ -161,6 +167,13 @@ class DecisionMixin:
                 self.log.flush()
         self.event('decision-end', decision=self.model_name(), status=status,
                    **({'error': error} if error else {}))
+
+    def delete_texts(self, status):
+        """Delete what holds text that is not clean, and that nobody reads after this end."""
+        answer = [] if status == 'done' else [self.sdir / reportlaunch.ANSWER]
+        for path in (self.meta.get('input'), *answer):
+            with contextlib.suppress(OSError):
+                os.unlink(path or '')
 
     def model_name(self):
         """What the events name: the ref of the decision, or `report`."""

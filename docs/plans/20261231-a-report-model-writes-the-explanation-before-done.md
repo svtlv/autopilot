@@ -202,43 +202,43 @@ The input file and `answer.txt` hold text that is not clean. So they stay only w
 
 A record that is `running` keeps its files until `step()` runs. This applies when the conductor was lost, and in a paused flow before `flow resume`. With exit code 0, `step()` cleans and saves the answer, then calls `discard`. In a paused flow, the supervisor deletes the input file, and `answer.txt` stays until `step()` or `flow stop`.
 
-- [ ] keep the record in the field `explanation` of `flow.json`: end number, session, state (`running`, `saved`, `none`, `dropped`), reason word, commit, start time, limit, route and later corrections
-- [ ] `step()` returns False while the model runs, and True when the step is over
-- [ ] save the reserved session id before the launch, and launch with `sessions.launch_reserved`, so a new conductor starts no second model
-- [ ] start no model in a held flow, after a stop answer, or with no code changes
-- [ ] remove `explanation.md` of an earlier end when a new start begins
-- [ ] after the limit, or with a lost supervisor, stop the session with `sessionstop.stop` before the flow closes
-- [ ] add `reportmodel.watch(flow)` and call it on each active pass of the conductor, before each other step: it takes the result of an ended model, or stops a model that is over its limit or has no supervisor; it starts no model
-- [ ] for a supervisor that died in `spawning`, stop each process whose command line holds the identifier of the start; the orphan check of a `report` session matches the identifier alone, not the program path
-- [ ] on exit code 0, clean the answer and save only this text in `flows/<id>/explanation.md`
-- [ ] give the state `none` with a reason word, and write no `explanation.md`, for an answer over 64 KiB or an empty answer (also empty after the clean step)
-- [ ] give the state `none` with its reason word for each other end of the table
-- [ ] add `reportmodel.discard(flow)`: it deletes the input file and `answer.txt`, and a second call is safe
-- [ ] supervisor: delete the input file at each end of the model; delete `answer.txt` too after a non-zero exit, a time limit or a stop
-- [ ] `step()`: call `discard` after it writes the final state, also after a failed launch and a lost supervisor
-- [ ] `flow stop` and `flow done`: call `discard` after the model stopped
-- [ ] `flow stop` and `flowcmd.settle_stop`: stop each `report` child that lives, also with a dead supervisor, before the flow becomes `stopped`
-- [ ] a new conductor: call `discard` at its start only when the record is `saved` or `none`, or when there is no record
-- [ ] for a record that is `running`, do not call `discard` at the start: `step()` runs first and takes the result
-- [ ] the end pass (`endpass.end_here`) and `conductgiveup.end` for a lost conductor: stop the model, also with a dead supervisor, write `none` and call `discard` before the close
-- [ ] new work (`flowreopen.reopen`): the write that opens the flow marks the record `dropped`; `watch` then stops the model, calls `discard`, deletes `explanation.md` (`common.on_removed` first) and removes the record
-- [ ] keep the record across `flow pause`, `flow stop` and `flow resume`: the same end gets no second start
-- [ ] add `explanation.md` to `mirror.MIRRORED`; do not add the input file or `answer.txt`
-- [ ] at each pass before a close, record the commits after the described commit (`git log --first-parent`) as later corrections
-- [ ] call the step before the last look (`conductepicend.ready`), and before the close in `finish`, `conductgiveup.end` (not the end pass) and `conductsimple.close`
-- [ ] write one news line of the epic gate when the model starts
-- [ ] write tests: one start for each end, time limit before the close, conductor restart at each step of the start, failure, slow model, each end of answer 6
-- [ ] test that both files are gone after success, non-zero exit, time limit, lost supervisor, flow stop and failed launch
-- [ ] test a kill before the delete: a new conductor and the end pass remove the files; a new conductor keeps the files of a running model
-- [ ] test that the model ends with exit code 0 and then a new conductor starts, also after `flow resume`: the text is saved, with no second start
-- [ ] test a supervisor kill during `spawning`: the driver finds the fake CLI by its identifier and stops it before the close
-- [ ] test a lost supervisor and then a change that the gate sees: the next pass stops the model
-- [ ] test `flow stop` with a dead supervisor and a live fake CLI: the CLI stops before the flow is `stopped`
-- [ ] test a kill after the fake CLI exits with code 0 and before the conductor saves: each end pass path removes `answer.txt`
-- [ ] test that a queued story removes the record and `explanation.md`, and that a pause and a resume keep them
-- [ ] test an empty answer and an answer over 64 KiB: state `none`, the reason word and no `explanation.md`
-- [ ] each test uses its own new folder
-- [ ] run the unit run and the changed slow test files - must pass before task 5
+- [x] keep the record in the field `explanation` of `flow.json`: end number, session, state (`running`, `saved`, `none`, `dropped`), reason word, commit, start time, limit, route and later corrections
+- [x] `step()` returns False while the model runs, and True when the step is over
+- [x] save the reserved session id before the launch, and launch with `sessions.launch_reserved`, so a new conductor starts no second model
+- [x] start no model in a held flow, after a stop answer, or with no code changes
+- [x] remove `explanation.md` of an earlier end when a new start begins
+- [x] after the limit, or with a lost supervisor, stop the session with `sessionstop.stop` before the flow closes
+- [x] add `reportmodel.watch(flow)` and call it on each active pass of the conductor, before each other step: it takes the result of an ended model, or stops a model that is over its limit or has no supervisor; it starts no model
+- [x] for a supervisor that died in `spawning`, stop each process whose command line holds the identifier of the start; the orphan check of a `report` session matches the identifier alone, not the program path
+- [x] on exit code 0, clean the answer and save only this text in `flows/<id>/explanation.md`
+- [x] give the state `none` with a reason word, and write no `explanation.md`, for an answer over 64 KiB or an empty answer (also empty after the clean step)
+- [x] give the state `none` with its reason word for each other end of the table
+- [x] add `reportmodel.discard(flow)`: it deletes the input file and `answer.txt`, and a second call is safe
+- [x] supervisor: delete the input file at each end of the model; delete `answer.txt` too after a non-zero exit, a time limit or a stop
+- [x] `step()`: call `discard` after it writes the final state, also after a failed launch and a lost supervisor
+- [x] `flow stop` and `flow done`: call `discard` after the model stopped
+- [x] `flow stop` and `flowcmd.settle_stop`: stop each `report` child that lives, also with a dead supervisor, before the flow becomes `stopped`
+- [x] a new conductor: call `discard` at its start only when the record is `saved` or `none`, or when there is no record
+- [x] for a record that is `running`, do not call `discard` at the start: `step()` runs first and takes the result
+- [x] the end pass (`endpass.end_here`) and `conductgiveup.end` for a lost conductor: stop the model, also with a dead supervisor, write `none` and call `discard` before the close
+- [x] new work (`flowreopen.reopen`): the write that opens the flow marks the record `dropped`; `watch` then stops the model, calls `discard`, deletes `explanation.md` (`common.on_removed` first) and removes the record
+- [x] keep the record across `flow pause`, `flow stop` and `flow resume`: the same end gets no second start
+- [x] add `explanation.md` to `mirror.MIRRORED`; do not add the input file or `answer.txt`
+- [x] at each pass before a close, record the commits after the described commit (`git log --first-parent`) as later corrections
+- [x] call the step before the last look (`conductepicend.ready`), and before the close in `finish`, `conductgiveup.end` (not the end pass) and `conductsimple.close`
+- [x] write one news line of the epic gate when the model starts
+- [x] write tests: one start for each end, time limit before the close, conductor restart at each step of the start, failure, slow model, each end of answer 6
+- [x] test that both files are gone after success, non-zero exit, time limit, lost supervisor, flow stop and failed launch
+- [x] test a kill before the delete: a new conductor and the end pass remove the files; a new conductor keeps the files of a running model
+- [x] test that the model ends with exit code 0 and then a new conductor starts, also after `flow resume`: the text is saved, with no second start
+- [x] test a supervisor kill during `spawning`: the driver finds the fake CLI by its identifier and stops it before the close
+- [x] test a lost supervisor and then a change that the gate sees: the next pass stops the model
+- [x] test `flow stop` with a dead supervisor and a live fake CLI: the CLI stops before the flow is `stopped`
+- [x] test a kill after the fake CLI exits with code 0 and before the conductor saves: each end pass path removes `answer.txt`
+- [x] test that a queued story removes the record and `explanation.md`, and that a pause and a resume keep them
+- [x] test an empty answer and an answer over 64 KiB: state `none`, the reason word and no `explanation.md`
+- [x] each test uses its own new folder
+- [x] run the unit run and the changed slow test files - must pass before task 5
 
 ### Task 5: The explanation in the report, and whole flows
 

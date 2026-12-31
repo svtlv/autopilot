@@ -11,12 +11,16 @@ supervisor can leave a runner with no recorded pid (`spawning`), and a launch ca
     its state is lost, so no record names its processes: the process list has no supervisor and no
                                      runner of it ──► ENDED
 
+A report model has one more step: before that check, each process whose command line holds the
+identifier of its start is stopped (`end_report`). The identifier is a random UUID, so no other process
+has it. A runner of a story has no such mark: the driver only refuses for it.
+
 Note: an error of FAILED means that the session can still run. The caller starts no replacement then.
 A lost state gives this error only while a process of the session can run, or while its `session.json`
 is lost too: so a caller does not wait for ever for a session that is over.
 
-`conductheal.stop_old` stops the old sessions of a story with it, and `decidelost` the old models of a
-decision whose record is lost. `placeuse.end_finished` ends a session whose result is saved, because
+`conductheal.stop_old` stops the old sessions of a story with it, `reportmodel` its report model, and
+`decidelost` the old models of a decision whose record is lost. `placeuse.end_finished` ends a session whose result is saved, because
 it holds a merged worktree.
 
 Layer: it imports `common`, `control`, `decidelaunch`, `flows`, `guard`, `procinfo`,
@@ -68,13 +72,27 @@ def refuse_live_child(folder, st):
                               f'(process {child})')
 
 
+def end_report(meta):
+    """Stop each process whose command line holds the identifier of this report model."""
+    for pid, command in procinfo.process_list() or ():
+        if control.runs_session(command, meta):
+            common.kill_tree(pid)
+
+
+def refuse_runner(folder):
+    """FlowError while a process runs the command of the session. A report model is stopped first."""
+    meta = common.read_json(folder / 'session.json', {}) or {}
+    if decidelaunch.is_report(meta):
+        end_report(meta)
+    control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
+
+
 def refuse_orphan(folder, st):
     """FlowError while the supervisor of a session died as it started the runner (`spawning`, no
     live supervisor): no pid is recorded, so a stop reports success with that runner alive.
     The orphan check refuses while a process runs the command of the session."""
     if unrecorded(st):
-        meta = common.read_json(folder / 'session.json', {}) or {}
-        control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
+        refuse_runner(folder)
 
 
 def refuse_unknown(folder):
@@ -91,7 +109,7 @@ def refuse_unknown(folder):
     if found is None or any('_supervise' in command and folder.name in command
                             for _, command in found):
         raise flows.FlowError(f'{unknown}, and its supervisor can still run')
-    control.refuse_unrecorded_runner(folder, decidelaunch.orphan_view(meta))
+    refuse_runner(folder)
 
 
 def registering(newest, st):

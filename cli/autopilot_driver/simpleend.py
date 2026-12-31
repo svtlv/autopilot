@@ -25,14 +25,14 @@ Rules:
   stops a session.
 
 Layer: it imports `changeresume`, `common`, `conductend`, `conductfail`, `conductgiveup`, `conductheal`,
-`conductrec`, `conductsimple`, `conductstory`, `endpass`, `flowend`, `flows`, `guard`, `publishretry` and
-`simplestory`. Only `conductor` imports it.
+`conductrec`, `conductsimple`, `conductstory`, `endpass`, `flowend`, `flows`, `guard`, `publishretry`,
+`reportmodel` and `simplestory`. Only `conductor` imports it.
 """
 import functools
 
 from . import (
     changeresume, common, conductend, conductfail, conductgiveup, conductheal, conductrec,
-    conductsimple, conductstory, endpass, flowend, flows, guard, publishretry)
+    conductsimple, conductstory, endpass, flowend, flows, guard, publishretry, reportmodel)
 from .simplestory import SIMPLE_ID
 
 note = conductsimple.note
@@ -43,9 +43,13 @@ def end(conductor, rec, info):
     wait for a publish. A run that the owner started since then carries the work on, so the
     conductor follows it: the end would stop it. In the end pass no conductor follows it."""
     flow, story = conductor.flow, conductrec.story(rec, SIMPLE_ID)
+
+    def finish(given, *writes):
+        return conductgiveup.end(conductor, given, functools.partial(
+            reportmodel.around, flow, functools.partial(*writes)))
     if endpass.is_lost(rec['given_up']):
         given = lost_run(flow, story, rec['given_up'])
-        return conductgiveup.end(conductor, given, functools.partial(lost_writes, flow, given['run']))
+        return finish(given, lost_writes, flow, given['run'])
     session = story['run_session']
     newer = conductfail.newer_run(flow, SIMPLE_ID, session) if session else None
     if newer and conductheal.state_of(newer).get('pid'):  # else its start failed: no work goes on
@@ -57,8 +61,7 @@ def end(conductor, rec, info):
         note(flow, f'the conductor follows the run {newer} of the flow',
              f'it started after the run {session}, so the flow does not end now')
         return None
-    return conductgiveup.end(conductor, rec['given_up'],
-                             functools.partial(last_writes, flow, story, info))
+    return finish(rec['given_up'], last_writes, flow, story, info)
 
 
 def last_writes(flow, story, info):

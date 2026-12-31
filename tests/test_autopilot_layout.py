@@ -88,7 +88,7 @@ SUPERVISOR_METHODS = {
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
     'decision': ['run_model', 'decide_env', 'run_decide', 'run_report', 'report_streams',
-                 'start_decision', 'one_attempt', 'end_decision', 'model_name'],
+                 'start_decision', 'one_attempt', 'end_decision', 'delete_texts', 'model_name'],
 }
 
 

@@ -35,12 +35,12 @@ Rules:
 Layer: it imports `common`, `conductanswer`, `conductasks`, `conductci`, `conductend`, `conductfix`,
 `conductgiveup`, `conductprompt`, `conductpush`, `conductrec`, `conductstop`, `epicdirty`,
 `epicready`, `epicstory`, `flowdone`, `flowend`, `flows`, `journal`, `mergedrequest`, `prhost`,
-`publishretry` and `retry`. `conductepic`, `conductepicend` and `conductepicpush` import it.
+`publishretry`, `reportmodel` and `retry`. `conductepic`, `conductepicend` and `conductepicpush` import it.
 """
 from . import (
     common, conductanswer, conductci, conductend, conductfix, conductgiveup, conductprompt,
     conductpush, conductrec, conductstop, epicdirty, epicready, epicstory, flowdone, flowend, flows,
-    journal, mergedrequest, prhost, publishretry, retry)
+    journal, mergedrequest, prhost, publishretry, reportmodel, retry)
 from .conductasks import (
     CI, EPIC_ASKS, EPIC_NO_PR, EPIC_PUBLISH, EPIC_USER, FINISH, MERGE, MERGED_PARTS, MERGED_REASON,
     TRY_AGAIN, UNPROVED, UNPROVED_REASON, epic_text)
@@ -152,8 +152,11 @@ def opened_by_hand(flow, info, saved):
 def finish(conductor, asked, q):
     """`Finish with no pull request`, the answer to the question q: True when the flow is `done` now,
     else None, and a later pass looks again. A timer answer of `epic-no-pr` closes only while no
-    publish runs, with no recorded request and no stopped publish (see the top)."""
+    publish runs, with no recorded request and no stopped publish (see the top). The report model comes
+    first."""
     flow = conductor.flow
+    if not reportmodel.step(flow):
+        return None
     if asked.get('why') != EPIC_NO_PR or conductrec.by_of(q) == 'user':
         return flowend.close(flow, FINISHED) or None
     try:

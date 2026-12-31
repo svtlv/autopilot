@@ -120,7 +120,7 @@ def epic_line(data):
 def epic_state(data):
     """` · ready to merge` when the gate found the final request ready, else ` · <the last news line
     of the gate>: <its reason>` (the reason says when only the user can act), else ''."""
-    shown = epicstage.view(epicstage.last(data.get('decisions')))
+    shown = epicstage.view(epicstage.last(data.get('decisions'), request=True))
     if not shown or shown['ready'] and data.get('final_hold'):  # a later read says no
         return ''
     if shown['ready']:
