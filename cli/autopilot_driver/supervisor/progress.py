@@ -1,11 +1,14 @@
-"""Plan progress: task starts and ends, steps, heartbeats, stalls and commits."""
+"""Plan progress: task starts and ends, steps, heartbeats, stalls and commits. Also the overlap check:
+does another live story change a file that the story of this session changes?"""
 import re
 import time
 from pathlib import Path
 
-from .. import agentproc, common, uncommitted
+from .. import agentproc, busfacts, common, decidelaunch, flows, simplestory, uncommitted
 from ..common import HEARTBEAT_S, now, STALL_S
 from ..events import DESIGN_MODES, model_how, model_label, steps_summary
+
+OVERLAP_S = 60  # between two overlap checks: each one starts a few Git processes
 
 
 def stop_label(index, count, title):
@@ -228,6 +231,22 @@ class ProgressMixin:
                 title=(self.state.get('tasks') or {}).get('current_task'),
                 section=self.state.get('section'))
         self.save()
+        self.check_overlap()  # last: a slow Git holds no news back
+
+    def check_overlap(self, force=False):
+        """Tell the story of this session, and each other live story, that they change the same file
+        (`busfacts.refresh`, which never raises): at most one time in OVERLAP_S, or now with force."""
+        flow = self.meta.get('flow')
+        if not flow or decidelaunch.is_report(self.meta):  # a report model changes no file
+            return
+        if not force and 0 <= now() - self.overlap_checked < OVERLAP_S:
+            return
+        # a decision model has no `step` (`decidelaunch.DROPPED`): its meta names the story
+        story = self.meta.get('story') if decidelaunch.is_decide(self.meta) \
+            else simplestory.story_of(flows.load_flow(flow), self.meta)
+        if story is not None:
+            busfacts.refresh(flow, str(story))
+        self.overlap_checked = now()  # after the read: a slow one gets a full break too
 
     def flush_done(self):
         """Say once that a finished task's commit did not show up within a minute.

@@ -123,17 +123,17 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 - Modify: `cli/autopilot_driver/busfacts.py`, `supervisor/progress.py`, `supervisor/core.py`, `supervisor/decision.py`, `tests/test_autopilot_busfacts.py`
 - Modify: `plugin/skills/autopilot/references/driver.md`, `docs/releases/v1.5.0.md`
 
-- [ ] `busfacts.refresh(flow, sid)`: call `sync`, then read the files of the live story again, write its live record and compare. It raises nothing.
-- [ ] `refresh` writes the live record under the bus lock of the flow (`busfacts.LOCK`). With this lock, it reads the records and `bus.json` again. It writes only for a live story.
-- [ ] A decision model session has no `step` in its meta (`decidelaunch.DROPPED`): its story is `meta['story']`. For each other session, the story is `step`, else `simple` in a SIMPLE flow, else none.
-- [ ] `check_overlap(force=False)` in the progress mixin calls `refresh` at most one time in 60 seconds.
-- [ ] Call it from `track_progress` and from the wait loop of a decision model. Force it at the end of an attempt.
-- [ ] A report model and a session with no flow do nothing.
-- [ ] Tests: a file that appears during a session gives the message with no stage change. Also test the interval, the report model, a story that is not live and a fix model of an epic story.
-- [ ] The live files now change while a session works. Update "The Message Bus" in `driver.md`, which says that the live record is written only at the start, at each stage and when the work place changes.
-- [ ] Update the `busfacts` docstring for the same rule.
-- [ ] Update the line of `docs/releases/v1.5.0.md` which says that `who` shows the files of the last stage change.
-- [ ] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot`: they must pass before task 4.
+- [x] `busfacts.refresh(flow, sid)`: call `sync`, then read the files of the live story again, write its live record and compare. It raises nothing.
+- [x] `refresh` writes the live record under the bus lock of the flow (`busfacts.LOCK`). With this lock, it reads the records and `bus.json` again. It writes only for a live story.
+- [x] A decision model session has no `step` in its meta (`decidelaunch.DROPPED`): its story is `meta['story']`. For each other session, the story is `step`, else `simple` in a SIMPLE flow, else none.
+- [x] `check_overlap(force=False)` in the progress mixin calls `refresh` at most one time in 60 seconds.
+- [x] Call it from `track_progress` and from the wait loop of a decision model. Force it at the end of an attempt.
+- [x] A report model and a session with no flow do nothing.
+- [x] Tests: a file that appears during a session gives the message with no stage change. Also test the interval, the report model, a story that is not live and a fix model of an epic story.
+- [x] The live files now change while a session works. Update "The Message Bus" in `driver.md`, which says that the live record is written only at the start, at each stage and when the work place changes.
+- [x] Update the `busfacts` docstring for the same rule.
+- [x] Update the line of `docs/releases/v1.5.0.md` which says that `who` shows the files of the last stage change.
+- [x] Run `python3 scripts/run_tests.py`, then `python3 -m unittest tests.test_autopilot`: they must pass before task 4.
 
 ### Task 4: Leave the files of another open flow
 

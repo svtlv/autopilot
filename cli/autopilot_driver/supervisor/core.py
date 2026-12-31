@@ -97,6 +97,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.head = None        # last commit already reported
         self.head_where = None  # the checkout self.head belongs to
         self.stalled = False
+        self.overlap_checked = 0  # the time of the last overlap check (check_overlap)
         self.findings = None    # plan review findings being read, None outside that block
         self.problems, self.problems_back = None, False  # scan_draft_problems
         self.epic_problems = None  # scan_epic_problems: None outside its list
@@ -345,6 +346,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         time.sleep(0.3)  # let the reader drain
         if self.check_loss(force=True, ended=self.proc.returncode == 0):
             return self.proc.returncode
+        self.check_overlap(force=True)  # the last files; first, so track_progress reads them no more
         self.track_progress()
         # a crashed attempt must not leave a pending task for the next attempt's first commit
         self.end_waits(fire_stop=False)

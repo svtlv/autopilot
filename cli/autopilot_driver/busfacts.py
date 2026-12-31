@@ -15,16 +15,20 @@ whose files were read then learns which live story changes the same file.
 
 Rules:
 - The conductor calls `sync` after each pass, and `cli.main` calls `after` at the end of each command.
-- The bus is help only: `sync` raises nothing and prints nothing on stdout. A new problem gives one
-  line on stderr. The next try comes RETRY_S later.
+- The supervisor calls `refresh` while a session of the story works (`check_overlap`): the files change
+  between two stages too. `refresh` is a `sync`, then a new read of the files of this one story.
+- The bus is help only: `sync` and `refresh` raise nothing and print nothing on stdout. A new problem
+  gives one line on stderr. The next try comes RETRY_S later.
 - A cycle is the work of a story from its start to its end. A story that starts again gets a new one.
   A story that merges after its end (`blocked`, then the last look) gets a second end in its cycle.
 - A stage that the story had for a short time only is in the `trail` of conductor.json. The stage
   `ended` is no stage fact: the end fact says it.
 - A story that never started gets no fact, and so does one that ended before its record had a trail
   (an older CLI): it is no news.
-- Git is read only when a fact is due, or when the story got another work place. A read that fails
-  keeps the values of the live record.
+- `sync` reads Git only when a fact is due, or when the story got another work place. `refresh` reads it
+  at each call for a live story. A read that fails keeps the values of the live record.
+- Each write of a live record holds LOCK. With it, the writer reads the records and `bus.json` again: so
+  no late write brings back the record of a story that ended.
 - After a good read of the files of a live story, the driver compares them with the other live records
   of the channel (`_compare`). It skips a story that ended or stopped, as the records of its flow say,
   and one that works in the same folder: Git cannot tell which of the two wrote a file. A plan file
@@ -37,7 +41,8 @@ Rules:
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
 Layer: it imports `busoverlap`, `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `gitpath`,
-`layout`, `place`, `simplestory` and `worktree`. `buscli`, `cli` and `conductor` import it.
+`layout`, `place`, `simplestory` and `worktree`. `buscli`, `cli`, `conductor` and
+`supervisor/progress.py` import it.
 """
 import contextlib
 from pathlib import Path
@@ -284,7 +289,9 @@ def _live_record(info, story, work, old, started):
             before = info.get('baseline') or {}
             names = [name for name in names if name not in before
                      or worktree.file_state(Path(folder) / name) != before[name]]
-        seen = {name: seen.get(name, t) for name in names}
+        # the old record has the names as the bus stores them: `[hidden]` for one with a secret
+        stored = busstore.safe_names(names, info.get('repo'))
+        seen = {name: seen.get(old_name, t) for name, old_name in zip(names, stored)}
     head = _git(folder, 'rev-parse', '--verify', '-q', 'HEAD') if there else None
     here = _git(folder, 'symbolic-ref', '--short', '-q', 'HEAD') \
         if there and not work['branch'] else None
@@ -328,17 +335,44 @@ def _read(flow):
     return info, record, marks
 
 
+def _is_live(story, mark):
+    """True for a story that did not end, and whose start is in the log. mark: its mark or {}."""
+    return story.result is None and bool(mark.get('cycle')) and not mark.get('end')
+
+
 def _due(info, record, marks):
     """[(story, its facts)] of each story with a fact to post or with another work place."""
     out = []
     for story in stories(info, record):
         mark = marks['stories'].get(story.id) or {}
         facts = owed(mark, story)
-        live = story.result is None and mark.get('cycle') and not mark.get('end')
-        moved = live and mark.get('place') != story.place
+        moved = _is_live(story, mark) and mark.get('place') != story.place
         if facts or moved:
             out.append((story, facts))
     return out
+
+
+def _settled(flow, sid):
+    """(flow.json, conductor.json, the `Story` sid) of a live story with nothing to post, else None. A
+    story with a fact to post gets its new read from `sync`."""
+    info, record, marks = _read(flow)
+    if info is None or _waits(marks) or sid in [story.id for story, _ in _due(info, record, marks)]:
+        return None
+    return next(((info, record, story) for story in stories(info, record)
+                 if story.id == sid and _is_live(story, marks['stories'].get(sid) or {})), None)
+
+
+def _look(info, record, story, started=None):
+    """Read the files of the story, and write its live record when it is live. The caller holds LOCK.
+    (`_work`, the live record before or {}, the new one, True when Git gave the files)."""
+    flow = info['flow']
+    old = next((live for live in busstore.live()
+                if (live['flow'], live['story']) == (flow, story.id)), {})
+    work = _work(info, record, story)
+    live, read = _live_record(info, story, work, old, started)
+    if story.result is None:
+        busstore.write_live(live, info.get('repo'))
+    return work, old, live, read
 
 
 def _post(info, record, marks, story, facts):
@@ -346,13 +380,8 @@ def _post(info, record, marks, story, facts):
     record before its mark: a kill repeats the step, and the key posts nothing again. True when the
     live record of a live story has the files of now."""
     flow, repo, title = info['flow'], info.get('repo'), _title(info, story)
-    old = next((live for live in busstore.live()
-                if (live['flow'], live['story']) == (flow, story.id)), {})
-    work = _work(info, record, story)
-    live, read = _live_record(info, story, work, old,
-                              common.now() if any(fact.fact == START for fact in facts) else None)
-    if story.result is None:
-        busstore.write_live(live, repo)
+    starts = any(fact.fact == START for fact in facts)
+    work, old, live, read = _look(info, record, story, common.now() if starts else None)
     for fact in facts:
         text = TEXTS[fact.fact].format(fact.value)
         ends = fact.fact == END
@@ -383,6 +412,30 @@ def _waits(marks):
     """True for RETRY_S after a failed post."""
     fault = marks.get('fault')
     return isinstance(fault, dict) and 0 <= common.now() - (fault.get('t') or 0) < RETRY_S
+
+
+@contextlib.contextmanager
+def _lock(flow):
+    """The lock of the facts of the flow for the with block. It gives False, with no lock, when another
+    process holds it for a long time: that process posts them."""
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK,
+                                                 wait=busstore.LOCK_WAIT_S))
+            held = True
+        except common.LockTimeout:
+            held = False
+        yield held
+
+
+@contextlib.contextmanager
+def _guarded(flow):
+    """The with block raises nothing: a problem of the bus goes to `_fault`."""
+    try:
+        yield
+    except (Exception, SystemExit) as exc:
+        with contextlib.suppress(Exception, SystemExit):
+            _fault(flow, exc)
 
 
 def _fault(flow, exc):
@@ -440,24 +493,32 @@ def _compare(flow, sids):
 def sync(flow):
     """Post each fact of the flow that the log does not have, then compare the files that it read. It
     never raises."""
-    try:
+    with _guarded(flow):
         info, record, marks = _read(flow)
         if info is None or _waits(marks) or not _due(info, record, marks):
             return
-        with contextlib.ExitStack() as stack:
-            try:
-                stack.enter_context(common.file_lock(common.flow_dir(flow) / LOCK,
-                                                     wait=busstore.LOCK_WAIT_S))
-            except common.LockTimeout:  # another process posts them
+        with _lock(flow) as held:
+            if not held:
                 return
             info, record, marks = _read(flow)
             read = [story.id for story, facts in _due(info, record, marks)
                     if _post(info, record, marks, story, facts)]
         if read:
             _compare(flow, read)  # the flow lock is free: another flow can hold the lock of the marks
-    except (Exception, SystemExit) as exc:
-        with contextlib.suppress(Exception, SystemExit):
-            _fault(flow, exc)
+
+
+def refresh(flow, sid):
+    """`sync`, then read the files of the live story sid again, write its live record and compare them.
+    Nothing for a story that is not live. It never raises."""
+    sync(flow)
+    with _guarded(flow):
+        if not _settled(flow, sid):  # with no lock first: the lock makes a missing folder of the flow
+            return
+        with _lock(flow) as held:
+            found = held and _settled(flow, sid)
+            read = found and _look(*found)[-1]
+        if read:
+            _compare(flow, [sid])
 
 
 def after(args):
