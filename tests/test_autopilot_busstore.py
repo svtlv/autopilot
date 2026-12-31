@@ -1,5 +1,5 @@
 """The store of the message bus: month files, the folder, the secret filter, damaged lines, the live
-board, the health and what `doctor` says about it."""
+board, the overlap marks, the health and what `doctor` says about it."""
 import contextlib
 import json
 import os
@@ -77,7 +77,9 @@ class Log(BusCase):
         self.assertEqual(list(fact), [
             'id', 't', 'channel', 'author', 'kind', 'to', 'text', 'fact', 'flow', 'story', 'stage',
             'result', 'branch', 'request', 'commit', 'files', 'more', 'key'])
-        self.assertEqual(busstore.read(), ([said, fact], {}))
+        overlap = busstore.post(self.message(kind='overlap', files=['a.py'], more=0, stage='run'))
+        self.assertEqual(list(overlap), [*said, 'files', 'more'])
+        self.assertEqual(busstore.read(), ([said, fact, overlap], {}))
         self.assertNotEqual(said['id'], fact['id'])
 
     def test_each_month_has_its_file_and_read_gives_all_in_order(self):
@@ -331,6 +333,16 @@ class Secrets(BusCase):
         self.assertEqual((fact['text'], fact['commit']), ('[hidden]', '[hidden]'))
         self.assertNotIn(TOKEN, self.month().read_text(encoding='utf-8'))
 
+    def test_an_overlap_message_hides_them_and_is_not_refused(self):
+        message = busstore.post(self.message(f'two stories change {TOKEN}.md', kind='overlap',
+                                             files=['a.py', f'{TOKEN}.md']))
+        self.assertEqual((message['text'], message['files']), ('[hidden]', ['a.py', '[hidden]']))
+
+    def test_safe_names_hides_only_the_name_with_the_secret(self):
+        names = {f'docs/{TOKEN}.md': 1, 'a.py': 2, 'x\udcff.py': 3}
+        self.assertEqual(busstore.safe_names(names), ['[hidden]', 'a.py', 'x?.py'])
+        self.assertEqual(busstore.safe_names([]), [])
+
     def test_a_live_record_hides_them_too(self):
         busstore.write_live({'flow': 'f1', 'story': '1', 'branch': f'x/{TOKEN}',
                              'files': {'a.py': 1, f'{TOKEN}.md': 2}})
@@ -371,6 +383,42 @@ class LiveBoard(BusCase):
         for flow, story in (('../x', '1'), ('f1', '../../x'), ('f1', ''), ('f1', None)):
             with self.subTest(flow=flow, story=story), self.assertRaises(ValueError):
                 busstore.write_live({'flow': flow, 'story': story, 'files': {}})
+
+
+class PairMarks(BusCase):
+    def test_a_change_is_saved_at_the_end_of_the_block_only(self):
+        with busstore.pair_marks() as marks:
+            self.assertEqual(marks, {})
+        path = self.bus / 'overlap.json'
+        self.assertFalse(path.exists())  # no change, no file
+        with busstore.pair_marks() as marks:
+            marks['f1/1 f1/2'] = {'files': ['é.py']}
+            self.assertFalse(path.exists())
+        with self.assertRaises(OSError), busstore.pair_marks() as marks:
+            marks.clear()
+            raise OSError('the post failed')
+        with busstore.pair_marks() as marks:
+            self.assertEqual(marks, {'f1/1 f1/2': {'files': ['é.py']}})
+        if POSIX:
+            self.assertEqual(mode(path), 0o600)
+        self.assertEqual((busstore.read(), busstore.live()), (([], {}), []))
+
+    def test_one_process_at_a_time_holds_the_marks(self):
+        with busstore.pair_marks(), mock.patch.object(busstore, 'LOCK_WAIT_S', 0.01), \
+                self.assertRaises(common.LockTimeout), busstore.pair_marks():
+            pass
+        with busstore.pair_marks():  # a post in the block has its own lock
+            busstore.post(self.message())
+
+    @unittest.skipUnless(POSIX, 'Windows has no FIFO')
+    def test_a_path_that_is_no_regular_file_is_not_read(self):
+        self.bus.mkdir(parents=True)
+        os.mkfifo(self.bus / 'overlap.json')  # an open of it would wait for a writer
+        with busstore.pair_marks() as marks:
+            self.assertEqual(marks, {})
+            marks['p'] = 1
+        with busstore.pair_marks() as marks:
+            self.assertEqual(marks, {'p': 1})
 
 
 class Health(BusCase):

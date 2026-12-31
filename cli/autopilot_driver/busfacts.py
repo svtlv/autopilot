@@ -47,7 +47,6 @@ MERGED, FAILED, BLOCKED, STOPPED = 'merged', 'failed', 'blocked', 'stopped'
 ENDED = 'ended'  # the stage of a story that ended, and the result when no record says more
 MERGE = 'merge'  # the stage of the last look at a blocked story: it is no new start
 WAITING = ('queued', 'merging')  # an ended story in one of these step states did not start again
-MAX_FILES = 500  # the file names of an end fact
 TITLE_CHARS = 200
 TEXTS = {START: 'the story starts in the stage {}', STAGE: 'the story goes to the stage {}',
          END: 'the story ended: {}'}
@@ -295,7 +294,8 @@ def _end_fields(info, work, record, old):
     commit = commit or record['commit']
     names = list(dict.fromkeys([*_own_files(info.get('repo'), work['since'], commit),
                                 *record['files'], *(old.get('files') or ())]))
-    return {'commit': commit, 'files': names[:MAX_FILES], 'more': len(names[MAX_FILES:])}
+    return {'commit': commit, 'files': names[:busstore.MAX_FILES],
+            'more': len(names[busstore.MAX_FILES:])}
 
 
 # the posts ---------------------------------------------------------------------------------------
