@@ -62,6 +62,11 @@ again. On any other exit code, show the message that the finder printed on stder
 When the CLI fails with a Python error (for example a `SyntaxError` or a missing
 standard-library name), tell the user to update Python to the latest stable version.
 
+The finder has one more command: `python3 <skill-dir>/../../scripts/find_cli.py plugin`,
+with the same `<skill-dir>`. The setup gate runs it
+("Run the Check" in `preflight.md`). It needs no CLI and looks for none, so `where` stays the
+only CLI lookup.
+
 ## Working Unattended
 
 The flow keeps going when the user steps away:

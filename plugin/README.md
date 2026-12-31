@@ -84,6 +84,29 @@ The model start is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of
 plugin stays 1.1.0. The rules are in [driver.md](skills/autopilot/references/driver.md),
 "The Report Model".
 
+## What Is New in 2.25.0
+
+Version 2.25.0 adds updates of autopilot to the setup gate. The gate offered an update of
+ralphex and agrouter only. Now it also offers an update of the CLI and of the plugin.
+
+```
+new work ─► find_cli.py plugin ─► AP doctor --updates ─► one timed question
+                                                          ├─ upgrade ─► setup: CLI, then plugin
+                                                          ├─ continue
+                                                          └─ skip ────► no new offer of this release
+```
+**Note:** the finder tells `doctor` which plugin version and marketplace the chat loaded.
+
+| Topic | Before | Now |
+|---|---|---|
+| A new CLI or plugin release | No offer | An offer, with the upgrade commands of your install |
+| Skip a release | All offered releases | All of them, or one tool by name |
+| A live session in another repository | Not read | The question recommends to continue |
+
+The check is in the CLI, so it needs CLI 1.4.0. The minimum CLI version of the plugin stays
+1.1.0. With an older CLI, the chat shows the upgrade step. A new session loads an updated
+plugin.
+
 ## What Is New in 2.24.0
 
 Version 2.24.0 documents the final report that one command prints. The chat no longer
@@ -986,7 +1009,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | A long step | Every 30 minutes without news, a step gets a "still running" line with the time since the last output and since the agent last wrote its transcript. A run is stalled only when both are old. |
 | Only Codex is available | Setup recommends Codex. Under the Codex executor, ralphex offers no External reviewer, so the plan review is a same-agent review. Claude availability includes login and router checks. A Claude-configured session can fall back to Codex when its sandbox and routing support execution; otherwise setup explains what to change. |
 | You want to skip a plan review | Say "skip the Claude review", "skip the Codex review", or "skip the plan review". The plan is kept as written and the skip is logged. A missing or logged-out reviewer is skipped automatically. |
-| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. From CLI 1.4.0, a Codex limit in the external review can end only the review: the run goes on with no external review when the reset comes after the end of the wait, or at once with `rule: skip-review`. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). Then, or at once for a reset after that end, the run is `failed` and you get a question: wait for the reset, or stop the story. A planning or design session that fails gets its usual question instead: try again, or stop. With no flow, the chat also offers Codex (this costs the exact session resume), and with an older CLI a run with no external review. |
+| Usage limit | ralphex retries the same step every 15 minutes (autopilot adds `--wait` when your config lacks `wait_on_limit`); if ralphex exits instead, autopilot waits until the reported reset time and restarts. You see which tool is limited and when it resets, never a false "hung" or error. A flow gets a wake-up for the reset, so the chat continues without a message from you ("The Watchdog" below). Nobody asks you while the run waits. From CLI 1.4.0, a Codex limit in the external review can end only the review: the run goes on with no external review when the reset comes after the end of the wait, or at once with `rule: skip-review`. The wait ends 24 hours after the first loss (`usage_wait` in `[limits]`). For each other limit, at that end, or at once for a reset after it, the run is `failed` and you get a question: wait for the reset, or stop the story. A planning or design session that fails gets its usual question instead: try again, or stop. With no flow, the chat also offers Codex (this costs the exact session resume), and with an older CLI a run with no external review. |
 | An agent process hangs | Autopilot looks at the `claude` or `codex` process of the run. It ends a process that does not exit 10 minutes after its session, and one with no sign of work for 4 hours, also in a long command. The run goes on with its finished tasks. You get one line. Each end uses one restart. The keys are `agent_exit_wait` and `agent_wait` in `[limits]`. |
 | A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. After 24 hours with no login (`login_wait` in `[limits]`), the run is `failed`: log in, then `AP resume <session>` continues it. |
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
@@ -1510,9 +1533,10 @@ existing flow, resume, runner restart, conductor, recovery ─► no gate
 The driver also refuses to start new work (`flow start`, or `plan`,
 `plan-review`, `design create`, `design review` or `run` with no existing flow) while a quick local item is
 open, and names the fix. A repository with a missing repository config now
-waits for setup, also when its runs worked without it. A newer
-`ralphex.windows` or `agrouter` release gets an offer to upgrade (setup
-`tools`), continue, or skip that version. The lookup runs at most once a day.
+waits for setup, also when its runs worked without it. A newer release of
+`ralphex.windows`, `agrouter`, the autopilot CLI or the plugin gets an offer
+to upgrade (setup `tools`), continue, or skip that version. The lookup runs at
+most once a day.
 
 ### After a New Version
 
@@ -1577,7 +1601,9 @@ The plugin accepts the CLI versions in the range of `plugin/scripts/cli-versions
 (now `>=1.1.0,<2.0.0`). The CLI and the plugin have separate versions. A skill runs
 `python3 <skill-dir>/../../scripts/find_cli.py where` once (`py -3` on Windows). The
 finder checks `autopilot --version` against the range and then prints the absolute path of
-the CLI, which the skill uses as `AP`. When the CLI is not usable, the finder prints a message
+the CLI, which the skill uses as `AP`. For the update check, a skill also runs
+`find_cli.py plugin`: it prints the version and the marketplace of the loaded plugin, and it
+needs no CLI. When the CLI is not usable, the finder prints a message
 and the skill shows it to you:
 
 | State | Exit of `where` | Message |
@@ -1643,7 +1669,8 @@ codex plugin add autopilot@svtlv-cc-stuff
 In a checkout, update with `git pull`. A new plugin version can need a newer CLI: when
 `find_cli.py where` exits with 4, upgrade the CLI. When it exits with 5, update the plugin.
 
-To update to a new version, update the marketplace first, then the plugin.
+The [setup gate](#the-gate-for-new-work) offers a newer CLI or plugin release before new
+work. To update by hand, update the marketplace first, then the plugin.
 
 Claude Code:
 
@@ -1677,6 +1704,9 @@ marketplace repository. So run `codex plugin add` again to get the new version.
 
 To update the CLI, run `brew update && brew upgrade --cask autopilot`, or run the install
 script of your system again.
+
+`brew upgrade` removes the old version folder of the CLI, and the Windows script
+replaces its files. End or pause each flow before these two upgrades.
 
 To start a flow after the install, use the commands of the [Skills](#skills)
 table.

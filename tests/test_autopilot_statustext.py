@@ -236,6 +236,11 @@ class Now(StatusCase):
                 self.assertEqual(self.running(stage), words)
         self.assertEqual(self.running('merge', pr=PR.format(8)), 'PR #8, merge')
 
+    def test_a_merging_step_wins_over_an_older_stage_record(self):
+        self.flow({1: step('merging', pr=PR.format(8))})
+        self.conductor(s1={'stage': 'ci'})
+        self.assertEqual(self.now(1), 'PR #8, merge')
+
     def test_no_record_or_an_ended_story_uses_the_state_of_the_step(self):
         self.flow({1: step('running'), 2: step('merging'), 3: step('running')})
         self.conductor(s3={'stage': 'ended'})

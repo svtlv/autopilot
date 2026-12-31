@@ -230,8 +230,9 @@ class Reports(NotifyCase):
         self.patch(configchanges, 'installed', return_value=None)  # no tool of this computer
         for flags in ([], ['--json']):
             with self.subTest(flags=flags):
-                args = argparse.Namespace(latest=False, updates=False, skip_updates=False,
-                                          setup=False, repo_tools=None, json=bool(flags))
+                args = argparse.Namespace(latest=False, updates=False, skip_updates=None,
+                                          plugin_version=None, setup=False, repo_tools=None,
+                                          json=bool(flags))
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     doctor.cmd_doctor(args)

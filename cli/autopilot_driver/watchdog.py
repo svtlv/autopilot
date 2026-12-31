@@ -64,8 +64,7 @@ GONE = 'the state folder is gone'
 LOCK_LOST = 'lock lost'  # no end: it takes the lock again
 
 Session = collections.namedtuple('Session', 'id dir meta st guard')
-# work: the watchdog stays alive for this session
-Decision = collections.namedtuple('Decision', 'action reason work')
+Decision = collections.namedtuple('Decision', 'action reason work')  # work: the watchdog stays alive for this session
 
 
 def load_sessions():
@@ -141,7 +140,8 @@ def limit_end(s, t):
         return 0  # the new supervisor ends the review (supervisor/limits.py)
     limit = s.st.get('limit') or {}
     target = chataccount.resume_account(s.dir, s.meta, chataccount.switch_data(s.dir))
-    if not limit.get('resets_at') or limit.get('reset_open') or account.leaves_limit(limit, s.meta.get('account'), target):
+    if (not limit.get('resets_at') or limit.get('reset_open')
+            or account.leaves_limit(limit, s.meta.get('account'), target)):
         return 0
     since = usage_since(s.st) or t  # no loss on record: the supervisor notes it now
     if limit['resets_at'] > since + session_wait(s.meta, 'usage'):
