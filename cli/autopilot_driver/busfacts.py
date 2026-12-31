@@ -29,7 +29,7 @@ Rules:
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
 Layer: it imports `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `place`, `simplestory` and
-`worktree`. `cli` and `conductor` import it.
+`worktree`. `buscli`, `cli` and `conductor` import it.
 """
 import contextlib
 from pathlib import Path
@@ -122,6 +122,14 @@ def stories(info, record):
             waits=not simple and state in WAITING,
             place=[step.get('worktree'), step.get('branch'), story['run_session']]))
     return out
+
+
+def find(flow, sid):
+    """(flow.json, conductor.json, the `Story` sid): None for each one that is not there."""
+    info = flows.load_flow(flow)
+    record = info and conductrec.read(flow)
+    found = stories(info, record) if info else ()
+    return info, record, next((story for story in found if story.id == sid), None)
 
 
 def owed(mark, story):
@@ -227,6 +235,16 @@ def _work(info, record, story):
     branch = run.get('branch') or (info.get('no_request') or {}).get('branch') or branch
     return {'folder': folder, 'branch': branch, 'base': base, 'since': base,
             'commit': (published.get('proof') or {}).get('head'), 'request': published.get('pr')}
+
+
+def ending(flow, sid):
+    """{result, branch, request} of a story that ended, as the records say it. None for a live story
+    and for an id that is no story."""
+    info, record, story = find(flow, sid)
+    if story is None or story.result is None:
+        return None
+    work = _work(info, record, story)
+    return {'result': story.result, 'branch': work['branch'], 'request': work['request']}
 
 
 def _live_record(info, story, work, old, started):

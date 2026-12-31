@@ -17,9 +17,12 @@ and repairs no message. A live record goes when its story ends.
   only). In a fact and in a live record, it writes `[hidden]` for the field or the file name.
 - `read` skips a damaged line and counts it. A writer that was killed leaves such a line: the next
   post ends it and keeps it.
+- `Tail` gives the new messages at each call. It reads full lines only: a writer can be in the middle
+  of the last one.
 - A write problem is an OSError (also `common.LockTimeout`). The bus is help only: a caller in a flow
   goes on without it.
 """
+import contextlib
 import json
 import os
 import re
@@ -35,7 +38,8 @@ LIVE = 'live'
 LOCK = 'bus.lock'
 LOCK_WAIT_S = 5  # a step of a flow never waits long for the bus
 MONTH_RE = re.compile(r'[0-9]{4}-[0-9]{2}\.jsonl')
-FACT = 'fact'  # the kind of a message of the driver about a story
+# the kinds of a message: to a channel, to one address (`to`), and of the driver about a story
+KINDS = MESSAGE, DIRECT, FACT = 'message', 'direct', 'fact'
 FIELDS = ('channel', 'author', 'kind', 'to', 'text')
 FACT_FIELDS = ('fact', 'flow', 'story', 'stage', 'result', 'branch', 'request', 'commit', 'files',
                'more')
@@ -169,24 +173,32 @@ def _parsed(line):
     return message if isinstance(t, (int, float)) and 0 <= t < 1e10 else None
 
 
-def _read_month(path):
-    """(messages, number of damaged lines) of one month file; nothing for no regular file."""
-    try:
-        lines = path.read_bytes().split(b'\n') if _is_file(path) else []
-    except FileNotFoundError:  # the owner removed it at this moment
-        lines = []
-    found = [_parsed(line) for line in lines if line.strip()]
+def _messages(raw):
+    """(messages, number of damaged lines) of a part of a month file."""
+    found = [_parsed(line) for line in raw.split(b'\n') if line.strip()]
     messages = [message for message in found if message is not None]
     return messages, len(found) - len(messages)
 
 
-def _read(path):
+def _read_month(path):
+    """_messages of one month file; nothing for no regular file."""
     try:
-        names = sorted(filter(MONTH_RE.fullmatch, os.listdir(path)))
+        return _messages(path.read_bytes() if _is_file(path) else b'')
+    except FileNotFoundError:  # the owner removed it at this moment
+        return [], 0
+
+
+def _month_files(path):
+    """The names of the month files in the bus folder path, the oldest first."""
+    try:
+        return sorted(filter(MONTH_RE.fullmatch, os.listdir(path)))
     except FileNotFoundError:  # nobody posted yet
-        names = []
+        return []
+
+
+def _read(path):
     messages, damaged = [], {}
-    for name in names:
+    for name in _month_files(path):
         more, bad = _read_month(path / name)
         messages += more
         if bad:
@@ -199,6 +211,31 @@ def read():
 
     OSError when the folder or a month file cannot be read."""
     return _read(folder())
+
+
+class Tail:
+    """A reader that goes on: each `read` gives the messages whose lines ended since the last one."""
+
+    def __init__(self):
+        self.path, self.ends = folder(), {}  # {month file: the end of its last full line}
+
+    def read(self):
+        """The new messages, oldest first; the first call gives all of them. The part of a last line
+        with no line end waits for the next call. OSError as for the function `read`."""
+        messages = []
+        for name in _month_files(self.path):
+            path = self.path / name
+            with contextlib.suppress(FileNotFoundError):  # the owner removed it at this moment
+                if not _is_file(path):
+                    continue
+                with open(path, 'rb') as fh:
+                    size = fh.seek(0, os.SEEK_END)
+                    start = fh.seek(min(self.ends.get(name, 0), size))  # shorter: edited by hand
+                    raw = fh.read()
+                full = raw[:raw.rfind(b'\n') + 1]
+                self.ends[name] = start + len(full)
+                messages += _messages(full)[0]
+        return messages
 
 
 def _ready_month(path):

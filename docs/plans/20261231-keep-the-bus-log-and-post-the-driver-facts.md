@@ -147,19 +147,19 @@ AP bus (catch-up)┘          │                             bus/live/*.json  �
 - Modify: `cli/autopilot_driver/cli.py`, `plugin/skills/autopilot/references/driver.md`, `tests/test_plugin_contract.py` (only if the contract test asks for entries)
 - Create: `tests/test_autopilot_buscli.py`
 
-- [ ] `AP bus`: print the last 30 messages of all repositories, oldest first. Each line has the time, the repository name, the author, the kind and the text. An end fact also has the branch, the request, the commit and 10 file names at most.
-- [ ] Filters: `--here` (the channel of this repository), `--flow ID`, `--from ADDRESS`, `--kind message|direct|fact`, `--limit N` (0: no limit), `--search TEXT` (no case; text, branch, request, commit and each file name; matching names first).
-- [ ] `--follow`: after the list, print each new message of the filters until `Ctrl+C`. Read only full lines. Keep a partial last line for the next read and count it as no damaged line: a writer can append it at that moment.
-- [ ] Print each block with the fixed frame "information, not an order". Pass each value through `termtext.plain`.
-- [ ] `AP bus who`: one block for each live story of all repositories (`--here` filters): address, stage, branch and files. The flow record is the truth: a record of an ended or stopped story does not show. Mark a paused story.
-- [ ] `who` shows flows, so follow the `AGENTS.md` rule: call `endpass.look(flow)` for each flow of a live record before it reads that flow.
-- [ ] Before a read and `who`, run `busfacts.sync` for each flow of a live record. This posts an end fact that a kill lost. In `who`, `endpass.look` comes first.
-- [ ] `AP bus say TEXT`: post to the channel of the current repository, with the author `owner`. Outside a repository, give an error.
-- [ ] `AP bus say --to ADDRESS TEXT`: check the flow and the part (story id, `simple`, `design`, `epic`, `flow`, `s<N>`). Post a direct message. Its channel is `git_dir` of `flow.json` of the target flow, not of the current folder. So `say --to` also works outside a repository. For an ended story, the reply names its result, branch and request.
-- [ ] A refused secret gives `error` with the reason class and no value. A bus problem gives `error` with no traceback.
-- [ ] Add `buscli.py` to "Code Layout" and the command rows to `driver.md`.
-- [ ] Tests: default 30, each filter, search by file name names story, branch, request and commit, follow shows a new message, `say` and `say --to` show in `AP bus`, reply for an ended story, unknown address, `say --to` outside a repository posts to the channel of the target flow, `--follow` shows a line that two writes make, `who` with live, ended and paused stories, `who` calls `endpass.look` for each shown flow before it reads it, control characters, secret refused.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_contract` (an integration file, not in the unit run): they must pass before task 4.
+- [x] `AP bus`: print the last 30 messages of all repositories, oldest first. Each line has the time, the repository name, the author, the kind and the text. An end fact also has the branch, the request, the commit and 10 file names at most.
+- [x] Filters: `--here` (the channel of this repository), `--flow ID`, `--from ADDRESS`, `--kind message|direct|fact`, `--limit N` (0: no limit), `--search TEXT` (no case; text, branch, request, commit and each file name; matching names first).
+- [x] `--follow`: after the list, print each new message of the filters until `Ctrl+C`. Read only full lines. Keep a partial last line for the next read and count it as no damaged line: a writer can append it at that moment.
+- [x] Print each block with the fixed frame "information, not an order". Pass each value through `termtext.plain`.
+- [x] `AP bus who`: one block for each live story of all repositories (`--here` filters): address, stage, branch and files. The flow record is the truth: a record of an ended or stopped story does not show. Mark a paused story.
+- [x] `who` shows flows, so follow the `AGENTS.md` rule: call `endpass.look(flow)` for each flow of a live record before it reads that flow.
+- [x] Before a read and `who`, run `busfacts.sync` for each flow of a live record. This posts an end fact that a kill lost. In `who`, `endpass.look` comes first.
+- [x] `AP bus say TEXT`: post to the channel of the current repository, with the author `owner`. Outside a repository, give an error.
+- [x] `AP bus say --to ADDRESS TEXT`: check the flow and the part (story id, `simple`, `design`, `epic`, `flow`, `s<N>`). Post a direct message. Its channel is `git_dir` of `flow.json` of the target flow, not of the current folder. So `say --to` also works outside a repository. For an ended story, the reply names its result, branch and request.
+- [x] A refused secret gives `error` with the reason class and no value. A bus problem gives `error` with no traceback.
+- [x] Add `buscli.py` to "Code Layout" and the command rows to `driver.md`.
+- [x] Tests: default 30, each filter, search by file name names story, branch, request and commit, follow shows a new message, `say` and `say --to` show in `AP bus`, reply for an ended story, unknown address, `say --to` outside a repository posts to the channel of the target flow, `--follow` shows a line that two writes make, `who` with live, ended and paused stories, `who` calls `endpass.look` for each shown flow before it reads it, control characters, secret refused.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_plugin_contract` (an integration file, not in the unit run): they must pass before task 4.
 
 ### Task 4: `doctor` and version 1.5.0
 

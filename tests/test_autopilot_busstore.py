@@ -116,6 +116,23 @@ class Log(BusCase):
         self.assertEqual(messages, [good, good])
         self.assertEqual(damaged, {self.month().name: len(bad)})
 
+    def test_a_tail_goes_on_in_a_new_month_and_after_an_edit_by_hand(self):
+        with self.at(DECEMBER):
+            busstore.post(self.message('one'))
+            busstore.post(self.message('two'))
+        tail = busstore.Tail()
+        self.assertEqual([m['text'] for m in tail.read()], ['one', 'two'])
+        with self.at(JANUARY):
+            busstore.post(self.message('three'))
+        self.assertEqual([m['text'] for m in tail.read()], ['three'])
+        month = self.bus / '2027-01.jsonl'
+        month.write_bytes(b'')  # the owner took a message out
+        self.assertEqual(tail.read(), [])
+        with self.at(JANUARY):
+            busstore.post(self.message('four'))
+        self.assertEqual([m['text'] for m in tail.read()], ['four'])
+        self.assertEqual(tail.read(), [])
+
     def test_a_month_path_that_is_no_regular_file(self):
         busstore.post(self.message('one'))
         (self.bus / '2020-01.jsonl').mkdir()  # an old one: the read skips it
