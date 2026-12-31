@@ -37,7 +37,8 @@ STANDARD_MODULES = frozenset((
     'ctypes', 'dataclasses', 'datetime', 'difflib', 'email', 'errno', 'fcntl', 'functools',
     'hashlib', 'http', 'io', 'json', 'math', 'os', 'pathlib', 'plistlib', 'posixpath',
     'queue', 're', 'secrets', 'shlex', 'shutil', 'signal', 'smtplib', 'socket', 'ssl', 'stat',
-    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib', 'xml'))
+    'subprocess', 'sys', 'tempfile', 'termios', 'threading', 'time', 'traceback', 'typing', 'urllib',
+    'uuid', 'winreg', 'xml'))
 
 
 # every method of the Supervisor class (1.x and v2), by the mixin module that holds it now
@@ -86,7 +87,8 @@ SUPERVISOR_METHODS = {
                 'report_restart',
                 'release_dropped_login', 'other_account', 'report_restored', 'match_restored',
                 'settle_question'],
-    'decision': ['decide_env', 'start_decision', 'run_decide', 'end_decision'],
+    'decision': ['run_model', 'decide_env', 'run_decide', 'run_report', 'report_streams',
+                 'start_decision', 'one_attempt', 'end_decision', 'model_name'],
 }
 
 
@@ -273,7 +275,8 @@ class NoWorkerFlag(unittest.TestCase):
 
 TEST_ONLY_HOOKS = re.compile(
     r'\b(AUTOPILOT_AGENT_EXIT_WAIT_S|AUTOPILOT_AGENT_WAIT_S|AUTOPILOT_CRASH_AT|AUTOPILOT_END_STAGES|'
-    r'AUTOPILOT_FSYNC|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_WATCHDOG)\b')
+    r'AUTOPILOT_FSYNC|AUTOPILOT_LOCK_STALE|AUTOPILOT_MIRROR_FENCE|AUTOPILOT_NET_CHECK|AUTOPILOT_REPORT_ADMIN_ROOT|'
+    r'AUTOPILOT_REPORT_MODEL|AUTOPILOT_WATCHDOG)\b')
 
 
 class TestOnlyHooksStayHidden(unittest.TestCase):

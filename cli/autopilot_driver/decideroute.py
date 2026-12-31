@@ -33,6 +33,9 @@ the host default with source `rule` and a reason that says so. A routed reposito
 
 `start_rows` reads the routed starts of a flow for the report.
 
+A report model (`reportlaunch`) gets its route from `route_report`: the same rules with the type
+`review`, its own brief, no reuse, and for a failed route one note in the flow log and no line.
+
 Layer: below `decide`, above `decidebrief` and `routing`. It imports neither `decide` nor
 `sessions`: the caller passes the record.
 """
@@ -50,6 +53,7 @@ ROUTE_KEYS = ('host', 'model', 'effort', 'source', 'reason', 'fail', 'brief_sha'
 SOURCE_AGROUTER, SOURCE_DEFAULT, SOURCE_RULE = 'agrouter', 'default', 'rule'
 SOURCE_CONFIG = 'config'  # the model of `[decision]` in the autopilot config
 SECTION = 'decision'
+REPORT_ROUTE = 'review'  # the route type of a report model
 FAIL_SECRET = 'secret'
 FAIL_ERROR = routing.FAIL_ERROR
 SECRET_REASON = 'the brief holds a secret: agrouter was not called'
@@ -151,6 +155,23 @@ def route_start(rec, info, host=None):
     found = routing.route_decision(route_type, brief, host, repo)
     return {**found, 'host': host, 'brief_sha': brief_sha, 'job_sha': rec.get('job_sha'),
             'reused': False}
+
+
+def route_report(repo, brief, host):
+    """The route of a report model start, with its `host`: the model of `[decision]` or the host
+    default in a repository with no router, else the answer of agrouter for the brief file."""
+    found = None if routing.uses_router(repo) else config_route(repo, host)
+    return {**(found or routing.route_decision(REPORT_ROUTE, brief, host, repo)), 'host': host}
+
+
+def note_report(flow, route):
+    """One note in the flow log when the route of a report model failed: the model starts with the
+    host default. No line goes to the owner chat."""
+    if route.get('fail'):
+        common.log_decision(
+            common.flow_dir(flow), kind='note', by='autopilot',
+            text='the route of the report model failed: the model starts with the host default',
+            reason=f"{route['fail']}: {route.get('reason')}")
 
 
 def start_fields(route):

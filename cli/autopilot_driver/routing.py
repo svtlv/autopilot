@@ -174,17 +174,22 @@ def field(decision, name):
     return decision.get(name)
 
 
+def clean_machine(repo):
+    """The toolcheck.Host of a program that the driver starts for `repo`: a clean environment, and
+    a PATH with no folder of a chat session."""
+    env = hostenv.clean_env()
+    path = hostenv.without_session_folders(env.get('PATH', ''), os.environ, env)
+    endings = tuple(e for e in env.get('PATHEXT', '').split(';') if e)
+    return toolcheck.Host(system=sys.platform, folders=path.split(os.pathsep), env=env,
+                          home=str(Path.home()), cwd=repo, repo=repo,
+                          pathext=endings or toolcheck.PATHEXT)
+
+
 def find_program(name, repo):
     """The file of name on the PATH of a clean environment, or None. A file of the repository
     (or a link into it) never counts: repository text is untrusted (toolcheck.lookup). Windows
     looks in the current folder before the PATH, and the conductor runs in the repository."""
-    env = hostenv.clean_env()
-    path = hostenv.without_session_folders(env.get('PATH', ''), os.environ, env)
-    endings = tuple(e for e in env.get('PATHEXT', '').split(';') if e)
-    host = toolcheck.Host(system=sys.platform, folders=path.split(os.pathsep), env=env,
-                          home=str(Path.home()), cwd=repo, repo=repo,
-                          pathext=endings or toolcheck.PATHEXT)
-    return toolcheck.lookup(name, host)[0]
+    return toolcheck.lookup(name, clean_machine(repo))[0]
 
 
 def agrouter_argv(host, brief, docs, program=common.ROUTER):

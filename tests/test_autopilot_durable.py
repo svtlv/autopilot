@@ -699,6 +699,7 @@ ALLOWED_RAW_WRITES = {
     ('steps.py', 'write_text'): 'the helper for files that Git tracks in a worktree',
     ('designstart.py', 'write_files'): 'the design file in the integration worktree',
     ('supervisor/core.py', '__init__'): 'output.log: the output stream of the runner',
+    ('supervisor/decision.py', 'report_streams'): 'answer.txt: the output stream of the report model',
     ('supervisor/survive.py', 'reopen_log'): 'output.log again after a loss of the state folder',
     ('templates.py', 'read_router_template'): 'a temporary folder',
     ('templates.py', 'write_config_file'): 'config files and their backups',

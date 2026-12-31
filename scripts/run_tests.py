@@ -85,6 +85,8 @@ INTEGRATION = (
     'test_autopilot_mirror',  # a real supervisor and a fake runner while the state folder goes
     # five whole flows of the recovery: real supervisors, a real conductor, Git and a fake gh
     'test_autopilot_recovery_flows',
+    # real supervisors with a fake `claude`, which they run, stop and end at a time limit
+    'test_autopilot_report_launch',
     'test_autopilot_resume',  # restarts real sessions with a fake runner
     'test_autopilot_resume_kill',  # kills a supervisor, then resumes its session
     # end to end with real Git, a fake runner and a fake gh, like test_autopilot_epic_scenario

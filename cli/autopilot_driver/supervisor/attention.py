@@ -24,9 +24,9 @@ class AttentionMixin:
         For a session of a flow with flow.json, only the flow watcher lease (`flow next`) counts
         as a watching chat (watch_status); a worker lease does not. Its routine events wake no
         chat: `flow next` holds them (grouped). A done flow needs no chat, nor does a decision
-        model (decidelaunch): the driver reads its result.
+        model or a report model (decidelaunch): the driver reads its result.
         """
-        if decidelaunch.is_decide(self.meta):
+        if decidelaunch.is_model(self.meta):
             return None
         if (load_flow(self.meta.get('flow')) or {}).get('state') == DONE:
             return None
