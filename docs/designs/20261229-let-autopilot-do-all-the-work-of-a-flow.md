@@ -17,7 +17,7 @@
 | 4 | Print the final report with one command | 2 | done | `docs/plans/20261230-print-the-final-report-with-one-command.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-4-print-the-final-report-with-one-command` | [#55](https://github.com/svtlv/autopilot/pull/55) |
 | 5 | A report model writes the explanation before done | 1, 4 | done | `docs/plans/20261231-a-report-model-writes-the-explanation-before-done.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-5-a-report-model-writes-the-explanation-be` | [#57](https://github.com/svtlv/autopilot/pull/57) |
 | 6 | Offer updates of autopilot and its plugin | none | done | `docs/plans/20261230-offer-updates-of-autopilot-and-its-plugin.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-6-offer-updates-of-autopilot-and-its-plugi` | [#56](https://github.com/svtlv/autopilot/pull/56) |
-| 7 | The chat is only a relay | 1, 2, 3, 4, 5, 6 | blocked | — | — | — |
+| 7 | The chat is only a relay | 1, 2, 3, 4, 5, 6 | done | `docs/plans/20261231-the-chat-is-only-a-relay.md` | `feature/let-autopilot-do-all-the-work-of-a-flow-7-the-chat-is-only-a-relay` | [#58](https://github.com/svtlv/autopilot/pull/58) |
 <!-- /autopilot:steps -->
 
 ## 1. Goal
