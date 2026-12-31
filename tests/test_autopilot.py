@@ -277,6 +277,17 @@ FAKE = textwrap.dedent('''\
         out('ANSWER-CONTINUE: ' + line())
         sys.exit(0)
     mode = os.environ.get('FAKE_MODE', '')
+    if mode == 'notify-secrets':
+        # the warning of ralphex for a failed send: it holds the request URL
+        from urllib.parse import quote
+        hook, token = os.environ['FAKE_HOOK'], os.environ['FAKE_TOKEN']
+        out('--- task iteration 1 ---')
+        for url in (hook, 'https://api.telegram.org/bot%s/sendMessage' % token,
+                    'https://proxy.test/?to=' + quote(hook, safe=''),
+                    'https://api.telegram.org/bot%s/sendMessage' % quote(token, safe='')):
+            out('[WARN] notification failed: Post "%s": connection refused' % url)
+        out('error: unknown flag in the notification to ' + hook)
+        sys.exit(2)
     if mode == 'gated':
         # one task that waits for the test, then does its plan and commits
         plan = Path(args[0])
@@ -582,6 +593,28 @@ class AutopilotDriver(unittest.TestCase):
         self.assertIn('past usage_wait', state['no_review'])
         self.assertEqual((state['limit'], state['restarts']), (None, []))
         self.assertIn('ARGS-NONE' if os.name == 'nt' else 'manual break requested',
+                      Path(rep['log']).read_text(encoding='utf-8'))
+
+    def test_a_failed_run_shows_no_notification_secret(self):
+        hook = 'https://hooks.example.test/T0AB12CD/q9ZxSecretPart'
+        token = '123456789:AAHsecretTokenPart'
+        glob = Path(self.env['RALPHEX_CONFIG_DIR'])
+        glob.mkdir()
+        (glob / 'config').write_text(f'notify_telegram_token = {token}\n')
+        (self.repo / '.ralphex').mkdir(exist_ok=True)
+        (self.repo / '.ralphex/config').write_text(f'notify_webhook_urls = {hook}\n')
+        self.env.update(FAKE_HOOK=hook, FAKE_TOKEN=token)
+        start, _env = self.start_run('notify-secrets')
+        sid = start['session']
+        rep = self.until(sid, 'failed')
+        self.assertIn('[hidden]', self.state(sid)['last_error'])
+        shown = [json.dumps(rep), json.dumps(self.wait(sid)),
+                 json.dumps(self.drive('report', sid))]
+        shown += [path.read_text(encoding='utf-8', errors='replace')
+                  for path in Path(start['state_dir']).rglob('*') if path.is_file()]
+        for part in ('q9ZxSecretPart', 'T0AB12CD', 'AAHsecretTokenPart'):
+            self.assertEqual([text for text in shown if part in text], [], part)
+        self.assertIn('Post "[hidden]": connection refused',
                       Path(rep['log']).read_text(encoding='utf-8'))
 
     def state(self, sid):
@@ -1366,6 +1399,43 @@ class SupervisorUnits(unittest.TestCase):
                 replay = resumed.detect_prompt()
                 self.assertEqual(Path(replay['edited_file']), edited)
                 self.assertEqual(edited.read_text(encoding='utf-8'), 'Keep my edit\n')
+
+    def hook_config(self, folder, secret):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / 'config').write_text(f'notify_webhook_urls = https://h.example.test/{secret}\n')
+
+    def runner_output(self, text, cwd=None):
+        """buf after one runner that starts in cwd and prints text."""
+        argv = [sys.executable, '-c', 'import sys; print(sys.argv[1])', text + ' END']
+        self.addCleanup(self.sup.remove_runner_folder)
+        self.sup.buf = ''
+        with unittest.mock.patch.object(self.sup, 'launch',
+                                        return_value=(str(cwd or self.sdir), argv)):
+            self.sup.spawn()
+        with self.sup.proc.stdin, self.sup.proc.stdout:
+            self.sup.proc.wait(timeout=30)
+            end = time.monotonic() + 30
+            while 'END' not in self.sup.buf and time.monotonic() < end:
+                time.sleep(0.02)
+        return self.sup.buf.strip()
+
+    def test_a_secret_of_the_config_dir_folder_is_hidden(self):
+        self.hook_config(self.sdir / 'other', 'dirSecret-111111')
+        self.sup.meta['cli_args'] = ['--config-dir', 'other']
+        self.assertEqual(self.runner_output('see dirSecret-111111'), 'see [hidden] END')
+
+    def test_a_secret_of_the_config_of_the_launch_folder_is_hidden(self):
+        worktree_folder = self.sdir / 'wt'
+        self.hook_config(worktree_folder / '.ralphex', 'wtSecret-222222')
+        self.assertEqual(self.runner_output('see wtSecret-222222', cwd=worktree_folder),
+                         'see [hidden] END')
+
+    def test_a_later_attempt_hides_the_secret_of_an_earlier_one(self):
+        self.hook_config(self.sdir / '.ralphex', 'oldSecret-333333')
+        self.assertEqual(self.runner_output('oldSecret-333333'), '[hidden] END')
+        self.hook_config(self.sdir / '.ralphex', 'newSecret-444444')
+        self.assertEqual(self.runner_output('oldSecret-333333 newSecret-444444'),
+                         '[hidden] [hidden] END')
 
     def test_cleanup_keeps_the_review_copy_until_there_is_a_separate_approved_file(self):
         self.sup.buf = DRAFT_MENU

@@ -9,7 +9,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import common, decidelaunch, hostenv, loginwait, netwait, resumematch, retry
+from .. import common, decidelaunch, hostenv, loginwait, netwait, notify, resumematch, retry
 from ..patterns import (
     CLAUDE_DOWN_RE, CODEX_DOWN_RE, ERROR_RE, EXIT_RE, FAILED_FOOTER_RE, FATAL_RE, STRONG_LIMIT_RE,
     WARNING_HOLD_S)
@@ -21,6 +21,7 @@ from ..capabilities import (codex_fallback_args, codex_fallback_blocker, review_
                             runner_has_design)
 from ..events import model_setup
 from ..flows import launch_problem
+from ..gate import config_paths
 from ..sessionlaunch import register_lock
 from ..sessions import ENDED, runner_of, write_shims
 from ..uncommitted import RESUME_LOST
@@ -73,6 +74,7 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.claim_read = None  # (prompt id, time): the last queue read of a prompt
         self.proc = None
         self.run_tmp = None     # the temp folder of the runner: its shims and its state root
+        self.secrets = set()    # notification secrets of all attempts, never saved (spawn)
         self.last_draft = None  # output offset of the draft whose copies were last written
         self.created_document = None  # result path that the runner reported in this attempt
         # the loss checks of survive.py: what to watch, and whether a loss ended the run
@@ -205,6 +207,11 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         cwd, argv = self.launch()
         self.run_cwd = cwd
         self.watch_checkout(cwd)
+        # ralphex prints the URL of a failed notification: the reader hides the secrets of the
+        # config files. A secret of an earlier attempt stays, also after a config change
+        cli_args = self.meta.get('cli_args') or ()
+        self.secrets.update(notify.log_secrets(
+            {*config_paths(self.meta['repo'], cli_args), *config_paths(cwd, cli_args)}))
         if self.state.get('skip_external'):
             # Replace explicit flags too: Windows resumes without the review after a stop.
             result, skip = [], False
@@ -227,7 +234,8 @@ class SupervisorCore(RestoreMixin, LaunchMixin):
         self.state.update(child_pid=self.proc.pid, spawning=False)
         # saved at once: a kill from here on leaves a recorded runner that a resume can stop
         self.save()
-        threading.Thread(target=self.reader, daemon=True).start()
+        threading.Thread(target=self.reader, args=(notify.LogFilter(self.secrets),),
+                         daemon=True).start()
 
     def break_external_review(self):
         """End the running external review: SIGQUIT is the runner's manual break.

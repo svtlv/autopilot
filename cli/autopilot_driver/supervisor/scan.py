@@ -22,7 +22,9 @@ from .. import routerlog, sessioncarry
 class ScanMixin:
     """The output reader and the line scanners that turn runner lines into state and events."""
 
-    def reader(self):
+    def reader(self, log_filter):
+        """Read the output of one runner. log_filter is the `notify.LogFilter` of this thread:
+        the log, buf and the scanners get only its text."""
         fd = self.proc.stdout.fileno()
         attempt = self.state['attempt']  # a late line of an old runner counts for no new attempt
         # a read can end inside a character; a bad byte becomes U+FFFD and holds nothing back
@@ -34,7 +36,8 @@ class ScanMixin:
                 chunk = os.read(fd, 4096)
             except OSError:
                 chunk = b''
-            text = decoder.decode(chunk, final=not chunk)
+            # at the end of the output, the filter also gives the text that it held back
+            text = log_filter.feed(decoder.decode(chunk, final=not chunk), final=not chunk)
             if not text:
                 continue
             self.take_output(text, attempt)

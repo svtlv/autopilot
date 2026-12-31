@@ -109,17 +109,17 @@ Rule: a test uses its own new folder from `mktemp -d` and never deletes or write
 
 Rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] In `spawn`, read the secrets from `gate.config_paths(repo, cli_args)` and from `.ralphex/config` of the launch folder.
-- [ ] Keep the secrets of earlier attempts. A config change during a run then shows no old secret.
-- [ ] Give each reader thread its own `LogFilter`.
-- [ ] In `reader`, filter the decoded text before `take_output` and `read_line`. Flush the held text at the end of the output.
-- [ ] Add a fake runner mode to `tests/test_autopilot.py`. It prints the ralphex warning lines with a webhook URL and a Telegram token, also URL-quoted, then fails with an `error:` line.
-- [ ] Put one URL in the global config and one in the repository config of the test.
-- [ ] Test the failed run: no secret is in the `wait` output, in `report --session`, or in a file of the session folder. The failure reason shows `[hidden]`.
-- [ ] Add a short test: a secret that is only in the config of the `--config-dir` folder is hidden.
-- [ ] Add a short test: a secret that is only in `.ralphex/config` of the launch folder is hidden.
-- [ ] Add a short test: after a config change, a later attempt still hides the secret of an earlier attempt.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot`. Both must pass before task 3.
+- [x] In `spawn`, read the secrets from `gate.config_paths(repo, cli_args)` and from `.ralphex/config` of the launch folder.
+- [x] Keep the secrets of earlier attempts. A config change during a run then shows no old secret.
+- [x] Give each reader thread its own `LogFilter`.
+- [x] In `reader`, filter the decoded text before `take_output` and `read_line`. Flush the held text at the end of the output.
+- [x] Add a fake runner mode to `tests/test_autopilot.py`. It prints the ralphex warning lines with a webhook URL and a Telegram token, also URL-quoted, then fails with an `error:` line.
+- [x] Put one URL in the global config and one in the repository config of the test.
+- [x] Test the failed run: no secret is in the `wait` output, in `report --session`, or in a file of the session folder. The failure reason shows `[hidden]`.
+- [x] Add a short test: a secret that is only in the config of the `--config-dir` folder is hidden.
+- [x] Add a short test: a secret that is only in `.ralphex/config` of the launch folder is hidden.
+- [x] Add a short test: after a config change, a later attempt still hides the secret of an earlier attempt.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot`. Both must pass before task 3.
 
 ### Task 3: Documents, backlog and plugin version
 
