@@ -13,8 +13,8 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 PACKAGE = Path(__file__).resolve().parents[1] / 'cli/autopilot_driver'
 sys.path.insert(0, str(PACKAGE.parent))
 from autopilot_driver import (  # noqa: E402
-    changerun, common, conductasks, conductor, conductprompt, conductrec, conductsimple, conductstory,
-    decideask, decidejob, decidestore, flows, loginwait, qcontext, qshow, questions, simpleexplain,
+    changerun, common, conductasks, conductend, conductepicask, conductor, conductprompt, conductrec,
+    conductsimple, conductstory, decideask, decidejob, decidestore, flows, loginwait, qcontext, qshow, questions, simpleexplain,
     termwatch)
 import test_autopilot_questions as queue_tests  # noqa: E402  (a module import: no test runs twice)
 
@@ -205,6 +205,43 @@ class DriverQuestions(Case):
                 self.assertEqual(conductasks.cause_of(why, self.flow, sid), wanted)
 
 
+class Callers(Case):
+    """The conductor gives its reason, its session and its error to the question."""
+
+    def asked(self, ask, *args, **kwargs):
+        """The context of the question that `ask` of a conductor module adds."""
+        fake = mock.Mock(flow=self.flow)
+        self.assertIsNone(ask(fake, *args, **kwargs))
+        return flows.flow_questions(self.flow)[-1]['context']
+
+    def test_a_story_names_its_run_and_its_error(self):
+        self.steps('2')
+        sdir = self.session(None, status='failed')
+        common.write_json(sdir / 'state.json', {'status': 'failed', 'last_error': 'the disk is full'})
+        context = self.asked(conductstory.ask, '2', 'run-budget', sdir.name)
+        self.assertIn(f'The run {sdir.name} of story 2 failed', context['happened'])
+        self.assertEqual(context['error'], 'the disk is full')
+        context = self.asked(conductstory.ask, '2', 'run-start', error='the branch is busy')
+        self.assertEqual(context['error'], 'the branch is busy')
+
+    def test_the_end_of_a_story_gives_the_refusal_or_the_failed_checks(self):
+        self.steps('2')
+        with mock.patch.object(conductend.conductpush, 'offline', return_value=False):
+            context = self.asked(conductend.refused, '2', 'publish', 'the push was refused')
+        self.assertEqual(context['error'], 'the push was refused')
+        with mock.patch.object(conductasks, 'cause_of', return_value='failed checks: unit'):
+            context = self.asked(conductend.ask, '2', 'ci-failed')
+        self.assertEqual(context['error'], 'failed checks: unit')
+
+    def test_the_epic_step_has_the_text_of_its_own_reason(self):
+        self.steps('2')
+        for why in (conductasks.UNPROVED, conductasks.MERGED_PARTS):
+            context = self.asked(conductepicask.ask_epic, why, error=f'{why} it is')
+            self.assertEqual((context['happened'], context['error']),
+                             (qcontext.EPIC[why].happened, f'{why} it is'))
+            questions.cancel(self.flow, 'the end of this case')
+
+
 class OtherQuestions(Case):
     """The questions that no `why` names."""
 
@@ -220,7 +257,7 @@ class OtherQuestions(Case):
                    simpleexplain.STOP]
         context, _form = self.assert_context(self.add(
             'Implement?', options=options, decision='decide', sender='driver',
-            context=qcontext.implement(options, 2))['qid'], effects=4)
+            context=qcontext.implement(options))['qid'], effects=4)
         self.assertIn(options[0], context['no_reply'])
         self.assertIn('changes the plan', context['effects'][2])
         self.assertIn('the flow stops', context['effects'][3])

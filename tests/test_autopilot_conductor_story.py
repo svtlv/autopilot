@@ -543,6 +543,7 @@ class StoppedRun(StoryCase):
                                         conductstory.KEEP_PAUSED])
         self.assertEqual((q['recommend'], q['never']), (None, True))
         self.assertIn(f'continue later with AP flow resume --flow {self.flow}.', q['question'])
+        self.assertIn(self.story('1')['run_session'], q['context']['happened'])
         self.assertNotIn(conductstop.BLOCKS_ONLY, q['reason'])
         self.assertNotIn(decidebudget.NO_REPLY, q['reason'])
         questions.shown(q['qid'])

@@ -157,8 +157,8 @@ def explain(conductor, story, info):
             places=[kept(option, info) for option in simpleexplain.usable_places(found)])
         if decide.flow_quiet(flow):  # right before: questions.add reopens a done flow
             return quiet(conductor)
-        qid = questions.add(**args, explain=explained, context=qcontext.implement(
-            args['options'], len(args['options']) - 2, args['recommend']))['qid']
+        qid = questions.add(**args, explain=explained,
+                            context=qcontext.implement(args['options']))['qid']
     conductrec.update_story(flow, SIMPLE_ID, question=qid, stage='decide')
     note(flow, f'asked the implement question {qid}', f'the plan {rel} is ready and {details.name} '
          'explains it', question=qid)

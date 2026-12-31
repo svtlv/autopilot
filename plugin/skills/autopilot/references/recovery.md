@@ -74,10 +74,11 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
                         └ no ──► a lost session: AP resume <session>
                                  a stopped command: the same command again
 ```
-**Note:** `flow recover` finds what the kill stopped and changes nothing. Two
+**Note:** `flow recover` finds what the kill stopped and changes nothing. Three
 exceptions: a decision model whose job names a gone plugin path gets a new
-`job.md` and starts again, and a flow whose conductor the watchdog gave up goes
-on to its end ("The end pass" in `driver.md`).
+`job.md` and starts again, a flow whose conductor the watchdog gave up goes
+on to its end ("The end pass" in `driver.md`), and each `blocked` item that needs a
+step of the user gets its question ("The Question of a Blocked Item").
 Work outside a flow (`AP flow list` does not show it) needs only one command.
 
 In a new chat, after "Continue where you left off" or after a wake-up, check
@@ -90,13 +91,15 @@ the account first, then the quota ("Check the Account First" in `limits.md`).
 | `resume` | Run `AP resume <session>`: for a run and for a plan session, and for a lost decision model (kind `decide`, no story part). For a `failed` session, show the reason of the item first. Run the command when the user says that the cause is gone. The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. |
 | `continue` | The chat runs the given command of the next stage (`run here`), for example the triage of a `pending` flow, or `AP flow conduct --flow <flow>` for a dead conductor (run it in the background). |
 | `side` | A side task has a result that no chat told the user. Run the given `AP side show --flow <flow> --id <id>`, show its `text`, then run `AP side done --flow <flow> --id <id>`. A `running` side task with no sign of life gives a `blocked` item: check the subagent with the host, then ask the user ("Side Work" in `driver.md`). |
-| `blocked` | The user must do a step first. The driver has a question for it: relay the question ("The Question of a Blocked Item"). A session that the user stopped waits for "resume". So does a lost session whose inbox holds a stop request: run `AP resume` only when the user wants the work to go on. |
+| `blocked` | The user must do a step first. The driver has a question for it: relay the question ("The Question of a Blocked Item"). For a session that the user stopped, or a lost session whose inbox holds a stop request, the question is if the work goes on: run `AP resume` only after the answer `Go on with this work`. |
 
 The watchdog resumes a lost session too, without the chat ("The Watchdog"
 below). Do not wait for it: only one new session starts.
 
 A part of a flow that its conductor runs gets no item. A live conductor
-gives `nothing to recover` with the reason. A dead conductor gives one
+gives `nothing to recover` with the reason. One exception: a lost session that the
+watchdog does not restart, because the user must do a step first, gives its `blocked`
+item. A dead conductor gives one
 `continue` item: `AP flow conduct --flow <flow>`, which starts it again in the
 background. The watchdog may start it first, and a second start is harmless
 (the process lock). See "Recover the Flow" in `orchestrator.md`. A kill loses
@@ -190,16 +193,16 @@ session. They block nothing: report them, and ask nothing.
 ### The Question of a Blocked Item
 
 In a flow, the driver asks the user about each `blocked` item of `flow recover`. Its
-question holds the reason, the whole step and the effect of each answer. The chat adds
-no question and writes no file.
+question holds the reason, the step and the effect of each answer. The details file has the step
+with its full paths. The chat adds no question and writes no file.
 
 Run `AP --version` first. The question comes from CLI 1.4.0. With an older CLI, there is
 none: show the item as it is and give the upgrade step of
 [install.md](../../autopilot-setup/references/install.md), "Autopilot CLI".
 
 ```
-BLOCKED item ─► question of the driver ─► flow next ─► relay ─┬─ Done ────► AP flow recover again
-                                                              └─ Not now ─► nothing changes
+BLOCKED item ─► question of the driver ─► flow next ─► relay ─┬─ Done, Go on ─► AP flow recover again
+                                                              └─ Not now ──────► nothing changes
 ```
 **Note:** the recommended answer is `Not now`. It changes nothing, so the other stories go
 on while the user is away.
@@ -207,7 +210,9 @@ on while the user is away.
 | Answer | Do |
 |---|---|
 | `Done: I did the step` | Run `AP flow recover --flow <flow>` again. When the item is still there, the driver asks again |
-| `Not now: leave it as it is` (also on no reply) | Do nothing. The final report gives an answer that the user did not make |
+| `Go on with this work` (in place of `Done`, when a yes is the whole step: a stopped session, a stop request, a restart that was refused) | Run `AP flow recover --flow <flow>` again. The item is now `run here` with `AP resume <session>`: run it |
+| `Not now: leave it as it is` | Do nothing. The driver does not ask about this item again |
+| No reply | Do nothing. The driver takes `Not now`, and the final report names it. The next `flow recover` asks again |
 
 A `blocked` item of a side task has no question: do the step that the item names
 ("Side Work" in `driver.md`).
@@ -237,7 +242,7 @@ It restarts no session in these cases:
 | A login, provider or account variable of the session is missing in the watchdog, or has another value | One wake line. Run `AP resume <session>` from a shell that has the variable. |
 | The session is from before the watchdog, and no check saw it live | Nothing. Run `AP resume <session>`. |
 | Its folder or a branch of it is gone, or the folder is on another branch | One wake line. `AP next` says `no resume yet` with the reason. In a flow, `flow recover` gives the question. With no flow, show the step of "Exact Resume Lost" to the user. |
-| `AP resume` refuses, or crashes 3 times | One wake line. The reason is in the decision log of the session. Show it to the user. When the cause is gone, run `AP resume <session>`. |
+| `AP resume` refuses, or crashes 3 times | One wake line. In a flow, `flow recover` gives the question with the reason. With no flow, the reason is in the decision log of the session: show it to the user. When the cause is gone, run `AP resume <session>`. |
 | 3 watchdog restarts of the work with no progress | The session is `failed` and the chat gets one wake line. In a flow, the conductor asks the user. With no flow, see "Known Problems". |
 
 **Note:** each row is one reason why a lost session stays lost. The last two

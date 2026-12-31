@@ -5,8 +5,7 @@
 Note: a pull request, the input of the report model and the `Last error` line of a question use it. A
 URL and a relative path stay.
 
-Layer: it imports `common` only. `finalpr` and `qcontext` import it, and `reportinput` calls the two
-functions through `finalpr`.
+Layer: it imports `common` only. `finalpr`, `qcontext` and `reportinput` import it.
 """
 import os
 from pathlib import Path

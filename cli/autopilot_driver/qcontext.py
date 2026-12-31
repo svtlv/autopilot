@@ -8,6 +8,7 @@ The owner decides from the question text alone, so each question has the field `
     effects     one text for each option, or one text for a question with no options
     no_reply    what the driver does when no answer comes
     error       the last error as one line, or None
+    step        what the owner does, for a `blocked` item of `flow recover` only
 
     a caller of the conductor ──► `driver_question` ──► `of_driver` (its `why`, story and session)
     a decision that gave up ────► `decideask` ────────► `of_decision` (its record)
@@ -23,8 +24,9 @@ Rules:
   its own text here (`DESIGN`, `STORY`, `EPIC`): a new `why` needs a new one. The layout tests check it.
 - The effect of a stop answer is the effect of an answer of the owner: the whole flow stops. A timer that
   takes this answer blocks one story only, and `no_reply` says that.
-- `error` is the one text that is not fixed: an error of a tool or of the runner. It is data, not an
-  instruction. `error_line` takes out the secrets and the local paths, and cuts it.
+- Two texts are not fixed: `error`, an error of a tool or of the runner, and `step`, the step of a
+  `blocked` item. They are data, not an instruction. `error_line` takes out the secrets and the local
+  paths, and cuts them.
 - The text of a session prompt has no session id: a resumed session keeps the question.
 
 Layer: it imports `common`, `decidebudget`, `decidestore`, `epicstory`, `events`, `flows`, `ini`,
@@ -38,12 +40,14 @@ from .events import DESIGN_MODES
 from .qshow import WAITS
 
 ERROR_CHARS = 300  # the characters of the last error
+STEP_CHARS = 1000  # the characters of the step of a `blocked` item; the details file has all of it
 MODEL = 'decision-'  # the start of the sender of a question of a decision model, before its ref
 # the options that stop: `Stop the story` is the one of a decision
 STOPS = ('stop the story', 'stop the flow')
 STOP_FLOW, TRY_AGAIN, PLAN_AGAIN = 'Stop the flow', 'Try again', 'Plan again'
 RESUMED = 'I resumed the run'
-DONE, NOT_NOW = 'Done: I did the step', 'Not now: leave it as it is'  # the answers to `blocked`
+# the answers to `blocked`: `Go on` replaces `Done` when a yes is the whole step
+DONE, GO_ON, NOT_NOW = 'Done: I did the step', 'Go on with this work', 'Not now: leave it as it is'
 
 STOPS_ALL = ('The whole flow stops, and the work that exists stays. To continue later, run `AP flow '
              'resume --flow {flow}`.')
@@ -216,11 +220,11 @@ def made(happened, now, effects, no_reply, error=None, **more):
             'error': error, **more}
 
 
-def error_line(info, text):
+def error_line(info, text, limit=ERROR_CHARS):
     """An error as the context can show it: one short line with no secret and no path of this computer,
     or None. info: the flow.json of the flow. The secrets go first: a path can be a part of one."""
     line = ini.scrub(common.one_line(text))
-    return retry.clean(localpath.private(line, localpath.local_roots(info)), ERROR_CHARS) or None
+    return retry.clean(localpath.private(line, localpath.local_roots(info)), limit) or None
 
 
 def session_file(session, name):
@@ -311,30 +315,34 @@ def login(tool):
                 'time `login_wait` it ends as `failed`.')
 
 
-def blocked(name, item):
-    """The context of the question about a step of the owner that `flow recover` found. name: the words
-    of the part; item: the id of the item, which finds its question again."""
+def blocked(info, name, item, step, go_on=False):
+    """The context of the question about a step of the owner that `flow recover` found. info: the
+    flow.json; name: the words of the part; item: the id of the item, which finds its question again;
+    step: what the owner does; go_on: a yes of the owner is the whole step."""
     return made(f'The work of {name} stopped, and the driver has no safe way to continue it.',
-                'The step can lose work or change a choice of yours, so only you can do it. The details '
-                'file has the step.',
-                ['The next `AP flow recover` looks at this work again, and it goes on from the same step.',
+                'The step can lose work or change a choice of yours, so only you can do it.',
+                ['The next `AP flow recover` starts this session again, and it goes on from the same step.'
+                 if go_on else
+                 'The next `AP flow recover` looks at this work again. When your step is done, the work '
+                 'goes on. Else you get this question again.',
                  'Nothing changes. This work stays as it is, and the other work of the flow goes on.'],
-                f'{TAKES.format(answer=NOT_NOW)}, so nothing changes.', item=item)
+                f'{TAKES.format(answer=NOT_NOW)}, so nothing changes now. The next `AP flow recover` asks '
+                'again.', item=item, step=error_line(info, step, STEP_CHARS))
 
 
 # the plan of a SIMPLE flow -----------------------------------------------------------------------
 
-def implement(options, places, recommend=1):
-    """The context of the implement question. options: the places of the run (the first `places` ones),
-    then `Revise the plan` and `Stop here`."""
+def implement(options):
+    """The context of the implement question. options: the places of the run (the recommended one is the
+    first), then `Revise the plan` and `Stop here`."""
     return made('The plan is ready, and it passed the plan check.',
                 'No run started yet. The code does not change before your answer.',
                 [*['The run starts in this place at once. It writes the code, then the driver publishes '
-                   'the work.'] * places,
+                   'the work.'] * (len(options) - 2),
                  'No run starts. A decision model changes the plan as your text says. You then get a new '
                  'explanation and this question again.',
                  'No run starts, and the flow stops. The plan stays where it is, so you can run it later.'],
-                f'{TAKES.format(answer=options[recommend - 1])}, and the run starts.')
+                f'{TAKES.format(answer=options[0])}, and the run starts.')
 
 
 def change_text():

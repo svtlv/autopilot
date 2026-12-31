@@ -24,7 +24,9 @@ def recover_text(out):
                      f"({i['stage']}): {i['why']}")
         if i['action'] == 'blocked':
             lines += [f'   {line}' for line in i['user_step'].splitlines()]
-            if i.get('question'):
+            if i.get('declined'):
+                lines.append(f"   the user wants no change now ({i['question']}): do nothing")
+            elif i.get('question'):
                 lines.append(f"   the question of this step: {i['question']}")
             continue
         if i['folder']:

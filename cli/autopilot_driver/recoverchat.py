@@ -95,7 +95,8 @@ def decision_items(data, chat):
         if guard.stop_request(s['dir']):
             found.append(chat.block(data.info.get('stage'), (
                 f"{why} and its inbox holds a stop request\nAsk the user. Run AP resume "
-                f"{s['session']} only when the user wants this decision model to go on.")))
+                f"{s['session']} only when the user wants this decision model to go on."),
+                session=s['session'], resume=f"AP resume {s['session']}"))
         else:
             found.append(chat.item('resume', data.info.get('stage'), why,
                                    f"AP resume {s['session']}", session=s['session']))

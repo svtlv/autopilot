@@ -421,6 +421,15 @@ class Format(ConductCase):
             self.assertIsNone(self.step())
         self.assertEqual(len(self.reviews()), 1)
 
+    def test_try_again_names_the_missing_part_for_the_owner_again(self):
+        ref = self.to_decision(COMPLETE.replace('## 7. Risks and owner actions', '## 7. Notes'))
+        questions.answer(self.model_gives_up(ref), choice=2)
+        self.assertIsNone(self.step())
+        new = self.record()['check']['decision']
+        self.assertNotEqual(new, ref)
+        job = Path(decide.read_record(*decide.parse_ref(new))['job']).read_text(encoding='utf-8')
+        self.assertIn('- missing section: Risks and owner actions', job)
+
     def test_a_gave_up_decision_waits_and_try_again_starts_one_more(self):
         ref = self.to_decision()
         qid = self.model_gives_up(ref)
@@ -478,7 +487,19 @@ class DesignStartFailure(ConductCase):
         with self.failing(), contextlib.redirect_stdout(io.StringIO()):
             self.assertIsNone(self.step())
         [q] = self.design_start_asks()
+        self.assertIn('push refused', q['context']['error'])
         return q
+
+    def test_an_epic_that_changed_after_the_yes_gets_a_new_start_question(self):
+        first = self.accepted()
+        self.epic(COMPLETE.replace('## 7. Risks', 'One more line.\n\n## 7. Risks'))
+        with self.failing(), contextlib.redirect_stdout(io.StringIO()):
+            for _ in range(3):  # the failure, the check, the question
+                self.assertIsNone(self.step())
+        self.assertEqual(self.design_start_asks(), [])
+        second = self.reviews()[-1]
+        self.assertNotEqual(second['design_review']['blob'], first['design_review']['blob'])
+        self.assertTrue(flows.unanswered(second))
 
     def test_try_again_runs_design_start_once_more(self):
         q = self.fail_once()

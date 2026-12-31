@@ -467,7 +467,7 @@ class Conductor:
                 old = ask.get('session')
                 if old and old not in saved['superseded']:
                     saved['superseded'].append(old)
-                saved.update(design_session=None, handled={}, check=None, explain=None,
+                saved.update(design_session=None, handled={}, check=None,
                              review_qid=None, stage='design', step=None)
             saved.update(ask=None, state='running')
             conductrec.answered(saved, None, ask.get('why'), by)

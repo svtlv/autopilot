@@ -208,6 +208,14 @@ class WriteExplain(TempCase):
         self.assertIn('wave 2  ── [3] Send the digest  ◀── 1', order)
         self.assertIn('run in parallel, at most 3 stories at the same time.', order)
 
+    def test_a_cycle_hides_no_story(self):
+        self.write_epic(EPIC.replace('**Depends on:** 1\n', '**Depends on:** 2\n').replace(
+            '### Story 2 — Write the mail template\n**Depends on:** none',
+            '### Story 2 — Write the mail template\n**Depends on:** 3'))
+        order = self.part(self.explain(), 'The order of the stories')
+        self.assertIn('| none | 2, 3 | never: a dependency cycle stops them |', order)
+        self.assertIn('no wave', order)
+
     def test_the_tables_hold_each_question_and_each_decision_not_of_the_user(self):
         common.append_jsonl(common.flow_dir(FLOW) / 'decisions.jsonl', {
             't': '2026-12-10 05:00:00', 'kind': 'answer', 'by': 'auto', 'question': 'Which mail?',

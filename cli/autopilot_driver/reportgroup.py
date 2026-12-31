@@ -83,9 +83,9 @@ def reports(flow, whole=None):
             {name: key for name, (_, key) in found.items() if key})
 
 
-def text(flow, whole=None):
+def text(flow):
     """The text of `reports`, for a caller that marks no other flow."""
-    return reports(flow, whole)[0]
+    return reports(flow)[0]
 
 
 # --- the command

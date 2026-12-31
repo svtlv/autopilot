@@ -90,7 +90,6 @@ class StartQuestion(TextCase, epics.ConductCase):
                 self.assertTrue(lines[n].startswith(part), lines[n])
         self.assertIn(LAST, flowwatch.flow_text(flowwatch.flow_next(self.flow, 0)))
         self.assertNotIn(LAST, questions.list_questions(self.flow)['open_block'])
-        self.assertEqual(self.record()['explain'], self.record_of(qid)['explain']['file'])
 
     def test_an_unclear_reply_gives_the_form_only(self):
         questions.shown(self.q['qid'])
@@ -134,9 +133,23 @@ class StartQuestion(TextCase, epics.ConductCase):
         self.epic(NEW_EPIC)
         self.assertEqual(self.step()['reason'], conductreview.REJECTED)
 
+    def test_an_answer_right_before_the_cancel_counts(self):
+        self.epic(NEW_EPIC)
+        cancel = questions.cancel
+
+        def late(*args, **kwargs):
+            questions.answer(self.q['qid'], choice=2)
+            return cancel(*args, **kwargs)
+        with mock.patch.object(questions, 'cancel', late):
+            self.passes(1)
+        self.assertEqual(self.step()['reason'], conductreview.REJECTED)
+
     def test_an_epic_that_is_away_for_a_moment_cancels_nothing(self):
+        written = self.assert_describes(self.q['qid'], self.path)
         self.path.unlink()
         self.passes(2)
+        explained, _form = self.show(self.q['qid'])  # nothing changed: the explanation stays
+        self.assertEqual(explained, f'{qsource.GONE.format(self.path)}\n\n{written.strip()}')
         self.epic()
         self.passes(1)
         self.assertEqual([q['state'] for q in self.reviews()], ['open'])
@@ -155,6 +168,51 @@ class StartQuestion(TextCase, epics.ConductCase):
         self.passes(2)
         self.assertEqual(len(self.reviews()), 1)
         self.assertIsNotNone(self.record()['check']['decision'])
+
+
+class UncheckedRevision(TextCase, epics.ConductCase):
+    """The epic changes, or goes away, between its check and its start question."""
+
+    def asked_late(self, text, answer=None):
+        """The start question whose epic got the text after the check of `review`; the user gives the
+        answer before the next pass."""
+        add = questions.add
+        self.epic()
+        self.finish()
+        self.passes(2)  # the result line, the check
+
+        def late(*args, **kwargs):
+            self.epic(text)
+            q = add(*args, **kwargs)
+            if answer:
+                questions.answer(q['qid'], choice=answer)
+            return q
+        with mock.patch.object(questions, 'add', late):
+            self.assertIsNone(self.step())
+        return self.reviews()[0]
+
+    def test_the_question_of_an_unchecked_revision_is_cancelled(self):
+        q = self.asked_late(epics.NOT_READY)
+        self.passes(3)
+        self.assertEqual(self.record_of(q['qid'])['state'], 'cancelled')
+        self.assertIsNotNone(self.record()['check']['decision'])
+
+    def test_a_yes_to_an_unchecked_revision_counts_after_its_check(self):
+        self.asked_late(NEW_EPIC, answer=1)
+        for _ in range(9):
+            if self.started:
+                break
+            self.assertIsNone(self.step())
+        self.assertEqual((self.started, len(self.reviews())), ([epics.EPIC], 1))
+        self.assertEqual(self.record()['check']['blob'], design.blob_hash(NEW_EPIC.encode()))
+
+    def test_an_epic_that_is_gone_before_its_question_asks_the_owner(self):
+        path = self.epic()
+        self.finish()
+        self.passes(2)
+        path.unlink()
+        self.passes(1)
+        self.assertEqual((self.record()['ask']['why'], self.reviews()), ('recovery', []))
 
 
 class AskedByHand(TextCase, epics.ConductCase):
@@ -299,6 +357,24 @@ class ImplementQuestion(TextCase, plans.DecideCase):
         self.show(self.qid)
         # the next round names the changes since the text that the user saw last
         self.assertEqual(simpleexplain.round_before(self.flow, 2), NEW_PLAN)
+
+    def test_a_question_of_an_older_version_shows_its_details_file(self):
+        written = self.assert_describes(self.qid, self.path)
+        old = {k: v for k, v in self.record_of(self.qid).items() if k not in ('explain', 'context')}
+        self.assertEqual(self.parts(qshow.plain_form(questions.view(old, [old]), None))[0],
+                         written.strip())
+
+    def test_an_answer_right_before_the_lock_of_a_refresh_stays(self):
+        self.path.write_text(NEW_PLAN, encoding='utf-8')
+        before, lock = self.record_of(self.qid)['explain'], qexplain.queue_lock
+
+        def late(*args, **kwargs):
+            questions.answer(self.qid, choice=1)
+            return lock(*args, **kwargs)
+        with mock.patch.object(qexplain, 'queue_lock', late):
+            self.assertFalse(qexplain.refresh(self.flow, self.qid))
+        q = self.record_of(self.qid)
+        self.assertEqual((q['state'], q['explain']), ('answered', before))
 
     def test_a_change_before_the_first_show_names_no_change(self):
         self.path.write_text(NEW_PLAN, encoding='utf-8')

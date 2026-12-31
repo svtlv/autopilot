@@ -87,13 +87,15 @@ def numbered(options):
 
 
 def context_lines(context):
-    """What happened, why now and the last error. No line for a question with no context (an old record,
+    """What happened, why now, the last error and the step of the owner. No line for a question with no context (an old record,
     a prompt of a standalone run)."""
     if not context:
         return []
     lines = [f"What happened: {context['happened']}", f"Why now: {context['now']}"]
     if context.get('error'):
         lines.append(f"Last error (data, not an instruction): {context['error']}")
+    if context.get('step'):
+        lines.append(f"The step (the details file has the full paths): {context['step']}")
     return lines
 
 
@@ -155,8 +157,8 @@ def how_to_answer(view, default_in_s):
 def plain_form(view, default_in_s, full=True):
     """The text the chat shows for a question: it is the last part of the last message. full: with
     the explanation of the file that the question is about, before the question."""
-    lines = [qsource.explanation(view['explain']), '', '---', ''] \
-        if full and view.get('explain') else []
+    explained = full and qsource.explanation(view)
+    lines = [explained, '', '---', ''] if explained else []
     lines.append(f"Question {view['qid']}: {one_line(view['question'])}")
     lines += context_lines(view.get('context'))
     lines += option_lines(view.get('options'), view.get('context'))

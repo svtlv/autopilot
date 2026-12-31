@@ -464,6 +464,7 @@ class Reask(ResumeCase):
         self.assertEqual(len(added), 1)
         self.assertNotIn(added[0], (old, None))
         self.assertEqual(self.question(added[0])['question'], decideask.lost_text(lost))
+        self.assertIn('lost the record', self.question(added[0])['context']['happened'])
         self.assertEqual(
             common.read_json(decide.folder(self.flow, rec['id']) / 'replaced.json')['question'],
             added[0])

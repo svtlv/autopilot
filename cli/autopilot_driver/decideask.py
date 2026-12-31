@@ -316,7 +316,8 @@ def reask_lost(flow, did, data):
     if not qid:
         if used(rec):
             return None
-        qid = put(rec, lost_text(rec), 'the flow decision log has the reason', option(rec))
+        qid = put(rec, lost_text(rec), 'the flow decision log has the reason', option(rec),
+                  lost=True)
         if not qid:
             return None
         log_asked(rec, qid, 'the flow is resumed')

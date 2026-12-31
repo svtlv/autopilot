@@ -969,6 +969,13 @@ class Asking(WatcherCase):
             self.until(f'Question {qid}'), self.keyboard.interrupt), 0)
         self.assertEqual(self.question(qid)['deadline'], before['deadline'])
 
+    def test_a_reminder_of_a_changed_question_shows_the_whole_question(self):
+        qid = self.add()
+        watcher = termwatch.Watcher(self.flow, None, self.screen)
+        for changed, times in ((False, 1), (False, 1), (True, 2)):
+            watcher.ask({'qid': qid, 'reminder': True, 'changed': changed, 'default_in_s': 60})
+            self.assertEqual(self.count(f'Question {qid}: '), times)
+
     def test_a_new_watch_shows_the_whole_question_when_its_reminder_is_due(self):
         qid = self.add('Accept the epic?', kind='draft', options=None, decision='design')
         questions.shown(qid)

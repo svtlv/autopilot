@@ -20,6 +20,8 @@ Rules:
 - An answer that came before the cancel counts. A yes to an old revision then fails in `design start`,
   and `start_epic` goes back to the check.
 - An epic that nobody can read now cancels nothing: an editor can remove it for a moment.
+- The question must ask about the revision that passed the check. A change between the check and the
+  question gives another one, so the driver checks the epic again, also after a yes.
 
 Layer: it imports `common`, `conductprompt`, `conductrec`, `decide`, `design`, `designstart`,
 `epicexplain`, `flows`, `qsource` and `questions`. Only `conductor` imports it.
@@ -54,16 +56,20 @@ def review(conductor, rec):
         qid = questions.add(**epicexplain.design_question(flow, rel))['qid']
     q = conductprompt.find_question(flow, qid)
     if rec.get('review_qid') != qid:
-        conductrec.update(flow, review_qid=qid, explain=((q or {}).get('explain') or {}).get('file'),
-                          stage='design-review', step='review', state='waiting')
+        conductrec.update(flow, review_qid=qid, stage='design-review', step='review', state='waiting')
         note(flow, f'asked the design-review question {qid}', 'the epic passed design check',
              question=qid)
+    # `questions.add` reads the epic again, so a change right before it gives a question about a revision
+    # that nobody checked
+    checked = q is None or rec['check'].get('blob') in (None, q['design_review']['blob'])
     if q is not None and flows.unanswered(q):
-        if blob in (None, q['design_review']['blob']) or not questions.cancel(
+        if checked and blob in (None, q['design_review']['blob']) or not questions.cancel(
                 flow, CHANGED, qid=qid):  # an answer came first: the next pass reads it
             return None
         return review_again(flow, rel, 'while its start question was open')
     if conductprompt.chosen(q) == 'yes':
+        if not checked:  # after the check, `find_review` finds this yes again for the same revision
+            return review_again(flow, rel, 'before its start question')
         conductrec.update(flow, step='start', state='running')
         return None
     if (q or {}).get('stale_reason') == CHANGED:  # a kill came after the cancel
@@ -111,7 +117,7 @@ def changed_since_review(conductor, rel, info):
 def review_again(flow, rel, when):
     """The epic changed: check it again and ask the start question for the new revision
     (`find_review` finds none for it). when: the words that say when it changed."""
-    conductrec.update(flow, step='check', state='running', explain=None, review_qid=None,
+    conductrec.update(flow, step='check', state='running', review_qid=None,
                       check={'file': rel, 'verdict': None, 'decision': None})
     note(flow, f'the epic {rel} changed {when}',
          'the conductor checks it again and asks the design-review question again')

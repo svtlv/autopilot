@@ -248,8 +248,8 @@ The `text` has all that the user needs for the answer:
 
 | Part of the `text` | Holds |
 |---|---|
-| The explanation | The full epic, plan or draft in plain words, with the changes since the text that the user saw last. Only for the start question, the implement question and a draft |
-| The context | What happened, why now, and the last error when there is one |
+| The explanation | The full epic, plan or draft in plain words. For an epic, its draft and a finished plan, also the changes since the text that the user saw last. Only for the start question, the implement question and a draft |
+| The context | What happened, why now, the last error when there is one, and the step of the user for a `BLOCKED` item |
 | The options | Each option with its effect, the recommendation with its reason, and the effect of no reply |
 | The last lines | The clock time of the default, the links to the files, how to answer, and who waits |
 
@@ -454,15 +454,18 @@ The status of the flow names each side task ("The Status of All Stories" in
 ## Recover the Flow
 
 `AP flow recover --flow <flow>` reads the state and says what continues the
-flow, so it is always safe. It changes the flow in two cases only:
+flow, so it is always safe. It changes the flow in three cases only:
 
 - A decision model whose job names a gone plugin path gets a new `job.md` and
   starts again.
 - A flow whose conductor the watchdog gave up goes on to its end ("The end
   pass" in `driver.md`). To continue such a flow, run
   `AP flow conduct --flow <flow>` first.
+- With CLI 1.4.0 or newer (`AP --version`), each `BLOCKED` item that needs a step of
+  the user gets its question.
 
-A part of the flow that its conductor runs gets no item. A lost conductor gives
+A part of the flow that its conductor runs gets no item. One exception: a lost
+session that waits for a step of the user gives a `BLOCKED` item. A lost conductor gives
 one item for the flow: the command that starts it again.
 
 ```
@@ -477,14 +480,14 @@ LOST · QUIET WORKER · a new chat ─► AP flow recover --flow <flow>
 ```
 **Note:** the driver finds the action from the flow state. The chat only
 runs the command of an item or relays the question of the driver. A lost
-conductor gives a `run here` item, and a live conductor gives none.
+conductor gives a `run here` item.
 
 | The output says | Do |
 |---|---|
 | `nothing to recover: its conductor runs it` | Nothing. The conductor works. Run `flow next` again. |
 | `nothing to recover: its conductor stopped (<reason>)` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. Run `flow next` again until `FLOW done` or `FLOW stopping → stopped`. Show the line to the user: it names `conductor.log`, and the cause is work of the user. When the user says before the end that the cause is gone, run `AP flow conduct --flow <flow>` in the background. |
 | `run here` | Run the command in this chat: a stopped queue answer, a stopped wake-up, the move of an account change, or `AP resume <session>` of a lost decision model. The driver can refuse the resume of a decision model, for example when its record is lost or its decision ended. Then do nothing: the conductor follows the decision. When the reason names an open question, try again later. For a lost conductor, and for an ended flow that must open again (a queued story, or a reopening that a kill stopped), the command is `AP flow conduct --flow <flow>`: run it in the background, like the `refused` row. A second start is harmless (the process lock). |
-| `BLOCKED` | A step that only the user can do, such as `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. The driver adds a question with the whole step, and the item names it. Run `flow next` again and relay this question. On the answer `Done`, run `AP flow recover --flow <flow>` again. On `Not now`, do nothing. With a CLI older than 1.4.0 (`AP --version`), there is no question: show the item as it is and give the upgrade step of [install.md](../../autopilot-setup/references/install.md). An item of a side task has no question: look for its subagent with the host, then do the step of the item. |
+| `BLOCKED` | A step that only the user can do, such as `exact resume lost: <reason>`, a journal that cannot be read or a stopped session. The driver adds a question with the step, and the item names it. Run `flow next` again and relay this question. On the answer `Done` or `Go on with this work`, run `AP flow recover --flow <flow>` again and do its items: after `Go on with this work`, it gives `run here` with `AP resume`. On `Not now`, do nothing. With a CLI older than 1.4.0 (`AP --version`), there is no question: show the item as it is and give the upgrade step of [install.md](../../autopilot-setup/references/install.md). An item of a side task has no question: look for its subagent with the host, then do the step of the item. |
 | `nothing to recover: no conductor runs it` | The flow has no conductor record: autopilot 2.1.0 started it, 2.2.1 started it with the steps of the driver off, or a CLI older than 1.3.0 rebuilt it. No conductor runs it, and no chat worker starts. With CLI 1.3.0 or newer (`AP --version`), run `AP flow rebuild --flow <flow>` first. For a rebuilt flow, it writes the record and starts the conductor (result key `conductor`): run `flow next` again. For each other flow, it changes nothing. Then tell the user. For a `simple` flow of 2.1.0 or 2.2.1 whose run did not start, run `AP flow conduct --flow <flow>` in the background. For any other flow, do not run `flow conduct`: for an epic it can start a second design. Run and publish each story that is not done by hand ("A CLI Older Than 1.3.0" in `recovery.md`). With an older CLI, also give the upgrade step of [install.md](../../autopilot-setup/references/install.md). |
 
 On `nothing to recover` with another reason, run `flow next` again: it
