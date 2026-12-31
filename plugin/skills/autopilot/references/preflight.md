@@ -32,6 +32,8 @@ open.
 
 ## When to Check
 
+The check comes before new work, so there is no flow yet. Its Git commands only read.
+
 | Moment | Check |
 |---|---|
 | The first new work in a conversation | make the tool list, then "Run the Check" |

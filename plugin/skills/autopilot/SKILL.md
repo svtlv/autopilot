@@ -82,8 +82,9 @@ The flow keeps going when the user steps away:
 - the driver keeps the flow state on disk, so the watchdog starts a lost
   conductor again and a new chat continues with `AP flow next`
   (`references/control.md`);
-- failures are recovered per `references/recovery.md`, and rate limits
-  are waited out per `references/limits.md`. Never leave a limited flow
+- the driver recovers a failed run or asks the user, and the chat repairs nothing
+  ("In a Flow" in `references/recovery.md`). The driver also waits out the rate
+  limits (`references/limits.md`). Never leave a limited flow
   without an armed wake-up;
 - every decision lands in the decision log, every story ends in a pull
   request, and the flow always ends with the full report (Step 6).

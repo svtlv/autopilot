@@ -3067,8 +3067,8 @@ look again.
   The question stays, and the gate goes on after its answer.
 - The report model runs before the look, so nothing changes between the look and the end.
 - A merged request has no last look: nothing is left to merge.
-- The driver does nothing with a change that comes after the last look. Until the final
-  report, the chat corrects it ("The Done State"). After the report, it belongs to the owner.
+- A change that comes after the last look belongs to the owner. The driver and the chat
+  correct nothing then ("The Done State").
 
 **A merged final request** (`mergedrequest.py`). The owner can merge the request
 while a base sync or a publish is still due. So the gate reads the recorded request
@@ -4062,11 +4062,13 @@ it looks the request up and ends the journal.
 The chat shows the final report one time for each end, `complete` or `incomplete`: on the
 `REPORT` line, or on the wake line of the watchdog ("The Report Line"). The driver makes
 the text. A `FLOW done` with no `REPORT` line gets no new report. At
-`complete`, the request of an epic is ready to merge. A conflict, a failed check or a
-push on `epic/<slug>` that appears between `done` and the report is then work to do, not
-an open item and not a question: the chat corrects it first. At `incomplete`, the draft
-lists the open problems, and the report names them. The chat corrects none of them
-("End the Flow" in `orchestrator.md`).
+`complete`, the request of an epic is ready to merge, and the owner merges it. At
+`incomplete`, the draft lists the open problems, and the report names them.
+
+After `done`, the final request belongs to the owner. The owner also handles a conflict, a
+failed check or a push on `epic/<slug>` that comes later, before or after the report. The
+driver opens no flow and starts no model for it, and only the clean-up looks for the merge
+("The Later Merge"). The chat corrects nothing ("End the Flow" in `orchestrator.md`).
 
 A `failed` or `stopped` run does not end its flow by itself, also with a draft pull
 request. A failed push, a pull request that was not created and a publish that

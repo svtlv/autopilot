@@ -4,6 +4,13 @@ Once a plan file exists, the user can ask for changes at any checkpoint
 before the run starts, as many times as they like. Each round: snapshot,
 change, show the diff, check, ask again.
 
+| Plan | Who changes it |
+|---|---|
+| Of a flow | The driver, with a decision model. The chat runs `AP change add` and edits no plan ("A Change Request in a Flow") |
+| With no flow (`autopilot-plan` or `autopilot-run` alone) | The chat, with the rounds of this file |
+
+**Note:** each row is one owner of the plan file. Two writers would lose finished work.
+
 ## Where the User Can Ask
 
 | Moment | How it is offered |
@@ -11,10 +18,12 @@ change, show the diff, check, ask again.
 | End of `autopilot-plan` (plan only) | "Plan ready. Any changes?" (`plan_review`, 30 min; no reply = no changes) |
 | `autopilot` decide step | The **Revise the plan** option of implement-or-stop (`decide`, 60 min). The conductor gives the text to a decision model ("A Change Request in a Flow"). With `decide = 0` there is no such step: the run starts at once |
 | `autopilot-run` before the start | "Change the plan first" option of the start question (`run_start`) |
-| Any time the user says so | Free text such as "drop task 3", "use Redis instead" |
+| Any time the user says so | Free text such as "drop task 3", "use Redis instead". In a flow: `AP change add` |
 | During a run | In a flow: a change request (`AP change add`). With no flow: only after stopping it (below) |
 
 ## One Revision Round
+
+A round of the chat is for a plan with no flow.
 
 ```
 AP plan-rev snapshot <plan>
@@ -35,6 +44,8 @@ runs on the **new** path and compares old against new. From then on the new
 file is the plan for the next rounds.
 
 ## Choosing the Way
+
+This choice is for a plan with no flow. In a flow, the decision model uses the same table.
 
 | Change request | Way | Why |
 |---|---|---|
@@ -59,7 +70,7 @@ checkboxes, a test step in every task, and the validation commands.
 
 ## Showing the Change
 
-From `plan-rev diff`:
+The chat shows the change of a plan with no flow. From `plan-rev diff`:
 
 ```
 Revision 2 · +9 −3 lines · tasks 5 → 6 · check: ready
@@ -73,7 +84,7 @@ unified diff when the user asks or when it is short. Warn when
 `checked_boxes_lost` is above zero, and fix the plan if the check verdict
 is not `ready`.
 
-Log each round on the flow's plan session (or the run session):
+Log each round on the plan session (or the run session):
 
 ```
 AP log <session> --kind decision --text "Plan revision 2: added Redis cache task" --reason "<user's request>"
@@ -126,9 +137,9 @@ update line: `recorded`, `applied` or `refused` ("Change Requests" in
 ## Changing a Plan During a Run
 
 The runner reads the plan file while it works, so never edit it under a
-running session. In a flow, use a change request (above). This manual path is
-the fallback: for a run with no flow, or when `change add` refuses. When the
-user asks for a change mid-run:
+running session. In a flow, use a change request (above), and never this path. When
+`change add` refuses, show its reason to the user. This path is for a run with no flow.
+When the user asks for a change mid-run:
 
 1. Say what the change means for the run (which tasks are done, which
    are left) and ask: stop now and revise, or revise after the current task.

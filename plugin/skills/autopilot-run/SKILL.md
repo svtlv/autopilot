@@ -13,6 +13,11 @@ Execute an implementation plan with the autonomous plan runner (ralphex) and
 stay with it until it finishes: report progress, surface every error, and
 restart automatically after failures.
 
+This skill is for one run with no flow: the chat that starts the run also recovers it. In
+a flow, the conductor starts each run, and the chat is only a relay
+(`../autopilot/references/orchestrator.md`). For a run of a flow, do no step of this skill:
+the chat finds no cause, changes no plan and no code, and makes no commit.
+
 ## Paths
 
 Resolve paths from the directory holding this `SKILL.md`:
@@ -102,7 +107,7 @@ phases (Codex: no external review), extra flags, and publish (push and
 pull request into the start branch, unless the user asked otherwise in
 the chat). Starting is an outward action (it commits on a branch, may run for
 hours and spends model usage), so ask unless the user already asked to
-start right away, the `autopilot` skill obtained consent, or `decide` is
+start right away, or `decide` is
 0 (below).
 
 **No start question (`decide = 0`).** Run `AP policy`. A `timeout` of 0
@@ -170,8 +175,8 @@ is a blocker of `place`: recommend removing it through setup.
 AP run --plan <plan path> [--new-worktree] [--flow <id>] [--max-restarts N] [-- <extra flags>]
 ```
 
-Pass `--flow` when the `autopilot` skill provides one; otherwise keep the
-`flow` this first run returns and reuse it for every recovery restart. Tell
+Keep the `flow` that this first run returns, and pass it with `--flow` for every
+recovery restart. Tell
 the user it has started, with the session id, and that a line follows for
 every task start and finish, review, commit and problem.
 
@@ -273,8 +278,8 @@ follows a question. Never use a blocking dialog for a timed question.
 
 - Keep the run supervised by the driver. Never start the runner directly in
   the foreground: it blocks the agent and loses restarts.
-- Never edit repository files while the run is active. Code changes the
-  user asks for, and recovery fixes, happen only after a safe stop
+- Never edit repository files while the run is active. For a run with no flow, code
+  changes the user asks for, and recovery fixes, happen only after a safe stop
   (`--after-task`) or between sessions, on the run's branch, within the
   guardrails of `recovery.md`.
 - Do not hide failures. Every `error`, `restart` and `failed` event reaches

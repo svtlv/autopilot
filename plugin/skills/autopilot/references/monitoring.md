@@ -279,7 +279,7 @@ once:
 |---|---|
 | `resume: run AP resume <session> now` | Run it at once. Then watch the session that it returns: `AP next <new session>`. |
 | `RESUMED as <new session>` | The watchdog or another chat resumed it, and the session goes on. Watch the new session: `AP next <new session>`. |
-| `no resume yet, the user must look first: <reason>` | Do not run `AP resume`. Ask the user with the recovery question of "Exact Resume Lost" in `recovery.md`. |
+| `no resume yet, the user must look first: <reason>` | Do not run `AP resume`. Show the user the reason and the step of "Exact Resume Lost" in `recovery.md`. |
 | `no resume needed: <reason>` | Do not run `AP resume` and ask no question. A stop, an end or a newer session is the reason. For a newer session, watch that one. |
 
 **Note:** the watchdog can resume the same session at the same time. Only one

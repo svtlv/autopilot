@@ -15,6 +15,11 @@ writes the drafts, writes the plan file and reviews it. This
 chat is the watcher between ralphex and the user. Stop once the reviewed
 plan file exists. Do not start implementation: that is `autopilot-run`.
 
+This skill is for a plan with no flow: its chat selects the recommendations and explains
+the plan. In a flow, the conductor starts each plan session, and the chat is only a relay
+(`../autopilot/references/orchestrator.md`). For a plan of a flow, do no step of this
+skill. A change of that plan goes through `AP change add`.
+
 ## Paths
 
 Resolve paths from the directory holding this `SKILL.md`:
@@ -89,7 +94,7 @@ session) or stop it and start fresh.
 AP plan --desc "<task description>" [--flow <id>] [-- <extra flags>]
 ```
 
-Pass `--flow` when the `autopilot` skill provides one. For `--review
+Pass `--flow` only to start a failed plan again with its flow id. For `--review
 <file>`, start `AP plan-review <file> [--flow ID]` instead.
 
 When the result has `plan_review: false`, the installed runner is older
@@ -248,23 +253,18 @@ the chat already knows. Do not start a second `AP next`.
 Ralphex reviewed the plan in Step 4. On `DONE`, run `AP check-plan <plan>`
 once and fix nothing yourself: report a problem in Step 6.
 
-When this skill was invoked by the `autopilot` skill, return to it after
-this step: its decide step offers further revisions (none with `decide = 0`). Otherwise ask "Plan
-ready. Any changes?" with the `plan_review` response time (30 min; no reply
+Ask "Plan ready. Any changes?" with the `plan_review` response time (30 min; no reply
 means no changes). Show it in plain text as the last part of the message,
 with a push notification. On a change request, run revision rounds per
 `plan-revision.md` until the user is done.
 
 ## Step 6 — Hand Over
 
-When this skill was invoked by the `autopilot` skill, return control to it
-with the plan path and the flow id. Otherwise give a short report
-("Reports for the User" in `report.md`, with the layout of the final
-report), limited to planning: the plan path and task table, the
+Give a short report ("Reports for the User" in `report.md`, with the layout of
+the final report), limited to planning: the plan path and task table, the
 decisions taken (by user or by default after the response time, with reasons, from
 `AP report --flow <id>`), the plan review (reviewer, findings applied),
-plan revisions, problems and recoveries. End with
-the next step:
+plan revisions, problems and recoveries. End with the next step:
 
 ```
 Plan ready: docs/plans/<name>.md (5 tasks)

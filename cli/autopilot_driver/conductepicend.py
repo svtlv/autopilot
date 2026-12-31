@@ -33,8 +33,8 @@ Rules:
   waits for its answer.
 - A merged request has no last look: nothing is left to merge.
 - `ready to merge` comes only after a clean look, and only with no open problem of the flow.
-- The driver does nothing with a change that comes after the last look. Until the final report, the chat
-  corrects it. After the report, it belongs to the owner.
+- The driver does nothing with a change that comes after the last look. The change belongs to the owner,
+  and the chat corrects nothing.
 - `conductor.end_held` holds the time of an end that had to wait, in memory. So the passes in between
   read no host.
 

@@ -222,15 +222,15 @@ Test rule (c9), for each task and each review fix:
 - Create: `tests/test_plugin_relay.py`
 - Modify: `tests/test_plugin_contract.py` (entries that change)
 
-- [ ] In a flow, the driver and the `run-failed` model do the recovery. The model asks the user and changes no plan and no code.
-- [ ] Limit "Known Problems", "Diagnosing Unknown Failures" and the hand fixes to a run with no flow. A commit by hand is an action of the owner.
-- [ ] In a flow, a plan change goes through `AP change add`. A request to explain the changes is side work.
-- [ ] A router fallback in a flow: show the line only.
-- [ ] In a flow, a `blocked` item of `flow recover` has a question of the driver. Remove the details file and the `question add` of the chat from `recovery.md`. With a CLI older than 1.4.0 (`AP --version`), show the item and give the upgrade step.
-- [ ] Remove the correction text of "Reattach". In `driver.md`, remove it from "The Done State" and from "The epic step" ("Until the final report, the chat corrects it").
-- [ ] Write the test: no flow instruction tells the chat to run `git`, `gh` or `glab`, or to edit a plan or code file. Each exception is one section for a run with no flow, with its reason. An unused exception fails.
-- [ ] Write the test for a chat that comes back to a `done` flow: the text of `flow next`, of `flow recover` and of "Reattach" gives no correction step.
-- [ ] Run the unit run and `python3 -m unittest tests.test_plugin_contract`.
+- [x] In a flow, the driver and the `run-failed` model do the recovery. The model asks the user and changes no plan and no code.
+- [x] Limit "Known Problems", "Diagnosing Unknown Failures" and the hand fixes to a run with no flow. A commit by hand is an action of the owner.
+- [x] In a flow, a plan change goes through `AP change add`. A request to explain the changes is side work.
+- [x] A router fallback in a flow: show the line only.
+- [x] In a flow, a `blocked` item of `flow recover` has a question of the driver. Remove the details file and the `question add` of the chat from `recovery.md`. With a CLI older than 1.4.0 (`AP --version`), show the item and give the upgrade step.
+- [x] Remove the correction text of "Reattach". In `driver.md`, remove it from "The Done State" and from "The epic step" ("Until the final report, the chat corrects it").
+- [x] Write the test: no flow instruction tells the chat to run `git`, `gh` or `glab`, or to edit a plan or code file. Each exception is one section for a run with no flow, with its reason. An unused exception fails.
+- [x] Write the test for a chat that comes back to a `done` flow: the text of `flow next`, of `flow recover` and of "Reattach" gives no correction step.
+- [x] Run the unit run and `python3 -m unittest tests.test_plugin_contract`.
 
 ### Task 9: The whole-flow test
 

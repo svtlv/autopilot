@@ -79,7 +79,7 @@ finding ─► AP backlog add (file only, no commit; pending in the base checkou
              ├─ SIMPLE flow ─► publish commits the flow's items before the push
              └─ story       ─► design merge adds the README links on epic/<slug>
                                design publish writes the items no merge brought
-later: fix it ─► git rm docs/backlog/<file>.md + the README line, in the fixing commit
+later: the fix ─► its commit also removes docs/backlog/<file>.md and the README line
 ```
 **Note:** `backlog add` writes files only, because the runner commits in
 the same folder. The publish step commits them. A fixed item leaves the
