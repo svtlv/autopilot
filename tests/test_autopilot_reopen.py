@@ -23,7 +23,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 from autopilot_driver import (  # noqa: E402
     cihost, common, conductend, conductentry, conductlaunch, conductor, conductover, conductrec,
     conductstop, conductwatch, epicstory, flowcmd, flowdone, flowreopen, flows, questions, recover,
-    retry, runcmd, sessionlaunch, sessions, watchdogjob)
+    reportmodel, retry, runcmd, sessionlaunch, sessions, watchdogjob)
 
 FLOW = 'flow-reopen'
 PR = 'https://github.com/o/r/pull/9'
@@ -1168,8 +1168,10 @@ class Unstarted(CommandCase):
             with self.subTest(point=point):
                 self.killed_launch(point)
                 self.seen = cihost.Read('merged')
-                for _ in range(2):
-                    self.assertIn(self.conduct()['conductor'], ('done', 'idle'))
+                with mock.patch.object(reportmodel, 'begin') as model:
+                    for _ in range(2):
+                        self.assertIn(self.conduct()['conductor'], ('done', 'idle'))
+                model.assert_not_called()  # and no report model: this end has no new work
                 self.assertEqual((self.jobs, self.asked()), ([], []))
                 self.assertEqual((self.info()['state'], self.rec()['state']), ('done', 'done'))
                 self.assertNotIn(flowreopen.MARK, self.info())

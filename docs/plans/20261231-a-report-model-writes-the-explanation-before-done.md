@@ -263,12 +263,12 @@ A record that is `running` keeps its files until `step()` runs. This applies whe
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] check each scope line of Story 5 and each answer in "Settled open questions" against a test
-- [ ] run `python3 scripts/run_tests.py --all` one time; fix a failure and run only its file again
-- [ ] run `python3 scripts/validate_plugins.py`
-- [ ] run `claude plugin validate ./plugin`
-- [ ] make a new folder with `mktemp -d`, and link into it (`ln -s`, absolute paths) `tests/test_autopilot_report_*.py` and the helpers `tests/autopilot_*.py`, `tests/temp_home.py` and `tests/legacy_state.py`
-- [ ] run `python3 scripts/trace_home_reads.py --tests <that folder>`; it must report no read below the real home
+- [x] check each scope line of Story 5 and each answer in "Settled open questions" against a test
+- [x] run `python3 scripts/run_tests.py --all` one time; fix a failure and run only its file again
+- [x] run `python3 scripts/validate_plugins.py`
+- [x] run `claude plugin validate ./plugin`
+- [x] make a new folder with `mktemp -d`, and link into it (`ln -s`, absolute paths) `tests/test_autopilot_report_*.py` and the helpers `tests/autopilot_*.py`, `tests/temp_home.py` and `tests/legacy_state.py`
+- [x] run `python3 scripts/trace_home_reads.py --tests <that folder>`; it must report no read below the real home
 
 ### Task 7: Update documentation
 

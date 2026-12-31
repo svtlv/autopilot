@@ -169,8 +169,11 @@ class FakeGit(Case):
         for count in ('main..feature', 'refs/remotes/origin/main..feature'):
             self.answers[f'rev-list --count {count}'] = '0'
         self.assertEqual(reason(reportinput.build, self.info), reportinput.NO_CHANGES)
-        self.info.update(kind='complex', epic={'branch': EPIC}, steps={'1': {'state': 'failed'}})
-        self.assertEqual(reason(reportinput.build, self.info), reportinput.NO_CHANGES)
+        for epic, steps in (({'branch': EPIC}, {'1': {'state': 'failed'}}), ({'branch': EPIC}, {}),
+                            (None, None)):  # no merged story, and only a design stage
+            with self.subTest(epic=epic, steps=steps):
+                self.info.update(kind='complex', epic=epic, steps=steps)
+                self.assertEqual(reason(reportinput.build, self.info), reportinput.NO_CHANGES)
 
     def test_no_secret_of_the_task_a_commit_or_a_diff_is_in_the_prompt(self):
         """The driver configuration knows only one of these secrets."""

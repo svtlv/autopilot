@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (no state mirror and no watchdog in tests)
 from autopilot_driver import (  # noqa: E402
-    common, decidetries, endpass, epicstage, flowcmd, flowdone, flowreopen, flows, reportgit,
-    reportinput, reportlaunch, reportmodel, sessionstop)
+    common, decidebudget, decidetries, endpass, epicstage, flowcmd, flowdone, flowreopen, flows,
+    reportgit, reportinput, reportlaunch, reportmodel, sessionstop)
 from autopilot_reportmodel import ANSWER, ROUTE, Model  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402
 
@@ -114,6 +114,16 @@ class Start(StepCase):
         self.begin()
         self.assertEqual((self.explanation()['end'], len(self.launches), self.left()),
                          (2, 2, {'input'}))
+
+    def test_its_limit_is_the_one_of_a_decision_and_its_start_counts_for_no_story(self):
+        autopilot_fence.limits(self, decision_wait='7m', story_decision_starts=1)
+        self.begin()
+        self.assertEqual((self.explanation()['limit'],
+                          common.read_json(self.model_folder() / 'session.json')['timeout_s']), (420, 420))
+        for story in (None, '1', '2', 'epic'):
+            with self.subTest(story=story):
+                self.assertEqual(decidebudget.story_starts(self.flow, story), 0)
+                self.assertTrue(decidebudget.starts_left(self.flow, story))
 
     def test_the_news_line_says_nothing_about_the_request(self):
         epicstage.write(self.flow, epicstage.CHECKS, 'decision d1')
