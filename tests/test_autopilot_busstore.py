@@ -1,0 +1,357 @@
+"""The store of the message bus: month files, the folder, the secret filter, damaged lines, the live
+board and the health."""
+import json
+import os
+from pathlib import Path
+import shutil
+import stat
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'cli'))
+from autopilot_driver import busstore, common, templates  # noqa: E402
+
+DECEMBER = time.mktime((2026, 12, 31, 23, 0, 0, 0, 0, -1))
+JANUARY = time.mktime((2027, 1, 1, 1, 0, 0, 0, 0, -1))
+POSIX = not common.WINDOWS
+ROOT_USER = POSIX and os.geteuid() == 0
+TOKEN = 'Zx81-plain-token-value'
+
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+class BusCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix='ap-bus-'))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.state = self.tmp / 'state'
+        self.config = self.tmp / 'user' / 'config'
+        self.config.parent.mkdir()
+        self.runner = self.tmp / 'ralphex'
+        self.runner.mkdir()
+        env = mock.patch.dict(os.environ, {
+            'AUTOPILOT_STATE_DIR': str(self.state), 'AUTOPILOT_CONFIG': str(self.config),
+            'RALPHEX_CONFIG_DIR': str(self.runner)})
+        env.start()
+        self.addCleanup(env.stop)
+        self.bus = self.state / 'bus'
+
+    def message(self, text='I do this', **fields):
+        return {'channel': '/r/.git', 'author': 'owner', 'kind': 'message', 'text': text, **fields}
+
+    def fact(self, **fields):
+        return self.message('the story starts', kind='fact', author='f1/1', fact='start', flow='f1',
+                            story='1', **fields)
+
+    def month(self):
+        return self.bus / time.strftime('%Y-%m.jsonl')
+
+    def texts(self):
+        return [message['text'] for message in busstore.read()[0]]
+
+    def use_dir(self, value):
+        self.config.write_text(f'[bus]\ndir = {value}\n', encoding='utf-8')
+
+    def at(self, when):
+        """The clock of the driver shows the time when."""
+        return mock.patch.object(common, 'now', return_value=when)
+
+
+class Log(BusCase):
+    def test_a_message_and_a_fact_have_their_fields(self):
+        said = busstore.post(self.message(to='f1/2'))
+        fact = busstore.post(self.fact(files=['a.py']), key='f1/1/1/start')
+        self.assertEqual(list(said), ['id', 't', 'channel', 'author', 'kind', 'to', 'text'])
+        self.assertEqual(list(fact), [
+            'id', 't', 'channel', 'author', 'kind', 'to', 'text', 'fact', 'flow', 'story', 'stage',
+            'result', 'branch', 'request', 'commit', 'files', 'more', 'key'])
+        self.assertEqual(busstore.read(), ([said, fact], {}))
+        self.assertNotEqual(said['id'], fact['id'])
+
+    def test_each_month_has_its_file_and_read_gives_all_in_order(self):
+        for when, text in ((DECEMBER, 'one'), (JANUARY, 'two')):
+            with self.at(when):
+                busstore.post(self.message(text))
+        self.assertEqual(sorted(p.name for p in self.bus.iterdir()),
+                         ['2026-12.jsonl', '2027-01.jsonl', 'live'])
+        self.assertEqual(self.texts(), ['one', 'two'])
+
+    def test_a_key_posts_one_time_also_after_the_month_changed(self):
+        with self.at(DECEMBER):
+            self.assertTrue(busstore.post(self.fact(), key='k1'))
+            self.assertIsNone(busstore.post(self.fact(), key='k1'))
+        with self.at(JANUARY):
+            self.assertIsNone(busstore.post(self.fact(), key='k1'))
+            self.assertTrue(busstore.post(self.fact(), key='k2'))
+        self.assertEqual([m['key'] for m in busstore.read()[0]], ['k1', 'k2'])
+
+    def test_a_torn_line_stays_and_the_next_lines_show(self):
+        busstore.post(self.message('one'))
+        with open(self.month(), 'ab') as fh:
+            fh.write(b'{"id": "m-1", "text": "cut')
+        torn = self.month().read_bytes()
+        busstore.post(self.message('two'))
+        busstore.post(self.message('three'))
+        self.assertTrue(self.month().read_bytes().startswith(torn + b'\n'))
+        self.assertEqual(self.texts(), ['one', 'two', 'three'])
+        self.assertEqual(busstore.read()[1], {self.month().name: 1})
+
+    def test_each_kind_of_damaged_line_is_counted_and_an_empty_one_is_not(self):
+        good = busstore.post(self.message('one'))
+        bad = [b'not json', b'[1]', b'{}', json.dumps({**good, 't': 'now'}).encode(),
+               json.dumps({**good, 't': float('inf')}).encode(),
+               json.dumps({**good, 'text': None}).encode(), b'[' * 100000]
+        with open(self.month(), 'ab') as fh:
+            fh.write(b'\n'.join([*bad, b'', b'  ', json.dumps(good).encode()]) + b'\n')
+        messages, damaged = busstore.read()
+        self.assertEqual(messages, [good, good])
+        self.assertEqual(damaged, {self.month().name: len(bad)})
+
+    def test_a_month_path_that_is_no_regular_file(self):
+        busstore.post(self.message('one'))
+        (self.bus / '2020-01.jsonl').mkdir()  # an old one: the read skips it
+        self.assertEqual(busstore.read(), ([mock.ANY], {}))
+        self.month().unlink()
+        if POSIX:
+            os.mkfifo(self.month())  # an open of it would wait for a reader
+        else:
+            self.month().mkdir()
+        with self.assertRaises(OSError):
+            busstore.post(self.message('two'))
+        self.assertEqual(busstore.read(), ([], {}))
+        self.assertIn('not a regular file', busstore.health()['write_problem'])
+
+    def test_a_text_that_utf8_cannot_hold_is_stored(self):
+        busstore.post(self.message('a\udcffb'))
+        busstore.post(self.fact(files=['x\udcff.py']))
+        messages = busstore.read()[0]
+        self.assertEqual((messages[0]['text'], messages[1]['files']), ('a?b', ['x?.py']))
+
+    def test_a_busy_lock_ends_the_post_after_a_short_time(self):
+        self.assertLessEqual(busstore.LOCK_WAIT_S, 5)
+        busstore.post(self.message('one'))
+        with common.file_lock(self.bus / 'bus.lock'), \
+                mock.patch.object(busstore, 'LOCK_WAIT_S', 0.01), \
+                self.assertRaises(common.LockTimeout):
+            busstore.post(self.message('two'))
+        self.assertEqual(self.texts(), ['one'])
+
+
+class Folder(BusCase):
+    def test_the_default_and_the_user_config(self):
+        self.assertEqual(busstore.folder(), self.bus)
+        for value in (self.tmp / 'my bus', f'"{self.tmp / "my bus"}"'):
+            with self.subTest(value=value):
+                self.use_dir(value)
+                self.assertEqual(busstore.folder(), self.tmp / 'my bus')
+        busstore.post(self.message())
+        self.assertTrue((self.tmp / 'my bus' / self.month().name).is_file())
+        self.assertFalse(self.bus.exists())
+
+    def test_the_home_sign(self):
+        self.use_dir('~/chat')
+        self.assertEqual(busstore.folder(), Path.home() / 'chat')
+
+    def test_a_value_that_is_not_used_is_a_problem(self):
+        for value, problem in (('', None), ('some/bus', 'not an absolute path'),
+                               ('~no-such-user-here/bus', 'not an absolute path')):
+            with self.subTest(value=value):
+                self.use_dir(value)
+                health = busstore.health()
+                self.assertEqual(health['folder'], str(self.bus))
+                if problem:
+                    self.assertIn(problem, health['dir_problem'])
+                else:
+                    self.assertIsNone(health['dir_problem'])
+                self.assertIsNone(health['write_problem'])
+        self.config.write_bytes(b'\xff\xfe')
+        self.assertIn('cannot be read', busstore.health()['dir_problem'])
+        self.assertEqual(busstore.folder(), self.bus)
+
+    def test_a_repository_config_cannot_move_the_bus(self):
+        repo = self.tmp / 'repo'
+        (repo / '.autopilot').mkdir(parents=True)
+        (repo / '.autopilot/config').write_text(f'[bus]\ndir = {self.tmp / "other"}\n',
+                                                encoding='utf-8')
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(repo)
+        with mock.patch.object(common, 'git_root', return_value=str(repo)):
+            self.assertEqual(busstore.folder(), self.bus)
+            busstore.post(self.message(), repo=str(repo))
+        self.assertFalse((self.tmp / 'other').exists())
+
+    def test_the_template_names_the_key_for_the_user_file_only(self):
+        parsed = templates.parse_template(templates.autopilot_template())
+        self.assertNotIn('bus', parsed)  # no section that a repository can set
+        self.assertIn('[bus] with the key dir', parsed['timeouts']['text'])
+
+    @unittest.skipUnless(POSIX, 'the modes of POSIX')
+    def test_the_folders_and_files_are_private(self):
+        busstore.post(self.message())
+        busstore.write_live({'flow': 'f1', 'story': '1', 'files': {}})
+        self.assertEqual([mode(p) for p in (self.bus, self.bus / 'live')], [0o700, 0o700])
+        self.assertEqual([mode(p) for p in (self.month(), self.bus / 'live/f1.1.json')],
+                         [0o600, 0o600])
+
+    @unittest.skipUnless(POSIX, 'the modes of POSIX')
+    def test_the_files_are_private_in_a_folder_that_others_can_read(self):
+        shared = self.tmp / 'shared'
+        shared.mkdir()
+        os.chmod(shared, 0o755)
+        self.use_dir(shared)
+        for _ in range(2):  # the second write keeps the mode
+            busstore.post(self.message())
+            busstore.write_live({'flow': 'f1', 'story': '1', 'files': {}})
+        self.assertEqual(mode(shared), 0o755)
+        self.assertEqual([mode(p) for p in (shared / self.month().name,
+                                            shared / 'live/f1.1.json')], [0o600, 0o600])
+
+
+class Secrets(BusCase):
+    def setUp(self):
+        super().setUp()
+        (self.runner / 'config').write_text(f'notify_telegram_token = 1:{TOKEN}\n', encoding='utf-8')
+
+    def test_the_classes(self):
+        for text, found in (
+                (f'I use {TOKEN} here', 'secret-value'),
+                ('run agrouter --api-key=abc123 now', 'secret-arg'),
+                ('first\n  api_key: abc123', 'secret-line'),
+                ('clone https://me:pw@host/x.git', 'secret-login'),
+                ('I set api_key=abc123 in it', 'secret-assign'),
+                ('see https://host/x?a=1&access_token=abc123', 'secret-assign'),
+                ('url: docs/x/client_secret="abc123"', 'secret-assign')):
+            with self.subTest(text=text):
+                self.assertEqual(busstore.secret_class(text), found)
+
+    def test_a_text_with_no_secret_passes(self):
+        for text in ('the key api_key is not set', 'I read the token: see docs', 'a = b',
+                     'set api_key=<set> and --api-key=[hidden]', 'see https://host/a@b',
+                     'clone https://<set>@host/x.git', 'https://host/x?page=2', ''):
+            with self.subTest(text=text):
+                self.assertIsNone(busstore.secret_class(text))
+
+    def test_a_line_that_starts_with_a_secret_key_sets_it(self):
+        # inside a line it is prose, but a config line looks the same as this one
+        self.assertEqual(busstore.secret_class('token: see docs'), 'secret-line')
+
+    def test_the_secrets_of_the_repository_count_too(self):
+        repo = self.tmp / 'repo'
+        (repo / '.ralphex').mkdir(parents=True)
+        (repo / '.ralphex/config').write_text('notify_slack_token = own-repo-value\n',
+                                              encoding='utf-8')
+        self.assertIsNone(busstore.secret_class('it is own-repo-value'))
+        self.assertEqual(busstore.secret_class('it is own-repo-value', str(repo)), 'secret-value')
+
+    def test_a_refused_message_gives_the_class_only_and_writes_nothing(self):
+        with self.assertRaises(busstore.SecretRefused) as raised:
+            busstore.post(self.message('I set api_key=abc123 in it'))
+        self.assertEqual(raised.exception.reason, 'secret-assign')
+        self.assertNotIn('abc123', str(raised.exception))
+        self.assertFalse(self.bus.exists())
+
+    def test_a_fact_hides_the_field_and_the_file_name(self):
+        fact = busstore.post(self.fact(
+            branch='feature/x', request=f'https://host/{TOKEN}', commit='abc',
+            files=['a.py', f'docs/{TOKEN}.md', 'docs/access_token=abc123', 'b.py']))
+        self.assertEqual((fact['branch'], fact['request'], fact['commit']),
+                         ('feature/x', '[hidden]', 'abc'))
+        self.assertEqual(fact['files'], ['a.py', '[hidden]', '[hidden]', 'b.py'])
+        self.assertEqual(busstore.read()[0], [fact])
+        self.assertNotIn(TOKEN, self.month().read_text(encoding='utf-8'))
+
+    def test_a_live_record_hides_them_too(self):
+        busstore.write_live({'flow': 'f1', 'story': '1', 'branch': f'x/{TOKEN}',
+                             'files': {'a.py': 1, f'{TOKEN}.md': 2}})
+        self.assertEqual(busstore.live(), [{'flow': 'f1', 'story': '1', 'branch': '[hidden]',
+                                            'files': {'a.py': 1, '[hidden]': 2}}])
+
+
+class LiveBoard(BusCase):
+    def test_write_list_and_remove(self):
+        self.assertEqual(busstore.live(), [])
+        busstore.remove_live('f1', '1')  # nothing there: no error
+        for story, stage in (('2', 'plan'), ('1', 'plan'), ('1', 'run')):
+            busstore.write_live({'flow': 'f1', 'story': story, 'stage': stage, 'files': {'é.py': 1}})
+        self.assertEqual([(r['story'], r['stage']) for r in busstore.live()],
+                         [('1', 'run'), ('2', 'plan')])
+        busstore.remove_live('f1', '1')
+        self.assertEqual([r['story'] for r in busstore.live()], ['2'])
+
+    def test_a_damaged_record_is_left_out(self):
+        busstore.write_live({'flow': 'f1', 'story': '1', 'files': {}})
+        for name, text in (('f1.2.json', '[]'), ('f1.3.json', '{"flow": 1}'), ('.x.json', '{}'),
+                           ('note.txt', 'x')):
+            (self.bus / 'live' / name).write_text(text, encoding='utf-8')
+        (self.bus / 'live/f1.4.json').mkdir()
+        self.assertEqual([r['story'] for r in busstore.live()], ['1'])
+
+    def test_an_address_cannot_leave_the_folder(self):
+        for flow, story in (('../x', '1'), ('f1', '../../x'), ('f1', ''), ('f1', None)):
+            with self.subTest(flow=flow, story=story), self.assertRaises(ValueError):
+                busstore.write_live({'flow': flow, 'story': story, 'files': {}})
+
+
+class Health(BusCase):
+    def test_before_the_first_post_it_creates_nothing(self):
+        for value in (None, self.tmp / 'a/b/bus'):
+            with self.subTest(dir=value):
+                if value:
+                    self.use_dir(value)
+                before = sorted(self.tmp.rglob('*'))
+                self.assertEqual(busstore.health(), {
+                    'folder': str(value or self.bus), 'write_problem': None, 'dir_problem': None,
+                    'damaged': {}})
+                self.assertEqual(sorted(self.tmp.rglob('*')), before)
+
+    def test_a_good_bus_and_a_damaged_line(self):
+        busstore.post(self.message())
+        self.assertEqual(busstore.health()['damaged'], {})
+        with open(self.month(), 'ab') as fh:
+            fh.write(b'x\n')
+        health = busstore.health()
+        self.assertEqual((health['write_problem'], health['damaged']),
+                         (None, {self.month().name: 1}))
+
+    def test_a_path_that_is_a_file(self):
+        (self.tmp / 'file').write_text('x', encoding='utf-8')
+        for value in (self.tmp / 'file', self.tmp / 'file/bus'):
+            with self.subTest(dir=value):
+                self.use_dir(value)
+                self.assertIn('is not a folder', busstore.health()['write_problem'])
+                with self.assertRaises(OSError):
+                    busstore.post(self.message())
+        self.assertEqual((self.tmp / 'file').read_text(encoding='utf-8'), 'x')
+
+    @unittest.skipIf(ROOT_USER or not POSIX, 'root and Windows can write in this folder')
+    def test_a_folder_with_no_right_to_write(self):
+        self.bus.mkdir(parents=True)
+        os.chmod(self.bus, 0o500)
+        self.addCleanup(os.chmod, self.bus, 0o700)
+        self.assertIn('no right to write', busstore.health()['write_problem'])
+        with self.assertRaises(OSError):
+            busstore.post(self.message())
+        self.assertEqual(busstore.read(), ([], {}))
+
+    @unittest.skipIf(ROOT_USER or not POSIX, 'root and Windows can read this file')
+    def test_a_month_file_with_no_rights(self):
+        busstore.post(self.message())
+        os.chmod(self.month(), 0)
+        self.assertIn('no right to change', busstore.health()['write_problem'])
+
+    def test_it_never_raises(self):
+        with mock.patch.object(busstore, '_place', side_effect=RuntimeError('no home')):
+            self.assertIn('no home', busstore.health()['write_problem'])
+
+
+if __name__ == '__main__':
+    unittest.main()

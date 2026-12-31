@@ -11,10 +11,12 @@ Autopilot reads four sections of its config: the response times (`[timeouts]`,
 `AUTOPILOT_TIMEOUTS`), the models of a decision model in a repository with no
 router (`[decision]`, see "Routing of a Decision Model"), the limit of active
 stories of an epic (`[epic]`, see "The Limit of Active Stories") and the retry limits of
-the steps and of the long waits (`[limits]`, see "The Retry Limits"). Names, the update
-check, waking and the stall and heartbeat times are fixed. When one config file cannot be read
-(not UTF-8, not a regular file or over 1 MiB), the story limit and the decision
-model are the built-in ones, and `config-summary` names the file. A command that
+the steps and of the long waits (`[limits]`, see "The Retry Limits"). The user config can
+also have `[bus]` with the key `dir`: an absolute folder for the message bus of the computer.
+In a repository config, this key has no effect. Names, the update check, waking and the
+stall and heartbeat times are fixed. When one config file cannot be read (not UTF-8, not a
+regular file or over 1 MiB), the story limit and the decision model are the built-in ones,
+and `config-summary` names the file. A command that
 needs a response time fails: a built-in timer must not replace a `never` of the
 user. Other `AUTOPILOT_*` timing
 variables in the code are test hooks, not settings. Autopilot has one path: the
@@ -1353,7 +1355,9 @@ The JSON-lines logs (`decisions.jsonl`, `events.jsonl`, `ops.jsonl`) use
 `common.append_jsonl`. It takes the log lock (`<log>.lock`), cuts a torn
 last line back to the last newline, then writes the new line and syncs
 it. `common.read_jsonl` skips a torn or bad line, also one that ends inside
-a UTF-8 character. So a log never keeps a bad line in its middle.
+a UTF-8 character. So a log never keeps a bad line in its middle. The log of the
+message bus is the exception (`cut=False`): the driver deletes nothing there, so a torn
+line gets a line end and stays, and the reader counts it.
 
 `file_lock` stores the owner pid and its process start token. On Linux the
 token is the boot id and the start tick, because the start time that `ps`
@@ -5863,7 +5867,7 @@ entry file
         flowdone · publishrecord
         mirror · cleanwatch
         creation
-        decidestore
+        decidestore · busstore
         decidejob · publishwrites
         backlog · chataccount · gitlock · events · guard · designmove · conductrec · epicexplain · conductlease · prhost
         simplestory · termlease
@@ -6033,6 +6037,7 @@ called as `common.<name>`, so one test patch reaches every caller.
 | `decidelegacy.py` | the job file of a decision that 2.2.1 started ("A job of 2.2.1"): `stale` (the 2.2.1 form, and a file that it names is gone; only the text of the driver counts, never the event text), `replaceable` (the last start is over and left no result), `rewrite_job` (the same event as a job of the CLI, with the review findings of a findings question), `no_restart` (why the watchdog starts no lost decision model again) and `resume_refusal` (no `AP resume` with a stale job); `control`, `decide`, `decidetries` and `watchdog` import it |
 | `decidelaunch.py` | the launch rules of a session of kind `decide` (Story 10): its command at a start and at a resume (`command`: from `extra['command']`, else the argv of `restore_from`, never a ralphex runner), its extra (`prepare`: no `command`, no `step`, `wake` `off`), the resume checks that it skips (`resume_skips`), the pointer `replaced.json` of a decision whose record was lost (`pointer`; `inactive`: its record counts no more), the sessions that no resume starts (`resume_refusal`: the pointer says that another decision counts, a newer start replaced it, its decision ended or its record is gone, or an old model question is open), the error line of a failed launch (`error_of`), and the meta of the orphan check (`orphan_view`: the job file is the target). The kind `report` follows the same launch rules (`is_model` is true for both kinds, `is_report` for this one), but nobody resumes it (`ONE_START`) |
 | `decidejob.py` | the decision model (Story 10): the strict read of `result.json` (`read_result`) and the hash check of `job.md` (`same_job`), where a lost file comes back from the state mirror first, the event kinds with their subject keys, outcomes and commands (`EVENTS`, with the route type of each event in `Event.route`), the text of `job.md` (`build_job`: the section "The Decision Model" and, for a design event, "The Design Format" (`resources.read_text`; `JobError` `no-skill` when a data file is missing), the bounded event text, all findings of a plan review (`findings_section`: never cut; `JobError` `findings` when they are not available or over `FINDINGS_LIMIT`), the rules of the user, the commands with the full `question add` form of `question_line` and the decision key `QUESTION_KEY`, the result contract), the read of such a job (`parse_job`: the event, the ids, "The State at the Start" and the event text), the findings of a findings question from its prompt (`findings_of`) or from the state of its plan session (`read_findings`, for a recovery and a job of 2.2.1), the job of a record with its secret check (`safe_job`, `secret_in`, `known_secrets`), the strict reader of `result.json` (`parse_result`, `ResultError` with a fixed reason class; `read_plain` reads the file) and the fixed prompt of the command (`prompt_for`) |
+| `busstore.py` | the store of the message bus, the one writer of the bus folder: `bus/` of the state root, or `[bus] dir` of the user config (`folder`). `post` appends one message to the file of the month (`YYYY-MM.jsonl`) under `bus.lock`, and a `key` that this month or the month before holds posts nothing. `secret_class` is the secret filter: it refuses a message (`SecretRefused`), and in a fact or a live record it writes `[hidden]`. `read` gives all messages and the number of damaged lines of each file. The live board has one record for each live story (`write_live`, `remove_live`, `live`). `health` gives the folder, a write problem, a bad `dir` value and the damaged lines, and it creates nothing. The files have mode 0600; imports `common`, `configfile`, `decidejob` and `ini` |
 | `decidebrief.py` | the brief that routes the start of a decision model (Story 9): `compose` gives the text and its sha, in the same blocks for every event (the event kind and ids, the event text cut to `EVENT_CHARS`, the story section of the epic or the flow task (for a simple flow with the title of its plan), the stage and step of the conductor, what is done with the done and open tasks of the story plan, and the change requests of the user, newest first, at most `CHANGES_CHARS`), at most `TOTAL_CHARS` characters in all; the story section comes from `flows.step_description`, and its secret check reads the source lines (`story_lines`, from `flows.step_text` and `design.step_raw`), else from the saved copy of the accepted epic (`designstart.ACCEPTED`), else it is a fixed line; the text holds no time and no random value; a secret raises `BriefError` with the class `secret`; it reads only; it imports `changes`, `common`, `conductrec`, `decidejob`, `design`, `designstart`, `epicstory`, `flows`, `plancheck` and `simplestory` |
 | `decideroute.py` | the route of each decision model start (Story 9), asked by `decide.new_start` only: `route_start` composes the brief (`decidebrief`), writes `brief.md` and `event.txt` (`save_event`) beside `job.md`, reuses the route of an earlier start of the same decision that agrouter decided for the same `job_sha` and `brief_sha` (`reusable`), else asks `routing.route_decision`; a repository with no router gets source `config` (the model of `[decision]`, `config_route`) or `rule` (the host default) with no brief and no call; a secret in the brief or a failed call gives source `default` and a fail class; `start_fields` is the part of the start record, `announce` sends the one fixed `⚠` line through `wake.deliver` and writes one `note` of the flow log for a failed route; `start_rows` lists the routed starts of a flow for the report (a launched start of an older record with no route is a `default` row); `route_report` and `note_report` route a report model; it imports `common`, `decidebrief`, `decidejob`, `routing`, `setupmodels`, `timing` and `wake` |
 | `readiness.py` | the draft reasons of a pull request (`draft_reasons`): the open boxes, the work without a commit, the changed files and the review phase of a run; `branch_tip` |

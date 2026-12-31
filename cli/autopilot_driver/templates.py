@@ -192,7 +192,9 @@ def autopilot_template():
              '# Layering: built-in defaults < ~/.config/autopilot/config (AUTOPILOT_CONFIG)',
              '# < this file < AUTOPILOT_TIMEOUTS. Comments must be on their own lines.',
              '# Autopilot reads four sections: [timeouts], [decision], [epic] and [limits]. Names,',
-             '# updates and wake are fixed.',
+             '# updates and wake are fixed. The user file (AUTOPILOT_CONFIG) can also have the section',
+             '# [bus] with the key dir: an absolute folder for the message bus of this computer.',
+             '# Autopilot ignores this key in a repository file.',
              '', '[timeouts]',
              '# Response time per decision: 90s, 10m, 1h, 1h30m or never. After it the',
              '# recommended answer is taken and logged. <key>.remind sets a reminder before it.']
