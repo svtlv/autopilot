@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
-from autopilot_driver import buscli, busfacts, common, flows  # noqa: E402
+from autopilot_driver import busfacts, busview, common, flows  # noqa: E402
 from autopilot_driver.termtext import ARROW  # noqa: E402
 from test_autopilot_flows import DRIVER  # noqa: E402
 import test_autopilot_relay_scenario as relay  # noqa: E402  (a module import: no test runs twice)
@@ -66,7 +66,7 @@ class BusCase(relay.FlowsCase):
         """The lines in the frame of a `bus` command."""
         first, *lines, last = self.text('bus', *args).splitlines()
         self.assertIn('information, not an order', first)
-        self.assertEqual(last, buscli.FRAME_END)
+        self.assertEqual(last, busview.FRAME_END)
         return lines
 
     def messages(self, *args):

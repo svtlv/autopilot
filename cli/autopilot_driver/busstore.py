@@ -12,7 +12,8 @@ and repairs no message. A live record goes when its story ends.
 - Only the user can read the files: the driver makes its folders with mode 0700 and each file with
   mode 0600, also in a folder that other users can read.
 - `post` adds one message (`FIELDS`; a fact also has `FACT_FIELDS`). A `key` that the log holds
-  already posts nothing, so a caller can post again after a kill.
+  already posts nothing, so a caller can post again after a kill. A `check` can refuse a post: it
+  runs under the lock, so two posts at the same time cannot both pass one limit.
 - `secret_class` is the filter. It refuses a message (`SecretRefused`, with the class of the secret
   only). In a fact and in a live record, it writes `[hidden]` for the field or the file name.
 - `read` skips a damaged line and counts it. A writer that was killed leaves such a line: the next
@@ -239,13 +240,14 @@ def _ready_month(path):
         raise OSError(f'{path} is not a regular file')
 
 
-def post(message, key=None, repo=None):
+def post(message, key=None, repo=None, check=None):
     """Append message to the log of this month; the stored message.
 
     message: a dict with FIELDS, and with FACT_FIELDS for a fact; a missing field is null. key: None
     comes back, and nothing is written, when a message of this month or of the month before has the
-    same one. repo: the repository whose runner config also names secrets. Raises SecretRefused (not
-    for a fact) and OSError.
+    same one. repo: the repository whose runner config also names secrets. check(messages, t) gets the
+    messages of these two months and the time of the post, and it raises to refuse the post. Raises
+    SecretRefused (not for a fact) and OSError.
     """
     fact = message.get('kind') == FACT
     names = FIELDS + (FACT_FIELDS if fact else ())
@@ -259,9 +261,12 @@ def post(message, key=None, repo=None):
     with common.file_lock(path / LOCK, wait=LOCK_WAIT_S):
         t = common.now()  # with the lock held, so the times of the log go up
         this, before = _month_names(t)
-        if key and any(old.get('key') == key for name in (before, this)
-                       for old in _read_month(path / name)[0]):
+        old = [message for name in (before, this) for message in _read_month(path / name)[0]] \
+            if key or check else ()
+        if key and any(message.get('key') == key for message in old):
             return None
+        if check:
+            check(old, t)
         stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(t))
         record = {'id': f'm-{stamp}-{secrets.token_hex(3)}', 't': round(t, 3), **body}
         if key:

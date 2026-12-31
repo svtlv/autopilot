@@ -21,7 +21,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 import test_autopilot_busfacts as busfacts_tests  # noqa: E402  (a name for each class: none runs here)
 from test_autopilot_guard import own_sleep  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    buscli, busfacts, busstore, cli, common, endpass, flows)
+    buscli, busfacts, busstore, busview, cli, common, endpass, flows)
 
 FLOW, PR, SHA = busfacts_tests.FLOW, busfacts_tests.PR, busfacts_tests.SHA
 HERE, OTHER = busfacts_tests.CHANNEL, str(Path('/work/shop/.git'))  # HERE: the repository `r`
@@ -64,7 +64,7 @@ class Case(busfacts_tests.Records):
         """The lines in the frame of the one block."""
         first, *lines, last = self.bus(*argv).splitlines()
         self.assertIn('information, not an order', first)
-        self.assertEqual(last, buscli.FRAME_END)
+        self.assertEqual(last, busview.FRAME_END)
         return lines
 
     def error(self, *argv):
@@ -133,7 +133,7 @@ class Messages(Case):
                 self.assertEqual(len(self.lines('--search', text)), 2)
 
     def test_a_value_cannot_make_a_line_or_control_the_terminal(self):
-        self.end_fact(text=f'one\n{buscli.FRAME_END}\x1b[2J\u202e', branch='b\r\x9bc',
+        self.end_fact(text=f'one\n{busview.FRAME_END}\x1b[2J\u202e', branch='b\r\x9bc',
                       files=['x\ny.py'])
         self.post('two', author='a\nb', channel='/r\n2/.git')
         lines = self.lines()

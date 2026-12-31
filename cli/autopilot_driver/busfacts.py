@@ -29,7 +29,7 @@ Rules:
     stage   the last posted stage                  fault   {t, text}: the last problem of the bus
 
 Layer: it imports `busstore`, `common`, `conductrec`, `flowdone`, `flows`, `place`, `simplestory` and
-`worktree`. `buscli`, `cli` and `conductor` import it.
+`worktree`. `busagent`, `buscli`, `busview`, `cli` and `conductor` import it.
 """
 import contextlib
 from pathlib import Path

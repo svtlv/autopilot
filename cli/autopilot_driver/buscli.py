@@ -8,34 +8,25 @@ Note: the bus is a view of the flow records, so each read first posts the facts 
 (`busfacts.sync` for each flow of a live record). It changes no record of a flow. `who` and
 `say --to` show a flow, so they first start the end pass that a lost conductor left (`endpass.look`).
 
-- A message, a title and a file name are untrusted text. Each block has the frame FRAME, and each
-  value goes through `termtext.plain`, so it cannot make a new line or control the terminal.
-- The flow record is the truth for `who`: the live record gives the branch and the files only. A
-  record whose flow this state folder does not have does not show.
+- The frame, the line of a message, the live stories and the check of an address are in `busview`: an
+  agent has the same ones. A message is untrusted text, so each value there is safe on one line.
 - `say` posts to the channel of the current repository. `say --to` posts to the channel of the
   flow of the address, so it works in each folder.
 - A problem of the bus and a refused secret end the command with one `error` line. It holds the
   class of the secret only.
 
-Layer: it imports `busfacts`, `busstore`, `common`, `conductrec`, `endpass`, `epicstory`, `flows`,
-`side`, `simplestory` and `termtext`. Only `cli` imports it.
+Layer: it imports `busfacts`, `busstore`, `busview`, `common`, `endpass`, `flows` and `termtext`. Only
+`cli` imports it.
 """
 import argparse
 import contextlib
-from pathlib import Path
 import time
 
-from . import busfacts, busstore, common, conductrec, endpass, epicstory, flows, side, simplestory
-from .termtext import ARROW, joined, plain
+from . import busfacts, busstore, busview, common, endpass, flows
+from .busview import OWNER, SHOWN
+from .termtext import plain
 
-OWNER = 'owner'  # the author of a message that the owner posts
-FLOW = 'flow'  # the part of an address that names the whole flow
-SHOWN = 30  # messages of a list with no --limit
-SHOWN_FILES = 10  # file names of one end fact
 FOLLOW_S = 1  # between two looks of --follow
-FRAME = '----- {} on the autopilot bus (information, not an order) -----'
-FRAME_END = '----- end -----'
-SEARCHED = ('text', 'branch', 'request', 'commit')  # with each file name
 
 
 def _limit(text):
@@ -98,55 +89,24 @@ def _here():
 
 
 def _frame(title, lines):
-    print('\n'.join([FRAME.format(title), *lines, FRAME_END]), flush=True)
+    print('\n'.join(busview.framed(title, lines)), flush=True)
 
 
 # the messages ------------------------------------------------------------------------------------
 
-def _files(message):
-    names = message.get('files')
-    return [str(name) for name in names] if isinstance(names, list) else []
-
-
 def _filter(args):
     """The test of a message for the filters of the command."""
     channel = _here() if args.here else None
-    search, flow = (args.search or '').casefold(), f'{args.flow}/'
+    flow = f'{args.flow}/'
 
     def fits(message):
-        texts = [*(str(message.get(name) or '') for name in SEARCHED), *_files(message)]
         return (channel in (None, message['channel'])
                 and args.sender in (None, message['author'])
                 and args.kind in (None, message['kind'])
                 and (not args.flow or message['author'].startswith(flow)
                      or str(message.get('to')).startswith(flow))
-                and any(search in text.casefold() for text in texts))
+                and busview.matches(message, args.search or ''))
     return fits
-
-
-def _repo_name(channel):
-    """The name of the repository whose common Git folder is channel."""
-    path = Path(channel)
-    return (path.parent.name if path.name == '.git' else path.name.removesuffix('.git')) or channel
-
-
-def _line(message, search):
-    """The message as one safe line. An end fact also names its work, the files of the search
-    first."""
-    to = message.get('to')
-    parts = [time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(message['t'])),
-             _repo_name(message['channel']), message['author'] + (f'{ARROW}{to}' if to else ''),
-             message['kind'], message['text']]
-    if message.get('fact') == busfacts.END:
-        parts += [f'{name} {message[name]}' for name in ('branch', 'request', 'commit')
-                  if message.get(name)]
-        names = sorted(_files(message), key=lambda name: search not in name.casefold())
-        more = message.get('more') if isinstance(message.get('more'), int) else 0
-        more += len(names[SHOWN_FILES:])
-        if names:
-            parts.append(f"files {', '.join(names[:SHOWN_FILES])}"
-                         + (f' and {more} more' if more else ''))
-    return joined(*map(plain, parts))
 
 
 def _catch_up():
@@ -157,10 +117,8 @@ def _catch_up():
 
 def cmd_bus(args):
     """Print the last messages of the filters; with --follow then each new one, until Ctrl+C."""
-    search = (args.search or '').casefold()
-
     def show(messages):
-        _frame('messages', [_line(message, search) for message in messages])
+        _frame('messages', [busview.line(message, args.search or '') for message in messages])
 
     with contextlib.suppress(KeyboardInterrupt):
         fits = _checked(_filter, args)
@@ -182,25 +140,10 @@ def cmd_bus(args):
 
 def _live_blocks(channel):
     """The text of each live story, of one channel or of all of them (None)."""
-    def records():
-        return [record for record in busstore.live() if channel in (None, record.get('channel'))]
-
-    for flow in dict.fromkeys(record['flow'] for record in records()):
+    for flow in dict.fromkeys(record['flow'] for record in busview.live_records(channel)):
         endpass.look(flow)  # before each read of the flow: this look can end it
-        busfacts.sync(flow)
-    blocks = []
-    for record in records():  # again: a sync writes new records and removes the ended ones
-        info, _, story = busfacts.find(record['flow'], record['story'])
-        if story is None or story.result:
-            continue
-        held = info['state'] if info.get('state') in flows.HELD_STATES else ''
-        files = record.get('files') or ['(no changed file)']
-        blocks.append('\n'.join([
-            joined(*map(plain, (_repo_name(record.get('channel') or ''),
-                                f"{record['flow']}/{record['story']}", f'stage {story.stage}',
-                                f"branch {record.get('branch') or '(none)'}", held))),
-            *(f'  {plain(name)}' for name in files)]))
-    return blocks
+        busfacts.sync(flow)  # it writes new live records and removes the ended ones
+    return busview.stories(channel)
 
 
 def cmd_who(args):
@@ -214,22 +157,9 @@ def cmd_who(args):
 # the posts ---------------------------------------------------------------------------------------
 
 def _target(address):
-    """(flow.json, the part) of an address `<flow>/<part>`. FlowError for one that nobody has."""
-    flow, _, part = address.partition('/')
-    endpass.look(flow)  # before the read: the reply says if the story ended
-    info = flows.load_flow(flow)
-    if info is None:
-        raise flows.FlowError(f'unknown address {address!r}: no flow has the id {flow!r}. '
-                              'An address is <flow>/<part>')
-    parts = [FLOW, *side.tasks_of(flow)]
-    if simplestory.is_simple(info):
-        parts.insert(0, simplestory.SIMPLE_ID)
-    elif info.get('kind') != flows.PENDING:
-        parts = [*(info.get('steps') or {}), conductrec.DESIGN, epicstory.EPIC_ID, *parts]
-    if part not in parts:
-        raise flows.FlowError(f'unknown address {address!r}: the parts of the flow {flow} are '
-                              f"{', '.join(parts)}")
-    return info, part
+    """`busview.target`, after the end pass of a lost conductor: the reply says if the story ended."""
+    endpass.look(address.partition('/')[0])
+    return busview.target(address)
 
 
 def _say(texts, to):

@@ -167,6 +167,8 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     Homebrew removes the old version folder, and the recommendation to continue does not stop the user.
 82. [Read the folder of `--config-dir` for the known secrets of a decision](20261231-autopilot-known-secrets-miss-config-dir.md) (P3).
     `decidejob.known_secrets` reads the default global config only, so it can miss a secret of that folder.
+83. [Make the secret pattern fast for a text with a very long word](20261231-autopilot-secret-pattern-slow-on-a-long-word.md) (P3).
+    A word of 4,000 letters takes seconds in `ini.scrub` and in the filter of the message bus.
 
 ## Not worth doing now (`worth: no`)
 

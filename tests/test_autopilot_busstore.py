@@ -97,6 +97,24 @@ class Log(BusCase):
             self.assertTrue(busstore.post(self.fact(), key='k2'))
         self.assertEqual([m['key'] for m in busstore.read()[0]], ['k1', 'k2'])
 
+    def test_a_check_sees_two_months_and_can_refuse_the_post(self):
+        seen = []
+
+        def check(messages, t):
+            seen.append(([message['text'] for message in messages], t))
+            if len(messages) == 3:
+                raise ValueError('one too many')
+
+        for when, text in ((DECEMBER - 40 * 86400, 'zero'), (DECEMBER, 'one'), (JANUARY, 'two')):
+            with self.at(when):
+                busstore.post(self.message(text))
+        with self.at(JANUARY + 1):
+            busstore.post(self.message('three'), check=check)
+            with self.assertRaisesRegex(ValueError, 'one too many'):
+                busstore.post(self.message('four'), check=check)
+        self.assertEqual(seen, [(['one', 'two'], JANUARY + 1), (['one', 'two', 'three'], JANUARY + 1)])
+        self.assertEqual(self.texts(), ['zero', 'one', 'two', 'three'])
+
     def test_a_torn_line_stays_and_the_next_lines_show(self):
         busstore.post(self.message('one'))
         with open(self.month(), 'ab') as fh:

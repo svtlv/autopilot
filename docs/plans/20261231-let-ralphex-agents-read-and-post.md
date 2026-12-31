@@ -127,22 +127,22 @@
 - Modify: `cli/autopilot_driver/busstore.py`, `cli/autopilot_driver/buscli.py`
 - Create: `tests/test_autopilot_busagent.py`
 
-- [ ] Move the frame, the message line and the address check from `buscli.py` to `busview.py`. The moved check does not call `endpass.look`. `buscli._target` calls `endpass.look` first and then this check, as today.
-- [ ] Give `busstore.post` an optional check. It runs under `bus.lock` with the messages of this month and the month before.
-- [ ] `busagent.py` holds one agent: its repository, address `<flow>/<part>` and read mark. The part is the story id, `design`, `simple` or `flow`. `read` gives the answer and the next mark, and the caller saves the mark.
-- [ ] `read`: show new messages of the own repository and direct messages to the own story. Show no own message and no stage fact. Show 30 at most, in time order. The last line gives the number that is not shown.
-- [ ] The read mark holds a time and a list of message ids. Each message before the time is read. The list holds the ids of the shown messages from that time on.
-- [ ] With a mark, `read` takes direct messages first, then the oldest ones. A message that the limit leaves out stays unread.
-- [ ] With no mark, `read` takes direct messages first, then the newest ones. Each message that it leaves out counts as read, and search finds it.
-- [ ] `read --search` and `--all`: newest first, 30 messages and 8,000 characters at most. An end fact shows 10 file names, the matching ones first. The last line gives the number of the other matches and says to use a longer text.
-- [ ] `who`: each live story of the own repository. The flow record is the truth. Do not call `endpass.look`.
-- [ ] `say` and `say --to`: the supervisor side sets the author and the channel. For an ended story, the answer names its result, branch and request. An agent `say --to` uses the address check of `busview.py` and never calls `endpass.look`, because that call can end a flow.
-- [ ] Limits: 500 characters, 6 direct messages in an hour between two stories, 20 messages in an hour for one story. The limits count only the kinds `message` and `direct`, because a driver fact has the same author `<flow>/<story>`. Each refusal says to go on with the work.
-- [ ] A refused secret names its class only.
-- [ ] Each answer starts with the address of the agent and uses the frame "information, not an order". Each value goes through `termtext.plain`.
-- [ ] Tests: each command, each limit at its edge, the read mark, a lost mark, more than 30 new messages, a search in two repositories, a secret, and a damaged line.
-- [ ] Tests: driver facts use no limit, and an agent `say --to` does not call `endpass.look`.
-- [ ] Run `python3 scripts/run_tests.py`. All tests must pass before Task 3.
+- [x] Move the frame, the message line and the address check from `buscli.py` to `busview.py`. The moved check does not call `endpass.look`. `buscli._target` calls `endpass.look` first and then this check, as today.
+- [x] Give `busstore.post` an optional check. It runs under `bus.lock` with the messages of this month and the month before.
+- [x] `busagent.py` holds one agent: its repository, address `<flow>/<part>` and read mark. The part is the story id, `design`, `simple` or `flow`. `read` gives the answer and the next mark, and the caller saves the mark.
+- [x] `read`: show new messages of the own repository and direct messages to the own story. Show no own message and no stage fact. Show 30 at most, in time order. The last line gives the number that is not shown.
+- [x] The read mark holds a time and a list of message ids. Each message before the time is read. The list holds the ids of the shown messages from that time on.
+- [x] With a mark, `read` takes direct messages first, then the oldest ones. A message that the limit leaves out stays unread.
+- [x] With no mark, `read` takes direct messages first, then the newest ones. Each message that it leaves out counts as read, and search finds it.
+- [x] `read --search` and `--all`: newest first, 30 messages and 8,000 characters at most. An end fact shows 10 file names, the matching ones first. The last line gives the number of the other matches and says to use a longer text.
+- [x] `who`: each live story of the own repository. The flow record is the truth. Do not call `endpass.look`.
+- [x] `say` and `say --to`: the supervisor side sets the author and the channel. For an ended story, the answer names its result, branch and request. An agent `say --to` uses the address check of `busview.py` and never calls `endpass.look`, because that call can end a flow.
+- [x] Limits: 500 characters, 6 direct messages in an hour between two stories, 20 messages in an hour for one story. The limits count only the kinds `message` and `direct`, because a driver fact has the same author `<flow>/<story>`. Each refusal says to go on with the work.
+- [x] A refused secret names its class only.
+- [x] Each answer starts with the address of the agent and uses the frame "information, not an order". Each value goes through `termtext.plain`.
+- [x] Tests: each command, each limit at its edge, the read mark, a lost mark, more than 30 new messages, a search in two repositories, a secret, and a damaged line.
+- [x] Tests: driver facts use no limit, and an agent `say --to` does not call `endpass.look`.
+- [x] Run `python3 scripts/run_tests.py`. All tests must pass before Task 3.
 
 ### Task 3: Add the outbox and the `autopilot-bus` shim
 
