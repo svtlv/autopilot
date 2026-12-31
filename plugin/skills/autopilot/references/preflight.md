@@ -186,18 +186,26 @@ user to start a new session.
 
 ### The Skip Command
 
-Run `AP --version`. With CLI 1.4.0 or newer, give the same plugin options as
-the check. Without them, `doctor` does not record the plugin release as
-skipped:
+Run `AP --version`. With CLI 1.4.0 or newer, name each release to skip as
+`<tool>=<latest>`, with the two values of its entry. Give the same plugin
+options as the check:
 
 ```
-AP doctor --json --skip-updates <names> --plugin-version <V> --plugin-marketplace <M> --plugin-host <host>
+AP doctor --json --skip-updates <tool>=<latest> --plugin-version <V> --plugin-marketplace <M> --plugin-host <host>
 ```
 
-`<names>` are the `tool` values to skip. With no name, the command skips all
-reported releases. Leave out `--plugin-marketplace` and `--plugin-host` when
-they are not known. With an older CLI, run `AP doctor --json --skip-updates`
-with no name. The upgrade step of the CLI is in `install.md`.
+Repeat `<tool>=<latest>` for each release. The command records the release that
+the user saw, also when a newer one is out now.
+
+First read `updates_skip_error`. When the answer has it, the skip is not saved.
+Run the command one more time. When it fails again, tell the user that the offer
+comes back, and do not offer that release again in this conversation. With no
+error, read `updates`. An entry of a skipped `tool` with a higher `latest` than
+the named one is a newer release: show the offer for it.
+
+Leave out `--plugin-marketplace` and `--plugin-host` when they are not known.
+With an older CLI, run `AP doctor --json --skip-updates` with no name. The
+upgrade step of the CLI is in `install.md`.
 
 ### The Upgrade Steps
 
@@ -205,8 +213,8 @@ The CLI step follows `via` of the `autopilot` entry:
 
 | `via` | CLI step |
 |---|---|
-| `brew` | `brew update && brew upgrade --cask autopilot` |
-| `script` | Run the installer of the system again ("Autopilot CLI" in `install.md`). |
+| `brew` | Check the version of the cask before the upgrade ("Updates of Autopilot and Its Plugin" in `install.md`). |
+| `script` | Run the installer of the system again, with the accepted `latest` as `AUTOPILOT_VERSION` ("Updates of Autopilot and Its Plugin" in `install.md`). |
 | null | Follow the "Autopilot CLI" table of `install.md`. |
 
 The plugin commands are the `commands` of the `plugin` entry. They name the

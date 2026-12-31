@@ -46,9 +46,42 @@ The CLI step follows `via` of the `autopilot` entry in `updates`:
 
 | `via` | CLI step |
 |---|---|
-| `brew` | `brew update && brew upgrade --cask autopilot` |
-| `script` | Run the installer of the system again ("Autopilot CLI" above). |
+| `brew` | Check the version of the cask, then upgrade (below). |
+| `script` | Run the installer of the system again, pinned to the accepted version (below). |
 | null (unknown) | Ask the user how they installed it, then follow the "Autopilot CLI" table above. |
+
+A newer release can come out after the offer. So give each install script the
+accepted `latest` of the entry as `AUTOPILOT_VERSION`, also for a null `via`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install.sh | AUTOPILOT_VERSION=<latest> sh
+```
+
+```powershell
+$oldPin = $env:AUTOPILOT_VERSION
+try { $env:AUTOPILOT_VERSION='<latest>'; irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex }
+finally { $env:AUTOPILOT_VERSION = $oldPin }
+```
+
+Homebrew cannot pin a version, and the cask can hold a newer release than the
+accepted one. So read the version of the cask before the upgrade, also for a null
+`via`:
+
+```sh
+brew update && brew info --cask autopilot
+```
+
+When the cask has the major number of `latest`, upgrade with no second update of
+the tap:
+
+```sh
+HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask autopilot
+```
+
+When the major number differs, do not upgrade yet: the loaded plugin can refuse
+that CLI. Run the check again with `--latest` and the same plugin options. Then
+follow "A New Major Version" in `../../autopilot/references/preflight.md`: the
+user approves the CLI and the plugin upgrade together, or the CLI stays.
 
 The plugin commands name the marketplace of the installed plugin
 (`find_cli.py plugin`; the `commands` of the `plugin` entry). Run both commands

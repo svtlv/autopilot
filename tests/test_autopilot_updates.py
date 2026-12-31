@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -13,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
-from autopilot_driver import updates  # noqa: E402
+from autopilot_driver import common, updates  # noqa: E402
 
 API = 'https://api.github.com/repos/svtlv/autopilot/releases'
 # tool -> the field of the doctor report that holds it, and a newer release of it
@@ -97,8 +98,9 @@ class Offer(Case):
             with self.subTest(tool=tool):
                 updates.skip_updates([u for u in updates.pending_updates(info(), TOOLS)
                                       if u['tool'] == tool])
-                self.assertEqual(updates.latest_versions()[2][tool], release)
-        self.assertEqual(updates.latest_versions()[2], TOOLS)
+                self.assertEqual(updates.latest_versions()[2][tool], [release])
+        self.assertEqual(updates.latest_versions()[2],
+                         {tool: [release] for tool, release in TOOLS.items()})
 
 
 class Lookup(Case):
@@ -110,6 +112,168 @@ class Lookup(Case):
             calls = opener.call_count
             again, how, _ = updates.latest_versions()
         self.assertEqual((how, again, opener.call_count), ('cached', latest, calls))
+
+    def test_a_skip_during_a_lookup_stays(self):
+        def fetch():  # another session records a skip while this one waits for GitHub
+            updates.skip_updates([{'tool': 'plugin', 'latest': '2.25.0'}])
+            return dict.fromkeys(updates.UPDATE_KEYS)
+
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions()[2], {'plugin': ['2.25.0']})
+        self.assertEqual(updates.read_update_cache()['skipped'], {'plugin': ['2.25.0']})
+
+    def test_a_lookup_that_ends_late_keeps_the_newer_releases(self):
+        newer = dict.fromkeys(updates.UPDATE_KEYS, '2.26.0')
+
+        def fetch():  # another session starts its lookup after this one and ends it first
+            time.sleep(0.05)  # a coarse clock must move
+            updates.write_update_cache({'checked': time.time(), 'latest': newer})
+            return dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions()[0], newer)
+        self.assertEqual(updates.read_update_cache()['latest'], newer)
+
+    def test_a_lookup_that_started_earlier_keeps_its_higher_release(self):
+        # three lookups: the last one ends first with nothing, the first one adds its release
+        other = {**dict.fromkeys(updates.UPDATE_KEYS), 'plugin': '2.25.0'}
+        found = {**dict.fromkeys(updates.UPDATE_KEYS), 'plugin': '2.26.0'}
+
+        def fetch():
+            time.sleep(0.05)
+            updates.write_update_cache({'checked': time.time(), 'latest': other})
+            return found
+
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions()[0], found)
+        self.assertEqual(updates.read_update_cache()['latest'], found)
+
+    def test_a_newer_lookup_that_failed_hides_no_release(self):
+        def fetch():  # the other lookup started later, got nothing and ended first
+            time.sleep(0.05)
+            updates.write_update_cache({'checked': time.time(),
+                                        'latest': dict.fromkeys(updates.UPDATE_KEYS)})
+            return dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+
+        found = dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions()[0], found)
+        self.assertEqual(updates.latest_versions()[:2], (found, 'cached'))
+
+    def test_a_later_lookup_that_fails_and_ends_last_hides_no_release(self):
+        found = dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+
+        def fetch():  # another session started its lookup before this one and ends it first
+            updates.write_update_cache({'checked': time.time() - 1, 'latest': found})
+            return dict.fromkeys(updates.UPDATE_KEYS)
+
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions()[0], found)
+        self.assertEqual(updates.latest_versions()[:2], (found, 'cached'))
+
+    def test_a_release_added_during_a_lookup_stays_when_that_lookup_fails(self):
+        # a failed lookup is saved first; an older one adds its release and keeps that time
+        empty = dict.fromkeys(updates.UPDATE_KEYS)
+        updates.write_update_cache({'checked': time.time() - 1, 'latest': empty})
+        found = {**empty, 'plugin': '2.25.0'}
+
+        def fetch():
+            cache = updates.read_update_cache()
+            updates.write_update_cache({**cache, 'latest': found})
+            return dict(empty)
+
+        with mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+            self.assertEqual(updates.latest_versions(force=True)[0], found)
+        self.assertEqual(updates.read_update_cache()['latest'], found)
+
+    def test_a_bad_release_or_time_in_the_cache_starts_a_lookup(self):
+        found = dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+        good = {'checked': time.time(), 'latest': found}
+        for bad in ({'latest': ['plugin']}, {'latest': 5}, {'latest': {**found, 'plugin': 52}},
+                    {'checked': 'today'}):
+            with self.subTest(bad=bad):
+                updates.write_update_cache({**good, **bad})
+                with mock.patch.object(updates, 'fetch_latest', return_value=found):
+                    self.assertEqual(updates.latest_versions()[:2], (found, 'fresh'))
+
+    def test_a_lookup_that_is_not_saved_reports_what_other_sessions_wrote(self):
+        newer = dict.fromkeys(updates.UPDATE_KEYS, '2.26.0')
+
+        def fetch():  # another session ends a later lookup and records a skip
+            time.sleep(0.05)
+            updates.update_cache_path().write_text(json.dumps(
+                {'checked': time.time(), 'latest': newer, 'skipped': {'plugin': ['2.26.0']}}))
+            return dict.fromkeys(updates.UPDATE_KEYS, '2.25.0')
+
+        for failing in ('atomic_write', 'file_lock'):
+            with self.subTest(failing=failing):
+                updates.write_update_cache({})
+                with mock.patch.object(common, failing, side_effect=OSError('busy')), \
+                        mock.patch.object(updates, 'fetch_latest', side_effect=fetch):
+                    self.assertEqual(updates.latest_versions(),
+                                     (newer, 'fresh', {'plugin': ['2.26.0']}))
+
+    def test_a_bad_skip_entry_is_left_out(self):
+        for bad in (None, 5, {'2.25.0': 1}):
+            with self.subTest(bad=bad):
+                updates.write_update_cache({'skipped': {'plugin': bad, 'router': ['v1.0.0', 3]}})
+                self.assertEqual(updates.latest_versions()[2], {'router': ['v1.0.0']})
+        for bad in ('2.25.0', ['2.25.0'], 5):
+            with self.subTest(skipped=bad):
+                updates.write_update_cache({'skipped': bad})
+                self.assertEqual(updates.latest_versions()[2], {})
+
+    def test_a_cache_that_cannot_be_read_keeps_the_earlier_skips(self):
+        self.assertTrue(updates.skip_updates([{'tool': 'plugin', 'latest': '2.25.0'}]))
+        with mock.patch.object(Path, 'read_text', side_effect=PermissionError('in use')):
+            self.assertFalse(updates.skip_updates([{'tool': 'autopilot', 'latest': 'v1.5.0'}]))
+        self.assertEqual(updates.read_update_cache()['skipped'], {'plugin': ['2.25.0']})
+
+    def test_a_write_of_the_cache_waits_for_its_lock(self):
+        skip = threading.Thread(target=updates.skip_updates,
+                                args=([{'tool': 'plugin', 'latest': '2.25.0'}],))
+        with common.file_lock(updates.update_cache_path().with_suffix('.lock')):
+            skip.start()
+            skip.join(0.3)
+            self.assertTrue(skip.is_alive())
+            updates.write_update_cache({'checked': 1})  # the holder writes first
+        skip.join(10)
+        self.assertEqual(updates.read_update_cache(),
+                         {'checked': 1, 'skipped': {'plugin': ['2.25.0']}})
+
+    def test_a_late_reply_to_an_older_offer_keeps_the_newer_skip(self):
+        # a failed write of a lookup leaves a cache with no sign of the release of the newer skip
+        for newest in ('2.26.0', '2.25.0', None):
+            with self.subTest(newest=newest):
+                updates.write_update_cache({'latest': {'plugin': newest, 'router': newest}})
+                for release in ('2.26.0', '2.25.0', '2.25.0'):
+                    self.assertTrue(updates.skip_updates(
+                        [{'tool': 'plugin', 'latest': release},
+                         {'tool': common.ROUTER, 'latest': release}]))
+                self.assertEqual(updates.read_update_cache()['skipped'],
+                                 dict.fromkeys(('plugin', common.ROUTER), ['2.26.0', '2.25.0']))
+
+    def test_a_skip_covers_its_release_with_and_without_the_v(self):
+        for latest, release, covered in (('v1.5.0', '1.5.0', True), ('2.25.0', 'v2.25.0', True),
+                                         ('v2.0.0', 'v2.0.0-rc1', False)):
+            with self.subTest(latest=latest, release=release):
+                self.assertIs(updates.was_skipped({'tool': 'autopilot', 'latest': latest},
+                                                  {'autopilot': [release]}), covered)
+
+    def test_a_skip_of_an_older_cli_stays(self):
+        updates.write_update_cache({'skipped': {'plugin': '2.25.0'}})  # one release, no list
+        self.assertEqual(updates.latest_versions()[2], {'plugin': ['2.25.0']})
+        updates.skip_updates([{'tool': 'plugin', 'latest': '2.26.0'}])
+        self.assertEqual(updates.read_update_cache()['skipped'], {'plugin': ['2.25.0', '2.26.0']})
+
+    def test_a_skip_that_the_cache_cannot_take_is_not_saved(self):
+        item = [{'tool': 'plugin', 'latest': '2.25.0'}]
+        with mock.patch.object(updates, 'CACHE_LOCK_WAIT', 0.1), \
+                common.file_lock(updates.update_cache_path().with_suffix('.lock')):
+            self.assertFalse(updates.skip_updates(item))
+        with mock.patch.object(common, 'atomic_write', side_effect=OSError('full')):
+            self.assertFalse(updates.skip_updates(item))
+        self.assertEqual(updates.read_update_cache(), {})
 
     def test_offline_gives_no_release_and_no_offer(self):
         with mock.patch.object(updates.urllib.request, 'urlopen', side_effect=OSError('down')):
@@ -209,11 +373,18 @@ class Commands(unittest.TestCase):
 
 
 class FixText(unittest.TestCase):
+    def test_the_brew_step_gives_no_command_that_skips_the_version_check(self):
+        fix = updates.update_fix({'key': 'autopilot', 'via': 'brew'})
+        self.assertNotIn('brew upgrade', fix)
+        self.assertIn('install.md', fix)
+
     def test_each_install_way_of_the_cli_has_its_step(self):
-        for via, part in (('brew', 'brew upgrade --cask autopilot'), ('script', 'install script'),
+        for via, part in (('brew', 'check the version of the cask first'),
+                          ('script', 'install script of your system with AUTOPILOT_VERSION=v1.5.0'),
                           (None, 'install.md')):
             with self.subTest(via=via):
-                self.assertIn(part, updates.update_fix({'key': 'autopilot', 'via': via}))
+                self.assertIn(part, updates.update_fix(
+                    {'key': 'autopilot', 'via': via, 'latest': 'v1.5.0'}))
 
     def test_the_plugin_step_has_the_commands_or_names_the_document(self):
         for host, marketplace, part in (

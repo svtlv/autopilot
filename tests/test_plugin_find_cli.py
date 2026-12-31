@@ -820,9 +820,31 @@ class UpdateOffer(unittest.TestCase):
         for place in ((PREFLIGHT, 'The Upgrade Steps'),
                       (INSTALL_DOC, 'Updates of Autopilot and Its Plugin')):
             with self.subTest(file=place[0]):
-                self.assert_all(section_of(*place), f'| `brew` | `{updates.BREW_UPGRADE}` |',
+                self.assert_all(section_of(*place), '| `brew` | Check the version of the cask',
                                 '| `script` | Run the installer of the system again',
                                 '| null')
+
+    def test_an_install_script_gets_the_accepted_version(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        self.assert_all(body, 'install.sh | AUTOPILOT_VERSION=<latest> sh',
+                        "$env:AUTOPILOT_VERSION='<latest>'; irm")
+        # the pin must not stay in the session: a later installer run would read it
+        self.assert_all(body, '$oldPin = $env:AUTOPILOT_VERSION',
+                        'finally { $env:AUTOPILOT_VERSION = $oldPin }')
+        self.assert_all(section_of(PREFLIGHT, 'The Upgrade Steps'),
+                        'the accepted `latest` as `AUTOPILOT_VERSION`')
+
+    def test_brew_checks_the_version_of_the_cask_before_the_upgrade(self):
+        body = section_of(INSTALL_DOC, 'Updates of Autopilot and Its Plugin')
+        check = body.index('brew update && brew info --cask autopilot')
+        upgrade = body.index('HOMEBREW_NO_AUTO_UPDATE=1 brew upgrade --cask autopilot')
+        self.assertLess(check, upgrade)
+        self.assert_all(body[upgrade:], 'When the major number differs, do not upgrade yet',
+                        '"A New Major Version"')
+
+    def test_a_skip_that_is_not_saved_is_told(self):
+        self.assert_all(section_of(PREFLIGHT, 'The Skip Command'), '`updates_skip_error`',
+                        'the skip is not saved')
 
     def test_the_update_section_has_the_plugin_commands_of_each_host(self):
         body = section_of(PREFLIGHT, 'The Upgrade Steps')
@@ -852,7 +874,7 @@ class UpdateOffer(unittest.TestCase):
     def test_the_skip_command_has_the_plugin_options_of_the_check(self):
         body = dict(sections((SKILLS / PREFLIGHT).read_text(encoding='utf-8')))['The Skip Command']
         command = next(line for line in body.splitlines() if line.startswith('AP doctor'))
-        self.assert_all(command, '--skip-updates', *PLUGIN_FLAGS)
+        self.assert_all(command, '--skip-updates <tool>=<latest>', *PLUGIN_FLAGS)
 
     def test_the_first_check_of_setup_has_the_plugin_options(self):
         body = section_of('autopilot-setup/SKILL.md', 'Stage 1 — Check')

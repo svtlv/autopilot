@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     capabilities, cli, common, conductlaunch, doctor, flowcmd, flows, gate, ini, plancmd,
-    resources, runcmd, sessions, toolcheck, tools)
+    resources, runcmd, sessions, toolcheck, tools, updates)
 
 TOOLS = ('ralphex.windows', 'agrouter', 'git', 'claude', 'codex')
 # the first line of each template: a file with it is a full config
@@ -296,6 +296,77 @@ class OwnUpdates(DoctorCase):
         self.assertNotIn('plugin', self.offered(report))
         self.assertEqual(self.offered(report, 'updates_skipped'), ['plugin'])
 
+    def test_a_skip_that_is_not_saved_stays_in_the_offer(self):
+        self.report('--updates', *PLUGIN)
+        with mock.patch.object(updates, 'CACHE_LOCK_WAIT', 0.1), \
+                common.file_lock(updates.update_cache_path().with_suffix('.lock')):
+            report = self.report('--skip-updates', 'plugin', *PLUGIN)
+        self.assertEqual(report['updates_skip_error'], updates.SKIP_NOT_SAVED)
+        self.assertEqual(self.offered(report), ['autopilot', 'plugin'])
+        self.assertEqual(report['updates_skipped'], [])
+        report = self.report('--skip-updates', 'plugin', *PLUGIN)
+        self.assertNotIn('updates_skip_error', report)
+
+    def test_a_saved_skip_is_not_offered_when_a_later_read_fails(self):
+        with mock.patch.object(updates, 'read_update_cache', return_value={}):
+            report = self.report('--skip-updates', 'plugin', *PLUGIN)
+        self.assertNotIn('updates_skip_error', report)
+        self.assertEqual(self.offered(report), ['autopilot'])
+        self.assertEqual(self.offered(report, 'updates_skipped'), ['plugin'])
+
+    def test_a_skip_with_no_network_is_saved(self):
+        self.report('--updates', *PLUGIN)  # the cache holds the releases
+        os.environ['CODEX_SANDBOX_NETWORK_DISABLED'] = '1'
+        report = self.report('--skip-updates', 'plugin', 'autopilot=v98.0.0', *PLUGIN)
+        self.assertEqual(report['updates_check'], 'offline')
+        self.assertNotIn('updates_skip_error', report)
+        self.assertEqual(updates.read_update_cache()['skipped'],
+                         {'plugin': ['99.0.0'], 'autopilot': ['v98.0.0']})
+
+    def test_a_skip_with_no_network_and_a_bad_cache_is_saved(self):
+        os.environ['CODEX_SANDBOX_NETWORK_DISABLED'] = '1'
+        for bad in (['plugin'], {'plugin': 52}):
+            with self.subTest(latest=bad):
+                updates.write_update_cache({'latest': bad})
+                report = self.report('--skip-updates', 'plugin=99.0.0', *PLUGIN)
+                self.assertNotIn('updates_skip_error', report)
+                self.assertEqual(updates.read_update_cache()['skipped'], {'plugin': ['99.0.0']})
+
+    def test_a_skip_with_no_network_and_a_failed_read_says_so(self):
+        self.report('--updates', *PLUGIN)
+        os.environ['CODEX_SANDBOX_NETWORK_DISABLED'] = '1'
+        load, failures = updates.load_update_cache, [OSError('in use')]
+
+        def fail_once():  # the next read, under the lock, is good
+            if failures:
+                raise failures.pop()
+            return load()
+
+        with mock.patch.object(updates, 'load_update_cache', side_effect=fail_once):
+            report = self.report('--skip-updates', 'plugin', *PLUGIN)
+        self.assertEqual(report['updates_skip_error'], updates.SKIP_NOT_SAVED)
+        self.assertNotIn('skipped', updates.read_update_cache())
+
+    def test_a_skip_with_no_network_that_is_not_saved_says_so(self):
+        os.environ['CODEX_SANDBOX_NETWORK_DISABLED'] = '1'
+        with mock.patch.object(common, 'atomic_write', side_effect=OSError('full')):
+            report = self.report('--skip-updates', 'plugin=99.0.0', *PLUGIN)
+        self.assertEqual(report['updates_skip_error'], updates.SKIP_NOT_SAVED)
+
+    def test_a_skip_by_name_of_an_unknown_release_says_so(self):
+        self.latest('')  # an empty cache, then a cache that holds a failed lookup
+        os.environ['CODEX_SANDBOX_NETWORK_DISABLED'] = '1'
+        for cache in ({}, {'checked': 1, 'latest': dict.fromkeys(updates.UPDATE_KEYS)}):
+            with self.subTest(cache=cache):
+                updates.write_update_cache(cache)
+                report = self.report('--skip-updates', 'plugin', 'autopilot=v98.0.0', *PLUGIN)
+                self.assertEqual(report['updates_skip_error'],
+                                 updates.SKIP_NO_RELEASE.format('plugin'))
+                self.assertEqual(updates.read_update_cache()['skipped'], {'autopilot': ['v98.0.0']})
+        del os.environ['CODEX_SANDBOX_NETWORK_DISABLED']
+        report = self.report('--skip-updates', 'plugin', *PLUGIN)  # the lookup fails
+        self.assertEqual(report['updates_skip_error'], updates.SKIP_NO_RELEASE.format('plugin'))
+
     def test_a_skip_by_name_keeps_the_offer_of_the_other_tool(self):
         for skipped, kept in (('plugin', 'autopilot'), ('autopilot', 'plugin')):
             with self.subTest(skipped=skipped):
@@ -316,6 +387,27 @@ class OwnUpdates(DoctorCase):
         report = self.report('--updates', *PLUGIN)
         self.assertEqual(self.offered(report), [])
         self.assertEqual(self.offered(report, 'updates_skipped'), ['autopilot', 'plugin'])
+
+    def test_two_releases_of_one_tool_are_both_skipped(self):
+        self.report('--skip-updates', 'plugin=99.1.0', 'plugin=99.0.0', *PLUGIN)
+        self.assertEqual(updates.read_update_cache()['skipped'], {'plugin': ['99.1.0', '99.0.0']})
+
+    def test_a_skip_of_the_offered_release_keeps_a_newer_one_in_the_offer(self):
+        # the lookup of the skip command finds releases that came out after the offer
+        self.latest('autopilot=v99.1.0,plugin=99.1.0')
+        report = self.report('--skip-updates', 'autopilot=v99.0.0', 'plugin=99.0.0', *PLUGIN)
+        self.assertEqual(self.offered(report), ['autopilot', 'plugin'])
+        self.assertEqual(updates.read_update_cache()['skipped'],
+                         {'autopilot': ['v99.0.0'], 'plugin': ['99.0.0']})
+        report = self.report('--skip-updates', 'plugin=99.1.0', *PLUGIN)
+        self.assertEqual(self.offered(report, 'updates_skipped'), ['plugin'])
+
+    def test_a_release_lower_than_a_skipped_one_is_not_offered(self):
+        # the lookup of the offer was not saved, so the cache holds an older release
+        self.latest('plugin=99.0.0')
+        report = self.report('--skip-updates', 'plugin=99.1.0', *PLUGIN)
+        self.assertEqual(self.offered(report), [])
+        self.assertEqual(self.offered(report, 'updates_skipped'), ['plugin'])
 
     def test_a_live_session_of_another_repository_is_in_the_list_of_all(self):
         self.patch(doctor, 'list_sessions', new=sessions.list_sessions)
