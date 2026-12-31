@@ -238,13 +238,14 @@ Test rule (c9), for each task and each review fix:
 - Create: `tests/test_autopilot_relay_scenario.py`
 - Modify: `scripts/run_tests.py` (`INTEGRATION`, with the reason)
 
-- [ ] Use a new temporary folder, the fake host, the fake runner and the fake models.
-- [ ] Start an epic flow and a SIMPLE flow that run in parallel. Act as the chat with `AP` commands only.
-- [ ] Check that the start and implement questions hold the full explanation and the context.
-- [ ] Run to `done`. Then merge the requests in the fake host, as the owner.
-- [ ] Check that one `report --group` shows both flows, and that one mark command marks both.
-- [ ] Check that no process or model starts for a request after `done`.
-- [ ] Run `python3 -m unittest tests.test_autopilot_relay_scenario` and the unit run.
+- [x] Use a new temporary folder, the fake host, the fake runner and the fake models.
+- [x] Start an epic flow and a SIMPLE flow that run in parallel. Act as the chat with `AP` commands only.
+  The SIMPLE flow starts after `design start` of the epic: before it, one flow takes the files of the other one (`docs/backlog/20261231-autopilot-parallel-flows-move-files.md`).
+- [x] Check that the start and implement questions hold the full explanation and the context.
+- [x] Run to `done`. Then merge the requests in the fake host, as the owner.
+- [x] Check that one `report --group` shows both flows, and that one mark command marks both.
+- [x] Check that no process or model starts for a request after `done`.
+- [x] Run `python3 -m unittest tests.test_autopilot_relay_scenario` and the unit run.
 
 ### Task 10: Verify acceptance criteria
 
