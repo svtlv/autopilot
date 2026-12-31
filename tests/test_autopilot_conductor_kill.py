@@ -507,6 +507,7 @@ class StoryKill(StoryCase):
         # the run ends: A waits for its merge, and the record waits
         self.end(run_a)
         self.wait_for(lambda: self.story('1')['stage'] == 'ran', 'A ran')
+        self.wait_for(lambda: self.record()['state'] == 'waiting', 'a record that waits')
         self.passes()
         self.assertEqual((self.record()['state'], self.record()['step']), ('waiting', 'stories'))
         self.assertEqual(len(self.procs), 3)
