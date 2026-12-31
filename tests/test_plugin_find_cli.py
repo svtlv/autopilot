@@ -490,6 +490,7 @@ DRIVER_SECTIONS = {
     'The Later Merge': ('flow resume', 'flow cleanup'),
     'The Creation Records': ('flow resume', 'flow rebuild'),
     'The Decision Model': ('flow resume',),
+    'The Report Model': ('flow pause', 'flow resume'),
     'Change Requests': ('flow pause', 'flow resume'),
     'The Clean-up of a Side Worktree': ('flow cleanup',),
     'Code Layout': ('flow pause', 'flow resume', 'flow cleanup', 'flow rebuild'),

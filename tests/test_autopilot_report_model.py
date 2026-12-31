@@ -17,7 +17,7 @@ import autopilot_fence  # noqa: E402,F401  (no state mirror and no watchdog in t
 from autopilot_driver import (  # noqa: E402
     common, decidetries, endpass, epicstage, flowcmd, flowdone, flowreopen, flows, reportgit,
     reportinput, reportlaunch, reportmodel, sessionstop)
-from autopilot_reportmodel import ANSWER, Model  # noqa: E402
+from autopilot_reportmodel import ANSWER, ROUTE, Model  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402
 
 COMMIT, LATER = 'a' * 40, 'b' * 40
@@ -449,8 +449,10 @@ class Halt(StepCase):
         self.model_ends()
         with self.killed_at('report.finished'), self.assertRaises(guards.Killed):
             self.step()
+        self.later = [(LATER, 'merge the base')]  # and then the conductor was lost
         self.assertTrue(reportmodel.halt(self.flow))
-        self.assertEqual(self.left(), {'text'})
+        self.assertEqual((self.left(), self.explanation()['corrections']),
+                         ({'text'}, [{'sha': LATER, 'subject': 'merge the base'}]))
         self.edit(state='done', ends=1)
         flowreopen.reopen(self.flow, '2')
         self.assertTrue(reportmodel.halt(self.flow))
@@ -492,6 +494,65 @@ class Halt(StepCase):
             self.assertEqual(flowcmd.finish_flow(self.flow)['state'], 'done')
         self.assert_none('stopped')
         self.assertEqual(self.info()['ends'], self.explanation()['end'])
+
+
+class Report(StepCase):
+    """What the report reads. The rest of the report is in test_autopilot_report_flow."""
+
+    def shown(self):
+        return reportmodel.shown(self.flow, self.info())
+
+    def saved(self):
+        self.begin()
+        self.model_ends()
+        self.assertTrue(self.step())
+
+    def test_the_text_is_for_the_done_end_of_its_record_only(self):
+        self.assertIsNone(reportmodel.shown(None, None))  # a report of sessions with no flow
+        self.later = [(LATER, 'merge the base')]
+        self.saved()
+        for state, ends, found in (('active', None, False), ('stopped', None, False), ('done', 1, True),
+                                   ('done', 2, False)):
+            with self.subTest(state=state, ends=ends):
+                self.edit(state=state, ends=ends)
+                self.assertEqual(self.shown(), {
+                    'text': ANSWER + '\n', 'commit': COMMIT,
+                    'corrections': [{'sha': LATER, 'subject': 'merge the base'}]} if found else None)
+
+    def test_a_lost_text_comes_back_from_the_mirror_or_there_is_none(self):
+        self.saved()
+        self.edit(state='done', ends=1)
+        path = common.flow_dir(self.flow) / reportmodel.TEXT
+        path.unlink()
+        self.assertIsNone(self.shown())
+
+        def restore(lost):
+            self.assertEqual(lost, path)
+            path.write_text('the copy\n', encoding='utf-8')
+        with mock.patch.object(common, 'on_lost', restore):
+            self.assertEqual(self.shown()['text'], 'the copy\n')
+
+    def test_an_end_with_no_text_has_no_explanation_and_keeps_its_start(self):
+        self.begin()
+        self.model_ends('failed', error='exit code 3')
+        self.assertTrue(self.step())
+        self.edit(state='done', ends=1)
+        self.assertIsNone(self.shown())
+        [row] = reportmodel.start_rows(self.info())
+        self.assertEqual(row, {
+            'time': self.explanation()['started'], 'decision': None, 'event': 'report-explanation',
+            'story': None, 'session': self.launches[0], 'host': 'claude', 'model': ROUTE['model'],
+            'effort': 'high', 'source': 'agrouter', 'reason': None, 'reused': False})
+
+    def test_a_start_that_ran_no_model_has_no_row(self):
+        self.assertEqual(reportmodel.start_rows(None), [])
+        self.begin()
+        for reason, count in ((None, 1), ('timeout', 1), ('launch', 0), ('managed', 0)):
+            with self.subTest(reason=reason), flows.edit_flow(self.flow) as info:
+                info['explanation'].update(state='none', reason=reason)
+                self.assertEqual(len(reportmodel.start_rows(info)), count)
+        self.edit(explanation={'end': 1, 'session': None, 'state': 'none', 'reason': 'host'})
+        self.assertEqual(reportmodel.start_rows(self.info()), [])
 
 
 class Identifier(guards.GuardCase):

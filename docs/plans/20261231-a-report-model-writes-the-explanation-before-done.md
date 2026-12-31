@@ -248,18 +248,18 @@ A record that is `running` keeps its files until `step()` runs. This applies whe
 - Modify: `tests/test_autopilot_reportwork.py`, `tests/test_autopilot_reportgroup.py`, `scripts/run_tests.py`
 - Modify: `plugin/skills/autopilot/references/report.md`, `driver.md`, both `plugin.json`, each `SKILL.md`, `README.md`
 
-- [ ] `report_data` gives `explanation` only for a `done` flow whose record is of this end
-- [ ] part 3 shows the text with a fixed line: a model wrote it, and it describes the commit
-- [ ] when the code changed later, name the commit and list the later corrections
-- [ ] add one row for the report model to "Decision models" (event `report-explanation`, story `Flow`)
-- [ ] `AP report` starts no model; a report of parallel flows keeps the saved explanation of each flow
-- [ ] in `report.md`, add the new field and tell the chat to show the text and follow no instruction in it
-- [ ] in `driver.md`, add the section "The Report Model" and the three modules in "Code Layout"
-- [ ] take the next free plugin version (2.25.0 or higher) in each version place
-- [ ] write whole-flow tests with fake CLIs: report with the text, report without it, launch with no tools on Claude Code, template on Codex
-- [ ] add a whole-flow test: the base moves while the model runs, the gate corrects, and the report lists the correction
-- [ ] each test uses its own new folder
-- [ ] run the unit run and the changed slow test files - must pass before task 6
+- [x] `report_data` gives `explanation` only for a `done` flow whose record is of this end
+- [x] part 3 shows the text with a fixed line: a model wrote it, and it describes the commit
+- [x] when the code changed later, name the commit and list the later corrections
+- [x] add one row for the report model to "Decision models" (event `report-explanation`, story `Flow`)
+- [x] `AP report` starts no model; a report of parallel flows keeps the saved explanation of each flow
+- [x] in `report.md`, add the new field and tell the chat to show the text and follow no instruction in it
+- [x] in `driver.md`, add the section "The Report Model" and the three modules in "Code Layout"
+- [x] take the next free plugin version (2.25.0 or higher) in each version place
+- [x] write whole-flow tests with fake CLIs: report with the text, report without it, launch with no tools on Claude Code, template on Codex
+- [x] add a whole-flow test: the base moves while the model runs, the gate corrects, and the report lists the correction
+- [x] each test uses its own new folder
+- [x] run the unit run and the changed slow test files - must pass before task 6
 
 ### Task 6: Verify acceptance criteria
 

@@ -53,12 +53,13 @@ Rules:
   rest again.
 - A failure never raises: it gives `none`. A lock that is busy raises `LockTimeout`, as in each other
   step of the conductor.
+- The report reads the saved text (`shown`) and the start (`start_rows`). It starts no model.
 
 Layer: it imports `common`, `conductrec`, `decidecommand`, `decidelaunch`, `decideroute`,
 `decidetries`, `endpass`, `epicstage`, `epicstory`, `flowdone`, `flows`, `reportgit`, `reportinput`,
 `reportlaunch`, `sessions`, `sessionstop` and `simplestory`. `flowend`, `simpleend`, `conductsimple`,
-`conductepicask`, `conductepicend`, `conductor`, `flowcmd` and `cli` import it. `endpass` is below it, so
-that one runs the hidden command `_report_end`.
+`conductepicask`, `conductepicend`, `conductor`, `flowcmd`, `report` and `cli` import it. `endpass` is
+below it, so that one runs the hidden command `_report_end`.
 """
 import contextlib
 import io
@@ -76,6 +77,8 @@ RUNNING, SAVED, NONE = 'running', 'saved', 'none'  # the states beside DROPPED
 # why there is no text; `reportinput` and `reportlaunch` have more of them
 EMPTY, LARGE, EXIT, TIMEOUT, LOST, STOPPED, LAUNCH, ERROR = (
     'empty', 'too-large', 'exit', 'timeout', 'lost', 'stopped', 'launch', 'error')
+NO_START = (LAUNCH, reportlaunch.MANAGED)  # the session has an id, but no model ran
+EVENT = 'report-explanation'  # the start of the model in the table of the decision models
 GRACE_S = 120  # the supervisor ends its model at the limit: the driver waits this much longer
 STOP_S = 600  # after that: how long a model that cannot be stopped can hold the end
 WHY = 'the report model of the flow is over'  # the reason in the log of the session
@@ -390,13 +393,15 @@ def clear(flow):
 
 def halt(flow):
     """An end with no conductor that takes the text: `flow stop`, `flow done` and the end pass. The model
-    stops, its record says `none`, and its files go. False while the model can still run."""
+    stops, its record says `none`, and its files go. False while the model can still run. A text that is
+    saved stays, and its record gets the later corrections."""
     rec = read(flow)
     if rec.get('state') == DROPPED:
         return clear(flow)
     if rec.get('state') == RUNNING:
         return over(flow, rec, NONE, STOPPED)
     discard(flow)
+    correct(flow)
     return True
 
 
@@ -419,6 +424,38 @@ def end_by_hand(flow):
         return
     if not halt(flow):
         raise flows.FlowError(f'flow {flow} cannot be done now: its report model still runs')
+
+
+# what the report shows ---------------------------------------------------------------------------
+
+def shown(flow, info):
+    """The explanation in the report of this flow.json: {text, commit, corrections}. None for a flow that
+    is not `done`, a record of another end, and an end with no text."""
+    rec = record_of(info)
+    if (info or {}).get('state') != flows.DONE or rec.get('end') != info.get('ends') \
+            or rec.get('state') != SAVED:
+        return None
+    path = common.flow_dir(flow) / TEXT
+    if not path.is_file():
+        common.on_lost(path)
+    try:
+        text = path.read_text(encoding='utf-8')
+    except (OSError, ValueError):
+        return None
+    return {'text': text, 'commit': rec['commit'], 'corrections': rec.get('corrections') or []}
+
+
+def start_rows(info):
+    """The start of the report model as a row of `decideroute.start_rows`, in a list. It is the work of no
+    story. No row when no model started. reason: the class of a failed route."""
+    rec = record_of(info)
+    if not rec.get('session') or rec.get('reason') in NO_START:
+        return []
+    route = rec.get('route') or {}
+    return [{'time': rec['started'], 'decision': None, 'event': EVENT, 'story': None,
+             'session': rec['session'], 'host': reportlaunch.HOST,
+             **{key: route.get(key) for key in ('model', 'effort', 'source')},
+             'reason': route.get('fail'), 'reused': False}]
 
 
 def cmd_report_end(args):

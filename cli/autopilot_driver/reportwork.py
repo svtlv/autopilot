@@ -4,7 +4,7 @@
                                  stories, the tasks and the review steps of each story, the final
                                  request, the conflicts, the CI retries, the checks, the runs with no
                                  external review, the required items and the clean-up
-    Decision models              one row for each start of a decision model
+    Decision models              one row for each start of a decision model, and one for the report model
     Backlog items added          the items in a branch, then the ones that are in no branch
     4. Open items                what still needs the user, by fixed rules, and the next steps
 
@@ -15,7 +15,9 @@ Note: a resumed session has a copy of the task log of the session before it. So 
 its newest entry, and the models of all its sessions in time order.
 
 Rules:
-- A table with no row is left out, with its title. So is an empty explanation.
+- A table with no row is left out, with its title. So is an explanation that nobody wrote.
+- The explanation is the text of a model (`reportmodel`), which made it safe before it saved it. So its
+  Markdown stays, and a fixed line says who wrote it and which commit it describes.
 - The models come from the log of agrouter. Only a session with no such log gives the models that the
   runner printed. A task or a step with no entry in the log says so: nobody guesses a model.
 - An open item is work that nobody continued. It repeats no row of "Problems" and no owner action.
@@ -68,6 +70,10 @@ def place(sid):
     return cell(where(sid), None)
 
 
+def short_sha(sha):
+    return cell(plain(sha)[:10])
+
+
 def table(header, rows):
     """A Markdown table, or nothing when it has no row."""
     rows = list(rows)
@@ -83,8 +89,17 @@ def titled(title, *bodies):
 # the goal and the work ---------------------------------------------------------------------------
 
 def explanation(data):
-    """The explanation of the changes as Markdown text. No model writes one now, so it is empty."""
-    return ''
+    """The blocks of the explanation: who wrote it, the commits that it does not describe, and its
+    Markdown text. None when the flow has none."""
+    found = data.get('explanation')
+    if not found:
+        return []
+    later = [f"- {short_sha(row['sha'])} {cut(row['subject'])}" for row in found['corrections']]
+    return [[f"**Explanation:** a model wrote this text. It describes the commit "
+             f"{short_sha(found['commit'])}."],
+            ['The code changed after this commit. The text does not describe these later commits:',
+             *later] if later else [],
+            [safe(line).rstrip() for line in found['text'].strip('\n').splitlines()]]
 
 
 def plan_path(data):
@@ -267,7 +282,7 @@ def conflict_row(row):
 def retry_row(row):
     """One CI job with more than one try. A job with no result got no runner."""
     times = clocks(row['tries'])
-    return [place(row['story']), cut(row['name']) or 'no name', cell(plain(row['commit'])[:10]),
+    return [place(row['story']), cut(row['name']) or 'no name', short_sha(row['commit']),
             f"{row['count']}: {times}" if times else str(row['count']),
             cell(row['result']) or 'no runner took it']
 
@@ -324,7 +339,7 @@ def work_lines(data, info):
         return [make(row, *more) for row in data.get(key) or []]
     blocks = [
         [goal_line(data, info)], [done_line(data, tasks)],
-        [safe(line).rstrip() for line in explanation(data).strip().splitlines()],
+        *explanation(data),
         table(('Story', 'State', 'Plan', 'Pull request', 'Depends on'), rows(story_row, 'steps')),
         *run_blocks(data, groups), draft_lines(data), none_lines(data),
         *titled('Conflicts', table(('Story', 'Conflict'), rows(conflict_row, 'conflicts'))),
@@ -346,7 +361,7 @@ def work_lines(data, info):
 # the decision models and the backlog items -------------------------------------------------------
 
 def decision_model_row(row):
-    """One start of a decision model. A start of no story is of the flow."""
+    """One start of a decision model or of the report model. A start of no story is of the flow."""
     source = SOURCES.get(row.get('source')) or cell(row.get('source')) or 'not known'
     reason = cut(row.get('reason')) if row.get('source') == 'default' else ''
     return [cell(row.get('event'), None), place(row.get('story') or 'flow'),

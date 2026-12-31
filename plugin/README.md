@@ -1530,7 +1530,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.24.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.26.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands
