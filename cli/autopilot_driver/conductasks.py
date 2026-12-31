@@ -11,7 +11,7 @@ of the epic step recommends the option that lets the flow go on, and a timer tak
 
 Layer: it imports `ciwait`, `conductfail`, `conductfix`, `conductpush`, `epicstory`, `flows`,
 `prhost`, `retry` and `simplestory`. Only `conductstory`, `conductend`, `conductepicask`,
-`conductepic` and `publishretry` import it.
+`conductepicend`, `conductepicpush`, `conductepic` and `publishretry` import it.
 """
 from . import (
     ciwait, conductfail, conductfix, conductpush, epicstory, flows, prhost, retry, simplestory)
@@ -65,8 +65,9 @@ MERGED_PARTS = 'merged-parts'
 MERGED_REASON = f'the merged final pull request of the epic lacks a part; {LOG}'
 GO_ON = 2  # the number of `Try again`: a timer takes it one time
 EPIC_ASKS = {  # why: (options, reason, the number of the recommended option or None)
-    EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, or the base could not be '
-                   f'merged into the epic branch; {LOG}', GO_ON),
+    EPIC_PUBLISH: ([STOP_FLOW, TRY_AGAIN], 'design publish was refused, the base could not be '
+                   'merged into the epic branch, or a push to that branch could not be taken; '
+                   f'{LOG}', GO_ON),
     EPIC_NO_PR: ([FINISH, TRY_AGAIN], 'the integration branch is pushed, and its pull request is '
                  f'not open; {LOG}', 1),
     CI: ([STOP_FLOW, TRY_AGAIN], 'the limit of the fix attempts for the failed checks of the '
@@ -138,8 +139,7 @@ def epic_text(why, flow, parts=''):
     if why == MERGED_PARTS:
         return (f'The final pull request of the epic of flow {flow} is merged, but it lacks a part: '
                 f'{parts}. Run `AP design publish --flow {flow}`, open a new request of the epic '
-                'branch on the host, then answer `Try again`. Do not merge the new request '
-                'before the flow is done. Stop the flow, or try again?')
+                'branch on the host, then answer `Try again`. Stop the flow, or try again?')
     if why in (CI, MERGE):
         return epic_fix_text(why, flow)
     if why == UNPROVED:

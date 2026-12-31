@@ -210,5 +210,77 @@ class Reads(ReadyCase):
         self.assertEqual(self.lookups(), 1)
 
 
+class LastRead(ReadyCase):
+    """One more read of a head that is `ready`, before the end of the flow."""
+
+    def setUp(self):
+        super().setUp()
+        self.get_ready()
+
+    def get_ready(self):
+        cicommit.reset(FLOW, EPIC, URL, SHA)
+        self.host(PASSED)
+        self.assertEqual(self.read(), ('ready', 'passed'))
+
+    def last(self):
+        """(kind, why) of the last read, one second later."""
+        self.now += 1
+        self.out = epicready.last_read(FLOW, URL, None, SHA, self.ci)
+        self.assertEqual(self.out['ci'], self.ci)
+        return self.out['kind'], self.out['why']
+
+    def test_an_answer_of_the_host_is_the_verdict(self):
+        for rows, fields, verdict in (
+                ((PASSED,), {}, ('ready', 'passed')),
+                ((FAILED, PASSED), {}, ('failed', 'failed')),
+                ((FAILED,), {'merge': 'unknown'}, ('failed', 'failed')),
+                ((PASSED,), {'merge': 'conflict'}, ('conflict', 'conflict')),
+                ((RUNS,), {'merge': 'conflict'}, ('conflict', 'conflict')),
+                ((RUNS,), {}, ('wait', 'checks-run')),
+                ((), {'state': 'CLOSED'}, ('user', 'closed')),
+                ((), {'state': 'MERGED'}, ('ready', 'merged'))):
+            with self.subTest(rows=rows, fields=fields):
+                self.get_ready()
+                before = self.lookups()
+                self.host(*rows, **fields)
+                self.assertEqual(self.last(), verdict)
+                self.assertEqual((self.lookups() - before, self.out['entry']), (1, self.entry()))
+
+    def silent(self):
+        """Each way that the host gives no answer: (its name, what makes it so)."""
+        yield 'error', lambda: self.answer.write_text('error')
+        yield 'another head', lambda: self.host(PASSED, head=OLD)
+        yield 'merge state', lambda: self.host(PASSED, merge='unknown')
+
+    def test_no_answer_is_a_wait_and_the_ready_result_is_gone(self):
+        for how, go_silent in self.silent():
+            with self.subTest(how=how):
+                self.get_ready()
+                go_silent()
+                self.assertEqual((self.last(), self.out['entry']), (('wait', 'no-answer'), None))
+                self.assertEqual(self.read(1)[0], 'wait')  # no read is due, and no old result counts
+                self.assertEqual((self.entry()['result'], self.entry()['errors']), (None, 0))
+                self.host(PASSED)
+                self.assertEqual((self.read(), self.last()), (('ready', 'passed'),) * 2)
+
+    def test_a_lost_network_is_a_wait(self):
+        self.answer.write_text('error')
+        with mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': 'off'}):
+            self.assertEqual((self.last(), self.read(1)), (('wait', 'no-answer'), ('wait', 'offline')))
+        self.assertEqual(self.entry()['lost'], self.now - 1)
+
+    def test_a_host_that_stays_silent_ends_at_the_user_after_the_retries(self):
+        for how, go_silent in self.silent():
+            if how == 'another head':
+                continue  # it ends with `ci_wait` (`Reads`)
+            with self.subTest(how=how):
+                self.get_ready()
+                go_silent()
+                self.last()
+                kinds = [self.read(2 * MINUTE)[0] for _ in range(RETRIES + 1)]
+                self.assertEqual(kinds, ['wait'] * RETRIES + ['user'])
+                self.assertEqual(self.entry()['result'], 'unknown')
+
+
 if __name__ == '__main__':
     unittest.main()

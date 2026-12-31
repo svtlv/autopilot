@@ -1,8 +1,8 @@
 """The end of a flow: its state `done`, and the mark that its final report was posted.
 
-    active ──► done     design publish (every story is done and the pull request exists), the end
-                        of an epic on the conductor (`flowend`), the publish of the done run of a
-                        simple flow, or `flow done`
+    active ──► done     the end of an epic on the conductor (`flowend`), `design publish` by hand of
+                        an epic with no open conductor record (every story is done and the pull
+                        request exists), the publish of the done run of a simple flow, or `flow done`
     done   ──► active   a new question (`reopen`), or a runner launch, a requeue or `AP flow
                         conduct` (`flowreopen`)
 
@@ -20,6 +20,11 @@ these problems into the final request (`open_problems`, `finalpr`), and then it 
 
 A story that did not end is `blocked` first (`block_open`), and each story with no merge has one
 problem (`write_story`).
+
+With a conductor record that did not end (`conducted`), `design publish` by hand ends no flow
+(`close_epic`): it only publishes, and the gate of the conductor (`conductepic`) ends the flow after
+its last look. A question can open a flow whose record is `done`. No gate runs for it again, so the
+publish ends that flow.
 
 `flow_finished` is the wider test of the watchdog: also an older flow, with a publish record and
 no `done`, gets no restart and no wake-up. `reopened` in flow.json, the time of the launch that
@@ -298,7 +303,9 @@ def epic_published(info):
 def keep_open(flow, info):
     """Mark an active flow `reopened` before the publish of its epic: with its request and a live
     session it stays active, and `flow_finished` would call it finished, so no watchdog would
-    restart a conductor that a kill stopped there. info: its flow.json, when the caller has it."""
+    restart a conductor that a kill stopped there. The gate calls it, and so does a publish by hand of
+    a flow that is `conducted`. Not inside an edit_flow block (the flow lock is not reentrant).
+    info: its flow.json, when the caller has it."""
     if info.get('reopened'):
         return
     with edit_flow(flow) as fresh:
@@ -306,9 +313,22 @@ def keep_open(flow, info):
             fresh['reopened'] = now()
 
 
+def conducted(flow):
+    """True when the gate of a conductor can still end the flow: its record did not end, or nobody can
+    read it. A lost record comes back from the mirror first."""
+    path = conductrec.path(flow)
+    if not path.exists():
+        common.on_lost(path)
+    rec = conductrec.read(flow)
+    return path.exists() if rec is None else rec.get('state') not in conductrec.FINAL
+
+
 def close_epic(info):
     """After a design publish, inside an edit_flow block: True when the epic is done now. It needs
-    the saved proof of its request (`epic_proved`)."""
+    the saved proof of its request (`epic_proved`). An open flow that is `conducted` stays open: only
+    the gate of the conductor ends it."""
+    if info.get('state') != DONE and conducted(info['flow']):
+        return False
     stories = (info.get('steps') or {}).values()
     if not (info.get('epic') or {}).get('pr') or any(s.get('state') != 'done' for s in stories) \
             or not epic_proved(info):

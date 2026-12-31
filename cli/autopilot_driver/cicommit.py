@@ -20,6 +20,15 @@ The final request of an epic also needs the merge state of the host (`with_state
 permits its merge is not final while this state is not `clean` or `conflict` (`reopen`). Each such
 read counts as a failed read, so a host that never says the state ends in `unknown`.
 
+**A fresh read** (`fresh`) is the last look at the final request before the end of the flow. It is a
+forced read that never uses the stored result:
+
+    fresh read ─┬─ an answer ──► its result is saved, also None while checks run
+                └─ no answer ──► the stored result goes, the counters stay, `look` gives None
+
+Note: no answer is a lost network, a failed read or another head. The read counts no failure. So the
+next normal reads count them, and a host that never answers ends in `unknown`.
+
 **The runner tries.** A try is: a job gets a runner. The step `runner` of `retry` counts it. The
 subject is the story, the cause is the commit with a hash of the run and the job name, and the id is
 the number of the try. The number grows only when the driver asks the host to start the job again.
@@ -82,7 +91,7 @@ JOB = {'try': 1,         # the number of its try
 
 
 def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None,
-         with_state=False):
+         with_state=False, fresh=False):
     """The CI record of the published commit sha of the story sid, after at most one read of its
     request at url.
 
@@ -91,9 +100,10 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     try and sends no request. A forced read with no answer keeps the stored result, and one that finds
     another head keeps a result that permits no merge. since: a stored result that permits no merge
     counts only when it was read after this time. with_state: a result
-    that permits the merge needs the merge state of the host too (`reopen`). The field `offline` of
-    the record says that this read found no network (`lost_network`). A URL that is no request is a
-    failed read."""
+    that permits the merge needs the merge state of the host too (`reopen`). fresh: a forced read
+    that never uses the stored result: None when it got no answer, and then the record has no result
+    ("A fresh read"). The field `offline` of the record says that this read found no network
+    (`lost_network`). A URL that is no request is a failed read."""
     entry = load(flow, sid, url, sha, strict)
     old = (entry['polled'] or 0) < (since or 0)
     if old:
@@ -101,7 +111,9 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     # the next read that is due decides, and it saves the record
     if old and entry['result'] not in (None, *ciwait.MERGEABLE):
         entry['result'] = None
-    if with_state:
+    if fresh:
+        entry, force = no_result(entry), True
+    elif with_state:
         entry = reopen(entry, old)
     if entry['result'] and not force:
         return entry  # no read of the config for a wait that ended
@@ -128,12 +140,22 @@ def look(flow, sid, url, sha, folder=None, strict=False, force=False, since=None
     if force and entry['result'] and says_nothing:
         found = {**entry, **{key: found[key] for key in ('polled', 'offline', 'errors')}}
     found = lost_network(flow, entry, found, now) if found['offline'] else {**found, 'lost': None}
+    silent = fresh and (found['offline'] or found['cause'] in (*ciwait.FAILED_READ, ciwait.OTHER_HEAD))
+    if silent:  # no try of the host: only the next normal reads count and end the wait
+        found.update(result=None, errors=entry['errors'])
     waits = not (found['result'] or found['offline']) and found['cause'] in ciwait.FAILED_READ
     found['next'] = ciwait.next_poll(found, limits) if waits else None
     saved = conductrec.update_commit(flow, sha, found)
     if waits:  # a host retry has no entry in the retry rule, so its note is here
         retry.note_next(flow, 'host', sid, sha, found['next'])
-    return saved
+    return None if silent else saved
+
+
+def no_result(entry):
+    """The record with nothing of the last answer: no result, no cause, no names of checks and no
+    merge state. The start, the failed reads, the lost network and the runner tries stay."""
+    return {**entry, **{key: conductrec.COMMIT_DEFAULTS[key]
+                        for key in (*ciwait.Outcome._fields, 'merge')}}
 
 
 def of_merged(flow, seen, url, sha, folder):

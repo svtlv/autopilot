@@ -27,8 +27,8 @@ sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
     cleanup, common, conductlaunch, conductpush, conductrec, decidestore, epicdirty, epicmerge,
-    epicsync, finalpr, flowresume, flows, gitlock, guard, mirror, prhost, publish, rebuild, side,
-    steps, supervisor, takeover, watch, worktree)
+    epicsync, finalpr, flowdone, flowresume, flows, gitlock, guard, mirror, prhost, publish,
+    rebuild, retry, side, steps, supervisor, takeover, watch, worktree)
 
 
 def rename_folder(folder, target):
@@ -114,8 +114,9 @@ class Restore(MirrorRepo):
         log = folder / 'decisions.jsonl'
         common.log_decision(folder, kind='note', by='user', text='the old rule')
         log.unlink()
-        # a writer comes first: its new log holds one line, the mirror holds each line
-        common.log_decision(folder, kind='note', by='user', text='the new rule')
+        # a writer that restores nothing comes first (log_decision restores): its new log holds
+        # one line, the mirror holds each line
+        common.append_jsonl(log, {'kind': 'note', 'by': 'user', 'text': 'the new rule'})
         locked, real = [], common.atomic_write
 
         def write(path, raw):
@@ -191,6 +192,93 @@ class OwnerStopMark(MirrorRepo):
         flows.load_flow(flow)  # the flow and its sessions come back from the mirror
         self.assertEqual((guard.owner_stopped(kept), guard.owner_stopped(cancelled)),
                          (True, False))
+
+
+class ConductorRecord(MirrorRepo):
+    """A lost `conductor.json` comes back before a publish by hand asks if the flow has one."""
+
+    def test_a_publish_by_hand_does_not_end_a_flow_whose_record_was_lost(self):
+        flow = flows.start_flow('complex', 'build it', str(self.repo))['flow']
+
+        def close():  # the end of a publish: each story is done and the request is open
+            with flows.edit_flow(flow) as info:
+                info.update(epic={'pr': 'https://github.com/o/r/pull/1'}, steps={})
+                return flowdone.close_epic(info), info['state']
+
+        path = conductrec.path(flow)
+        conductrec.update(flow, step='publish')
+        path.unlink()  # only this file is lost
+        with unittest.mock.patch.object(common, 'LOCK_WAIT_S', 1):  # a lock taken twice fails
+            self.assertEqual(close(), (False, 'active'))
+        self.assertEqual(conductrec.read(flow)['step'], 'publish')
+        path.unlink()
+        common.on_removed(path)  # no record in the mirror too
+        self.assertEqual(close(), (True, 'done'))
+
+
+class FlowLog(MirrorRepo):
+    """A lost `decisions.jsonl` comes back before the driver reads it or appends to it."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = unittest.mock.patch.object(common, 'LOCK_WAIT_S', 1)  # a lock taken twice fails
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.flow = flows.start_flow('simple', 'build it', str(self.repo))['flow']
+        self.folder = common.flow_dir(self.flow)
+        self.log = self.folder / 'decisions.jsonl'
+
+    def texts(self, folder=None):
+        return [d['text'] for d in common.read_jsonl((folder or self.folder) / 'decisions.jsonl')]
+
+    def test_an_open_problem_is_read_after_the_log_is_lost(self):
+        retry.problem(self.flow, 'ci', '1', 'abc', 'checks failed')
+        before = self.texts()
+        self.log.unlink()
+        self.assertEqual([p['state'] for p in retry.problems(self.flow).values()], [retry.OPEN])
+        self.assertEqual(self.texts(),
+                         before + ['restored decisions.jsonl from the state mirror'])
+
+    def test_a_new_line_keeps_the_old_lines_of_a_lost_log(self):
+        for folder in (self.folder, self.new_session(self.flow)):
+            with self.subTest(folder.parent.name):
+                common.log_decision(folder, kind='note', by='autopilot', text='old')
+                before = self.texts(folder)
+                (folder / 'decisions.jsonl').unlink()
+                common.log_decision(folder, kind='note', by='autopilot', text='new')
+                self.assertEqual(self.texts(folder), before + [
+                    'restored decisions.jsonl from the state mirror', 'new'])
+
+    def test_the_note_of_another_lost_file_restores_the_log_too(self):
+        retry.problem(self.flow, 'ci', '1', 'abc', 'checks failed')
+        before = self.texts()
+        self.log.unlink()
+        (self.folder / retry.TRIES_FILE).unlink()
+        self.assertEqual(len(retry.problems(self.flow)), 1)
+        self.assertTrue((self.folder / retry.TRIES_FILE).is_file())
+        self.assertEqual(self.texts(), before + ['restored decisions.jsonl from the state mirror',
+                                                 'restored retry.json from the state mirror'])
+
+    def test_a_note_is_written_one_time_also_after_the_log_is_lost(self):
+        writers = {
+            'next try': lambda: retry.note_next(self.flow, 'ci', '1', 'abc', 100.0),
+            'limit': lambda: retry.note_bad(self.flow, [('retries', 'config', 'no number')])}
+        for name, write in writers.items():
+            with self.subTest(name):
+                write()
+                before = self.texts()
+                self.log.unlink()
+                write()
+                self.assertEqual(self.texts(),
+                                 before + ['restored decisions.jsonl from the state mirror'])
+
+    def test_a_log_that_does_not_come_back_is_asked_for_one_time(self):
+        common.log_decision(self.folder, kind='note', by='autopilot', text='old')
+        self.log.unlink()
+        with unittest.mock.patch.object(mirror, '_put_back') as restore:  # it writes nothing
+            common.log_decision(self.folder, kind='note', by='autopilot', text='new')
+        restore.assert_called_once()
+        self.assertEqual(self.texts()[-1], 'new')
 
 
 class DecisionRecord(MirrorRepo):
@@ -764,7 +852,8 @@ class Takeover(EpicRepo):
         self.merged_story(NEW, '3')
         made = self.ap('design', 'publish', '--flow', NEW)
 
-        self.assertEqual((made['pr']['url'], made['draft'], made['flow_done']), (url, False, True))
+        # the conductor of the new flow ends it: the publish by hand does not
+        self.assertEqual((made['pr']['url'], made['draft'], made['flow_done']), (url, False, False))
         [row] = [r for r in self.requests() if r['head'] == EPIC]
         self.assertEqual((row['url'], row['state'], row['draft'], row['base']),
                          (url, 'open', False, self.branch))
@@ -773,7 +862,7 @@ class Takeover(EpicRepo):
         info = self.flow_json(NEW)
         proof = info['epic']['proof']
         self.assertEqual((info['state'], proof['head'], proof['stories']),
-                         ('done', self.remote_sha(EPIC),
+                         ('active', self.remote_sha(EPIC),
                           {sid: info['steps'][sid]['merged_sha'] for sid in ('1', '2', '3')}))
         for sha in proof['stories'].values():  # the head (the pushed branch) holds each story
             self.assertTrue(steps.is_ancestor(self.repo, sha, EPIC))

@@ -27,9 +27,12 @@ Rules:
   fails).
 - The remote epic branch can be ahead (a user pressed "Update branch" on the host): the worktree
   takes it as a fast-forward first, so the push is never refused for it.
+- `take_push` takes a push of the user that ended the cause of a fix cycle. It fetches the commit
+  first. Then it saves and aborts an open merge, because the push has its solution, and it makes the
+  fast-forward. A failed save keeps the merge open. After a failed fast-forward, the save stays.
 - Each merge of the base gives a new head, and its checks start again. `base_merges` counts these
-  merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after the
-  common `retries`.
+  merges in Git, so a kill after a merge loses none. The gate stops them (`take_base`) after
+  `retry.base_limit`: the common `retries`, but at least 1.
 - A lost network is `offline` (`conductpush.offline`), no failure: a later pass tries again. After
   `network_wait`, it is a `FlowError`.
 
@@ -70,6 +73,28 @@ def take_epic(wt, remote, branch):
     steps.git(wt, 'merge', '--ff-only', tip, timeout=300)
 
 
+def take_push(flow, info):
+    """Take the push of the user to the epic branch into its worktree, under the Git lock of the flow:
+    True, or False while the network is off (nothing changed). `openmerge` saves the work of an open
+    merge before the fast-forward. FlowError: another flow owns the branch, the save failed (the merge
+    stays open), or no fast-forward is possible (the save stays)."""
+    with gitlock.git_lock(flow):
+        epic = steps.require_epic(flows.require_flow(flow))  # read under the lock: a takeover
+        wt, branch, remote = epic['worktree'], epic['branch'], epic['remote']
+        steps.require_checkout(wt, branch)
+        tip, off = fetched(flow, wt, remote, branch, 'epic')
+        if off:
+            return False
+        if steps.is_ancestor(wt, tip, branch):
+            return True  # a push from this worktree, or a kill came after the fast-forward
+        openmerge.save_and_abort(flow, info, openmerge.EPIC, wt)
+        code, out = steps.git(wt, 'merge', '--ff-only', tip, timeout=300)
+        if code != 0:
+            raise flows.FlowError(f'the pushed commit {tip[:12]} of {branch} cannot go into {wt}: '
+                                  f'{steps.tail(out)}')
+        return True
+
+
 def base_merges(info, most, since=None):
     """How many merges of the base (`sync`) are at the top of `epic/<slug>`, at most `most`. The count
     goes down the first parents. It stops at the first other commit, or at the commit `since`."""
@@ -104,21 +129,22 @@ def merge_base(flow, info, wt, base, branch, tip):
     raise flows.FlowError(f'git merge of {base} into {branch} failed in {wt}: {steps.tail(out)}')
 
 
-def fetched(flow, wt, remote, base):
-    """The commit of the base on the remote, taken into the repository: (commit, None); (None,
-    the answer of an offline `sync`) with no network. FlowError when the remote has no base."""
-    tip, why = remotes.remote_read(wt, remote, base)
+def fetched(flow, wt, remote, name, what='base'):
+    """The commit of the branch name on the remote, taken into the repository: (commit, None); (None,
+    the answer of an offline `sync`) with no network. FlowError when the remote has no such branch.
+    what: `base` or `epic`, for the text of the error."""
+    tip, why = remotes.remote_read(wt, remote, name)
     # the server error line comes near the start: the conductor keeps the start only
     problem = (f'cannot read the branches of {remote}: {prhost.error_line(why, 160)}: '
                'check the network and the login')
     if tip is not None:
         if not tip:
-            raise flows.FlowError(f'the base branch {base} is not on {remote}: the epic takes '
-                                  'the base from there; push it and try again')
-        code, out = remotes.fetch_pushed(wt, remote, base)
+            raise flows.FlowError(f'the {what} branch {name} is not on {remote}: the epic takes '
+                                  f'the {what} from there; push it and try again')
+        code, out = remotes.fetch_pushed(wt, remote, name)
         if code == 0:
             return tip, None
-        problem = f'git fetch of {base} failed: {prhost.error_line(out, 160)}'
+        problem = f'git fetch of {name} failed: {prhost.error_line(out, 160)}'
     if conductpush.offline(flow, 'merge', problem, what=WHAT):
         return None, True
     raise flows.FlowError(problem)

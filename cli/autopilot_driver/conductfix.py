@@ -40,9 +40,11 @@ Rules:
   the owner always gives one more attempt. An answer of the timer gives one more after the last
   attempt, one time for each event. `begin` writes the grant before the decision starts, and `handle`
   starts the attempt of a grant that a kill left open.
-- The subject of an event never changes for a story (and its pull request). So a start looks first
-  for a decision with an id above the last ref: a kill between a start and the record write starts
-  nothing twice, and a new cycle never takes an old decision as its own.
+- The subject of an event never changes for a story (and its pull request). So `handle` looks first
+  for a decision with an id above the last ref (`unsaved`): a kill between a start and the record
+  write starts nothing twice. Its model can work, so this comes before `gone`. A new cycle never
+  takes an old decision as its own. The final request of an epic can change, so `unsaved` also
+  looks for the request of the CI record of the epic.
 - `renew` is `Try again` of the limit question. The caller runs it before it clears the question.
   It can run twice with the same effect. The owner gets a new cycle, and the timer gets one more
   attempt of the same cycle, when its allowance is not used.
@@ -50,8 +52,8 @@ Rules:
   question. Only an answer of the owner adds the starts of one attempt to it.
 - A question with no answer (it was cancelled) gives the limit question: no answer can be applied.
 - A quiet flow starts nothing, and no decision moves on in it.
-- `Try the decision again` first checks the real state again: the checks can pass now (slow checks,
-  a fix of the user). Then the cause is gone, and no model starts.
+- `Try the decision again` first asks `gone`, and then it checks the real state again: the checks can
+  pass now (slow checks, a fix of the user). Then the cause is gone, and no model starts.
 - A decision that gave up can have its commit all the same: a time limit after the commit. So
   `gave_up` reads the real state (`conductprogress`) before it waits for the question, and also for
   a `fixed` that is not merged or has a new request. TAKEN cancels the question. The caller writes
@@ -66,9 +68,9 @@ Rules:
   (`decidecheck.NOT_FINAL`: a lost network). LATER gives the checks back to the CI wait of the caller,
   in the same cycle. A field `ci` that is newer than the start of the model shows that the caller read
   them again.
-- The user can end the cause: `gone` of the caller. The cycle asks it before each attempt, before
-  a delayed retry of its model and before the limit question, and never while a model runs or a
-  question waits. A stop answer comes first.
+- The user can end the cause: `gone` of the caller (a push to the branch). The cycle asks it before
+  each attempt, after an answer that accepts a retry, before a delayed retry of its model and before
+  the limit question, and never while a model runs or a question waits. A stop answer comes first.
 - The model of a conflict only makes and publishes the resolution. It never merges the story: FIXED
   says that the resolution is published (`decidecheck.resolved`), not that its checks pass.
 - A story that needs no fix any more goes to `settled`: nobody answers the question of its open
@@ -200,9 +202,8 @@ def settled(flow, sid, story, why, stop=False):
     done = True
     url = request_of(flow, sid, story)
     for event, subject in ((CI, {'story': sid, 'pr': url}), (MERGE, {'story': sid})):
-        last = (entry_of(story, event)['refs'] or [None])[-1]
-        ref = conductprompt.newest_decision(
-            flow, event, subject, after=last and decide.parse_ref(last)[1]) or last
+        entry = entry_of(story, event)
+        ref = unsaved(flow, event, subject, entry) or (entry['refs'] or [None])[-1]
         if ref is None:
             continue
         view = decide.advance(ref, abandon=True)
@@ -358,6 +359,9 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
             return FIXED
         return begin(flow, sid, event, subject, text, ask, dict(entry, **fields), state, prepare)
 
+    ref = unsaved(flow, event, subject, entry)
+    if ref:  # a kill came before its ref was saved
+        return keep(flow, sid, event, entry, ref)
     if entry['exhausted']:  # the limit question was not asked yet: a kill came first
         return ask(event) or WAIT
     # a new cycle: the outcome of the old one does not count. A grant: an accepted retry whose
@@ -375,7 +379,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
     if view.get('state') == decide.UNRECOVERED:
         return conductstop.unrecovered(
             conductor, sid, ref, view, f'{event} decision stopped',
-            lambda found: replied(conductor, sid, event, entry, found, attempt)) or WAIT
+            lambda found: replied(conductor, sid, event, entry, found, attempt, gone)) or WAIT
     if view.get('state') != 'settled':
         return WAIT
     if view.get('outcome') == 'fixed':
@@ -387,7 +391,7 @@ def handle(conductor, sid, story, event, subject, text, ask, gone=None, prepare=
         return asked(conductor, sid, event, entry, view, ask, attempt)
     if view.get('problem') in decidecheck.NOT_FINAL:
         return attempt() if read_after(story, view) else LATER
-    return gave_up(conductor, sid, event, entry, view, attempt)
+    return gave_up(conductor, sid, event, entry, view, attempt, gone)
 
 
 def newest_record(story, event):
@@ -459,34 +463,46 @@ def read_after(story, view):
     return ((story['ci'] or {}).get('t') or 0) > decidecheck.started(view)
 
 
-def begin(flow, sid, event, subject, text, ask, entry, state, prepare=None):
-    """Find or start the next attempt and put its ref into the record; entry: the cycle with the
-    changes of this step, state: the one of its retry entry. A decision that exists comes first: a
-    kill came before its ref was saved. No attempt or no decision start left, and no answer that
-    adds one: the limit question."""
-    last = decide.parse_ref(entry['refs'][-1])[1] if entry['refs'] else None
-    ref = conductprompt.newest_decision(flow, event, subject, after=last)
-    if ref is None:
-        grant, why = fixtries.permit(flow, sid, event, entry, state)
-        if why:
-            return limit(flow, sid, event, entry, ask, why)
-        if grant:  # before the start: after a kill, `handle` starts the attempt of this question
-            save(flow, sid, event, **entry,
-                 allowance=grant['question'] if fixtries.extra(grant, state) else None)
-        number = used(entry) + 1
-        work = prepare() if prepare else None
-        view = decide.start(flow, event, text(number, entry['answer'], work), subject, grant=grant)
-        if view is None:
-            return WAIT  # a quiet flow
-        ref = view['ref']
-        note(flow, f'decision {ref} handles the event {event} of story {sid}',
-             f'fix attempt {place(flow, number)}' + (
-                 f", for the answer to the question {grant['question']}" if grant else ''),
-             decision=ref)
+def unsaved(flow, event, subject, entry):
+    """The ref of a decision of the event that is newer than each ref of the cycle entry, or None.
+    A publish by hand can record another final request before the ref is saved. So `ci-failed` of
+    the epic also looks for the request of its CI record, which the model can have started for."""
+    last, also = entry['refs'][-1] if entry['refs'] else None, None
+    if event == CI and epicstory.is_epic(subject['story']):
+        url = (conductrec.story(conductrec.read(flow), subject['story'])['ci'] or {}).get('url')
+        also = url and dict(subject, pr=url)
+    return conductprompt.newest_decision(
+        flow, event, subject, after=last and decide.parse_ref(last)[1], also=also)
+
+
+def keep(flow, sid, event, entry, ref):
+    """Count the attempt ref and put it into the record: WAIT."""
     fixtries.count(flow, sid, event, entry, ref)
     save(flow, sid, event, **dict(entry, refs=entry['refs'] + [ref],
                                   answered=bool(entry['answer']), grant=None))
     return WAIT
+
+
+def begin(flow, sid, event, subject, text, ask, entry, state, prepare=None):
+    """Start the next attempt and put its ref into the record; entry: the cycle with the changes of
+    this step, state: the one of its retry entry. No attempt or no decision start left, and no answer
+    that adds one: the limit question."""
+    grant, why = fixtries.permit(flow, sid, event, entry, state)
+    if why:
+        return limit(flow, sid, event, entry, ask, why)
+    if grant:  # before the start: after a kill, `handle` starts the attempt of this question
+        save(flow, sid, event, **entry,
+             allowance=grant['question'] if fixtries.extra(grant, state) else None)
+    number = used(entry) + 1
+    work = prepare() if prepare else None
+    view = decide.start(flow, event, text(number, entry['answer'], work), subject, grant=grant)
+    if view is None:
+        return WAIT  # a quiet flow
+    ref = view['ref']
+    note(flow, f'decision {ref} handles the event {event} of story {sid}',
+         f'fix attempt {place(flow, number)}' + (
+             f", for the answer to the question {grant['question']}" if grant else ''), decision=ref)
+    return keep(flow, sid, event, entry, ref)
 
 
 def limit(flow, sid, event, entry, ask, reason):
@@ -540,7 +556,7 @@ def takes(flow, sid, event, entry, view):
     return True
 
 
-def gave_up(conductor, sid, event, entry, view, attempt):
+def gave_up(conductor, sid, event, entry, view, attempt, gone=None):
     """The decision gave up. When its commit is there, the caller goes on with it (TAKEN), also when
     a timer answered the question. A fix that the driver found wrong has no question: the next attempt
     starts. Checks that need the user now: USER. Else its driver question decides (`replied`)."""
@@ -554,14 +570,14 @@ def gave_up(conductor, sid, event, entry, view, attempt):
         return TAKEN
     if problem in decidecheck.REFUTED or problem == decidecheck.COMMITTED:
         return attempt()
-    return replied(conductor, sid, event, entry, view, attempt)
+    return replied(conductor, sid, event, entry, view, attempt, gone)
 
 
-def replied(conductor, sid, event, entry, view, attempt):
+def replied(conductor, sid, event, entry, view, attempt, gone=None):
     """Wait for the driver question of the view. `Try the decision again` is the next attempt, or
-    FIXED when the cause is gone now, or TAKEN when the commit is there; each other answer runs the
-    stop path (the user stops the flow, a timer blocks story sid only). A lost decision has no record
-    for the checked commit: CLOSED, so the caller reads the real state."""
+    FIXED when the cause is gone now (first `gone`, see `handle`), or TAKEN when the commit is there;
+    each other answer runs the stop path (the user stops the flow, a timer blocks story sid only). A
+    lost decision has no record for the checked commit: CLOSED, so the caller reads the real state."""
     flow = conductor.flow
     q = conductprompt.find_question(flow, view.get('driver_question'))
     state = fixtries.fail(flow, sid, event, entry)  # the delay counts from here, not the answer
@@ -571,6 +587,8 @@ def replied(conductor, sid, event, entry, view, attempt):
         return conductstop.stop_story(conductor, sid, f'{event} decision stopped', q)
     if state == 'waiting':  # no lookup of the host before the next attempt is due
         return WAIT
+    if gone and gone():
+        return FIXED
     view = dict(view)
     fixed, problem = decidecheck.check(view, {'outcome': 'fixed'})
     if fixed or problem in decidecheck.NEEDS_USER:

@@ -73,8 +73,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   Side work that is merged only into this branch stays, and the report calls it not merged.
 - [Give a correct step for side work that is merged into a run branch that the driver never pushed](20261228-autopilot-side-work-in-an-unpushed-run-branch.md) (P3).
   With the publish choice `off`, the side work stays, and the report asks for a merge that is done.
-- [Read a newer final request that the owner merged](20261228-autopilot-newer-merged-final-request-is-not-read.md) (P3).
-  The gate repeats its question when the owner merged the new request before `Try again`.
 - [Stop the flow for a rejected design draft when the conductor is lost](20261228-autopilot-draft-rejection-after-a-lost-conductor.md) (P3).
   The end pass skips the questions of a session prompt, so the flow ends `incomplete` and not `stopped`.
 - [Count the ticks of a plan that a later commit removed in `flow rebuild`](20261228-autopilot-rebuild-misses-a-committed-plan-removal.md) (P3).
@@ -91,6 +89,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
   After `done`, the chat still corrects conflicts of the final request.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
+- [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
+  A state change during a save ends the reader thread or the whole session, so a story waits with no question or is blocked.
+- [Keep the create with no answer of a SIMPLE publish until the host shows it](20261230-autopilot-simple-publish-create-with-no-answer.md) (P2).
+  Its journal ends with no request, and the host can open one later.
 
 ## Later (`worth: later`)
 
@@ -138,8 +140,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The question stays open until the flow ends, and its answer has no effect.
 64. [Let a stop answer to a question of a change request stop the flow](20261224-autopilot-change-batch-ignores-a-stop-answer.md) (P3).
     The batch blocks one story or refuses the change, and the other stories go on.
-65. [Restore a lost flow log before the driver reads its problem notes](20261224-autopilot-problem-notes-miss-a-lost-log.md) (P3).
-    With only `decisions.jsonl` lost, an open problem is absent from the report until another path restores the log.
 66. [Stop the time limits of the tests from failing on a busy machine](20261224-test-time-limits-fail-under-load.md) (P3).
     A side line test permits 5 seconds, a test helper 60 and the finder 4. All three can be too short under load.
 67. [Run an epic on a Git host that `gh` and `glab` do not support](20261223-autopilot-epic-on-a-host-with-no-gh-or-glab.md) (P3).
@@ -150,10 +150,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     The resumed plan session ends with no plan in some runs, and a longer time limit does not help.
 70. [Start the lost jobs of one GitHub run together](20261224-autopilot-lost-jobs-of-one-run-start-one-by-one.md) (P3).
     One rerun opens the run again, so the next lost job waits and `ci_wait` can end first.
-71. [Merge the base into the epic branch one time when `retries` is 0](20261224-autopilot-zero-retries-keeps-the-base-out.md) (P3).
-    The epic gate then never merges the base, so the final request can stay behind it.
-72. [Start no fix model after a push of the user to the epic branch](20261224-autopilot-user-push-to-the-epic-before-try-again.md) (P3).
-    A fix that the user pushes by hand is not seen, so `Try the decision again` starts a model.
 73. [End a wait of a session also when a new attempt has fewer sections](20261224-autopilot-wait-loss-section-count.md) (P3).
 74. [Find a hung agent also when another chat writes in the same folder](20261224-autopilot-hang-check-shared-folder.md) (P3).
 75. [Do not take a commit of the owner as the fix before a conductor saw the end of a model](20261224-autopilot-owner-commit-before-the-next-pass.md) (P3).

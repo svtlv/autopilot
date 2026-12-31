@@ -95,6 +95,19 @@ class CommitCase(unittest.TestCase):
     def names(self, key):
         return [row['name'] for row in self.entry[key]]
 
+    def saved(self):
+        return conductrec.commit(conductrec.read(FLOW), SHA)
+
+    def go_silent(self, how):
+        """The host gives no answer for SHA from now on."""
+        if how == 'another head':
+            self.ci.sha = OLD
+            self.ci.serve()
+        else:
+            self.ci.host.serve('error')
+        network = 'off' if how == 'no network' else 'on'
+        return mock.patch.dict(os.environ, {'AUTOPILOT_NET_CHECK': network})
+
 
 class Shared:
     """The cases that are the same for the two hosts."""
@@ -362,6 +375,67 @@ class Shared:
                 self.look(force=True)
                 self.assertEqual(self.entry['result'], result)
                 self.assertLess(self.now - NOW, HOUR)
+
+    def test_a_fresh_read_with_no_answer_drops_the_result_and_keeps_the_tries(self):
+        for how, cause in (('error', 'no-answer'), ('another head', 'other-head'),
+                           ('no network', '')):
+            with self.subTest(how=how):
+                self.setUp()
+                self.host(linux='passed', mac='lost')
+                self.assertEqual(self.passes(3), ['retry'])
+                self.ci.put('mac', 'passed')
+                self.passes(1)
+                old = self.saved()
+                self.assertEqual((old['result'], self.tries()), ('passed', [True, False]))
+                with self.go_silent(how):
+                    self.assertEqual(self.look(1, fresh=True), [])
+                new, off = self.saved(), how == 'no network'
+                self.assertIsNone(self.entry)
+                # no read gives a merge state of this commit, also not the read of another head
+                self.assertEqual((new['result'], new['passed'], new['merge']),
+                                 (None, [], 'unknown'))
+                self.assertEqual((new['cause'], new['offline'], new['lost']),
+                                 (cause, off, self.now if off else None))
+                self.assertEqual((new['errors'], new['t'], new['jobs'], self.tries()),
+                                 (0, old['t'], old['jobs'], [True, False]))
+
+    def test_only_the_normal_reads_count_the_failures_of_the_host(self):
+        autopilot_fence.limits(self, **LIMITS, host_retries=1, host_retry_delay='2m')
+        self.host(mac='passed')
+        self.passes(1)
+        self.ci.host.serve('error')
+        for fresh, errors, result in ((True, 0, None), (False, 1, None), (True, 1, None),
+                                      (False, 2, 'unknown')):
+            self.look(2 * MINUTE, fresh=fresh)
+            self.assertEqual((self.saved()['errors'], self.saved()['result']), (errors, result))
+        self.look(fresh=True)  # it uses no stored result, also not `unknown`
+        self.assertEqual((self.entry, self.saved()['result']), (None, None))
+
+    def test_a_fresh_read_with_no_network_starts_the_loss_and_does_not_end_it(self):
+        autopilot_fence.limits(self, **LIMITS, network_wait='3m')
+        self.host(mac='passed')
+        self.passes(1)
+        with self.go_silent('no network'):
+            start = self.now + MINUTE
+            for _ in range(4):
+                self.look(fresh=True)
+                self.assertEqual((self.entry, self.saved()['result'], self.saved()['lost']),
+                                 (None, None, start))
+            self.look()
+        self.assertEqual((self.entry['result'], self.entry['cause']), ('unknown', ciwait.NO_NETWORK))
+
+    def test_a_fresh_read_with_an_answer_saves_it_and_sends_no_request(self):
+        for state, result in (('passed', 'passed'), ('failed', 'failed'), ('runs', None),
+                              ('lost', None)):
+            with self.subTest(state=state):
+                self.setUp()
+                self.host(mac='passed')
+                self.passes(1)
+                self.ci.put('mac', state)
+                self.assertEqual(self.look(10 * MINUTE, fresh=True), [])
+                self.assertEqual((self.entry['result'], self.entry['t'], self.entry['jobs']),
+                                 (result, NOW, {}))
+                self.assertEqual(self.saved(), self.entry)
 
     def test_a_result_that_is_older_than_the_wait_of_the_story_is_read_again(self):
         self.host(mac='failed')

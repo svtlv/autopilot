@@ -616,6 +616,15 @@ class FixAnswers(Ends, fix_tests.FixCase):
                                  conductfix.CLOSED)
         attempt.assert_not_called()
 
+    def test_a_push_of_the_user_after_a_lost_record_starts_no_model(self):
+        ref = self.first()
+        self.no_source(ref)
+        with mock.patch.object(conductanswer, 'blockable', return_value=False):  # as for the epic
+            self.assertEqual(self.handle(CI, gone=lambda: True), conductfix.WAIT)
+            self.reply(self.lost_question(ref, STOP), RETRY)
+            self.assertEqual(self.handle(CI, gone=lambda: True), conductfix.FIXED)
+        self.assertEqual((self.cycle(CI)['refs'], len(self.launch.calls)), ([ref], 1))
+
     def test_a_kill_and_an_unreadable_record_start_no_second_fix_model(self):
         with mock.patch.object(conductfix, 'save', side_effect=KeyboardInterrupt), \
                 self.assertRaises(KeyboardInterrupt):  # the kill: the model runs with no ref
