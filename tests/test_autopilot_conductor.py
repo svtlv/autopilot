@@ -394,8 +394,8 @@ class TextPrompt(ConductCase):
 class Format(ConductCase):
     """A not-ready epic goes to a `design-format` decision model."""
 
-    def to_decision(self):
-        self.epic(NOT_READY)
+    def to_decision(self, text=NOT_READY):
+        self.epic(text)
         self.finish()
         self.assertIsNone(self.step())  # the result line: the step check
         self.assertIsNone(self.step())  # design check: not ready, a decision starts
@@ -404,6 +404,17 @@ class Format(ConductCase):
         self.assertEqual((view['event'], view['subject']),
                          ('design-format', {'file': EPIC, 'session': SID}))
         return ref
+
+    def test_an_epic_with_no_part_for_the_owner_goes_to_a_decision_before_the_review(self):
+        ref = self.to_decision(COMPLETE.replace('## 7. Risks and owner actions', '## 7. Notes'))
+        job = Path(decide.read_record(*decide.parse_ref(ref))['job']).read_text(encoding='utf-8')
+        self.assertIn('- missing section: Risks and owner actions', job)
+        self.assertEqual(self.reviews(), [])
+        self.epic()
+        self.end(self.decision(ref), result={'outcome': 'fixed', 'summary': 'added the section'})
+        for _ in range(4):
+            self.assertIsNone(self.step())
+        self.assertEqual(len(self.reviews()), 1)
 
     def test_a_gave_up_decision_waits_and_try_again_starts_one_more(self):
         ref = self.to_decision()

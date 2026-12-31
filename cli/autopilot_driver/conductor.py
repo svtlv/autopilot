@@ -376,7 +376,7 @@ class Conductor:
                     return None  # the critical question of the model waits for the user
                 if chosen(q):
                     answered = (q.get('question') or '', chosen(q))
-        verdict = design.check_design(path)
+        verdict = design.check_design(path, full=True)
         if verdict['verdict'] == 'ready':
             conductrec.update(self.flow, step='explain', check=dict(chk, verdict='ready'))
             return None
@@ -406,7 +406,7 @@ class Conductor:
         if not conductstop.retry(self.flow, None, q, view):  # only the user stops the flow
             return conductstop.stop_story(self, None, DECISION_STOPPED, q)
         chk, subject = dict(rec['check']), format_subject(rec)
-        verdict = design.check_design(self.epic_path(chk['file']))
+        verdict = design.check_design(self.epic_path(chk['file']), full=True)
         new = find_format(self.flow, subject, after=view['ref']) \
             or self.start_format(subject, verdict)
         if new is None:

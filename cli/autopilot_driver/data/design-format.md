@@ -10,7 +10,7 @@ problem (the event `design-format` of the decision model).
 ```
  # title ─► head table ─► story table markers ─► Goal, Non-goals ─► Today ─► Target architecture
      ─► Implementation stories (graph, Note, ### Story ...)
-     ─► Open questions, settled per story ─► Decision log
+     ─► Open questions, settled per story ─► Decision log ─► Risks and owner actions
 ```
 **Note:** this is the order of the parts in the file. The driver checks
 every part of the diagram. An epic can have more parts, for example
@@ -30,13 +30,37 @@ the check, with a fix hint.
 | Today | A heading `Today` or `Current state` | `missing section: Today` |
 | Target architecture | A heading `Target architecture` | `missing section: Target architecture` |
 | Implementation steps | A heading `Implementation stories` or `Implementation steps`, with the graph of the story dependencies in a code block and one `**Note:**` line under the graph | `missing section: Implementation steps`, `has no graph`, `has no **Note:**` |
-| Open questions | A heading `Open questions`. Its table assigns each row to a story (a `Story` or `Step` column) | `missing section: Open questions` |
-| Decision log | A heading `Decision log` | `missing section: Decision log` |
+| Open questions | A heading `Open questions`. Its table assigns each row to a story (a `Story` or `Step` column) and has the columns `Proposed default` and `Effect` | `missing section: Open questions`, `has a table with no column`, `has a list and no table` |
+| Decision log | A heading `Decision log`. Its table has the columns `Alternatives considered`, `Why` and `Decided by` | `missing section: Decision log`, `has a table with no column`, `has a list and no table` |
+| Risks and owner actions | A heading `Risks and owner actions` | `missing section: Risks and owner actions` |
 
 The story sections are in the part Implementation steps, one `### Story
 <id> — <title>` section per story ("Story Rules"). The title of the epic is
 its first `# ` heading. The file name gives the slug of the integration
 branch `epic/<slug>`.
+
+## The Parts for the Owner
+
+The owner approves the epic from an explanation that the driver writes with
+no model. The driver takes its text from these parts of the epic. Write
+them for a reader who does not know the code.
+
+| Part | Content |
+|---|---|
+| `**Why:**` of a story | The reason for this story: what is wrong or missing without it |
+| `**Owner sees:**` of a story | What the owner sees after this story. When nothing changes for the owner, say so |
+| `Proposed default` of an open question | The answer that the story takes when the owner gives none |
+| `Effect` of an open question | What the proposed default changes for the owner |
+| `Alternatives considered` of a decision | The other options, or `none` |
+| `Why` of a decision | The reason for the decision |
+| `Decided by` of a decision | `user` or `agent` |
+| Risks and owner actions | What can go wrong, and each step that only the owner can do. When there is none, say so |
+
+`design check` requires these parts before the approval only. An epic that
+the user accepted before these parts existed still starts: `design start`
+and `flow rebuild` do not require them. A section with no question or no
+decision needs no table. One sentence is sufficient, for example `No open
+question.`
 
 ## Story Rules
 
@@ -55,10 +79,14 @@ branch `epic/<slug>`.
 |---|---|
 | Heading | `### Story <id> — <title>`. The ID is a number with an optional letter (`6a`). An em dash, an en dash or a hyphen is correct. `### Step <id>` (svtlv) also parses. |
 | `**Depends on:**` | `none`, or IDs with commas or "and": `2, 3`. `Story 1` is correct. Text in parentheses is ignored: `3, 6a (chat plumbing)`. Put it on the line under the heading. |
+| `**Why:**` | One line, also as a list item. Text on the next lines continues it, as for `**Done when:**`. |
+| `**Owner sees:**` | The same form as `**Why:**`. |
 | `**Done when:**` | One line, also as a list item (`- **Done when:** ...`). Text on the next lines continues it, until a list item, a table or a heading. |
 
 Each story has one line of each field. A field in a code block does not
-count. Every other line of the story section is its scope.
+count. Every other line of the story section is its scope. The `**Why:**`
+and `**Owner sees:**` lines are also part of the scope, so the plan of the
+story gets them.
 
 ## The Story Table
 
@@ -70,13 +98,16 @@ are missing, the driver adds them under the head table.
 
 ## Convert an svtlv Design
 
-The svtlv designs have every required section, but their steps have no
-`**Depends on:**` lines, and some have no `**Done when:**` line. `AP
-design check` reports each one, for example:
+The svtlv designs have most required sections, but their steps have no
+`**Depends on:**` lines, and some have no `**Done when:**` line. They also
+have none of "The Parts for the Owner". `AP design check` reports each one,
+for example:
 
 ```
 Step 1 has no **Depends on:** line: add "**Depends on:** none" or the ids of the steps it needs ...
 Step 8 has no **Done when:** line: add one "**Done when:** <a result someone can check>" line ...
+Step 1 has no **Why:** line: add one "**Why:** <the reason for this story>" line ...
+Decision log has a table with no column "Decided by": add it (`user` or `agent`)
 ```
 
 1. Run `AP design check <file>` and keep its problems.
@@ -87,8 +118,10 @@ Step 8 has no **Done when:** line: add one "**Done when:** <a result someone can
 3. For a step without a `**Done when:**` line, add one as the last scope
    bullet. Take it from the scope of the step: a result that someone can
    check.
-4. Keep the `### Step` headings and every other line as they are.
-5. Run `AP design check` again until the verdict is `ready`. Compare its
+4. Add "The Parts for the Owner". Take each text from the design. When the
+   design does not give a fact, write `not given`: do not guess it.
+5. Keep the `### Step` headings and every other line as they are.
+6. Run `AP design check` again until the verdict is `ready`. Compare its
    `waves` with the graph.
 
 The svtlv example (multi-user digest) has this graph:
@@ -115,11 +148,14 @@ Step 5 has arrows from 2, 3 and 4. Step 8 has arrows from 6b and 7.
 
 The waves are then `1, 3, 4` → `2` → `5` → `6a` → `6b, 7` → `8`. Step 8
 (Cleanup) has no `**Done when:**` line. The conversion adds one from its
-scope (the scope bullets are shorter here than in the example):
+scope (the scope bullets are shorter here than in the example). It also adds
+the two lines for the owner:
 
 ```markdown
 ### Step 8 — Cleanup
 **Depends on:** 6b, 7
+**Why:** the new flow replaced the legacy routing, RPCs and fields, and nothing uses them.
+**Owner sees:** no change in the digests. The documents describe the final services.
 
 - Delete the `SaveDigest` legacy routing, the deprecated RPCs, the legacy Kafka fields and the replaced `TriggerDigest` fields.
 - Update the AGENTS.md start order and the dependency table, the architecture docs, and the `.ralphex/config` `--doc=` list.

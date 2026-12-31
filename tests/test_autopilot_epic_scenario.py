@@ -67,16 +67,22 @@ DRAFTS = ('Accept the epic draft?', 'Accept the plan draft?')
 # decision model to the planner question of the design session
 EPIC_TEXT = re.sub(r'### Story 1 .*?(?=## 5\.)', '''### Story 1 — Crawler catalog
 **Depends on:** none
+**Why:** a new channel needs a config change today.
+**Owner sees:** a new channel joins without a restart.
 
 - **Done when:** the crawler reads its channels from the database.
 
 ### Story 2 — Digest setups
 **Depends on:** 1
+**Why:** one digest cannot serve many users.
+**Owner sees:** no change yet.
 
 - **Done when:** the seeded setup holds every current source.
 
 ### Story 3 — Scheduler
 **Depends on:** none
+**Why:** a schedule belongs to one operator.
+**Owner sees:** each digest has its own time.
 
 - **Done when:** each setup has one schedule job.
 
@@ -194,7 +200,8 @@ def many_text(count, wave):
     later story depends on the story `wave` places before it (so `wave` plan sessions at most run
     at the same time)."""
     blocks = ''.join(
-        f'### Story {n} — Part {n}\n**Depends on:** {n - wave if n > wave else "none"}\n\n'
+        f'### Story {n} — Part {n}\n**Depends on:** {n - wave if n > wave else "none"}\n'
+        f'**Why:** part {n} is missing.\n**Owner sees:** part {n}.\n\n'
         f'- **Done when:** part {n} is done.\n\n' for n in range(1, count + 1))
     return re.sub(r'### Story 1 .*?(?=## 5\.)', lambda _: blocks, COMPLETE, flags=re.S).replace(
         'Each service owns its data;', 'Each service owns its data in STORE;')

@@ -213,7 +213,10 @@ event text gives the problems of `design check`.
 | A step has no `**Done when:**` line | Format | Add one line from the scope of the step: a result that someone can check |
 | A step has no `**Depends on:**` line, and the graph or the text names its dependencies | Format | Add the line with the ids that the graph or the text names, or `none` |
 | A missing section, status table, graph or `**Note:**` | Format | Add it from the text of the epic |
-| A heading that is not a step heading, two `**Depends on:**` lines | Format | Correct the form, keep the content |
+| A step has no `**Why:**` or `**Owner sees:**` line | Format | Add the line from the text of the epic. It describes the step and does not change its scope |
+| A table has no column `Proposed default`, `Effect`, `Alternatives considered`, `Why` or `Decided by`, or a list has no table | Format | Add the column or the table from the text of the epic. When the epic does not give a fact, write `not given` in the cell: do not guess it |
+| No section `Risks and owner actions` | Format | Add it from the text of the epic. When the epic names no risk and no action, write that |
+| A heading that is not a step heading, two lines of one field | Format | Correct the form, keep the content |
 | A step has no `**Depends on:**` line, and nothing in the epic names its dependencies | Design | Critical question |
 | A dependency cycle, a dependency on an unknown step, a duplicate step id | Design | Critical question |
 | No steps | Design | Critical question |
@@ -477,14 +480,17 @@ or changes the rules below.
 ## Convert an svtlv Design
 
 An svtlv design has `### Step` sections with no `**Depends on:**` line, and
-some steps have no `**Done when:**` line. `design check` reports each one.
+some steps have no `**Done when:**` line. It also has none of "The Parts for
+the Owner". `design check` reports each one.
 
 1. Follow "Convert an svtlv Design" in the section "The Design Format" of
    this job. Take the dependencies from the arrows of the graph of its
    implementation steps. This is a format fix: the graph holds the
    dependencies already.
-2. Keep the `### Step` headings and every other line as they are.
-3. Run `AP design check <file>` until the verdict is `ready`. Compare its
+2. Add "The Parts for the Owner" from the text of the design. When it does
+   not give a fact, write `not given`.
+3. Keep the `### Step` headings and every other line as they are.
+4. Run `AP design check <file>` until the verdict is `ready`. Compare its
    `waves` with the graph. Write the outcome `fixed`.
 
 In a `design-format` job, the converted file then goes back to the
