@@ -9,7 +9,8 @@ and a new run use it.
                            `reopening_run` holds a new run of a SIMPLE flow
         2  retry.json      the entries of the marked stories, of `epic` and of the end pass go
         3  conductor.json  new allowances, no refusal, no question of the end, no mark of a
-                           timer (`taken`) and no part that was given up; `running`
+                           timer (`taken`) and no part that was given up; `running`. A new run of a
+                           SIMPLE flow adds its stage `run` to the `trail`
         4  flow.json       `active`, `reopened`, no mark, no result and no record of a later
                            clean-up (`cleanwatch`). The record of the report model is `dropped`: the
                            next pass of the conductor removes it (`reportmodel.watch`). It is the
@@ -239,6 +240,9 @@ def _write_record(info, rec, marked):
         story = conductrec.story(rec, simplestory.SIMPLE_ID)
         rec['stories'][simplestory.SIMPLE_ID] = dict(story, stage='run', run_session=run,
                                                      published=None, ask=None, **_plan_of(run))
+        # also from the stage `run`: the bus then knows that the story started again. A repeat after
+        # a kill adds it once more, which changes nothing
+        conductrec.add_trail(rec, simplestory.SIMPLE_ID, 'run')
     if run or any((step.get('state') or 'queued') == 'queued'
                   for step in (info.get('steps') or {}).values()):
         rec.update(state='running', stage='stories', step=None if simple else 'stories')

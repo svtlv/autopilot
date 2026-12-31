@@ -72,6 +72,9 @@ asks no answered prompt again:
                     record too, for its `fix` cycles of the events `ci-failed` and `merge-conflict`
                     and its field `ci`. It is never in `flow.json`, and its stage is `ended`: it
                     has no stage of a story, so `claim_stage` and `watched` see no work in it
+    trail           story id: each stage that the story had, in order (`add_trail`). `edit` adds a
+                    changed stage in the same write, so the message bus misses no short one
+                    (`busfacts`). It is never cut. The virtual story `epic` has none
     epic            the end of the epic (Story 12): {pr: its pull request, ask: the open driver
                     question of the epic step, {qid, why}, synced: {head, t} of the last sync of the
                     base, base_since: the head where the count of the base merges starts
@@ -128,7 +131,8 @@ asks no answered prompt again:
     updated         the time of the last write
 
 The record is in the state mirror (`mirror.MIRRORED`). Each change reads it again under its own
-lock and writes it with `write_json`.
+lock and writes it with `write_json`. `edit` is the one path of a change, except `flowreopen`: it
+holds the lock itself, so it also calls `add_trail` itself.
 
 `flow resume` makes old answers count no more (`superseded` of flow.json, the rule `obsolete`). Each
 reader of an old answer skips these questions. It changes no question, no answer and no log.
@@ -165,7 +169,7 @@ STATES = ('running', 'waiting', 'done', 'stopped')
 FINAL = ('done', 'stopped')  # a record that no restart continues
 DEFAULTS = {'pid': None, 'token': None, 'state': 'running', 'stage': None, 'step': None,
             'design_session': None, 'superseded': [], 'handled': {}, 'check': None,
-            'review_qid': None, 'ask': None, 'stories': {}, 'epic': None,
+            'review_qid': None, 'ask': None, 'stories': {}, 'trail': {}, 'epic': None,
             'changes': {}, 'commits': {}, 'taken': {}, 'given_up': None,
             'stop_reason': None, 'halt_point': None, 'restarts': 0, 'restart_mark': None,
             'refused': None, 'updated': None}
@@ -226,17 +230,35 @@ def read(flow):
     return _filled(data) if isinstance(data, dict) else None
 
 
+def _stages(rec):
+    """{story id: its stage} of the stories in rec, with no `epic`: it has no stage of a story."""
+    return {sid: story['stage'] for sid, story in (rec.get('stories') or {}).items()
+            if isinstance(story, dict) and story.get('stage') and not epicstory.is_epic(sid)}
+
+
+def add_trail(rec, sid, stage):
+    """In rec: the story sid has the stage now. The same stage two times in a row is no change."""
+    trail = dict(rec.get('trail') or {})
+    trail[sid] = [*trail.get(sid, ()), stage]
+    rec['trail'] = trail
+
+
 @contextlib.contextmanager
 def edit(flow):
     """The record (a new one when it has none) for a change under its lock. It is written with
-    `write_json` when the block ends with no error. FlowError: the flow is unknown."""
+    `write_json` when the block ends with no error, with each changed stage in the `trail`.
+    FlowError: the flow is unknown."""
     folder = _folder(flow)
     if not (folder / 'flow.json').is_file():  # no lock file in the folder of an unknown flow
         raise flows.FlowError(f'unknown flow {flow}: it has no flow.json')
     with common.file_lock(folder / LOCK):
         data = read_json(folder / RECORD)
         rec = _filled(data if isinstance(data, dict) else {})
+        before = _stages(rec)
         yield rec
+        for sid, stage in _stages(rec).items():
+            if stage != before.get(sid):
+                add_trail(rec, sid, stage)
         if rec.get('state') not in STATES:
             raise ValueError(f"bad conductor state {rec.get('state')!r}: use {', '.join(STATES)}")
         rec['updated'] = now()

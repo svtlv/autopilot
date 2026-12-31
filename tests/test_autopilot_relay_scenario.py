@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog are off in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
+    busstore, common, conductrec, epicexplain, flowdone, flows, flowtext, simpleexplain, watchdog)
 from test_autopilot_conductor_end_git import CHECKED_GH, lines  # noqa: E402
 import test_autopilot_epic_scenario as epic  # noqa: E402  (a module import: no test runs twice)
 from test_autopilot_flows import DRIVER, git  # noqa: E402
@@ -160,20 +160,19 @@ class Chat:
         self.case.fail(f'the flow {flow} did not ask {question!r}: {flows.flow_questions(flow)}')
 
 
-class TwoFlows(simple.ScenarioCase):
-    runner, wait_s = RUNNER, 300  # for one wait: a busy machine needs time for its processes
+class FlowsCase(simple.ScenarioCase):
+    """More than one flow in one repository, also at the same time, on a host that merges a request.
+    test_autopilot_bus_scenario uses it too."""
+
+    wait_s = 300  # for one wait: a busy machine needs time for its processes
 
     def setUp(self):
         super().setUp()
         base = Path(self.tmp.name)
         request_tool(base / 'bin', 'gh', HOST)
         self.env.update(FAKE_REMOTE=str(self.remote), FAKE_CI_CALLS=str(base / 'ci.jsonl'),
-                        AUTOPILOT_CI_POLL_S='0', FAKE_NO_QUESTION='1')
-        self.chat, self.pids = Chat(self), {}  # {flow: the pid of its conductor}
-
-    def begin(self, kind, task):
-        flow, self.pids[flow] = self.chat.start(kind, task)
-        return flow
+                        AUTOPILOT_CI_POLL_S='0')
+        self.pids = {}  # {flow: the pid of its conductor}
 
     def on(self, flow):
         """The helpers of the fixture read this flow now."""
@@ -195,17 +194,6 @@ class TwoFlows(simple.ScenarioCase):
         self.assertEqual((info['state'], info['result']), (flows.DONE, flowdone.COMPLETE))
         return (info['epic'] if info['kind'] == 'complex' else info['publish'])['pr']
 
-    def assert_shown(self, flow, question):
-        """The user got the full explanation, and then the question with its context."""
-        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
-        self.assertTrue(line)
-        for part in EXPLAINED[question]:
-            with self.subTest(question=question, part=part):
-                self.assertIn(part, explained)
-        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
-        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
-        self.assertGreater(len(options), 1)
-
     def merge(self, *requests):
         """The owner merges these requests on the host, one after the other."""
         path, clone = Path(self.env['FAKE_PR_STATE']), Path(self.tmp.name) / 'owner'
@@ -219,11 +207,54 @@ class TwoFlows(simple.ScenarioCase):
         git(clone, 'push', '-q', 'origin', self.branch)
         path.write_text(json.dumps(rows), encoding='utf-8')
 
+
+class TwoFlows(FlowsCase):
+    runner = RUNNER
+
+    def setUp(self):
+        super().setUp()
+        self.env['FAKE_NO_QUESTION'] = '1'
+        self.chat = Chat(self)
+
+    def begin(self, kind, task):
+        flow, self.pids[flow] = self.chat.start(kind, task)
+        return flow
+
+    def assert_shown(self, flow, question):
+        """The user got the full explanation, and then the question with its context."""
+        explained, line, form = self.chat.shown[flow, question][1].partition('\n\n---\n\nQuestion ')
+        self.assertTrue(line)
+        for part in EXPLAINED[question]:
+            with self.subTest(question=question, part=part):
+                self.assertIn(part, explained)
+        options = re.findall(r'^  \d\. .+\n     Effect: .+\.$', form, re.M)
+        self.assertEqual(len(options), len(re.findall(r'^  \d\. ', form, re.M)))
+        self.assertGreater(len(options), 1)
+
     def started(self):
         """What started for the flows: the sessions, the conductors, the runners and the models."""
         return (sorted(path.name for path in (self.state / 'sessions').iterdir()),
                 [(rec['pid'], rec['restarts']) for rec in map(conductrec.read, self.pids)],
                 len(lines(self.runs_file)), len(lines(self.model_calls)))
+
+    def assert_bus(self, flow):
+        """The message bus holds the start, the stages and the merge of each story of the epic, with the
+        values of its step, and no story is live."""
+        steps = self.flow_json(flow)['steps']
+        self.assertEqual(sorted(steps), ['1', '2'])
+        for sid, step in steps.items():
+            start, *stages, end = [fact for fact in busstore.read()[0]
+                                   if fact['author'] == f'{flow}/{sid}']
+            self.assertEqual((start['fact'], start['stage'], {fact['fact'] for fact in stages}),
+                             ('start', 'worktree', {'stage'}))
+            self.assertEqual([fact['stage'] for fact in stages], ['plan', 'run', 'ran', 'ci', 'merge'])
+            self.assertEqual(
+                [end[name] for name in ('fact', 'result', 'branch', 'request', 'commit')],
+                ['end', 'merged', step['branch'], step['pr'], step['published_sha']])
+            self.assertTrue(all(end[name] for name in ('branch', 'request', 'commit')), end)
+            self.assertIn(f'src/story{sid}.py', end['files'])
+            self.assertNotIn(f'src/story{3 - int(sid)}.py', end['files'])  # of the other story
+        self.assertEqual(busstore.live(), [])
 
     def test_the_chat_relays_two_flows_and_the_owner_merges_their_requests(self):
         chat = self.chat
@@ -245,6 +276,7 @@ class TwoFlows(simple.ScenarioCase):
         chat.watch(big, PLAN_DRAFT)  # of story 2
         chat.reply(big, PLAN_DRAFT, 'accept')
         big_pr = self.finished(big)
+        self.assert_bus(big)
         for (flow, question), (_, text) in chat.shown.items():
             with self.subTest(flow=flow, question=question):
                 self.assertRegex(text, r'(?m)^What happened: .+\.\nWhy now: .+\.$')

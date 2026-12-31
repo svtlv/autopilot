@@ -7,15 +7,15 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Part | What it is | Version | Release |
 |---|---|---|---|
-| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.4.0 | Tag `v1.4.0`. Install it with Homebrew or an install script. |
-| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.27.1 | No tag. A merged version bump is a release. |
+| CLI | The `autopilot` command. It runs each step of a flow in the background and keeps the state on disk. | 1.5.0 | Tag `v1.5.0`. Install it with Homebrew or an install script. |
+| Plugin | The skills for Claude Code and Codex. They start a flow and watch it from a chat. | 2.28.0 | No tag. A merged version bump is a release. |
 
 ```
  your task
      │
-     ├─ chat path ──► plugin 2.27.1 (skills) ──calls─┐
+     ├─ chat path ──► plugin 2.28.0 (skills) ──calls─┐
      │                                               ▼
-     └─ terminal path ───────────────────────► CLI 1.4.0 (autopilot)
+     └─ terminal path ───────────────────────► CLI 1.5.0 (autopilot)
                                                      │  the conductor runs each step
                                                      ▼
                                     plan runner (Ralphex) + models ──► pull request
@@ -27,7 +27,7 @@ Autopilot has two parts. They have separate versions and separate releases.
 
 | Plugin | Description | Version |
 |--------|-------------|---------|
-| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.27.1 |
+| [autopilot](./plugin/) | Take a task from description to a pull request with a background driver that runs each step with no subagent: triage one story or an epic, plan with you, run supervised implementations with automatic restarts and live status, run the stories of an epic in parallel worktrees and record backlog items; includes guided setup of the plan runner and the two model choices (Agrouter, recommended, or fixed models) | 2.28.0 |
 
 ### [autopilot](./plugin/)
 
@@ -74,7 +74,7 @@ Windows, in PowerShell:
 irm https://raw.githubusercontent.com/svtlv/autopilot/master/scripts/install-windows.ps1 | iex
 ```
 
-The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.4.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.4.0`.
+The install scripts check the SHA-256 of the archive and run the new launcher before they change the install. Set `AUTOPILOT_VERSION` to a tag, for example `v1.5.0`, to pin a version. Then run `autopilot --version`. It prints `autopilot 1.5.0`.
 
 ### Install the Plugin
 
@@ -116,6 +116,19 @@ You can run a flow from a terminal or from a chat. Both use the same CLI and the
 **Chat:** run `/autopilot:autopilot <task>` in Claude Code, or `$autopilot <task>` in Codex. You do not have to run the setup first. Autopilot checks it before each new task. When a required item is missing, it offers to run the setup, and then it continues with your task. When the setup is complete, the task starts.
 
 You can also run the setup separately, with `/autopilot:autopilot-setup` or `$autopilot-setup`. Do this to prepare a repository before the first task, or to change the models, the executor or the notifications. See [Setup](./plugin/README.md#setup).
+
+## See What All Flows Do
+
+All flows of your computer, in all repositories, have one message log: the message bus. The driver posts there when a story starts, goes to another stage or ends. The end of a story names its branch, request, commit and changed files. The command `autopilot bus` needs CLI 1.5.0 or newer.
+
+| Command | What it does |
+|---|---|
+| `autopilot bus` | Prints the last 30 messages. Add `--follow` to see each new message, until `Ctrl+C`. |
+| `autopilot bus --search <text>` | Finds a text, a branch, a request, a commit or a file name. So you see which story changed a file. |
+| `autopilot bus who` | Prints each live story with its stage, branch and changed files. |
+| `autopilot bus say "<text>"` | Posts your message to the channel of this repository. Add `--to <flow>/<story>` for one address. |
+
+A message is information, never an order: the driver does nothing because of it. Write `--` before a message that starts with `-`. The log stays on your computer, and the driver refuses a message in which it finds a secret. When the bus has a problem, each flow goes on without it, and `autopilot doctor --json` shows the problem. When a sandbox blocks the state folder in your home, each repository has its own log: to use one log, set `[bus] dir` in your own config to a folder that the sandbox can write. More is in the [release notes of 1.5.0](./docs/releases/v1.5.0.md#the-message-bus).
 
 ## Update
 

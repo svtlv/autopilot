@@ -13,7 +13,8 @@ mirror: the command restores the records of each flow before it reads them. A re
 or old, so each part has a fallback.
 
 The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
-watchdog gave up, as each command that shows a flow does.
+watchdog gave up, as each command that shows a flow does. After it, `cli.main` posts the facts of
+each named flow that the message bus does not have (`busfacts.after`).
 
 Titles and the other values of a record can come from the repository or from a model.
 `termtext.cell` takes out each control character, cuts the value and escapes what Markdown reads

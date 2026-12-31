@@ -357,6 +357,13 @@ class JsonLines(TempDir):
         common.append_jsonl(self.log, {'a': 2})
         self.assertEqual(self.log.read_bytes(), b'{"a": 1}\n{"a": 2}\n')
 
+    def test_append_with_no_cut_ends_the_torn_line_and_keeps_it(self):
+        for torn in (b'{"a": 1}\n{"a": 2, "cut', b'{"a": 1, "c', b'{"a": 1}\n{"a": 2}'):
+            with self.subTest(torn=torn):
+                self.log.write_bytes(torn)
+                common.append_jsonl(self.log, {'a': 3}, cut=False)
+                self.assertEqual(self.log.read_bytes(), torn + b'\n{"a": 3}\n')
+
     def test_append_makes_the_folder_and_leaves_no_lock(self):
         log = self.dir / 'new' / 'events.jsonl'
         common.append_jsonl(log, {'k': 'é'})

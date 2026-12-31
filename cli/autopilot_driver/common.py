@@ -198,9 +198,9 @@ def write_text_atomic(path, text):
     atomic_write(path, text)
 
 
-def _repair_tail(path):
+def _repair_tail(path, cut=True):
     """End a log at a full line: a torn last line (a writer killed in it) is cut back to the last
-    newline; a complete record that only lost its newline gets it back."""
+    newline (cut=False: it stays and gets one); a complete record that lost its newline gets it."""
     try:
         fh = open(path, 'r+b')
     except FileNotFoundError:
@@ -211,17 +211,17 @@ def _repair_tail(path):
         if not end or fh.read(1) == b'\n':
             return
         pos = end
-        while pos > 0:
+        while cut and pos > 0:
             start = max(0, pos - 65536)
             fh.seek(start)
-            cut = fh.read(pos - start).rfind(b'\n')
-            if cut >= 0:
-                pos = start + cut + 1
+            found = fh.read(pos - start).rfind(b'\n')
+            if found >= 0:
+                pos = start + found + 1
                 break
             pos = start
         fh.seek(pos)
         try:
-            whole = isinstance(json.loads(fh.read().decode('utf-8')), dict)
+            whole = not cut or isinstance(json.loads(fh.read().decode('utf-8')), dict)
         except ValueError:
             whole = False
         if whole:
@@ -232,14 +232,14 @@ def _repair_tail(path):
         fsync_file(fh)
 
 
-def append_jsonl(path, obj):
-    """Append obj as one line of a JSON-lines log, durably, under the log's lock (<log>.lock):
-    a torn last line is repaired first, so the log never keeps a bad line in its middle."""
+def append_jsonl(path, obj, cut=True):
+    """Append obj as one line of a JSON-lines log, durably, under the log's lock (<log>.lock): a torn
+    last line is cut first, so no bad line stays in the middle; cut=False only ends that line."""
     path = Path(path)
     make_dirs(path.parent)
     line = (json.dumps(obj, ensure_ascii=False) + '\n').encode('utf-8')
     with file_lock(path.with_name(path.name + '.lock')):
-        _repair_tail(path)
+        _repair_tail(path, cut)
         with open(path, 'ab') as fh:
             fh.write(line)
             fsync_file(fh)

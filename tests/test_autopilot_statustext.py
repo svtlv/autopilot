@@ -21,8 +21,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, endpass, flowrules, flows, guard, mirror, simplestory,
-    statustext, timing)
+    busfacts, cli, common, conductlaunch, conductrec, endpass, flowrules, flows, guard, mirror,
+    simplestory, statustext, timing)
 from autopilot_driver.flows import FlowError  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
@@ -671,6 +671,7 @@ class Command(StatusCase):
 
             def files():
                 return {p: p.read_bytes() for p in self.tmp.rglob('*') if p.is_file()}
+            busfacts.sync(FLOW)  # a command posts a missing fact of its flow: now the log has each one
             before = files()
             with mock.patch.object(conductlaunch, 'start') as start, \
                     mock.patch.object(subprocess, 'Popen', wraps=subprocess.Popen) as popen:

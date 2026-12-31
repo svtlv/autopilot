@@ -2,7 +2,7 @@
 
     `refused` in conductor.json, in an active flow (`due`)
         │   each check of the watchdog, `flow next`, `flow status`, `flow recover`,
-        │   `status` and the text of `report` call `go_on`
+        │   `status`, `bus who`, `bus say --to` and the text of `report` call `go_on`
         ▼
     a try is left? ── yes ──► the process `AP flow conduct --by end-pass` ──► the flow is `done`,
         │ no    ▲                    │ it ended before the flow did            `incomplete`
@@ -43,7 +43,7 @@ Rules:
 
 Layer: it imports `common`, `conductlaunch`, `conductrec`, `epicstory`, `flowdone`, `flows`, `retry` and
 `simplestory`. `conductentry`, `conductgiveup`, `simpleend`, `conductwatch`, `flowcmd`, `flowclean`,
-`flowwatch`, `recovertext`, `reportgroup` and `statustext` import it. It is below `watch` and
+`flowwatch`, `recovertext`, `reportgroup`, `statustext` and `buscli` import it. It is below `watch` and
 `watchdog`, so it stops a session with the command `AP stop`, and it cleans up with `AP flow cleanup`.
 It is below `reportmodel` too, so the hidden command `_report_end` ends the report model.
 """

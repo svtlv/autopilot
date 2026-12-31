@@ -4,8 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide,
-    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
+    buscli, busfacts, changecli, common, conductentry, decidecli, designsession, flowclean, flowdone,
+    guide, reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, updates, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -87,6 +87,7 @@ def build_parser(description=None):
     changecli.add_parsers(sub)
     sidecli.add_parsers(sub)
     statustext.add_parser(sub)
+    buscli.add_parser(sub)
     s = sub.add_parser('plan')
     s.add_argument('--desc', help='what to plan (required unless --flow and --step)')
     s.add_argument('--max-restarts', type=int)
@@ -590,8 +591,10 @@ def main(argv=None, description=None):
     if '--' in argv:
         i = argv.index('--')
         argv, cli_args = argv[:i], argv[i + 1:]
-    args = build_parser(description).parse_args(argv)
-    args.cli_args = cli_args
+    args = build_parser(description).parse_args(argv, argparse.Namespace(cli_args=cli_args))
     if args.cmd == '_shim':
         args.rest = args.rest + cli_args
-    args.fn(args)
+    try:
+        args.fn(args)
+    finally:  # also after an error: the command can have ended a story before it
+        busfacts.after(args)

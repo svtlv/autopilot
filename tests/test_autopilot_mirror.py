@@ -26,9 +26,10 @@ from test_autopilot_steps import EPIC, FLAT, PLAN, SMALL, EpicRepo  # noqa: E402
 sys.path.insert(0, str(DRIVER.parent))
 import autopilot_route  # noqa: E402  (it imports the driver, so it follows the path line)
 from autopilot_driver import (  # noqa: E402
-    cleanup, common, conductlaunch, conductpush, conductrec, decidestore, epicdirty, epicmerge,
-    epicexplain, epicsync, finalpr, flowdone, flowresume, flows, gitlock, guard, mirror, prhost,
-    publish, rebuild, retry, side, steps, supervisor, takeover, watch, worktree)
+    busfacts, busstore, cleanup, common, conductlaunch, conductpush, conductrec, decidestore,
+    epicdirty, epicmerge, epicexplain, epicsync, finalpr, flowdone, flowresume, flows, gitlock,
+    guard, mirror, prhost, publish, rebuild, retry, side, steps, supervisor, takeover, watch,
+    worktree)
 
 
 def rename_folder(folder, target):
@@ -198,6 +199,29 @@ class SideRecord(MirrorRepo):
                          [(out['id'], 'running',
                            {'host': 'codex', 'model': None, 'effort': None, 'source': 'host-default'})])
         self.assertFalse(side.task_dir(flow, out['id']).joinpath('brief.md').exists())
+
+
+class BusMarks(MirrorRepo):
+    """The posted facts of a flow are in the mirror, the message bus is not."""
+
+    def test_a_lost_state_posts_no_fact_again(self):
+        flow = self.new_flow()
+        with flows.edit_flow(flow) as info:
+            info.update(kind='complex', steps={'1': {'state': 'running',
+                                                     'worktree': str(self.fence / 'gone')}})
+        conductrec.update_story(flow, '1', stage='plan')
+        busfacts.sync(flow)
+        self.assertEqual(len(busstore.read()[0]), 1)
+        self.assertTrue((self.mirror / 'flows' / flow / 'bus.json').is_file())
+        self.assertEqual({path.name for path in self.mirror.rglob('*.json*')},
+                         {'flow.json', 'conductor.json', 'bus.json'})  # no file of the bus folder
+        self.lose_state()
+        busfacts.sync(flow)
+        self.assertEqual(busstore.read()[0], [])  # the log is lost, and no old fact comes again
+        conductrec.update_story(flow, '1', stage='run')
+        (self.state / 'flows' / flow / 'bus.json').unlink()  # this file alone
+        busfacts.sync(flow)
+        self.assertEqual([fact['stage'] for fact in busstore.read()[0]], ['run'])
 
 
 class OwnerStopMark(MirrorRepo):

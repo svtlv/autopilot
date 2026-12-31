@@ -58,6 +58,27 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.28.0
+
+Version 2.28.0 documents the message bus: one log for all flows of your computer. The driver
+posts there what each story does. You read the log in a terminal and post in it.
+
+```
+story of a flow ─► the driver posts: start, each stage, end ─┐
+you ─► autopilot bus say ────────────────────────────────────┴─► the log ─► autopilot bus
+```
+**Note:** the driver posts from its own records. It uses no model for that, and no agent has
+to post. When a sandbox blocks the state folder in your home, each repository has its own log.
+
+| Topic | Before | Now |
+|---|---|---|
+| What the stories of different flows do | `autopilot status` shows the open flows of one repository | `autopilot bus` shows the messages of all flows, and `autopilot bus who` shows each live story |
+| Which story changed a file | A search in Git | `autopilot bus --search <file>` names the story, the branch, the request and the commit |
+
+The skills do the same work as before. The command is in the CLI, so it needs CLI 1.5.0. The
+minimum CLI version of the plugin stays 1.1.0. The rules are in
+[driver.md](skills/autopilot/references/driver.md), "The Message Bus".
+
 ## What Is New in 2.27.1
 
 Version 2.27.1 comes with a change of the driver. A failed notification of ralphex prints a
@@ -1094,7 +1115,8 @@ kill ─► work of a flow? ─ yes ─► AP flow recover --flow <flow> ─► 
 **Note:** `flow recover` only reads the state, with three exceptions. A decision
 model whose job names a gone plugin path gets a new `job.md` and starts again. A
 flow whose conductor the watchdog gave up goes on to its end. Each `blocked` item
-that needs a step of yours gets its question (CLI 1.4.0 or newer). The command finds
+that needs a step of yours gets its question (CLI 1.4.0 or newer). It also posts the
+missing facts to the message bus (CLI 1.5.0 or newer). The command finds
 each lost session, conductor and command, and says what continues it. The
 watchdog starts a lost conductor again, and `flow recover` gives one command that
 starts it too.
@@ -1366,7 +1388,9 @@ on Windows; `AUTOPILOT_STATE_DIR` overrides), outside the repository. Each
 flow has a folder `flows/<flow>/` there with `flow.json`, the question queue,
 the leases and the explanation of the report (`explanation.md`). All worktrees of a repository share one state root. A copy
 of the flow and session records is in `<git common dir>/autopilot-mirror/`
-(see "Lost State" above).
+(see "Lost State" above). The log of the message bus is in `bus/` of the state folder, or in
+`[bus] dir` of your own config (CLI 1.5.0). The copy does not hold it: when you delete this
+folder, the messages do not come back.
 An unfinished multi-step command keeps a journal in an `ops/` folder
 (`flows/<flow>/ops/`, `sessions/<id>/ops/` or `ops/`). Do not remove these
 files: the same command reads them when you run it again.
@@ -1393,8 +1417,9 @@ every flag.
 | `flow done` | Make a flow `done` by hand, for example one that ended with no publish |
 | `mark-reported --flow ID [--group]` | The final report was shown: the hooks ask for it no more, and its line does not come again. `--group` marks each flow that the last `report --group` showed, when it still has the same end. `--group` needs CLI 1.4.0 or newer |
 | `flow rebuild` | Bring a lost flow back: from the state mirror, else an epic flow from its Git branches, with its conductor. With `--take-over`, a new flow continues the integration branch of a paused or stopped flow (CLI 1.3.0) |
-| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`), and a lost session that waits for a step of yours gives a `blocked` item. It changes nothing, with three exceptions: a decision model whose job names a gone plugin path gets a new `job.md` and starts again, a flow whose conductor the watchdog gave up goes on to its end, and each `blocked` item that needs a step of yours gets its question (CLI 1.4.0 or newer) |
+| `flow recover` | What continues a flow after a kill: one action (`finish-op`, `watch`, `resume`, `continue` or `blocked`) for each lost part, which the chat runs itself. A part that its conductor runs gets no item, but a lost conductor, or an ended flow that must open again, gives one `continue` item (`AP flow conduct`), and a lost session that waits for a step of yours gives a `blocked` item. It changes nothing, with three exceptions: a decision model whose job names a gone plugin path gets a new `job.md` and starts again, a flow whose conductor the watchdog gave up goes on to its end, and each `blocked` item that needs a step of yours gets its question (CLI 1.4.0 or newer). It also posts the missing facts to the message bus (CLI 1.5.0 or newer) |
 | `resume` | Start a stopped, failed or lost session again, a run or a plan session |
+| `bus`, `bus who`, `bus say` | The message bus of all flows of this computer: read, follow and search the messages, show each live story, post a message (CLI 1.5.0) |
 | `watchdog status`, `watchdog stop` | Show the watchdog that resumes lost sessions, or end it and remove its user job |
 | `question add`, `shown`, `answer`, `wait`, `extend`, `list` | The question queue of a flow: one question at a time, with a timer that starts when the question is shown. `shown` prints the text to show (`--notify` sends a notice, `--nudge` wakes an idle chat); `answer --reply` reads your free reply |
 | `notify` | Send a desktop notification (`sent`, `no-tool` or `failed`; exit code 0 only when sent) |
@@ -1422,7 +1447,7 @@ The entry file of the CLI is a thin file. The code lives in the package
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
-version of the CLI (`data/VERSION`, now `1.4.0`), which is separate from the
+version of the CLI (`data/VERSION`, now `1.5.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
 `autopilot guide decision-model` and `autopilot guide design-format` print them.
 The CLI runs from a copy of `cli/` alone.
@@ -1446,6 +1471,7 @@ The CLI runs from a copy of `cli/` alone.
 | `grouped`, `cihost`, `ciwait`, `cicommit`, `loginwait`, `netwait`, `agentproc` | less model use and the waits: held updates, the checks of a request on GitHub and GitLab, the CI wait, the CI record of a commit with the runner tries of its jobs, the login status and its question, the network error of a CLI and the network check, what the agent process of a run does (it works, its session ended, or it gives no sign of work) |
 | `decide`, `decidebudget`, `decideroute`, `decidebrief`, `decidecheck`, `decidejob`, `decidecommand`, `decidetries`, `decidestore`, `decidelost`, `decideask`, `decidelegacy`, `decidelaunch`, `decidecli` | the decision model: the start, the brief that routes a start (`decidebrief`), the route of each start (`decideroute`), the retry and the driver question, the count of the starts for each story (`decidebudget`), the tries and the problem record of one decision (`decidetries`), its stored record (`decidestore`), the wait for a record that cannot be read, its restore from the state mirror and the one new decision for a lost record (`decidelost`), the questions of a decision (`decideask`), the checks of each outcome against the real state, the event table, the limits, the job file and its secret check, the strict reader of the result file; the command of a start and its rights (`decidecommand`); the new job of a 2.2.1 decision whose old plugin is gone (`decidelegacy`); the launch and resume rules of a session of kind `decide`; the debug commands `decide start`, `decide wait` and `decide show` |
 | `qshow`, `qsource`, `qcontext`, `qnudge`, `askdeadline`, `qextend`, `waiting` | showing a question: the plain-text form and the reply reader, the file and the revision of a question, its context (what happened, the effects, no reply), the notification and the nudge process, the last deadline of each open question, `extend` of a held prompt, the sessions that wait for you |
+| `busstore`, `busfacts`, `buscli` | the message bus of all flows: the log, the live board and the secret filter, the facts that the driver posts, the command `bus` |
 | `supervisor/` | the detached supervisor: `core`, `launch` (the command and the folder of the next attempt), `scan`, `limits`, `prompts`, `progress`, `attention`, `survive`, `restore` (the state of a lost supervisor), `login` (the pause on an expired login), `network` (the wait for a lost network), `waits` (the end of a wait and its problem record), `hang` (the end of an agent process that hangs), `decision` (the one attempt of a decision model) |
 | `cli` | the argparse parser and `main` |
 
@@ -1643,10 +1669,10 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.27.1) installs from a marketplace, and it needs the
+**Status:** the plugin (2.28.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
-release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands
+release (tag `v1.5.0`): the Homebrew cask and the install scripts. The commands
 to install the CLI, the plugin and the dependencies are in the
 [README of the repository](../README.md#install).
 
