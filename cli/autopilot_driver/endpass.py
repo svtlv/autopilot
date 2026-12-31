@@ -330,7 +330,7 @@ def end_report(flow):
         return True
     code, _ = common.run_quiet([sys.executable, str(common.SCRIPT), '_report_end', flow],
                                timeout=STOP_TIMEOUT_S)
-    return code != MODEL_RUNS
+    return code == 0  # a crash and a time limit are no proof that the model ended
 
 
 def stop_session(session):

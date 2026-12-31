@@ -76,7 +76,7 @@ class DecisionMixin:
 
     def run_decide(self):
         """One attempt of a decision model."""
-        return self.one_attempt(self.meta['repo'], self.decide_env(), lambda: contextlib.nullcontext(
+        return self.one_attempt(self.meta['repo'], self.decide_env(), contextlib.nullcontext(
             {'stdin': subprocess.DEVNULL, 'stdout': self.log, 'stderr': subprocess.STDOUT}))
 
     def run_report(self):
@@ -87,7 +87,7 @@ class DecisionMixin:
             return self.end_decision('failed', reportlaunch.MANAGED)
         folder = tempfile.mkdtemp(prefix='ap-report-')
         try:
-            return self.one_attempt(folder, env, self.report_streams)
+            return self.one_attempt(folder, env, self.report_streams())
         finally:
             shutil.rmtree(folder, ignore_errors=True)
 
@@ -99,8 +99,8 @@ class DecisionMixin:
             yield {'stdin': given, 'stdout': answer, 'stderr': subprocess.DEVNULL}
 
     def start_decision(self, folder, env, streams):
-        """Start the model in folder; False when it cannot start. streams() gives its standard
-        streams, open until the start."""
+        """Start the model in folder; False when it cannot start. streams: a context that gives its
+        standard streams, open until the start."""
         kwargs = {} if common.WINDOWS else {'start_new_session': True}
         if common.WINDOWS:  # no console window: a closed window would stop the model
             kwargs['creationflags'] = subprocess.CREATE_NEW_PROCESS_GROUP | common.CREATE_NO_WINDOW
@@ -112,7 +112,7 @@ class DecisionMixin:
         self.state.update(attempt=1, child_pid=None, child_token=None, spawning=True)
         self.save()
         try:
-            with streams() as pipes:
+            with streams as pipes:
                 self.proc = subprocess.Popen(**command_kwargs(list(self.meta['argv'])), cwd=folder,
                                              env=env, **pipes, **kwargs)
         except OSError:

@@ -167,7 +167,10 @@ class Codex(SimpleCase):
 class Epic(ReportFlow, epic.EpicCase):
     """An epic of one story. Its questions take their recommendation at a timer."""
 
-    runner = epic.runner_for(epic.many_text(1, 1))
+    # with a plan overview, so the input shows that it reads the fields that the conductor wrote
+    runner = epic.runner_for(epic.many_text(1, 1)).replace(
+        '### Task 1: Write the code',
+        '## Overview\\n\\nThe overview of story {sid}.\\n\\n### Task 1: Write the code')
 
     def test_the_report_lists_a_correction_that_came_after_the_text(self):
         self.gate.unlink()  # the model waits
@@ -190,7 +193,10 @@ class Epic(ReportFlow, epic.EpicCase):
         self.assertEqual(git(self.epic_wt(self.flow), 'rev-parse', f'{merge}^1', f'{merge}^2').split(),
                          [described, base])
         [call] = lines(self.reports)  # the correction starts no second model
-        self.assertIn('Story 1: Part 1', call['input'])
+        for part in ('Story 1: Part 1', 'The overview of story 1.', '- Task 1: story 1',
+                     '- src/story1.py', "+STORY = '1'"):
+            with self.subTest(input=part):
+                self.assertIn(part, call['input'])
         self.assertNotIn('base.txt', call['input'])
         subject = git(self.epic_wt(self.flow), 'log', '-1', '--format=%s', merge)
         work, row = self.part_3()

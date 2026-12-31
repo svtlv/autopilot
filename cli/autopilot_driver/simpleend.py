@@ -44,12 +44,12 @@ def end(conductor, rec, info):
     conductor follows it: the end would stop it. In the end pass no conductor follows it."""
     flow, story = conductor.flow, conductrec.story(rec, SIMPLE_ID)
 
-    def finish(given, *writes):
-        return conductgiveup.end(conductor, given, functools.partial(
-            reportmodel.around, flow, functools.partial(*writes)))
+    def finish(given, writes):
+        return conductgiveup.end(conductor, given,
+                                 functools.partial(reportmodel.around, flow, writes))
     if endpass.is_lost(rec['given_up']):
         given = lost_run(flow, story, rec['given_up'])
-        return finish(given, lost_writes, flow, given['run'])
+        return finish(given, functools.partial(lost_writes, flow, given['run']))
     session = story['run_session']
     newer = conductfail.newer_run(flow, SIMPLE_ID, session) if session else None
     if newer and conductheal.state_of(newer).get('pid'):  # else its start failed: no work goes on
@@ -61,7 +61,7 @@ def end(conductor, rec, info):
         note(flow, f'the conductor follows the run {newer} of the flow',
              f'it started after the run {session}, so the flow does not end now')
         return None
-    return finish(rec['given_up'], last_writes, flow, story, info)
+    return finish(rec['given_up'], functools.partial(last_writes, flow, story, info))
 
 
 def last_writes(flow, story, info):

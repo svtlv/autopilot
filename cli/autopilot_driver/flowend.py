@@ -24,7 +24,8 @@ merged and no request has the last state. It makes no commit, no push and no bas
 
 Rules:
 - The report model runs before each of these ends, but not in the end pass (`reportmodel`). `close` does
-  not start it: its callers call `reportmodel.step` first, and `end` uses `reportmodel.around`. A flow
+  not start it: its callers call `report` or `reportmodel.step` first, and `end` uses
+  `reportmodel.around`. A flow
   with no merged story has no code changes, so it gets no model.
 - A problem is stale when the work that it names is over (`over`): the design stage after the stories
   began, and the epic step when its request can merge. A live conductor makes this end, so a problem
@@ -104,13 +105,29 @@ def settle(flow, over=(DESIGN,), published=None):
     return True
 
 
+def note_waits(flow, live):
+    """One line in the flow log: the end waits for the live sessions `live`."""
+    if not conductprompt.logged(flow, kind='note', text=CLOSE_WAITS):
+        conductprompt.note(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
+
+
+def report(flow):
+    """`reportmodel.step` for a caller of `close`: True when the flow can close. A live session holds
+    the model and the close, so the log says it here too."""
+    if reportmodel.step(flow):
+        return True
+    live = reportmodel.others(flow)
+    if live:
+        note_waits(flow, live)
+    return False
+
+
 def close(flow, why, over=(DESIGN,)):
     """End a flow with stories: True when it is done now. False while a session lives, while a write on
     the host waits, or when a requeue or a stop came: the next pass tries again."""
     live = flowdone.live_sessions(flow)
     if live:  # no write of flow.json in each pass
-        if not conductprompt.logged(flow, kind='note', text=CLOSE_WAITS):
-            conductprompt.note(flow, CLOSE_WAITS, f"live sessions: {', '.join(live)}")
+        note_waits(flow, live)
         return False
     if not settle(flow, over):
         return False

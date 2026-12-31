@@ -4,7 +4,7 @@ The CI record keeps a `ready` result for a head, and the gate reads the host no 
 or a check that failed after that result can then stay with a flow that is `done`. So `ready` reads all
 of it again before each end of the flow with an open final request:
 
-    the report model (`reportmodel.step`) ── it runs ──► wait: the stored result stays
+    the report model (`flowend.report`) ──── it runs ──► wait: the stored result stays
                  │ over, or none
                  ▼
     a new commit on the base or on epic/<slug>? ── yes, or no answer ──► the step `base` again
@@ -40,11 +40,11 @@ Rules:
 
 Layer: it imports `ciwait`, `common`, `conductasks`, `conductepicask`, `conductfix`, `conductprompt`,
 `conductpush`, `conductrec`, `epicready`, `epicstage`, `epicstory`, `epicsync`, `flowend`, `flows`,
-`publishretry`, `reportmodel` and `retry`. Only `conductepic` imports it.
+`publishretry` and `retry`. Only `conductepic` imports it.
 """
 from . import (
     ciwait, common, conductepicask, conductfix, conductprompt, conductpush, conductrec, epicready,
-    epicstage, epicstory, epicsync, flowend, flows, publishretry, reportmodel, retry)
+    epicstage, epicstory, epicsync, flowend, flows, publishretry, retry)
 from .conductasks import PROOF, UNPROVED
 from .conductepicask import ask_epic, save_epic, wait_epic
 
@@ -120,7 +120,7 @@ def ready(conductor, info, saved, verdict, head, not_ready):
     key, held = (pr, head), conductor.end_held
     if held and held[0] == key and common.now() - held[1] < ciwait.POLL_S:
         return wait_epic(conductor, saved['ask']) if saved['ask'] else None
-    if not reportmodel.step(flow):  # before the look: it can take as long as `decision_wait`
+    if not flowend.report(flow):  # before the look: it can take as long as `decision_wait`
         return wait_epic(conductor, saved['ask']) if saved['ask'] else None
     looks = verdict['why'] != MERGED
     if looks and moved(conductor, info, saved, head):

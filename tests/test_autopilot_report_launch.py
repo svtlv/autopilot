@@ -232,6 +232,14 @@ class AdminSettings(ReportCase):
                 mock.patch.dict(sys.modules, winreg=winreg):
             yield folder
 
+    def test_wsl_is_found_by_the_release_of_the_kernel(self):
+        for release, wsl in (('4.4.0-19041-Microsoft', True),
+                             ('5.15.90.1-microsoft-standard-WSL2', True), ('6.8.0-45-generic', False)):
+            found = types.SimpleNamespace(release=release)
+            with self.subTest(release=release), mock.patch.object(
+                    reportlaunch.os, 'uname', lambda found=found: found, create=True):
+                self.assertEqual(reportlaunch.in_wsl(), wsl)
+
     def test_each_system_reads_its_own_sources(self):
         gone, denied = FileNotFoundError(2, 'no key'), PermissionError(13, 'denied')
         self.write(self.admin / 'registry')  # the test folder counts in a test only
@@ -458,6 +466,18 @@ class Step(ModelCase):
         self.assertEqual((common.flow_dir(self.id) / reportmodel.TEXT).read_text(encoding='utf-8'),
                          ANSWER + '\n')
         self.assert_over(folder, 'saved', None)
+
+    def test_a_done_flow_gets_no_report_model(self):
+        path = self.state / 'flows' / self.id / 'flow.json'
+        common.write_json(path, dict(common.read_json(path), state=flows.DONE))
+        given = self.dir / 'input.txt'
+        given.write_bytes(PROMPT.encode('utf-8'))
+        self.env['FAKE_REPORT_MODE'] = 'ok'
+        res = kill.run_process([sys.executable, '-c', START, str(kill.SCRIPTS), self.id, str(given),
+                                '300'], self.state, cwd=self.repo, env=self.env, timeout=self.CLI_S)
+        self.assertNotEqual(res.returncode, 0, kill.explain(res))
+        self.assertIn('it needs no report model', res.stdout + res.stderr)
+        self.assertEqual((list(self.state.glob('sessions/*/session.json')), self.starts()), ([], []))
 
     def test_a_failed_launch_leaves_no_file(self):
         self.env['FAKE_REPORT_MODE'] = 'ok'

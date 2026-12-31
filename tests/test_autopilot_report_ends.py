@@ -22,8 +22,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (no state mirror and no watchdog in tests)
 from autopilot_driver import (  # noqa: E402
-    common, conductasks, conductepic, conductgiveup, conductprompt, endpass, flowdone, flows, prhost,
-    questions, reportmodel)
+    common, conductasks, conductepic, conductgiveup, conductprompt, endpass, flowdone, flowend, flows,
+    prhost, questions, reportmodel)
 from autopilot_epicgit import git  # noqa: E402
 from autopilot_reportmodel import ANSWER, Model  # noqa: E402
 import test_autopilot_conductor_epic as epic_tests  # noqa: E402  (no test runs twice)
@@ -108,6 +108,18 @@ class Epic(Ends, epic_tests.ProofCase):
         self.assertEqual(self.until_done(), flowdone.COMPLETE)  # a failure holds no end
         self.assert_none('lost')
         self.assertEqual(len(self.launches), 1)
+
+    def test_a_live_session_holds_the_model_and_the_end(self):
+        with mock.patch.object(reportmodel, 'others', return_value=['a-run']):
+            for _ in range(4):
+                self.checks_of_now()
+                self.assertIsNone(self.step())
+            self.assertEqual((flows.load_flow(self.flow)['state'], self.launches), ('active', []))
+            self.assertEqual(len(self.notes(flowend.CLOSE_WAITS)), 1)
+        self.until_model()  # the session ended
+        self.model_ends()
+        self.assertEqual(self.until_done(), flowdone.COMPLETE)
+        self.assert_saved()
 
     def test_a_merged_request_gets_a_model(self):
         with mock.patch.object(reportmodel, 'step', return_value=False):
@@ -211,6 +223,16 @@ class Simple(Ends, simple_tests.FailedCase):
         self.assertEqual(self.until_done(), flowdone.COMPLETE)
         self.assert_saved()
 
+    def test_a_publish_by_hand_while_the_model_runs_stops_it(self):
+        self.run_session('done')
+        self.until_model()
+        self.model_lost()  # no supervisor deletes its files
+        with flows.edit_flow(self.flow) as info:  # as `AP publish` of the user ends the flow
+            info.update(state=flows.DONE, done_at=common.now(), ends=1)
+        self.step()
+        self.assert_none('stopped')
+        self.assertEqual(self.stops, self.launches)
+
     def test_a_run_with_no_commit_gets_no_model(self):
         self.run_session('done', choice='off', commit=False)
         self.assertEqual(self.until_done(), flowdone.COMPLETE)
@@ -255,10 +277,12 @@ class EndPass(pass_tests.Lost, Ends, end_tests.EndCase):
         self.give_up()
         real = common.run_quiet
 
-        def run_quiet(argv, *args, **kwargs):
-            return (endpass.MODEL_RUNS, '') if '_report_end' in argv else real(argv, *args, **kwargs)
-        with mock.patch.object(common, 'run_quiet', run_quiet):
-            self.assertEqual(self.check()[0], endpass.HELD)
+        # the model can still run, the command crashed, or it ran over its time
+        for code in (endpass.MODEL_RUNS, 1, None):
+            def run_quiet(argv, *args, code=code, **kwargs):
+                return (code, '') if '_report_end' in argv else real(argv, *args, **kwargs)
+            with self.subTest(code=code), mock.patch.object(common, 'run_quiet', run_quiet):
+                self.assertEqual(self.check()[0], endpass.HELD)
         self.assertEqual(self.check()[0], endpass.ENDED)  # with the real command `_report_end`
         self.assert_over()
         self.assert_none('stopped')

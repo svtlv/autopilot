@@ -98,7 +98,8 @@ RULE_RE = re.compile(r'[\s>]*(?:=+|-+|[-*_](?:\s*[-*_]){2,})\s*$')
 LISTED_RE = re.compile(r'\s*(?:[-*+>|]|\d{1,9}[.)])')  # no plain text: a list item, a table, a quote
 # the start of an HTML block, which can hide all lines after it; a link `<https://...>` is none
 TAG_RE = re.compile(rf'^({MARKS})<(?=[A-Za-z/!?])(?!https?://)')
-FENCE_RE = re.compile(r'( *)(`{3,}(?=[^`]*$)|~{3,})(.*)$')
+# the opening of a code block, also after the marks of a list: its closing line has no mark
+FENCE_RE = re.compile(r'((?: *(?:[-*+]|\d{1,9}[.)]) )* *)(`{3,}(?=[^`]*$)|~{3,})(.*)$')
 
 
 class InputError(ValueError):

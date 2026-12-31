@@ -205,7 +205,8 @@ def autopilot_template():
               '# The model of a decision model (a failed run, a question of the plan runner, a change',
               '# request) in a repository with no router. Value: model[:effort]. One key for each',
               '# host: the key of the host that launches the decision is used. A repository with a',
-              '# router ignores this section: the router chooses.',
+              '# router ignores this section: the router chooses. The report model of the final report',
+              '# reads claude_model too.',
               '# claude_model = opus:medium',
               '# codex_model = gpt-6.2-sol:medium']
     lines += ['', '[epic]',

@@ -129,6 +129,14 @@ class Restore(MirrorRepo):
         texts = [d.get('text') for d in common.read_jsonl(log)]
         self.assertLess(texts.index('the old rule'), texts.index('the new rule'))
 
+    def test_a_lost_explanation_of_the_report_model_comes_back(self):
+        path = self.state / 'flows' / self.new_flow() / 'explanation.md'
+        common.atomic_write(path, 'the text of the model\n')
+        self.assertIn(self.fence, path.resolve().parents)  # the test's own folder
+        path.unlink()
+        self.assertTrue(mirror.lost(path))
+        self.assertEqual(path.read_text(encoding='utf-8'), 'the text of the model\n')
+
     def test_a_bad_mirrored_record_stops_no_later_session(self):
         flow = self.new_flow()
         first = self.new_session(flow, '20260101-000000-run-aaaa')

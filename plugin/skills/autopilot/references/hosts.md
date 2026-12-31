@@ -162,6 +162,7 @@ Each feature of a long run works without a tool of one host:
 | Start of a dead conductor ("Recover the Flow" in `orchestrator.md`) | The watchdog starts it again. The chat starts no subagent | The same | The same. It needs no chat and no host tool. `flow recover` also gives the user one command to start it: `AP flow conduct --flow <flow>` |
 | A decision of the flow ("The Decision Model" above) | The driver starts `claude -p` or `codex exec` | The same | The same CLI of the executor |
 | Grouped updates of `flow next` | `flow next` in the background | Poll the same process | `flow next` in short chunks. The driver groups in each case |
+| Explanation of the final report ("The Report Model" in `driver.md`) | With `executor = claude`, the driver starts `claude -p` with no tools. With `executor = codex`, no model starts and the report has no explanation | The same: the executor of the repository decides, not the host of the chat | The same |
 | Pause on an expired login ("Expired Login" in `orchestrator.md`) | Relay the question; the user runs `claude auth login` | The same; the user runs `codex login` | The same. The script sends a desktop notification on macOS and Linux |
 | Long waits | "Long Waits of the Chat" | The same table | The same table |
 | Wait of a run for the network ("Sleep and Network Loss" in `recovery.md`) | The supervisor waits for the API of the CLI that runs the work | The same, also for the API of Codex | The same. It needs no chat, no host tool and no Orca |

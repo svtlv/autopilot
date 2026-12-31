@@ -55,7 +55,7 @@ Rules:
   step of the conductor.
 - The report reads the saved text (`shown`) and the start (`start_rows`). It starts no model.
 
-Layer: it imports `common`, `conductrec`, `decidecommand`, `decidelaunch`, `decideroute`,
+Layer: it imports `common`, `conductrec`, `decidecommand`, `decidelaunch`,
 `decidetries`, `endpass`, `epicstage`, `epicstory`, `flowdone`, `flows`, `reportgit`, `reportinput`,
 `reportlaunch`, `sessions`, `sessionstop` and `simplestory`. `flowend`, `simpleend`, `conductsimple`,
 `conductepicask`, `conductepicend`, `conductor`, `flowcmd`, `report` and `cli` import it. `endpass` is
@@ -66,7 +66,7 @@ import io
 import sys
 
 from . import (
-    common, conductrec, decidecommand, decidelaunch, decideroute, decidetries, endpass, epicstage,
+    common, conductrec, decidecommand, decidelaunch, decidetries, endpass, epicstage,
     epicstory, flowdone, flows, reportgit, reportinput, reportlaunch, sessions, sessionstop,
     simplestory)
 
@@ -82,7 +82,7 @@ EVENT = 'report-explanation'  # the start of the model in the table of the decis
 GRACE_S = 120  # the supervisor ends its model at the limit: the driver waits this much longer
 STOP_S = 600  # after that: how long a model that cannot be stopped can hold the end
 WHY = 'the report model of the flow is over'  # the reason in the log of the session
-ROUTE = [key for key in decideroute.ROUTE_KEYS if key in ('model', 'effort', 'source', 'fail')]
+ROUTE = ('model', 'effort', 'source', 'fail')  # what the record keeps: no text of the router
 
 
 def note(flow, text, reason):
@@ -184,10 +184,12 @@ def step(flow):
 
 def begin(flow, info):
     """The one start of this end. True when no model runs: the switch of the tests, a stop answer of the
-    user, a live session (the close waits for it, and then this comes again), or `none` with its
-    reason. False when it runs, or when the flow changed meanwhile."""
-    if not reportlaunch.enabled() or endpass.stop_answer(flow) or others(flow):
+    user, or `none` with its reason. False when it runs, when the flow changed meanwhile, or while a
+    session of the flow lives: the close waits for that session, and then this comes again."""
+    if not reportlaunch.enabled() or endpass.stop_answer(flow):
         return True
+    if others(flow):
+        return False  # not True: the session can end before the close, and then no model ran
     discard(flow)
     remove_text(flow)
     rec = {'end': end_of(info), 'session': None, 'state': NONE, 'reason': None, 'commit': None,

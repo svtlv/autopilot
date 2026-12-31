@@ -16,7 +16,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (no state mirror, no watchdog and no report model in tests)
-from autopilot_driver import common, reportgit, reportinput  # noqa: E402
+from autopilot_driver import common, epicmerge, flows, reportgit, reportinput  # noqa: E402
 from autopilot_driver.reportinput import CUT, LIMIT, REDACTED, Part  # noqa: E402
 
 FLOW = 'flow-20260101-000000-abcd'
@@ -175,6 +175,26 @@ class FakeGit(Case):
                 self.info.update(kind='complex', epic=epic, steps=steps)
                 self.assertEqual(reason(reportinput.build, self.info), reportinput.NO_CHANGES)
 
+    def test_a_diff_over_the_limit_has_its_whole_lines_and_the_mark(self):
+        self.answers = {'diff': ('+' + 'y' * 99 + '\n') * (LIMIT // 50)}
+        found = reportinput.diff_text(self.repo, 'diff')
+        self.assertLessEqual(len(found), LIMIT + len(CUT))
+        self.assertTrue(found.endswith(f"{'y' * 99}\n{CUT}"))
+
+    def test_a_published_commit_that_git_does_not_have_gives_no_merge(self):
+        with mock.patch.object(epicmerge, 'merge_point', side_effect=flows.FlowError('unknown')):
+            self.assertIsNone(reportinput.merge_of(self.repo, {'published_sha': 'gone'}, EPIC))
+        self.assertIsNone(reportinput.merge_of(self.repo, {}, EPIC))
+
+    def test_an_absolute_plan_path_counts_only_below_a_folder_of_the_flow(self):
+        self.answers = {'show c1:docs/plans/one.md': PLAN.format('the story')}
+        roots = (None, str(self.repo))
+        self.assertEqual(reportinput.overview(self.repo, 'c1', str(self.repo / 'docs/plans/one.md'),
+                                              roots), 'The overview of the story.')
+        self.asked.clear()
+        self.assertEqual(reportinput.overview(self.repo, 'c1', str(self.tmp / 'other.md'), roots), '')
+        self.assertEqual(self.asked, [])
+
     def test_no_secret_of_the_task_a_commit_or_a_diff_is_in_the_prompt(self):
         """The driver configuration knows only one of these secrets."""
         self.simple()
@@ -187,7 +207,9 @@ class FakeGit(Case):
             '+API_KEY=secret-2', '-    "password": "secret-3",', ' export AUTH_TOKEN=secret-4 # x',
             '+url = https://user:secret-5@example.org/x', '++client_secret: secret-6',
             '+text known-value-1 text', '+kept = 1\r', '+form\x0cAPI_KEY=secret-7',
-            '+' + 'x' * 9000 + ' password=secret-8', '@@ -1 +1 @@ def f(password="secret-9")'])
+            '+' + 'x' * 9000 + ' password=secret-8', '@@ -1 +1 @@ def f(password="secret-9")',
+            # a long line goes to the secret check in parts: in a late part, and across two parts
+            '+' + 'a ' * 3000 + 'password=secret-10', '+' + 'a ' * 1998 + 'password=secret-11'])
         text = reportinput.build(self.info)['text']
         self.assertNotIn('secret-', text)
         self.assertNotIn('known-value-1', text)
@@ -278,6 +300,9 @@ class Answer(Case):
                 ('- item\n  ```\n  a\n    b\nc\n  ```\n# After',
                  '- item\n```\na\n  b\nc\n```\n**After**'),
                 ('```a``` text\n# Title', '```a``` text\n**Title**'),
+                # the mark of a list before the opening goes: else the closing line opens a block
+                ('- ```\n  a\n  ```\nafter\n# Head', '```\na\n```\nafter\n**Head**'),
+                ('1. - ~~~sh\n     a\n     ~~~\n# Head', '~~~sh\na\n~~~\n**Head**'),
                 ('```\na\n```\n---\nb', '```\na\n```\n\nb')):
             with self.subTest(given=given):
                 self.assertEqual(self.clean(given), wanted)

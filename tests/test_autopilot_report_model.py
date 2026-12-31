@@ -15,8 +15,8 @@ sys.path.insert(0, str(ROOT / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (no state mirror and no watchdog in tests)
 from autopilot_driver import (  # noqa: E402
-    common, decidebudget, decidetries, endpass, epicstage, flowcmd, flowdone, flowreopen, flows,
-    reportgit, reportinput, reportlaunch, reportmodel, sessionstop)
+    common, conductprompt, decidebudget, decidetries, endpass, epicstage, flowcmd, flowdone, flowreopen,
+    flows, questions, reportgit, reportinput, reportlaunch, reportmodel, sessionstop)
 from autopilot_reportmodel import ANSWER, ROUTE, Model  # noqa: E402
 import test_autopilot_guard as guards  # noqa: E402
 
@@ -152,7 +152,7 @@ class Start(StepCase):
         with mock.patch.object(endpass, 'stop_answer', return_value='the user stopped it'):
             self.assertTrue(self.step())
         with mock.patch.object(reportmodel, 'others', return_value=['a-run']):
-            self.assertTrue(self.step())
+            self.assertFalse(self.step())  # the close must not follow with no model
         self.assertEqual((self.explanation(), self.launches), ({}, []))
         self.begin()  # the session ended
 
@@ -338,6 +338,18 @@ class Ends(StepCase):
         self.assert_none('lost')
         self.assertIn(self.explanation()['session'], self.notes()[-1][0])
 
+    def test_a_supervisor_that_can_still_register_holds_the_end(self):
+        self.begin()
+        self.model_lost()
+        with mock.patch.object(sessionstop, 'stop', return_value=sessionstop.REGISTERING):
+            self.late()
+            self.assertFalse(self.step())
+            self.assertEqual(self.left(), {'input', 'answer'})
+            self.late(reportmodel.STOP_S)
+            self.assertTrue(self.step())
+        self.assert_none('lost')
+        self.assertIn('can still register', self.notes()[-1][1])
+
     def test_a_reserved_start_that_never_began_ends_at_the_limit(self):
         self.refusals = [common.LockTimeout('busy')] * 2
         self.begin()
@@ -497,6 +509,17 @@ class Halt(StepCase):
                 self.assertRaises(flows.FlowError):
             flowcmd.finish_flow(self.flow)
         self.assertEqual((self.explanation()['state'], self.stops), ('running', []))
+        conductprompt.driver_question(self.flow, 'Try again?', ['Stop', 'Try again'], 'why')
+        with self.assertRaises(flows.FlowError):
+            flowcmd.finish_flow(self.flow)
+        self.assertEqual((self.explanation()['state'], self.stops), ('running', []))
+        questions.cancel(self.flow, 'the test')
+        for held in flows.HELD_STATES:
+            self.edit(state=held)
+            with self.subTest(held), self.assertRaises(flows.FlowError):
+                flowcmd.finish_flow(self.flow)
+            self.assertEqual((self.explanation()['state'], self.stops), ('running', []))
+        self.edit(state='active')
         self.stop_errors = [flows.FlowError('it still runs')]
         with self.assertRaisesRegex(flows.FlowError, 'its report model still runs'):
             flowcmd.finish_flow(self.flow)
