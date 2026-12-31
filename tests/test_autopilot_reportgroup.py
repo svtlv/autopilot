@@ -1,5 +1,5 @@
 """The flows whose reports belong together (`flowgroup`), and the text of `report --text` and `--group`
-(`reportgroup`).
+(`reportgroup`), and the mark of each flow that a group report showed (`flowdone.mark_group`).
 
 Each test writes the records of its flows into its own temporary state folder. Git is a fake that
 gives no answer, and no test starts a process. The times are hours before NOW.
@@ -20,14 +20,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cli'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
-    cli, common, conductlaunch, conductrec, flowgroup, flows, mirror, reportgroup, reportlaunch,
-    reportmodel)
+    cli, common, conductlaunch, conductrec, flowdone, flowgroup, flows, mirror, report, reportgroup,
+    reportlaunch, reportmodel)
 
 A, B, C, D = (f'flow-20260101-00000{n}-abcd' for n in range(4))
 NOW, HOUR = 1_800_000_000, 3600
 HEAD = '# Autopilot report: '
-PARSER = argparse.ArgumentParser()  # of this command only: the one of the CLI takes long to make
-reportgroup.add_parser(PARSER.add_subparsers())
+PARSER = argparse.ArgumentParser()  # of these commands only: the one of the CLI takes long to make
+COMMANDS = PARSER.add_subparsers()
+reportgroup.add_parser(COMMANDS)
+flowdone.add_parsers(COMMANDS, COMMANDS.add_parser('flow').add_subparsers(), None)
 
 
 def ago(hours):
@@ -91,12 +93,25 @@ class GroupCase(unittest.TestCase):
     def whole(self, flow):
         return flowgroup.is_whole(flow, flowgroup.members(flow))
 
-    def command(self, *argv):
+    def run_command(self, *argv):
+        """What the command prints."""
         out = io.StringIO()
-        args = PARSER.parse_args(['report', *argv])
+        args = PARSER.parse_args(argv)
         with contextlib.redirect_stdout(out):
             args.fn(args)
         return out.getvalue()
+
+    def command(self, *argv):
+        return self.run_command('report', *argv)
+
+    def failed(self, *argv):
+        """The error of a command that ends with the exit code 1."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+            args = PARSER.parse_args(argv)
+            args.fn(args)
+        self.assertEqual(end.exception.code, 1)
+        return json.loads(out.getvalue())['error']
 
     def titles(self, *argv):
         """The titles of the reports that the command prints."""
@@ -288,8 +303,9 @@ class Records(GroupCase):
         self.session(B, 49, 40)
         common.write_json(self.folder(B) / conductrec.RECORD, {'refused': 'its conductor stopped'})
 
-        def files():
-            return {p: p.read_bytes() for p in self.state.rglob('*') if p.is_file()}
+        def files():  # with no record of what the report showed: only that one is new
+            return {p: p.read_bytes() for p in self.state.rglob('*')
+                    if p.is_file() and p != self.folder(A) / flowdone.SHOWN}
         before = files()
         with mock.patch.object(conductlaunch, 'start', return_value={'method': 'fake'}) as start:
             self.assertEqual(self.titles('--flow', A, '--group'), ['task 0', 'task 1'])
@@ -320,14 +336,126 @@ class Records(GroupCase):
                     self.assertTrue(lost.exists())
 
 
+class Mark(GroupCase):
+    """`mark-reported --flow A --group`: only the flows that the last `report --flow A --group` showed."""
+
+    def setUp(self):
+        super().setUp()
+        self.add(A, 5, 3)
+        self.add(B, 4, 1, state='stopped')
+
+    def mark(self, flow=A):
+        return json.loads(self.run_command('mark-reported', '--flow', flow, '--group'))
+
+    def marked(self):
+        return [flow for flow in (A, B, C, D) if (flows.load_flow(flow) or {}).get('reported')]
+
+    def shown(self, flow=A):
+        """The flows that the last group report saved."""
+        return list(common.read_json(self.folder(flow) / flowdone.SHOWN)['flows'])
+
+    def test_one_mark_is_for_each_flow_that_the_report_showed(self):
+        sessions = [self.session(flow, 4, 3) for flow in (A, B)]
+        self.command('--flow', A, '--group')
+        self.assertEqual(self.marked(), [])  # the report alone marks nothing
+        self.assertEqual(common.read_json(self.folder(A) / flowdone.SHOWN), {
+            't': mock.ANY, 'flows': {A: f'done:{ago(3)}', B: f'stopped:{ago(1)}'}})
+        for _ in range(2):  # the same command again does no harm
+            self.assertEqual(self.mark(), {'ok': True, 'flow': A, 'marked': [A, B], 'not_marked': []})
+            self.assertEqual(self.marked(), [A, B])
+        self.assertTrue(all((folder / 'reported.json').is_file() for folder in sessions))
+
+    def test_a_flow_with_no_end_and_a_flow_with_no_full_report_get_no_mark(self):
+        self.add(C, 3, state='active')
+        live = self.session(C, 3, 1, status='running', pid=os.getpid(), ended=None)
+        self.add(D, 3, 2, state='paused')
+        text = self.command('--flow', A, '--group')
+        self.assertIn(f'**Still running:** {C}', text)
+        self.assertEqual((text.count(HEAD), self.shown()), (3, [A, B]))
+        self.add(B, 4, 1, steps='damaged')
+        self.assertIn(f'The records of the flow {B} cannot', self.command('--flow', A, '--group'))
+        self.assertEqual(self.shown(), [A])
+        self.assertEqual(self.mark()['marked'], [A])
+        self.assertEqual(self.marked(), [A])
+        self.assertFalse((live / 'reported.json').exists())
+
+    def test_a_flow_with_another_end_or_with_new_work_keeps_its_own_line(self):
+        for name, state, end in (('it ended again', 'stopped', 0.5), ('it is open', 'active', None)):
+            with self.subTest(name):
+                self.add(A, 5, 3)
+                self.add(B, 4, 1, state='stopped')
+                self.command('--flow', A, '--group')
+                self.add(B, 4, end, state=state)
+                run = self.session(B, 1, 0.5)
+                self.assertEqual(self.mark(),
+                                 {'ok': True, 'flow': A, 'marked': [A], 'not_marked': [B]})
+                self.assertEqual(self.marked(), [A])
+                self.assertFalse((run / 'reported.json').exists())
+
+    def test_new_work_that_comes_before_the_lock_gets_no_mark(self):
+        self.command('--flow', A, '--group')
+        edit = flows.edit_flow
+
+        def late(flow, wait=None):
+            if flow == B:
+                self.add(B, 4, state='active')
+            return edit(flow, wait)
+        with mock.patch.object(flowdone, 'edit_flow', late):
+            self.assertEqual(self.mark()['not_marked'], [B])
+        self.assertEqual(self.marked(), [A])
+
+    def test_an_end_that_comes_while_the_report_is_made_is_not_the_one_that_it_showed(self):
+        data = report.report_data
+
+        def late(flow):
+            found = data(flow)
+            if flow == B:
+                self.add(B, 4, 0.5, state='stopped')
+            return found
+        with mock.patch.object(report, 'report_data', late):
+            self.command('--flow', A, '--group')
+        self.assertEqual(self.mark()['not_marked'], [B])
+
+    def test_only_a_group_report_that_is_out_saves_what_it_showed(self):
+        def error():
+            return self.failed('mark-reported', '--flow', A, '--group')
+        want = f'no group report of the flow {A} is saved: run report --flow {A} --group and show'
+        self.command('--flow', A, '--text')
+        self.command('--flow', B, '--group')  # the record is of the flow that the command named
+        self.assertIn(want, error())
+        with mock.patch('builtins.print', side_effect=BrokenPipeError), \
+                self.assertRaises(BrokenPipeError):
+            self.command('--flow', A, '--group')
+        self.assertIn(want, error())
+        self.assertEqual(self.marked(), [])
+        self.assertEqual(self.mark(B)['marked'], [A, B])
+
+    def test_the_last_report_counts(self):
+        self.command('--flow', A, '--group')
+        self.add(B, 2, 1)  # as if the two flows did not overlap
+        self.command('--flow', A, '--group')
+        self.assertEqual((self.shown(), self.mark()['marked']), ([A], [A]))
+        self.assertEqual(self.marked(), [A])
+
+    def test_a_held_lock_does_not_hold_back_the_other_flows(self):
+        self.command('--flow', A, '--group')
+        with mock.patch.object(common, 'LOCK_WAIT_S', 0.05), \
+                common.file_lock(self.folder(A) / 'flow.lock'):
+            self.assertEqual(self.failed('mark-reported', '--flow', A, '--group'),
+                             f'another command works on {A}, so it has no mark: run this command again')
+        self.assertEqual(self.marked(), [B])
+        self.assertEqual(self.mark()['marked'], [A, B])
+
+    def test_the_option_needs_a_known_flow(self):
+        self.assertEqual(self.failed('mark-reported', '--flow', C, '--group'), f'unknown flow: {C}')
+        self.assertFalse(self.folder(C).exists())
+        self.assertEqual(self.failed('mark-reported', 's-1', '--group'), '--group needs --flow ID')
+        self.assertIn('give a session or --flow ID', self.failed('mark-reported', '--group'))
+
+
 class Command(GroupCase):
     def error(self, *argv):
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
-            args = PARSER.parse_args(['report', *argv])
-            args.fn(args)
-        self.assertEqual(end.exception.code, 1)
-        return json.loads(out.getvalue())['error']
+        return self.failed('report', *argv)
 
     def test_the_command_line_prints_json_with_no_option_and_text_with_one(self):
         self.add(A, 2, 1)

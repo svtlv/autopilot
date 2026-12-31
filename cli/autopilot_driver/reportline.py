@@ -36,8 +36,9 @@ Rules:
 - The wake line has no age limit for an end with a record: a watchdog that was off sends it later. An
   end with no record gets one in its first 24 hours only, so an upgrade sends none for an old flow.
 - Each line holds fixed text and the flow id only. It names `--group` when more flows ran in the same
-  time and none of them runs now (`flowgroup.is_whole`), else `--text`.
-- `command` reads the records of each flow of the repository. Call it before the lock.
+  time and none of them runs now (`flowgroup.is_whole`), else `--text`. A line with `--group` names it
+  for the mark too, so one mark is for each flow of that report, and the other flows owe no line then.
+- `commands` reads the records of each flow of the repository. Call it before the lock.
 - A terminal watcher takes no line: it prints the report itself. While it watches, no wake line goes out.
 - After `flow stop --after-task` the conductor exits, so with no chat no process ends the stop. The
   pass of the watchdog ends it (`end_stop`), for a stop of the last 24 hours only. It restarts and
@@ -101,19 +102,21 @@ def after_clean_up(flow):
     return gitlock.git_lock(flow, wait=CLEAN_S)
 
 
-def command(flow):
-    """The command that prints the report of the flow, or of its group. A record of another flow that
-    nobody can read gives the report of this flow only."""
+def commands(flow):
+    """The two commands of a line: the one that prints the report of the flow, or of its group, and the
+    one that marks each flow of this report. A record of another flow that nobody can read gives the
+    report of this flow only."""
     whole = False
     with contextlib.suppress(Exception, SystemExit):
         whole = flowgroup.is_whole(flow, flowgroup.members(flow))
-    return f"AP report --flow {flow} {'--group' if whole else '--text'}"
+    return (f"AP report --flow {flow} {'--group' if whole else '--text'}",
+            f"AP mark-reported --flow {flow}{' --group' if whole else ''}")
 
 
 def text(flow):
     """The line of `flow next`."""
-    return (f'REPORT: the flow ended · run {command(flow)} · show its text as it is · then run AP '
-            f'mark-reported --flow {flow}')
+    report, mark = commands(flow)
+    return f'REPORT: the flow ended · run {report} · show its text as it is · then run {mark}'
 
 
 # --- the wake line of the watchdog, when no chat watches
@@ -183,15 +186,16 @@ def claim(flow, key, t):
     return info
 
 
-def send_line(flow, info, call):
-    """Bring the wake line to the chat of the flow: (how, True for a confirmed delivery). call: the
-    `command` of the flow. Fixed text and the flow id only: the chat reads the line as a message of
+def send_line(flow, info, calls):
+    """Bring the wake line to the chat of the flow: (how, True for a confirmed delivery). calls: the
+    `commands` of the flow. Fixed text and the flow id only: the chat reads the line as a message of
     the user."""
+    report, mark = calls
+    typed = [call.replace('AP', 'autopilot', 1) for call in calls]
     how, _, confirmed = deliver_checked(
-        info, f'autopilot: report flow {flow} (it ended and no chat watches it): run {call}, show its '
-              f'text as it is, then run AP mark-reported --flow {flow}',
-        f"flow {flow} ended. Run {call.replace('AP', 'autopilot', 1)}, then autopilot mark-reported "
-        f'--flow {flow}.')
+        info, f'autopilot: report flow {flow} (it ended and no chat watches it): run {report}, show its '
+              f'text as it is, then run {mark}',
+        f'flow {flow} ended. Run {typed[0]}, then {typed[1]}.')
     return how, confirmed
 
 
@@ -211,7 +215,7 @@ def pass_flow(flow, sessions, t):
     later = hold(flow, info, sessions, t)
     if later:
         return later
-    call = command(flow)
+    calls = commands(flow)
     busy = WAIT, 'report line: another command works on the flow', True
     try:
         with common.file_lock(common.flow_dir(flow) / 'watcher.lock', LOCK_S), \
@@ -223,7 +227,7 @@ def pass_flow(flow, sessions, t):
             info = claim(flow, owed, t)
             if info is None:
                 return None
-            how, confirmed = send_line(flow, info, call)
+            how, confirmed = send_line(flow, info, calls)
             settle(flow, owed, GIVEN if confirmed else FAILED, WAKE)
     except common.LockTimeout:
         return busy

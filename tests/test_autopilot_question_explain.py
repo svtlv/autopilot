@@ -241,6 +241,13 @@ class DraftQuestion(TextCase, epics.ConductCase):
         self.assert_describes(out['qid'], w['edited_file'])
         self.assertIn(LAST, self.show(out['qid'])[0])
 
+    def test_an_agent_answer_to_a_draft_that_nobody_saw_gets_the_warning(self):
+        qid, path = self.asked()
+        q = self.record_of(qid)
+        self.assertEqual((q['session'], q['edited_file']), (SID, str(path)))
+        out = questions.answer(qid, action='accept', by='agent', reason='trivial: it fits the scope')
+        self.assertIn(f'question {qid} is critical and was never shown to the user', out['warning'])
+
     def test_a_question_of_an_older_version_gets_its_explanation(self):
         qid, path = self.asked()
         old = self.record_of(qid)

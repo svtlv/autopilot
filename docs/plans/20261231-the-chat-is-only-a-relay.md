@@ -184,16 +184,16 @@ Test rule (c9), for each task and each review fix:
 ### Task 6: Group reports, the update block and draft answers
 
 **Files:**
-- Modify: `cli/autopilot_driver/reportgroup.py`, `flowdone.py`, `reportline.py`, `updateblock.py`, `flowtext.py`, `qshow.py`
-- Modify: `tests/test_autopilot_reportgroup.py`, `tests/test_autopilot_reportline.py`, `tests/test_autopilot_flowwatch.py`, `tests/test_autopilot.py`
+- Modify: `cli/autopilot_driver/reportgroup.py`, `flowdone.py`, `reportline.py`, `updateblock.py`, `flowtext.py`, `qshow.py`, `questions.py`, `watch.py`
+- Modify: `tests/test_autopilot_reportgroup.py`, `tests/test_autopilot_reportline.py`, `tests/test_autopilot_flowwatch.py`, `tests/test_autopilot_question_explain.py`, `tests/test_autopilot.py`
 
-- [ ] `report --group` saves the flows that it showed in full, each with its end key.
-- [ ] Add `mark-reported --flow F --group`: it marks each saved flow that still has that end. Keep a running flow unmarked.
-- [ ] The `REPORT` line and the wake line name this command when they name `--group`.
-- [ ] The update block of a flow asks for no sentences of the chat. A run with no flow keeps its text.
-- [ ] Remove the `trivial:` exception of `unshown_warning`: an agent answer to a draft that nobody saw gets the warning.
-- [ ] Write tests for each step above.
-- [ ] Run the unit run and `python3 -m unittest tests.test_autopilot_report_ends tests.test_autopilot tests.test_autopilot_flowwatch`.
+- [x] `report --group` saves the flows that it showed in full, each with its end key.
+- [x] Add `mark-reported --flow F --group`: it marks each saved flow that still has that end. Keep a running flow unmarked.
+- [x] The `REPORT` line and the wake line name this command when they name `--group`.
+- [x] The update block of a flow asks for no sentences of the chat. A run with no flow keeps its text.
+- [x] Remove the `trivial:` exception of `unshown_warning`: an agent answer to a draft that nobody saw gets the warning.
+- [x] Write tests for each step above.
+- [x] Run the unit run and `python3 -m unittest tests.test_autopilot_report_ends tests.test_autopilot tests.test_autopilot_flowwatch`.
 
 ### Task 7: The watch documents give the chat only three steps
 

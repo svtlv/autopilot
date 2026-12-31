@@ -156,7 +156,7 @@ def news_lines(out, block=False):
         lines.append('FLOW opened again: it has new work' if change['from'] == DONE
                      else f"FLOW {change['from']} → {change['to']}")
     shown = progress_lines(out)[0]
-    lines += updateblock.block_lines(shown) if block else shown
+    lines += updateblock.block_lines(shown, flow=True) if block else shown
     for q in out.get('closed') or []:
         if q.get('accept_error'):
             lines.append(f"! {q['qid']}: the epic was not accepted: {q['accept_error']}")

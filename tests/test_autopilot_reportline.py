@@ -22,7 +22,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     common, flowcmd, flowdone, flowgroup, flowreopen, flowresume, flows, flowtext, flowwatch,
     gitlock, idlewake, reportline, termlease, wake, wakeplan, watchdog)
-from test_autopilot_reportgroup import A, B, GroupCase, ago  # noqa: E402
+from test_autopilot_reportgroup import A, B, C, GroupCase, ago  # noqa: E402
 
 CHAT = 'CLAUDE_CODE_SESSION_ID'
 DAY, GAP = 24 * 3600, common.WATCH_GAP_S
@@ -68,8 +68,9 @@ class LineCase(GroupCase):
             return flowwatch.flow_next(flow, timeout, **kw)
 
     def line(self, option='--text', flow=A):
+        mark = ' --group' if option == '--group' else ''
         return (f'REPORT: the flow ended · run AP report --flow {flow} {option} · show its text as it '
-                f'is · then run AP mark-reported --flow {flow}')
+                f'is · then run AP mark-reported --flow {flow}{mark}')
 
 
 class Due(unittest.TestCase):
@@ -222,6 +223,22 @@ class Next(LineCase):
         self.finish(B)
         self.assertEqual(self.next(B)['report_line'], self.line('--group', B))
 
+    def test_the_mark_of_a_group_ends_the_line_of_each_flow_that_it_showed(self):
+        for flow, start in ((A, 5), (B, 4), (C, 3)):
+            self.add(flow, start, state='active')
+        self.finish(A)
+        self.finish(B)
+        self.add(C, 3, 2, state='paused')
+        self.assertEqual(self.next(A)['report_line'], self.line('--group'))
+        self.command('--flow', A, '--group')
+        self.run_command('mark-reported', '--flow', A, '--group')
+        self.assertIsNone(self.next(B, chat='chat-2')['report_line'])
+        self.assertEqual(self.record(B)['state'], 'due')  # the mark holds it back, no line went out
+        with flows.edit_flow(C) as info:
+            info['state'] = 'active'
+        self.finish(C)  # it ends later: the report before did not show this end
+        self.assertEqual(self.next(C)['report_line'], self.line('--group', C))
+
     def test_records_that_nobody_can_read_give_the_report_of_this_flow(self):
         self.add(A, 5, state='active')
         self.finish()
@@ -323,14 +340,14 @@ class Once(LineCase):
                 ends.wait(10)
 
         thread = threading.Thread(target=clean_up, daemon=True)
-        command = reportline.command
+        commands = reportline.commands
 
         def late(flow):  # the clean-up starts when `flow next` makes its line
             thread.start()
             self.assertTrue(holds.wait(10))
             threading.Timer(0.3, ends.set).start()
-            return command(flow)
-        with mock.patch.object(reportline, 'command', late), \
+            return commands(flow)
+        with mock.patch.object(reportline, 'commands', late), \
                 mock.patch.object(reportline, 'LOCK_S', 0.01), \
                 mock.patch.object(reportline, 'SETTLE_TRIES', 1):
             out = self.next(show=lambda out: self.assertTrue(ends.is_set()))
@@ -478,7 +495,9 @@ class WakeLine(WakeCase):
         self.assertEqual([flow for flow, *_ in self.sent], [A, B])
         for flow, line, notice in self.sent:
             self.assertIn(f'run AP report --flow {flow} --group, show', line)
-            self.assertIn(f'Run autopilot report --flow {flow} --group, then', notice)
+            self.assertTrue(line.endswith(f'then run AP mark-reported --flow {flow} --group'), line)
+            self.assertIn(f'Run autopilot report --flow {flow} --group, then autopilot mark-reported '
+                          f'--flow {flow} --group.', notice)
 
     def test_a_damaged_flow_does_not_stop_the_others(self):
         self.add(B, 4, state='active')
@@ -641,13 +660,13 @@ class Together(WakeCase):
     def meanwhile(self, action):
         """Do the action between the first look of the pass and its lock. `flow next` makes its line
         with the same function: only the first call does the action."""
-        command, actions = reportline.command, [action]
+        commands, actions = reportline.commands, [action]
 
         def late(flow):
             if actions:
                 actions.pop()()
-            return command(flow)
-        return mock.patch.object(reportline, 'command', late)
+            return commands(flow)
+        return mock.patch.object(reportline, 'commands', late)
 
     def start(self, work):
         """Run work in a thread: the list that gets its result, and the thread."""

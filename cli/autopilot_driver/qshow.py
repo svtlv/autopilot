@@ -283,15 +283,12 @@ def parse_reply(q, text):
     raise ReplyError(f'cannot read {reply!r} as an answer to this question')
 
 
-def unshown_warning(q, by, answer=None, reason=None):
-    """The warning for an agent answer to a critical question that was never shown, else None."""
+def unshown_warning(q, by):
+    """The warning for an agent answer to a critical question that was never shown, else None. Each draft
+    is critical, also the one of a plan: only the user can say that it is right."""
     seen = q.get('shown') and q.get('shown_by') != 'driver'  # a driver timer is no show
-    if by != 'agent' or q.get('decision') not in CRITICAL or seen:
-        return None
-    if (q.get('kind') == 'draft' and q.get('session') and q.get('edited_file')
-            and not (q.get('from') or '').startswith('decision-')
-            and (answer or {}).get('action') in ('accept', 'revise')
-            and (reason or '').startswith('trivial: ')):
+    critical = q.get('kind') == 'draft' or q.get('decision') in CRITICAL
+    if by != 'agent' or not critical or seen:
         return None
     return (f"question {q['qid']} is critical and was never shown to the user: show every "
             'critical question. Answer it by agent only when the latest message of the user '

@@ -39,6 +39,11 @@ flow.json with the state `due`, in the same write as the end state (`flowcmd.set
 stop). `end_key` names the end, so the record of an earlier end counts for no later one. `reportline`
 has the other states: `flow next` gives the line, or the watchdog sends it when no chat watches.
 
+A report of a group shows more flows. `reportgroup` saves the end of each one that it showed in full
+(`save_shown`), in the folder of the flow that the command named. `mark_group` marks each of them that
+still has this end. So a flow that ended later, or that opened again, keeps its own line. The mirror has
+no copy of this file: with no file, the mark asks for the report again.
+
 The end and the record of the conductor (`end_record`) share the flow lock with `reopen` and with
 `flowreopen`, so a conductor never ends the record of a flow that a launch opened.
 
@@ -65,6 +70,7 @@ DUE = 'due'  # its first `state`: the chat did not get the line (`reportline` ha
 EXPLANATION = 'explanation'  # the field of flow.json with the record of the report model (`reportmodel`)
 DROPPED = 'dropped'  # its `state` after new work opened the flow (`flowreopen`)
 REPORT_INPUT = 'report-input.txt'  # in the flow folder: what the report model reads
+SHOWN = 'group-report.json'  # in the flow folder: the ends that its last group report showed
 
 
 def conflicted(step):
@@ -409,6 +415,50 @@ def mark_flow(flow):
     return {'ok': True, 'flow': flow, 'sessions': found}
 
 
+def save_shown(flow, ends):
+    """Save what the group report of the flow showed. ends: {flow: `end_key`} of each flow that it showed
+    in full. It replaces the record of the report before. A flow with no folder gets none."""
+    folder = common.flow_dir(flow)
+    if folder.is_dir():
+        write_json(folder / SHOWN, {'t': now(), 'flows': ends})
+
+
+def mark_end(flow, key):
+    """`mark_flow` for a flow that still has the end `key`: True. False for a flow with another end or
+    with none: nothing changes."""
+    if end_key(load_flow(flow) or {}) != key:
+        return False
+    with edit_flow(flow) as info:
+        if end_key(info) != key:  # new work opened it meanwhile
+            return False
+        for s in flow_sessions(flow):
+            mark_session(common.state_root() / 'sessions' / s['session'])
+        info['reported'] = now()
+    return True
+
+
+def mark_group(flow):
+    """`mark-reported --flow --group`: `mark_end` for each flow that the last group report of this flow
+    showed. A flow whose lock stays held does not hold back the other ones: the error at the end names
+    it, and the same command marks it later."""
+    if load_flow(flow) is None:
+        raise FlowError(f'unknown flow: {flow}')
+    ends = common.read_dict(common.flow_dir(flow) / SHOWN).get('flows')
+    if not isinstance(ends, dict):
+        raise FlowError(f'no group report of the flow {flow} is saved: run report --flow {flow} --group '
+                        'and show its text, then run this command again')
+    marked, left, busy = [], [], []
+    for name, key in ends.items():
+        try:
+            (marked if mark_end(name, key) else left).append(name)
+        except common.LockTimeout:
+            busy.append(name)
+    if busy:
+        raise FlowError(f"another command works on {', '.join(busy)}, so it has no mark: run this "
+                        'command again')
+    return {'ok': True, 'flow': flow, 'marked': marked, 'not_marked': left}
+
+
 def mark_session(sdir):
     write_json(sdir / 'reported.json', {'t': now()})
 
@@ -417,8 +467,10 @@ def cmd_mark_reported(args):
     if bool(args.session) == bool(args.flow):
         die('give a session or --flow ID')
     if args.flow:
-        run_flow_command(mark_flow, args.flow)
+        run_flow_command(mark_group if args.group else mark_flow, args.flow)
         return
+    if args.group:
+        die('--group needs --flow ID')
     mark_session(session_dir(args.session))
     emit({'ok': True})
 
@@ -429,6 +481,9 @@ def add_parsers(sub, flow, cmd_done):
     s = sub.add_parser('mark-reported')
     s.add_argument('session', nargs='?')
     s.add_argument('--flow', help='every session of this flow')
+    s.add_argument('--group', action='store_true',
+                   help='with --flow: each flow that the last `report --group` of this flow showed, '
+                        'when it still has the same end')
     s.set_defaults(fn=cmd_mark_reported)
     s = flow.add_parser('done', help='the work of the flow is finished: its watcher ends, and '
                                      'nothing wakes its chat')

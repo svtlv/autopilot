@@ -382,7 +382,7 @@ def loss_lines(out):
 def next_text(out, sdir):
     """The `next` report as short plain text: one line per fact, the open prompt last.
 
-    The update lines are one block for the chat (`updateblock`).
+    The update lines are one block for the chat (`updateblock`). A run outside a flow has no flow.json.
     """
     sid = out['session']
     ap = 'AP'
@@ -399,7 +399,7 @@ def next_text(out, sdir):
         head.append(model_label(model))
     lines = [' · '.join(head)]
     updates = out.get('updates') or []
-    lines += updateblock.block_lines(updates)
+    lines += updateblock.block_lines(updates, flow=load_flow(out.get('flow')) is not None)
     limit = out.get('limit')
     if limit:
         lines.append(limit_line(limit))
