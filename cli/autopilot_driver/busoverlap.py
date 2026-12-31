@@ -26,7 +26,8 @@ Rules:
     first   the address of the first story         number  the number of messages to each one
     t       the time of the last message
 
-Layer: it imports `busstore` and `common`. A fault of the bus is an OSError: a caller in a flow goes on.
+Layer: it imports `busstore` and `common`. `busfacts` imports it. A fault of the bus is an OSError: a
+caller in a flow goes on.
 """
 from . import busstore, common
 

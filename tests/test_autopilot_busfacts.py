@@ -1,5 +1,5 @@
 """The facts of the driver on the message bus: the start, the stages and the end of each story, the
-live record, and the flows that a command posts for.
+live record, the compare of the changed files, and the flows that a command posts for.
 
 Each test has its own state folder. `Records` reads no Git; the classes with a real repository have
 few tests, because each Git command is a process.
@@ -23,10 +23,11 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror and the watchdog ar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import (  # noqa: E402
-    busfacts, busstore, cli, common, conductor, conductrec, epicstory, flowdone, flowreopen, flows,
-    worktree)
+    busfacts, busoverlap, busstore, cli, common, conductor, conductrec, epicstory, flowdone,
+    flowreopen, flows, worktree)
 
 FLOW = 'flow-bus'
+OTHER = 'flow-other'
 CHANNEL = str(Path('/r/.git'))  # the driver stores str(Path), so `\\` on Windows
 PR = 'https://github.com/o/r/pull/1'
 SHA = 'a' * 40
@@ -110,6 +111,10 @@ class Case(unittest.TestCase):
 
     def live(self):
         return {record['story']: record for record in busstore.live()}
+
+    def overlaps(self):
+        """The address of each overlap message in the log."""
+        return [message['to'] for message in self.facts() if message['kind'] == busstore.OVERLAP]
 
 
 class Records(Case):
@@ -357,6 +362,74 @@ class LostReads(Records):
         self.assert_end()
 
 
+class Overlap(Records):
+    """The compare after a read of the files: the story 1 of this flow, and one of another flow."""
+
+    def setUp(self):
+        super().setUp()
+        self.files = {'diff': 'docs/plans/p.md\0a.py\0', 'ls-files': ''}
+        self.git.side_effect = lambda _folder, name, *_: self.files.get(name)
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'base': 'main'}})
+        self.place = self.tmp / 'other'
+        self.place.mkdir()
+
+    def other(self, name='a.py', channel=CHANNEL, place=None, **fields):
+        """The records of the other flow, and the live record of its story 2 with one file."""
+        busstore.write_live({'flow': OTHER, 'story': '2', 'channel': channel, 'started': START_T - 9,
+                             'files': {name: START_T - 5}})
+        common.write_json(common.flow_dir(OTHER, create=True) / 'flow.json', {
+            'flow': OTHER, 'repo': str(self.repo), 'git_dir': channel, 'kind': 'complex',
+            'state': 'active', **fields,
+            'steps': {'2': {'state': 'running', 'worktree': str(place or self.place)}}})
+
+    def told(self):
+        """The addresses that get an overlap message at the next stage change."""
+        before, story = len(self.overlaps()), conductrec.story(conductrec.read(FLOW), '1')
+        self.stages('1', 'plan' if story['stage'] == 'run' else 'run')
+        self.assertEqual(self.sync(), '')
+        return self.overlaps()[before:]
+
+    def test_only_a_live_story_of_the_repository_in_another_folder_counts(self):
+        for other in ({'state': 'stopped'}, {'state': 'done'}, {'taken_over': 'flow-new'},
+                      {'channel': '/q/.git'}, {'place': self.repo}, {'name': 'docs/plans/p.md'}):
+            with self.subTest(other):
+                self.other(**other)
+                self.assertEqual(self.told(), [])
+        shutil.rmtree(common.flow_dir(OTHER))
+        self.assertEqual(self.told(), [])  # a record with no flow in this state folder
+        self.other()
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+        message = self.facts()[-1]
+        self.assertEqual((message['author'], message['channel'], message['files']),
+                         ('driver', CHANNEL, ['a.py']))
+        self.assertIn(f'{OTHER}/2 was first', message['text'])
+        self.assertEqual(self.told(), [])
+
+    def test_a_failed_git_read_compares_nothing(self):
+        self.assertEqual(self.told(), [])  # the live record has the file now
+        self.other()
+        good, self.files = self.files, {}
+        self.assertEqual(self.told(), [])
+        self.assertIn('a.py', self.live()['1']['files'])
+        self.files = good
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+
+    def test_a_story_that_ends_compares_nothing(self):
+        self.assertEqual(self.told(), [])
+        self.other()
+        self.step('1', state='done')
+        self.assertEqual((self.told(), list(self.live())), ([], ['2']))
+
+    def test_a_fault_of_the_compare_raises_nothing_and_loses_no_fact(self):
+        self.other()
+        self.stages('1', 'plan')
+        with mock.patch.object(busoverlap, 'tell', side_effect=common.LockTimeout('busy')):
+            self.assertIn('LockTimeout: busy', self.sync())
+        self.assertEqual((self.keys(), list(self.live())), (['1/1/start'], ['1', '2']))
+        self.t += 60
+        self.assertEqual(self.told(), [f'{FLOW}/1', f'{OTHER}/2'])
+
+
 class SimpleFlow(Records):
     def test_from_the_start_to_the_end(self):
         self.simple()
@@ -498,13 +571,23 @@ def git(folder, *argv):
 
 
 class Work(Case):
-    """The files, the branch and the commit, from a real repository."""
+    """The files, the branch and the commit, from a real repository: each test gets a copy of one with
+    a first commit."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.first = Path(tempfile.mkdtemp(prefix='ap-facts-')).resolve()
+        cls.addClassCleanup(shutil.rmtree, cls.first, True)
+        git(cls.first, 'init', '-q', '-b', 'main')
+        (cls.first / 'base.py').write_text('text\n', encoding='utf-8')
+        git(cls.first, 'add', '--', 'base.py')
+        git(cls.first, 'commit', '-qm', 'work')
+        cls.base = git(cls.first, 'rev-parse', 'HEAD')
 
     def setUp(self):
         super().setUp()
-        git(self.repo, 'init', '-q', '-b', 'main')
-        self.commit('base.py')
-        self.base = git(self.repo, 'rev-parse', 'HEAD')
+        shutil.copytree(self.first, self.repo, dirs_exist_ok=True)
 
     def write(self, *names):
         for name in names:
@@ -570,6 +653,30 @@ class Work(Case):
             record = self.live()['1']
             self.assertEqual((record['stage'], record['branch'], sorted(record['files'])),
                              (stage, 'story-1', sorted(names)))
+
+    def test_two_stories_with_one_common_file_get_one_overlap_message_each(self):
+        places = {sid: self.tmp / f'story-{sid}' for sid in '12'}
+        for sid, place in places.items():
+            git(self.repo, 'worktree', 'add', '-q', '-b', f'story-{sid}', str(place))
+            (place / f'own-{sid}.py').write_text('text\n', encoding='utf-8')
+        self.flow(steps={sid: {'state': 'running', 'worktree': str(place), 'base': 'main',
+                               'branch': f'story-{sid}'} for sid, place in places.items()})
+
+        def told(sid, stage):
+            """The addresses that get a message after a change of the common file and a new stage."""
+            before = len(self.overlaps())
+            (places[sid] / 'base.py').write_text(f'{stage} {sid}\n', encoding='utf-8')
+            self.t += 1
+            self.stages(sid, stage)
+            self.assertEqual(self.sync(), '')
+            return self.overlaps()[before:]
+
+        self.assertEqual(told('1', 'plan'), [])
+        self.assertEqual(told('2', 'plan'), [f'{FLOW}/1', f'{FLOW}/2'])
+        self.assertEqual(told('1', 'run'), [])
+        message = next(m for m in self.facts() if m['kind'] == busstore.OVERLAP)
+        self.assertEqual(message['text'], f'{FLOW}/1 and {FLOW}/2 change the same file: base.py. '
+                                          f'{FLOW}/1 was first')
 
     def test_an_end_fact_holds_500_names_and_the_count_of_the_rest(self):
         names = [f'f{i:03}.py' for i in range(503)]

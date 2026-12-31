@@ -106,16 +106,16 @@ conductor (stage change) ┴─► read Git ─► live record ─► compare wi
 **Files:**
 - Modify: `cli/autopilot_driver/busfacts.py`, `tests/test_autopilot_busfacts.py`, `plugin/skills/autopilot/references/driver.md`
 
-- [ ] `_live_record` also tells whether the Git read worked. With a failed read, do not compare.
-- [ ] After `sync` posts and releases the flow lock, compare each live story that got a new read.
-- [ ] The other side: each live record of the same channel with a common counted file.
-- [ ] The flow record is the truth (`find`): skip an ended or stopped story.
-- [ ] Skip a story that works in the same folder.
-- [ ] A fault of the compare raises nothing (`_fault`).
-- [ ] Update the module docstring, the "Code Layout" row and "The Message Bus" of `driver.md` (kind `overlap`, `--kind overlap`, the rules).
-- [ ] Tests with records: an ended story, another repository, the same folder, a failed Git read.
-- [ ] Test with a real repository: two stories with one common file get one overlap message each. A second stage change sends nothing.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_busfacts`: they must pass before task 3.
+- [x] `_live_record` also tells whether the Git read worked. With a failed read, do not compare.
+- [x] After `sync` posts and releases the flow lock, compare each live story that got a new read.
+- [x] The other side: each live record of the same channel with a common counted file.
+- [x] The flow record is the truth (`find`): skip an ended or stopped story.
+- [x] Skip a story that works in the same folder.
+- [x] A fault of the compare raises nothing (`_fault`).
+- [x] Update the module docstring, the "Code Layout" row and "The Message Bus" of `driver.md` (kind `overlap`, `--kind overlap`, the rules).
+- [x] Tests with records: an ended story, another repository, the same folder, a failed Git read.
+- [x] Test with a real repository: two stories with one common file get one overlap message each. A second stage change sends nothing.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot_busfacts`: they must pass before task 3.
 
 ### Task 3: The check while a session works
 
