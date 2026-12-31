@@ -13,9 +13,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from .. import common
+from .. import common, outbox
 from ..common import log_decision
-from ..sessions import write_shims
+from ..sessions import shim_files, write_shims
 
 LOSS_CHECK_S = 1.0
 
@@ -136,10 +136,10 @@ class SurviveMixin:
         """The shims are outside the state folder: write them again only when they are gone."""
         if self.run_tmp is None:
             return
-        suffix = '.cmd' if common.WINDOWS else ''
-        bindir = self.run_tmp / 'bin'
-        if not all((bindir / (name + suffix)).is_file() for name in ('fzf', 'autopilot-editor')):
-            write_shims(self.sdir, bindir)
+        bindir, bus = self.run_tmp / 'bin', self.run_tmp / outbox.FOLDER
+        bus = bus if bus.is_dir() else None  # a run with no outbox has no bus command
+        if not all((bindir / name).is_file() for name in shim_files(bus)):
+            write_shims(self.sdir, bindir, bus)
 
     def give_up_state(self, exc):
         """The state folder cannot be written again: stop the runner cleanly."""

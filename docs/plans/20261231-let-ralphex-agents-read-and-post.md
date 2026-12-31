@@ -150,27 +150,28 @@
 - Create: `cli/autopilot_driver/outbox.py`, `cli/autopilot_driver/busshim.py`
 - Modify: `cli/autopilot_driver/sessions.py` (`write_shims`), `cli/autopilot_driver/control.py` (`cmd_shim`), `cli/autopilot_driver/supervisor/survive.py` (`rewrite_shims`)
 - Create: `tests/test_autopilot_outbox.py`, `tests/test_autopilot_busshim.py`
-- Modify: `tests/test_autopilot_durable.py` (allow list of raw writes)
+- Modify: `cli/autopilot_driver/cli.py` (no short forms of the main options), `cli/autopilot_driver/decidejob.py` (`read_plain` takes a limit and a folder), `cli/autopilot_driver/gitpath.py` (`real_folder` comes from `removal.py`)
+- Modify: `tests/test_autopilot_durable.py` (allow list of raw writes), `tests/test_autopilot_launcher.py`
 
-- [ ] `outbox.py` makes `outbox/`, `outbox/req/` and `outbox/ans/`, and it takes requests with the rules of "Security".
-- [ ] Read only a regular file. A link, a FIFO or a folder gives no message and one line in the supervisor log.
-- [ ] Read 8 KB of one file at most. Refuse a larger file. Take 50 entries in one pass and remove the other ones with no read.
-- [ ] Skip the temporary files of the shim, whose names start with `.`. Accept only a request name of a fixed pattern.
-- [ ] Write each answer, digest and `new` file with an exclusive create, then rename it over the target. Delete only the entry, never the target of a link.
-- [ ] On POSIX, open each folder with no link follow and work relative to the descriptor. On Windows, refuse a folder that is a link or a reparse point.
-- [ ] `write_shims` adds `autopilot-bus` when it gets an outbox. The shim holds the outbox path and no session path.
-- [ ] Write the POSIX shim on each system, with LF line ends and forward slashes for Git Bash. Also write `autopilot-bus.cmd` on Windows.
-- [ ] The `.cmd` shim adds a flag that refuses a text argument.
-- [ ] `busshim.py` accepts only `who`, `read [--search [TEXT]] [--all]` and `say [--to ADDRESS] [TEXT]`.
-- [ ] With no text, `say` and `--search` read standard input. Refuse a terminal as input, and read 8 KB at most.
-- [ ] `cli.main` cuts the arguments at `--`, and `_shim` adds them back with no `--`. So `busshim.py` takes the next argument after `say [--to ADDRESS]` or `--search` as the text, also when it starts with `-`.
-- [ ] Write a request as a temporary file, then rename it. Wait 10 seconds for the answer, as the answer to question 9 says.
-- [ ] Remove the answer file only after you print the answer. This tells the supervisor that the agent got it. After a timeout, leave an answer file that comes later.
-- [ ] When the request cannot be written, `who` and `read` print the digest. `say` and search say that this agent is read-only.
-- [ ] Tests: a link to a file outside, a FIFO, a folder, a large file, 51 entries, a linked answer target and a swapped `req` folder. Nothing outside the outbox changes.
-- [ ] Tests: the POSIX shim text on each system, the Windows `.cmd` text, standard input, the timeout and the read-only path.
-- [ ] Tests: through `cli.main`, `say` and `--search` take a text that starts with `-`, with and without `--` before it.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2`. All tests must pass before Task 4.
+- [x] `outbox.py` makes `outbox/`, `outbox/req/` and `outbox/ans/`, and it takes requests with the rules of "Security".
+- [x] Read only a regular file. A link, a FIFO or a folder gives no message and one line in the supervisor log.
+- [x] Read 8 KB of one file at most. Refuse a larger file. Take 50 entries in one pass and remove the other ones with no read.
+- [x] Skip the temporary files of the shim, whose names start with `.`. Accept only a request name of a fixed pattern.
+- [x] Write each answer, digest and `new` file with an exclusive create, then rename it over the target. Delete only the entry, never the target of a link.
+- [x] On POSIX, open each folder with no link follow and work relative to the descriptor. On Windows, refuse a folder that is a link or a reparse point.
+- [x] `write_shims` adds `autopilot-bus` when it gets an outbox. The shim holds the outbox path and no session path.
+- [x] Write the POSIX shim on each system, with LF line ends and forward slashes for Git Bash. Also write `autopilot-bus.cmd` on Windows.
+- [x] The `.cmd` shim adds a flag that refuses a text argument.
+- [x] `busshim.py` accepts only `who`, `read [--search [TEXT]] [--all]` and `say [--to ADDRESS] [TEXT]`.
+- [x] With no text, `say` and `--search` read standard input. Refuse a terminal as input, and read 8 KB at most.
+- [x] `cli.main` cuts the arguments at `--`, and `_shim` adds them back with no `--`. So `busshim.py` takes the next argument after `say [--to ADDRESS]` or `--search` as the text, also when it starts with `-`.
+- [x] Write a request as a temporary file, then rename it. Wait 10 seconds for the answer, as the answer to question 9 says.
+- [x] Remove the answer file only after you print the answer. This tells the supervisor that the agent got it. After a timeout, leave an answer file that comes later.
+- [x] When the request cannot be written, `who` and `read` print the digest. `say` and search say that this agent is read-only.
+- [x] Tests: a link to a file outside, a FIFO, a folder, a large file, 51 entries, a linked answer target and a swapped `req` folder. Nothing outside the outbox changes.
+- [x] Tests: the POSIX shim text on each system, the Windows `.cmd` text, standard input, the timeout and the read-only path.
+- [x] Tests: through `cli.main`, `say` and `--search` take a text that starts with `-`, with and without `--` before it.
+- [x] Run `python3 scripts/run_tests.py` and `python3 -m unittest tests.test_autopilot tests.test_autopilot_mirror tests.test_autopilot_v2`. All tests must pass before Task 4.
 
 ### Task 4: Let the supervisor serve the outbox
 

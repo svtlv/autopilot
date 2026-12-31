@@ -11,8 +11,8 @@ import time
 from pathlib import Path
 
 from . import (
-    account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
-    retry, uncommitted)
+    account, busshim, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog,
+    resumematch, retry, uncommitted)
 from .common import (
     die, emit, log_decision, now, read_dict, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
@@ -40,6 +40,7 @@ ENDED = ('done', 'failed', 'stopped')  # the statuses of a session that ended
 NO_REVIEW = '--external-review-tool=none'  # the runner flag that skips the external code review
 REVIEW_ONLY = '--review'  # the runner flag that skips the tasks and keeps the plan in place
 SKIPPED_REVIEW = 'skipped the external code review for this run'
+RUNNER_SHIMS = ('fzf', 'autopilot-editor')  # the shims that the runner itself starts
 
 
 def session_lost(st):
@@ -136,12 +137,24 @@ def require_setup(flow, cli_args):
         gate.require_ready(repo, cli_args)
 
 
-def write_shims(sdir, bindir):
+def shim_files(outbox=None):
+    """The names of the files that `write_shims` makes."""
+    suffix = '.cmd' if common.WINDOWS else ''
+    return [name + suffix for name in RUNNER_SHIMS] + (busshim.file_names() if outbox else [])
+
+
+def write_shims(sdir, bindir, outbox=None):
     """The fzf and editor shims of a runner, in bindir. Each one holds the session folder in
-    its own text, so the runner environment never names it."""
+    its own text, so the runner environment never names it. outbox: the outbox folder of the run, for
+    the command `autopilot-bus` of its agents. That shim holds this folder and no session path."""
     bindir = common.make_dirs(bindir)
     py, me = sys.executable, str(SCRIPT)
-    for name in ('fzf', 'autopilot-editor'):
+    if outbox:
+        call = [py, '-X', 'utf8', me, '_shim', busshim.NAME, str(outbox)]
+        for name, text in busshim.shims(call).items():
+            common.write_text_atomic(bindir / name, text)
+            (bindir / name).chmod(0o755)
+    for name in RUNNER_SHIMS:
         if common.WINDOWS:
             common.write_text_atomic(bindir / f'{name}.cmd',
                                      f'@echo off\r\n@"{py}" -X utf8 "{me}" _shim {name} '
