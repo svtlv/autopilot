@@ -58,6 +58,24 @@ A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
 
+## What Is New in 2.27.1
+
+Version 2.27.1 comes with a change of the driver. A failed notification of ralphex prints a
+warning with the request URL, and this URL can be a webhook URL or hold the bot token. The
+driver now writes `[hidden]` in place of the notification secrets when it reads the runner
+output. It does not hide a very short value, or a plain word that a line shows without its
+full URL.
+
+```
+runner output ─► secret filter ─► output.log, events, failure reasons, reports, diagnosis text
+```
+**Note:** all runner text goes through the filter first, so each later reader gets clean text.
+
+The filter is in the CLI, so it needs CLI 1.5.0. The minimum CLI version of the plugin stays
+1.1.0. An older CLI does not hide these secrets. A secret that an old log already holds stays
+there, so change that secret. The rules are in "Secrets in Runner Output" of
+`skills/autopilot/references/driver.md`.
+
 ## What Is New in 2.27.0
 
 Version 2.27.0 makes the chat only a relay. In a flow, the chat runs an `AP` command, shows
@@ -1625,7 +1643,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.27.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.27.1) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands
