@@ -28,7 +28,7 @@ from pathlib import Path
 
 from . import common, conductpr, design, epicexplain, flows, layout, plancheck, simplestory
 from .common import one_line
-from .epicexplain import cell, link
+from .epicexplain import cell, count, link
 from .place import plan_heading, run_work
 
 EXPLAIN = 'plan-explain-{}.md'  # one file for each round (`mirror.NUMBERED` has the same form)
@@ -155,10 +155,6 @@ def listed(names, limit):
                                                               else '')
 
 
-def count(number, word):
-    return f'{number} {word}' + ('' if number == 1 else 's')
-
-
 def task_rows(tasks, rel):
     rows = ['| Task | Title | Files | Steps |', '|---|---|---|---|']
     for task in tasks:
@@ -195,9 +191,9 @@ def check_rows(tasks):
 
 def decision_rows(flow):
     """The decisions of the flow and of its plan sessions that the user did not make, with the
-    notes of the driver. `epicexplain.decision_rows` reads the log of an epic and of its design
+    notes of the driver. `epicexplain.decision_lines` reads the log of an epic and of its design
     sessions, so it has none of a plan session."""
-    rows = [epicexplain.choice_row(what, by, why) for _t, what, by, why in
+    rows = [epicexplain.choice_row(what, by, why) for _t, what, by, why, _others in
             epicexplain.logged_choices(flow, is_plan_session, NOT_CHOICES)]
     return (['| Decision | By | Why |', '|---|---|---|'] + rows) if rows else []
 

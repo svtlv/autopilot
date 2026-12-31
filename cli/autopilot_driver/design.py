@@ -98,8 +98,9 @@ def parse_steps(text):
 
     Each step: id (lower case), keyword (Story or Step), title, line, depends_on (a list,
     or None when the line is missing or unreadable), done_when, why and owner_sees (None when
-    missing), fields (the number of lines of each field) and scope (the rest of the step section,
-    with the lines of OWNER_FIELDS). The problems name no missing owner field: see owner_problems.
+    missing), fields (the number of lines of each field), scope (the rest of the step section,
+    with the lines of OWNER_FIELDS) and work (the scope with no line of a field). The problems
+    name no missing owner field: see owner_problems.
     """
     lines = text.replace('\r\n', '\n').split('\n')
     steps, problems, step, field = [], [], None, None
@@ -110,7 +111,7 @@ def parse_steps(text):
             if m:
                 step = {'id': m.group(2).lower(), 'keyword': m.group(1), 'title': m.group(3),
                         'line': number, 'depends_on': None, 'done_when': None, 'why': None,
-                        'owner_sees': None, 'scope': [], 'fields': {}}
+                        'owner_sees': None, 'scope': [], 'work': [], 'fields': {}}
                 steps.append(step)
                 continue
             step = None
@@ -142,6 +143,7 @@ def parse_steps(text):
             continue
         field = None
         step['scope'].append(line)
+        step['work'].append(line)
     for step in steps:
         label = f"{step['keyword']} {step['id']}"
         problems += [twice(label, name, count) for name, count in step['fields'].items()
@@ -160,7 +162,8 @@ def parse_steps(text):
         if not step['done_when']:
             problems.append(f'{label} has no **Done when:** line: add one "**Done when:** '
                             '<a result someone can check>" line to the step')
-        step['scope'] = '\n'.join(step['scope']).strip('\n')
+        for key in ('scope', 'work'):
+            step[key] = '\n'.join(step[key]).strip('\n')
     return steps, problems
 
 

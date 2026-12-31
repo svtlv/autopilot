@@ -110,14 +110,14 @@ Test rule (c9), for each task and each review fix:
 - Modify: `cli/autopilot_driver/epicexplain.py`, `cli/autopilot_driver/mirror.py`
 - Modify: `tests/test_autopilot_epic_explain.py`
 
-- [ ] Replace the short form. Print the goal, the non-goals, "Today" and "Target architecture" in full, with its diagram and Note.
-- [ ] For each story, print what it changes, why, what the owner will see, and when it is done.
-- [ ] Print the order of the stories and what runs in parallel.
-- [ ] Print each open question with its proposed default and the effect. Print each decision made without the user, with alternatives and reason.
-- [ ] Print the risks and the actions of the owner. A missing part gives one fixed line.
-- [ ] Add "What changed since the text that you saw": the changed, new and removed parts, with a few changed lines. Compare with `epic-seen.md` (add it to `mirror.MIRRORED`).
-- [ ] Write tests: each part above for a test epic; a second revision names its changes; no seen copy gives no change part.
-- [ ] Run the unit run.
+- [x] Replace the short form. Print the goal, the non-goals, "Today" and "Target architecture" in full, with its diagram and Note.
+- [x] For each story, print what it changes, why, what the owner will see, and when it is done.
+- [x] Print the order of the stories and what runs in parallel.
+- [x] Print each open question with its proposed default and the effect. Print each decision made without the user, with alternatives and reason.
+- [x] Print the risks and the actions of the owner. A missing part gives one fixed line.
+- [x] Add "What changed since the text that you saw": the changed, new and removed parts, with a few changed lines. Compare with `epic-seen.md` (add it to `mirror.MIRRORED`).
+- [x] Write tests: each part above for a test epic; a second revision names its changes; no seen copy gives no change part.
+- [x] Run the unit run.
 
 ### Task 3: The full explanation of a SIMPLE plan and of a draft
 
