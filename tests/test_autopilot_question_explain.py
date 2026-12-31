@@ -204,7 +204,8 @@ class UncheckedRevision(TextCase, epics.ConductCase):
                 break
             self.assertIsNone(self.step())
         self.assertEqual((self.started, len(self.reviews())), ([epics.EPIC], 1))
-        self.assertEqual(self.record()['check']['blob'], design.blob_hash(NEW_EPIC.encode()))
+        epic = (self.repo / epics.EPIC).read_bytes()  # CRLF on Windows
+        self.assertEqual(self.record()['check']['blob'], design.blob_hash(epic))
 
     def test_an_epic_that_is_gone_before_its_question_asks_the_owner(self):
         path = self.epic()
@@ -248,12 +249,14 @@ class DraftQuestion(TextCase, epics.ConductCase):
     def test_the_question_explains_the_draft_and_keeps_its_format_problems(self):
         qid, path = self.asked()
         self.assert_describes(qid, path)
+        link = f'[Read the full epic draft](<{path.as_posix()}>).'
+        problems = (self.sdir / 'draft-problems.md').resolve()  # macOS: /var is /private/var
         for _ in range(2):
             explained, form = self.show(qid)
-            for part in (qexplain.INTRO, LAST, f'[Read the full epic draft](<{path}>).'):
+            for part in (qexplain.INTRO, LAST, link):
                 self.assertIn(part, explained)
             self.assertNotIn(qexplain.EDITED, explained)
-            self.assertIn(f"\nDetails: {self.sdir / 'draft-problems.md'}\n", form)
+            self.assertIn(f'\nDetails: {problems}\n', form)
 
     def test_with_no_file_to_edit_the_source_is_the_draft_of_the_runner(self):
         qid, path = self.asked(edited_file=None)
@@ -340,7 +343,7 @@ class ImplementQuestion(TextCase, plans.DecideCase):
     def test_a_changed_plan_gives_a_new_explanation_in_the_same_question(self):
         self.news()
         self.show(self.qid)
-        self.path.write_text(NEW_PLAN, encoding='utf-8')
+        self.path.write_bytes(NEW_PLAN.encode())  # LF on each system: the round copy keeps the bytes
         self.assertEqual(self.parts(flowwatch.qshow.plain_form(questions.view(
             self.record_of(self.qid), []), None))[0], qsource.CHANGED.format(self.path))
         self.passes(1)
