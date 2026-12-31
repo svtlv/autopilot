@@ -435,6 +435,20 @@ class Work(Case):
                          ('merged', 'story-1', head, 0))
         self.assertEqual(sorted(end['files']), ['done.py', 'later.py', 'naïve.py'])
 
+    def test_the_live_board_after_each_stage_change(self):
+        git(self.repo, 'switch', '-qc', 'story-1')
+        self.flow(steps={'1': {'state': 'running', 'worktree': str(self.repo), 'branch': 'story-1',
+                               'base': 'main', 'forked_from': self.base}})
+        names = []
+        for stage in ('plan', 'run', 'ran', 'ci', 'merge'):  # each stage of an epic story
+            names.append(f'{stage}.py')
+            self.write(names[-1])
+            self.stages('1', stage)
+            self.sync()
+            record = self.live()['1']
+            self.assertEqual((record['stage'], record['branch'], sorted(record['files'])),
+                             (stage, 'story-1', sorted(names)))
+
     def test_an_end_fact_holds_500_names_and_the_count_of_the_rest(self):
         names = [f'f{i:03}.py' for i in range(503)]
         with mock.patch.object(busfacts, '_own_files', return_value=names):

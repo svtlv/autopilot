@@ -190,9 +190,18 @@ AP bus (catch-up)┘          │                             bus/live/*.json  �
 
 ### Task 6: Verify acceptance criteria
 
-- [ ] Check each item of "Done when" of Story 1 against a test.
-- [ ] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again.
-- [ ] Run `python3 scripts/validate_plugins.py`.
+- [x] Check each item of "Done when" of Story 1 against a test.
+- [x] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again.
+- [x] Run `python3 scripts/validate_plugins.py`.
+
+| Item of "Done when" | Test |
+|---|---|
+| Two flows end, also with a read-only bus | `test_autopilot_bus_scenario`: `GoodBus`, `BusWithAProblem` |
+| `--search <file>` names the story, branch, request and commit | `GoodBus`, `test_autopilot_buscli.Messages` |
+| The posts of `say` and `say --to` show in `AP bus` | `GoodBus`, `test_autopilot_buscli.Say` |
+| `who` names each live story with its stage, branch and files, and no ended story | `GoodBus`, `test_autopilot_buscli.Who` |
+| The live board holds these values after each stage change | `test_autopilot_busfacts.Work.test_the_live_board_after_each_stage_change` (new in this task) |
+| A damaged line is skipped, the next lines show, and `doctor` reports it | `GoodBus`, `test_autopilot_busstore`: `Log`, `Doctor` |
 
 ### Task 7: Update documentation
 
