@@ -24,7 +24,8 @@ Rules:
 - The base is the local branch or its copy of the remote: the one that leaves fewer commits. The epic
   gate merges the base of the remote, and an older local branch would count the commits of others.
 
-Layer: it imports `common`, `flows`, `place` and `steps`. `flowclean`, `flowcmd` and `report` import it.
+Layer: it imports `common`, `flows`, `place` and `steps`. `flowclean`, `flowcmd`, `report` and
+`reportinput` import it.
 """
 from . import common, flows, place, steps
 
@@ -47,8 +48,10 @@ def work_of(info):
     return branch, base
 
 
-def read(repo, branch, base, remote=None):
-    """{branch, base, commits, diffstat} as Git has it now, or None with no answer or no commit."""
+def nearest(repo, branch, base, remote=None):
+    """(commits, ref): how many commits the branch has over its base, and which ref of the base counts:
+    the local branch or its copy of the remote, the one that leaves fewer commits. None with no answer
+    or no commit."""
     if not (branch and base) or branch == base:
         return None
     counts, tracking = [], f"refs/remotes/{remote or 'origin'}/{base}"
@@ -60,9 +63,15 @@ def read(repo, branch, base, remote=None):
                 counts.append((int(out), ref))
             elif ref == tracking:  # merged on the remote: an older local base counts too much
                 return None
-    if not counts:
+    return min(counts, key=lambda found: found[0]) if counts else None
+
+
+def read(repo, branch, base, remote=None):
+    """{branch, base, commits, diffstat} as Git has it now, or None with no answer or no commit."""
+    found = nearest(repo, branch, base, remote)
+    if found is None:
         return None
-    commits, ref = min(counts, key=lambda found: found[0])
+    commits, ref = found
     code, stat = common.run_quiet(['git', 'diff', '--shortstat', f'{ref}...{branch}', '--'],
                                   cwd=repo, stderr=False)
     return {'branch': branch, 'base': base, 'commits': commits,
