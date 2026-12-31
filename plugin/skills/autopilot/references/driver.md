@@ -5786,6 +5786,8 @@ Rules of the facts:
 - The result of an end is `merged`, `failed`, `blocked`, `stopped`, `ended`, or
   `done` and `incomplete` for a SIMPLE flow (`busfacts.result_of`). A paused story
   stays live. So does a blocked story while a decision works on its conflict.
+- A takeover (`taken_over`) ends each open story of the old flow with `stopped`, also when
+  this flow is paused: no command resumes it. The new flow posts its own start.
 - A story of an ended conductor record stays ended. A new question opens only
   `flow.json` (`flowdone.reopen`), so it gives no new start.
 - A story that starts again gets a new cycle: a start fact, its stage facts and a new

@@ -305,6 +305,15 @@ class StopAndPause(Records):
             self.change(state=state)
             self.assertEqual((self.new_keys(), list(self.live())), ([], ['1']), state)
 
+    def test_a_takeover_of_a_paused_flow_ends_the_story(self):
+        self.change(state='paused')
+        self.assertEqual(self.new_keys(), [])
+        self.change(taken_over='flow-new')  # `rebuild.mark_taken`: the state stays `paused`
+        self.assertEqual((self.new_keys(), self.live()), (['1/1/end'], {}))
+        self.assertEqual(self.facts()[-1]['result'], 'stopped')
+        self.assertEqual(busfacts.ending(FLOW, '1')['result'], 'stopped')
+        self.assertEqual(self.new_keys(), [])
+
 
 class LostReads(Records):
     """A story whose Git reads gave the values one time, and give them no more."""

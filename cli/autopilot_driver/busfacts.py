@@ -80,7 +80,8 @@ def result_of(info, record, story):
     works on its merge conflict). info: flow.json; record: conductor.json or None; story: its id."""
     state, conductor = info.get('state'), (record or {}).get('state')
     final = conductor in conductrec.FINAL  # `flowdone.reopen` opens the flow only, not the record
-    stopped = STOPPED in (state, conductor) \
+    # a takeover (`flow rebuild`) leaves the state `paused`, and nothing resumes this flow again
+    stopped = STOPPED in (state, conductor) or bool(info.get('taken_over')) \
         or state == 'stopping' and not (info.get('stop') or {}).get('after_task')
     if simplestory.is_virtual(info, story):
         if stopped:
