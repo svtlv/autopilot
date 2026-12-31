@@ -1,5 +1,5 @@
 """The store of the message bus: month files, the folder, the secret filter, damaged lines, the live
-board and the health."""
+board, the health and what `doctor` says about it."""
 import json
 import os
 from pathlib import Path
@@ -17,6 +17,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'cli'))
 from autopilot_driver import busstore, common, templates  # noqa: E402
+import test_autopilot_gate as gate_tests  # noqa: E402  (no test runs twice)
 
 DECEMBER = time.mktime((2026, 12, 31, 23, 0, 0, 0, 0, -1))
 JANUARY = time.mktime((2027, 1, 1, 1, 0, 0, 0, 0, -1))
@@ -368,6 +369,88 @@ class Health(BusCase):
     def test_it_never_raises(self):
         with mock.patch.object(busstore, '_place', side_effect=RuntimeError('no home')):
             self.assertIn('no home', busstore.health()['write_problem'])
+
+
+class Doctor(gate_tests.DoctorCase):
+    """The field `bus` of `doctor --json` and its warnings, in a repository that is ready."""
+
+    def setUp(self):
+        super().setUp()
+        self.direct()
+        self.write(self.repo / '.ralphex/.gitignore', '*\n')  # else a warning that is not ours
+        self.config, self.bus = self.tmp / 'autopilot.config', self.tmp / 'state/bus'
+
+    def post(self):
+        return busstore.post({'channel': '/r/.git', 'author': 'owner', 'kind': 'message',
+                              'text': 'I do this'})
+
+    def assert_bus(self, warnings=(), **fields):
+        """The report has these fields of `bus` and one warning with each text of warnings. The
+        setup stays ready in each case."""
+        report = self.report()
+        self.assertEqual(report['bus'], {'folder': str(self.bus), 'write_problem': None,
+                                         'dir_problem': None, 'damaged': {}, **fields})
+        self.assertEqual(len(report['warnings']), len(warnings), report['warnings'])
+        for line, text in zip(report['warnings'], warnings):
+            self.assertTrue(line.startswith('message bus: '), line)
+            self.assertIn(text, line)
+        self.assertEqual((report['setup_incomplete'], report['setup_gate']['required'],
+                          self.optional(report), report['setup_case']),
+                         ([], [], ['notifications'], 'ready'))
+
+    def test_a_good_folder_gives_no_warning(self):
+        self.assert_bus()
+        self.assertFalse(self.bus.exists(), 'doctor made the bus folder')
+        self.post()
+        self.assert_bus()
+
+    def test_a_bus_section_of_the_user_config_changes_only_the_bus(self):
+        self.write(self.config, '# my config\n')
+        before = self.report()
+        self.bus = self.tmp / 'shared'
+        self.write(self.config, f'[bus]\ndir = {self.bus}\n')
+        after = self.report()
+        self.assertEqual(after.pop('bus')['folder'], str(self.bus))
+        del before['bus']
+        self.assertEqual(after, before)
+        self.assert_bus()
+
+    def test_a_folder_that_is_a_file(self):
+        self.bus = self.write(self.tmp / 'file', 'x')
+        self.write(self.config, f'[bus]\ndir = {self.bus}\n')
+        problem = f'{self.bus} is not a folder'
+        self.assert_bus([problem], write_problem=problem)
+
+    @unittest.skipIf(ROOT_USER or not POSIX, 'root and Windows can write in this folder')
+    def test_a_read_only_folder(self):
+        self.post()
+        os.chmod(self.bus, 0o500)
+        self.addCleanup(os.chmod, self.bus, 0o700)
+        problem = f'the driver has no right to write in {self.bus}'
+        self.assert_bus([problem], write_problem=problem)
+
+    def test_a_dir_that_is_not_used(self):
+        self.write(self.config, '[bus]\ndir = shared/bus\n')
+        problem = f'[bus] dir in {self.config} is not an absolute path, so it is not used'
+        self.assert_bus([problem], dir_problem=problem)
+
+    def test_damaged_lines_give_one_warning_and_no_text_of_a_line(self):
+        self.post()
+        month = next(self.bus.glob('*.jsonl')).name
+        for name, text in (('2026-01.jsonl', f'{TOKEN}\n{TOKEN}\n'), (month, f'{TOKEN}\n')):
+            with open(self.bus / name, 'a', encoding='utf-8') as fh:
+                fh.write(text)
+        self.assert_bus([f'damaged lines in {self.bus}: 2026-01.jsonl (2), {month} (1)'],
+                        damaged={'2026-01.jsonl': 2, month: 1})
+        self.assertNotIn(TOKEN, json.dumps(self.report()))
+
+    def test_two_problems_give_two_warnings(self):
+        self.write(self.config, '[bus]\ndir = shared/bus\n')
+        self.write(self.bus, 'x')
+        self.assert_bus(['is not a folder', 'is not an absolute path'],
+                        write_problem=f'{self.bus} is not a folder',
+                        dir_problem=f'[bus] dir in {self.config} is not an absolute path, so it is '
+                                    'not used')
 
 
 if __name__ == '__main__':

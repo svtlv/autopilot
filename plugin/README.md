@@ -1404,7 +1404,7 @@ The entry file of the CLI is a thin file. The code lives in the package
 (a test checks the limit, Python 3.9 syntax and standard-library imports).
 The launchers `autopilot` (POSIX) and `autopilot.cmd` (Windows) find
 Python 3.9 or newer and run the entry file; `autopilot --version` prints the
-version of the CLI (`data/VERSION`, now `1.4.0`), which is separate from the
+version of the CLI (`data/VERSION`, now `1.5.0`), which is separate from the
 version of the plugin. `autopilot guide` lists the long texts of the CLI;
 `autopilot guide decision-model` and `autopilot guide design-format` print them.
 The CLI runs from a copy of `cli/` alone.
@@ -1628,7 +1628,7 @@ as it was.
 **Status:** the plugin (2.27.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
-release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands
+release (tag `v1.5.0`): the Homebrew cask and the install scripts. The commands
 to install the CLI, the plugin and the dependencies are in the
 [README of the repository](../README.md#install).
 

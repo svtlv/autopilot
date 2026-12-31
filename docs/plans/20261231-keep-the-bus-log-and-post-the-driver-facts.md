@@ -168,10 +168,10 @@ AP bus (catch-up)┘          │                             bus/live/*.json  �
 - Create: `docs/releases/v1.5.0.md`
 - Modify: `tests/test_autopilot_busstore.py`
 
-- [ ] `doctor` gets the field `bus` from `busstore.health()`. A write problem, a bad `dir` value or a damaged line adds one line to `warnings`. It adds nothing to `setup_incomplete`.
-- [ ] Set `data/VERSION` to `1.5.0`. Write the release notes for the owner. The plugin range `<2.0.0` stays.
-- [ ] Tests: `doctor --json` with a good folder, a read-only folder and a damaged line. A `[bus]` section in the user config gives no other warning.
-- [ ] Run `python3 scripts/run_tests.py`: it must pass before task 5.
+- [x] `doctor` gets the field `bus` from `busstore.health()`. A write problem, a bad `dir` value or a damaged line adds one line to `warnings`. It adds nothing to `setup_incomplete`.
+- [x] Set `data/VERSION` to `1.5.0`. Write the release notes for the owner. The plugin range `<2.0.0` stays.
+- [x] Tests: `doctor --json` with a good folder, a read-only folder and a damaged line. A `[bus]` section in the user config gives no other warning.
+- [x] Run `python3 scripts/run_tests.py`: it must pass before task 5.
 
 ### Task 5: Two flows from start to end
 

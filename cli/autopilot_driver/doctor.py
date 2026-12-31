@@ -6,8 +6,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from . import (capabilities, classifier, common, configchanges, configvalid, gate, jobs, notify,
-               resumematch, retry, sleepguard, tools, wake, watchdog)
+from . import (busstore, capabilities, classifier, common, configchanges, configvalid, gate, jobs,
+               notify, resumematch, retry, sleepguard, tools, wake, watchdog)
 from .patterns import ROUTER_SOURCES_MIN
 from .common import detect_host, die, emit, ROUTER, state_root, WRAPPER_VERSION
 from .findcli import find_cli
@@ -293,6 +293,22 @@ def limit_lines(repo):
              for key, (_number, label) in values.items() if key not in retry.EFFECTIVE])
 
 
+def bus_lines(bus):
+    """The warnings about the message bus, from `busstore.health`: one line for each kind of problem.
+    The bus is help only, so none of them is a setup item."""
+    lines = []
+    if bus['write_problem']:
+        lines.append(f"message bus: {bus['write_problem']}. No flow stops for this, but messages can "
+                     'be missing: correct it, or set another folder in [bus] dir of the user config')
+    if bus['dir_problem']:
+        lines.append(f"message bus: {bus['dir_problem']}: correct the user config")
+    if bus['damaged']:
+        files = ', '.join(f'{name} ({count})' for name, count in bus['damaged'].items())
+        lines.append(f"message bus: damaged lines in {bus['folder']}: {files}. Autopilot skips them "
+                     'and shows each other message; you can remove them by hand')
+    return lines
+
+
 def wrapper_problems(repo, cfg):
     """(setup lines, warnings) about the Codex wrapper.
 
@@ -531,6 +547,7 @@ def cmd_doctor(args):
         warnings += resumematch.setting_warnings(
             repo, cfg, executor, capabilities.base_command(cfg.get('claude_command')))
     info['state_dir'] = str(state_root())
+    info['bus'] = busstore.health()
     if info['host']['network_disabled']:
         incomplete.append('the shell runs in a sandbox without network: run autopilot '
                           'commands with full access (outside the sandbox)')
@@ -555,7 +572,7 @@ def cmd_doctor(args):
     info['notify'] = notify.state(repo, cpaths)
     info['readable_secret_files'] = gate.readable_secret_files(repo)
     limit_warnings, limit_notes = limit_lines(repo)
-    info['warnings'] = warnings + limit_warnings + [
+    info['warnings'] = warnings + limit_warnings + bus_lines(info['bus']) + [
         f'{path} holds a secret that other users of this computer can read: run chmod 600 '
         f'{shlex.quote(path)}' for path in info['readable_secret_files']]
     info['notes'] = resumematch.model_notes(cfg) + limit_notes  # to know, with nothing to change
