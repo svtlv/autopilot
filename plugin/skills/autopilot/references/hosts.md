@@ -185,15 +185,16 @@ AP question shown <qid> --nudge ─► push notification ─► (Claude Code) ba
 the last part of the last message. The turn ends right after it.
 
 1. Run `AP question shown <qid> --nudge`. Add `--notify` when the host has
-   no push tool. The timer starts and the driver prints the final `text`.
+   no push tool. The timer starts and the driver prints the final `text`. When the
+   host cuts a long output, read the rest first.
 2. Send a push notification for each shown question and each re-post:
    `PushNotification` or the host's equal. Without such a tool, `--notify`
    in step 1 did it. A timed question that is not in the queue (an agent
    timer) uses `AP notify --text T`.
 3. Claude Code: start `AP flow next --flow <flow>` in the background
    ("Waking the chat after a question" below).
-4. Write the `text` as the last part of the last message, after every tool
-   call. Nothing follows it: no tool call, no other sentence, no second
+4. Write the full `text`, unchanged, as the last part of the last message, after
+   every tool call. Nothing follows it: no tool call, no other sentence, no second
    question. End the turn at once.
 
 Rules:
@@ -211,11 +212,11 @@ Rules:
 - Show every head that `flow next` gives, also a `REPLAY`. A head that was
   never shown comes back with `NOT SHOWN`. A head with no reply comes back
   once with `REPOST`.
-- Never answer a shown or critical question `--by agent` without showing it.
+- Never answer a queue question `--by agent` without showing it.
   One exception: a pure duplicate that the latest message of the user
   already answers. Then give the reason with `--reason`, so the log keeps it.
-  The driver warns when an agent answers a critical question that was never
-  shown.
+  The driver warns when an agent answers a critical question or a draft that
+  was never shown.
 - Read the reply with `AP question answer <qid> --reply "<reply>"`. A
   reply that is not an option, a number or a known word comes back with
   `understood: false` and the form again. Ask once more.

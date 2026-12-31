@@ -203,16 +203,16 @@ Test rule (c9), for each task and each review fix:
 - Modify: both `plugin.json` files, `metadata.version` of each `SKILL.md`, `README.md`, `plugin/README.md`
 - Modify: `tests/test_plugin_contract.py`, `tests/test_plugin_find_cli.py`
 
-- [ ] A question: run `AP question shown`, show the full `text` unchanged, relay the reply. When the host cuts the output, read the rest first.
-- [ ] Remove the trivial judgement, "Critical or Trivial" for a flow, each explanation of the chat and each "short form".
-- [ ] Remove the 1 to 3 sentences below the update block of a flow.
-- [ ] Remove "A `complete` epic". Say that the owner merges the request and handles a later conflict.
-- [ ] End of a flow (c4): run the command that the line names, show all reports in full, then mark each shown flow.
-- [ ] `mark-reported --group` is new in CLI 1.4.0. Put `AP --version` and 1.4.0 before this instruction in the same section. Add the option to the `REPORT` pattern of `tests/test_plugin_find_cli.py`, with a good case and a bad case.
-- [ ] In `plugin/README.md`, row "The flow is `done`": remove the sentence that the chat corrects a conflict or a failed check. Say that the owner handles it.
-- [ ] With a CLI older than 1.4.0: show the text of the question, give the upgrade step, and do no manual work.
-- [ ] Set the next free plugin version (2.27.0 when no other merge takes it), with a "What Is New" part.
-- [ ] Run the unit run and `python3 -m unittest tests.test_plugin_calls_cli tests.test_plugin_contract`.
+- [x] A question: run `AP question shown`, show the full `text` unchanged, relay the reply. When the host cuts the output, read the rest first.
+- [x] Remove the trivial judgement, "Critical or Trivial" for a flow, each explanation of the chat and each "short form".
+- [x] Remove the 1 to 3 sentences below the update block of a flow.
+- [x] Remove "A `complete` epic". Say that the owner merges the request and handles a later conflict.
+- [x] End of a flow (c4): run the command that the line names, show all reports in full, then mark each shown flow.
+- [x] `mark-reported --group` is new in CLI 1.4.0. Put `AP --version` and 1.4.0 before this instruction in the same section. Add the option to the `REPORT` pattern of `tests/test_plugin_find_cli.py`, with a good case and a bad case.
+- [x] In `plugin/README.md`, row "The flow is `done`": remove the sentence that the chat corrects a conflict or a failed check. Say that the owner handles it.
+- [x] With a CLI older than 1.4.0: show the text of the question, give the upgrade step, and do no manual work.
+- [x] Set the next free plugin version (2.27.0 when no other merge takes it), with a "What Is New" part.
+- [x] Run the unit run and `python3 -m unittest tests.test_plugin_calls_cli tests.test_plugin_contract`.
 
 ### Task 8: Recovery and control follow the same rule in a flow
 

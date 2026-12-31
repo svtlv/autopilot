@@ -1,8 +1,8 @@
 # Response Times
 
 Every question autopilot asks has a recommended answer and a response time.
-Trivial questions get the recommendation at once. When the time of a
-critical question passes without a reply, the recommendation is taken,
+In a flow, the driver selects the questions for the user, and the chat relays each one.
+When the time of a question passes without a reply, the recommendation is taken,
 logged and the work continues. The time matches how long a careful answer takes
 and how costly a wrong default is.
 
@@ -30,6 +30,10 @@ question whose own key is `never`, such as `draft = never`.
 
 ## Critical or Trivial
 
+This part is for the chat of a run or a plan with no flow. In a flow, the chat never
+judges a question: a decision model answers the routine ones, and `flow next` gives each
+other one to the chat ("Relay a Question" in `orchestrator.md`).
+
 Ask the user only the critical questions. Answer the trivial ones at once
 with the recommendation, so the flow does not stop on each small choice.
 
@@ -54,11 +58,7 @@ critical prompt waits for the user.
 | Free text without a safe default, and the plan to run (`plan_pick`) | |
 
 When in doubt, the question is critical. A trivial answer must be easy to
-change later. In a flow, the conductor asks a decision model to classify the
-initial plan or epic review. For a routine review, the model applies the
-recommended action and records why. The user still sees the full plan at the `decide` step. With
-`decide = 0` there is no such step: the user sees the result in the pull
-request and the report.
+change later.
 
 To answer a trivial prompt:
 
@@ -144,10 +144,11 @@ started with.
 
 ## The Queue Head Timer
 
-In a flow (`orchestrator.md`), every critical question goes through the
-flow's question queue. The queue timers belong to the conductor and the
-driver. The chat only shows each question (`question shown`) and reads the
-reply (`question answer`). The queue serves one question at a time:
+In a flow (`orchestrator.md`), every question for the user goes through the
+flow's question queue. The conductor gives a prompt of the runner to a decision model.
+The model answers a routine prompt and records why, or it sends a question to the
+queue. The queue timers belong to the conductor and the driver. The chat only shows
+each question (`question shown`) and relays the reply (`question answer`). The queue serves one question at a time:
 
 ```
 question add ─► queued ─► head (the oldest open question) ─► question shown ─► timer runs
@@ -227,19 +228,25 @@ Show every timed question as plain text, as the last part of the last
 message, and end the turn ("Showing a Question" in `hosts.md`). Nothing
 follows the question. Never use a blocking dialog for it. Always state who waits, the
 recommendation and the clock time of the default. For a queue question the
-driver builds this form (`text` of `question shown`), so the chat copies it:
+driver builds the whole text (`text` of `question shown`), and the chat shows it
+unchanged. From CLI 1.4.0, the full explanation of the epic, the plan or the draft
+stands before this form:
 
 ```
 Question f1.q2: Implement the plan now?
+What happened: The plan is ready, and its check found no problem.
+Why now: No code changes before your answer.
   1. Implement in a new worktree
-  2. Implement here, on a new branch
-  3. Revise the plan
-  4. Stop here
+     Effect: The run starts in its own folder. Your checkout does not change.
+  2. Stop here
+     Effect: The flow stops. The plan stays.
 Recommended: Implement in a new worktree (plan accepted, 6 tasks, tests included)
+No reply: The driver takes the recommended answer.
 Default: the recommended answer is taken at 16:40 (in 60 min).
-Reply a number from 1 to 4. Reply wait for 30 more minutes.
+Reply a number from 1 to 2. Reply wait for 30 more minutes.
 The flow waits for this answer.
 ```
+**Note:** this is a short example. The driver writes the real words of each line.
 
 Use the clock time and the duration. A question with no recommendation says
 `No default: no answer is taken for you`, with no clock time. Its reason says what
@@ -255,8 +262,8 @@ table gets one when a third of its wait is left (a built-in default, not a
 config key). A question with no timer gets none. A reminder shows the
 whole form again, never a short line:
 
-- A queue question comes back from `flow next` as `REPOST`. Show its text
-  again as the last part, send the push notification, and end the turn.
+- A queue question comes back from `flow next` as `REPOST`. Run `question shown` again
+  and show its full text as the last part, send the push notification, and end the turn.
 - A runner prompt raises a `reminder` event, and an agent timer returns
   `reminder` from `wait`. Both carry the whole stored form (`text`). Show it
   again as the last part, run `AP notify --text "<question and time>"`, and
@@ -272,7 +279,7 @@ tool), use it for every reminder and for the first ask of each question.
 |---|---|
 | "wait", "more time", "give me more time", "I'm reading" | A queue question: `AP question answer <qid> --reply "wait"` (30 min more). A runner prompt: `AP extend <session> --prompt <id> --by 30m` (on a prompt that a queue question holds, it moves the timer of that question, and it refuses when that question is already answered). An agent timer: `AP ask-timer extend --id ... --by 30m`. Confirm the new time. |
 | "never", "no auto-answer", "I'll answer later", "don't decide for me" | `--never`: no auto-answer for this question |
-| "don't wait for me", "decide yourself" | Answer now with the recommendation (`--by agent`), log it |
+| "don't wait for me", "decide yourself" | Answer now with the recommendation. A queue question: `--reply "recommended" --by agent` with the words of the user as `--reason`. A runner prompt with no flow: `--by agent`, and log it |
 | "for this run, wait an hour on everything" | Pass `AUTOPILOT_TIMEOUTS` on the next `plan`/`run`, and use `--seconds` on agent timers |
 
 The words of `--reply` for a queue question are: a number or an option text;
@@ -285,6 +292,13 @@ question takes any text.
 ## Late Replies
 
 A reply after the default was taken cannot change that prompt. Say what
-was chosen and when, then apply the wish at the next chance: revise the
-draft, edit the plan before the run or stop the run. With no such chance, say
-that the wish has no effect now. A late "stop" stops the run (`AP stop`).
+was chosen and when. Then apply the wish at the next chance:
+
+| Work | The wish of the user | Do |
+|---|---|---|
+| A flow | A change of the plan | `AP change add` ("Change Requests" in `orchestrator.md`) |
+| A flow | "Stop" | `AP flow stop` ("Stop the Flow" in `orchestrator.md`) |
+| A run or a plan with no flow | A change | Revise the draft, edit the plan before the run or stop the run |
+| A run with no flow | "Stop" | `AP stop` |
+
+With no such chance, say that the wish has no effect now.

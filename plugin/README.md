@@ -5,9 +5,9 @@ autopilot drives the [ralphex](https://github.com/svtlv/ralphex) plan runner
 (the `ralphex.windows` build) and the
 [agrouter](https://github.com/svtlv/agrouter) model router from Claude Code
 or Codex. In version 2 a background driver, the conductor, does the work
-of a flow. The chat starts the flow and watches it. It shows you the
-critical questions one at a time, takes your change requests and shows the
-final report of the driver. It starts no subagent for a step of the flow. It starts a
+of a flow. The chat starts the flow, and then it is only a relay. It shows you the
+text of the driver, brings you the questions one at a time, takes your change requests
+and shows the final report. It starts no subagent for a step of the flow. It starts a
 background subagent only for side work that you ask for.
 
 ```
@@ -57,6 +57,37 @@ means a new worktree, which autopilot makes in `<parent>/workspaces/<repo>/<Summ
 A plan or run session that belongs to a flow sends its critical questions
 to the flow's question queue and posts nothing to you. The conductor starts
 these sessions: you do not start them.
+
+## What Is New in 2.27.0
+
+Version 2.27.0 makes the chat only a relay. In a flow, the chat runs an `AP` command, shows
+its text as it is, and relays a question or an answer. The driver writes all text that you
+read. So a chat with a low reasoning effort is sufficient for a flow.
+
+```
+before:  driver ─► short question + file path ─► chat reads, judges, explains, corrects ─► you
+now:     driver ─► full explanation + context + question ─► chat shows it unchanged ─► you
+                                                        done ─► you merge, and handle a later conflict
+```
+**Note:** the first line is the old behavior. The second line moves all text and all work to
+the driver.
+
+| Topic | Before | Now |
+|---|---|---|
+| The question before implementation | A short form of the explanation, with a link | The question holds the full explanation of the epic, the plan or the draft, for the revision that it asks about |
+| The other questions | The question, the options and the recommendation | Also what happened, why now, the effect of each option and the effect of no reply |
+| The review of a draft | The chat could judge it as trivial and answer it | The chat judges nothing. Each question of the queue comes to you |
+| The update lines | 1 to 3 sentences of the chat below the block | Only the lines of the driver |
+| Flows that ran in the same time | One mark for the flow of the line, so the other flows gave their reports again | One command shows all reports, and one command marks each shown flow |
+| A conflict or a failed check after `done` | The chat corrected it before the report | You handle it. The driver and the chat change nothing after `done` |
+
+A run or a plan with no flow keeps its rules: there, the chat still selects the
+recommendations and explains the plan.
+
+The new texts are in the CLI, so they need CLI 1.4.0. The minimum CLI version of the plugin
+stays 1.1.0. With an older CLI, the chat shows the text of the question as it is, gives the
+upgrade step and does no manual work. The rules are in
+[orchestrator.md](skills/autopilot/references/orchestrator.md).
 
 ## What Is New in 2.26.0
 
@@ -791,7 +822,7 @@ To update from version 2.0.0, see [Install](#install).
             ▲
             └── the watchdog starts a dead conductor again
 ```
-**Note:** the chat only watches the flow and relays questions. The conductor
+**Note:** the chat only shows text and relays questions. The conductor
 runs each step and keeps it in `conductor.json`. The driver keeps the flow
 state, the question queue and the story states on disk, so a killed conductor
 or a lost chat loses no work.
@@ -799,11 +830,11 @@ or a lost chat loses no work.
 | Situation | Behavior |
 |---|---|
 | A new task | The flow starts in triage. The first question is "One story or an epic?" with a recommendation: an epic when the task has two or more parts that can ship alone, needs an architecture decision first, or is too large for one plan of about ten tasks. 15 minutes without a reply takes the recommendation. |
-| Several parts ask at once | Every critical question goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. Two exceptions: the question about a run that you stopped waits for you, and no question ends in a paused or stopped flow. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
+| Several parts ask at once | Every question for you goes into the flow's question queue. You see one question at a time, oldest first. Only the question on screen has a timer, and it starts when the chat shows it. Each open question also ends after `answer_wait` (24 hours by default), also one that nobody saw. Two exceptions: the question about a run that you stopped waits for you, and no question ends in a paused or stopped flow. A runner prompt that no queue question holds gets a safety deadline of 3 times the `runtime` time (30 minutes by default). Then the driver takes the recommendation or a safe fallback, and the report lists it. Free text without a recommendation stays open. `runtime = never` turns this off. |
 | SIMPLE path | The conductor plans with ralphex, explains the plan, asks whether to implement (60 min), runs the plan and publishes it: a pull request, a push only or nothing, as you choose. With `decide = 0` it skips the explanation and the question. |
-| COMPLEX path | The design session asks its clarifying questions, saves and links the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
+| COMPLEX path | The design session asks its clarifying questions, saves the epic draft for review (60 min), writes the approved epic after you accept it, and the conductor asks the design-review question. Both questions hold the full explanation, with a link to the file. Your yes records that exact revision of the file; a later change needs a new yes. Then the stories run without an implement question: the approved epic is the consent. |
 | Stories in parallel | A story starts only after all the stories it depends on are merged. At a time, at most 3 by default (`[epic] max_active_stories`) are active. Each story has its own worktree, branch and pull request into the integration branch `epic/<slug>`. |
-| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes. When you get the report, the request is ready to merge, or it is a draft that lists the open problems. |
+| A story is finished | The driver merges it into `epic/<slug>` at once and pushes, so dependent stories do not wait for a person. Then it removes the story worktree and branches. The final pull request from `epic/<slug>` into the base branch is the review gate. Before the flow ends, the conductor merges the base into `epic/<slug>`, corrects a conflict and failed checks with its decision models, and pushes. When the flow ends, the request is ready to merge, or it is a draft that lists the open problems. You merge it, and you handle a conflict that comes later. |
 | A decision is needed | The events are a failed run, a question of the plan runner, failed checks, a merge conflict and a change request. For each one, the driver starts a decision model (two exceptions: a change request for a story that has not started goes into the planning input, and a change request for an open design or plan draft that the user was not asked about goes to that session as the answer `revise`; neither starts a decision model): a short `claude -p` or `codex exec` session. agrouter routes each start when the repository has a router (a retry may reuse an earlier route). It is not a subagent. A question that it cannot settle comes to you through the queue. |
 | A merge conflict | The story and every story that needs it become `blocked`. A decision model (`merge-conflict`) merges `epic/<slug>` into the story branch, resolves the conflict and publishes the new commit. The conductor waits for the checks of this commit and then merges the story. When the model cannot, you get a question with the options `Stop the flow` and `Try again`. With no reply, the story stays `blocked`, and its conflict is saved. The stories that do not need it go on. When you queue the story again, it goes on with its finished run. |
 | The conductor waits | The conductor waits for its sessions, its questions and the CI checks of a pull request with no model call. A story is merged only when the checks of its commit permit it. A pull request whose host requires no check and shows none after `no_checks_wait` (5 minutes by default) is merged too. A missing `gh` or `glab`, or a pull request that the driver cannot read, merges nothing. The wait ends after `ci_wait` (4 hours). |
@@ -900,7 +931,7 @@ keeps it closed. A paused or stopped flow opens only with `flow resume`.
 | An epic ends with an open problem: a blocked story, a conflict or failed final checks | The flow is `done` and `incomplete`. The final pull request is a draft that starts with `Do not merge yet` and lists each problem with your action. With no merged story, no request opens. The epic stays in `docs/designs/` while a story is not merged. |
 | The run of a SIMPLE flow is done and published | The flow is `done`, also with "push only" and "keep it local". With a pull request, the flow is `done` only after the driver proves the request. |
 | A run failed, a push failed or a question got no reply in a SIMPLE flow | The driver tries again, then it asks you. With no reply, the flow ends `incomplete`. A failed run is published as you chose: a draft, a pushed branch or nothing. |
-| The flow is `done` | The chat shows the final report of the driver and stops its watcher. The hooks ask for no watcher. Nothing restarts a run. When no chat watches, the watchdog sends one wake line with the command of the report. The report comes one time for each end, `complete` or `incomplete`. For `incomplete`, it names the open problems and your actions. For a `complete` epic, a conflict or a failed check that appears before the report is work to do, not an open item: the chat corrects it first. |
+| The flow is `done` | The chat shows the final report of the driver and stops its watcher. When more flows ran in the same time, it shows all their reports, and one command marks each one. The hooks ask for no watcher. Nothing restarts a run. When no chat watches, the watchdog sends one wake line with the command of the report. The report comes one time for each end, `complete` or `incomplete`. For `incomplete`, it names the open problems and your actions. For a `complete` epic, you merge the request. You also handle a conflict or a failed check that appears after `done`: the driver and the chat correct nothing then. |
 | A flow with code changes ends | One Claude model writes the explanation of the report before the flow is `done` (CLI 1.4.0). It gets the task, the plans, the commits and the diffs in its prompt. It has no tools, so it reads no file and changes nothing. The driver removes each line that can hold a secret, from the prompt and from the text. You get an explanation only with the Claude Code executor and a `pro` or `max` login of claude.ai. The driver starts no model for the Codex executor, another login (Team, Enterprise or API key), WSL, or a computer with administrator settings for Claude Code. A stopped flow, a flow that you end by hand, a flow with no merged story and a flow that the driver ends with no conductor also get no explanation. |
 | A flow is finished with no publish | Tell the chat. It runs `AP flow done --flow <flow>`. |
 
@@ -990,7 +1021,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | Situation | Behavior |
 |---|---|
 | Planner asks a question | Shown to you with its options; your answer goes back as typed text. |
-| Plan draft ready | Autopilot applies its recommendation for routine reviews. For a critical review, it shows a summary and links to the full Markdown draft in the plans folder. A revision updates the same file. |
+| Plan draft ready | In a flow, a decision model answers the review of a routine draft. For each other one, you get a question with the full explanation of the draft and a link to it. For a plan with no flow, the chat applies its recommendation for routine reviews, or it shows a summary with the link. A revision updates the same file. |
 | Plan finished, you want changes | With `decide = 0` the run starts at once, so a change stops it first. Else ask any time before the run ("drop task 3", "use Redis instead"), as many rounds as you like. Small changes are edited in place, keeping checked boxes; bigger ones are re-planned. Each round shows a task-level diff and is checked against ralphex's format. A replaced plan is kept as a backup. Mid-run changes stop the run at a safe point, edit, and resume. |
 | "Continue with implementation?" | Answered "no" by the plan step; implementation starts only after you choose it, or at once with `decide = 0`. |
 | Run fails (crash, kill) | Restarted after 30 s, 60 s, 120 s … up to `run_retries` times (5 by default; a plan or a design session: 2); finished tasks are kept. |
@@ -1014,7 +1045,7 @@ commits) come together: with the next important event, or after 30 minutes.
 | A Claude or Codex login stops working | The run pauses at its step and no restart is used. You get one question with the login command, and a desktop notification. Log in and reply `done`; the run also continues by itself when the login status is good again. After 24 hours with no login (`login_wait` in `[limits]`), the run is `failed`: log in, then `AP resume <session>` continues it. |
 | Same error three times with no progress | The driver stops; the agent diagnoses and fixes. |
 | Driver gives up (fatal error, restart limit) | The agent recovers on its own: known fixes (worktree instead of a dirty tree, a restart in the worktree that the run already has, config fixes, router bypass when the key fails) or a diagnosed code/plan fix committed on the run's branch, then starts again. Up to 3 rounds; never destructive git commands. |
-| Trivial questions | Autopilot asks you only the critical questions: the decision to implement, the architecture, new dependencies, security, scope and real trade-offs. It answers trivial ones at once with its recommendation and posts one `⏩` line: the plan review questions, names, and choices the codebase already settles. When in doubt, it asks. The final report lists each trivial answer. |
+| Trivial questions | Autopilot asks you only the critical questions: the decision to implement, the architecture, new dependencies, security, scope and real trade-offs. It answers trivial ones at once with its recommendation and posts one `⏩` line: the plan review questions, names, and choices the codebase already settles. When in doubt, it asks. In a flow, a decision model of the driver does this, and the chat judges nothing. For a run or a plan with no flow, the chat does it. The final report lists each trivial answer. |
 | You don't answer | Each critical question has a recommended answer, chosen with a reason, and a response time that fits it: 10 min for planner questions, 15 min for triage, 30 min for the plan draft, 60 min for the epic draft, the design review and the decision to implement (each question is shown again once before it ends; say "wait" for more). Then the recommendation is taken and the work continues to the end. `decide = 0` means: do not ask about implementation. Set the response times (`[timeouts]`) and the models of the decision model of a repository with no router (`[decision]`) in the repository's `.autopilot/config` (committed) or your `~/.config/autopilot/config`. Installing software and credentials always wait for you. |
 | You ask about or change the run mid-way | The chat that started it stays in charge: it answers from the log and the branch's commits while the run continues. Code, plan or model changes go through a safe point: "pause after this task", change, "resume". `resume` refuses while ticked work has no commit, and lists the files to commit or discard. |
 | The chat hits its own usage limit, or you open a new chat | The run continues by itself. When no chat has watched for 10 minutes and there is news, the supervisor types a wake line into the chat's terminal tab (tmux, WezTerm, kitty, iTerm2 or an Orca tab), which works for Claude Code, Codex or any other agent CLI. For a flow in an Orca chat with no tab, it sends the line with `orca agent send`. Otherwise it shows a desktop notification. The chat then posts the updates you missed. For a flow, the wake line is `autopilot: reattach to flow <flow>`, one per flow, and the chat continues with `AP flow next`. |
@@ -1252,7 +1283,7 @@ chat ──► the text, as the last part of the last message ──► the turn
 you  ──► reply in the chat ──► AP question answer <qid> --reply "2" ──► next question
 ```
 **Note:** the driver starts the timer and gives the exact text. The chat sends
-the push notification, writes the text last and ends the turn. Nothing
+the push notification, writes the full text last and ends the turn. Nothing
 follows the question. A reply goes back through `--reply`: the driver reads
 a number, an option or a known word (`accept`, `yes`, `wait`, `never`). It
 refuses any other reply to a choice and prints the form again.
@@ -1266,6 +1297,17 @@ refuses any other reply to a choice and prints the form again.
 | No chat watches the flow | The conductor starts the timer of the head question and sends a desktop notice. At the deadline the flow takes the recommended answer. A question of the driver with no recommendation ends too, and the driver goes on with a problem. A chat that comes later shows the question with the time that is left. |
 | A session or the conductor waits for your answer | `waiting for you: <qid>` in the flow line and on its update lines. |
 | An agent answers a critical question you never saw | The driver warns and writes the reason in the decision log. |
+
+The text of a queue question has all that you need for the answer (CLI 1.4.0):
+
+| Part | What you read |
+|---|---|
+| Explanation | The full epic, plan or draft in plain words, and what changed since the text that you saw last. Only before the start of the stories, before the implementation and for a draft |
+| Context | What happened and why the question comes now, with the last error when there is one |
+| Options | The effect of each option, the recommendation with its reason, and the effect of no reply |
+
+When a plan or a draft changes while its question is open, you get the question again with
+a new explanation. When an epic changes, the driver checks it and asks a new question.
 
 An update line or a flow event never replaces a question: while one is
 open, each reply of the chat ends with an "Open question" block.
@@ -1581,7 +1623,7 @@ as it was.
 
 ## Install
 
-**Status:** the plugin (2.26.0) installs from a marketplace, and it needs the
+**Status:** the plugin (2.27.0) installs from a marketplace, and it needs the
 installed `autopilot` CLI (1.1.0 or a later 1.x). A marketplace install takes
 only `plugin/`, so the plugin never holds the CLI. The CLI comes from its own
 release (tag `v1.4.0`): the Homebrew cask and the install scripts. The commands

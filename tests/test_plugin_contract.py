@@ -327,7 +327,7 @@ CONTRACT = {
     ('log',): run(['--by', '--flow', '--kind', '--question', '--reason', '--text', '--waited'],
                   **{'': ['ok']}),
     ('mark-reported',): parse('marks the final report of a flow as sent: needs a done flow',
-                              ['--flow']),
+                              ['--flow', '--group']),
     ('next',): parse(f'{LIVE}: waits on a live session', ['--catch-up', '--timeout']),
     ('notifications',): parse(f'{LIVE}: `--test` sends a message', [
         '--off', '--on', '--prepare', '--test']),
