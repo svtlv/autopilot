@@ -249,10 +249,10 @@ Test rule (c9), for each task and each review fix:
 
 ### Task 10: Verify acceptance criteria
 
-- [ ] Run the full test run one time: `python3 scripts/run_tests.py --all`. Fix a failure and run only its file again.
-- [ ] Run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin`.
-- [ ] Check that the contract tests and the whole-flow test pass.
-- [ ] Check each point of the story and of c1, c4, c5 and c9 against the code and the documents.
+- [x] Run the full test run one time: `python3 scripts/run_tests.py --all`. Fix a failure and run only its file again.
+- [x] Run `python3 scripts/validate_plugins.py` and `claude plugin validate ./plugin`.
+- [x] Check that the contract tests and the whole-flow test pass.
+- [x] Check each point of the story and of c1, c4, c5 and c9 against the code and the documents.
 
 ### Task 11: Release notes, backlog and documentation
 

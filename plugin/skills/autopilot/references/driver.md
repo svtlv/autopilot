@@ -4139,7 +4139,7 @@ The record is the field `report_line` of `flow.json` (`flowdone.owe_line`, `repo
 | `flow stop --after-task` with no chat | The conductor exits, so no process ends the stop. The pass of the watchdog runs `flow status` for a `stopping` flow with no live runner and a stop of the last 24 hours (`reportline.end_stop`). The flow becomes `stopped` and gets its line. The pass restarts and moves nothing |
 
 **The wake line.** `autopilot: report flow <flow> (it ended and no chat watches it): run <the
-report command>, show its text as it is, then run AP mark-reported --flow <flow>`. It goes to
+report command>, show its text as it is, then run <the mark command>`. It goes to
 the targets of "The Wake Targets". The notification names the same two commands, with
 `autopilot` in place of `AP`.
 
