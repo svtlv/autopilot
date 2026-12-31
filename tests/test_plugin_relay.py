@@ -19,7 +19,8 @@ TESTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TESTS))
 import autopilot_fence  # noqa: E402,F401  (a temporary home; the mirror and the watchdog are off)
 sys.path.insert(0, str(TESTS.parent / 'cli'))
-from autopilot_driver import common, flows, flowtext, flowwatch, recover, recovertext  # noqa: E402
+from autopilot_driver import (  # noqa: E402
+    common, flows, flowtext, flowwatch, recover, recovertext, updateblock)
 import test_autopilot_recover as recovery  # noqa: E402  (the module: its tests do not run here)
 from test_plugin_contract import FENCE_RE, INLINE_RE  # noqa: E402
 from test_plugin_find_cli import documents, sections  # noqa: E402
@@ -71,6 +72,7 @@ CHAT_EDITS = re.compile(
 NEGATIVE = re.compile(r'\b(?:no|not|never|nothing)\b', re.I)
 OTHER_ACTOR = re.compile(r'(?:then )?the (?:user|owner|driver|conductor|runner|model|setup skill)\b', re.I)
 IN_A_FLOW = re.compile(r'in a flow\b', re.I)
+MARKER = re.compile(r'-{5} update lines to post \(.*?\) -{5}')
 
 
 def cells(body):
@@ -166,6 +168,14 @@ class Relay(unittest.TestCase):
                      'The lock is in `<git common dir>/x`.', 'Run `AP change add --flow <flow>`.'):
             with self.subTest(text=text):
                 self.assertEqual(work(text), [])
+
+    def test_each_quote_of_the_update_block_is_the_marker_line_of_the_driver(self):
+        """The marker line of a flow asks for no text of the chat, so an old quote would ask for it."""
+        driver = dict(documents())['autopilot/references/driver.md']
+        self.assertEqual(set(MARKER.findall(driver)), {updateblock.OPEN_MARK, updateblock.FLOW_MARK})
+        row = next(line for line in driver.splitlines() if line.startswith('| `flow next --flow ID'))
+        self.assertEqual(MARKER.findall(row), [updateblock.FLOW_MARK])
+        self.assertNotIn('1 to 3 short plain sentences', row)
 
 
 class ComesBack(recovery.Recover):

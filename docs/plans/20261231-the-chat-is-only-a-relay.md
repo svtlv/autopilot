@@ -261,12 +261,13 @@ Test rule (c9), for each task and each review fix:
 - Modify: `AGENTS.md`, `plugin/skills/autopilot/references/driver.md`, `docs/backlog/README.md`, `docs/backlog/20261229-autopilot-message-bus-for-all-agents.md`
 - Delete: `docs/backlog/20261229-autopilot-chat-is-only-a-relay.md`
 
-- [ ] Write the release notes of CLI 1.4.0. Name the check of the owner with a real chat at low effort.
-- [ ] In the notes and in the release steps of `AGENTS.md`: push the tag directly after the merge of the final request.
-- [ ] Add the backlog item for the owner check. Remove the P1 item, its index line and each link to it.
-- [ ] `driver.md`: the question text, the explanation, the context, `mark-reported --group` and the full design check. Also change the two quotes of the update block marker ("add 1 to 3 short plain sentences") to the new text of Task 6.
-- [ ] `AGENTS.md`: each new question path gives a context; the explanation follows the revision of its source.
-- [ ] Run the unit run and `python3 -m unittest tests.test_plugin_contract`.
+- [x] Write the release notes of CLI 1.4.0. Name the check of the owner with a real chat at low effort.
+- [x] In the notes and in the release steps of `AGENTS.md`: push the tag directly after the merge of the final request.
+- [x] Add the backlog item for the owner check. Remove the P1 item, its index line and each link to it.
+- [x] `driver.md`: the question text, the explanation, the context, `mark-reported --group` and the full design check. Also change the two quotes of the update block marker ("add 1 to 3 short plain sentences") to the new text of Task 6.
+  The quote in the `next` example stays, because its session has no flow. The text of a flow is below the example. A test compares both quotes with the code.
+- [x] `AGENTS.md`: each new question path gives a context; the explanation follows the revision of its source.
+- [x] Run the unit run and `python3 -m unittest tests.test_plugin_contract`.
 
 ## Post-Completion
 
