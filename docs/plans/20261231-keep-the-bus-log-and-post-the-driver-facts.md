@@ -208,11 +208,11 @@ AP bus (catch-up)┘          │                             bus/live/*.json  �
 **Files:**
 - Modify: `README.md`, `AGENTS.md`, `plugin/.claude-plugin/plugin.json`, `plugin/.codex-plugin/plugin.json`, `plugin/skills/*/SKILL.md`
 
-- [ ] `README.md`: a short section for `AP bus` (CLI 1.5.0), the CLI version 1.5.0 and the plugin version.
-- [ ] `AGENTS.md`: each write of `conductor.json` adds a stage change to the trail with `conductrec.add_trail` (`edit` does it); only `busstore` writes the bus; a bus fault never stops a flow; `bus.json` holds what the driver posted.
-- [ ] Raise the plugin version to 2.28.0 in both manifests and in `metadata.version` of each `SKILL.md`, because `driver.md` changed.
-- [ ] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`: they must pass.
-- [ ] Move this plan to `docs/plans/completed/`.
+- [x] `README.md`: a short section for `AP bus` (CLI 1.5.0), the CLI version 1.5.0 and the plugin version.
+- [x] `AGENTS.md`: each write of `conductor.json` adds a stage change to the trail with `conductrec.add_trail` (`edit` does it); only `busstore` writes the bus; a bus fault never stops a flow; `bus.json` holds what the driver posted.
+- [x] Raise the plugin version to 2.28.0 in both manifests and in `metadata.version` of each `SKILL.md`, because `driver.md` changed.
+- [x] Run `python3 scripts/run_tests.py` and `python3 scripts/validate_plugins.py`: they must pass.
+- [x] Move this plan to `docs/plans/completed/`. The plan runner does this move at the end of its run (`move_plan_on_completion`), as for the earlier plans: its reviews still read the plan here.
 
 ## Post-Completion
 
