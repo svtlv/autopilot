@@ -145,8 +145,8 @@ Rule: a test uses its own new folder from `mktemp -d` and never deletes or write
 
 Rule: a test uses its own new folder from `mktemp -d` and never deletes or writes the autopilot state folder, a flow file or another worktree.
 
-- [ ] Check each scope point of Story 1a against the diff: events, failure reasons, reports, diagnosis text, URL-quoted forms and the backlog item.
-- [ ] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again.
+- [x] Check each scope point of Story 1a against the diff: events, failure reasons, reports, diagnosis text, URL-quoted forms and the backlog item.
+- [x] Run `python3 scripts/run_tests.py --all`. Fix each failure and run only its file again.
 
 ## Post-Completion
 
