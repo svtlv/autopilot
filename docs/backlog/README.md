@@ -86,7 +86,7 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 - [Remove an empty worktree folder that comes back after its removal](20261229-autopilot-folder-made-again-after-a-removal.md) (P3).
   The clean-up does not look again at finished work, so an empty folder that is made again stays.
 - [Let autopilot do all the work of a flow, so the chat only runs commands and shows text](20261229-autopilot-chat-is-only-a-relay.md) (P1).
-  After `done`, the chat still corrects conflicts and writes the final report.
+  After `done`, the chat still corrects conflicts of the final request.
 - [Give all agents of autopilot on one computer a common message bus](20261229-autopilot-message-bus-for-all-agents.md) (P2).
   Parallel runs, subagents, stories, epics and flows do not see each other, so they can do one job twice or make conflicts.
 - [Keep no session `running` after its output reader ends](20261229-autopilot-output-reader-ends-on-a-state-write.md) (P2).
@@ -107,7 +107,6 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
 40. [Simplify the agent rule and the setup lines of doctor](20261208-autopilot-simplify-setup-checks.md) (P3).
 41. [Give a run with no flow the Orca chat target](20261208-autopilot-standalone-run-no-orca-chat.md) (P3).
 42. [Wake the chat for a question that it never showed](20261209-autopilot-question-never-shown-no-wake-up.md) (P3).
-43. [Wake the chat for a done flow with no final report](20261209-autopilot-done-flow-report-no-wake-up.md) (P3).
 44. [Send the idle wake line when the network check is wrong](20261209-autopilot-idle-wake-wrong-network-check.md) (P3).
 45. [Arm a wake-up for a limit that gives its reset only as text](20261208-autopilot-text-reset-gets-no-wake-up.md) (P3).
 46. [Cancel the login question when the watchdog gives up on a paused run](20261208-autopilot-login-question-after-watchdog-gives-up.md) (P3).
@@ -160,6 +159,10 @@ Deferred work, one file per item: `docs/backlog/<YYYYMMDD>-<slug>.md`. The linke
     `AP design publish` marks the draft ready, and its text still says `Do not merge yet`.
 77. [Bring back a lost flow log before a command writes into it](20261230-autopilot-restore-line-hides-a-lost-flow-log.md) (P2).
     A new short log hides the long log of the mirror, so the driver can ignore a rule of the user.
+78. [Hold the state lock for each new key of the supervisor state](20261230-autopilot-supervisor-state-write-race.md) (P2).
+    One thread adds a key while another one writes `state.json`: the supervisor crashes and the session fails.
+79. [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md) (P3).
+    Its `flow next` takes the line, and the chat cannot read it, so no wake line comes.
 
 ## Not worth doing now (`worth: no`)
 

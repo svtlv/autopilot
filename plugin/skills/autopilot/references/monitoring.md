@@ -173,7 +173,7 @@ again. A sample run:
 … Code review: claude review 1 still running (30 min) · last output 12 min ago · agent active now
 ▶ External review: codex iteration 1 · gpt-6.2-sol (high) · chosen by agrouter
 ▶ External review: codex iteration 2 · gpt-6.2-sol (xhigh) · chosen by agrouter
-✓ Run finished. Writing the final report.
+✓ Run finished.
 ```
 **Note:** every task and every review step gets a start line with its
 model and effort and who chose them: "chosen by agrouter", "set by

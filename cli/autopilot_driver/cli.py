@@ -4,8 +4,8 @@ import functools
 import sys
 
 from . import (
-    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide, resources,
-    runcmd, setupcli, setupcmd, sidecli, statustext, waitcli)
+    changecli, common, conductentry, decidecli, designsession, flowclean, flowdone, guide,
+    reportgroup, resources, runcmd, setupcli, setupcmd, sidecli, statustext, waitcli)
 from . import mirror  # noqa: F401  (registers the state mirror hooks of common)
 from .account import cmd_account
 from .ini import cmd_config_set, cmd_config_show, cmd_config_unset
@@ -48,7 +48,6 @@ from .rebuild import cmd_flow_rebuild
 from .steps import cmd_design_worktree
 from .designstart import cmd_design_start
 from .epicmerge import cmd_design_merge
-from .report import cmd_report
 from .supervisor import cmd_supervise
 from .control import cmd_resume, cmd_shim, cmd_stop
 from .watchdog import cmd_watchdog_run, cmd_watchdog_status
@@ -205,10 +204,7 @@ def build_parser(description=None):
     s = sub.add_parser('timer')
     s.add_argument('seconds', type=int)
     s.set_defaults(fn=cmd_timer)
-    s = sub.add_parser('report')
-    s.add_argument('session', nargs='?')
-    s.add_argument('--flow')
-    s.set_defaults(fn=cmd_report)
+    reportgroup.add_parser(sub)
     s = sub.add_parser('stop')
     s.add_argument('session')
     s.add_argument('--after-task', action='store_true',

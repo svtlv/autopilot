@@ -1771,9 +1771,9 @@ class Report(EpicHead):
         """The rows of the report data, and the lines of the terminal report."""
         data = report.report_data(self.flow)
         text = termreport.render(data, flows.load_flow(self.flow))
-        _, _, section = text.partition('\nChecks:\n')
+        _, _, section = text.partition('\n**Checks:**\n\n')
         return ([(row['story'], row['name'], row['state'], row['required'])
-                 for row in data['checks']], section.split('\n\n', 1)[0].splitlines())
+                 for row in data['checks']], section.split('\n\n', 1)[0].splitlines()[2:])
 
     def test_a_skipped_check_of_a_story_and_of_the_final_request_is_in_the_report(self):
         self.to_ci()
@@ -1790,11 +1790,11 @@ class Report(EpicHead):
         self.assertEqual(rows, [('1', 'unit', 'passed', True), ('1', 'build', 'skipped', True),
                                 ('1', 'docs', 'skipped', False), ('epic', 'unit', 'passed', True),
                                 ('epic', 'e2e?[31m', 'skipped', False)])
-        self.assertEqual(lines, ['- Story 1: unit · passed · required',
-                                 '- Story 1: build · skipped · required',
-                                 '- Story 1: docs · skipped · not required',
-                                 '- Epic: unit · passed · required',
-                                 '- Epic: e2e?[31m · skipped · not required'])
+        self.assertEqual(lines, ['| Story 1 | unit | passed | yes |',
+                                 '| Story 1 | build | skipped | yes |',
+                                 '| Story 1 | docs | skipped | no |',
+                                 '| Epic | unit | passed | yes |',
+                                 r'| Epic | e2e?\[31m | skipped | no |'])
 
     def test_a_check_that_blocks_its_story_is_in_the_report(self):
         self.no_ci_wait()
@@ -1804,8 +1804,8 @@ class Report(EpicHead):
         self.assertEqual(self.states()['1'], 'blocked')
         self.assertEqual(self.shown(), (
             [('1', 'secret-check-name', 'passed', True), ('1', 'mac', 'unfinished', True)],
-            ['- Story 1: secret-check-name · passed · required',
-             '- Story 1: mac · did not end · required']))
+            ['| Story 1 | secret-check-name | passed | yes |',
+             '| Story 1 | mac | did not end | yes |']))
 
 
 class Kills(EpicHead):

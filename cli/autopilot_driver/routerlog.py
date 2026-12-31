@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from . import common
-from .common import now, read_json, state_root, write_json
+from .common import now, read_dict, read_json, state_root, write_json
 from .ini import router_log_path
 
 PIDS_FILE = 'router-pids.json'
@@ -95,7 +95,7 @@ def sharing_sessions(sdir, path, start, end):
     for d in sorted(root.iterdir()):
         if d.name == own or not (d / 'session.json').is_file():
             continue
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = read_dict(d / 'session.json')
         repo = meta.get('repo')
         if not repo:
             continue

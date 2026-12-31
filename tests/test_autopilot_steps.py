@@ -567,6 +567,14 @@ class FlowCleanup(EpicRepo):
     def creates(self):
         return sum(1 for call in self.gh() if call[:2] == ['pr', 'create'])
 
+    def test_a_reused_draft_request_of_a_simple_flow_is_recorded_as_a_draft(self):
+        flow, wt = self.published()
+        [request] = self.requests()
+        self.set_requests({**request, 'draft': True})
+        self.publish(self.flow_json(flow)['publish']['session'], wt)
+        self.assertTrue(self.flow_json(flow)['publish']['stayed_draft'])
+        self.assertEqual(reportfacts.asked_draft(self.flow_json(flow)), reportfacts.STAYED)
+
     def test_a_publish_by_hand_after_a_closed_request_opens_no_new_one(self):
         flow, wt = self.published()
         name = self.flow_json(flow)['publish']['session']

@@ -287,7 +287,7 @@ def _sessions_of(source, flow):
     """The mirrored sessions of the flow, in the mirror that holds source."""
     root = source.parents[1] / 'sessions'
     return [d for d in (sorted(root.iterdir()) if root.is_dir() else [])
-            if (common.read_json(d / 'session.json', {}) or {}).get('flow') == flow]
+            if common.read_dict(d / 'session.json').get('flow') == flow]
 
 
 def restore(kind, folder):
@@ -488,10 +488,32 @@ def sessions(flow):
         for src in sorted(root.iterdir()) if root and root.is_dir() else ():
             folder = _root() / 'sessions' / src.name
             if (folder / 'session.json').exists() or \
-                    (common.read_json(src / 'session.json', {}) or {}).get('flow') != flow:
+                    common.read_dict(src / 'session.json').get('flow') != flow:
                 continue
             _mirrors[str(folder)] = src  # known: no need for the current repository
             restore('sessions', folder)
+
+
+def restore_lost(flow):
+    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
+    folder only. A lost session must be back before a reader takes the sessions of the flow, else an
+    older session of a resume chain shows."""
+    # the flow log first: each later restore writes a line into it, and a new short log would hide
+    # the rules and the decisions of the mirror
+    _bring_back(common.flow_dir(flow), 'decisions.jsonl', 'conductor.json', 'side.json')
+    common.on_sessions(flow)
+
+
+def restore_session(folder):
+    """Bring back the lost log and state of a session folder. The log first, as in `restore_lost`: a
+    log with a line stays."""
+    _bring_back(folder, 'decisions.jsonl', 'state.json')
+
+
+def _bring_back(folder, *names):
+    for name in names:
+        if not (folder / name).is_file():
+            common.on_lost(folder / name)
 
 
 common.on_written = written

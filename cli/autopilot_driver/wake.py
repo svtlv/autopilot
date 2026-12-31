@@ -146,11 +146,18 @@ def deliver(record, text, notice):
     as a message of the user. Returns (how, error): how is `typed into the <kind> tab`,
     SENT_TO_AGENT or NOTIFIED; error is the end of the output of the last failed command, or None.
     """
+    return deliver_checked(record, text, notice)[:2]
+
+
+def deliver_checked(record, text, notice):
+    """`deliver` for a caller that must know if the line went out: (how, error, confirmed).
+
+    confirmed: a target took the line, or the notification tool gave `sent`. With no tool or a
+    failed one, nobody got the line, and how is still NOTIFIED."""
     how, error = reach_chat(record, text)
     if how:
-        return how, error
-    notify('autopilot', notice)
-    return NOTIFIED, error
+        return how, error, True
+    return NOTIFIED, error, notify('autopilot', notice) == 'sent'
 
 
 def fallback_target():

@@ -28,6 +28,13 @@ def read_json(path, default=None):
     return default
 
 
+def read_dict(path):
+    """The JSON object in path, else {}: also for a file that holds another JSON value. A scan over
+    the records of each session uses it, so one bad record stops no work of the other ones."""
+    value = read_json(path)
+    return value if isinstance(value, dict) else {}
+
+
 def temp_path(path):
     """The hidden temporary file of `common.atomic_write` for path, in this process and thread."""
     path = Path(path)

@@ -15,11 +15,12 @@ or old, so each part has a fallback.
 The command makes one other write: `endpass.look` starts the end pass of a flow whose conductor the
 watchdog gave up, as each command that shows a flow does.
 
-Titles and the other values of a record can come from the repository or from a model. `cell` takes
-out each control character, cuts the value and escapes what Markdown reads as markup.
+Titles and the other values of a record can come from the repository or from a model.
+`termtext.cell` takes out each control character, cuts the value and escapes what Markdown reads
+as markup.
 
 Layer: it imports `common`, `conductrec`, `design`, `endpass`, `epicmerge`, `flowdone`,
-`flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termreport` and `watch`.
+`flowlist`, `flows`, `guard`, `mirror`, `publish`, `side`, `simplestory`, `termtext` and `watch`.
 Only `cli` imports it.
 """
 import functools
@@ -27,11 +28,10 @@ import re
 
 from . import (
     common, conductrec, design, endpass, epicmerge, flowdone, flowlist, flows, guard, mirror,
-    publish, side, simplestory, termreport, watch)
+    publish, side, simplestory, watch)
+from .termtext import cell
 
 TITLE_LIMIT = 60  # characters of a story title
-VALUE_LIMIT = 40  # characters of each other value of a record
-MARKUP_RE = re.compile(r'([\\|\[\]<`])')  # the backslash too, else it cancels the next escape
 REQUEST_RE = re.compile(r'/(pull|merge_requests)/(\d+)')
 ARROW = ' ──▶ '
 STATES = {'done': '✅ done', 'running': '▶ running', 'ready': '🟢 ready', 'waiting': '⏳ waiting',
@@ -68,7 +68,7 @@ def cmd_status(args):
         else:
             selected = open_flows()
         for flow in selected:
-            restore_lost(flow)  # first: the look reads conductor.json
+            mirror.restore_lost(flow)  # first: the look reads conductor.json
             endpass.look(flow)  # before the read: a flow that this look ends shows as done
         metas = functools.cache(guard.session_metas)  # after each restore: one read for all flows
         blocks = []
@@ -99,19 +99,6 @@ def open_flows():
     return [flow for _, flow in sorted(found, reverse=True)]
 
 
-def restore_lost(flow):
-    """Bring back from the mirror what the flow lost in parts: `load_flow` brings back a whole flow
-    folder only. A lost session must be back before the chain of resumed sessions is read, else an
-    older session of the chain shows."""
-    folder = common.flow_dir(flow)
-    # the flow log first: each later restore writes a line into it, and a new short log would hide
-    # the rules and the decisions of the mirror
-    for name in ('decisions.jsonl', conductrec.RECORD, side.RECORD):
-        if not (folder / name).is_file():
-            common.on_lost(folder / name)
-    common.on_sessions(flow)
-
-
 def render(flow, metas=None):
     """The status of the flow as Markdown. FlowError: the flow is unknown. metas: a cached
     `guard.session_metas`, which several flows share."""
@@ -134,11 +121,6 @@ def render(flow, metas=None):
             blocks.append('\n'.join(['```', *arrows, '```']))
         blocks.append(_note(left, ready, bool(arrows), _quiet(info)))
     return '\n\n'.join(blocks) + '\n'
-
-
-def cell(value, limit=VALUE_LIMIT):
-    """A value of a record as safe Markdown text on one line."""
-    return MARKUP_RE.sub(r'\\\1', termreport.brief(value, limit))
 
 
 # the rows ----------------------------------------------------------------------------------------
@@ -264,10 +246,7 @@ def _session_folder(session, metas):
     """The folder of the newest session of the chain of session: a resume makes a new one, and a
     held flow has no conductor that records it. Its lost files come back from the mirror."""
     folder = common.state_root() / 'sessions' / guard.newest(session, metas())
-    # the log first: each later restore writes a line into it, and a log with a line stays
-    for name in ('decisions.jsonl', 'state.json'):
-        if not (folder / name).is_file():
-            common.on_lost(folder / name)
+    mirror.restore_session(folder)
     return folder
 
 

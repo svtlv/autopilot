@@ -19,7 +19,7 @@ from .patterns import (  # noqa: F401
 from .procinfo import (  # noqa: F401
     alive_by_api as win_pid_alive, detect_host, own_token, powershell_command, process_token,
     run_child)
-from .readers import read_json, read_jsonl, temp_path  # noqa: F401
+from .readers import read_dict, read_json, read_jsonl, temp_path  # noqa: F401
 
 try:
     import fcntl

@@ -90,6 +90,6 @@ Missing: a Telegram message for an open question, for a done story or flow and f
 
 - [Send a desktop notification on Windows](20261206-autopilot-windows-desktop-notification.md): the local notice stays separate.
 - [Keep notification secrets of a run log out of the chat](20261207-autopilot-runner-log-notification-secrets.md): must come first or together, because a send error can hold a token.
-- [Wake the chat for a question that it never showed](20261209-autopilot-question-never-shown-no-wake-up.md) and [Wake the chat for a done flow with no final report](20261209-autopilot-done-flow-report-no-wake-up.md): the notifier covers the user, not the chat. Keep both.
+- [Wake the chat for a question that it never showed](20261209-autopilot-question-never-shown-no-wake-up.md) and [Send the report line to a chat that watches but is at its usage limit](20261230-autopilot-limited-chat-gets-no-report-line.md): the notifier covers the user, not the chat. Keep both.
 - [Show the flow in a live terminal view](20261210-autopilot-flow-top-terminal-view.md) and [Show the flow live in the orchestrator chat](20261210-autopilot-live-flow-view-in-chat.md): share one read-only snapshot of the flow.
 - [Extract the autopilot driver as a CLI tool](../designs/completed/20261215-move-the-autopilot-cli-and-plugin-to-the-autopilot-repositor.md): the notifier moves with the driver. Build it so it moves easily.

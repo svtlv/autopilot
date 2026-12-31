@@ -14,7 +14,7 @@ from . import (
     account, common, conductrec, decidelaunch, gate, guard, hostenv, launchlog, resumematch,
     retry, uncommitted)
 from .common import (
-    die, emit, log_decision, now, read_json, ROUTER, SCRIPT,
+    die, emit, log_decision, now, read_dict, read_json, ROUTER, SCRIPT,
     session_active, state_root, write_json)
 from .findcli import find_cli
 from .timing import load_policy
@@ -78,7 +78,7 @@ def list_sessions(repo=None, all_repos=False):
     if not root.exists():
         return out
     for d in sorted(root.iterdir(), reverse=True):
-        meta = read_json(d / 'session.json')
+        meta = read_dict(d / 'session.json')
         if not meta or (not all_repos and repo and not in_repo(meta, repo)):
             continue
         st = read_json(d / 'state.json', {})

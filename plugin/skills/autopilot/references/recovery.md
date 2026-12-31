@@ -134,7 +134,7 @@ base of the base ref and HEAD).
 
 One lost line needs no user step: `exact resume lost: session not on the new
 account (<reason>)` ("The Session Files After an Account Change"). The resume
-is already running. Do nothing, and keep the line for the report.
+is already running. Do nothing: the final report has the line.
 
 The `blocked` action also names a journal that cannot be read: show that
 file to the user.
@@ -152,7 +152,7 @@ AP question add --flow <flow> --from <label> --question "<reason> Do the step in
 | Answer | Do |
 |---|---|
 | Done | Run `AP flow recover --flow <flow>` again. |
-| Not now (also on no reply) | Change nothing. Put the reason and the step in the report. |
+| Not now (also on no reply) | Change nothing. Tell the user the reason and the step. The final report gives an answer that the user did not make. |
 
 Outside a flow, show the error of `AP resume` in the chat. Run `AP resume
 <session>` again when the user says that the step is done.
@@ -479,7 +479,7 @@ it, the old flow refuses resume, publish, merge and clean-up.
 | Category `limit` (the wait for the reset ended, or the reset comes after `usage_wait`) | Check the account first. After `ACCOUNT CHANGED`, run `AP resume <session>`. Else follow "Long Limits" in `limits.md`. In a flow, the conductor asks the user: relay its question. With no flow, choose: continue on the other executor, or wait for the reset. From CLI 1.4.0, the driver skips a limited Codex review of a run by itself. With an older CLI, skipping that review is one more choice. In a flow, a known reset needs an armed wake-up ("Wake the Chat at the Reset" in `limits.md`). | yes, with the `limit` response time |
 | `lost` (supervisor died) | Run `AP flow recover --flow <flow>` and do its action, or outside a flow `AP resume <session>`: for a run and for a plan session ("After a Kill"). A worktree run continues in its worktree, as above. | yes, but not after `exact resume lost:` |
 | `the watchdog restarted this work 3 times with no progress` | The supervisor or its runner dies again and again at one point. Read the `output.log` that the error names, then "Diagnosing Unknown Failures". After the fix, run `AP resume <session>`. | per fix |
-| `exact resume lost: session not on the new account (<reason>)` | No step: the resume runs. Keep the line for the report ("The Session Files After an Account Change"). | yes (nothing to do) |
+| `exact resume lost: session not on the new account (<reason>)` | No step: the resume runs. The final report has the line ("The Session Files After an Account Change"). | yes (nothing to do) |
 | Each other `exact resume lost: <reason>` | Change no file. Only the user can do the step ("Exact Resume Lost"). | no |
 | Same task fails 3× (validation/tests fail) | Diagnose (below). | per fix |
 
@@ -594,8 +594,8 @@ and the items that `flow recover` gives it:
 | The chat ends while the flow runs | A new chat runs `AP flow recover --flow <flow>` and does the action of each item ("Recover the Flow" in `orchestrator.md`). Write no command by hand. |
 | `flow next` reports `LOST session` | The supervisor exited. Run `AP flow recover --flow <flow>`. The watchdog resumes the session, for a run and for a plan session (the story stays on the session), and the conductor follows it. |
 | `flow next` reports `QUIET WORKER` | `QUIET WORKER driver` is a dead conductor. Run `AP flow recover --flow <flow>`: it gives one `continue` item, `AP flow conduct --flow <flow>`. Run it in the background. The watchdog may start the conductor first, and a second start is harmless. |
-| `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. To continue it before its end, read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. After the end, write the final report. A requeue opens the flow again. |
-| A flow ended `done` with the result `incomplete` | At least one problem is open. Write the final report, and name each open problem with its action. After the user did the action, queue the blocked story again (`design step <id> --state queued`), or run the command of the problem. When no problem is open at the next end, the driver marks the draft ready. |
+| `flow recover` says `its conductor stopped` | The watchdog gave up after `conductor_retries` (default 5) starts with no progress. The driver now ends the flow `incomplete` ("The end pass" in `driver.md`). After a stop answer of the user, it stops the flow and writes nothing on the host. To continue it before its end, read `conductor.log`, fix the cause, then run `AP flow conduct --flow <flow>` in the background. After the end, `flow next` gives the `REPORT` line ("End the Flow" in `orchestrator.md`). A requeue opens the flow again. |
+| A flow ended `done` with the result `incomplete` | At least one problem is open. The final report names each open problem with its action ("The Final Report" in `report.md`). After the user did the action, queue the blocked story again (`design step <id> --state queued`), or run the command of the problem. When no problem is open at the next end, the driver marks the draft ready. |
 | `flow recover` gives `blocked` | Ask the user ("Exact Resume Lost"). |
 | `design merge` returns `merged: false` with `conflicts` | The story and the stories that need it are `blocked`. The conductor starts the decision model `merge-conflict`: it merges `epic/<slug>` into the story branch, resolves the files and publishes again. The conductor waits for the checks of the new commit. Then it runs `design merge` again ("The End Stages" in `driver.md`). |
 | A story is `blocked`, and its reason names its checks | No result of its checks permits the merge. The driver wrote a problem with the action of the user, and it asks no question. The user does this action. Before the epic step, the driver reads the checks one more time and merges the story when they permit it. To do the story again, run `design step <id> --state queued` ("The End Stages" in `driver.md`). |

@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 
 from . import common
-from .common import FLOW_ID_RE, die, emit, one_line, read_json, write_json
+from .common import FLOW_ID_RE, die, emit, one_line, read_dict, read_json, write_json
 from .layout import BACKLOG_DIR, BACKLOG_HEADINGS, BACKLOG_README
 from .worktree import dirty_snapshot, flow_baseline
 from .flows import load_flow, step_id
@@ -186,7 +186,7 @@ def runs_here(flow, repo):
     """True when the flow started a run in the checkout repo."""
     root = common.state_root() / 'sessions'
     for d in root.iterdir() if root.is_dir() else ():
-        meta = read_json(d / 'session.json', {}) or {}
+        meta = read_dict(d / 'session.json')
         if meta.get('flow') == flow and meta.get('kind') == 'run' \
                 and same_path(meta.get('repo'), repo):
             return True

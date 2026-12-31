@@ -21,9 +21,9 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_autopilot_flows import FlowRepo, git  # noqa: E402
 from autopilot_driver import (  # noqa: E402
-    account, askdeadline, chataccount, cicommit, cleanfacts, cli, common, conductrec, epicstory,
-    flowclean, flows, questions, removal, report, reportfacts, retry, routerlog, side, termreport,
-    termwatch, timing)
+    account, askdeadline, chataccount, cicommit, cleanfacts, cli, common, conductrec, epicstage, epicstory,
+    flowclean, flowlist, flows, questions, removal, report, reportfacts, retry, routerlog, sessions,
+    side, termhead, termreport, timing)
 
 
 class FlowReport(FlowRepo):
@@ -94,6 +94,19 @@ class FlowReport(FlowRepo):
         self.assertEqual(report.report_data(None, sdir), data)
         self.assertEqual(self.report(session=sdir.name), json.loads(json.dumps(data)))
 
+    def test_a_bad_record_of_another_session_stops_no_report(self):
+        flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
+        sdir = self.plan_session(flow)
+        for number, bad in enumerate(('null', '[]', '"text"', '[1]', '7')):
+            other = self.state / 'sessions' / f'20261201-090000-run-{number:04}'
+            other.mkdir()
+            (other / 'session.json').write_text(bad, encoding='utf-8')
+        data = report.report_data(flow)
+        self.assertEqual([x['session'] for x in data['sessions']], [sdir.name])
+        self.assertEqual([x['session'] for x in flows.flow_sessions(flow)], [sdir.name])
+        self.assertIn(flow, flowlist.sessions_by_flow(10))
+        self.assertEqual([x['session'] for x in sessions.list_sessions(str(self.repo))], [sdir.name])
+
     def test_the_report_has_each_limit_with_its_source(self):
         Path(self.env['AUTOPILOT_CONFIG']).write_text(
             '[limits]\nretries = 4\nrun_retries = 9\n', encoding='utf-8')
@@ -110,11 +123,8 @@ class FlowReport(FlowRepo):
             {'retries': ('4', 'user file'), 'retry_delay': ('5m', 'default'),
              'plan_retries': ('4', 'user file'), 'run_retries': ('3', 'repository file'),
              'decision_wait': ('90m', 'repository file'), 'conductor_retries': ('5', 'shipped')})
-        text = termreport.render(data, flows.load_flow(flow))
-        section = text.split('. Limits\n', 1)[1].split('\n\n', 1)[0].splitlines()
-        self.assertEqual([line.split(':', 1)[0] for line in section],
-                         ['user file', 'default', 'shipped', 'repository file'])
-        self.assertIn('run_retries 3 · ', section[3] + ' · ')
+        # the text report has no part for them
+        self.assertNotIn('run_retries', termreport.render(data, flows.load_flow(flow)))
 
     def test_the_report_has_a_row_for_each_check_of_a_published_commit(self):
         flow = flows.start_flow('complex', 'add caching', str(self.repo))['flow']
@@ -136,6 +146,7 @@ class FlowReport(FlowRepo):
         saved('d1', 4, 'failed', failed=1, failures=[check('smoke', True)], skipped=[check('e2e')])
         saved('head', 7, 'skipped', skipped=[check('all', True)])
         with flows.edit_flow(flow) as info:
+            info['epic'] = {'branch': 'epic/x', 'pr': url(7)}
             info['steps'] = {
                 sid: {'title': sid, 'state': 'done', 'depends_on': [], 'pr': pr,
                       'published_sha': sha}
@@ -232,9 +243,13 @@ class Facts(FlowRepo):
         self.assertEqual(data['no_external_review'], [
             {'session': '20261201-100000-run-0001', 'story': '1', 'reason': limited},
             {'session': '20261201-100200-run-0003', 'story': None, 'reason': line}])
-        shown = [termreport.session_line(s) for s in data['sessions'][:2]]
-        self.assertIn(f'no external review: {limited}', shown[0])
-        self.assertNotIn('no external review', shown[1])
+        text = termreport.render(data, flows.load_flow(self.flow))
+        _, _, part = text.partition('**Runs with no external review:**\n\n')
+        self.assertEqual(part.split('\n\n', 1)[0].splitlines(), [
+            '| Run | Story | Reason |', '| --- | --- | --- |',
+            f'| 20261201-100000-run-0001 | Story 1 | {limited} |',
+            f'| 20261201-100200-run-0003 | No story | {line} |'])
+        self.assertNotIn('run-0002', text)  # it had a review
 
     def test_a_stopped_or_stopping_flow_asks_only_to_resume_it(self):
         self.steps(s2={'state': 'blocked', 'pr': PR(2), 'published_sha': 'b2'})
@@ -380,6 +395,76 @@ class Facts(FlowRepo):
                          [reportfacts.clock(t) for t in (2000, 3000)])
         self.assertFalse(data['checks_unread'])
 
+    def test_the_final_request_has_its_checks_read_only_with_a_result_for_its_last_commit(self):
+        with flows.edit_flow(self.flow) as info:
+            info['epic'] = {'branch': 'epic/x', 'pr': PR(9), 'proof': {'head': 'h1'}}
+        self.assertTrue(self.facts()['final_unread'])  # a publish by hand: no CI record
+        conductrec.update_story(self.flow, epicstory.EPIC_ID,
+                                ci={'url': PR(9), 't': 1, 'sha': 'h1'})
+        for result, unread in ((None, True), ('failed', True), ('passed', False), ('none', False)):
+            with self.subTest(result=result):
+                conductrec.update_commit(self.flow, 'h1', {'url': PR(9), 't': 1, 'result': result})
+                self.assertEqual(self.facts()['final_unread'], unread)
+        with flows.edit_flow(self.flow) as info:  # a publish with a proof read that failed
+            info['epic'].update(proof={}, published_at=2)
+        self.assertTrue(self.facts()['final_unread'])
+        with flows.edit_flow(self.flow) as info:  # an older version saved no proof
+            del info['epic']['proof']
+        self.assertFalse(self.facts()['final_unread'])
+
+    def test_the_final_request_gives_its_checks_of_the_newest_head(self):
+        with flows.edit_flow(self.flow) as info:
+            info['epic'] = {'branch': 'epic/x', 'pr': PR(9), 'proof': {'head': 'h1'},
+                            'published_at': 1}
+        conductrec.update_story(self.flow, epicstory.EPIC_ID,
+                                ci={'url': PR(9), 't': 2, 'sha': 'h1'})
+        conductrec.update_commit(self.flow, 'h1', {
+            'url': PR(9), 't': 1, 'result': 'failed', 'failures': [{'name': 'ci', 'required': True}]})
+        self.assertEqual([x['name'] for x in self.facts()['required_left']], ['ci'])
+        with flows.edit_flow(self.flow) as info:  # a later publish: nobody read its checks
+            info['epic'].update(proof={'head': 'h2'}, published_at=3)
+        data = self.facts()
+        self.assertEqual((data['checks'], data['required_left'], data['final_unread']),
+                         ([], [], True))
+        conductrec.update_commit(self.flow, 'h2', {'url': PR(9), 't': 3, 'result': 'passed'})
+        self.assertFalse(self.facts()['final_unread'])
+        with conductrec.edit(self.flow) as rec:  # the gate merged the base into the branch
+            rec['epic'] = {'synced': {'head': 'h3', 't': 4}}
+        self.assertTrue(self.facts()['final_unread'])
+
+    def test_a_publish_with_no_proof_shows_no_checks_of_an_older_head(self):
+        with flows.edit_flow(self.flow) as info:
+            info['epic'] = {'branch': 'epic/x', 'pr': PR(9), 'proof': {}, 'published_at': 3}
+        conductrec.update_story(self.flow, epicstory.EPIC_ID,
+                                ci={'url': PR(9), 't': 2, 'sha': 'h1'})
+        conductrec.update_commit(self.flow, 'h1', {
+            'url': PR(9), 't': 2, 'result': 'failed', 'merge': 'conflict', 'review': True,
+            'failures': [{'name': 'ci', 'required': True}]})
+        data = self.facts()
+        self.assertEqual((data['checks'], data['required_left'], data['owner_actions'],
+                          data['final_unread'], data['final_hold'], data['final_merged']),
+                         ([], [], [], True, None, False))
+        # a merge stays: also the record of an older head says it
+        conductrec.update_commit(self.flow, 'h1', {'url': PR(9), 't': 2, 'result': 'merged'})
+        self.assertTrue(self.facts()['final_merged'])
+        with flows.edit_flow(self.flow) as info:  # a new request of the branch
+            info['epic']['pr'] = PR(10)
+        self.assertFalse(self.facts()['final_merged'])
+
+    def test_the_final_request_says_what_holds_its_merge(self):
+        with flows.edit_flow(self.flow) as info:
+            info['epic'] = {'branch': 'epic/x', 'pr': PR(9), 'proof': {'head': 'h1'}}
+        for merge, result, hold in (
+                ('clean', 'passed', None), ('conflict', 'passed', 'conflict'),
+                ('conflict', None, 'conflict'), ('conflict', 'merged', None),
+                ('unknown', 'passed', 'merge-unknown'), ('unknown', 'none', 'merge-unknown'),
+                ('unknown', 'merged', None), ('unknown', 'failed', 'failed'),
+                ('unknown', 'closed', 'closed'), ('unknown', None, None)):
+            with self.subTest(merge=merge, result=result):
+                conductrec.update_commit(self.flow, 'h1', {
+                    'url': PR(9), 't': 1, 'result': result, 'merge': merge})
+                self.assertEqual(self.facts()['final_hold'], hold)
+
     def test_a_simple_flow_has_its_result_and_says_that_nobody_read_its_checks(self):
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
         with flows.edit_flow(flow) as info:
@@ -468,14 +553,18 @@ class CleanUp(FlowRepo):
         self.assertEqual(data['owner_actions'], [row['action'] for row in data['problems']])
         self.assertEqual((data['result'], data['pull_request']['draft']), (None, False))
         text = termreport.render(data, flows.load_flow(self.flow))
-        self.assertIn('Clean-up:\n- Epic: epic/x · made for the integration branch of the epic · kept · '
-                      'not merged · the final pull request or a requeue needs it\n'
-                      '- Story 1: s/1 · made for story 1 · removed · merged\n', text)
-        # a row with a problem shows only its removed parts, and never a remote branch as removed
-        self.assertNotIn('\n- Story 2: s/2', text)
-        self.assertIn('\n- Side task s1: side/1 · made for side task s1 (worktree) · removed: the '
-                      'worktree, the local branch · merged\n', text)
-        self.assertRegex(text, r'\nSide task s1  open   none   the remote branch of side task s1')
+        _, _, part = text.partition('**Clean-up:**\n\n')
+        told = 'kept: see "Problems"'  # a row with a problem does not repeat its reason
+        self.assertEqual(part.split('\n\n', 1)[0].splitlines()[2:], [
+            '| Epic: epic/x | the integration branch of the epic | nothing | no | kept: the final pull '
+            'request or a requeue needs it |',
+            '| Story 1: s/1 | story 1 | the worktree /work of/1, the local branch | yes | removed |',
+            f'| Story 2: s/2 | story 2 | nothing | no | {told} |',
+            f'| Flow: old | an older run of the flow | nothing | no | {told} |',
+            # the remote branch is not in `left`, but nobody says that it is removed
+            '| Side task s1: side/1 | side task s1 (worktree) | the worktree /work of/s1, the local '
+            f'branch | yes | {told} |'])
+        self.assertIn('\n| Side task s1 | the remote branch of side task s1', text)
 
     def test_only_an_ended_or_stopped_flow_has_problems_and_the_expected_final_work_has_none(self):
         rows = (self.entry('epic', 'epic', 'epic/x', keep='request'),
@@ -590,7 +679,7 @@ class CleanUp(FlowRepo):
         found = [shlex.split(text) for text in AP_RE.findall(action)]
         for argv in found:
             cli.build_parser().parse_args(argv)
-        self.assertNotIn('AP ', termwatch.CHAT_COMMAND_RE.sub('autopilot ', action))
+        self.assertNotIn('AP ', termreport.CHAT_COMMAND_RE.sub('autopilot ', action))
         return found
 
     def test_each_reason_code_has_a_text_and_a_step_with_a_command(self):
@@ -672,19 +761,33 @@ class CleanUp(FlowRepo):
         self.assertEqual((data['owner_actions'], self.commands(row['action'])), ([row['action']], []))
         self.assertIn("worktree remove '/work of/simple'", row['action'])
         self.assertIn('branch -D feature/x', row['action'])
-        self.assertNotIn('Clean-up:', termreport.render(data, flows.load_flow(flow)))
+        self.assertIn('| Flow: feature/x | the run of the flow | nothing | not known | the result of '
+                      'the flow: see "Problems" |\n', termreport.render(data, flows.load_flow(flow)))
 
     def test_a_row_with_only_the_remote_branch_shows_the_rest_as_removed(self):
         data = self.data(self.entry('run', 'simple', 'old', worktree='removed', local_branch='removed',
                                     remote_branch='reused'))
         [row] = data['problems']
         self.assertIn('the remote branch of an older run of the flow stays: ', row['what'])
-        self.assertIn('- Flow: old · made for an older run of the flow · removed: the worktree, the local '
-                      'branch · merge not known\n', termreport.render(data, flows.load_flow(self.flow)))
+        self.assertIn('| Flow: old | an older run of the flow | the worktree /work of/simple, the local '
+                      'branch | not known | kept: see "Problems" |\n',
+                      termreport.render(data, flows.load_flow(self.flow)))
+
+    def test_a_request_that_the_clean_up_found_closed_holds_the_merge(self):
+        epic = {'branch': 'epic/x', 'pr': PR(9), 'proof': {'head': 'h1'}}
+        conductrec.update_commit(self.flow, 'h1', {
+            'url': PR(9), 't': 1, 'result': 'passed', 'merge': 'clean'})
+        data = self.data(self.entry('epic', 'epic', 'epic/x', keep='request'), epic=epic)
+        self.assertIsNone(data['final_hold'])
+        data = self.data(self.entry('epic', 'epic', 'epic/x', keep='closed'), epic=epic)
+        self.assertEqual(data['final_hold'], 'closed')
+        ready = [{'kind': 'note', 'by': 'autopilot', 'text': 'the gate', 'epic_stage': epicstage.READY}]
+        self.assertNotEqual(termhead.epic_state({'decisions': ready}), '')
+        self.assertEqual(termhead.epic_state({**data, 'decisions': ready}), '')
 
     def left_lines(self, flow, data):
         text = termreport.render(data, flows.load_flow(flow))
-        return [line for line in text.splitlines() if line.startswith('Left: ')]
+        return [line for line in text.splitlines() if line.startswith('**Left:** ')]
 
     def finished(self, *entries, **fields):
         """The lines of what is left for an epic that ended `complete`."""
@@ -695,9 +798,11 @@ class CleanUp(FlowRepo):
         return self.left_lines(self.flow, data)
 
     def test_a_complete_flow_says_that_only_its_final_request_is_left(self):
-        line = ('Left: the final pull request {} and its worktree /work of/{}. Nothing else of the flow '
-                'is left.')
+        line = ('**Left:** the final pull request {} and its worktree /work of/{}. Nothing else of the '
+                'flow is left.')
         self.assertEqual(self.finished(), [line.format(PR(9), 'epic')])
+        data = report.report_data(self.flow)  # the CI record says `merged` before the clean-up
+        self.assertEqual(self.left_lines(self.flow, {**data, 'final_merged': True}), [])
 
         flow = flows.start_flow('simple', 'add caching', str(self.repo))['flow']
         with flows.edit_flow(flow) as info:
@@ -731,6 +836,15 @@ class CleanUp(FlowRepo):
 class FinalRequest(unittest.TestCase):
     """`reportfacts.pull_request`: is the final request a draft, and why."""
 
+    def test_the_head_says_that_the_request_is_merged_and_gives_no_draft_state(self):
+        data = {'design': {'pr': PR(9), 'base': 'main'},
+                'pull_request': {'url': PR(9), 'draft': True, 'reason': 'stories wait'}}
+        info = {'kind': 'complex', 'epic': {'pr': PR(9)}, 'final_merge': {'url': PR(9)}}
+        line = f'**Pull request:** {PR(9)} into main (merged)'
+        self.assertEqual(termhead.request_line(data, info), line)
+        del info['final_merge']  # only the CI record says it, before the clean-up
+        self.assertEqual(termhead.request_line({**data, 'final_merged': True}, info), line)
+
     def test_each_record_gives_its_draft_state_and_its_reason(self):
         url = PR(9)
         work = {'a': {'state': 'open', 'cause': 'a1'}}
@@ -758,6 +872,7 @@ class FinalRequest(unittest.TestCase):
                 ('both', simple(draft=True), work, True, f'{held}; {asked}'),
                 ('a simple request', simple(), {}, False, None),
                 ('a reused request stayed ready', simple(draft=True, ready=True), {}, False, None),
+                ('a reused draft', simple(stayed_draft=True), {}, True, reportfacts.STAYED),
                 ('another request', dict(epic(), final={'url': 'x', 'state': 'draft'}), {}, False,
                  None)):
             with self.subTest(name):
@@ -769,6 +884,146 @@ class FinalRequest(unittest.TestCase):
 
 
 SEL = '{"cli":"claude","model":"%s","effort":"high"}'
+
+
+class FullReport(FlowRepo):
+    """The text of one report from the records of an epic: two waves, two runs of one story, a run with
+    no external review and a decision model."""
+    maxDiff = None
+    DAY = 1796126400  # 2026-12-01 12:00 UTC
+
+    def setUp(self):
+        super().setUp()
+        self.flow = flows.start_flow('complex', 'add caching', str(self.repo))['flow']
+
+    def run_session(self, name, story, at, state, selected=()):
+        """A run that started `at` seconds after DAY. selected: (seconds, section, task, model) of each
+        step, with its line in the log of agrouter."""
+        sdir = self.state / 'sessions' / name
+        sdir.mkdir(parents=True)
+        common.write_json(sdir / 'session.json', {
+            'kind': 'run', 'target': f'docs/plans/s{story}.md', 'repo': str(self.repo), 'step': story,
+            'flow': self.flow, 'created': self.DAY + at, 'executor': 'claude'})
+        common.write_json(sdir / 'state.json', {'ended': self.DAY + at + 900, **state})
+        lines = []
+        for seconds, section, task, model in selected:
+            t = self.DAY + at + seconds
+            clock = time.strftime('%H:%M:%S', time.localtime(t))
+            phase = 'implementing tasks' if task else 'first review'
+            common.append_jsonl(sdir / 'events.jsonl', {
+                't': clock, 'kind': 'section', 'section': section, 'phase': phase})
+            if task:
+                common.append_jsonl(sdir / 'events.jsonl', {
+                    't': clock, 'kind': 'task-start', 'title': task})
+            choice = {'cli': 'claude', 'model': model, 'effort': 'high', 'effective': {
+                field: {'value': value, 'source': 'router'}
+                for field, value in (('model', model), ('effort', 'high'))}}
+            utc = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t + 1))
+            lines.append(f'{utc} pid=7 agrouter: selection: {json.dumps(choice)}\n')
+        (sdir / routerlog.KEPT_LOG).write_text(''.join(lines), encoding='utf-8')
+
+    def records(self):
+        first = {'index': 1, 'started': 1, 'done': 2, 'minutes': 5, 'commit': 'a1b2c3d feat: the store',
+                 'did': 'Add the store', 'changes': '2 files (+9 -1): a.py, b.py', 'models': ['old']}
+        self.run_session('20261201-120000-run-0001', '1', 0, {
+            'status': 'failed', 'last_error': 'the disk is full',
+            'task_log': {'Task 1: Store': first, 'Task 2: Limit': {'about': 'Add a limit'}}},
+            [(10, 'task iteration 1', 'Task 1: Store', 'opus'),
+             (300, 'task iteration 2', 'Task 2: Limit', 'opus')])
+        # the resumed session has a copy of the task log
+        self.run_session('20261201-123000-run-0002', '1', 1800, {
+            'status': 'done', 'no_review': 'the codex limit lasts past usage_wait',
+            'task_log': {'Task 1: Store': first, 'Task 2: Limit': {
+                'done': 3, 'minutes': 12, 'commit': 'b2c3d4e feat: a limit'}}},
+            [(10, 'task iteration 1', 'Task 2: Limit', 'sonnet'),
+             (600, 'claude review 0: all findings', None, 'opus')])
+        self.run_session('20261201-130000-run-0003', '2', 3600, {
+            'status': 'failed', 'last_error': 'the tests do not pass',
+            'task_log': {'Task 1: Page': {'about': 'Add the page'}}},
+            [(10, 'task iteration 1', 'Task 1: Page', 'opus')])
+        common.write_json(common.flow_dir(self.flow) / 'decisions/d1/decision.json', {
+            'ref': f'{self.flow}.d1', 'event': 'run-failed', 'story': '2', 'starts': [
+                {'time': 5, 'session': 's-d1', 'host': 'claude', 'model': 'opus', 'effort': 'high',
+                 'source': 'agrouter', 'reason': None}]})
+        with flows.edit_flow(self.flow) as info:
+            info.update(state='done', result='incomplete', design={
+                'path': 'docs/designs/cache.md', 'title': 'Cache'}, epic={'branch': 'epic/cache'}, steps={
+                '1': {'title': 'Store', 'state': 'done', 'plan': 'docs/plans/s1.md', 'pr': PR(1)},
+                '2': {'title': 'Page', 'state': 'failed', 'reason': 'the run failed',
+                      'plan': 'docs/plans/s2.md', 'depends_on': ['1']},
+                '3': {'title': 'Docs', 'state': 'queued', 'depends_on': ['1', '2']}})
+
+    def test_a_task_of_a_run_that_still_lives_did_not_fail(self):
+        self.run_session('20261201-120000-run-0001', '1', 0, {
+            'status': 'running', 'pid': os.getpid(), 'ended': None,
+            'task_log': {'Task 1: Store': {'about': 'Add the store'}}})
+        data = report.report_data(self.flow)
+        text = termreport.render(data, flows.load_flow(self.flow))
+        self.assertIn('| Task 1: Store | – |', text)
+        self.assertIn('run session 20261201-120000-run-0001 is still alive', text)
+
+    def test_the_full_report_of_an_epic(self):
+        self.records()
+        data = report.report_data(self.flow)
+        json.dumps(data)
+        text = termreport.render(data, flows.load_flow(self.flow))
+        self.assertEqual([line for line in text.splitlines() if line.startswith('#')], [
+            '# Autopilot report: Cache', '## 1. Decided without you', '## 2. Problems',
+            '## 3. Goal and what was done', '## Decision models', '## Backlog items added',
+            '## 4. Open items'])
+        self.assertEqual(text[text.index('## 3. '):], f"""\
+## 3. Goal and what was done
+**Goal:** add caching
+
+**What was done:** 1 of 3 stories done · 2 of 3 tasks done
+
+| Story | State | Plan | Pull request | Depends on |
+| --- | --- | --- | --- | --- |
+| Story 1: Store | done | docs/plans/s1.md | {PR(1)} | — |
+| Story 2: Page | failed (the run failed) | docs/plans/s2.md | — | 1 |
+| Story 3: Docs | queued | — | — | 1, 2 |
+
+**Story 1: Store**
+
+| Task | Status | What was done | Model and effort | Chosen by | Minutes | Commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Task 1: Store | ✓ | Add the store · 2 files (+9 -1): a.py, b.py | opus (high) | agrouter | 5 | a1b2c3d |
+| Task 2: Limit | ✓ | feat: a limit | opus (high), then sonnet (high) | agrouter | 12 | b2c3d4e |
+
+| Step | Model and effort | Chosen by |
+| --- | --- | --- |
+| claude review 0: all findings | opus (high) | agrouter |
+
+**Story 2: Page**
+
+| Task | Status | What was done | Model and effort | Chosen by | Minutes | Commit |
+| --- | --- | --- | --- | --- | --- | --- |
+| Task 1: Page | ✗ | Add the page · not finished | opus (high) | agrouter | — | — |
+
+**Runs with no external review:**
+
+| Run | Story | Reason |
+| --- | --- | --- |
+| 20261201-123000-run-0002 | Story 1 | the codex limit lasts past usage_wait |
+
+## Decision models
+| Event | Story | Model | Effort | Chosen by |
+| --- | --- | --- | --- | --- |
+| run-failed | Story 2 | opus | high | agrouter |
+
+## Backlog items added
+None.
+
+## 4. Open items
+- Story 2 · Task 1: Page · not finished
+- Story 2 · run session 20261201-130000-run-0003 failed: the tests do not pass
+
+**Next steps:**
+- Correct the cause of each story that is not done, then queue it again.
+- Review the branch epic/cache.
+
+All details: autopilot report --flow {self.flow}
+""")
 
 
 class SharedRouterLog(FlowRepo):

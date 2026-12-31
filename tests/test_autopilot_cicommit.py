@@ -391,8 +391,9 @@ class Shared:
                     self.assertEqual(self.look(1, fresh=True), [])
                 new, off = self.saved(), how == 'no network'
                 self.assertIsNone(self.entry)
-                self.assertEqual((new['result'], new['passed'], new['merge'] == 'clean'),
-                                 (None, [], how == 'another head'))
+                # no read gives a merge state of this commit, also not the read of another head
+                self.assertEqual((new['result'], new['passed'], new['merge']),
+                                 (None, [], 'unknown'))
                 self.assertEqual((new['cause'], new['offline'], new['lost']),
                                  (cause, off, self.now if off else None))
                 self.assertEqual((new['errors'], new['t'], new['jobs'], self.tries()),
