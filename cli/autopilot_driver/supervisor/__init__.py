@@ -3,6 +3,7 @@
 The class is composed of mixins, one concern per module:
 
     core       state and events, the runner process, the restart loop
+    failure    why an attempt failed, a lost output reader, the restarts that count
     launch     the command and the folder of the next attempt (a base of core)
     scan       the output reader, sections, plan and design review lines, model selections
     limits     rate-limit episodes
@@ -25,6 +26,7 @@ from .. import common, decidelaunch, hostenv, jobs, sleepguard
 from .attention import AttentionMixin
 from .core import ResumeBlocked, SupervisorCore
 from .decision import DecisionMixin
+from .failure import FailureMixin
 from .hang import HangMixin
 from .limits import LimitMixin
 from .login import LoginMixin
@@ -39,9 +41,9 @@ from .waits import WaitsMixin
 __all__ = ['cmd_supervise', 'describe_prompt', 'fallback_answer', 'ResumeBlocked', 'Supervisor']
 
 
-class Supervisor(SupervisorCore, ScanMixin, LimitMixin, LoginMixin, NetworkMixin, WaitsMixin,
-                 HangMixin, PromptMixin, PauseMixin, ProgressMixin, AttentionMixin, SurviveMixin,
-                 DecisionMixin):
+class Supervisor(SupervisorCore, FailureMixin, ScanMixin, LimitMixin, LoginMixin, NetworkMixin,
+                 WaitsMixin, HangMixin, PromptMixin, PauseMixin, ProgressMixin, AttentionMixin,
+                 SurviveMixin, DecisionMixin):
     """Keeps one runner process alive, relays its prompts and records its progress."""
 
 

@@ -5,6 +5,7 @@ The process table, the transcripts and the clock are fake. No test starts or end
 `test_autopilot_hang_proc` does that.
 """
 import datetime
+import itertools
 import json
 import os
 import shutil
@@ -24,7 +25,7 @@ import autopilot_fence  # noqa: E402,F401  (the state mirror is off in tests)
 from autopilot_driver import (  # noqa: E402
     agentproc, common, events, procinfo, retry, sessioncarry, supervisor)
 from autopilot_driver.agentproc import ENDED, SILENT, WORKS  # noqa: E402
-from autopilot_driver.supervisor import hang  # noqa: E402
+from autopilot_driver.supervisor import failure, hang  # noqa: E402
 import test_autopilot_netwait as netcase  # noqa: E402  (a module import: no test runs twice)
 
 # the driver keeps the token of this process after its first read: read it before a test fakes
@@ -785,8 +786,47 @@ class RunnerExit(netcase.WaitCase):
         sup.run()
         self.assertEqual((sup.state['status'], self.categories(sup)), ('done', ['hang']))
 
+    def test_a_lost_output_reader_uses_its_own_try_and_skips_no_review(self):
+        output, code, hang_it = self.hung('codex: not logged in', code=0)
+
+        def action(sup):
+            hang_it(sup)
+            sup.state['phase'] = 'external review'
+            sup.lost_readers[sup.state['attempt']] = failure.READER_FAILED
+        sup = self.session((output, code, action), max_restarts=2)
+        sup.run()
+        self.assertEqual((sup.state['status'], self.categories(sup)),
+                         ('done', ['hang', 'transient']))
+        self.assertNotIn('skip_external', sup.state)
+
 
 class Save(unittest.TestCase):
+    def test_a_thread_that_adds_keys_fails_no_save(self):
+        sup = SimpleNamespace(sdir=Path(tempfile.mkdtemp()), state_lock=threading.RLock(),
+                              state={'model': {'used': {}}, 'steps': [{}]})
+        self.addCleanup(shutil.rmtree, sup.sdir, True)
+        self.addCleanup(sys.setswitchinterval, sys.getswitchinterval())
+        sys.setswitchinterval(1e-5)  # the threads change often: a race comes in each run
+        over = threading.Event()
+
+        def add():
+            for at in itertools.count():
+                if over.is_set():
+                    return
+                for part in (sup.state, sup.state['model']['used'], sup.state['steps'][0]):
+                    part[f'key {at % 500}'] = at
+                    part.pop(f'key {(at + 250) % 500}', None)
+        adder = threading.Thread(target=add, daemon=True)
+        adder.start()
+        try:
+            for _ in range(100):
+                supervisor.Supervisor.save(sup)
+        finally:
+            over.set()
+            adder.join()
+        saved = json.loads((sup.sdir / 'state.json').read_text(encoding='utf-8'))
+        self.assertTrue(saved['model']['used'] and saved['steps'][0])
+
     def test_a_change_of_the_state_during_a_save_does_not_fail_it(self):
         state = {}
 

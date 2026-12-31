@@ -1,5 +1,6 @@
 """Exercise the autopilot driver against a fake plan runner CLI."""
 import contextlib
+import io
 import json
 import re
 import os
@@ -27,6 +28,7 @@ import autopilot_ready  # noqa: E402
 from autopilot_driver import (  # noqa: E402
     capabilities, common, docsconfig, events, grouped, ini, notify, patterns, place, plancheck,
     report, supervisor, timing, updateblock, updates, wake, watch, worktree)
+from autopilot_driver.supervisor import failure  # noqa: E402
 
 
 def prepare_worktree(repo, plan, cli_args, path=None, baseline=None):
@@ -1436,6 +1438,78 @@ class SupervisorUnits(unittest.TestCase):
         wanted = 'see [hidden] then https://h.example.test/splitSec'
         self.assertEqual(self.sup.buf, wanted)
         self.assertEqual((self.sdir / 'output.log').read_text(encoding='utf-8'), wanted)
+
+    def run_with(self, *codes):
+        """sup.run() with one real runner for each Python text in codes. Its errors in stderr."""
+        runners = iter([[sys.executable, '-c', code] for code in codes])
+        pipes = []
+
+        def launch():
+            if self.sup.proc:
+                pipes.extend((self.sup.proc.stdin, self.sup.proc.stdout))
+            return str(self.sdir), next(runners)
+
+        errors = io.StringIO()
+        with unittest.mock.patch.object(self.sup, 'launch', launch), \
+                unittest.mock.patch.dict(os.environ, {'AUTOPILOT_BACKOFF': '0'}), \
+                contextlib.redirect_stderr(errors):
+            self.sup.run()
+        self.sup.remove_runner_folder()
+        for pipe in (*pipes, self.sup.proc.stdin, self.sup.proc.stdout):
+            pipe.close()
+        return errors.getvalue()
+
+    def assert_one_restart(self, error):
+        """The first runner failed with this error, and the second one ended the work."""
+        state = common.read_json(self.sdir / 'state.json')
+        self.assertEqual((state['status'], state['attempt']), ('done', 2))
+        self.assertEqual([(r['category'], r['error']) for r in state['restarts']],
+                         [('transient', error)])
+
+    def fail_first_read(self):
+        """The reader of the first attempt raises at its first text, with the text in the error."""
+        real = self.sup.take_output
+
+        def take_output(text, attempt):
+            if attempt == 1:
+                raise RuntimeError(text)
+            real(text, attempt)
+
+        patch = unittest.mock.patch.object(self.sup, 'take_output', take_output)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_reader_that_raises_stops_the_runner_and_starts_it_again(self):
+        self.fail_first_read()
+        errors = self.run_with(
+            "import time; print('text of the runner', flush=True); time.sleep(60)", 'pass')
+        self.assert_one_restart(failure.READER_FAILED)
+        self.assertIn('RuntimeError', errors)  # supervisor.log has the place, not the text
+        self.assertIn('read_output', errors)
+        self.assertNotIn('text of the runner', errors)
+
+    def test_a_reader_that_raises_is_no_success_after_exit_code_0(self):
+        self.fail_first_read()
+        self.run_with("print('the last line')", 'pass')
+        self.assert_one_restart(failure.READER_FAILED)
+
+    def test_a_runner_that_goes_on_after_its_output_ended_starts_again(self):
+        with unittest.mock.patch.object(failure, 'READER_WAIT_S', 0.5):
+            self.run_with('import os, time; os.close(1); os.close(2); time.sleep(60)',
+                          'import os, time; os.close(1); os.close(2); time.sleep(0.1)')
+        self.assert_one_restart(failure.OUTPUT_ENDED)
+
+    def test_a_read_error_counts_for_its_own_attempt_only(self):
+        self.sup.proc, self.sup.state['attempt'] = FakeProc(), 1
+        with unittest.mock.patch.object(os, 'read', side_effect=[b'not logged in', OSError(5)]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.sup.reader(notify.LogFilter([]))
+        self.assertEqual(self.sup.buf, 'not logged in')
+        # the text before the error does not tell why the runner stopped
+        self.assertEqual(self.sup.classify(), ('transient', failure.READER_FAILED))
+        self.sup.state['attempt'] = 2
+        self.assertIsNone(self.sup.lost_reader())
+        self.assertNotEqual(self.sup.classify()[0], 'transient')
 
     def test_a_secret_of_the_config_dir_folder_is_hidden(self):
         self.hook_config(self.sdir / 'other', 'dirSecret-111111')

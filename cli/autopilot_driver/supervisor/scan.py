@@ -23,19 +23,27 @@ class ScanMixin:
     """The output reader and the line scanners that turn runner lines into state and events."""
 
     def reader(self, log_filter):
-        """Read the output of one runner. log_filter is the `notify.LogFilter` of this thread:
-        the log, buf and the scanners get only its text."""
-        fd = self.proc.stdout.fileno()
+        """The thread that reads the output of one runner. Nobody else sees an error that ends it,
+        so it records the error for its attempt (failure.py)."""
         attempt = self.state['attempt']  # a late line of an old runner counts for no new attempt
+        try:
+            self.read_output(log_filter, attempt)
+        except BaseException as exc:  # also a SystemExit of a helper
+            self.note_lost_reader(attempt, exc)
+
+    def read_output(self, log_filter, attempt):
+        """Read the output to its end. log_filter is the `notify.LogFilter` of this thread: the
+        log, buf and the scanners get only its text. A read error raises after the last text."""
+        out, error = self.proc.stdout, None  # `out` stays open here: a new runner gets no old fd
         # a read can end inside a character; a bad byte becomes U+FFFD and holds nothing back
         decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
         partial = ''  # an unfinished line: a pipe read can end anywhere
         chunk = True
         while chunk:
             try:
-                chunk = os.read(fd, 4096)
-            except OSError:
-                chunk = b''
+                chunk = os.read(out.fileno(), 4096)
+            except OSError as exc:
+                chunk, error = b'', exc
             # at the end of the output, the filter also gives the text that it held back
             text = log_filter.feed(decoder.decode(chunk, final=not chunk), final=not chunk)
             if not text:
@@ -48,6 +56,8 @@ class ScanMixin:
         if partial:
             self.read_line(partial, attempt)
         self.flush_warning()  # the output ended: a held warning has no reason coming
+        if error:
+            raise error
 
     def take_output(self, text, attempt):
         """Write the output of the reader of `attempt` to the log, and to buf for its attempt only.
