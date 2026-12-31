@@ -2,7 +2,8 @@
 one test message.
 
 It reads and sends as ralphex does. No output holds a secret: the state gives only names, and
-`send` cleans the reason of a failure.
+`send` cleans the reason of a failure. ralphex sends its own notifications and prints the URL of a
+failed send: `LogFilter` takes the secrets of `log_secrets` out of that runner output.
 """
 import base64
 import contextlib
@@ -58,6 +59,9 @@ NOT_VALID = 'an address or a value is not valid'
 READ_LIMIT = 4 * 1024 * 1024
 ERROR_LIMIT = 600  # of the whole reason; PART_LIMIT of one answer or output inside it
 PART_LIMIT = 200
+MIN_SECRET = 6  # a shorter known value is no secret to look for: it would match words
+# a plain word of a webhook address (`services`, `markdown`): no secret to look for
+PATH_WORD = re.compile(r'[A-Za-z_-]{1,23}')
 
 
 def values_in(text):
@@ -206,6 +210,41 @@ def secrets_of(data):
     return [text for text in found if text]
 
 
+def url_words(data):
+    """The plain words (`PATH_WORD`) of the paths and query values of the webhooks of data.
+    `secrets_of` gives each of these parts: a word such as `services` or `markdown` is in
+    ordinary text and no secret."""
+    words = set()
+    for url in entries(data.get('notify_webhook_urls')):
+        try:
+            parts = urllib.parse.urlsplit(url)
+        except ValueError:
+            continue
+        inner = [*parts.path.strip('/').split('/'),
+                 *(pair.partition('=')[2] for pair in parts.query.split('&'))]
+        words |= {part for part in inner if PATH_WORD.fullmatch(part)}
+    return words
+
+
+def secret_values(data):
+    """The secrets of data that a search in free text can look for: `secrets_of`, with no plain
+    word of a webhook address and no value shorter than `MIN_SECRET`."""
+    words = url_words(data)
+    return [text for text in secrets_of(data) if text not in words and len(text) >= MIN_SECRET]
+
+
+def log_secrets(paths):
+    """The `secret_values` of the notify_* keys of each runner config file of paths. A file that
+    cannot be read adds nothing."""
+    found = set()
+    for path in paths:
+        try:
+            found.update(secret_values(values(path)))
+        except (OSError, ValueError):
+            continue
+    return sorted(found)
+
+
 def forms(secret):
     """secret as an error text can hold it: raw, quoted for a URL or by repr, and base64."""
     raw = secret.encode('utf-8')
@@ -213,6 +252,62 @@ def forms(secret):
             urllib.parse.quote(secret, safe=''), urllib.parse.quote_plus(secret),
             base64.b64encode(raw).decode().rstrip('='),
             base64.urlsafe_b64encode(raw).decode().rstrip('=')}
+
+
+class LogFilter:
+    """Writes `[hidden]` in place of each form of the secrets in text that comes in parts.
+
+    Use one object for each stream. `feed` holds back the end of a part that can be the start of a
+    secret, and gives it with a later part.
+    """
+
+    def __init__(self, secrets):
+        found = {shape for secret in secrets for form in forms(secret)
+                 for shape in (form, form.replace('/', '\\/'))}  # a JSON can write `/` this way
+        longest = sorted(found, key=len, reverse=True)
+        self.starts = [form.lower() for form in longest]
+        self.room = max(map(len, longest), default=1) - 1  # the longest start of a secret
+        # a lookahead: a match at each position, also inside another match
+        self.pattern = re.compile(f"(?=({'|'.join(map(re.escape, longest))}))",
+                                  re.IGNORECASE) if longest else None
+        self.held = ''
+
+    def feed(self, text, final=False):
+        """The clean text that is ready. final: no more text comes, so nothing is held."""
+        if self.pattern is None:
+            return text
+        text = self.held + text
+        spans = self.spans(text)
+        cut = len(text) if final else self.cut(text, spans)
+        self.held = text[cut:]
+        out, done = [], 0
+        for start, end in spans:
+            if start >= cut:
+                break
+            out += [text[done:start], '[hidden]']
+            done = end
+        out.append(text[done:cut])
+        return ''.join(out)
+
+    def spans(self, text):
+        """[start, end] of each part of text that is a secret; matches that overlap are one."""
+        spans = []
+        for match in self.pattern.finditer(text):
+            start, end = match.span(1)
+            if spans and start < spans[-1][1]:
+                spans[-1][1] = max(spans[-1][1], end)
+            else:
+                spans.append([start, end])
+        return spans
+
+    def cut(self, text, spans):
+        """Where the held end of text starts: at the first position whose rest can be the start
+        of a secret, and never inside a secret."""
+        for cut in range(max(len(text) - self.room, 0), len(text)):
+            tail = text[cut:].lower()
+            if any(len(form) > len(tail) and form.startswith(tail) for form in self.starts):
+                return next((start for start, end in spans if start < cut < end), cut)
+        return len(text)
 
 
 def clean(text, data):
